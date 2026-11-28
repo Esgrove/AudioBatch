@@ -63,7 +63,8 @@ The C++ script also covers the test plugin that both applications load.
 
 The format scripts can skip optional tools such as shfmt and slb when absent.
 Record those omissions explicitly. Check `.agents/commands/` and `.agents/rules/` with slb when available.
-From the repository root, run `uv run --frozen ruff format --check` and `uv run --frozen ruff check` for Python.
+From the repository root, run `uv run --frozen ruff format --check`, `uv run --frozen ruff check`,
+and `uv run --frozen ty check` for Python.
 Check shared JSON with the root formatter's jq two-space formatting contract.
 Do not use autofixing pre-commit hooks in a check-only run.
 The format scripts without `--check`, and `lint.sh` without `--check`, apply fixes, so use them only in fix mode.

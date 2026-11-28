@@ -40,6 +40,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import product
 from pathlib import Path
+from typing import Any, cast
 
 import render_workload as workload
 
@@ -158,42 +159,46 @@ class RenderCase:
 
 def finite_number(value: object, field: str, *, positive: bool = False) -> float:
     """Reject booleans, overflow, nonfinite values, and negative measurements."""
+    number = cast("float", value)
     try:
-        valid = type(value) in (int, float) and math.isfinite(value) and (value > 0 if positive else value >= 0)
+        valid = type(value) in (int, float) and math.isfinite(number) and (number > 0 if positive else number >= 0)
     except OverflowError:
         valid = False
     workload.require(valid, f"{field} must be finite and {'positive' if positive else 'nonnegative'}")
-    return float(value)
+    return float(number)
 
 
 def count(value: object, field: str, minimum: int, maximum: int) -> int:
     """Check integer counters exactly instead of accepting booleans or truncated floats."""
-    workload.require(type(value) is int and minimum <= value <= maximum, f"invalid {field}")
-    return value
+    number = cast("int", value)
+    workload.require(type(value) is int and minimum <= number <= maximum, f"invalid {field}")
+    return number
 
 
-def object_keys(value: object, fields: set[str], name: str) -> dict[str, object]:
+def object_keys(value: object, fields: set[str], name: str) -> dict[str, Any]:
     """Reject missing or unknown versioned schema keys, retaining a clear failure boundary."""
     workload.require(isinstance(value, dict), f"{name} must be an object")
+    mapping = cast("dict[str, Any]", value)
     workload.require(
-        set(value) == fields, f"{name} keys differ: missing={fields - value.keys()}, extra={value.keys() - fields}"
+        set(mapping) == fields,
+        f"{name} keys differ: missing={fields - mapping.keys()}, extra={mapping.keys() - fields}",
     )
-    return value
+    return mapping
 
 
 def text(value: object, field: str) -> str:
     """Require explicit provenance strings instead of silently substituting a hardware identity."""
     workload.require(isinstance(value, str) and bool(value.strip()), f"{field} must be a nonempty string")
-    return value
+    return cast("str", value)
 
 
 def duration_samples(value: object, frames: int, field: str) -> list[float]:
     """Require one finite observation per measured frame, excluding warmup."""
     workload.require(isinstance(value, list) and len(value) == frames, f"{field} count differs from frames")
-    return [finite_number(sample, field) for sample in value]
+    return [finite_number(sample, field) for sample in cast("list[object]", value)]
 
 
-def validate_targets(report: dict[str, object], case: RenderCase) -> None:
+def validate_targets(report: dict[str, Any], case: RenderCase) -> None:
     """Record actual physical intermediate allocations and require a matching output target."""
     targets = report["targets"]
     workload.require(isinstance(targets, list) and bool(targets), "targets must be a nonempty array")
@@ -212,7 +217,7 @@ def validate_targets(report: dict[str, object], case: RenderCase) -> None:
     workload.require("output" in names, "actual output target is missing")
 
 
-def validate_timings(report: dict[str, object], frames: int) -> None:
+def validate_timings(report: dict[str, Any], frames: int) -> None:
     """Disallow fabricated GPU samples and separate timestamp timing from synchronized batch timing."""
     timing = object_keys(report["timing_method"], {"cpu", "gpu"}, "timing_method")
     text(timing["cpu"], "timing_method.cpu")
@@ -245,13 +250,13 @@ def validate_json_numbers(value: object) -> None:
             validate_json_numbers(item)
     elif type(value) in (int, float):
         try:
-            finite = math.isfinite(value)
+            finite = math.isfinite(cast("float", value))
         except OverflowError:
             finite = False
         workload.require(finite, "non-finite JSON number")
 
 
-def validate_diagnostics(report: dict[str, object], case: RenderCase, options: argparse.Namespace) -> None:
+def validate_diagnostics(report: dict[str, Any], case: RenderCase, options: argparse.Namespace) -> None:
     """Check optional native count/geometry aliases instead of retaining contradictory diagnostic claims."""
     expected = {
         "requested_frames": options.frames,
@@ -284,15 +289,15 @@ def validate_diagnostics(report: dict[str, object], case: RenderCase, options: a
 
 
 def validate_report(
-    value: object, implementation: str, case: RenderCase, manifest: dict[str, object], options: argparse.Namespace
-) -> dict[str, object]:
+    value: object, implementation: str, case: RenderCase, manifest: dict[str, Any], options: argparse.Namespace
+) -> dict[str, Any]:
     """Validate native version, case identity, actual geometry, capabilities, provenance, and raw accounting."""
     frames, warmup = options.frames, options.warmup
     workload.require(isinstance(value, dict), "native report must be an object")
-    fields = set(value)
+    report = cast("dict[str, Any]", value)
+    fields = set(report)
     workload.require(fields >= NATIVE_FIELDS, f"native report missing keys: {NATIVE_FIELDS - fields}")
     workload.require(not fields - NATIVE_FIELDS - OPTIONAL_NATIVE_FIELDS, "unknown native report keys")
-    report = value
     validate_json_numbers(report)
     validate_diagnostics(report, case, options)
     workload.require(
@@ -342,7 +347,7 @@ def reject_json_constant(value: str) -> None:
     raise ValueError(message)
 
 
-def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def unique_object(pairs: list[tuple[str, object]]) -> dict[str, Any]:
     """Reject duplicate JSON keys rather than silently validating only the last value."""
     result = {}
     for key, value in pairs:
@@ -359,7 +364,7 @@ def load_report(path: Path) -> object:
     )
 
 
-def file_identity(path: Path) -> dict[str, object]:
+def file_identity(path: Path) -> dict[str, Any]:
     """Retain exact executable or workload bytes independently from caller-supplied build assertions."""
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
@@ -398,7 +403,7 @@ def sample_summary(samples: list[float]) -> dict[str, float]:
     }
 
 
-def compare_pair(cpp: dict[str, object], rust: dict[str, object]) -> dict[str, object]:
+def compare_pair(cpp: dict[str, Any], rust: dict[str, Any]) -> dict[str, Any]:
     """Refuse mismatched workloads and only ratio timings with matching measurement boundaries."""
     float32_fields = {"scale", "step_seconds", "persistence_seconds"}
     for field in IDENTITY_FIELDS:
@@ -438,8 +443,8 @@ def compare_pair(cpp: dict[str, object], rust: dict[str, object]) -> dict[str, o
 
 
 def summarize_runs(
-    records: list[dict[str, object]], expected_implementations: tuple[str, ...] = ("cpp", "rust")
-) -> list[dict[str, object]]:
+    records: list[dict[str, Any]], expected_implementations: tuple[str, ...] = ("cpp", "rust")
+) -> list[dict[str, Any]]:
     """Summarize independent process means by case, while preserving matched repeated-run ratios."""
     cases = sorted({record["case"] for record in records})
     result = []
@@ -513,7 +518,7 @@ def selected_implementations(options: argparse.Namespace) -> tuple[str, ...]:
     return tuple(implementation for implementation in ("cpp", "rust") if getattr(options, implementation) is not None)
 
 
-def run_matrix(options: argparse.Namespace, cases: list[RenderCase]) -> list[dict[str, object]]:
+def run_matrix(options: argparse.Namespace, cases: list[RenderCase]) -> list[dict[str, Any]]:
     """Counterbalance implementation order sequentially for each case and retain every original native report."""
     artifacts = options.artifacts
     inputs = artifacts / "inputs"
@@ -590,7 +595,7 @@ def command_output(command: list[str]) -> str:
     return result.stdout.strip() if result.returncode == 0 else "unavailable"
 
 
-def provenance(options: argparse.Namespace) -> dict[str, object]:
+def provenance(options: argparse.Namespace) -> dict[str, Any]:
     """Separate observed host/executable identities from explicit caller build metadata and native GPU metadata."""
     cpu = platform.processor()
     if sys.platform == "darwin":
@@ -634,7 +639,7 @@ def size_argument(value: str) -> tuple[int, int]:
     return width, height
 
 
-def metadata_argument(value: str) -> dict[str, object]:
+def metadata_argument(value: str) -> dict[str, Any]:
     """Accept caller provenance as explicit finite JSON, without confusing assertions with measured native data."""
     try:
         result = json.loads(value, parse_constant=reject_json_constant, object_pairs_hook=unique_object)

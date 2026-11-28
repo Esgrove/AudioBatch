@@ -62,7 +62,8 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   such as `cpp/test.sh --unit`, `rust/test.sh --unit` or `cargo test -p <package>`,
   and `image-control-plugin/build.sh --test`.
 - Check touched shell scripts with shfmt and `shellcheck -x`,
-  Python scripts with `uv run ruff format` and `uv run ruff check --fix`, and touched prose with `slb`.
+  Python scripts with `uv run ruff format`, `uv run ruff check --fix`, and `uv run ty check`,
+  and touched prose with `slb`.
 - Require running the repository pre-commit hooks (`prek`, configured in `.pre-commit-config.yaml`) for each commit.
 
 ## Coding guidelines

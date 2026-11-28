@@ -1,6 +1,7 @@
 # The Python scripts that generate the fixtures and compare the output of both applications.
 # Each script declares its own dependencies inline, so `uv run --script` runs it in its own environment.
-# This project only pins the development tools, run with `uv run ruff`.
+# This project pins the development tools, run with `uv run ruff` and `uv run ty`.
+# The dev group also lists the script packages, so ty can resolve their imports.
 [project]
 name = "audiobatch-scripts"
 version = "1.0.0"
@@ -8,7 +9,15 @@ requires-python = ">=3.11"
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff>=0.17.3"]
+dev = [
+    "mutagen>=1.48.1",
+    "numpy>=2.4.6",
+    "psutil>=7.2.2",
+    "ruff>=0.17.3",
+    "scipy>=1.17.1",
+    "soundfile>=0.14.0",
+    "ty>=0.0.112",
+]
 
 [tool.uv]
 package = false
@@ -73,3 +82,10 @@ convention = "google"
 # Tests use assertions and literal expected fixture values, not production input validation or unexplained constants.
 "**/test_*.py" = ["S101", "PLR2004"]
 "tests/cli_integration.py" = ["S101", "PLR2004"]
+
+[tool.ty.src]
+exclude = ["cpp/JUCE"]
+
+[tool.ty.environment]
+# The scripts import sibling modules from their own directory, which Python adds to the import path when it runs them.
+extra-paths = ["image-control-plugin/benchmarks", "rust/scripts"]

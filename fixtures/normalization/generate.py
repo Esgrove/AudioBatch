@@ -32,6 +32,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from mutagen.aiff import AIFF
 from mutagen.flac import FLAC, Picture
@@ -294,7 +295,7 @@ def id3_tagger(version: int, title: str, serato: bool = False, pictures: bool = 
         else:
             audio = AIFF(path) if path.suffix in (".aif", ".aiff", ".aifc") else WAVE(path)
             audio.add_tags()
-            tag = audio.tags
+            tag = cast("ID3", audio.tags)
         id3_frames(tag, title, serato, pictures)
         # Saving as ID3v2.3 does not convert the frames, so the date moves from TDRC to TYER and TDAT here.
         if version == ID3V2_3:

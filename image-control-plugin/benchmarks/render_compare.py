@@ -27,6 +27,7 @@ import statistics
 import struct
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 import render_benchmark as benchmark
 import render_workload as workload
@@ -67,9 +68,9 @@ class SavedCapture:
     """Validated portable raw evidence, source identities, and observed host provenance."""
 
     source: Path
-    records: list[dict[str, object]]
-    provenance: dict[str, object]
-    files: list[dict[str, object]]
+    records: list[dict[str, Any]]
+    provenance: dict[str, Any]
+    files: list[dict[str, Any]]
 
 
 def read_json(path: Path) -> object:
@@ -97,7 +98,7 @@ def case_from_record(value: object) -> benchmark.RenderCase:
     return benchmark.RenderCase(width, height, scale, value["mode"], particles)
 
 
-def validate_manifest(value: object) -> dict[str, object]:
+def validate_manifest(value: object) -> dict[str, Any]:
     """Validate the original version-1 workload self-hash without requiring its original absolute file path."""
     fields = {
         "schema_version",
@@ -138,17 +139,17 @@ def validate_manifest(value: object) -> dict[str, object]:
     return manifest
 
 
-def saved_native_report(value: object) -> dict[str, object]:
+def saved_native_report(value: object) -> dict[str, Any]:
     """Normalize only the recorded legacy Rust batch field, never assume a default batch for saved evidence."""
     workload.require(isinstance(value, dict), "native report must be an object")
-    report = dict(value)
+    report = dict(cast("dict[str, Any]", value))
     details = report.get("details")
     timing = details.get("timing") if isinstance(details, dict) else None
     if "batch_frames" not in report:
         workload.require(
             isinstance(timing, dict) and "completion_batch_frames" in timing, "saved batch_frames is missing"
         )
-        report["batch_frames"] = timing["completion_batch_frames"]
+        report["batch_frames"] = cast("dict[str, Any]", timing)["completion_batch_frames"]
     if isinstance(timing, dict) and "completion_batch_frames" in timing:
         workload.require(
             report["batch_frames"] == timing["completion_batch_frames"], "saved batch_frames contradicts native details"
@@ -156,7 +157,7 @@ def saved_native_report(value: object) -> dict[str, object]:
     return report
 
 
-def native_record(report: object) -> dict[str, object]:
+def native_record(report: object) -> dict[str, Any]:
     """Wrap one native report while making absent SHA-256 and host provenance explicit, never inventing them."""
     report = saved_native_report(report)
     workload.require(report.keys() >= benchmark.NATIVE_FIELDS, "incomplete native report")
@@ -188,7 +189,7 @@ def native_record(report: object) -> dict[str, object]:
     }
 
 
-def validate_record(value: object) -> dict[str, object]:
+def validate_record(value: object) -> dict[str, Any]:
     """Require exact raw accounting and validate each embedded native schema against retained workload metadata."""
     record = dict(benchmark.object_keys(value, RAW_FIELDS, "saved raw record"))
     report = record["report"]
@@ -230,10 +231,10 @@ def validate_record(value: object) -> dict[str, object]:
     return record
 
 
-def validate_records(records: object) -> list[dict[str, object]]:
+def validate_records(records: object) -> list[dict[str, Any]]:
     """Reject duplicate runs, inconsistent implementation matrices, and mixed workloads within one case."""
     workload.require(isinstance(records, list) and bool(records), "saved raw records must be a nonempty array")
-    validated = [validate_record(record) for record in records]
+    validated = [validate_record(record) for record in cast("list[object]", records)]
     workload.require(len({record["sequence"] for record in validated}) == len(validated), "duplicate saved sequence")
     implementations = tuple(sorted({record["implementation"] for record in validated}))
     benchmark.summarize_runs(validated, implementations)
@@ -268,6 +269,7 @@ def check_summary(actual: object, expected: object) -> None:
     """Accept legacy version-1 summaries lacking p99, but reject any contradictory retained statistic."""
     if isinstance(expected, dict):
         workload.require(isinstance(actual, dict), "saved summary object differs")
+        actual = cast("dict[str, object]", actual)
         required = set(expected) - {"p99_ns", "batch_frames"}
         workload.require(required <= actual.keys() <= expected.keys(), "saved summary keys differ")
         for key, value in actual.items():
@@ -276,6 +278,7 @@ def check_summary(actual: object, expected: object) -> None:
         workload.require(
             isinstance(actual, list) and len(actual) == len(expected), "saved summary case/run count differs"
         )
+        actual = cast("list[object]", actual)
         for left, right in zip(actual, expected, strict=True):
             check_summary(left, right)
     else:
@@ -321,12 +324,12 @@ def load_capture(path: Path) -> SavedCapture:
         workload.require(
             not provenance or provenance == observed, "summary provenance differs from retained provenance"
         )
-        provenance = observed
+        provenance = cast("dict[str, Any]", observed)
         files.append(benchmark.file_identity(provenance_path))
     return SavedCapture(path, records, provenance, files)
 
 
-def record_identity(record: dict[str, object]) -> tuple[object, ...]:
+def record_identity(record: dict[str, Any]) -> tuple[object, ...]:
     """Pair by native binary semantics, never by implementation, case labels, run order, or filesystem location."""
     report = record["report"]
     values = []
@@ -340,7 +343,7 @@ def record_identity(record: dict[str, object]) -> tuple[object, ...]:
     return tuple(values)
 
 
-def compare_group(first: list[dict[str, object]], second: list[dict[str, object]]) -> dict[str, object]:
+def compare_group(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> dict[str, Any]:
     """Compare independent process means with explicit method gates and no invented paired-run inference."""
     left, right = first[0]["report"], second[0]["report"]
     left_identity, right_identity = record_identity(first[0]), record_identity(second[0])
@@ -403,14 +406,14 @@ def compare_group(first: list[dict[str, object]], second: list[dict[str, object]
             "first": benchmark.sample_summary(gpu_first),
             "second": benchmark.sample_summary(gpu_second),
         }
-        if same_gpu
+        if gpu_first is not None and gpu_second is not None
         else None,
         "second_over_first": {
             "cpu": statistics.mean(cpu_second) / statistics.mean(cpu_first)
             if left["timing_method"]["cpu"] == right["timing_method"]["cpu"] and statistics.mean(cpu_first)
             else None,
             "gpu": statistics.mean(gpu_second) / statistics.mean(gpu_first)
-            if same_gpu and statistics.mean(gpu_first)
+            if gpu_first is not None and gpu_second is not None and statistics.mean(gpu_first)
             else None,
             "batch_wall": statistics.mean([record["report"]["batch_wall_ns"] for record in second])
             / statistics.mean([record["report"]["batch_wall_ns"] for record in first])
@@ -425,7 +428,7 @@ def compare_group(first: list[dict[str, object]], second: list[dict[str, object]
     }
 
 
-def compare_captures(first: SavedCapture, second: SavedCapture) -> dict[str, object]:
+def compare_captures(first: SavedCapture, second: SavedCapture) -> dict[str, Any]:
     """Require complete matching case sets and retain hardware/platform confounders rather than isolating OS effects."""
     first_implementations = sorted({record["implementation"] for record in first.records})
     second_implementations = sorted({record["implementation"] for record in second.records})

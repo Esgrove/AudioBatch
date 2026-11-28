@@ -186,14 +186,16 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   and assert application results, never screenshots or pixels.
   The C++ tier drives a transparent desktop window through `cpp/tests/GuiDriver.*`,
   and the Rust tier uses gpui-kit's test window helpers.
-- `pyproject.toml` configures ruff for the Python scripts in `fixtures/`, `tests/`, `rust/scripts/`,
-  and `image-control-plugin/`, and pins it in `uv.lock`.
+- `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `rust/scripts/`,
+  and `image-control-plugin/`, and pins them in `uv.lock`.
   Python scripts generate fixtures, compare or drive the real applications and plugins, and run local benchmarks.
   Do not add Python tests of the shell scripts, Python tooling, or CI configuration.
   Run Python only through [uv](https://docs.astral.sh/uv/), never a bare `python3`.
   Each script declares its Python version and packages in an inline `# /// script` block
-  and runs in its own environment with `uv run --script`, so add a script's packages there, not to `pyproject.toml`.
-  Check the scripts with `uv run ruff format` and `uv run ruff check --fix` from the repository root.
+  and runs in its own environment with `uv run --script`, so add a script's packages there.
+  Also add them to the `dev` dependency group in `pyproject.toml`, so ty can resolve the script imports.
+  Check the scripts with `uv run ruff format`, `uv run ruff check --fix`, and `uv run ty check`
+  from the repository root.
 - `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `image-control-plugin/`,
   cargo fmt on `rust/`, ruff on the Python scripts, shfmt and shellcheck on the shell scripts,
   and basic file checks through [prek](https://prek.j178.dev).

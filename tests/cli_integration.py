@@ -32,7 +32,7 @@ import unittest
 import wave
 from contextlib import closing
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import patch
 from xml.sax.saxutils import quoteattr
 
@@ -86,9 +86,11 @@ class CliIntegration(unittest.TestCase):
 
     def save_failure_artifacts(self) -> None:
         """Retain command diagnostics when unittest records a case failure."""
-        if self.artifacts is None or self._outcome is None or self._outcome.result is None:
+        # unittest keeps the running outcome in a private attribute without a public accessor.
+        outcome = getattr(self, "_outcome", None)
+        if self.artifacts is None or outcome is None or outcome.result is None:
             return
-        result = self._outcome.result
+        result = outcome.result
         if not any(
             test is self or getattr(test, "test_case", None) is self for test, _ in [*result.failures, *result.errors]
         ):
@@ -148,7 +150,7 @@ class CliIntegration(unittest.TestCase):
         assert "\x1b[" not in result.stdout, "Machine-readable/nonterminal output must not contain ANSI escapes"
         return result
 
-    def analyze(self, *paths: str | Path, refresh: bool = False, expected: int = 0) -> list[dict[str, object]]:
+    def analyze(self, *paths: str | Path, refresh: bool = False, expected: int = 0) -> list[dict[str, Any]]:
         """Parse the actual executable's complete JSON stream, rejecting stray diagnostics."""
         arguments = ["--output", "json", "--jobs", "1", "--sort", "name"]
         if refresh:
@@ -958,8 +960,9 @@ class PluginDiscoveryContracts(unittest.TestCase):
                 case = CliIntegration("test_process_matches_independent_plugin_outputs")
                 case.root = root
                 case.storage = root / "storage"
-                case.executable = root / "audiobatch-rs"
-                case.test_plugin = None
+                # The instance attributes shadow the class-wide paths for this isolated discovery case.
+                case.executable = root / "audiobatch-rs"  # ty: ignore[invalid-attribute-access]
+                case.test_plugin = None  # ty: ignore[invalid-attribute-access]
                 with patch(f"{__name__}.FIXTURES", root / "fixtures"), patch.dict(os.environ, {}, clear=True):
                     preset = case.plugin_preset()
                 assert isinstance(preset, Path)
