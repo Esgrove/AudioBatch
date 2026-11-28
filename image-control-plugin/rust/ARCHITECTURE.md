@@ -49,6 +49,8 @@ without a custom `UnsafeCell` or `unsafe Sync` implementation.
 An overlapping lifecycle or processing call is rejected rather than waiting.
 A rejected processing block writes silence and reports it through VST3 silence flags or the CLAP constant mask,
 so hosts never play stale or unwritten buffers.
+The block core and the VST3 state callbacks contain Rust panics instead of unwinding into the host.
+A panicking block outputs silence and poisons the instance, which outputs silence until the next successful preparation.
 The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
 Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
 

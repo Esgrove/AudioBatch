@@ -15,21 +15,24 @@ use vst3::Steinberg::Vst::{
     IComponentHandler, IEditControllerTrait, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
     String128, TChar,
 };
-use vst3::Steinberg::{IBStream, IPlugView, kInvalidArgument, kResultFalse, kResultOk, tresult};
+use vst3::Steinberg::{IBStream, IPlugView, kInternalError, kInvalidArgument, kResultFalse, kResultOk, tresult};
 
 use super::component::Component;
 use super::state;
 use crate::params::{BYPASS_PARAMETER, PARAMETER_COUNT, ParameterKind, parameter_spec};
+use crate::runtime::contain_panic;
 use crate::strings_utf16;
 
 impl IEditControllerTrait for Component {
     unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
-        // SAFETY: the host supplies a stream live throughout this non-audio callback, or null.
-        if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
-            kResultOk
-        } else {
-            kResultFalse
-        }
+        contain_panic(kInternalError, || {
+            // SAFETY: the host supplies a stream live throughout this non-audio callback, or null.
+            if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+                kResultOk
+            } else {
+                kResultFalse
+            }
+        })
     }
 
     unsafe fn setState(&self, _stream: *mut IBStream) -> tresult {

@@ -18,14 +18,14 @@ use vst3::Steinberg::Vst::{
     ProcessData, ProcessModes_, ProcessSetup, RoutingInfo, SpeakerArr, SpeakerArrangement, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{
-    FUnknown, IBStream, IPluginBaseTrait, TBool, TUID, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk,
-    kResultTrue, tresult,
+    FUnknown, IBStream, IPluginBaseTrait, TBool, TUID, kInternalError, kInvalidArgument, kNotImplemented, kResultFalse,
+    kResultOk, kResultTrue, tresult,
 };
 use vst3::{Class, ComPtr, ComRef};
 
 use super::enums::{to_i32, to_u32};
 use super::state;
-use crate::runtime::{BlockAudio, BlockOutcome, Instance};
+use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 use crate::strings_utf16;
 use notifications::LatencyNotifications;
 
@@ -222,21 +222,25 @@ impl IComponentTrait for Component {
     }
 
     unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
-        // SAFETY: the host supplies a live stream for this non-audio callback, or null.
-        if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
-            kResultOk
-        } else {
-            kResultFalse
-        }
+        contain_panic(kInternalError, || {
+            // SAFETY: the host supplies a live stream for this non-audio callback, or null.
+            if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+                kResultOk
+            } else {
+                kResultFalse
+            }
+        })
     }
 
     unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
-        // SAFETY: the host supplies a writable stream for this non-audio callback, or null.
-        if unsafe { state::save(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
-            kResultOk
-        } else {
-            kResultFalse
-        }
+        contain_panic(kInternalError, || {
+            // SAFETY: the host supplies a writable stream for this non-audio callback, or null.
+            if unsafe { state::save(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+                kResultOk
+            } else {
+                kResultFalse
+            }
+        })
     }
 }
 

@@ -211,6 +211,30 @@ fn overlapping_lifecycle_reset_and_process_are_rejected_without_waiting() {
     assert_eq!(unsafe { component.setProcessing(1) }, kResultOk);
 }
 
+/// A panic inside processing stays inside the VST3 callback and outputs flagged silence.
+#[test]
+fn panicking_process_outputs_flagged_silence_without_unwinding() {
+    let component = Component::new();
+    component.maximum_frames.store(2, Ordering::Relaxed);
+    component.active.store(true, Ordering::Relaxed);
+    let mut samples = [0.25_f32, -0.5];
+    let mut channels = [samples.as_mut_ptr(); 2];
+    let mut bus = AudioBusBuffers {
+        numChannels: 2,
+        silenceFlags: 0,
+        __field0: AudioBusBuffers__type0 {
+            channelBuffers32: channels.as_mut_ptr(),
+        },
+    };
+    let mut data = process_data(&raw mut bus, 2);
+    component.inject_block_panic.store(true, Ordering::Relaxed);
+    // SAFETY: both aliased channels cover the block, and all metadata stays live for the callback.
+    assert_eq!(unsafe { component.process(&raw mut data) }, kResultOk);
+    assert!(samples.iter().all(|sample| sample.to_bits() == 0));
+    assert_eq!(bus.silenceFlags, 3);
+    assert!(component.audio.try_with(|_| ()).is_some());
+}
+
 #[test]
 fn detached_restore_and_snapshot_overlap_audio_ownership_without_dsp_aliases() {
     let component = Arc::new(Component::new());
