@@ -434,40 +434,6 @@ impl Drop for Gui<'_> {
     }
 }
 
-/// Stable public layout of `clap_wrapper_host_information_t` from the pinned wrapper header.
-#[repr(C)]
-struct WrapperInformation {
-    /// Returns a static wrapper flavor string for this host lifetime.
-    flavor: Option<unsafe extern "C" fn(*const std::ffi::c_void) -> *const std::ffi::c_char>,
-    /// Returns the underlying host name, which this adapter never invokes.
-    underlying_name: Option<unsafe extern "C" fn(*const std::ffi::c_void) -> *const std::ffi::c_char>,
-}
-
-/// Identifies the wrapper's documented extension instead of guessing from the DAW name.
-fn is_auv2_wrapper(host: HostMainThreadHandle<'_>) -> bool {
-    let raw = host.as_raw();
-    let Some(get_extension) = raw.get_extension else {
-        return false;
-    };
-    // SAFETY: CLAP keeps this host and its extension callback alive for the current call.
-    let information = unsafe { get_extension(raw, c"clap-wrapper.host-information/0".as_ptr()) };
-    if information.is_null() {
-        return false;
-    }
-    // SAFETY: This identifier specifies the pinned public two-function extension layout.
-    let information = unsafe { &*information.cast::<WrapperInformation>() };
-    let Some(flavor) = information.flavor else {
-        return false;
-    };
-    // SAFETY: This thread-safe extension returns a host-lifetime C string or null.
-    let flavor = unsafe { flavor(std::ptr::from_ref(raw).cast()) };
-    if flavor.is_null() {
-        return false;
-    }
-    // SAFETY: The wrapper guarantees a terminated static flavor string for its host lifetime.
-    (unsafe { std::ffi::CStr::from_ptr(flavor) }) == c"auv2"
-}
-
 /// Returns only supported native embedding APIs, never an unrelated standalone application window.
 const fn native_api() -> GuiApiType<'static> {
     if cfg!(target_os = "macos") {
@@ -617,11 +583,8 @@ impl PluginGuiImpl for MainThread<'_> {
             editor.close()?;
             return Err(PluginError::Message("CLAP GUI closed during native attachment"));
         }
-        // The pinned AUv2 Cocoa wrapper parents an already-visible view but does not call CLAP gui.show.
-        // Keep ordinary CLAP's hidden-until-show contract, and expose only that wrapper's attached child.
-        if !is_auv2_wrapper(self.host) {
-            editor.set_visible(false)?;
-        }
+        // CLAP keeps an attached editor hidden until the host calls gui.show.
+        editor.set_visible(false)?;
         *ui.editor.borrow_mut() = Some(Rc::new(editor));
         Ok(())
     }
