@@ -11,6 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use clack_extensions::gui::{
     AspectRatioStrategy, GuiApiType, GuiConfiguration, GuiResizeHints, GuiSize, HostGui, PluginGuiImpl, Window,
@@ -29,6 +30,10 @@ use crate::params::{EditorBinding, PARAMETER_COUNT, Parameters, parameter_spec};
 
 /// Fixed event storage leaves one end event for every simultaneously open parameter gesture.
 const EDIT_CAPACITY: usize = 1024;
+/// Queue slots kept so every open gesture can report its folded value and its end.
+const RESERVED_EDITS: usize = 2 * PARAMETER_COUNT;
+/// Queue length at which new values fold into per-parameter slots instead of the queue.
+const ADMISSION_LIMIT: usize = EDIT_CAPACITY - RESERVED_EDITS;
 /// Maximum event drain per callback, including one retry from the previous host rejection.
 const MAXIMUM_OUTPUT_EVENTS: usize = EDIT_CAPACITY + 1;
 
@@ -41,11 +46,19 @@ enum Edit {
 }
 
 /// Independent bounded queues keep a rejected front event ahead of later gesture events.
+/// When the queue is full, each parameter's newest value waits in a fixed slot instead,
+/// so a burst of edits never drops the value the parameter ends at.
 pub(super) struct EditQueue {
     /// UI produces, CLAP's mutually exclusive process/flush consumer removes.
     queue: ArrayQueue<Edit>,
     /// A host-rejected event is retried before consuming any later event.
     retry: ArrayQueue<Edit>,
+    /// Newest folded plain value per parameter, as `f64` bits.
+    folded_values: [AtomicU64; PARAMETER_COUNT],
+    /// Restore generation at which each folded value was set.
+    folded_generations: [AtomicU64; PARAMETER_COUNT],
+    /// One bit per parameter whose folded value has not been reported.
+    folded: AtomicU32,
 }
 
 impl EditQueue {
@@ -54,7 +67,34 @@ impl EditQueue {
         Self {
             queue: ArrayQueue::new(EDIT_CAPACITY),
             retry: ArrayQueue::new(1),
+            folded_values: std::array::from_fn(|_| AtomicU64::new(0)),
+            folded_generations: std::array::from_fn(|_| AtomicU64::new(0)),
+            folded: AtomicU32::new(0),
         }
+    }
+
+    /// Keeps the newest value of one parameter while the queue is full. Runs on the UI thread.
+    fn fold(&self, id: u32, value: f64, generation: u64) {
+        let (Some(slot), Some(slot_generation)) = (
+            self.folded_values.get(id as usize),
+            self.folded_generations.get(id as usize),
+        ) else {
+            return;
+        };
+        slot.store(value.to_bits(), Ordering::Relaxed);
+        slot_generation.store(generation, Ordering::Relaxed);
+        self.folded.fetch_or(1 << id, Ordering::Release);
+    }
+
+    /// Removes one parameter's unreported folded value and its restore generation.
+    fn take_folded(&self, id: u32) -> Option<Edit> {
+        let bit = 1_u32.checked_shl(id)?;
+        if self.folded.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
+            return None;
+        }
+        let value = f64::from_bits(self.folded_values.get(id as usize)?.load(Ordering::Relaxed));
+        let generation = self.folded_generations.get(id as usize)?.load(Ordering::Relaxed);
+        Some(Edit::Value(id, value, generation))
     }
 
     /// Drains only a bounded prefix and retains the first rejected event without reordering.
@@ -76,7 +116,24 @@ impl EditQueue {
             if result.is_err() {
                 // CLAP serializes all process/flush consumers, so this slot is empty after its pop.
                 let _ = self.retry.push(edit);
-                break;
+                return;
+            }
+        }
+        // Folded values are newer than every queued event, so they follow only a fully drained queue.
+        if !self.queue.is_empty() || !self.retry.is_empty() {
+            return;
+        }
+        for id in 0..PARAMETER_COUNT as u32 {
+            let Some(Edit::Value(id, value, generation)) = self.take_folded(id) else {
+                continue;
+            };
+            if generation != parameters.restore_generation() {
+                continue;
+            }
+            let event = ParamValueEvent::new(0, ClapId::new(id), Pckn::match_all(), value);
+            if output.try_push(event).is_err() {
+                self.fold(id, value, generation);
+                return;
             }
         }
     }
@@ -127,7 +184,7 @@ impl EditorBinding for Binding {
         if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1 << id) != 0 {
             return;
         }
-        if self.edits.queue.len() >= EDIT_CAPACITY - PARAMETER_COUNT {
+        if self.edits.queue.len() >= ADMISSION_LIMIT {
             return;
         }
         if self.edits.queue.push(Edit::Begin(id)).is_ok() {
@@ -136,7 +193,8 @@ impl EditorBinding for Binding {
         }
     }
 
-    /// Rejects overload without inventing unreported parameter edits or consuming end-event reserves.
+    /// Queues the edit, or folds it into the parameter's slot when the queue is full,
+    /// so every accepted sound change reaches the host without consuming end-event reserves.
     fn set_value(&self, id: u32, normalized: f64) {
         if !self.is_open()
             || !normalized.is_finite()
@@ -148,32 +206,28 @@ impl EditorBinding for Binding {
         let Some(spec) = parameter_spec(id) else {
             return;
         };
-        if self.edits.queue.len() >= EDIT_CAPACITY - PARAMETER_COUNT {
-            return;
-        }
         let normalized = spec.snap_normalized(normalized);
-        if self
-            .edits
-            .queue
-            .push(Edit::Value(
-                id,
-                spec.normalized_to_plain(normalized),
-                self.parameters.restore_generation(),
-            ))
-            .is_ok()
-        {
-            self.parameters.set(id, normalized);
-            self.request_flush();
+        let plain = spec.normalized_to_plain(normalized);
+        let generation = self.parameters.restore_generation();
+        if self.edits.queue.len() >= ADMISSION_LIMIT {
+            self.edits.fold(id, plain, generation);
+        } else {
+            // The queued value is newer than a value folded during an earlier overload, which would otherwise follow it.
+            let _ = self.edits.take_folded(id);
+            if self.edits.queue.push(Edit::Value(id, plain, generation)).is_err() {
+                self.edits.fold(id, plain, generation);
+            }
         }
+        self.parameters.set(id, normalized);
+        self.request_flush();
     }
 
-    /// Queue admission precedes shared parameter publication, so overload cannot create unreported sound changes.
+    /// Accepts every finite edit inside an open gesture. Overload folds values rather than refusing them.
     fn publish_value(&self, _parameters: &Parameters, id: u32, normalized: f64) -> bool {
         if !self.is_open()
             || !normalized.is_finite()
             || id as usize >= PARAMETER_COUNT
             || self.gestures.get() & (1 << id) == 0
-            || self.edits.queue.len() >= EDIT_CAPACITY - PARAMETER_COUNT
         {
             return false;
         }
@@ -181,12 +235,15 @@ impl EditorBinding for Binding {
         true
     }
 
-    /// Consumes the reserved slot for exactly one matching end.
+    /// Consumes the reserved slots for exactly one matching end, reporting a folded value first.
     fn end_edit(&self, id: u32) {
         if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1 << id) == 0 {
             return;
         }
         self.gestures.set(self.gestures.get() & !(1 << id));
+        if let Some(folded) = self.edits.take_folded(id) {
+            let _ = self.edits.queue.push(folded);
+        }
         let _ = self.edits.queue.push(Edit::End(id));
         if self.is_open() {
             self.request_flush();
@@ -754,36 +811,35 @@ mod tests {
         });
     }
 
-    /// Saturating automation cannot consume any of the 31 simultaneously open gestures' end slots.
+    /// Saturation folds each parameter's newest editor value, which reaches the host just before its gesture end.
+    /// No open gesture loses its end slot, and no accepted sound change goes unreported.
     #[test]
-    fn saturation_rejects_sound_publication_and_reserves_every_parameter_end() {
+    fn saturation_folds_the_newest_value_before_every_reserved_gesture_end() {
         with_binding(|binding, _, shared, _| {
             let parameters = &shared.instance.parameters;
-            let accepted_limit = EDIT_CAPACITY - PARAMETER_COUNT;
+            let admission_limit = EDIT_CAPACITY - RESERVED_EDITS;
             for id in 0..PARAMETER_COUNT as u32 {
                 binding.begin_edit(id);
             }
             assert_eq!(binding.gestures.get().count_ones() as usize, PARAMETER_COUNT);
-            for _ in PARAMETER_COUNT..accepted_limit {
+            for _ in PARAMETER_COUNT..admission_limit {
                 assert!(binding.publish_value(parameters, 0, 0.25));
             }
-            assert_eq!(binding.edits.queue.len(), accepted_limit);
-            let before = serde_json::to_vec(&parameters.snapshot()).expect("sound");
+            assert_eq!(binding.edits.queue.len(), admission_limit);
             for id in 0..PARAMETER_COUNT as u32 {
-                assert!(!binding.publish_value(parameters, id, 0.75));
-                binding.set_value(id, 0.75);
+                assert!(binding.publish_value(parameters, id, 0.6));
+                assert!(binding.publish_value(parameters, id, 0.75));
                 binding.begin_edit(id);
             }
-            assert_eq!(serde_json::to_vec(&parameters.snapshot()).expect("sound"), before);
-            assert_eq!(binding.edits.queue.len(), accepted_limit);
+            assert_eq!(binding.edits.queue.len(), admission_limit);
+            for id in 0..PARAMETER_COUNT as u32 {
+                let spec = parameter_spec(id).expect("stable id");
+                assert_eq!(parameters.get(id), Some(spec.snap_normalized(0.75)));
+            }
             binding.close();
             assert_eq!(binding.gestures.get(), 0);
             assert_eq!(binding.edits.queue.len(), EDIT_CAPACITY);
             binding.close();
-            for id in 0..PARAMETER_COUNT as u32 {
-                binding.end_edit(id);
-            }
-            assert_eq!(binding.edits.queue.len(), EDIT_CAPACITY);
             let mut output = EventBuffer::new();
             binding
                 .edits
@@ -797,30 +853,52 @@ mod tests {
                     .as_event::<ParamGestureBeginEvent>()
                     .expect("begin precedes values");
                 assert_eq!(begin.param_id(), Some(ClapId::new(id)));
+                let spec = parameter_spec(id).expect("stable id");
+                let folded = input
+                    .get(admission_limit as u32 + 2 * id)
+                    .expect("folded value")
+                    .as_event::<ParamValueEvent>()
+                    .expect("the folded value precedes its gesture end");
+                assert_eq!(folded.param_id(), Some(ClapId::new(id)));
+                assert_eq!(folded.value(), spec.normalized_to_plain(spec.snap_normalized(0.75)));
                 let end = input
-                    .get(accepted_limit as u32 + id)
+                    .get(admission_limit as u32 + 2 * id + 1)
                     .expect("reserved gesture end")
                     .as_event::<ParamGestureEndEvent>()
-                    .expect("end follows values");
+                    .expect("end follows its folded value");
                 assert_eq!(end.param_id(), Some(ClapId::new(id)));
-            }
-            for index in PARAMETER_COUNT..accepted_limit {
-                let value = input
-                    .get(index as u32)
-                    .expect("admitted value")
-                    .as_event::<ParamValueEvent>()
-                    .expect("values stay between gesture edges");
-                assert_eq!(value.param_id(), Some(ClapId::new(0)));
-                assert_eq!(value.value(), -15.0);
             }
             assert!(binding.edits.queue.is_empty());
             assert!(binding.edits.retry.is_empty());
         });
     }
 
-    /// The real editor cannot bypass saturated CLAP admission by publishing its own optimistic sound value.
+    /// A value queued after the queue frees up supersedes an older folded value, so the host ends at the newest one.
     #[test]
-    fn editor_updates_leave_sound_unchanged_when_clap_queue_is_saturated() {
+    fn a_queued_value_supersedes_an_older_folded_value() {
+        with_binding(|binding, _, shared, _| {
+            let parameters = &shared.instance.parameters;
+            binding.begin_edit(0);
+            binding.edits.fold(0, 6.0, parameters.restore_generation());
+            binding.set_value(0, 0.25);
+            let mut output = EventBuffer::new();
+            binding
+                .edits
+                .flush(&mut OutputEvents::from_buffer(&mut output), parameters);
+            let input = InputEvents::from_buffer(&output);
+            let last = input
+                .get(input.len() - 1)
+                .expect("queued value")
+                .as_event::<ParamValueEvent>()
+                .expect("the newest value is last");
+            let spec = parameter_spec(0).expect("gain");
+            assert_eq!(last.value(), spec.normalized_to_plain(spec.snap_normalized(0.25)));
+        });
+    }
+
+    /// The editor's newest value under saturation changes the sound and reaches the host once the queue drains.
+    #[test]
+    fn editor_updates_fold_into_the_host_report_when_clap_queue_is_saturated() {
         with_binding(|binding, _, shared, _| {
             let parameters = Arc::clone(&shared.instance.parameters);
             let mut editor = crate::editor::EditorState::for_host_test(
@@ -828,19 +906,28 @@ mod tests {
                 Arc::clone(&shared.instance.shared),
                 binding.clone(),
             );
-            let accepted_limit = EDIT_CAPACITY - PARAMETER_COUNT;
-            for _ in 0..accepted_limit - 1 {
+            let admission_limit = EDIT_CAPACITY - RESERVED_EDITS;
+            for _ in 0..admission_limit - 1 {
                 let _ = editor.update(crate::editor::Message::Change(0, 0.25));
             }
-            assert_eq!(binding.edits.queue.len(), accepted_limit);
-            assert_eq!(parameters.get(0), Some(0.25));
-            let before = serde_json::to_vec(&parameters.snapshot()).expect("sound");
+            assert_eq!(binding.edits.queue.len(), admission_limit);
             let _ = editor.update(crate::editor::Message::Change(0, 0.75));
-            assert_eq!(serde_json::to_vec(&parameters.snapshot()).expect("sound"), before);
-            assert_eq!(binding.edits.queue.len(), accepted_limit);
+            assert_eq!(parameters.get(0), Some(0.75));
+            assert_eq!(binding.edits.queue.len(), admission_limit);
+            let mut output = EventBuffer::new();
+            binding
+                .edits
+                .flush(&mut OutputEvents::from_buffer(&mut output), &parameters);
+            let input = InputEvents::from_buffer(&output);
+            let last = input
+                .get(input.len() - 1)
+                .expect("folded value")
+                .as_event::<ParamValueEvent>()
+                .expect("the folded value follows the drained queue");
+            let spec = parameter_spec(0).expect("gain");
+            assert_eq!(last.value(), spec.normalized_to_plain(0.75));
             let _ = editor.update(crate::editor::Message::EndGesture);
             assert_eq!(binding.gestures.get(), 0);
-            assert_eq!(binding.edits.queue.len(), accepted_limit + 1);
         });
     }
 

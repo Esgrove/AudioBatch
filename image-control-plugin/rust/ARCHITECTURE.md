@@ -115,6 +115,9 @@ Windows VST3 removal now synchronously retires its child and workers during host
 Windows CLAP advertises its custom GUI when the editor feature is enabled.
 Its native driver exercises ordinary lifecycle and destruction inside an active host parameter callback,
 checking synchronous child retirement and independently flushed balanced gestures.
+The CLAP editor reports edits through a bounded queue that keeps one value slot and one end slot per open gesture.
+When the queue is full, each parameter's newest value waits in a fixed slot.
+It reaches the host after the queue drains, or just before its gesture end, so a burst never drops the final value.
 The VST3 `callback-removal` case verifies immediate retirement without nested event dispatch,
 while `synchronous-removal` also pumps nested events.
 `removal-retry` is a compatibility spelling for `callback-removal`, not an assertion that valid removal is rejected.
