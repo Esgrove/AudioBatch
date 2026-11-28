@@ -19,7 +19,8 @@ OPTIONS:
         Build Debug instead of Release.
 
     -V | --validate
-        Validate the build-tree VST3 with pluginval at strictness 5 and run direct CLAP/Audio Unit host contracts.
+        Validate the build-tree VST3 with pluginval at strictness 5 and the build-tree CLAP with clap-validator,
+        and run direct CLAP/Audio Unit host contracts.
         This never installs plugins, restarts the Audio Unit registry, or runs auval.
 
     -t | --test
@@ -93,6 +94,7 @@ run_tests() {
 validate_formats() {
     if [ "$VALIDATE" = true ]; then
         plugin_validate_vst3 "$BUNDLE" 5
+        image_control_run_clap_validator "$CLAP_BUNDLE"
         if [ "$TEST" = false ]; then
             image_control_validate_clap "$CLAP_BUNDLE" "${BUILD_PROFILE[@]}"
         fi

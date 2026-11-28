@@ -59,12 +59,43 @@ image_control_check_bundles() {
     esac
 }
 
+# Pinned clap-validator release 0.4.1, built into the repository's .deps directory when no other copy is supplied.
+CLAP_VALIDATOR_REPOSITORY="https://github.com/free-audio/clap-validator"
+CLAP_VALIDATOR_COMMIT="152b9823e992d782c5c1fd33bca0295478b919aa"
+
 # Runs the native CLAP contract tier against the explicit package, never an installed-plugin search.
 image_control_validate_clap() {
     local bundle="$1"
     shift
     IMAGE_CONTROL_CLAP_BUNDLE="$bundle" cargo test --manifest-path "$REPO_ROOT/Cargo.toml" \
         -p image-control-plugin-rs "$@" --all-features --test clap_contracts
+}
+
+# Validates the explicit CLAP package with clap-validator.
+# Uses CLAP_VALIDATOR, then clap-validator from PATH, then the pinned build, which is installed on first use.
+# A validator that cannot be found or built fails the command instead of skipping validation.
+image_control_run_clap_validator() {
+    local clap="$1" validator="${CLAP_VALIDATOR:-}" root="$REPO_ROOT/.deps/clap-validator"
+    if [ -z "$validator" ] && command -v clap-validator > /dev/null 2>&1; then
+        validator=$(command -v clap-validator)
+    fi
+    if [ -z "$validator" ]; then
+        validator="$root/bin/clap-validator"
+        if [ "$BASH_PLATFORM" = windows ]; then
+            validator="$validator.exe"
+        fi
+        if [ ! -x "$validator" ] || ! grep -q "$CLAP_VALIDATOR_COMMIT" "$root/.crates.toml" 2> /dev/null; then
+            print_magenta "Building the pinned clap-validator into $root"
+            cargo install --locked --git "$CLAP_VALIDATOR_REPOSITORY" --rev "$CLAP_VALIDATOR_COMMIT" \
+                --root "$root" clap-validator
+        fi
+    fi
+    [ -x "$validator" ] || print_error_and_exit "clap-validator is missing or not executable: $validator"
+    if [ "$BASH_PLATFORM" = windows ]; then
+        clap=$(cygpath -w "$clap")
+    fi
+    print_magenta "Validating the CLAP with clap-validator"
+    "$validator" validate --only-failed "$clap"
 }
 
 # Loads the exact Audio Unit bundle with a direct native host, without registration or auval.

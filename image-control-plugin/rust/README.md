@@ -69,13 +69,13 @@ The Rust plugin does not require JUCE to compile.
 The macOS AU build additionally requires CMake and an Apple C++/Objective-C++ toolchain.
 It fetches immutable upstream clap-wrapper, CLAP SDK, and AudioUnitSDK revisions into the selected build tree.
 The component statically links the Rust CLAP implementation and does not search for an installed CLAP.
-Build-tree validation can build the repository-pinned pluginval when it is not on `PATH`.
+Build-tree validation can build the repository-pinned pluginval and clap-validator when they are not on `PATH`.
 
 ```shell
 # Release VST3 and CLAP, plus AUv2 on macOS, without installation.
 ./build.sh
 
-# Debug build, complete scoped tests, and build-tree pluginval validation.
+# Debug build, complete scoped tests, and build-tree pluginval and clap-validator validation.
 ./build.sh --debug --test --validate
 
 # Release build and tests.
@@ -143,7 +143,7 @@ Use Release builds and a matched baseline, and treat DSP, GPU completion, and co
 ## CI verification
 
 CI builds and tests the Rust plugin in Debug and Release on macOS and Windows.
-It validates VST3 with pinned pluginval strictness 10, exercises CLAP host scenarios,
+It validates VST3 with pinned pluginval strictness 10 and CLAP with pinned clap-validator, exercises CLAP host scenarios,
 checks packaged C++/Rust parity, and runs Miri, RealtimeSanitizer, and the cargo-deny license audit.
 macOS CI also checks native CLAP and AU editors and validates the installed Audio Unit.
 CI runs no benchmarks.
