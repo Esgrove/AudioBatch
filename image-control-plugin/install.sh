@@ -19,6 +19,8 @@ The VST3 is copied into the standard VST3 folder,
 which triggers a UAC prompt when the folder is not writable.
 On macOS, the Audio Unit is copied into ~/Library/Audio/Plug-Ins/Components,
 and the Audio Unit registry is restarted to pick up the new build.
+With --auv3, the Standalone container app that embeds the AUv3 is copied into ~/Applications
+and its extension is registered with Launch Services and PlugInKit.
 
 OPTIONS: All options are optional
     -h | --help
@@ -48,11 +50,17 @@ OPTIONS: All options are optional
     -z | --notarize
         Sign with Developer ID, submit to Apple's notary service, and staple both plugin bundles (macOS only).
         Requires APPLE_TEAM_ID / CODESIGN_IDENTITY and notarization credentials in the environment.
+        Cannot be used with --auv3.
+
+    -a | --auv3
+        Also build and install the AUv3 in its Standalone container app (macOS only).
+        With --validate, auval also validates the AUv3 as aufx Egi3 Esgr.
 
     -v | --verbose
         Display commands being executed."
 
 parse_arguments() {
+    INSTALL_AUV3=false
     VALIDATE=false
     VALIDATION_LEVEL=5
     NOTARIZE=false
@@ -90,6 +98,10 @@ parse_arguments() {
             -z | --notarize)
                 NOTARIZE=true
                 ;;
+            -a | --auv3)
+                INSTALL_AUV3=true
+                BUILD_OPTIONS+=(--auv3)
+                ;;
             -v | --verbose)
                 set -x
                 BUILD_OPTIONS+=(--verbose)
@@ -104,6 +116,13 @@ parse_arguments() {
     plugin_check_validation_level "$VALIDATION_LEVEL"
     if [ "$NOTARIZE" = true ] && [ "$BASH_PLATFORM" != "mac" ]; then
         print_error_and_exit "--notarize is only supported on macOS."
+    fi
+    if [ "$INSTALL_AUV3" = true ] && [ "$BASH_PLATFORM" != "mac" ]; then
+        print_error_and_exit "--auv3 is only supported on macOS."
+    fi
+    # The AUv3 container app is signed ad hoc with its sandbox entitlements, which Developer ID notarization would replace.
+    if [ "$INSTALL_AUV3" = true ] && [ "$NOTARIZE" = true ]; then
+        print_error_and_exit "--notarize cannot be used with --auv3."
     fi
 }
 
@@ -280,23 +299,40 @@ install_audio_unit() {
     print_green "Installed: $components_dir/ImageControl.component"
 }
 
+# Installs the Standalone container app and registers its AUv3 extension.
+# Hosts discover AUv3 extensions through Launch Services and PlugInKit, not the Components folder.
+install_auv3() {
+    local applications_dir="$HOME/Applications"
+    local destination="$applications_dir/ImageControl AUv3.app"
+    install_replacement "$AUV3_APP" "$destination" true
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" \
+        -f -R "$destination"
+    pluginkit -a "$destination/Contents/PlugIns/ImageControl AUv3.appex"
+    killall -q AudioComponentRegistrar || true
+    print_green "Installed: $destination"
+}
+
+# Validates an installed Audio Unit with strict auval. The argument is its plugin code.
 validate_audio_unit() {
+    local code="aufx $1 Esgr"
     require_command auval
     # The restarted registry takes a moment to list the new component, and auval fails until it does.
     # The listing is captured before matching.
     # With pipefail, an early grep -q exit would fail the pipeline through auval's SIGPIPE even when it is listed.
     local attempt listing
     for attempt in $(seq 1 30); do
-        if listing=$(auval -a 2> /dev/null) && grep -q "aufx Egic Esgr" <<< "$listing"; then
+        if listing=$(auval -a 2> /dev/null) && grep -q "$code" <<< "$listing"; then
             break
         fi
         if [ "$attempt" -eq 30 ]; then
-            print_error_and_exit "The Audio Unit did not register: aufx Egic Esgr"
+            print_error_and_exit "The Audio Unit did not register: $code"
         fi
         sleep 1
     done
-    print_magenta "Validating the Audio Unit with auval"
-    auval -strict -v aufx Egic Esgr
+    print_magenta "Validating the Audio Unit $code with auval"
+    # Word splitting passes the type, subtype, and manufacturer as separate arguments.
+    # shellcheck disable=SC2086
+    auval -strict -v $code
 }
 
 install_plugin() {
@@ -315,6 +351,8 @@ install_plugin() {
     # The Audio Unit is built next to the VST3 in the same artefacts folder.
     BUNDLE=$("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
     AU_BUNDLE="$(dirname "$(dirname "$BUNDLE")")/AU/ImageControl.component"
+    # The artefacts folder of the bundle is named after the selected build type.
+    AUV3_APP=$(plugin_auv3_app "$(basename "$(dirname "$(dirname "$BUNDLE")")")")
 
     if [ "$NOTARIZE" = true ]; then
         notarize_mac_artifact "$BUNDLE" --staple
@@ -325,10 +363,16 @@ install_plugin() {
     if [ "$BASH_PLATFORM" = "mac" ]; then
         install_audio_unit
     fi
+    if [ "$INSTALL_AUV3" = true ]; then
+        install_auv3
+    fi
 
     if [ "$VALIDATE" = true ]; then
         if [ "$BASH_PLATFORM" = "mac" ]; then
-            validate_audio_unit
+            validate_audio_unit Egic
+        fi
+        if [ "$INSTALL_AUV3" = true ]; then
+            validate_audio_unit Egi3
         fi
         plugin_validate_vst3 "$VST3_DIR/ImageControl.vst3" "$VALIDATION_LEVEL"
     fi

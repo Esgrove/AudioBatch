@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ImageControl is a multiband mid/side stereo imaging effect built with C++23 and JUCE.
-It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS.
+It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
 This file governs everything under `image-control-plugin/`,
 and paths below are relative to it unless they start with `../`.
 Run the build, format, lint, and test commands below from `image-control-plugin/`.
@@ -296,9 +296,17 @@ Debug builds go into `cmake-build-debug/`, and Windows Ninja builds into `cmake-
 pluginval comes from `PATH`, or is built at a pinned version in the repository's `.deps/` directory.
 For the pinned validator explicitly, configure with `-DAUDIOBATCH_PLUGINVAL=ON`
 and build the `ImageControl_pluginval` target.
+On macOS, `--auv3` also builds the `ImageControlAUv3` target, with plugin code `Egi3`.
+Its AUv3 extension is embedded in the `ImageControl AUv3` Standalone app.
+JUCE builds AUv3 only with the Xcode generator, so it uses the separate `cmake-build-xcode-<type>/` workspace,
+configured with `IMAGE_CONTROL_AUV3=ON` and without tests.
+Keep the AUv3 target on the shared source, definition, and library lists in `CMakeLists.txt`.
+The extension is sandboxed, so it has its own preset library container.
 
 `./install.sh` builds and copies the plugin into the user's plugin folders,
 and `./install.sh --validate` also validates the installed VST3 and, on macOS, the registered Audio Unit with auval.
+`./install.sh --auv3` also installs the AUv3 app into `~/Applications`
+and registers it with Launch Services and PlugInKit.
 Both change the installed plugins and the Audio Unit registry,
 so run them only when the user asks for an installation or installed-format validation.
 

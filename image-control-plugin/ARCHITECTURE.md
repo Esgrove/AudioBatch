@@ -21,6 +21,11 @@ This document explains ownership, signal flow, concurrency, and the numerical co
   Neither format accepts or produces MIDI.
 - `ImageControl_AUSign` signs and verifies the completed macOS Audio Unit bundle after resources are generated.
   The installer copies bundles, not the compiler or JUCE's automatic post-build installation mechanism.
+- `ImageControlAUv3` is a second shared-code target from the same sources,
+  built only with `IMAGE_CONTROL_AUV3` and the Xcode generator.
+  `ImageControlAUv3_Standalone` embeds `ImageControlAUv3_AUv3`, the sandboxed app extension,
+  and its framework, all signed ad hoc by Xcode with JUCE-generated entitlements.
+  Its plugin code `Egi3` differs from the AUv2 `Egic`, because hosts cannot tell apart two components with the same codes.
 - `ImageControlAssets` embeds the Roboto fonts from the repository's shared `assets/` directory.
 - `ImageControlTests` links the real plugin shared code into a GoogleTest executable.
   `ImageControlBenchmark` measures the processor and display CPU workloads.
@@ -147,6 +152,7 @@ Bulk recall retains ordinary parameter-by-parameter host update and smoothing se
 not a sample-atomic audio transaction.
 
 `UserPresets.*` owns a separate per-user library, shared by plugin formats and instances.
+The sandboxed AUv3 resolves the same location inside its extension container, so it has its own library.
 Each versioned file contains one sound snapshot and preset metadata, not a host-state blob.
 Library operations validate names and content, serialize cooperating writers,
 check stale selections, and replace files through temporary outputs.

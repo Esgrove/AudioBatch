@@ -65,6 +65,25 @@ plugin_configure() {
         -DIMAGE_CONTROL_BUILD_TESTS="$build_tests" "$@"
 }
 
+# Prints the Xcode build directory of the AUv3 and its Standalone container app for a build type.
+# JUCE builds AUv3 only with the Xcode generator, so it cannot share the Ninja workspace.
+plugin_auv3_build_dir() {
+    local build_type_lower
+    build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+    echo "$REPO/cmake-build-xcode-$build_type_lower"
+}
+
+# Prints the built Standalone container app that embeds the AUv3 extension, for a build type.
+plugin_auv3_app() {
+    echo "$(plugin_auv3_build_dir "$1")/ImageControlAUv3_artefacts/$1/Standalone/ImageControl AUv3.app"
+}
+
+# Configures the Xcode workspace that builds the AUv3 and its Standalone container app.
+# The arguments are the directory and the build type. The unit tests stay in the Ninja workspace.
+plugin_configure_auv3() {
+    cmake -S "$REPO" -B "$1" -G Xcode -DCMAKE_BUILD_TYPE="$2" -DIMAGE_CONTROL_BUILD_TESTS=OFF -DIMAGE_CONTROL_AUV3=ON
+}
+
 # Rejects malformed pluginval strictness levels before any build or install side effects.
 plugin_check_validation_level() {
     case "$1" in

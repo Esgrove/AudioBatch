@@ -44,7 +44,8 @@ Logic Pro on macOS hosts both AUv2 components and AUv3 app extensions in the sam
 AUv2 remains the common format for plugins distributed outside the Mac App Store.
 AUv3 is the only Audio Unit format on iPadOS and iOS,
 so it becomes necessary only for Logic Pro for iPad, other iPadOS hosts, or Mac App Store distribution.
-JUCE supports both formats, and the C++ ImageControl builds VST3 and AUv2 only.
+JUCE supports both formats.
+The C++ ImageControl builds VST3 and AUv2 by default, and an AUv3 with `build.sh --auv3`.
 A native AUv2 therefore covers Logic on macOS, and AUv3 stays optional.
 
 ### Current delivery and its limits
@@ -198,8 +199,8 @@ The component itself is small, and most of the time goes into host qualification
 
 AUv3 is not needed for Logic on macOS.
 It becomes relevant for Logic Pro for iPad or Mac App Store distribution.
-The quickest experiment is adding `AUv3` to `IMAGE_CONTROL_FORMATS` in the C++ JUCE build.
-That shows how the extension sandbox and the preset library behave before any Rust AUv3 work.
+The C++ plugin's `build.sh --auv3` build shows how the extension sandbox and the preset library behave
+before any Rust AUv3 work.
 
 truce builds AUv3 as a Swift `AUAudioUnit` subclass in an app extension inside a container application
 (`crates/cargo-truce/templates/au3/AudioUnitFactory.swift`, `crates/cargo-truce/src/commands/install/au_v3.rs`).

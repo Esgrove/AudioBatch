@@ -7,6 +7,7 @@ source "$DIR/common.sh"
 
 # Builds the ImageControl VST3 plugin, and on macOS its Audio Unit, defaulting to Release mode in image-control-plugin/cmake-build-release.
 # Optionally runs unit tests and validates the built VST3 with pluginval. install.sh installs and validates bundles.
+# On macOS, --auv3 also builds the AUv3 and its Standalone container app in a separate Xcode workspace.
 # Needs the JUCE submodule in cpp/JUCE: git submodule update --init cpp/JUCE
 
 USAGE="Usage: $0 [OPTIONS]
@@ -52,10 +53,15 @@ OPTIONS: All options are optional
     -L | --validation-level <5-10>
         Set pluginval strictness and enable validation. Default is 5.
 
+    -a | --auv3
+        Also build the AUv3 app extension in its Standalone container app (macOS only).
+        JUCE builds AUv3 only with the Xcode generator, so it uses cmake-build-xcode-<type>/.
+
     -v | --verbose
         Display commands being executed."
 
 parse_arguments() {
+    BUILD_AUV3=false
     PRINT_ONLY=false
     USE_NINJA=false
     REUSE_BUILD_DIR=false
@@ -108,6 +114,9 @@ parse_arguments() {
                 VALIDATE=true
                 shift
                 ;;
+            -a | --auv3)
+                BUILD_AUV3=true
+                ;;
             -v | --verbose)
                 set -x
                 ;;
@@ -123,6 +132,9 @@ parse_arguments() {
     if [ "$CLEAN_BUILD_DIR" = true ] && [ "$REUSE_BUILD_DIR" = true ]; then
         print_error_and_exit "--clean and --reuse cannot be used together."
     fi
+    if [ "$BUILD_AUV3" = true ] && [ "$BASH_PLATFORM" != "mac" ]; then
+        print_error_and_exit "--auv3 is only supported on macOS."
+    fi
     case "$BUILD_TYPE" in
         "" | *[!a-zA-Z0-9_-]*)
             print_error_and_exit "Build type must contain only letters, numbers, underscores, or hyphens."
@@ -132,6 +144,8 @@ parse_arguments() {
     BUILD_DIR=$(plugin_build_dir "$BUILD_TYPE" "$USE_NINJA")
     BUNDLE="$BUILD_DIR/ImageControl_artefacts/$BUILD_TYPE/VST3/ImageControl.vst3"
     AU_BUNDLE="$BUILD_DIR/ImageControl_artefacts/$BUILD_TYPE/AU/ImageControl.component"
+    AUV3_BUILD_DIR=$(plugin_auv3_build_dir "$BUILD_TYPE")
+    AUV3_APP=$(plugin_auv3_app "$BUILD_TYPE")
 }
 
 # Prepares the selected targets and preserves configure/reuse/clean ordering.
@@ -169,6 +183,36 @@ prepare_plugin_build() {
     if [ "$USE_NINJA" = true ]; then
         load_msvc_environment
     fi
+    if [ "$BUILD_AUV3" = true ]; then
+        prepare_auv3_build
+    fi
+}
+
+# Prepares the separate Xcode workspace of the AUv3 with the same clean and reuse choices.
+prepare_auv3_build() {
+    if [ "$CLEAN_BUILD_DIR" = true ]; then
+        print_yellow "Deleting $AUV3_BUILD_DIR"
+        rm -rf "${AUV3_BUILD_DIR:?}"
+    fi
+    if [ "$REUSE_BUILD_DIR" = true ]; then
+        if [ ! -f "$AUV3_BUILD_DIR/CMakeCache.txt" ]; then
+            print_error_and_exit "No CMake build directory to reuse at $AUV3_BUILD_DIR"
+        fi
+    else
+        plugin_configure_auv3 "$AUV3_BUILD_DIR" "$BUILD_TYPE"
+    fi
+}
+
+# Builds the Standalone container app, which builds and embeds the AUv3 extension.
+build_auv3() {
+    print_magenta "Building the ImageControl AUv3 into $AUV3_BUILD_DIR"
+    cmake --build "$AUV3_BUILD_DIR" --config "$BUILD_TYPE" --target ImageControlAUv3_Standalone
+    local extension="$AUV3_APP/Contents/PlugIns/ImageControl AUv3.appex"
+    if [ ! -d "$extension" ]; then
+        print_error_and_exit "AUv3 extension not found after the build: $extension"
+    fi
+    codesign --verify --deep --strict "$AUV3_APP"
+    print_green "Built: $AUV3_APP"
 }
 
 # Builds the selected formats and checks that every requested bundle exists.
@@ -195,6 +239,9 @@ build_plugin() {
     fi
     prepare_plugin_build
     build_plugin_formats
+    if [ "$BUILD_AUV3" = true ]; then
+        build_auv3
+    fi
     if [ "$RUN_TESTS" = true ]; then
         print_magenta "Running the unit tests"
         plugin_run_tests "$BUILD_DIR" "$BUILD_TYPE"

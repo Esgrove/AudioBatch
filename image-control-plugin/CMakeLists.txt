@@ -1,6 +1,6 @@
 # ImageControl
 # A multiband mid/side stereo imaging effect, as a VST3 and, on macOS, an Audio Unit,
-# with a spatial spectrogram editor.
+# with a spatial spectrogram editor. IMAGE_CONTROL_AUV3 also builds an AUv3 on macOS.
 # Builds on its own with the JUCE submodule of the AudioBatch C++ project.
 
 cmake_minimum_required(VERSION 4.2)
@@ -23,6 +23,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(IMAGE_CONTROL_BUILD_TESTS "Build the ImageControl unit tests and benchmark" ${PROJECT_IS_TOP_LEVEL})
 option(IMAGE_CONTROL_HARDENING "Enable standard library hardening, as the AudioBatch build does" ON)
+option(
+    IMAGE_CONTROL_AUV3 "Also build the AUv3 app extension in its Standalone container app (macOS, Xcode generator)" OFF
+)
 
 # Plugin-only sanitizer and coverage flags must be set before JUCE or any other targets are added.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Verification.cmake")
@@ -47,23 +50,14 @@ if(APPLE)
 endif()
 set(IMAGE_CONTROL_FORMATS "${IMAGE_CONTROL_DEFAULT_FORMATS}" CACHE STRING "Plugin formats to build (VST3;AU)")
 
-# install.sh copies the bundles to the user's plugin folders, so the build itself never does.
-juce_add_plugin(
-    ImageControl
+# The plugin settings that every ImageControl plugin target shares.
+set(IMAGE_CONTROL_PLUGIN_OPTIONS
     COMPANY_NAME
     "Esgrove"
-    BUNDLE_ID
-    com.esgrove.imagecontrol
     PLUGIN_MANUFACTURER_CODE
     Esgr
-    PLUGIN_CODE
-    Egic
-    FORMATS
-    ${IMAGE_CONTROL_FORMATS}
     AU_MAIN_TYPE
     kAudioUnitType_Effect
-    PRODUCT_NAME
-    "ImageControl"
     VERSION
     ${PROJECT_VERSION}
     IS_SYNTH
@@ -86,6 +80,69 @@ juce_add_plugin(
     NEEDS_CURL
     FALSE
 )
+
+# install.sh copies the bundles to the user's plugin folders, so the build itself never does.
+juce_add_plugin(
+    ImageControl
+    ${IMAGE_CONTROL_PLUGIN_OPTIONS}
+    BUNDLE_ID
+    com.esgrove.imagecontrol
+    PLUGIN_CODE
+    Egic
+    FORMATS
+    ${IMAGE_CONTROL_FORMATS}
+    PRODUCT_NAME
+    "ImageControl"
+)
+
+# The AUv3 is an app extension inside a Standalone container app, built from the same sources.
+# JUCE builds AUv3 only with the Xcode generator, so build.sh --auv3 uses a separate Xcode workspace.
+# The AUv3 has its own plugin code, so it can be installed and compared beside the AUv2 component,
+# which has the same manufacturer code. Logic and auval cannot tell apart two components with the same codes.
+# JUCE always sandboxes the macOS AUv3 extension.
+# Explicitly enabling the sandbox adds access to files chosen in the preset import and export panels,
+# and audio input for the Standalone app.
+if(IMAGE_CONTROL_AUV3)
+    if(NOT APPLE OR NOT CMAKE_GENERATOR STREQUAL "Xcode")
+        message(FATAL_ERROR "IMAGE_CONTROL_AUV3 requires macOS and the Xcode generator.")
+    endif()
+    juce_add_plugin(
+        ImageControlAUv3
+        ${IMAGE_CONTROL_PLUGIN_OPTIONS}
+        BUNDLE_ID
+        com.esgrove.imagecontrol.auv3
+        PLUGIN_CODE
+        Egi3
+        FORMATS
+        AUv3
+        Standalone
+        PRODUCT_NAME
+        "ImageControl AUv3"
+        APP_SANDBOX_ENABLED
+        TRUE
+        APP_SANDBOX_OPTIONS
+        com.apple.security.files.user-selected.read-write
+        com.apple.security.device.audio-input
+        MICROPHONE_PERMISSION_ENABLED
+        TRUE
+    )
+    # Local builds sign ad hoc, like the VST3 and AUv2 bundles, so no development team is needed.
+    # Xcode signs each bundle with the entitlements that JUCE generates.
+    foreach(signed_target ImageControlAUv3_Standalone ImageControlAUv3_AUv3 ImageControlAUv3_AUv3_Framework)
+        set_target_properties(
+            ${signed_target}
+            PROPERTIES
+                XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-"
+                XCODE_ATTRIBUTE_CODE_SIGN_STYLE Manual
+                XCODE_ATTRIBUTE_DEVELOPMENT_TEAM ""
+        )
+    endforeach()
+    # Xcode requires the framework's build setting to match the identifier in its JUCE-generated Info.plist.
+    set_target_properties(
+        ImageControlAUv3_AUv3_Framework PROPERTIES XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER
+                                                   com.esgrove.imagecontrol.auv3.internal
+    )
+endif()
 
 # Ninja's linker signature seals only the plugin executable, not its completed bundle or generated moduleinfo.json.
 # Sign both bundles with Hardened Runtime after resource and moduleinfo generation.
@@ -176,43 +233,51 @@ set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/TooltipOverlay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/TooltipOverlay.h"
 )
-target_sources(ImageControl PRIVATE ${IMAGE_CONTROL_SOURCES})
-target_include_directories(ImageControl PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-
-target_compile_definitions(
-    ImageControl
-    PUBLIC
-        JUCE_DISABLE_JUCE_VERSION_PRINTING=1
-        JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_WEB_BROWSER=0
-        JUCE_WIN_PER_MONITOR_DPI_AWARE=1
-)
-
-# The spectrogram draws its particles with OpenGL through a context attached to the editor,
-# which also paints the editor's components over the GL picture.
-# On macOS, the editor also presents through JUCE's Metal layer renderer while no GL context is attached,
-# with Core Graphics painting each changed region into a Metal texture instead of one merged region.
-if(APPLE)
-    target_compile_definitions(ImageControl PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
+# Every plugin target compiles the same sources with the same definitions and libraries.
+set(IMAGE_CONTROL_PLUGIN_TARGETS ImageControl)
+if(TARGET ImageControlAUv3)
+    list(APPEND IMAGE_CONTROL_PLUGIN_TARGETS ImageControlAUv3)
 endif()
 
-# Standard library hardening, as in the AudioBatch build:
-# an out-of-range container access or an empty optional stops the host at the bug
-# instead of silently corrupting its memory.
-# Release builds use the fast mode, whose checks cost little, and Debug builds the extensive one.
-# The benchmark measures its cost on the hot paths, built once with and once without IMAGE_CONTROL_HARDENING.
-if(IMAGE_CONTROL_HARDENING)
+foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
+    target_sources(${plugin_target} PRIVATE ${IMAGE_CONTROL_SOURCES})
+    target_include_directories(${plugin_target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+    target_compile_definitions(
+        ${plugin_target}
+        PUBLIC
+            JUCE_DISABLE_JUCE_VERSION_PRINTING=1
+            JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0
+            JUCE_WEB_BROWSER=0
+            JUCE_WIN_PER_MONITOR_DPI_AWARE=1
+    )
+
+    # The spectrogram draws its particles with OpenGL through a context attached to the editor,
+    # which also paints the editor's components over the GL picture.
+    # On macOS, the editor also presents through JUCE's Metal layer renderer while no GL context is attached,
+    # with Core Graphics painting each changed region into a Metal texture instead of one merged region.
     if(APPLE)
-        target_compile_definitions(
-            ImageControl
-            PUBLIC
-                _LIBCPP_HARDENING_MODE=$<IF:$<CONFIG:Debug>,_LIBCPP_HARDENING_MODE_EXTENSIVE,_LIBCPP_HARDENING_MODE_FAST>
-        )
-    elseif(MSVC)
-        target_compile_definitions(ImageControl PUBLIC _MSVC_STL_HARDENING=1)
+        target_compile_definitions(${plugin_target} PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
     endif()
-endif()
+
+    # Standard library hardening, as in the AudioBatch build:
+    # an out-of-range container access or an empty optional stops the host at the bug
+    # instead of silently corrupting its memory.
+    # Release builds use the fast mode, whose checks cost little, and Debug builds the extensive one.
+    # The benchmark measures its cost on the hot paths, built once with and once without IMAGE_CONTROL_HARDENING.
+    if(IMAGE_CONTROL_HARDENING)
+        if(APPLE)
+            target_compile_definitions(
+                ${plugin_target}
+                PUBLIC
+                    _LIBCPP_HARDENING_MODE=$<IF:$<CONFIG:Debug>,_LIBCPP_HARDENING_MODE_EXTENSIVE,_LIBCPP_HARDENING_MODE_FAST>
+            )
+        elseif(MSVC)
+            target_compile_definitions(${plugin_target} PUBLIC _MSVC_STL_HARDENING=1)
+        endif()
+    endif()
+endforeach()
 
 # The plugin's own sources get strict warnings as errors, like the AudioBatch sources.
 # JUCE headers are written to JUCE's own rules, so they are treated as system or external headers.
@@ -272,16 +337,18 @@ juce_add_binary_data(
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/upsample.frag"
 )
 
-target_link_libraries(
-    ImageControl
-    PRIVATE
-        juce::juce_audio_processors
-        juce::juce_audio_utils
-        juce::juce_dsp
-        juce::juce_opengl
-        ImageControlAssets
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
-)
+foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
+    target_link_libraries(
+        ${plugin_target}
+        PRIVATE
+            juce::juce_audio_processors
+            juce::juce_audio_utils
+            juce::juce_dsp
+            juce::juce_opengl
+            ImageControlAssets
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
+    )
+endforeach()
 
 # The ImageControl_pluginval target validates the VST3, when configured with -DAUDIOBATCH_PLUGINVAL=ON.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Pluginval.cmake")

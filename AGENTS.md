@@ -102,7 +102,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   and update the expectation lists in `cpp/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate.
   Review and update only the affected checksum entries using the fixture identity-capture procedure.
 - `image-control-plugin/` holds ImageControl, a multiband mid/side stereo imaging effect,
-  as a VST3 and, on macOS, an Audio Unit, described in `image-control-plugin/README.md`.
+  as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `image-control-plugin/README.md`.
   It is a real plugin for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
   Its C++ implementation and independent Rust VST3 experiment are outside the application feature scope
   and behavioral parity rules.

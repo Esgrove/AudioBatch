@@ -1,7 +1,7 @@
 # ImageControl
 
 A multiband mid/side stereo imaging effect built with JUCE.
-Available as a VST3 for macOS and Windows, and an Audio Unit for macOS.
+Available as a VST3 for macOS and Windows, and an Audio Unit for macOS, with an optional AUv3 build on macOS.
 It lives in the AudioBatch repository and is primarily used in AudioBatch's plugin chain,
 but works independently in compatible plugin hosts.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, and threading details.
@@ -226,6 +226,21 @@ Setup or validation failures fail the command instead of skipping VST3 validatio
 Both accept `--validation-level 5` through `--validation-level 10`, defaulting to 5.
 Specifying a level also enables validation, for example `./build.sh --validation-level 10`.
 The level controls pluginval strictness. Audio Unit validation always uses auval's strict mode.
+
+### AUv3
+
+`./build.sh --auv3` also builds an AUv3 on macOS, as an app extension inside the `ImageControl AUv3` Standalone app.
+JUCE builds AUv3 only with the Xcode generator, so it goes into a separate `cmake-build-xcode-release/` workspace.
+`./install.sh --auv3` installs the app into `~/Applications` and registers its extension,
+and `--validate` also runs strict auval on `aufx Egi3 Esgr`.
+The AUv3 has its own plugin code and appears as `ImageControl AUv3`,
+so it can be installed and compared beside the AUv2 component in Logic Pro.
+Both formats share the processor and host state.
+
+The extension runs in the App Sandbox, so its preset library lives in the extension's container,
+separate from the library of the VST3 and AUv2.
+Preset import and export work through the file panels.
+The local build is signed ad hoc and is not part of `package-macos.sh` or CI.
 
 ### Tests and lint
 
