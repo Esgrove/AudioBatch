@@ -1,4 +1,4 @@
-# Config for C++ code formatting
+# Config for C++ and Objective-C++ code formatting
 # https://clang.llvm.org/docs/ClangFormatStyleOptions.html
 ---
 BasedOnStyle: WebKit
@@ -59,7 +59,6 @@ IndentWidth: 4
 IndentWrappedFunctionNames: true
 InsertBraces: true
 KeepEmptyLinesAtTheStartOfBlocks: false
-Language: Cpp
 MaxEmptyLinesToKeep: 1
 NamespaceIndentation: None
 PenaltyBreakAssignment: 2
@@ -108,3 +107,9 @@ SpacesInSquareBrackets: false
 Standard: c++20
 TabWidth: 4
 UseTab: Never
+# The section above is the default for every language.
+# clang-format applies a configuration only to the languages it names, so C++ and Objective-C++ both opt in here.
+---
+Language: Cpp
+---
+Language: ObjC
