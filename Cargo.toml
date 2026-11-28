@@ -97,7 +97,7 @@ vst3 = "=0.3.0"
 # Its baseview dependency is the Esgrove/baseview fork that ImageControl also pins,
 # which forwards ignored keys to the host window on Windows.
 [patch.crates-io]
-iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "1d8062569e19f866ff0646c7378d57cc13004ffb" }
+iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "c442fd6a4ba581ef14da76d143dddf4d5f9ee88f" }
 
 [profile.dev]
 incremental = true
