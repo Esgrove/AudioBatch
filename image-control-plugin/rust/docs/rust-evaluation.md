@@ -155,13 +155,14 @@ Windows CLAP custom-editor destruction and broader native interaction remain sub
 
 ### Open lifecycle and qualification gates
 
-The pinned `iced_baseview` reports every keyboard event to baseview as ignored, including keys the editor handled.
-Hosts therefore also receive the editor's shortcuts, such as Cmd/Ctrl+Z, B, and D,
-and keys typed into numeric fields, so a host shortcut on the same key also fires.
-Unclaimed keys such as Space correctly reach the host.
-On Windows, `baseview` keeps every key instead, so host shortcuts such as Space do nothing while the editor has focus.
-A plugin-side claim list cannot change the reported status.
-[Follow-up work](follow-up-work.md#keyboard-ownership-in-the-editor) describes the fork changes and their tests.
+The pinned `iced_baseview` and `baseview` forks report each keyboard event's status to the host.
+A key stays in the editor when a widget captured it, such as a digit typed into a numeric field,
+or when `claims_key` claims it as one of the editor's shortcuts, such as Cmd/Ctrl+Z, B, and D.
+Every other key, such as Space for transport, reaches the host.
+The `clap_editor` example checks this natively on macOS.
+Windows forwarding to the parent window has no native qualification yet,
+and hosts that match Cmd shortcuts through their menus before the editor receives the key are not covered.
+[Follow-up work](follow-up-work.md#windows-keyboard-qualification) describes the remaining Windows checks.
 
 Repeated editor close/reopen and bounded callback-removal tests are not proof of complete resource reclamation.
 Upstream Iced widget-cache cleanup remains incomplete.
@@ -240,6 +241,7 @@ Core upstream projects and licenses:
 - [Steinberg VST SDK 3.8.0 license](https://github.com/steinbergmedia/vst3sdk/blob/v3.8.0_build_66/LICENSE.txt)
 - [Clack](https://github.com/prokopyl/clack)
 - [iced_baseview](https://github.com/Esgrove/iced_baseview)
+- [baseview](https://github.com/Esgrove/baseview)
 - [Iced](https://github.com/iced-rs/iced)
 - [wgpu](https://github.com/gfx-rs/wgpu)
 - [RealFFT](https://github.com/HEnquist/realfft)

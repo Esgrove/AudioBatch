@@ -198,5 +198,5 @@ The bounded `editor_compare` example hosts explicit C++ and Rust build-tree bund
 Use it for manual layout and spectrum comparison without audio hardware.
 The [current-status evaluation](docs/rust-evaluation.md) summarizes the selected stack and remaining gates.
 [Follow-up work](docs/follow-up-work.md) describes planned changes,
-including editor keyboard ownership and AUv3.
+including Windows keyboard qualification and AUv3.
 [Plugin agent instructions](../AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.

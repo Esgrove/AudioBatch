@@ -429,6 +429,8 @@ Plot interaction supports individual crossovers, proportional whole-band movemen
 with linked source trims and fine adjustment.
 Shortcut help documents Undo/Redo, bypass/Delta, hover Solo, and navigation.
 Custom chrome exposes retained Tab focus and keyboard activation, including divider arrow adjustment.
+Keys that a widget captures or that `claims_key` claims as editor shortcuts stay in the editor,
+and the window reports every other key as ignored so that baseview passes it to the host.
 These input contracts do not establish native accessibility qualification.
 Drafts remain local during typing and incoming automation. Enter commits one balanced host gesture, Escape cancels,
 and focus loss commits valid text or discards invalid text.
