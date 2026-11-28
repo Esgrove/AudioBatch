@@ -11,7 +11,9 @@ publish = false
 crate-type = ["cdylib", "rlib", "staticlib"]
 
 [features]
-default = ["editor", "vst3", "clap"]
+default = ["editor", "vst3", "clap", "au"]
+# Exports the native AUv2 component's callback table on macOS.
+au = []
 clap = ["dep:clack-plugin", "dep:clack-extensions", "dep:crossbeam-queue"]
 editor = ["dep:iced_baseview", "dep:iced_program", "dep:iced_widget", "dep:baseview", "dep:fragile"]
 vst3 = []

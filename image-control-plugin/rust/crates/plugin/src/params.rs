@@ -92,13 +92,13 @@ pub enum ParameterKind {
 
 /// Plain-unit endpoints and editing precision for one parameter domain.
 #[derive(Clone, Copy, Debug)]
-struct ParameterRange {
+pub(crate) struct ParameterRange {
     /// Lowest accepted plain value.
-    minimum: f64,
+    pub(crate) minimum: f64,
     /// Highest accepted plain value.
-    maximum: f64,
+    pub(crate) maximum: f64,
     /// Editing increment, or zero for continuous values.
-    step: f64,
+    pub(crate) step: f64,
 }
 
 /// Immutable metadata and conversion for one stable numeric parameter id.
@@ -272,7 +272,7 @@ pub trait EditorBinding {
 
 impl ParameterSpec {
     /// Returns the plain-unit endpoints and editing step. Crossovers are continuous.
-    const fn range(self) -> ParameterRange {
+    pub(crate) const fn range(self) -> ParameterRange {
         match self.kind {
             ParameterKind::OutputGain => ParameterRange {
                 minimum: -24.0,

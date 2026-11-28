@@ -7,6 +7,8 @@
 // Raising the depth retains the full Send/lifetime analysis instead of disabling its diagnostic.
 #![recursion_limit = "256"]
 
+#[cfg(all(feature = "au", target_os = "macos"))]
+mod au;
 pub mod benchmark_build;
 #[cfg(feature = "clap")]
 mod clap;

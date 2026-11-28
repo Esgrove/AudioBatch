@@ -1,0 +1,720 @@
+//! Versioned C callback table that the native `AUv2` component in `au/` calls into.
+//!
+//! The Objective-C++ `AUEffectBase` subclass owns Audio Unit dispatch, stream formats, and the class-info container.
+//! This table owns the plugin itself: parameters, state, processing, and the editor.
+//! Every entry point contains Rust panics, so no unwind crosses the C boundary.
+//! The layout is mirrored by `au/include/ImageControlAUTable.h`, and both sides check it.
+
+#![expect(
+    unsafe_code,
+    reason = "implements the C ABI table and raw channel-pointer access for the native AU component"
+)]
+
+use std::ffi::{c_char, c_void};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use crate::params::{PARAMETER_COUNT, ParameterKind, parameter_spec};
+use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
+use crate::state;
+
+#[cfg(feature = "editor")]
+mod editor;
+
+#[cfg(test)]
+mod tests;
+
+/// Identifies the table, so the component rejects an unrelated or corrupted export. Spells `Egir`.
+pub const TABLE_MAGIC: u32 = 0x4567_6972;
+/// Incremented on every incompatible table or structure change. The component requires an exact match.
+pub const TABLE_VERSION: u32 = 1;
+/// Fixed byte length of a parameter name, including the terminating zero.
+pub const PARAMETER_NAME_BYTES: usize = 64;
+
+/// Status codes returned by table functions. The component maps them to `OSStatus` values.
+pub const STATUS_OK: i32 = 0;
+/// An argument is null, out of range, or not finite.
+pub const STATUS_INVALID_ARGUMENT: i32 = -1;
+/// An overlapping lifecycle or processing call held processing admission.
+pub const STATUS_BUSY: i32 = -2;
+/// The call needs a prepared instance or rejected the supplied state.
+pub const STATUS_INVALID_STATE: i32 = -3;
+/// A Rust panic was contained. The instance is poisoned until the next preparation.
+pub const STATUS_PANICKED: i32 = -4;
+
+/// Latency and tail reported after a successful preparation.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AuPrepared {
+    /// Input-to-output delay in samples.
+    pub latency_samples: u32,
+    /// Ringing beyond the latency-compensated endpoint in samples.
+    pub tail_samples: u32,
+}
+
+/// Host-facing metadata of one parameter in plain units.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AuParameterInfo {
+    /// Zero-terminated UTF-8 title.
+    pub name: [c_char; PARAMETER_NAME_BYTES],
+    /// Lowest plain value.
+    pub minimum: f64,
+    /// Highest plain value.
+    pub maximum: f64,
+    /// Plain value used for missing state and host resets.
+    pub default_value: f64,
+    /// Editing increment, or zero for continuous values.
+    pub step: f64,
+    /// Unit class, one of the `PARAMETER_KIND_*` values.
+    pub kind: u32,
+}
+
+/// Unit classes of `AuParameterInfo::kind`, which the component maps to Audio Unit units and flags.
+pub const PARAMETER_KIND_DECIBELS: u32 = 0;
+/// Logarithmic frequency in hertz.
+pub const PARAMETER_KIND_HERTZ: u32 = 1;
+/// Dimensionless multiplier.
+pub const PARAMETER_KIND_RATIO: u32 = 2;
+/// Percentage.
+pub const PARAMETER_KIND_PERCENT: u32 = 3;
+/// Off/on switch.
+pub const PARAMETER_KIND_SWITCH: u32 = 4;
+
+/// Where in the next rendered slice the component received one parameter value, which it already stored.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AuParameterEvent {
+    /// Stable parameter id.
+    pub parameter: u32,
+    /// Frame offset of the change within the rendered slice.
+    pub offset: u32,
+    /// Plain-unit value.
+    pub value: f64,
+}
+
+/// Rust-owned bytes returned by `save_state` and released by `free_bytes`.
+#[repr(C)]
+#[derive(Debug)]
+pub struct AuBytes {
+    /// Start of the allocation, or null when empty.
+    pub data: *mut u8,
+    /// Number of initialized bytes.
+    pub length: usize,
+}
+
+/// Main-thread callbacks from the editor to the component, which forwards them to the host.
+/// The component keeps `context` valid until `editor_close` returns for the same token.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AuHost {
+    /// Component object that receives the callbacks.
+    pub context: *mut c_void,
+    /// Begins (`true`) or ends (`false`) an editor gesture on one parameter.
+    pub gesture: Option<unsafe extern "C" fn(context: *mut c_void, parameter: u32, begin: bool)>,
+    /// Reports an editor change of one parameter in plain units.
+    pub changed: Option<unsafe extern "C" fn(context: *mut c_void, parameter: u32, value: f64)>,
+    /// Asks the component to resize the editor's container view in points. Returns whether it accepted.
+    pub request_resize: Option<unsafe extern "C" fn(context: *mut c_void, width: u32, height: u32) -> bool>,
+}
+
+/// Function table exported to the component. Field order and types are part of the versioned ABI.
+#[repr(C)]
+pub struct AuTable {
+    /// Always `TABLE_MAGIC`.
+    pub magic: u32,
+    /// Always `TABLE_VERSION`.
+    pub version: u32,
+    /// Byte size of this structure.
+    pub size: u32,
+    /// Number of stable parameter ids, which run from zero.
+    pub parameter_count: u32,
+    /// Creates an instance. Returns null only when a panic was contained.
+    pub create: unsafe extern "C" fn() -> *const AuInstance,
+    /// Destroys an instance after the component stops every other call on it.
+    pub destroy: unsafe extern "C" fn(instance: *const AuInstance),
+    /// Returns the instance's unique editor token, which stays invalid after `destroy`.
+    pub token: unsafe extern "C" fn(instance: *const AuInstance) -> u64,
+    /// Prepares processing outside the render thread.
+    pub prepare: unsafe extern "C" fn(
+        instance: *const AuInstance,
+        sample_rate: f64,
+        channels: u32,
+        maximum_frames: u32,
+        prepared: *mut AuPrepared,
+    ) -> i32,
+    /// Releases prepared processing outside the render thread.
+    pub release: unsafe extern "C" fn(instance: *const AuInstance) -> i32,
+    /// Clears processing history without waiting.
+    pub reset: unsafe extern "C" fn(instance: *const AuInstance) -> i32,
+    /// Selects synchronous offline kernel design outside the render thread.
+    pub set_offline: unsafe extern "C" fn(instance: *const AuInstance, offline: bool) -> i32,
+    /// Processes one slice on the render thread. Inputs and outputs may alias.
+    pub render: unsafe extern "C" fn(
+        instance: *const AuInstance,
+        inputs: *const *const f32,
+        outputs: *const *mut f32,
+        channels: u32,
+        frames: u32,
+        events: *const AuParameterEvent,
+        event_count: u32,
+    ) -> i32,
+    /// Fills static metadata of one parameter.
+    pub parameter_info: unsafe extern "C" fn(parameter: u32, info: *mut AuParameterInfo) -> i32,
+    /// Reads one parameter in plain units without allocating or locking.
+    pub get_parameter: unsafe extern "C" fn(instance: *const AuInstance, parameter: u32, value: *mut f64) -> i32,
+    /// Writes one finite plain-unit parameter value without allocating or locking.
+    pub set_parameter: unsafe extern "C" fn(instance: *const AuInstance, parameter: u32, value: f64) -> i32,
+    /// Saves the versioned state, which is valid before preparation.
+    pub save_state: unsafe extern "C" fn(instance: *const AuInstance, bytes: *mut AuBytes) -> i32,
+    /// Releases bytes returned by `save_state`.
+    pub free_bytes: unsafe extern "C" fn(bytes: AuBytes),
+    /// Restores a versioned state transactionally, which is valid before preparation.
+    pub restore_state: unsafe extern "C" fn(instance: *const AuInstance, data: *const u8, length: usize) -> i32,
+    /// Reads the editor's last accepted logical size in points.
+    pub editor_size: unsafe extern "C" fn(token: u64, width: *mut u32, height: *mut u32) -> i32,
+    /// Attaches the editor to a live `NSView` on the main thread.
+    pub editor_open:
+        unsafe extern "C" fn(token: u64, parent: *mut c_void, width: u32, height: u32, host: *const AuHost) -> i32,
+    /// Resizes an open editor to its container's new size on the main thread.
+    pub editor_resize: unsafe extern "C" fn(token: u64, width: u32, height: u32) -> i32,
+    /// Closes the editor on the main thread. Closing an absent editor does nothing.
+    pub editor_close: unsafe extern "C" fn(token: u64),
+}
+
+/// Shared instance behind the opaque component handle.
+pub struct AuInstance {
+    /// Format-independent parameters, state, and processing.
+    instance: Instance,
+    /// Unique, never reused identity for editor liveness checks.
+    token: u64,
+    /// Whether the host selected offline rendering, applied at preparation and on change.
+    offline: AtomicBool,
+    /// Whether processing is prepared and renders may run.
+    prepared: AtomicBool,
+    /// Prepared channel count, mono or stereo.
+    channels: AtomicU32,
+    /// Prepared largest slice length.
+    maximum_frames: AtomicU32,
+}
+
+/// Next editor token. Tokens start at one, so zero never names an instance.
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+/// Live instances by token. Locked only outside rendering, by creation, destruction, and editor lookups.
+static REGISTRY: Mutex<Vec<(u64, Weak<AuInstance>)>> = Mutex::new(Vec::new());
+
+/// The table that `image_control_au_table` exports.
+static TABLE: AuTable = AuTable {
+    magic: TABLE_MAGIC,
+    version: TABLE_VERSION,
+    size: size_of::<AuTable>() as u32,
+    parameter_count: PARAMETER_COUNT as u32,
+    create,
+    destroy,
+    token,
+    prepare,
+    release,
+    reset,
+    set_offline,
+    render,
+    parameter_info,
+    get_parameter,
+    set_parameter,
+    save_state,
+    free_bytes,
+    restore_state,
+    editor_size,
+    editor_open,
+    editor_resize,
+    editor_close,
+};
+
+/// Returns the static table. The component checks its magic, version, and size before creating an instance.
+#[unsafe(no_mangle)]
+pub extern "C" fn image_control_au_table() -> *const AuTable {
+    &raw const TABLE
+}
+
+/// Finds a live instance by token. Runs outside rendering.
+fn lookup(token: u64) -> Option<Arc<AuInstance>> {
+    let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    registry
+        .iter()
+        .find(|(candidate, _)| *candidate == token)
+        .and_then(|(_, instance)| instance.upgrade())
+}
+
+/// Borrows the instance behind a component handle.
+///
+/// # Safety
+/// `instance` must be null or a handle from `create` that `destroy` has not consumed.
+const unsafe fn borrow<'a>(instance: *const AuInstance) -> Option<&'a AuInstance> {
+    // SAFETY: the caller guarantees a live `Arc` allocation or null.
+    unsafe { instance.as_ref() }
+}
+
+/// Allocates an instance and registers its token. Runs outside rendering.
+unsafe extern "C" fn create() -> *const AuInstance {
+    contain_panic(std::ptr::null(), || {
+        let instance = Arc::new(AuInstance {
+            instance: Instance::new(),
+            token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            offline: AtomicBool::new(false),
+            prepared: AtomicBool::new(false),
+            channels: AtomicU32::new(0),
+            maximum_frames: AtomicU32::new(0),
+        });
+        REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((instance.token, Arc::downgrade(&instance)));
+        Arc::into_raw(instance)
+    })
+}
+
+/// Unregisters the token, closes an editor this thread owns, and drops the component's reference.
+///
+/// # Safety
+/// `instance` must come from `create`, and no other table call may use it during or after this call.
+unsafe extern "C" fn destroy(instance: *const AuInstance) {
+    if instance.is_null() {
+        return;
+    }
+    contain_panic((), || {
+        // SAFETY: the caller transfers the reference that `create` returned.
+        let instance = unsafe { Arc::from_raw(instance) };
+        REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(token, _)| *token != instance.token);
+        #[cfg(feature = "editor")]
+        editor::close(instance.token);
+        drop(instance);
+    });
+}
+
+/// Returns the instance's editor token, or zero for null.
+unsafe extern "C" fn token(instance: *const AuInstance) -> u64 {
+    // SAFETY: the component passes a live handle or null.
+    unsafe { borrow(instance) }.map_or(0, |instance| instance.token)
+}
+
+/// Prepares processing for a matching mono or stereo layout and reports latency and tail.
+unsafe extern "C" fn prepare(
+    instance: *const AuInstance,
+    sample_rate: f64,
+    channels: u32,
+    maximum_frames: u32,
+    prepared: *mut AuPrepared,
+) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if prepared.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        let Some(report) = instance.instance.prepare(
+            sample_rate,
+            channels as usize,
+            instance.offline.load(Ordering::Relaxed),
+            maximum_frames,
+        ) else {
+            return STATUS_INVALID_STATE;
+        };
+        instance.channels.store(channels, Ordering::Relaxed);
+        instance.maximum_frames.store(maximum_frames, Ordering::Relaxed);
+        instance.prepared.store(true, Ordering::Release);
+        instance.instance.shared.set_processing_active(true);
+        // SAFETY: checked non-null above, and the component owns the writable result.
+        unsafe {
+            prepared.write(AuPrepared {
+                latency_samples: report.latency_samples,
+                tail_samples: report.tail_samples,
+            });
+        }
+        STATUS_OK
+    })
+}
+
+/// Releases prepared histories while keeping parameters, state, and an open editor.
+unsafe extern "C" fn release(instance: *const AuInstance) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    contain_panic(STATUS_PANICKED, || {
+        instance.prepared.store(false, Ordering::Release);
+        instance.instance.shared.set_processing_active(false);
+        instance.instance.shared.invalidate_monitoring();
+        if instance
+            .instance
+            .audio
+            .try_with(image_control_dsp::Imager::release)
+            .is_some()
+        {
+            STATUS_OK
+        } else {
+            STATUS_BUSY
+        }
+    })
+}
+
+/// Settles current targets and clears histories through single-attempt admission.
+unsafe extern "C" fn reset(instance: *const AuInstance) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    contain_panic(STATUS_PANICKED, || {
+        let core = &instance.instance;
+        let reset = core.audio.try_with(|imager| {
+            core.parameters.publish(&core.shared);
+            imager.reset();
+        });
+        if reset.is_some() { STATUS_OK } else { STATUS_BUSY }
+    })
+}
+
+/// Stores the offline selection and applies it to prepared processing.
+unsafe extern "C" fn set_offline(instance: *const AuInstance, offline: bool) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    contain_panic(STATUS_PANICKED, || {
+        let previous = instance.offline.swap(offline, Ordering::Relaxed);
+        if !instance.prepared.load(Ordering::Acquire) || previous == offline {
+            return STATUS_OK;
+        }
+        if instance
+            .instance
+            .audio
+            .try_with(|imager| imager.set_offline(offline))
+            .is_some()
+        {
+            STATUS_OK
+        } else {
+            instance.offline.store(previous, Ordering::Relaxed);
+            STATUS_BUSY
+        }
+    })
+}
+
+/// Raw channel pointers of one validated AU slice, holding no Rust references into host buffers.
+///
+/// `render` constructs it only after checking that every pointer is non-null
+/// and covers the slice's frames. Inputs and outputs may alias.
+struct AuBlock {
+    /// First input channel.
+    left_input: *const f32,
+    /// Second input channel, equal to the first for mono.
+    right_input: *const f32,
+    /// First output channel.
+    left_output: *mut f32,
+    /// Second output channel, unused for mono.
+    right_output: *mut f32,
+    /// Whether the slice has two channels.
+    stereo: bool,
+}
+
+impl BlockAudio for AuBlock {
+    /// Reads both inputs by value before any output of the frame is written.
+    fn read_frame(&self, index: usize) -> [f32; 2] {
+        // SAFETY: `render` checked that both input pointers cover the slice.
+        unsafe { [self.left_input.add(index).read(), self.right_input.add(index).read()] }
+    }
+
+    /// Writes the active output channels without creating sample references.
+    fn write_frame(&mut self, index: usize, frame: [f32; 2]) {
+        // SAFETY: `render` checked that the active output pointers cover the slice.
+        unsafe {
+            self.left_output.add(index).write(frame[0]);
+            if self.stereo {
+                self.right_output.add(index).write(frame[1]);
+            }
+        }
+    }
+}
+
+/// Processes one slice through the shared block core with the stored parameter values.
+/// Runs on the render thread without allocating, locking, or waiting.
+/// Invalid layouts, unprepared instances, and rejected or panicking blocks output silence.
+unsafe extern "C" fn render(
+    instance: *const AuInstance,
+    inputs: *const *const f32,
+    outputs: *const *mut f32,
+    channels: u32,
+    frames: u32,
+    events: *const AuParameterEvent,
+    event_count: u32,
+) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if outputs.is_null() || !(1..=2).contains(&channels) {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    let stereo = channels == 2;
+    // SAFETY: the component passes one output pointer per channel.
+    let (left_output, right_output) = unsafe {
+        (
+            outputs.read(),
+            if stereo {
+                outputs.add(1).read()
+            } else {
+                std::ptr::null_mut()
+            },
+        )
+    };
+    if left_output.is_null() || (stereo && right_output.is_null()) {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    let mut silent = AuBlock {
+        left_input: left_output,
+        right_input: left_output,
+        left_output,
+        right_output,
+        stereo,
+    };
+    // The component stores every value when it receives it, so a later restore or edit is never overridden here.
+    // The events only locate those changes within the slice, which block-rate processing does not use.
+    let _ = (events, event_count);
+    let valid = instance.prepared.load(Ordering::Acquire)
+        && channels == instance.channels.load(Ordering::Relaxed)
+        && frames <= instance.maximum_frames.load(Ordering::Relaxed)
+        && !inputs.is_null();
+    let block = valid
+        .then(|| {
+            // SAFETY: the component passes one input pointer per channel.
+            let (left_input, right_input) =
+                unsafe { (inputs.read(), if stereo { inputs.add(1).read() } else { inputs.read() }) };
+            (!left_input.is_null() && !right_input.is_null()).then_some(AuBlock {
+                left_input,
+                right_input,
+                left_output,
+                right_output,
+                stereo,
+            })
+        })
+        .flatten();
+    let Some(mut block) = block else {
+        silent.write_silence(frames as usize);
+        return if valid {
+            STATUS_INVALID_ARGUMENT
+        } else {
+            STATUS_INVALID_STATE
+        };
+    };
+    match instance.instance.process_block(&mut block, frames as usize) {
+        BlockOutcome::Processed => STATUS_OK,
+        BlockOutcome::Rejected => STATUS_BUSY,
+    }
+}
+
+/// Stores one finite plain-unit value after converting it to the shared normalized domain.
+fn apply_plain(instance: &Instance, parameter: u32, value: f64) -> bool {
+    let Some(spec) = parameter_spec(parameter).filter(|_| value.is_finite()) else {
+        return false;
+    };
+    instance.parameters.set(parameter, spec.plain_to_normalized(value))
+}
+
+/// Maps the shared parameter kind to the component's unit class.
+const fn kind_code(kind: ParameterKind) -> u32 {
+    match kind {
+        ParameterKind::OutputGain | ParameterKind::BandGain => PARAMETER_KIND_DECIBELS,
+        ParameterKind::Crossover => PARAMETER_KIND_HERTZ,
+        ParameterKind::Width => PARAMETER_KIND_RATIO,
+        ParameterKind::Recovery | ParameterKind::Pan => PARAMETER_KIND_PERCENT,
+        ParameterKind::Switch => PARAMETER_KIND_SWITCH,
+    }
+}
+
+/// Fills plain-unit metadata from the shared parameter registry.
+unsafe extern "C" fn parameter_info(parameter: u32, info: *mut AuParameterInfo) -> i32 {
+    let Some(spec) = parameter_spec(parameter) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if info.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        let mut name = [0; PARAMETER_NAME_BYTES];
+        for (target, byte) in name.iter_mut().zip(spec.title.bytes().take(PARAMETER_NAME_BYTES - 1)) {
+            *target = byte.cast_signed();
+        }
+        let range = spec.range();
+        // SAFETY: checked non-null above, and the component owns the writable result.
+        unsafe {
+            info.write(AuParameterInfo {
+                name,
+                minimum: range.minimum,
+                maximum: range.maximum,
+                default_value: spec.normalized_to_plain(spec.default_normalized),
+                step: range.step,
+                kind: kind_code(spec.kind),
+            });
+        }
+        STATUS_OK
+    })
+}
+
+/// Reads one parameter in plain units.
+unsafe extern "C" fn get_parameter(instance: *const AuInstance, parameter: u32, value: *mut f64) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    let (Some(spec), Some(normalized)) = (parameter_spec(parameter), instance.instance.parameters.get(parameter))
+    else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if value.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    // SAFETY: checked non-null above, and the component owns the writable result.
+    unsafe { value.write(spec.normalized_to_plain(normalized)) };
+    STATUS_OK
+}
+
+/// Writes one finite plain-unit parameter value.
+unsafe extern "C" fn set_parameter(instance: *const AuInstance, parameter: u32, value: f64) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if apply_plain(&instance.instance, parameter, value) {
+        STATUS_OK
+    } else {
+        STATUS_INVALID_ARGUMENT
+    }
+}
+
+/// Serializes the versioned state into Rust-owned bytes.
+unsafe extern "C" fn save_state(instance: *const AuInstance, bytes: *mut AuBytes) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if bytes.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        let core = &instance.instance;
+        let Ok(saved) = state::save_bytes(&core.parameters, &core.shared, &core.geometry) else {
+            return STATUS_INVALID_STATE;
+        };
+        let saved = Box::into_raw(saved.into_boxed_slice());
+        // SAFETY: checked non-null above. `free_bytes` reconstructs the same boxed slice.
+        unsafe {
+            bytes.write(AuBytes {
+                data: saved.cast::<u8>(),
+                length: saved.len(),
+            });
+        }
+        STATUS_OK
+    })
+}
+
+/// Releases bytes returned by `save_state`.
+unsafe extern "C" fn free_bytes(bytes: AuBytes) {
+    if bytes.data.is_null() {
+        return;
+    }
+    // SAFETY: `save_state` produced this pointer and length from a boxed slice that was not freed yet.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes.data, bytes.length)) });
+}
+
+/// Restores the versioned state transactionally. A rejected state leaves the instance unchanged.
+unsafe extern "C" fn restore_state(instance: *const AuInstance, data: *const u8, length: usize) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if data.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        // SAFETY: the component passes `length` readable bytes that stay alive for this call.
+        let bytes = unsafe { std::slice::from_raw_parts(data, length) };
+        let core = &instance.instance;
+        if state::restore_bytes(bytes, &core.parameters, &core.shared, &core.geometry).is_ok() {
+            STATUS_OK
+        } else {
+            STATUS_INVALID_STATE
+        }
+    })
+}
+
+/// Reads the last accepted logical editor size of a live instance.
+unsafe extern "C" fn editor_size(token: u64, width: *mut u32, height: *mut u32) -> i32 {
+    if width.is_null() || height.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        let Some(instance) = lookup(token) else {
+            return STATUS_INVALID_STATE;
+        };
+        let size = instance.instance.geometry.snapshot();
+        // SAFETY: both outputs were checked non-null and are owned by the component.
+        unsafe {
+            width.write(size.width.round() as u32);
+            height.write(size.height.round() as u32);
+        }
+        STATUS_OK
+    })
+}
+
+/// Attaches the editor to the component's container view.
+unsafe extern "C" fn editor_open(token: u64, parent: *mut c_void, width: u32, height: u32, host: *const AuHost) -> i32 {
+    // SAFETY: the component passes a live host callback table or null.
+    let Some(host) = (unsafe { host.as_ref() }).copied() else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if parent.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        #[cfg(feature = "editor")]
+        {
+            let Some(instance) = lookup(token) else {
+                return STATUS_INVALID_STATE;
+            };
+            // SAFETY: the component passes a live NSView that outlives `editor_close` for this token.
+            unsafe { editor::open(&instance, parent, width, height, host) }
+        }
+        #[cfg(not(feature = "editor"))]
+        {
+            let _ = (token, width, height, host);
+            STATUS_INVALID_STATE
+        }
+    })
+}
+
+/// Applies the container's new size to an open editor.
+unsafe extern "C" fn editor_resize(token: u64, width: u32, height: u32) -> i32 {
+    contain_panic(STATUS_PANICKED, || {
+        #[cfg(feature = "editor")]
+        {
+            editor::resize(token, width, height)
+        }
+        #[cfg(not(feature = "editor"))]
+        {
+            let _ = (token, width, height);
+            STATUS_INVALID_STATE
+        }
+    })
+}
+
+/// Closes the editor of a token, balancing open gestures.
+unsafe extern "C" fn editor_close(token: u64) {
+    contain_panic((), || {
+        #[cfg(feature = "editor")]
+        editor::close(token);
+        #[cfg(not(feature = "editor"))]
+        let _ = token;
+    });
+}
