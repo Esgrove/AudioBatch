@@ -114,7 +114,12 @@ Rejecting only `setValue` would be insufficient because `setValueNotifyingHost` 
 
 Crossovers are ordered and separated by a minimum one-third-octave ratio.
 The processor, DSP, and editor use the same ordering helper.
-Host parameters are sampled by block, and DSP changes take effect at convolution partition boundaries with smoothing.
+Host parameters are sampled by block.
+Gain, Width, Recover, Pan, Solo, and Delta glides start at the first sample of the block that changed them,
+even when that block begins partway through a convolution partition,
+so their timing does not depend on how the host splits its blocks.
+[`SmoothedGain`](src/dsp/SmoothedGain.h) delays the glide by the samples already buffered in the partition.
+Crossover changes take effect at partition boundaries.
 The plugin does not implement a separate sample-accurate VST3 parameter-queue engine.
 
 Width and Recover use their own APVTS slider attachments, not a gain-derived Width macro.

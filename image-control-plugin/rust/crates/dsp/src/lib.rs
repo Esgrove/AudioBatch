@@ -29,7 +29,7 @@ use monitoring::{AnalysisSample, Monitoring};
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DisplayConfiguration, DisplayPreferences,
 };
-pub use multiband::{BandControls, MultibandError, MultibandImager};
+pub use multiband::{BandControls, ControlOffsets, MultibandError, MultibandImager};
 pub use particles::SpatialParticle;
 pub use particles::{
     ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, contrast_curve, frequency_to_share, share_to_frequency,
@@ -84,6 +84,8 @@ struct Ramp {
     target: f32,
     step: f32,
     remaining: u32,
+    /// Target, ramp length, and remaining frames before a delayed retarget starts.
+    pending: Option<(f32, u32, u32)>,
 }
 
 impl Parameters {
@@ -304,10 +306,10 @@ impl Imager {
     pub fn reset(&mut self) {
         self.shared.invalidate_monitoring();
         self.begin_block();
-        self.gain = Ramp::new(self.gain.target);
-        self.width = Ramp::new(self.width.target);
-        self.delta_blend = Ramp::new(self.delta_blend.target);
-        self.mono_blend = Ramp::new(self.mono_blend.target);
+        self.gain = Ramp::new(self.gain.final_target());
+        self.width = Ramp::new(self.width.final_target());
+        self.delta_blend = Ramp::new(self.delta_blend.final_target());
+        self.mono_blend = Ramp::new(self.mono_blend.final_target());
         if let Some(multiband) = &mut self.multiband {
             multiband.reset();
         }
@@ -357,7 +359,19 @@ impl Imager {
     }
 
     /// Samples atomic targets once at the start of a host block.
+    /// Band and output ramps start at the buffered input partition, and the Mono fold at the block start.
     pub fn begin_block(&mut self) {
+        self.begin(None);
+    }
+
+    /// Samples atomic targets once at the start of a host block.
+    /// Each changed control begins to ramp at its offset within the block, independently of the host block size.
+    pub fn begin_block_at(&mut self, offsets: &ControlOffsets) {
+        self.begin(Some(offsets));
+    }
+
+    /// Applies the block's targets, with event offsets when the host supplied them.
+    fn begin(&mut self, offsets: Option<&ControlOffsets>) {
         let parameters = self.shared.parameters();
         let bypass = self.shared.bypass.load(Ordering::Relaxed);
         self.gain
@@ -368,14 +382,19 @@ impl Imager {
             f32::from(!bypass && self.shared.delta.load(Ordering::Relaxed)),
             self.ramp_samples,
         );
-        self.mono_blend
-            .set_target(f32::from(self.shared.mono.load(Ordering::Relaxed)), self.ramp_samples);
+        self.mono_blend.set_target_after(
+            f32::from(self.shared.mono.load(Ordering::Relaxed)),
+            self.ramp_samples,
+            offsets.map_or(0, |offsets| offsets.mono),
+        );
         if let Some(multiband) = &mut self.multiband {
-            let _ = multiband.set_output_controls(
-                if bypass { 1.0 } else { parameters.gain },
-                if bypass { 1.0 } else { parameters.width },
-                !bypass && self.shared.delta.load(Ordering::Relaxed),
-            );
+            let gain = if bypass { 1.0 } else { parameters.gain };
+            let width = if bypass { 1.0 } else { parameters.width };
+            let delta = !bypass && self.shared.delta.load(Ordering::Relaxed);
+            let _ = match offsets {
+                Some(offsets) => multiband.set_output_controls_at(gain, width, delta, offsets),
+                None => multiband.set_output_controls(gain, width, delta),
+            };
             let generation = self.shared.monitoring.correlation_generation.load(Ordering::Acquire);
             if generation != self.correlation_generation {
                 multiband.set_correlation_enabled(false);
@@ -412,7 +431,10 @@ impl Imager {
                 )
                 .unwrap_or_default()
             });
-            multiband.set_controls(controls);
+            match offsets {
+                Some(offsets) => multiband.set_controls_at(controls, offsets),
+                None => multiband.set_controls(controls),
+            }
             let _ = multiband.set_crossovers(self.shared.crossovers());
         }
     }
@@ -514,24 +536,59 @@ impl Ramp {
             target: value,
             step: 0.0,
             remaining: 0,
+            pending: None,
+        }
+    }
+
+    /// Returns the value the ramp ends at, including a delayed retarget that has not started.
+    const fn final_target(&self) -> f32 {
+        match self.pending {
+            Some((value, _, _)) => value,
+            None => self.target,
         }
     }
 
     /// Retargets only on an exact control change, retaining the original duration across blocks.
     fn set_target(&mut self, value: f32, samples: u32) {
-        if self.target.to_bits() != value.to_bits() {
-            if samples == 0 {
-                *self = Self::new(value);
-                return;
-            }
-            self.target = value;
-            self.remaining = samples;
-            self.step = (value - self.current) / self.remaining as f32;
+        self.set_target_after(value, samples, 0);
+    }
+
+    /// Retargets after `delay` more frames, replacing a delayed retarget that has not started.
+    fn set_target_after(&mut self, value: f32, samples: u32, delay: u32) {
+        if self.final_target().to_bits() == value.to_bits() {
+            return;
+        }
+        if delay == 0 {
+            self.pending = None;
+            self.start(value, samples);
+        } else {
+            self.pending = Some((value, samples, delay));
         }
     }
 
+    /// Starts a ramp from the current value.
+    fn start(&mut self, value: f32, samples: u32) {
+        if samples == 0 {
+            *self = Self::new(value);
+            return;
+        }
+        self.target = value;
+        self.remaining = samples;
+        self.step = (value - self.current) / self.remaining as f32;
+    }
+
     /// Advances once per frame and lands exactly on the requested target.
+    /// A delayed retarget starts on the frame its delay counts down to.
     fn next(&mut self) -> f32 {
+        if let Some((value, samples, delay)) = &mut self.pending {
+            if *delay == 0 {
+                let (value, samples) = (*value, *samples);
+                self.pending = None;
+                self.start(value, samples);
+            } else {
+                *delay -= 1;
+            }
+        }
         if self.remaining != 0 {
             self.remaining -= 1;
             self.current = if self.remaining == 0 {

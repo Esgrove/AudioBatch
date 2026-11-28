@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use image_control_dsp::{BandControls, MultibandImager};
+use image_control_dsp::{BandControls, ControlOffsets, MultibandImager};
 
 /// Constructs validated test controls without weakening finite-value validation.
 fn control(mid: f32, side: f32, width: f32, recover: f32, pan: f32, solo: bool) -> BandControls {
@@ -235,6 +235,65 @@ fn individual_solos_isolate_the_four_expected_frequency_regions() {
             } else {
                 assert!(power < 1.0e-6, "frequency {frequency} in band {solo_band}: {power}");
             }
+        }
+    }
+}
+
+/// Renders through host blocks and changes every band control at `change_frame`,
+/// passing the change's offset within its block as a host with sample-accurate events does.
+fn render_with_change(
+    imager: &mut MultibandImager,
+    input: &[[f32; 2]],
+    blocks: &[usize],
+    change_frame: usize,
+    changed: [BandControls; 4],
+) -> Vec<[f32; 2]> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut start = 0;
+    for &block in blocks.iter().cycle() {
+        if start == input.len() {
+            break;
+        }
+        let end = (start + block).min(input.len());
+        if (start..end).contains(&change_frame) {
+            let offset = (change_frame - start) as u32;
+            let offsets = ControlOffsets {
+                bands: [[offset; 5]; 4],
+                solo: offset,
+                ..ControlOffsets::default()
+            };
+            imager.set_controls_at(changed, &offsets);
+        }
+        let block = input.get(start..end).expect("block within input");
+        output.extend(block.iter().map(|&frame| imager.process_frame(frame)));
+        start = end;
+    }
+    output
+}
+
+/// A control change at a sample offset produces the same output for every host block size,
+/// because its ramp starts at that sample rather than at a block or partition boundary.
+#[test]
+fn automation_offsets_do_not_depend_on_host_block_sizes() {
+    let input = signal(12_000);
+    let changed = std::array::from_fn(|band| control(0.5, (band as f32).mul_add(0.3, 0.4), 0.3, 0.5, 0.4, band == 2));
+    let block_sets: [&[usize]; 4] = [&[32], &[256], &[511], &[1, 17, 257, 63]];
+    let outputs: Vec<_> = block_sets
+        .iter()
+        .map(|blocks| {
+            let mut imager = MultibandImager::new(48_000.0).expect("rate");
+            imager.set_offline(true).expect("offline");
+            imager.reset();
+            render_with_change(&mut imager, &input, blocks, 5003, changed)
+        })
+        .collect();
+    for (index, other) in outputs.iter().enumerate().skip(1) {
+        for (frame, (first, second)) in outputs[0].iter().zip(other).enumerate() {
+            assert_eq!(
+                first.map(f32::to_bits),
+                second.map(f32::to_bits),
+                "block set {index} differs at frame {frame}"
+            );
         }
     }
 }

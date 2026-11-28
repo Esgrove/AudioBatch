@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
-use image_control_dsp::{Parameters as DspParameters, SharedState};
+use image_control_dsp::{ControlOffsets, Parameters as DspParameters, SharedState};
 use serde::{Deserialize, Serialize};
 
 /// Stable output gain id, expressed in -24 through +12 dB.
@@ -150,6 +150,43 @@ pub struct Snapshot {
     pub delta: f64,
     /// Normalized final mono fold switch.
     pub mono: f64,
+}
+
+/// Frame offset of each parameter's last host event within the current block, zero without an event.
+/// Built on the audio thread from the block's events without allocation.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ParameterOffsets([u32; PARAMETER_COUNT]);
+
+impl ParameterOffsets {
+    /// Records the offset of a later event of a known parameter. Unknown ids are ignored.
+    pub fn record(&mut self, id: u32, offset: u32) {
+        if let Some(slot) = self.0.get_mut(id as usize) {
+            *slot = offset;
+        }
+    }
+
+    /// Returns the offset recorded for a parameter, zero without an event.
+    #[must_use]
+    pub fn get(&self, id: u32) -> u32 {
+        self.0.get(id as usize).copied().unwrap_or_default()
+    }
+
+    /// Maps parameter offsets to the DSP controls they drive.
+    /// Bypass switches every band and output control, so a later bypass event moves their start too.
+    /// Solo of any band changes every band's audibility, so the latest Solo event applies to all.
+    #[must_use]
+    pub fn control_offsets(&self) -> ControlOffsets {
+        let bypass = self.get(BYPASS_PARAMETER);
+        let band = |band: usize, field: usize| band_parameter_id(band, field).map_or(0, |id| self.get(id));
+        ControlOffsets {
+            bands: std::array::from_fn(|index| std::array::from_fn(|field| band(index, field).max(bypass))),
+            solo: (0..4).map(|index| band(index, 5)).max().unwrap_or_default().max(bypass),
+            gain: self.get(GAIN_PARAMETER).max(bypass),
+            width: bypass,
+            delta: self.get(DELTA_PARAMETER).max(bypass),
+            mono: self.get(MONO_PARAMETER),
+        }
+    }
 }
 
 /// Authoritative per-parameter atomics shared with host interfaces and the editor.
@@ -730,7 +767,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::{BandSnapshot, Parameters, Snapshot};
+    use super::{BandSnapshot, ParameterOffsets, Parameters, Snapshot};
 
     /// Builds a valid snapshot with every normalized value equal.
     fn uniform(value: f64) -> Snapshot {
@@ -784,6 +821,32 @@ mod tests {
         writer.join().expect("writer");
         assert!(coherent > 0, "no read completed between restores");
         assert_eq!(torn, 0, "{torn} sampled control sets mixed two restores");
+    }
+
+    /// Each control starts at its own parameter's event, a later Bypass event moves every bypassed control,
+    /// and the latest Solo event moves every band's audibility.
+    #[test]
+    fn parameter_offsets_map_to_the_controls_they_drive() {
+        let mut offsets = ParameterOffsets::default();
+        offsets.record(super::GAIN_PARAMETER, 10);
+        offsets.record(super::band_parameter_id(1, 2).expect("Width"), 20);
+        offsets.record(super::band_parameter_id(3, 5).expect("Solo"), 30);
+        offsets.record(super::MONO_PARAMETER, 40);
+        offsets.record(31, 50);
+        let controls = offsets.control_offsets();
+        assert_eq!(controls.gain, 10);
+        assert_eq!(controls.bands[1][2], 20);
+        assert_eq!(controls.bands[0][2], 0);
+        assert_eq!(controls.solo, 30);
+        assert_eq!(controls.mono, 40);
+        offsets.record(super::BYPASS_PARAMETER, 25);
+        let controls = offsets.control_offsets();
+        assert_eq!(controls.gain, 25);
+        assert_eq!(controls.bands[1][2], 25);
+        assert_eq!(controls.bands[0][0], 25);
+        assert_eq!(controls.solo, 30);
+        assert_eq!(controls.width, 25);
+        assert_eq!(controls.mono, 40);
     }
 
     /// A read while a restore stores its values is rejected, and the read after it sees the restored state.

@@ -536,6 +536,43 @@ TEST(Imager, CentringThePansAgainRestoresTheBitExactPassThrough)
     }
 }
 
+TEST(Imager, AControlChangeGlidesFromTheFirstSampleOfItsBlock)
+{
+    // The change lands 204 samples into a partition. The shifted run moves input and change to a partition start,
+    // so both glides start at the change only if neither starts at its partition's first sample.
+    constexpr int samples = 12'000;
+    constexpr int change = 4300;
+    constexpr int shift = 52;
+    constexpr BandWidths narrowed {0.0F, 0.0F, 0.0F, 0.0F};
+    const auto left = makeNoise(0.8F, samples, 41);
+    const auto right = makeNoise(0.8F, samples, 42);
+    const auto render = [&](const int delay) {
+        std::vector<float> shiftedLeft(static_cast<std::size_t>(delay), 0.0F);
+        std::vector<float> shiftedRight(static_cast<std::size_t>(delay), 0.0F);
+        shiftedLeft.insert(shiftedLeft.end(), left.begin(), left.end());
+        shiftedRight.insert(shiftedRight.end(), right.begin(), right.end());
+        auto buffer = makeBuffer({shiftedLeft, shiftedRight});
+        MultibandImager imager;
+        imager.prepare(TEST_SAMPLE_RATE, 2, DEFAULT_CROSSOVERS);
+        juce::AudioBuffer<float> before(buffer.getArrayOfWritePointers(), 2, 0, change + delay);
+        juce::AudioBuffer<float> after(
+            buffer.getArrayOfWritePointers(), 2, change + delay, buffer.getNumSamples() - change - delay
+        );
+        processInBlocks(imager, before);
+        imager.setWidths(narrowed);
+        processInBlocks(imager, after);
+        return buffer;
+    };
+    const auto unshifted = render(0);
+    const auto shifted = render(shift);
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = LATENCY; sample < samples; ++sample) {
+            ASSERT_NEAR(unshifted.getSample(channel, sample), shifted.getSample(channel, sample + shift), 1.0e-5)
+                << "channel " << channel << " sample " << sample;
+        }
+    }
+}
+
 TEST(Imager, MonoIgnoredStereoControlsPreserveExactNeutralAndDeltaAcrossAutomationAndReset)
 {
     constexpr int samples {12'000};

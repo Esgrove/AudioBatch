@@ -29,6 +29,24 @@ pub struct BandControls {
     solo: bool,
 }
 
+/// Frame offsets, counted from the start of the current host block, at which new control targets begin to ramp.
+/// An offset beyond the partition being filled carries into later partitions.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ControlOffsets {
+    /// Mid, Side, Width, Recover, and Pan of each band.
+    pub bands: [[u32; 5]; 4],
+    /// Solo-derived audibility of every band.
+    pub solo: u32,
+    /// Output gain.
+    pub gain: u32,
+    /// Output Width.
+    pub width: u32,
+    /// Delta blend.
+    pub delta: u32,
+    /// Final mono fold, which `Imager` applies after the bands.
+    pub mono: u32,
+}
+
 /// Streaming audio-thread processor with fixed buffers and background crossover replacement.
 pub struct MultibandImager {
     worker: KernelWorker,
@@ -79,12 +97,26 @@ struct BandSample {
 }
 
 /// Allocation-free retargetable ramp, advancing exactly once per computed output sample.
+/// A retarget can wait a number of samples, so a host event's ramp starts at its own sample.
 #[derive(Clone, Copy)]
 struct ControlRamp {
     current: f32,
     target: f32,
     step: f32,
     remaining: u32,
+    /// Target that replaces `target` once `pending_delay` more samples have advanced.
+    pending: Option<PendingTarget>,
+}
+
+/// A retarget waiting for its start sample.
+#[derive(Clone, Copy)]
+struct PendingTarget {
+    /// New target value.
+    value: f32,
+    /// Ramp length in samples once it starts.
+    samples: u32,
+    /// Samples to advance before the ramp starts.
+    delay: u32,
 }
 
 impl BandControls {
@@ -197,7 +229,30 @@ impl MultibandImager {
         })
     }
 
-    /// Sets finite block targets without allocation. Unchanged targets do not restart their 20 ms ramps.
+    /// Sets finite block targets that begin to ramp at their offsets within the current host block.
+    /// Ramps advance with the buffered input partition, so a delay counts from that partition's first sample.
+    /// Unchanged targets do not restart their 20 ms ramps. Runs without allocation.
+    pub fn set_controls_at(&mut self, controls: [BandControls; 4], offsets: &ControlOffsets) {
+        let any_solo = controls.iter().any(|control| control.solo);
+        let delay = |offset: u32| self.block_position as u32 + offset;
+        let solo = delay(offsets.solo);
+        for ((ramps, control), band) in self.controls.iter_mut().zip(controls).zip(offsets.bands) {
+            let [mid, side, width, recover, pan] = band.map(delay);
+            ramps.mid.set_target_after(control.mid_gain, self.ramp_samples, mid);
+            ramps.side.set_target_after(control.side_gain, self.ramp_samples, side);
+            ramps.width.set_target_after(control.width, self.ramp_samples, width);
+            ramps
+                .recover
+                .set_target_after(control.recover, self.ramp_samples, recover);
+            ramps.pan.set_target_after(control.pan, self.ramp_samples, pan);
+            ramps
+                .audible
+                .set_target_after(f32::from(!any_solo || control.solo), self.ramp_samples, solo);
+        }
+    }
+
+    /// Sets finite block targets that begin to ramp at the start of the buffered input partition.
+    /// Unchanged targets do not restart their 20 ms ramps. Runs without allocation.
     pub fn set_controls(&mut self, controls: [BandControls; 4]) {
         let any_solo = controls.iter().any(|control| control.solo);
         for (ramps, control) in self.controls.iter_mut().zip(controls) {
@@ -223,6 +278,22 @@ impl MultibandImager {
         self.output_gain.set_target(gain, self.ramp_samples);
         self.output_width.set_target(width, self.ramp_samples);
         self.delta.set_target(f32::from(delta), self.ramp_samples);
+        true
+    }
+
+    /// Sets output targets that begin to ramp at their offsets within the current host block,
+    /// with the same validation as `set_output_controls`.
+    pub fn set_output_controls_at(&mut self, gain: f32, width: f32, delta: bool, offsets: &ControlOffsets) -> bool {
+        if !gain.is_finite() || !width.is_finite() || !(0.0..=16.0).contains(&gain) || !(0.0..=2.0).contains(&width) {
+            return false;
+        }
+        let position = self.block_position as u32;
+        self.output_gain
+            .set_target_after(gain, self.ramp_samples, position + offsets.gain);
+        self.output_width
+            .set_target_after(width, self.ramp_samples, position + offsets.width);
+        self.delta
+            .set_target_after(f32::from(delta), self.ramp_samples, position + offsets.delta);
         true
     }
 
@@ -319,7 +390,7 @@ impl MultibandImager {
             ramps.settle();
         }
         for ramp in [&mut self.output_gain, &mut self.output_width, &mut self.delta] {
-            *ramp = ControlRamp::new(ramp.target);
+            *ramp = ControlRamp::new(ramp.final_target());
         }
         self.block_position = 0;
         self.delay_position = 0;
@@ -441,8 +512,11 @@ impl MultibandImager {
             for ramps in &mut self.controls {
                 ramps.advance_partition();
             }
+            // Settled ramps stay unchanged. A retarget pending for a later partition counts down its delay.
             for _ in 0..PARTITION_SIZE {
+                self.output_gain.next();
                 self.output_width.next();
+                self.delta.next();
             }
         } else {
             self.mix_partition(stereo, recovering);
@@ -695,7 +769,7 @@ impl BandRamps {
             &mut self.pan,
             &mut self.audible,
         ] {
-            *ramp = ControlRamp::new(ramp.target);
+            *ramp = ControlRamp::new(ramp.final_target());
         }
     }
 
@@ -708,7 +782,13 @@ impl BandRamps {
 
     /// Includes current and target ramps, keeping activation and deactivation histories continuous.
     fn recovering(&self) -> bool {
-        self.width.current.min(self.width.target) < 1.0 && self.recover.current.max(self.recover.target) > 0.0
+        self.width.current.min(self.width.target).min(self.width.final_target()) < 1.0
+            && self
+                .recover
+                .current
+                .max(self.recover.target)
+                .max(self.recover.final_target())
+                > 0.0
     }
 
     /// Advances ineffective control ramps even when exact-neutral output needs no filter outputs.
@@ -732,24 +812,60 @@ impl ControlRamp {
             target: value,
             step: 0.0,
             remaining: 0,
+            pending: None,
+        }
+    }
+
+    /// Returns the value the ramp ends at, including a retarget that has not started yet.
+    const fn final_target(&self) -> f32 {
+        match self.pending {
+            Some(pending) => pending.value,
+            None => self.target,
         }
     }
 
     /// Retargets from the current value only when a finite block target actually changes.
     fn set_target(&mut self, value: f32, samples: u32) {
-        if value.to_bits() != self.target.to_bits() {
-            if samples == 0 {
-                *self = Self::new(value);
-                return;
-            }
-            self.target = value;
-            self.remaining = samples;
-            self.step = (value - self.current) / self.remaining as f32;
+        self.set_target_after(value, samples, 0);
+    }
+
+    /// Retargets once `delay` more samples have advanced, replacing any retarget that has not started.
+    /// A value equal to the final target changes nothing, so an unchanged control never restarts its ramp.
+    fn set_target_after(&mut self, value: f32, samples: u32, delay: u32) {
+        if value.to_bits() == self.final_target().to_bits() {
+            return;
+        }
+        if delay == 0 {
+            self.pending = None;
+            self.start(value, samples);
+        } else {
+            self.pending = Some(PendingTarget { value, samples, delay });
         }
     }
 
+    /// Starts a ramp from the current value.
+    fn start(&mut self, value: f32, samples: u32) {
+        if samples == 0 {
+            *self = Self::new(value);
+            return;
+        }
+        self.target = value;
+        self.remaining = samples;
+        self.step = (value - self.current) / self.remaining as f32;
+    }
+
     /// Advances once and lands exactly at the target to permit exact-neutral copy after settling.
+    /// A pending retarget starts on the sample its delay counts down to.
     fn next(&mut self) -> f32 {
+        if let Some(pending) = &mut self.pending {
+            if pending.delay == 0 {
+                let PendingTarget { value, samples, .. } = *pending;
+                self.pending = None;
+                self.start(value, samples);
+            } else {
+                pending.delay -= 1;
+            }
+        }
         if self.remaining != 0 {
             self.remaining -= 1;
             self.current = if self.remaining == 0 {
@@ -761,9 +877,16 @@ impl ControlRamp {
         self.current
     }
 
-    /// Tests exact settled identity, which is safe because output copies original samples rather than cancelling bands.
+    /// Tests exact settled identity through the next partition,
+    /// which is safe because output copies original samples rather than cancelling bands.
+    /// A retarget that starts within the next partition keeps the ramp unsettled. A later one does not,
+    /// so a block's offset event does not change how the partitions before it are processed.
     const fn settled_at(&self, value: f32) -> bool {
-        self.remaining == 0 && self.current.to_bits() == value.to_bits()
+        let pending_starts_later = match self.pending {
+            Some(pending) => pending.delay >= PARTITION_SIZE as u32,
+            None => true,
+        };
+        self.remaining == 0 && pending_starts_later && self.current.to_bits() == value.to_bits()
     }
 }
 

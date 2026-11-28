@@ -9,6 +9,7 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/CrossoverDesign.h"
 #include "dsp/PartitionedConvolver.h"
+#include "dsp/SmoothedGain.h"
 #include "Parameters.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -34,9 +35,6 @@ constexpr double GAIN_SMOOTHING_SECONDS {0.02};
 /// The background thread that designs kernels while the crossovers move during real-time playback.
 /// Defined in MultibandImager.cpp, its only user.
 class KernelDesignThread;
-
-/// Linear gain or pan that glides to its target over GAIN_SMOOTHING_SECONDS.
-using SmoothedGain = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;
 
 /// Multiband mid/side processing with linear-phase crossovers.
 ///

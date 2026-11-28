@@ -10,6 +10,7 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/CrossoverDesign.h"
 #include "dsp/PartitionedConvolver.h"
+#include "dsp/SmoothedGain.h"
 #include "Parameters.h"
 
 #include <algorithm>
@@ -420,7 +421,7 @@ void MultibandImager::setCrossovers(const Crossovers& crossovers, const bool off
 /// The change glides over GAIN_SMOOTHING_SECONDS, so toggling it does not click.
 void MultibandImager::setDelta(const bool delta)
 {
-    deltaSmoother.setTargetValue(delta ? 1.0F : 0.0F);
+    deltaSmoother.setTargetValueAfter(delta ? 1.0F : 0.0F, blockPosition);
 }
 
 /// Sets the linear target gains of the mid and side of each band and of the output.
@@ -428,10 +429,10 @@ void MultibandImager::setDelta(const bool delta)
 void MultibandImager::setGains(const BandGains& midGains, const BandGains& sideGains, const float outputGain)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-        midGainSmoothers[band].setTargetValue(midGains[band]);
-        sideGainSmoothers[band].setTargetValue(sideGains[band]);
+        midGainSmoothers[band].setTargetValueAfter(midGains[band], blockPosition);
+        sideGainSmoothers[band].setTargetValueAfter(sideGains[band], blockPosition);
     }
-    outputGainSmoother.setTargetValue(outputGain);
+    outputGainSmoother.setTargetValueAfter(outputGain, blockPosition);
 }
 
 /// Sets the target pan of each band, from -1 for fully left through 0 for the centre to 1 for fully right.
@@ -439,7 +440,7 @@ void MultibandImager::setGains(const BandGains& midGains, const BandGains& sideG
 void MultibandImager::setPans(const BandPans& pans)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-        panSmoothers[band].setTargetValue(pans[band]);
+        panSmoothers[band].setTargetValueAfter(pans[band], blockPosition);
     }
 }
 
@@ -448,7 +449,7 @@ void MultibandImager::setWidths(const BandWidths& widths)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         const float width = std::isfinite(widths[band]) ? std::clamp(widths[band], 0.0F, WIDTH_MAX) : 1.0F;
-        widthSmoothers[band].setTargetValue(width);
+        widthSmoothers[band].setTargetValueAfter(width, blockPosition);
     }
 }
 
@@ -457,7 +458,7 @@ void MultibandImager::setRecoveries(const BandRecoveries& recoveries)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         const float recovery = std::isfinite(recoveries[band]) ? std::clamp(recoveries[band], 0.0F, RECOVER_MAX) : 0.0F;
-        recoverySmoothers[band].setTargetValue(recovery);
+        recoverySmoothers[band].setTargetValueAfter(recovery, blockPosition);
     }
 }
 
@@ -466,7 +467,7 @@ void MultibandImager::setRecoveries(const BandRecoveries& recoveries)
 void MultibandImager::setSolos(const BandGains& audible)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-        soloSmoothers[band].setTargetValue(audible[band]);
+        soloSmoothers[band].setTargetValueAfter(audible[band], blockPosition);
     }
 }
 

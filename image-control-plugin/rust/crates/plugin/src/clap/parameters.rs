@@ -15,7 +15,9 @@ use clack_plugin::stream::{InputStream, OutputStream};
 use clack_plugin::utils::Cookie;
 
 use super::{AudioProcessor, MainThread};
-use crate::params::{BYPASS_PARAMETER, PARAMETER_COUNT, ParameterKind, ParameterSpec, Parameters, parameter_spec};
+use crate::params::{
+    BYPASS_PARAMETER, PARAMETER_COUNT, ParameterKind, ParameterOffsets, ParameterSpec, Parameters, parameter_spec,
+};
 
 /// Maximum inspected events in one process or parameter-flush callback.
 /// This policy bounds work even for pathological hosts independently of their block size.
@@ -30,8 +32,9 @@ pub(super) fn apply_plain(parameters: &Parameters, id: u32, value: f64) -> bool 
 }
 
 /// Visits a bounded event prefix and keeps each parameter's last valid global value at block rate.
+/// Returns each applied value's event time within the block, which is zero for flushes without a block.
 /// Per-note events and modulation are unsupported and never advertised by metadata.
-pub(super) fn apply_events(parameters: &Parameters, events: &InputEvents, frames: Option<u32>) {
+pub(super) fn apply_events(parameters: &Parameters, events: &InputEvents, frames: Option<u32>) -> ParameterOffsets {
     let mut final_values = [None; PARAMETER_COUNT];
     for index in 0..events.len().min(MAXIMUM_INPUT_EVENTS as u32) {
         let Some(event) = events.get(index) else {
@@ -53,14 +56,18 @@ pub(super) fn apply_events(parameters: &Parameters, events: &InputEvents, frames
             continue;
         }
         if let Some(slot) = value.param_id().and_then(|id| final_values.get_mut(id.get() as usize)) {
-            *slot = Some(value.value());
+            *slot = Some((value.value(), value.header().time()));
         }
     }
+    let mut offsets = ParameterOffsets::default();
     for (id, value) in final_values.into_iter().enumerate() {
-        if let Some(value) = value {
-            apply_plain(parameters, id as u32, value);
+        if let Some((value, time)) = value
+            && apply_plain(parameters, id as u32, value)
+        {
+            offsets.record(id as u32, if frames.is_some() { time } else { 0 });
         }
     }
+    offsets
 }
 
 /// Constructs metadata from the authoritative parameter registry without duplicating any parameter ranges.
@@ -119,7 +126,7 @@ impl PluginMainThreadParams for MainThread<'_> {
 
     /// Applies stopped automation without touching unprepared DSP history.
     fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
-        apply_events(&self.shared.instance.parameters, input, None);
+        let _ = apply_events(&self.shared.instance.parameters, input, None);
         #[cfg(feature = "editor")]
         self.shared.edits.flush(output, &self.shared.instance.parameters);
         #[cfg(not(feature = "editor"))]
@@ -130,7 +137,7 @@ impl PluginMainThreadParams for MainThread<'_> {
 impl PluginAudioProcessorParams for AudioProcessor<'_> {
     /// Applies active flushes through atomics only, with the next audio block sampling the new targets.
     fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
-        apply_events(&self.shared.instance.parameters, input, None);
+        let _ = apply_events(&self.shared.instance.parameters, input, None);
         #[cfg(feature = "editor")]
         self.shared.edits.flush(output, &self.shared.instance.parameters);
         #[cfg(not(feature = "editor"))]
@@ -247,7 +254,13 @@ mod tests {
             event(4, 0, f64::NAN),
             event(5, 0, 12.0),
         ];
-        apply_events(&parameters, &InputEvents::from_buffer(&events), Some(5));
+        let offsets = apply_events(&parameters, &InputEvents::from_buffer(&events), Some(5));
+        assert_eq!(offsets.get(0), 3, "the applied value's event time is its ramp start");
+        assert_eq!(
+            offsets.get(1),
+            0,
+            "a parameter without an event starts at the block start"
+        );
         assert_eq!(
             parameters.get(0),
             Some(
@@ -263,7 +276,7 @@ mod tests {
         let events = vec![event(0, 0, -24.0); MAXIMUM_INPUT_EVENTS + 1];
         let mut events = events;
         events[MAXIMUM_INPUT_EVENTS] = event(0, 0, 12.0);
-        apply_events(&parameters, &InputEvents::from_buffer(&events), Some(0));
+        let _ = apply_events(&parameters, &InputEvents::from_buffer(&events), Some(0));
         assert_eq!(parameters.get(0), Some(0.0));
         let targeted = [ParamValueEvent::new(
             0,
@@ -271,7 +284,7 @@ mod tests {
             Pckn::new(0u16, 0u16, 60u16, 1u32),
             12.0,
         )];
-        apply_events(&parameters, &InputEvents::from_buffer(&targeted), None);
+        let _ = apply_events(&parameters, &InputEvents::from_buffer(&targeted), None);
         assert_eq!(parameters.get(0), Some(0.0));
     }
 

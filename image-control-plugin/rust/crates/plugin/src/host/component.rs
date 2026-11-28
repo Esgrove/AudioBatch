@@ -25,6 +25,7 @@ use vst3::{Class, ComPtr, ComRef};
 
 use super::enums::{to_i32, to_u32};
 use super::state;
+use crate::params::ParameterOffsets;
 use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 use crate::strings_utf16;
 use notifications::LatencyNotifications;
@@ -102,11 +103,13 @@ impl Component {
         unsafe { self.latency_notifications.flush(&self.handler) };
     }
 
-    /// Applies each queue's final finite point at block rate, including zero-sample flushes.
-    fn apply_automation(&self, changes: *mut IParameterChanges) {
+    /// Applies each queue's final finite point at block rate, including zero-sample flushes,
+    /// and returns the points' sample offsets, clamped to the block.
+    fn apply_automation(&self, changes: *mut IParameterChanges, frames: i32) -> ParameterOffsets {
+        let mut offsets = ParameterOffsets::default();
         // SAFETY: VST3 provides a valid changes object for this callback, or null.
         let Some(changes) = (unsafe { ComRef::from_raw(changes) }) else {
-            return;
+            return offsets;
         };
         // SAFETY: the changes object remains alive until process returns.
         let count = unsafe { changes.getParameterCount() }.clamp(0, MAXIMUM_PARAMETER_QUEUES);
@@ -123,10 +126,13 @@ impl Component {
             let mut offset = 0;
             let mut value = 0.0;
             // SAFETY: the final point index is in range and both output slots are writable.
-            if unsafe { queue.getPoint(count - 1, &raw mut offset, &raw mut value) } == kResultOk {
-                self.parameters.set(id, value);
+            if unsafe { queue.getPoint(count - 1, &raw mut offset, &raw mut value) } == kResultOk
+                && self.parameters.set(id, value)
+            {
+                offsets.record(id, offset.clamp(0, (frames - 1).max(0)).cast_unsigned());
             }
         }
+        offsets
     }
 }
 
@@ -369,7 +375,7 @@ impl IAudioProcessorTrait for Component {
         {
             return kInvalidArgument;
         }
-        self.apply_automation(data.inputParameterChanges);
+        let offsets = self.apply_automation(data.inputParameterChanges, data.numSamples);
         if data.numSamples == 0 {
             return kResultOk;
         }
@@ -421,7 +427,10 @@ impl IAudioProcessorTrait for Component {
             right_silent,
             stereo: channels == 2,
         };
-        let silence_flags = match self.instance.process_block(&mut block, data.numSamples as usize) {
+        let silence_flags = match self
+            .instance
+            .process_block(&mut block, data.numSamples as usize, &offsets)
+        {
             BlockOutcome::Processed => 0,
             BlockOutcome::Rejected => (1_u64 << channels) - 1,
         };

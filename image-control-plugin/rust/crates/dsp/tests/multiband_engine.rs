@@ -15,7 +15,75 @@ mod multiband;
 
 use convolver::{KernelSpectra, PartitionedConvolver};
 use crossover::{DEFAULT_CROSSOVERS, PARTITION_SIZE, design_kernels, half_length, order_crossovers};
-use multiband::{BandControls, MultibandImager};
+use multiband::{BandControls, ControlOffsets, MultibandImager};
+
+/// An output change that starts in a later partition leaves the current partition on the exact-neutral copy path,
+/// then ramps to its target from its own sample.
+/// Ramps advance as partitions are computed, so a change starting at input frame 400 reaches the output
+/// from the partition computed after that frame onward, which plays one partition later.
+#[test]
+fn later_offsets_keep_the_current_partition_exact() {
+    let mut changed = MultibandImager::new(48_000.0).expect("imager");
+    let mut reference = MultibandImager::new(48_000.0).expect("imager");
+    changed.reset();
+    reference.reset();
+    let frames = changed.latency_samples() + 2048;
+    let mut outputs = Vec::with_capacity(frames);
+    for index in 0..frames {
+        if index == 100 {
+            let offsets = ControlOffsets {
+                gain: 300,
+                ..ControlOffsets::default()
+            };
+            assert!(changed.set_output_controls_at(0.5, 1.0, false, &offsets));
+        }
+        let phase = index as f32;
+        let frame = [(phase * 0.01).sin() * 0.5, (phase * 0.013).cos() * 0.25];
+        outputs.push((changed.process_frame(frame), reference.process_frame(frame)));
+    }
+    // Partitions computed before input frame 400 play unchanged, bit for bit, through output frame 511.
+    for (index, (actual, expected)) in outputs.iter().enumerate().take(2 * PARTITION_SIZE) {
+        assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits), "frame {index}");
+    }
+    let settled = 400 + PARTITION_SIZE + 960 + 16;
+    let (actual, expected) = outputs.get(settled).copied().expect("settled frame");
+    for (actual, expected) in actual.into_iter().zip(expected) {
+        assert!(
+            expected.mul_add(-0.5, actual).abs() < 1.0e-5,
+            "frame {settled}: {actual} vs {expected}"
+        );
+    }
+}
+
+/// Re-sending unchanged controls with offsets, as every host block does, never restarts a ramp or leaves the exact copy.
+#[test]
+fn unchanged_controls_with_offsets_stay_exact() {
+    let mut offset = MultibandImager::new(48_000.0).expect("imager");
+    let mut reference = MultibandImager::new(48_000.0).expect("imager");
+    offset.reset();
+    reference.reset();
+    let offsets = ControlOffsets {
+        bands: [[37; 5]; 4],
+        solo: 91,
+        gain: 13,
+        width: 7,
+        delta: 300,
+        mono: 0,
+    };
+    for index in 0..offset.latency_samples() + 1024 {
+        if index % 64 == 0 {
+            offset.set_controls_at([BandControls::default(); 4], &offsets);
+            assert!(offset.set_output_controls_at(1.0, 1.0, false, &offsets));
+        }
+        let phase = index as f32;
+        let frame = [(phase * 0.02).sin() * 0.5, (phase * 0.007).cos() * 0.25];
+        assert_eq!(
+            offset.process_frame(frame).map(f32::to_bits),
+            reference.process_frame(frame).map(f32::to_bits),
+            "frame {index}"
+        );
+    }
+}
 
 #[test]
 fn low_level_monitoring_api_publishes_unavailable_until_power_exists() {

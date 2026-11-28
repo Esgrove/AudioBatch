@@ -83,7 +83,10 @@ fn prepared_audio_is_bit_exact_in_both_buffer_modes() {
             left: &mut left_pair,
             right: Some(&mut right_pair),
         };
-        assert_eq!(instance.process_block(&mut block, frames), BlockOutcome::Processed);
+        assert_eq!(
+            instance.process_block(&mut block, frames, &crate::params::ParameterOffsets::default()),
+            BlockOutcome::Processed
+        );
         assert!(left[..latency as usize].iter().all(|sample| *sample == 0.0));
         for index in latency as usize..frames {
             assert_eq!(left[index].to_bits(), input_left[index - latency as usize].to_bits());
@@ -117,7 +120,7 @@ fn rejected_blocks_output_silence_in_both_buffer_modes() {
         };
         let outcome = instance
             .audio
-            .try_with(|_| instance.process_block(&mut block, 3))
+            .try_with(|_| instance.process_block(&mut block, 3, &crate::params::ParameterOffsets::default()))
             .expect("outer admission");
         assert_eq!(outcome, BlockOutcome::Rejected);
         assert!(

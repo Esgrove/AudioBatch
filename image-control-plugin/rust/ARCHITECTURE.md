@@ -157,6 +157,10 @@ without changing saved controls, FIR latency, or the independent final Mono choi
 Gain, Width, Recover, Pan, Solo, output, Delta, and Mono transitions use 20 ms linear ramps.
 Their length is the floor of the double-precision sample-rate/time product, matching the native reference.
 Output trim and Delta advance while computing the next partition, alongside the band controls.
+Each ramp starts at the sample of the host event that changed it, or at its block's first sample without one,
+even when that sample lies partway through a partition, so automation timing does not depend on host block sizes.
+VST3 and CLAP pass each parameter's last event offset in the block, and the AU passes its scheduled offsets.
+Crossover changes still take effect at partition boundaries, and the C++ plugin starts its glides at the same samples.
 Mono remains a final fold on returned samples. Unity compatibility Width never adds a redundant Mid/Side round trip.
 Preparation and reset settle current saved targets before the first audible FIR pre-ring.
 Host automation is block-sampled, with band processing advancing at partition boundaries.

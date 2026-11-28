@@ -8,7 +8,7 @@ use image_control_dsp::{Imager, SharedState};
 
 use crate::editor_geometry::EditorGeometry;
 use crate::host::audio::AudioState;
-use crate::params::Parameters;
+use crate::params::{ParameterOffsets, Parameters};
 
 /// Host-visible sample counts from one successful stopped preparation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -133,14 +133,20 @@ impl Instance {
     /// and the block outputs silence so hosts never play stale or unwritten buffers.
     /// A panic is contained here, poisons the instance, and also outputs silence.
     /// Only that failure path allocates, when the panic payload is created and dropped.
-    pub(super) fn process_block(&self, audio: &mut impl BlockAudio, frames: usize) -> BlockOutcome {
+    /// Each control that a host event changed starts its ramp at that event's offset within the block.
+    pub(super) fn process_block(
+        &self,
+        audio: &mut impl BlockAudio,
+        frames: usize,
+        offsets: &ParameterOffsets,
+    ) -> BlockOutcome {
         // Decaying histories reach the subnormal range after the input stops, so the block flushes them to zero.
         let _guard = image_control_dsp::DenormalGuard::new();
         if !self.poisoned.load(Ordering::Relaxed) {
             let processed = catch_unwind(AssertUnwindSafe(|| {
                 self.audio.try_with(|imager| {
                     self.parameters.publish(&self.shared);
-                    imager.begin_block();
+                    imager.begin_block_at(&offsets.control_offsets());
                     #[cfg(test)]
                     self.panic_if_injected();
                     for index in 0..frames {
@@ -173,7 +179,7 @@ impl Instance {
 mod tests {
     use std::sync::atomic::Ordering;
 
-    use super::{BlockAudio, BlockOutcome, Instance, PreparedProcessing, contain_panic};
+    use super::{BlockAudio, BlockOutcome, Instance, ParameterOffsets, PreparedProcessing, contain_panic};
 
     /// Stereo sample storage for driving the block core directly.
     struct TestBlock {
@@ -206,14 +212,23 @@ mod tests {
             output: vec![[1.0, 1.0]; 64],
         };
         instance.inject_block_panic.store(true, Ordering::Relaxed);
-        assert_eq!(instance.process_block(&mut block, 64), BlockOutcome::Rejected);
+        assert_eq!(
+            instance.process_block(&mut block, 64, &ParameterOffsets::default()),
+            BlockOutcome::Rejected
+        );
         assert!(block.output.iter().flatten().all(|sample| sample.to_bits() == 0));
         assert!(instance.audio.try_with(|_| ()).is_some());
         block.output.fill([1.0, 1.0]);
-        assert_eq!(instance.process_block(&mut block, 64), BlockOutcome::Rejected);
+        assert_eq!(
+            instance.process_block(&mut block, 64, &ParameterOffsets::default()),
+            BlockOutcome::Rejected
+        );
         assert!(block.output.iter().flatten().all(|sample| sample.to_bits() == 0));
         instance.prepare(48_000.0, 2, true, 64).expect("prepared again");
-        assert_eq!(instance.process_block(&mut block, 64), BlockOutcome::Processed);
+        assert_eq!(
+            instance.process_block(&mut block, 64, &ParameterOffsets::default()),
+            BlockOutcome::Processed
+        );
     }
 
     /// Containment returns the fallback for a panic and the result otherwise.

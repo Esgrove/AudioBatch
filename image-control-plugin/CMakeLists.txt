@@ -198,6 +198,7 @@ set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/CrossoverDesign.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/MultibandImager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/MultibandImager.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SmoothedGain.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/PartitionedConvolver.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/PartitionedConvolver.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/BandStrip.cpp"

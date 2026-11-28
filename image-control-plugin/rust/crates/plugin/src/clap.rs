@@ -167,7 +167,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
 
     /// Samples the final finite global event per parameter at block start, then processes paired native buffers.
     fn process(&mut self, _process: Process, mut audio: Audio, events: Events) -> Result<ProcessStatus, PluginError> {
-        parameters::apply_events(
+        let offsets = parameters::apply_events(
             &self.shared.instance.parameters,
             events.input,
             Some(audio.frames_count()),
@@ -213,7 +213,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
             right: right.as_mut(),
         };
         // A rejected block is silence, which CLAP reports as constant output channels.
-        let constant_channels = match self.shared.instance.process_block(&mut block, frames as usize) {
+        let constant_channels = match self
+            .shared
+            .instance
+            .process_block(&mut block, frames as usize, &offsets)
+        {
             BlockOutcome::Processed => 0,
             BlockOutcome::Rejected => (1_u64 << self.channels) - 1,
         };

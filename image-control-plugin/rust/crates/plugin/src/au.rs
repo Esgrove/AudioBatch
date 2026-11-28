@@ -14,7 +14,7 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use crate::params::{PARAMETER_COUNT, ParameterKind, parameter_spec};
+use crate::params::{PARAMETER_COUNT, ParameterKind, ParameterOffsets, parameter_spec};
 use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 use crate::state;
 
@@ -82,6 +82,7 @@ pub const PARAMETER_KIND_PERCENT: u32 = 3;
 pub const PARAMETER_KIND_SWITCH: u32 = 4;
 
 /// Where in the next rendered slice the component received one parameter value, which it already stored.
+/// Render starts that parameter's ramp at the offset while the parameter still holds the value.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct AuParameterEvent {
@@ -438,7 +439,8 @@ impl BlockAudio for AuBlock {
     }
 }
 
-/// Processes one slice through the shared block core with the stored parameter values.
+/// Processes one slice through the shared block core with the stored parameter values,
+/// starting each changed control's ramp at its event's offset within the slice.
 /// Runs on the render thread without allocating, locking, or waiting.
 /// Invalid layouts, unprepared instances, and rejected or panicking blocks output silence.
 unsafe extern "C" fn render(
@@ -480,8 +482,17 @@ unsafe extern "C" fn render(
         stereo,
     };
     // The component stores every value when it receives it, so a later restore or edit is never overridden here.
-    // The events only locate those changes within the slice, which block-rate processing does not use.
-    let _ = (events, event_count);
+    // An event only places the stored value's ramp start, and only while the parameter still holds that value.
+    let mut offsets = ParameterOffsets::default();
+    if !events.is_null() {
+        // SAFETY: the component passes `event_count` initialized events, or null.
+        let events = unsafe { std::slice::from_raw_parts(events, event_count as usize) };
+        for event in events {
+            if stores(&instance.instance, event.parameter, event.value) {
+                offsets.record(event.parameter, event.offset.min(frames.saturating_sub(1)));
+            }
+        }
+    }
     let valid = instance.prepared.load(Ordering::Acquire)
         && channels == instance.channels.load(Ordering::Relaxed)
         && frames <= instance.maximum_frames.load(Ordering::Relaxed)
@@ -508,10 +519,18 @@ unsafe extern "C" fn render(
             STATUS_INVALID_STATE
         };
     };
-    match instance.instance.process_block(&mut block, frames as usize) {
+    match instance.instance.process_block(&mut block, frames as usize, &offsets) {
         BlockOutcome::Processed => STATUS_OK,
         BlockOutcome::Rejected => STATUS_BUSY,
     }
+}
+
+/// Whether a parameter currently holds the value that a plain-unit event stored.
+fn stores(instance: &Instance, parameter: u32, value: f64) -> bool {
+    let (Some(spec), Some(current)) = (parameter_spec(parameter), instance.parameters.get(parameter)) else {
+        return false;
+    };
+    value.is_finite() && spec.snap_normalized(spec.plain_to_normalized(value)).to_bits() == current.to_bits()
 }
 
 /// Stores one finite plain-unit value after converting it to the shared normalized domain.

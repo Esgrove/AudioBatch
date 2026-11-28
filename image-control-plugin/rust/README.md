@@ -180,7 +180,7 @@ Local macOS signing is ad-hoc, not Developer ID signing or notarization.
   It has not been qualified in every host, and state saved by its clap-wrapper builds does not load.
   Clean VST3 or direct CLAP checks do not qualify the AU.
 - Only matching mono-to-mono and stereo-to-stereo main buses and 32-bit floating-point processing are supported.
-  Automation is sampled per host block, not sample-accurate within a block.
+  Each parameter's last host event in a block sets its value, and its ramp starts at that event's sample.
 - Audio preparation supports actual rates from 1 through 2,822,400 Hz.
   Spatial analysis supports 8 through 768 kHz, reporting unavailable outside that range without disabling audio.
 - Presets store sound, excluding Solo, Delta, Bypass, editor preferences, and local history.
