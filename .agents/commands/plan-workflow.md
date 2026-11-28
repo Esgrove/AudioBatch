@@ -31,7 +31,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   such as the shared `fixtures/`, `tests/cli_integration.py`, `tests/gui_controls.json`, and the parity workflow.
   Do not plan implementation-specific expected values or widened tolerances to make divergent results pass.
 - Read the agent instructions of every touched project before planning its changes:
-  `cpp/AGENTS.md`, `rust/AGENTS.md`,
+  root `AGENTS.md`, `cpp/AGENTS.md`, `rust/AGENTS.md`,
   and `image-control-plugin/AGENTS.md`.
 
 ## Task and commit structure
@@ -80,7 +80,8 @@ rather than deferring cleanup to the end:
 - **Docs and comments**: describe current behavior rather than change history,
   use semantic line breaks, and keep README, `ARCHITECTURE.md`, and `AGENTS.md` updates concise and targeted.
 - **Guideline check for larger edits**: when a task adds modules, changes public APIs, or refactors existing code,
-  include a lightweight guideline pass over the changed files matching `.agents/commands/guidelines-review.md`.
+  include a lightweight guideline pass over the changed files matching `.agents/commands/guidelines-review.md`,
+  using the project `AGENTS.md` files, `.agents/rules/code-organization.md`, and `.agents/rules/comments.md` as authority.
 
 ## Final full verification
 

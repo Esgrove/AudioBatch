@@ -11,10 +11,13 @@ Arguments: $ARGUMENTS
 Treat arguments or instructions appended to this command as the requested scope, mode, and constraints.
 If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the text the user wrote after the command.
 Default to the whole repository, fixing issues found by the checks and rerunning affected validation.
-`check-only` runs the checks and reports issues without editing source, configuration, or expectations.
+`check-only` runs non-autofixing checks and reports issues
+without editing tracked source, configuration, lockfiles, or test expectations.
 Do not use autofixing commands in check-only mode. State the selected scope and mode before starting.
 
 ## Scope and preparation
+
+Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: the whole repository, including both applications, ImageControl, and shared tooling.
 - `audiobatch`: both `cpp/` and `rust/`, plus their shared fixtures, test plugin, assets, tests, and tooling.
@@ -36,7 +39,8 @@ Support only macOS and Windows. Run each project's commands from its own directo
    These include the JUCE submodule, CMake, the native C++ toolchain, uv, and the Rust toolchain as applicable.
    Full macOS checks also need Homebrew LLVM and Ninja, nextest, cargo-llvm-cov, cargo-fuzz,
    nightly Rust with Miri and rust-src, and the matching Rust/LLVM runtime required by `rust/rtsan.sh`.
-   Inspect script help for exact requirements. Do not silently install global tools or alter toolchain defaults.
+   Inspect script help for exact requirements.
+   Do not silently install global tools, modify `.env.local` or other local configuration, or alter toolchain defaults.
    Initialize missing submodules or download LFS objects only when permitted, without overwriting local changes.
 3. For application checks, ensure `fixtures/normalization/` contains materialized LFS audio, not pointer files.
    Use the repository's Git LFS setup and `git lfs pull` when downloads are permitted.
@@ -62,6 +66,8 @@ Record those omissions explicitly. Check `.agents/commands/` and `.agents/rules/
 From the repository root, run `uv run --frozen ruff format --check` and `uv run --frozen ruff check` for Python.
 Check shared JSON with the root formatter's jq two-space formatting contract.
 Do not use autofixing pre-commit hooks in a check-only run.
+The format scripts without `--check`, and `lint.sh` without `--check`, apply fixes, so use them only in fix mode.
+In fix mode, run `prek run --all-files` as a final check and review any hook edits before finishing.
 
 For `all` or application scopes, also verify independent expectations from the repository root:
 
@@ -203,6 +209,7 @@ The installed-format comparison benchmark also requires installation and is not 
 
 Wait for every started check and record its exit status.
 Keep passing, failing, blocked, skipped, and diagnostic outcomes distinct, including exact commands and directories.
+Report a check that could not run because of a missing tool, service, or platform as blocked, not passed.
 A successful RTSan wrapper can include verified `BLOCKED` dependency findings. Report those separately,
 not as proof that every production callback is clean or that audio deadlines were met.
 
@@ -213,6 +220,7 @@ In check-only mode, report findings and suggested fixes without applying them.
 Never weaken tests, sanitizer controls, warning policies, or independent expectations to obtain a pass.
 
 Finish with a concise summary of failures first, diagnostics and artifact paths, validation gaps,
+any generated artifacts that were regenerated or replaced,
 and a final `git status --short` comparison identifying any unexpected modifications.
 State which host and architecture were actually checked.
 Do not claim Windows validation from a macOS run, or another architecture from the native run.

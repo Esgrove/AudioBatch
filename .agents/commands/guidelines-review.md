@@ -15,6 +15,8 @@ Default to the whole repository, applying safe fixes. `check-only` reports witho
 
 ## Scope
 
+Accept these scope selectors, case-insensitively:
+
 - `all`, or no scope: all first-party code and configuration in the repository.
 - `audiobatch`: `cpp/` and `rust/` plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific code.
@@ -54,7 +56,8 @@ Preserve unrelated work. Do not stage, commit, clean build directories, or run d
 - Put code in its owning domain and keep reusable helpers in the existing shared topic files.
   Preserve the one-way C++ dependency layering and Rust core/playback separation from GUI and plugin implementations.
 - Keep substantial reusable types in cohesive files without mechanically demanding one type per file.
-  Around 1000 lines is a signal to inspect concerns, not permission for arbitrary splits or tiny new files.
+  Around 1000 lines of non-test code is a signal to inspect concerns,
+  not permission for arbitrary splits or tiny new files.
   Defer large module moves or API redesigns and report them with a concrete reason.
 - Follow C++ access-section, special-member, method, override, and field grouping rules.
   Keep dependent declarations together, and let clang-format order includes.
@@ -62,10 +65,15 @@ Preserve unrelated work. Do not stage, commit, clean build directories, or run d
   keep visibility narrow as appropriate for library versus binary crates, and avoid nested test modules.
 - Keep headers self-contained and avoid accidental transitive includes, namespace aliases,
   static-only classes, and helpers misplaced in application or component classes.
+- Keep shell scripts in separate files, source the project `common.sh`, and handle arguments in `parse_arguments`
+  without a `main` function.
+  Give options both short and long forms with the shared spellings from `AGENTS.md`, listed in help text,
+  and put a brief doc comment immediately above every shell function.
 
 ### Style, naming, and documentation
 
 - Prefer descriptive full names, established domain terms, and the existing local naming conventions.
+  Avoid abbreviations, single-character variables outside conventional loop indices and math, and banner comments.
   Check named constants, `SCREAMING_SNAKE_CASE` for shared C++ constants and camelCase for function-local ones,
   C++ digit separators,
   brace initialization where required,
@@ -74,14 +82,17 @@ Preserve unrelated work. Do not stage, commit, clean build directories, or run d
   Do not mechanically convert API-boundary raw pointers or rewrite ownership during a cosmetic pass.
 - Follow Rust error-type and lint-attribute conventions. Avoid plain `unwrap` and broad lint suppression.
   Keep unsafe scope narrow and retain accurate `SAFETY` explanations.
-- Check file-level documentation, function docstrings, definition-versus-declaration placement,
-  consistent enum and data-member documentation, and comments describing current behavior rather than change history.
+- Check file-level and module documentation, public item docstrings and Rust `# Errors` sections,
+  function docstrings, definition-versus-declaration placement,
+  consistent enum and data-member documentation, shell function doc comments,
+  and comments describing current behavior rather than change history.
 - Use semantic line breaks and simple prose, with no trailing code comments.
   Reformat comments only in code touched by the cleanup and directly related documentation.
 - Use the prescribed formatting and logging helpers and avoid redundant formatting wrappers.
   Keep literal user-facing text, CLI output, and public messages unchanged in a style-only cleanup.
 - Check shared package configuration and build source lists when reorganizing code.
   Keep dependency versions in authoritative workspace configuration, not duplicated in prose.
+  Check that every `cargo install` invocation in scripts and documentation passes `--locked`.
 
 ## Apply safe fixes
 
@@ -99,7 +110,9 @@ Update direct callers and CMake source lists only when a safe scoped reorganizat
 Preserve DSP operation order, precision, rounding, allocation behavior, cache formats, threading,
 state ownership, and all observable application behavior.
 Do not introduce floating-point reassociation, FMA, table replacements, or performance claims as cosmetic cleanup.
-Do not refresh fixture checksums, input identities, snapshots, tolerances, or expected output.
+Preserve public APIs, file and wire formats, and security checks.
+Do not refresh fixture checksums, input identities, snapshots, tolerances, or expected output,
+or weaken test assertions.
 
 Review every formatter or lint autofix, especially pointer qualification and MSVC iterator assumptions.
 Use scoped formatting so unrelated files and pre-existing changes are not rewritten.
@@ -129,7 +142,8 @@ After edits, the required project validation still applies. A lightweight review
   Such a change is no longer merely cosmetic.
 
 Do not launch every expensive tier from `.agents/commands/all-checks.md` by default.
-Do not install applications or plugins, alter production storage, use system trash, or modify committed test inputs.
+Do not install applications or plugins, alter production storage, use system trash, modify `.env.local`,
+or modify committed test inputs.
 Report unavailable tools, tests not run, and platform limits honestly.
 
 ## Completion
