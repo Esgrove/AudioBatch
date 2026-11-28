@@ -556,12 +556,11 @@ jobs:
         working-directory: image-control-plugin/rust
         run: ./rtsan.sh --format clap
 
-      # AU dependency findings are verified BLOCKED audits, never clean VST3/CLAP callback results.
-      - name: Verify known Rust AU dependency callback blockers
+      - name: Build and require clean Rust AU callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
         working-directory: image-control-plugin/rust
-        run: ./rtsan.sh --format au --diagnostic
+        run: ./rtsan.sh --format au
 
       - name: Upload Rust sanitizer evidence
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>English</string>
+    <key>CFBundleExecutable</key>
+    <string>ImageControl RS</string>
+    <key>CFBundleIdentifier</key>
+    <string>@IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER@</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>ImageControl RS</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@IMAGE_CONTROL_VERSION@</string>
+    <key>CFBundleSignature</key>
+    <string>????</string>
+    <key>CFBundleVersion</key>
+    <string>@IMAGE_CONTROL_VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>AudioComponents</key>
+    <array>
+      <dict>
+        <key>name</key>
+        <string>Esgrove: ImageControl RS</string>
+        <key>description</key>
+        <string>Multiband mid/side stereo imager</string>
+        <key>factoryFunction</key>
+        <string>ImageControlRSAUFactory</string>
+        <key>manufacturer</key>
+        <string>Esgr</string>
+        <key>subtype</key>
+        <string>Egir</string>
+        <key>type</key>
+        <string>aufx</string>
+        <key>version</key>
+        <integer>@IMAGE_CONTROL_AU_COMPONENT_VERSION@</integer>
+        <key>sandboxSafe</key>
+        <true/>
+        <key>resourceUsage</key>
+        <dict>
+          <key>temporary-exception.files.all.read-write</key>
+          <true/>
+        </dict>
+        <key>tags</key>
+        <array>
+          <string>Effects</string>
+          <string>Stereo</string>
+        </array>
+      </dict>
+    </array>
+  </dict>
+</plist>

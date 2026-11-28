@@ -1,5 +1,5 @@
 # The standalone AU RTSan host is deliberately separate from functional AU qualification.
-# The caller must instrument the upstream wrapper and matching Rust archive as well as this executable.
+# The caller must instrument the component, AudioUnitSDK, and matching Rust archive as well as this executable.
 option(IMAGE_CONTROL_AU_RTSAN "Build the startup-linked native AU RealtimeSanitizer host" OFF)
 if(NOT IMAGE_CONTROL_AU_RTSAN)
     return()
@@ -12,7 +12,7 @@ add_executable(ImageControlRSAURealtime "${CMAKE_CURRENT_LIST_DIR}/tests/AURealt
 target_compile_definitions(
     ImageControlRSAURealtime PRIVATE FMT_HEADER_ONLY IMAGE_CONTROL_VERSION="${IMAGE_CONTROL_VERSION}"
 )
-target_include_directories(ImageControlRSAURealtime SYSTEM PRIVATE "${image_control_clap_wrapper_SOURCE_DIR}/libs/fmt")
+target_include_directories(ImageControlRSAURealtime SYSTEM PRIVATE "${IMAGE_CONTROL_FMT_INCLUDE_DIR}")
 set_target_properties(
     ImageControlRSAURealtime
     PROPERTIES

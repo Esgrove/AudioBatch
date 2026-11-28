@@ -25,20 +25,17 @@ image_control_resolve_target_directory() {
 }
 
 # Writes the third-party notices of the Rust ImageControl plugin to the given file.
-# The second argument is the Audio Unit wrapper's CMake build directory on macOS,
-# whose fetched CLAP SDK, AudioUnitSDK, and clap-wrapper sources supply their license files.
+# The second argument is the Audio Unit component's CMake build directory on macOS,
+# whose fetched AudioUnitSDK source supplies its license file.
 write_image_control_rs_third_party_notices() {
     local output="$1" au_build="${2:-}"
     start_third_party_notices "$output" "ImageControl RS"
     append_rust_crate_notices "$output" "$REPO/rust/crates/plugin/Cargo.toml"
     if [ -n "$au_build" ]; then
-        local name title license
-        for name in clap:"CLAP SDK (MIT)" audio_unit_sdk:"AudioUnitSDK (Apache-2.0)" clap_wrapper:"clap-wrapper (MIT)"; do
-            title="${name#*:}"
-            license=$(find "$au_build/_deps/image_control_${name%%:*}-src" -maxdepth 1 -name 'LICENSE*' | head -n 1)
-            [ -n "$license" ] || print_error_and_exit "License of $title not found in $au_build/_deps"
-            append_third_party_notice "$output" "$title" "$license"
-        done
+        local license
+        license=$(find "$au_build/_deps/image_control_audio_unit_sdk-src" -maxdepth 1 -name 'LICENSE*' | head -n 1)
+        [ -n "$license" ] || print_error_and_exit "License of AudioUnitSDK not found in $au_build/_deps"
+        append_third_party_notice "$output" "AudioUnitSDK (Apache-2.0)" "$license"
     fi
     append_roboto_font_notices "$output"
 }
@@ -125,6 +122,6 @@ image_control_validate_audio_unit() {
     if [ -n "${directory:-}" ]; then
         require_command uv
         uv run --script "$SCRIPT_DIR/au/tests/audit_upstream.py" \
-            --source "$directory/_deps/image_control_clap_wrapper-src"
+            --source "$directory/_deps/image_control_audio_unit_sdk-src"
     fi
 }

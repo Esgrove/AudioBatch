@@ -1,5 +1,6 @@
 /// AUHost loads the exact build-tree AUv2 and qualifies its native ABI without installed-plugin discovery.
-/// Every operation runs on this bounded console host's main thread. This is not a realtime-safety test.
+/// Operations run on this bounded console host's main thread, except the contention case's second thread.
+/// This is not a realtime-safety test.
 
 #import <AppKit/AppKit.h>
 #import <AudioUnit/AUCocoaUIView.h>
@@ -21,7 +22,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
+#include <atomic>
+#include <chrono>
 
 namespace esgrove::image_control::test
 {
@@ -32,6 +36,10 @@ namespace esgrove::image_control::test
 		constexpr UInt32 BLOCK_FRAMES{256};
 		constexpr UInt32 LATENCY_FRAMES{4352};
 		constexpr UInt32 SIGNAL_FRAMES{16'384};
+		/// Crossover change frame of the offline determinism case, a multiple of every block size used there.
+		constexpr UInt32 CROSSOVER_CHANGE_FRAME{4096};
+		/// Upper bound of the contention case, far above its expected duration.
+		constexpr auto CONTENTION_DEADLINE{std::chrono::seconds(20)};
 		constexpr double SAMPLE_RATE{48'000.0};
 		constexpr AudioComponentDescription DESCRIPTION{
 		    .componentType = 0x61756678,
@@ -192,7 +200,7 @@ namespace esgrove::image_control::test
 			bundleOwner.reset(bundle);
 			require(CFBundleLoadExecutable(bundle) != 0u, "Could not load the component executable");
 			const auto* const identifier = CFBundleGetIdentifier(bundle);
-			require(stringValue(identifier) == "com.esgrove.imagecontrol-rs-own.au", "Unexpected bundle identifier");
+			require(stringValue(identifier) == "com.esgrove.imagecontrol-rs.au", "Unexpected bundle identifier");
 			const auto* info = CFBundleGetInfoDictionary(bundle);
 			require(
 			    stringValue(static_cast<CFStringRef>(CFDictionaryGetValue(info, CFSTR("CFBundleShortVersionString")))) ==
@@ -211,7 +219,13 @@ namespace esgrove::image_control::test
 			const auto* factoryName = static_cast<CFStringRef>(CFDictionaryGetValue(componentInfo, CFSTR("factoryFunction")));
 			auto factory = reinterpret_cast<AudioComponentFactoryFunction>(CFBundleGetFunctionPointerForName(bundle, factoryName));
 			require(factory != nullptr, "The exact bundle's factory export is missing");
-			require(CFBundleGetDataPointerForName(bundle, CFSTR("clap_entry")) != nullptr, "Static clap_entry export is missing");
+			// The component exports only its factory. The statically linked Rust formats stay internal.
+			require(
+			    CFBundleGetDataPointerForName(bundle, CFSTR("clap_entry")) == nullptr &&
+			        CFBundleGetFunctionPointerForName(bundle, CFSTR("GetPluginFactory")) == nullptr &&
+			        CFBundleGetFunctionPointerForName(bundle, CFSTR("image_control_au_table")) == nullptr,
+			    "The component exports more than its factory"
+			);
 			// Use the returned local component directly.
 			// AudioComponentFindNext could select a different installed artifact.
 			auto* component = AudioComponentRegister(&DESCRIPTION, CFSTR("Esgrove: ImageControl RS isolated host"), 256, factory);
@@ -370,30 +384,7 @@ namespace esgrove::image_control::test
 			return PropertyList(state);
 		}
 
-		/// Diagnoses the pinned wrapper's rejected pre-initialization save and restore, rather than hiding them.
-		void checkUninitializedState(AudioUnit unit, CFPropertyListRef validState)
-		{
-			CFPropertyListRef state = nullptr;
-			auto bytes = static_cast<UInt32>(sizeof(state));
-			const auto saveStatus =
-			    AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, static_cast<void*>(&state), &bytes);
-			const PropertyList owner(state);
-			const auto restoreStatus = AudioUnitSetProperty(
-			    unit,
-			    kAudioUnitProperty_ClassInfo,
-			    kAudioUnitScope_Global,
-			    0,
-			    static_cast<const void*>(&validState),
-			    static_cast<UInt32>(sizeof(validState))
-			);
-			require(
-			    saveStatus == kAudioUnitErr_Uninitialized && restoreStatus == kAudioUnitErr_Uninitialized,
-			    "Pinned pre-initialization state limitation changed. Requalify the upstream audit"
-			);
-			fmt::print("BLOCKED pre-initialization state save={} restore={} (upstream rejects both)\n", saveStatus, restoreStatus);
-		}
-
-		/// Sets one plain-unit native parameter outside rendering. The wrapper delivers it on the next render/flush.
+		/// Sets one plain-unit native parameter outside rendering.
 		void setParameter(AudioUnit unit, AudioUnitParameterID parameterId, AudioUnitParameterValue value)
 		{
 			check(AudioUnitSetParameter(unit, parameterId, kAudioUnitScope_Global, 0, value, 0), "parameter write");
@@ -405,6 +396,46 @@ namespace esgrove::image_control::test
 			AudioUnitParameterValue value = 0;
 			check(AudioUnitGetParameter(unit, parameterId, kAudioUnitScope_Global, 0, &value), "parameter read");
 			return value;
+		}
+
+		/// Restores a state dictionary and returns the component's status without throwing.
+		OSStatus restoreStatus(AudioUnit unit, CFPropertyListRef state)
+		{
+			return AudioUnitSetProperty(
+			    unit,
+			    kAudioUnitProperty_ClassInfo,
+			    kAudioUnitScope_Global,
+			    0,
+			    static_cast<const void*>(&state),
+			    static_cast<UInt32>(sizeof(state))
+			);
+		}
+
+		/// Requires save and restore to work on an uninitialized instance, as hosts load sessions before initializing.
+		/// The restored state must change an audible parameter, so a no-op restore cannot pass.
+		void checkUninitializedState(AudioUnit unit, CFPropertyListRef changedState, float expectedGain)
+		{
+			const auto saved = saveState(unit);
+			check(restoreStatus(unit, changedState), "uninitialized state restore");
+			require(std::abs(parameter(unit, 0) - expectedGain) < 1.0e-5F, "Uninitialized state restore was not applied");
+			check(restoreStatus(unit, static_cast<CFPropertyListRef>(saved.get())), "uninitialized state restore back");
+			fmt::print("PASS uninitialized state save and restore\n");
+		}
+
+		/// Requires a malformed Rust state and a dictionary without it to be rejected, leaving parameters unchanged.
+		void checkRejectedState(AudioUnit unit, CFPropertyListRef validState)
+		{
+			const auto before = parameter(unit, 0);
+			const PropertyList corrupted(CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(validState)));
+			auto* const dictionary = static_cast<CFMutableDictionaryRef>(const_cast<void*>(corrupted.get()));
+			constexpr std::array<UInt8, 5> garbage{'{', 'b', 'a', 'd', '}'};
+			const PropertyList data(CFDataCreate(nullptr, garbage.data(), static_cast<CFIndex>(garbage.size())));
+			CFDictionarySetValue(dictionary, CFSTR("ImageControlRSState"), data.get());
+			require(restoreStatus(unit, dictionary) != noErr, "Malformed Rust state was accepted");
+			CFDictionaryRemoveValue(dictionary, CFSTR("ImageControlRSState"));
+			require(restoreStatus(unit, dictionary) != noErr, "State without the Rust blob was accepted");
+			require(std::abs(parameter(unit, 0) - before) < 1.0e-5F, "A rejected state changed a parameter");
+			fmt::print("PASS malformed and incomplete states rejected without changes\n");
 		}
 
 		/// Renders the seeded input and compares every delayed output bit, including the latency drain.
@@ -492,7 +523,7 @@ namespace esgrove::image_control::test
 		{
 			auto neutral = saveState(unit);
 			setParameter(unit, 0, parameters[0].maxValue);
-			// A zero-input render delivers queued automation before the wrapper invokes CLAP state.save().
+			// A zero-input render after the change also exercises saving state between renders.
 			std::array<float, BLOCK_FRAMES> output{};
 			AudioBufferList buffers{
 			    .mNumberBuffers = 1,
@@ -551,6 +582,15 @@ namespace esgrove::image_control::test
 			}
 			const Class viewClass = NSClassFromString(nativeClassName);
 			require(viewClass != Nil && [viewClass conformsToProtocol:@protocol(AUCocoaUIBase)], "Invalid Cocoa view factory");
+			// libobjc keeps one class per name in a host process, so the name carries the identity, version, and build.
+			require(
+			    className.starts_with("ImageControlRS_Esgr_Egir_") && className.contains(fmt::format("_{}_", [&] {
+				    auto version = std::string(IMAGE_CONTROL_VERSION);
+				    std::ranges::replace(version, '.', '_');
+				    return version;
+			    }())),
+			    fmt::format("Cocoa view factory '{}' is not identity- and version-unique", className)
+			);
 			for (int iteration = 0; iteration < 2; ++iteration)
 			{
 				const id<AUCocoaUIBase> factory = [[viewClass alloc] init];
@@ -565,7 +605,7 @@ namespace esgrove::image_control::test
 				[window orderFront:nil];
 				[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
 				require([[view subviews] count] == 1, "AU editor did not attach exactly one native child");
-				require(![[[view subviews] objectAtIndex:0] isHidden], "AU editor child stayed hidden without CLAP gui.show");
+				require(![[[view subviews] objectAtIndex:0] isHidden], "AU editor child is hidden");
 				[view setFrameSize:NSMakeSize(1100, 800)];
 				[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
 				require([[view subviews] count] == 1, "AU editor resize replaced or lost its native child");
@@ -575,19 +615,240 @@ namespace esgrove::image_control::test
 			fmt::print("PASS optional native editor open/close twice\n");
 		}
 
-		/// Runs independent layout instances and preserves known upstream lifecycle limitations as explicit blockers.
+		/// Disposes the component while its editor view is still open, then uses and removes the view.
+		/// The view must notice that its component is gone instead of touching freed state.
+		void checkEditorOutlivesComponent(AudioComponent component)
+		{
+			NSView* view = nil;
+			NSWindow* const window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1000, 764)
+			                                                     styleMask:NSWindowStyleMaskTitled
+			                                                       backing:NSBackingStoreBuffered
+			                                                         defer:NO];
+			[window setReleasedWhenClosed:NO];
+			{
+				const Unit unit(component);
+				Input input;
+				configure(unit.instance, 2, input);
+				check(AudioUnitInitialize(unit.instance), "initialize for editor liveness");
+				UInt32 bytes = 0;
+				Boolean writable = 0u;
+				check(AudioUnitGetPropertyInfo(unit.instance, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &bytes, &writable), "CocoaUI size");
+				std::vector<std::byte> storage(bytes);
+				auto* info = reinterpret_cast<AudioUnitCocoaViewInfo*>(storage.data());
+				check(AudioUnitGetProperty(unit.instance, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, info, &bytes), "CocoaUI");
+				const PropertyList bundleURL(info->mCocoaAUViewBundleLocation);
+				const PropertyList classOwner(info->mCocoaAUViewClass[0]);
+				const Class viewClass = NSClassFromString((__bridge NSString*)info->mCocoaAUViewClass[0]);
+				const id<AUCocoaUIBase> factory = [[viewClass alloc] init];
+				view = [factory uiViewForAudioUnit:unit.instance withSize:NSMakeSize(1000, 764)];
+				require(view != nil, "Editor creation failed");
+				[window setContentView:view];
+				[window orderFront:nil];
+				[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+			}
+			[view setFrameSize:NSMakeSize(1100, 800)];
+			[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+			[window setContentView:nil];
+			[window close];
+			view = nil;
+			[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+			fmt::print("PASS editor view outlives its disposed component safely\n");
+		}
+
+		/// Renders a seeded signal offline in blocks of `blockFrames`, optionally moving every crossover at a fixed frame.
+		/// Offline rendering designs kernels synchronously, so the output must not depend on the block size.
+		std::array<std::vector<float>, 2> renderOfflineCrossoverChange(AudioComponent component, UInt32 blockFrames, bool change)
+		{
+			const Unit unit(component);
+			Input input;
+			configure(unit.instance, 2, input);
+			UInt32 offline = 1;
+			setProperty(unit.instance, kAudioUnitProperty_OfflineRender, offline);
+			require(property<UInt32>(unit.instance, kAudioUnitProperty_OfflineRender) == 1, "Offline render did not read back");
+			// Neutral settings bypass the crossovers, so Band 1 Width is zero to make the crossover change audible.
+			setParameter(unit.instance, 6, 0.0F);
+			check(AudioUnitInitialize(unit.instance), "initialize offline");
+			constexpr auto totalFrames = SIGNAL_FRAMES;
+			UInt32 random = 0x2545f491;
+			for (auto& plane : input.planes)
+			{
+				plane.assign(totalFrames + BLOCK_FRAMES, 0.0F);
+				for (UInt32 frame = 0; frame < totalFrames; ++frame)
+				{
+					random ^= random << 13U;
+					random ^= random >> 17U;
+					random ^= random << 5U;
+					plane[frame] = static_cast<float>(static_cast<std::int32_t>(random >> 8U) - 0x7fffff) * 0x1p-25F;
+				}
+			}
+			std::array<std::vector<float>, 2> result{std::vector<float>(totalFrames), std::vector<float>(totalFrames)};
+			StereoBuffers buffers{.count = 2, .buffers = {}};
+			for (UInt32 offset = 0; offset < totalFrames; offset += blockFrames)
+			{
+				if (change && offset == CROSSOVER_CHANGE_FRAME)
+				{
+					setParameter(unit.instance, 1, 250.0F);
+					setParameter(unit.instance, 2, 1200.0F);
+					setParameter(unit.instance, 3, 8000.0F);
+				}
+				input.offset = offset;
+				for (UInt32 channel = 0; channel < 2; ++channel)
+				{
+					buffers.buffers[channel] = {
+					    .mNumberChannels = 1,
+					    .mDataByteSize = blockFrames * static_cast<UInt32>(sizeof(float)),
+					    .mData = std::span(result[channel]).subspan(offset).data(),
+					};
+				}
+				AudioTimeStamp timestamp{};
+				timestamp.mSampleTime = static_cast<double>(offset);
+				timestamp.mFlags = kAudioTimeStampSampleTimeValid;
+				AudioUnitRenderActionFlags flags = 0;
+				check(AudioUnitRender(unit.instance, &flags, &timestamp, 0, blockFrames, reinterpret_cast<AudioBufferList*>(&buffers)), "offline render");
+			}
+			return result;
+		}
+
+		/// Requires offline bounces with a crossover change to apply the change at once
+		/// and to be identical for different block sizes.
+		/// A background kernel design would miss the short bounce, so the unchanged render must differ.
+		void checkOfflineDeterminism(AudioComponent component)
+		{
+			const auto large = renderOfflineCrossoverChange(component, BLOCK_FRAMES, true);
+			const auto small = renderOfflineCrossoverChange(component, 32, true);
+			const auto unchanged = renderOfflineCrossoverChange(component, BLOCK_FRAMES, false);
+			require(large != unchanged, "The offline crossover change did not reach the output");
+			for (std::size_t channel = 0; channel < 2; ++channel)
+			{
+				for (std::size_t frame = 0; frame < large[channel].size(); ++frame)
+				{
+					require(
+					    std::bit_cast<std::uint32_t>(large[channel][frame]) == std::bit_cast<std::uint32_t>(small[channel][frame]),
+					    fmt::format("Offline output depends on the block size at channel {} sample {}", channel, frame)
+					);
+				}
+			}
+			fmt::print("PASS offline crossover change is independent of the block size\n");
+		}
+
+		/// Renders on a second thread while this thread restores state, sets parameters, and resets.
+		/// Every call must return within the deadline, and every rendered sample must be finite.
+		void checkContention(AudioComponent component, CFPropertyListRef state)
+		{
+			const Unit unit(component);
+			Input input;
+			configure(unit.instance, 2, input);
+			check(AudioUnitInitialize(unit.instance), "initialize for contention");
+			for (auto& plane : input.planes)
+			{
+				plane.assign(BLOCK_FRAMES * 2, 0.25F);
+			}
+			std::atomic<bool> stop{false};
+			std::atomic<bool> finite{true};
+			std::atomic<OSStatus> renderError{noErr};
+			const auto started = std::chrono::steady_clock::now();
+			std::thread renderer([&] {
+				std::array<std::array<float, BLOCK_FRAMES>, 2> output{};
+				StereoBuffers buffers{.count = 2, .buffers = {}};
+				double sampleTime = 0.0;
+				while (!stop.load())
+				{
+					for (UInt32 channel = 0; channel < 2; ++channel)
+					{
+						buffers.buffers[channel] = {
+						    .mNumberChannels = 1,
+						    .mDataByteSize = BLOCK_FRAMES * static_cast<UInt32>(sizeof(float)),
+						    .mData = output[channel].data(),
+						};
+					}
+					input.offset = 0;
+					AudioTimeStamp timestamp{};
+					timestamp.mSampleTime = sampleTime;
+					timestamp.mFlags = kAudioTimeStampSampleTimeValid;
+					sampleTime += BLOCK_FRAMES;
+					AudioUnitRenderActionFlags flags = 0;
+					const auto status = AudioUnitRender(unit.instance, &flags, &timestamp, 0, BLOCK_FRAMES, reinterpret_cast<AudioBufferList*>(&buffers));
+					if (status != noErr)
+					{
+						renderError.store(status);
+					}
+					for (const auto& channel : output)
+					{
+						if (!std::ranges::all_of(channel, [](float sample) { return std::isfinite(sample); }))
+						{
+							finite.store(false);
+						}
+					}
+				}
+			});
+			for (int iteration = 0; iteration < 200; ++iteration)
+			{
+				(void)restoreStatus(unit.instance, state);
+				(void)AudioUnitSetParameter(unit.instance, 0, kAudioUnitScope_Global, 0, static_cast<float>(iteration % 12) - 6.0F, 0);
+				(void)AudioUnitSetParameter(unit.instance, 1, kAudioUnitScope_Global, 0, 100.0F + static_cast<float>(iteration), 0);
+				(void)AudioUnitReset(unit.instance, kAudioUnitScope_Global, 0);
+			}
+			stop.store(true);
+			renderer.join();
+			require(std::chrono::steady_clock::now() - started < CONTENTION_DEADLINE, "Contended calls exceeded the deadline");
+			require(renderError.load() == noErr, fmt::format("Contended render failed with OSStatus {}", renderError.load()));
+			require(finite.load(), "Contended render produced a non-finite sample");
+			fmt::print("PASS render contended by restore, automation, and reset\n");
+		}
+
+		/// Requires a slice above the maximum frame count to be refused, and a scheduled burst to keep the newest value.
+		void checkSliceLimitsAndScheduledBurst(AudioComponent component)
+		{
+			const Unit unit(component);
+			Input input;
+			configure(unit.instance, 1, input);
+			check(AudioUnitInitialize(unit.instance), "initialize for slice limits");
+			input.planes[0].assign(BLOCK_FRAMES * 4, 0.0F);
+			std::vector<float> output(BLOCK_FRAMES * 2, 1.0F);
+			AudioBufferList buffers{
+			    .mNumberBuffers = 1,
+			    .mBuffers = {{.mNumberChannels = 1, .mDataByteSize = static_cast<UInt32>(output.size() * sizeof(float)), .mData = output.data()}},
+			};
+			AudioTimeStamp timestamp{};
+			timestamp.mFlags = kAudioTimeStampSampleTimeValid;
+			AudioUnitRenderActionFlags flags = 0;
+			require(
+			    AudioUnitRender(unit.instance, &flags, &timestamp, 0, BLOCK_FRAMES * 2, &buffers) == kAudioUnitErr_TooManyFramesToProcess,
+			    "An oversized slice was not refused"
+			);
+			std::array<AudioUnitParameterEvent, 200> events{};
+			for (std::size_t index = 0; index < events.size(); ++index)
+			{
+				auto& event = events[index];
+				event.scope = kAudioUnitScope_Global;
+				event.element = 0;
+				event.parameter = 0;
+				event.eventType = kParameterEvent_Immediate;
+				event.eventValues.immediate.bufferOffset = static_cast<UInt32>(index % BLOCK_FRAMES);
+				event.eventValues.immediate.value = -20.0F + static_cast<float>(index) * 0.1F;
+			}
+			check(AudioUnitScheduleParameters(unit.instance, events.data(), static_cast<UInt32>(events.size())), "scheduled burst");
+			buffers.mBuffers[0].mDataByteSize = BLOCK_FRAMES * static_cast<UInt32>(sizeof(float));
+			check(AudioUnitRender(unit.instance, &flags, &timestamp, 0, BLOCK_FRAMES, &buffers), "render after scheduled burst");
+			require(std::abs(parameter(unit.instance, 0) - events.back().eventValues.immediate.value) < 1.0e-4F, "Scheduled burst lost its newest value");
+			fmt::print("PASS oversized slice refused and scheduled burst keeps the newest value\n");
+		}
+
+		/// Runs independent layout instances, then the offline, contention, slice-limit, and editor lifetime cases.
 		void qualify(AudioComponent component, bool editor)
 		{
 			PropertyList saved;
+			PropertyList changed;
+			float changedGain{0.0F};
 			for (UInt32 channels = 1; channels <= 2; ++channels)
 			{
 				const Unit unit(component);
 				const auto parameters = metadata(unit.instance);
 				Input input;
 				configure(unit.instance, channels, input);
-				if (saved != nullptr)
+				if (changed != nullptr)
 				{
-					checkUninitializedState(unit.instance, static_cast<CFPropertyListRef>(saved.get()));
+					checkUninitializedState(unit.instance, static_cast<CFPropertyListRef>(changed.get()), changedGain);
 				}
 				for (UInt32 id = 0; id < PARAMETER_COUNT; ++id)
 				{
@@ -603,6 +864,11 @@ namespace esgrove::image_control::test
 				if (channels == 1)
 				{
 					saved = checkInitializedState(unit.instance, input, parameters);
+					setParameter(unit.instance, 0, parameters[0].maxValue);
+					changed = saveState(unit.instance);
+					changedGain = parameters[0].maxValue;
+					check(restoreStatus(unit.instance, static_cast<CFPropertyListRef>(saved.get())), "restore neutral after capture");
+					checkRejectedState(unit.instance, static_cast<CFPropertyListRef>(saved.get()));
 					if (editor)
 					{
 						checkEditor(unit.instance);
@@ -611,26 +877,16 @@ namespace esgrove::image_control::test
 				dirtyHistory(unit.instance, input);
 				check(AudioUnitReset(unit.instance, kAudioUnitScope_Global, 0), "reset after nonzero history");
 				renderNeutral(unit.instance, input);
-				UInt32 offline = 1;
-				const auto offlineStatus = AudioUnitSetProperty(
-				    unit.instance,
-				    kAudioUnitProperty_OfflineRender,
-				    kAudioUnitScope_Global,
-				    0,
-				    &offline,
-				    sizeof(offline)
-				);
-				fmt::print(
-				    "BLOCKED offline render property status={} (no AU-to-CLAP render-mode forwarding in pinned source)\n",
-				    offlineStatus
-				);
 				check(AudioUnitUninitialize(unit.instance), "uninitialize");
-				checkUninitializedState(unit.instance, static_cast<CFPropertyListRef>(saved.get()));
+				checkUninitializedState(unit.instance, static_cast<CFPropertyListRef>(changed.get()), changedGain);
 			}
-			fmt::print(
-			    "BLOCKED contention: Render try-lock silences a missed block. SetParameter/Reset still spin. "
-			    "See the pinned source audit. No realtime or deterministic-offline qualification is claimed.\n"
-			);
+			checkOfflineDeterminism(component);
+			checkContention(component, static_cast<CFPropertyListRef>(changed.get()));
+			checkSliceLimitsAndScheduledBurst(component);
+			if (editor)
+			{
+				checkEditorOutlivesComponent(component);
+			}
 		}
 
 		/// Parses a narrow host command line, keeping editor qualification opt-in for desktop sessions.
@@ -646,7 +902,6 @@ namespace esgrove::image_control::test
 					fmt::print(
 					    "Usage: ImageControlRSAUHost -b|--bundle <absolute.component> [-e|--editor]\n"
 					    "Loads only this bundle. Registers its factory in this process only, never in the installed registry.\n"
-					    "Known upstream blockers are reported explicitly, not counted as clean qualification.\n"
 					);
 					return 0;
 				}
@@ -666,7 +921,7 @@ namespace esgrove::image_control::test
 			PropertyList bundleOwner;
 			auto* const component = loadBundle(bundle, bundleOwner);
 			qualify(component, editor);
-			fmt::print("PASS bounded AU functional contracts. BLOCKED upstream state/offline/contention gates remain.\n");
+			fmt::print("PASS bounded AU functional contracts\n");
 			// CFBundle is retained by process-local registration until process exit.
 			// Arbitrary module unload is not tested.
 			[[maybe_unused]] const auto* processLifetimeBundle = bundleOwner.release();

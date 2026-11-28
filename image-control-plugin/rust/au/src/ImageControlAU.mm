@@ -1,0 +1,614 @@
+/// ImageControlAU is the native AUv2 effect component of ImageControl RS, built on Apple's AudioUnitSDK.
+/// The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
+/// Parameters, state, processing, and the editor stay in Rust behind the versioned callback table.
+/// The component never installs an SDK mutex, so no host entry point waits on another.
+
+#include "ImageControlAUBridge.h"
+#include "ImageControlAUTable.h"
+#include <AudioToolbox/AudioToolbox.h>
+#include <AudioUnitSDK/AUEffectBase.h>
+#include <AudioUnitSDK/AUPlugInDispatch.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <stdexcept>
+
+namespace esgrove::image_control::au
+{
+namespace
+{
+/// Number of stable parameters, which is also the capacity of the per-render event slots.
+constexpr UInt32 PARAMETER_COUNT {31};
+/// Bypass parameter, which also follows the host's bypass property so latency never changes.
+constexpr UInt32 BYPASS_PARAMETER {28};
+/// The only supported layouts: matching mono and matching stereo.
+constexpr std::array<AUChannelInfo, 2> CHANNEL_LAYOUTS {
+    {{.inChannels = 1, .outChannels = 1}, {.inChannels = 2, .outChannels = 2}}
+};
+
+/// Newest pending value of one parameter for the next render, written only on the render thread.
+struct PendingEvent {
+    /// Plain-unit value.
+    double value {0.0};
+    /// Frame offset within the slice that schedules it.
+    UInt32 offset {0};
+    /// Whether the slot holds a value for the next render.
+    bool pending {false};
+};
+
+/// Returns the class-info key that stores the Rust state blob.
+CFStringRef stateKey()
+{
+    return CFSTR("ImageControlRSState");
+}
+
+/// Returns the bundle's Rust table after checking its magic, version, and size.
+const Table& checkedTable()
+{
+    const auto* const table = image_control_au_table();
+    if (table == nullptr || table->magic != TABLE_MAGIC || table->version != TABLE_VERSION
+        || table->size != sizeof(Table) || table->parameterCount != PARAMETER_COUNT)
+    {
+        throw std::runtime_error("ImageControl RS callback table does not match this component");
+    }
+    return *table;
+}
+
+/// Maps a Rust table status to the closest Audio Unit error.
+constexpr OSStatus toOSStatus(Status status)
+{
+    switch (status) {
+        case Status::ok:
+            return noErr;
+        case Status::invalidArgument:
+            return kAudioUnitErr_InvalidParameter;
+        case Status::busy:
+            return kAudioUnitErr_CannotDoInCurrentContext;
+        case Status::invalidState:
+            return kAudioUnitErr_InvalidPropertyValue;
+        case Status::panicked:
+            return kAudioUnitErr_FailedInitialization;
+    }
+    return kAudio_ParamError;
+}
+
+/// Maps a Rust parameter kind to its Audio Unit unit.
+constexpr AudioUnitParameterUnit toUnit(ParameterKind kind)
+{
+    switch (kind) {
+        case ParameterKind::decibels:
+            return kAudioUnitParameterUnit_Decibels;
+        case ParameterKind::hertz:
+            return kAudioUnitParameterUnit_Hertz;
+        case ParameterKind::ratio:
+            return kAudioUnitParameterUnit_Generic;
+        case ParameterKind::percent:
+            return kAudioUnitParameterUnit_Percent;
+        case ParameterKind::toggle:
+            return kAudioUnitParameterUnit_Boolean;
+    }
+    return kAudioUnitParameterUnit_Generic;
+}
+}  // namespace
+
+/// The ImageControl RS effect. One instance owns one Rust instance for its whole lifetime.
+class Component final : public ausdk::AUEffectBase
+{
+public:
+    explicit Component(AudioComponentInstance audioUnit);
+    ~Component() override;
+    Component(const Component&) = delete;
+    Component& operator=(const Component&) = delete;
+    Component(Component&&) = delete;
+    Component& operator=(Component&&) = delete;
+
+    OSStatus Initialize() override;
+    void Cleanup() override;
+    OSStatus Reset(AudioUnitScope scope, AudioUnitElement element) override;
+    OSStatus GetPropertyInfo(
+        AudioUnitPropertyID propertyId,
+        AudioUnitScope scope,
+        AudioUnitElement element,
+        UInt32& dataSize,
+        bool& writable
+    ) override;
+    OSStatus GetProperty(
+        AudioUnitPropertyID propertyId,
+        AudioUnitScope scope,
+        AudioUnitElement element,
+        void* data
+    ) override;
+    OSStatus SetProperty(
+        AudioUnitPropertyID propertyId,
+        AudioUnitScope scope,
+        AudioUnitElement element,
+        const void* data,
+        UInt32 dataSize
+    ) override;
+    OSStatus GetParameterList(AudioUnitScope scope, AudioUnitParameterID* parameters, UInt32& count) override;
+    OSStatus GetParameterInfo(
+        AudioUnitScope scope,
+        AudioUnitParameterID parameterId,
+        AudioUnitParameterInfo& info
+    ) override;
+    OSStatus GetParameter(
+        AudioUnitParameterID parameterId,
+        AudioUnitScope scope,
+        AudioUnitElement element,
+        AudioUnitParameterValue& value
+    ) noexcept AUSDK_RTSAFE override;
+    OSStatus SetParameter(
+        AudioUnitParameterID parameterId,
+        AudioUnitScope scope,
+        AudioUnitElement element,
+        AudioUnitParameterValue value,
+        UInt32 bufferOffset
+    ) noexcept AUSDK_RTSAFE override;
+    OSStatus ScheduleParameter(const AudioUnitParameterEvent* events, UInt32 count) noexcept AUSDK_RTSAFE override;
+    OSStatus SaveState(CFPropertyListRef* state) override;
+    OSStatus RestoreState(CFPropertyListRef state) override;
+    OSStatus Render(
+        AudioUnitRenderActionFlags& flags,
+        const AudioTimeStamp& timestamp,
+        UInt32 frames
+    ) noexcept AUSDK_RTSAFE override;
+    Float64 GetLatency() noexcept AUSDK_RTSAFE override;
+    Float64 GetTailTime() noexcept AUSDK_RTSAFE override;
+    bool SupportsTail() noexcept AUSDK_RTSAFE override;
+    UInt32 SupportedNumChannels(const AUChannelInfo** layouts) override;
+    void SetBypassEffect(bool bypass) override;
+
+private:
+    /// Records the newest value of a parameter for the current render.
+    void schedule(AudioUnitParameterID parameterId, AudioUnitParameterValue value, UInt32 offset) noexcept AUSDK_RTSAFE;
+
+    /// Static Rust table of this bundle.
+    const Table& table;
+    /// Rust instance, destroyed first in the destructor.
+    const Instance* instance {nullptr};
+    /// Whether the host selected offline rendering.
+    bool offline {false};
+    /// Latency in samples from the last preparation.
+    std::atomic<std::uint32_t> latencySamples {0};
+    /// Tail in samples from the last preparation.
+    std::atomic<std::uint32_t> tailSamples {0};
+    /// Sample rate of the last preparation.
+    std::atomic<double> preparedSampleRate {0.0};
+    /// Newest value per parameter scheduled for the next render. Render-thread only.
+    std::array<PendingEvent, PARAMETER_COUNT> pending {};
+};
+
+/// Creates the Rust instance after checking the table, so a mismatched build fails instance creation.
+/// Processing is out of place, because pulled input buffers may belong to the host and must stay unchanged.
+Component::Component(AudioComponentInstance audioUnit) :
+    AUEffectBase(audioUnit, false),
+    table(checkedTable()),
+    instance(table.create())
+{
+    if (instance == nullptr) {
+        throw std::runtime_error("ImageControl RS could not create its Rust instance");
+    }
+    SetWantsRenderThreadID(true);
+}
+
+/// Destroys the Rust instance first, which invalidates its editor token before this object goes away.
+Component::~Component()
+{
+    table.destroy(instance);
+}
+
+/// Checks the channel layout through the SDK, then prepares Rust processing for the negotiated format.
+OSStatus Component::Initialize()
+{
+    const auto result = AUEffectBase::Initialize();
+    if (result != noErr) {
+        return result;
+    }
+    const auto& format = Output(0).GetStreamFormat();
+    Prepared prepared {};
+    const auto status
+        = table.prepare(instance, format.mSampleRate, format.mChannelsPerFrame, GetMaxFramesPerSlice(), &prepared);
+    if (status != Status::ok) {
+        AUEffectBase::Cleanup();
+        return kAudioUnitErr_FailedInitialization;
+    }
+    const auto previous = latencySamples.exchange(prepared.latencySamples);
+    const auto previousRate = preparedSampleRate.exchange(format.mSampleRate);
+    tailSamples.store(prepared.tailSamples);
+    pending = {};
+    if (previous != prepared.latencySamples
+        || std::bit_cast<std::uint64_t>(previousRate) != std::bit_cast<std::uint64_t>(format.mSampleRate))
+    {
+        PropertyChanged(kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
+        PropertyChanged(kAudioUnitProperty_TailTime, kAudioUnitScope_Global, 0);
+    }
+    return noErr;
+}
+
+/// Releases Rust processing histories while keeping parameters, state, and an open editor.
+void Component::Cleanup()
+{
+    (void)table.release(instance);
+    AUEffectBase::Cleanup();
+}
+
+/// Clears processing history without waiting for a concurrent render.
+OSStatus Component::Reset(AudioUnitScope /*scope*/, AudioUnitElement /*element*/)
+{
+    return toOSStatus(table.reset(instance));
+}
+
+/// Adds the offline render, Cocoa view, and private bridge properties to the SDK's set.
+OSStatus Component::GetPropertyInfo(
+    AudioUnitPropertyID propertyId,
+    AudioUnitScope scope,
+    AudioUnitElement element,
+    UInt32& dataSize,
+    bool& writable
+)
+{
+    if (scope == kAudioUnitScope_Global) {
+        switch (propertyId) {
+            case kAudioUnitProperty_OfflineRender:
+                dataSize = sizeof(UInt32);
+                writable = true;
+                return noErr;
+            case kAudioUnitProperty_CocoaUI:
+                dataSize = sizeof(AudioUnitCocoaViewInfo);
+                writable = false;
+                return noErr;
+            case BRIDGE_PROPERTY:
+                dataSize = sizeof(Bridge);
+                writable = false;
+                return noErr;
+            default:
+                break;
+        }
+    }
+    return AUEffectBase::GetPropertyInfo(propertyId, scope, element, dataSize, writable);
+}
+
+/// Returns the offline selection, the uniquely named Cocoa view factory, or the private editor bridge.
+OSStatus Component::GetProperty(
+    AudioUnitPropertyID propertyId,
+    AudioUnitScope scope,
+    AudioUnitElement element,
+    void* data
+)
+{
+    if (scope == kAudioUnitScope_Global) {
+        switch (propertyId) {
+            case kAudioUnitProperty_OfflineRender: {
+                const UInt32 value {offline ? 1U : 0U};
+                std::memcpy(data, &value, sizeof(value));
+                return noErr;
+            }
+            case kAudioUnitProperty_CocoaUI: {
+                auto* const bundle = CFBundleGetBundleWithIdentifier(CFSTR(IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER));
+                if (bundle == nullptr) {
+                    return kAudioUnitErr_InvalidProperty;
+                }
+                const AudioUnitCocoaViewInfo info {
+                    .mCocoaAUViewBundleLocation = CFBundleCopyBundleURL(bundle),
+                    .mCocoaAUViewClass
+                    = {CFStringCreateWithCString(nullptr, IMAGE_CONTROL_AU_VIEW_FACTORY_NAME, kCFStringEncodingUTF8)},
+                };
+                std::memcpy(data, &info, sizeof(info));
+                return noErr;
+            }
+            case BRIDGE_PROPERTY: {
+                const Bridge bridge {.table = &table, .token = table.token(instance)};
+                std::memcpy(data, &bridge, sizeof(bridge));
+                return noErr;
+            }
+            default:
+                break;
+        }
+    }
+    return AUEffectBase::GetProperty(propertyId, scope, element, data);
+}
+
+/// Applies the offline selection, which switches Rust kernel design between synchronous and background.
+OSStatus Component::SetProperty(
+    AudioUnitPropertyID propertyId,
+    AudioUnitScope scope,
+    AudioUnitElement element,
+    const void* data,
+    UInt32 dataSize
+)
+{
+    if (scope == kAudioUnitScope_Global && propertyId == kAudioUnitProperty_OfflineRender) {
+        if (dataSize != sizeof(UInt32)) {
+            return kAudioUnitErr_InvalidPropertyValue;
+        }
+        UInt32 value {0};
+        std::memcpy(&value, data, sizeof(value));
+        const auto status = table.setOffline(instance, value != 0);
+        if (status == Status::ok) {
+            offline = value != 0;
+        }
+        return toOSStatus(status);
+    }
+    return AUEffectBase::SetProperty(propertyId, scope, element, data, dataSize);
+}
+
+/// Lists the stable ids 0 through 30 in the global scope only.
+OSStatus Component::GetParameterList(AudioUnitScope scope, AudioUnitParameterID* parameters, UInt32& count)
+{
+    count = scope == kAudioUnitScope_Global ? PARAMETER_COUNT : 0;
+    if (parameters != nullptr) {
+        for (UInt32 id = 0; id < count; ++id) {
+            std::span(parameters, count)[id] = id;
+        }
+    }
+    return noErr;
+}
+
+/// Describes one parameter in plain units from the shared Rust registry.
+OSStatus Component::GetParameterInfo(
+    AudioUnitScope scope,
+    AudioUnitParameterID parameterId,
+    AudioUnitParameterInfo& info
+)
+{
+    if (scope != kAudioUnitScope_Global) {
+        return kAudioUnitErr_InvalidScope;
+    }
+    ParameterInfo source {};
+    const auto status = table.parameterInfo(parameterId, &source);
+    if (status != Status::ok) {
+        return kAudioUnitErr_InvalidParameter;
+    }
+    info = {};
+    std::strncpy(info.name, source.name, sizeof(info.name) - 1);
+    info.cfNameString = CFStringCreateWithCString(nullptr, source.name, kCFStringEncodingUTF8);
+    info.unit = toUnit(source.kind);
+    info.minValue = static_cast<AudioUnitParameterValue>(source.minimum);
+    info.maxValue = static_cast<AudioUnitParameterValue>(source.maximum);
+    info.defaultValue = static_cast<AudioUnitParameterValue>(source.defaultValue);
+    info.flags = kAudioUnitParameterFlag_IsReadable | kAudioUnitParameterFlag_IsWritable
+        | kAudioUnitParameterFlag_HasCFNameString | kAudioUnitParameterFlag_CFNameRelease;
+    if (source.kind == ParameterKind::hertz) {
+        info.flags |= kAudioUnitParameterFlag_DisplayLogarithmic;
+    }
+    return noErr;
+}
+
+/// Reads one parameter from the Rust atomics in plain units.
+OSStatus Component::GetParameter(
+    AudioUnitParameterID parameterId,
+    AudioUnitScope scope,
+    AudioUnitElement /*element*/,
+    AudioUnitParameterValue& value
+) noexcept AUSDK_RTSAFE
+{
+    if (scope != kAudioUnitScope_Global) {
+        return kAudioUnitErr_InvalidScope;
+    }
+    double plain {0.0};
+    if (table.getParameter(instance, parameterId, &plain) != Status::ok) {
+        return kAudioUnitErr_InvalidParameter;
+    }
+    value = static_cast<AudioUnitParameterValue>(plain);
+    return noErr;
+}
+
+/// Stores one plain-unit value in the Rust atomics from any thread.
+/// On the render thread it also records the value and offset for the current slice.
+OSStatus Component::SetParameter(
+    AudioUnitParameterID parameterId,
+    AudioUnitScope scope,
+    AudioUnitElement /*element*/,
+    AudioUnitParameterValue value,
+    UInt32 bufferOffset
+) noexcept AUSDK_RTSAFE
+{
+    if (scope != kAudioUnitScope_Global) {
+        return kAudioUnitErr_InvalidScope;
+    }
+    if (table.setParameter(instance, parameterId, static_cast<double>(value)) != Status::ok) {
+        return kAudioUnitErr_InvalidParameter;
+    }
+    if (InRenderThread()) {
+        schedule(parameterId, value, bufferOffset);
+    }
+    return noErr;
+}
+
+/// Keeps the newest event per parameter in fixed slots, so dense automation never allocates.
+/// A ramp becomes its end value at its start offset.
+OSStatus Component::ScheduleParameter(const AudioUnitParameterEvent* events, UInt32 count) noexcept AUSDK_RTSAFE
+{
+    for (const auto& event : std::span(events, count)) {
+        if (event.scope != kAudioUnitScope_Global) {
+            continue;
+        }
+        const bool immediate = event.eventType == kParameterEvent_Immediate;
+        const auto value = immediate ? event.eventValues.immediate.value : event.eventValues.ramp.endValue;
+        const auto offset = immediate ? event.eventValues.immediate.bufferOffset
+                                      : static_cast<UInt32>(std::max(event.eventValues.ramp.startBufferOffset, 0));
+        if (table.setParameter(instance, event.parameter, static_cast<double>(value)) == Status::ok) {
+            schedule(event.parameter, value, offset);
+        }
+    }
+    return noErr;
+}
+
+/// Records the newest value of a valid parameter for the current render.
+void Component::schedule(
+    AudioUnitParameterID parameterId,
+    AudioUnitParameterValue value,
+    UInt32 offset
+) noexcept AUSDK_RTSAFE
+{
+    if (parameterId < PARAMETER_COUNT) {
+        pending[parameterId] = {.value = static_cast<double>(value), .offset = offset, .pending = true};
+    }
+}
+
+/// Saves the SDK's identity envelope with the Rust state blob under one key. Works before initialization.
+OSStatus Component::SaveState(CFPropertyListRef* state)
+{
+    CFPropertyListRef envelope {nullptr};
+    const auto result = AUEffectBase::SaveState(&envelope);
+    if (result != noErr) {
+        return result;
+    }
+    auto* const dictionary = CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(envelope));
+    CFRelease(envelope);
+    Bytes bytes {};
+    const auto status = table.saveState(instance, &bytes);
+    if (status != Status::ok) {
+        CFRelease(dictionary);
+        return toOSStatus(status);
+    }
+    auto* const data = CFDataCreate(nullptr, bytes.data, static_cast<CFIndex>(bytes.length));
+    table.freeBytes(bytes);
+    CFDictionarySetValue(dictionary, stateKey(), data);
+    CFRelease(data);
+    *state = dictionary;
+    return noErr;
+}
+
+/// Restores the SDK's envelope, then the Rust state blob, and returns the Rust error when it is rejected.
+/// A dictionary without the blob is rejected, so the instance keeps its current settings.
+OSStatus Component::RestoreState(CFPropertyListRef state)
+{
+    if (state == nullptr || CFGetTypeID(state) != CFDictionaryGetTypeID()) {
+        return kAudioUnitErr_InvalidPropertyValue;
+    }
+    const auto* const data = CFDictionaryGetValue(static_cast<CFDictionaryRef>(state), stateKey());
+    if (data == nullptr || CFGetTypeID(data) != CFDataGetTypeID()) {
+        return kAudioUnitErr_InvalidPropertyValue;
+    }
+    const auto result = AUEffectBase::RestoreState(state);
+    if (result != noErr) {
+        return result;
+    }
+    const auto* const bytes = static_cast<CFDataRef>(data);
+    const auto status
+        = table.restoreState(instance, CFDataGetBytePtr(bytes), static_cast<std::size_t>(CFDataGetLength(bytes)));
+    if (status != Status::ok) {
+        return toOSStatus(status);
+    }
+    AudioUnitParameter any {
+        .mAudioUnit = GetComponentInstance(),
+        .mParameterID = kAUParameterListener_AnyParameter,
+        .mScope = kAudioUnitScope_Global,
+        .mElement = 0,
+    };
+    (void)AUParameterListenerNotify(nullptr, nullptr, &any);
+    return noErr;
+}
+
+/// Pulls the input and renders the whole slice in Rust with the newest scheduled parameter values.
+/// The SDK's per-event slicing is not used, so a dense automation burst costs one Rust call per slice.
+OSStatus Component::Render(
+    AudioUnitRenderActionFlags& flags,
+    const AudioTimeStamp& timestamp,
+    UInt32 frames
+) noexcept AUSDK_RTSAFE
+{
+    auto& input = Input(0);
+    auto& output = Output(0);
+    if (!input.IsActive()) {
+        return kAudioUnitErr_NoConnection;
+    }
+    const auto pulled = input.PullInput(flags, timestamp, 0, frames);
+    if (pulled != noErr) {
+        return pulled;
+    }
+    const auto inputBuffers = input.GetBufferListOrError();
+    if (!inputBuffers) {
+        return inputBuffers.error();
+    }
+    if (ProcessesInPlace() && output.WillAllocateBuffer()) {
+        const auto replaced = output.SetBufferListOrError(*inputBuffers);
+        if (!replaced) {
+            return replaced.error();
+        }
+    }
+    const auto outputBuffers = output.GetBufferListOrError();
+    if (!outputBuffers) {
+        return outputBuffers.error();
+    }
+    const auto& inputList = *inputBuffers;
+    const auto& outputList = *outputBuffers;
+    const auto channels = outputList.mNumberBuffers;
+    if (channels < 1 || channels > 2 || inputList.mNumberBuffers != channels) {
+        return kAudio_ParamError;
+    }
+    std::array<const float*, 2> inputs {};
+    std::array<float*, 2> outputs {};
+    const auto inputChannels = std::span(inputList.mBuffers, channels);
+    const auto outputChannels = std::span(outputList.mBuffers, channels);
+    for (UInt32 channel = 0; channel < channels; ++channel) {
+        inputs[channel] = static_cast<const float*>(inputChannels[channel].mData);
+        outputs[channel] = static_cast<float*>(outputChannels[channel].mData);
+    }
+    std::array<ParameterEvent, PARAMETER_COUNT> events {};
+    UInt32 eventCount {0};
+    for (UInt32 id = 0; id < PARAMETER_COUNT; ++id) {
+        auto& slot = pending[id];
+        if (slot.pending) {
+            events[eventCount++]
+                = {.parameter = id, .offset = std::min(slot.offset, frames > 0 ? frames - 1 : 0), .value = slot.value};
+            slot.pending = false;
+        }
+    }
+    const auto status
+        = table.render(instance, inputs.data(), outputs.data(), channels, frames, events.data(), eventCount);
+    flags &= ~kAudioUnitRenderAction_OutputIsSilence;
+    return status == Status::ok || status == Status::busy ? noErr : toOSStatus(status);
+}
+
+/// Reports the prepared latency in seconds.
+Float64 Component::GetLatency() noexcept AUSDK_RTSAFE
+{
+    const auto rate = preparedSampleRate.load();
+    return rate > 0.0 ? static_cast<Float64>(latencySamples.load()) / rate : 0.0;
+}
+
+/// Reports the prepared tail in seconds.
+Float64 Component::GetTailTime() noexcept AUSDK_RTSAFE
+{
+    const auto rate = preparedSampleRate.load();
+    return rate > 0.0 ? static_cast<Float64>(tailSamples.load()) / rate : 0.0;
+}
+
+/// The FIR ring has a finite tail beyond the latency-compensated endpoint.
+bool Component::SupportsTail() noexcept AUSDK_RTSAFE
+{
+    return true;
+}
+
+/// Declares only matching mono and stereo layouts.
+UInt32 Component::SupportedNumChannels(const AUChannelInfo** layouts)
+{
+    if (layouts != nullptr) {
+        *layouts = CHANNEL_LAYOUTS.data();
+    }
+    return static_cast<UInt32>(CHANNEL_LAYOUTS.size());
+}
+
+/// Maps the host's bypass property to the latency-preserving Bypass parameter instead of skipping processing.
+void Component::SetBypassEffect(bool bypass)
+{
+    AUEffectBase::SetBypassEffect(bypass);
+    (void)table.setParameter(instance, BYPASS_PARAMETER, bypass ? 1.0 : 0.0);
+}
+}  // namespace esgrove::image_control::au
+
+/// Factory named by the bundle's `AudioComponents` entry. It is the bundle's only exported function.
+extern "C" __attribute__((visibility("default"))) void* ImageControlRSAUFactory(
+    const AudioComponentDescription* description
+)
+{
+    return ausdk::AUBaseFactory<esgrove::image_control::au::Component>::Factory(description);
+}

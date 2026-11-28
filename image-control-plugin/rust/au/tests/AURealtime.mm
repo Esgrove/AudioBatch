@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -191,7 +192,7 @@ namespace esgrove::image_control::realtime
 			auto* const bundle = CFBundleCreate(nullptr, static_cast<CFURLRef>(url.get()));
 			CFObject owner(bundle);
 			require(bundle != nullptr && CFBundleLoadExecutable(bundle) != 0u, "Could not load exact component executable");
-			require(stringValue(CFBundleGetIdentifier(bundle)) == "com.esgrove.imagecontrol-rs-own.au", "Unexpected AU bundle identity");
+			require(stringValue(CFBundleGetIdentifier(bundle)) == "com.esgrove.imagecontrol-rs.au", "Unexpected AU bundle identity");
 			const auto* info = CFBundleGetInfoDictionary(bundle);
 			require(info != nullptr, "Missing bundle metadata");
 			require(
@@ -215,10 +216,7 @@ namespace esgrove::image_control::realtime
 			const auto* factoryName = static_cast<CFStringRef>(CFDictionaryGetValue(description, CFSTR("factoryFunction")));
 			require(factoryName != nullptr && CFGetTypeID(factoryName) == CFStringGetTypeID(), "Missing AU factory name");
 			auto factory = reinterpret_cast<AudioComponentFactoryFunction>(CFBundleGetFunctionPointerForName(bundle, factoryName));
-			require(
-			    factory != nullptr && CFBundleGetDataPointerForName(bundle, CFSTR("clap_entry")) != nullptr,
-			    "The exact AU factory or static clap_entry export is missing"
-			);
+			require(factory != nullptr, "The exact AU factory export is missing");
 			auto* component = AudioComponentRegister(&DESCRIPTION, CFSTR("Esgrove: ImageControl RS RTSan isolated host"), 256, factory);
 			require(component != nullptr, "Process-local AudioComponentRegister failed");
 			[[maybe_unused]] const auto* processLifetimeBundle = owner.release();
@@ -317,14 +315,14 @@ namespace esgrove::image_control::realtime
 			}
 		}
 
-		/// Marks exactly the native automation call, including all upstream AU-to-CLAP event construction.
+		/// Marks exactly the native automation call, including the component's event slot and the Rust parameter store.
 		[[clang::noinline]] OSStatus au_set_parameter_region(AudioUnit unit, AudioUnitParameterID parameterId, float value) noexcept
 		    [[clang::nonblocking]]
 		{
 			return AudioUnitSetParameter(unit, parameterId, kAudioUnitScope_Global, 0, value, 0);
 		}
 
-		/// Marks exactly the native render call, including the wrapper, synchronous input pull, and Rust processing.
+		/// Marks exactly the native render call, including the component, synchronous input pull, and Rust processing.
 		[[clang::noinline]] OSStatus au_render_region(
 		    AudioUnit unit,
 		    AudioUnitRenderActionFlags& flags,
@@ -340,6 +338,13 @@ namespace esgrove::image_control::realtime
 		[[clang::noinline]] OSStatus au_reset_region(AudioUnit unit) noexcept [[clang::nonblocking]]
 		{
 			return AudioUnitReset(unit, kAudioUnitScope_Global, 0);
+		}
+
+		/// Marks exactly one dense scheduled-parameter burst, which the component keeps in fixed slots.
+		[[clang::noinline]] OSStatus au_schedule_region(AudioUnit unit, const AudioUnitParameterEvent* events, UInt32 count) noexcept
+		    [[clang::nonblocking]]
+		{
+			return AudioUnitScheduleParameters(unit, events, count);
 		}
 
 		/// Supplies already allocated input planes without diagnostics, allocation, locks, or thread-local host state.
@@ -488,7 +493,7 @@ namespace esgrove::image_control::realtime
 		}
 
 		/// Delivers an audible gain change and verifies settled samples,
-		/// rather than trusting wrapper-only parameter readback.
+		/// rather than trusting parameter readback alone.
 		void renderAutomation(AudioUnit unit, Input& input)
 		{
 			constexpr float gainDb = -6.0F;
@@ -590,6 +595,102 @@ namespace esgrove::image_control::realtime
 			}
 		}
 
+		/// Renders neutral audio in marked calls on a fresh thread while another thread saves and restores state.
+		/// State callbacks allocate off the audio thread. Only the render calls are marked.
+		void runStateInteraction(AudioComponent component)
+		{
+			for (UInt32 channels = 1; channels <= 2; ++channels)
+			{
+				const Unit unit(component);
+				Input input;
+				configure(unit.instance, input, channels);
+				std::atomic<bool> stop{false};
+				std::exception_ptr failure;
+				std::thread state([&] {
+					try
+					{
+						while (!stop.load())
+						{
+							CFPropertyListRef saved = nullptr;
+							auto bytes = static_cast<UInt32>(sizeof(saved));
+							check(AudioUnitGetProperty(unit.instance, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &saved, &bytes), "state save");
+							const CFObject owner(saved);
+							check(
+							    AudioUnitSetProperty(unit.instance, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &saved, sizeof(saved)),
+							    "state restore"
+							);
+						}
+					}
+					catch (...)
+					{
+						failure = std::current_exception();
+					}
+				});
+				try
+				{
+					onFreshThread([&] {
+						renderNeutral(unit.instance, input, false);
+					});
+				}
+				catch (...)
+				{
+					stop.store(true);
+					state.join();
+					throw;
+				}
+				stop.store(true);
+				state.join();
+				if (failure)
+				{
+					std::rethrow_exception(failure);
+				}
+				check(AudioUnitUninitialize(unit.instance), "AudioUnitUninitialize");
+				fmt::print("PASS {}-channel render with concurrent state save and restore\n", channels);
+			}
+		}
+
+		/// Schedules a burst of 200 neutral gain events before every marked render on a fresh thread.
+		void runScheduleBurst(AudioComponent component)
+		{
+			for (UInt32 channels = 1; channels <= 2; ++channels)
+			{
+				const Unit unit(component);
+				Input input;
+				configure(unit.instance, input, channels);
+				std::array<AudioUnitParameterEvent, 200> events{};
+				for (std::size_t index = 0; index < events.size(); ++index)
+				{
+					auto& event = events[index];
+					event.scope = kAudioUnitScope_Global;
+					event.parameter = 0;
+					event.eventType = kParameterEvent_Immediate;
+					event.eventValues.immediate.bufferOffset = static_cast<UInt32>(index % BLOCK_FRAMES);
+					event.eventValues.immediate.value = 0.0F;
+				}
+				std::array<std::array<float, BLOCK_FRAMES>, 2> output{};
+				onFreshThread([&] {
+					for (UInt32 offset = 0; offset < TOTAL_FRAMES; offset += BLOCK_FRAMES)
+					{
+						const auto frames = std::min(BLOCK_FRAMES, TOTAL_FRAMES - offset);
+						auto buffers = outputBuffers(output, input.channels, frames);
+						input.offset = offset;
+						AudioTimeStamp timestamp{};
+						timestamp.mSampleTime = static_cast<double>(offset);
+						timestamp.mFlags = kAudioTimeStampSampleTimeValid;
+						AudioUnitRenderActionFlags flags = 0;
+						check(au_schedule_region(unit.instance, events.data(), static_cast<UInt32>(events.size())), "marked scheduled burst");
+						check(
+						    au_render_region(unit.instance, flags, timestamp, frames, *reinterpret_cast<AudioBufferList*>(&buffers)),
+						    "marked native render"
+						);
+						checkNeutral(buffers, input, offset, frames);
+					}
+				});
+				check(AudioUnitUninitialize(unit.instance), "AudioUnitUninitialize");
+				fmt::print("PASS {}-channel scheduled bursts with neutral output\n", channels);
+			}
+		}
+
 		/// Parses help before runtime or bundle work, then runs exactly one externally isolated case with a process deadline.
 		int run(std::span<char*> arguments)
 		{
@@ -599,10 +700,11 @@ namespace esgrove::image_control::realtime
 			{
 				fmt::print(
 				    "Usage: ImageControlRSAURealtime --case <name> [-b|--bundle <absolute.component>]\n"
-				    "Cases: clean-control allocation-control mutex-control au-cold-automation au-reset\n"
+				    "Cases: clean-control allocation-control mutex-control au-cold-automation au-reset au-state-interaction\n"
+				    "       au-schedule-burst\n"
 				    "Native AU cases require the exact instrumented bundle. Detector controls do not load plugins.\n"
 				    "Only process-local AudioComponentRegister is used. Dependency RTSan reports are not suppressed.\n"
-				    "Checks detect exercised unsafe calls, not audio deadlines or spin-wait contention.\n"
+				    "Checks detect exercised unsafe calls, not audio deadlines.\n"
 				);
 				return 0;
 			}
@@ -627,12 +729,24 @@ namespace esgrove::image_control::realtime
 				}
 			}
 			const bool control = scenario == "clean-control" || scenario == "allocation-control" || scenario == "mutex-control";
-			require(control || scenario == "au-cold-automation" || scenario == "au-reset", "--case requires a supported case name");
+			require(
+			    control || scenario == "au-cold-automation" || scenario == "au-reset" || scenario == "au-state-interaction" ||
+			        scenario == "au-schedule-burst",
+			    "--case requires a supported case name"
+			);
 			(void)alarm(PROCESS_TIMEOUT_SECONDS);
 			verifyRuntime();
 			if (control)
 			{
 				runControl(scenario);
+			}
+			else if (scenario == "au-state-interaction")
+			{
+				runStateInteraction(loadBundle(bundle));
+			}
+			else if (scenario == "au-schedule-burst")
+			{
+				runScheduleBurst(loadBundle(bundle));
 			}
 			else
 			{

@@ -1,4 +1,5 @@
-# ImageControl RS AUv2 statically links the Rust CLAP entry without installing either format.
+# ImageControl RS AUv2 subclasses Apple's AudioUnitSDK and statically links the Rust callback table.
+# Nothing here installs or registers the component.
 cmake_minimum_required(VERSION 4.2)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
@@ -17,7 +18,7 @@ if(NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
     message(FATAL_ERROR "Set CMAKE_OSX_ARCHITECTURES to the single architecture of the Rust archive")
 endif()
 
-set(IMAGE_CONTROL_RUST_LIBRARY "" CACHE FILEPATH "Absolute matching-profile Rust static library exporting clap_entry")
+set(IMAGE_CONTROL_RUST_LIBRARY "" CACHE FILEPATH "Absolute matching-profile Rust static library exporting the AU table")
 set(IMAGE_CONTROL_VERSION "" CACHE STRING "ImageControl RS semantic version")
 if(NOT IS_ABSOLUTE "${IMAGE_CONTROL_RUST_LIBRARY}" OR NOT EXISTS "${IMAGE_CONTROL_RUST_LIBRARY}")
     message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must name an existing absolute libimage_control_plugin_rs.a path")
@@ -50,70 +51,105 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_SKIP_INSTALL_RULES ON)
 
 include(FetchContent)
-# CLAP 1.2.10 and AudioUnitSDK 1.1.0 match this wrapper revision's upstream SDK selections.
-# Full commits were resolved with the GitHub API, including the annotated Apple release tag.
-FetchContent_Declare(
-    image_control_clap
-    GIT_REPOSITORY https://github.com/free-audio/clap.git
-    GIT_TAG 195b42a004144fab0b3cf95e9c067187d15365b7 GIT_SUBMODULES ""
-    SOURCE_SUBDIR image-control-no-subdirectory
-)
+# AudioUnitSDK 1.4.0. The full commit was resolved with the GitHub API from the annotated Apple release tag.
 FetchContent_Declare(
     image_control_audio_unit_sdk
     GIT_REPOSITORY https://github.com/apple/AudioUnitSDK.git
-    GIT_TAG 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9 GIT_SUBMODULES ""
+    GIT_TAG bd98b31feff57a15989fcfab4cd86dc63382b1ac GIT_SUBMODULES ""
     SOURCE_SUBDIR image-control-no-subdirectory
 )
-FetchContent_Declare(
-    image_control_clap_wrapper
-    GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git
-    GIT_TAG ddba261acdb421e9963959aa970a10876515aa6a GIT_SUBMODULES ""
-    EXCLUDE_FROM_ALL
+FetchContent_MakeAvailable(image_control_audio_unit_sdk)
+
+# Only the SDK parts an effect uses. The SDK keeps its own warning policy, so it is a separate library.
+set(IMAGE_CONTROL_AU_SDK_SOURCE_DIR "${image_control_audio_unit_sdk_SOURCE_DIR}/src/AudioUnitSDK")
+add_library(
+    ImageControlAudioUnitSDK STATIC
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUBase.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUBuffer.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUBufferAllocator.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUEffectBase.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUInputElement.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUOutputElement.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUPlugInDispatch.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/AUScopeElement.cpp"
+    "${IMAGE_CONTROL_AU_SDK_SOURCE_DIR}/ComponentBase.cpp"
 )
-FetchContent_MakeAvailable(image_control_clap image_control_audio_unit_sdk)
-# CLAP is header-only. Own its interface target instead of enabling the SDK's installation rules.
-add_library(clap INTERFACE)
-target_include_directories(clap SYSTEM INTERFACE "${image_control_clap_SOURCE_DIR}/include")
-set(CLAP_SDK_ROOT "${image_control_clap_SOURCE_DIR}")
-set(AUDIOUNIT_SDK_ROOT "${image_control_audio_unit_sdk_SOURCE_DIR}")
-set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES OFF CACHE BOOL "Use only the pinned SDKs" FORCE)
-set(CLAP_WRAPPER_COPY_AFTER_BUILD OFF CACHE BOOL "Never install from the AU build" FORCE)
-set(CLAP_WRAPPER_BUILD_TESTS OFF CACHE BOOL "No upstream sample plugins" FORCE)
-FetchContent_MakeAvailable(image_control_clap_wrapper)
+target_include_directories(ImageControlAudioUnitSDK SYSTEM PUBLIC "${image_control_audio_unit_sdk_SOURCE_DIR}/include")
+target_link_libraries(
+    ImageControlAudioUnitSDK PUBLIC "-framework AudioToolbox" "-framework AudioUnit" "-framework CoreAudio"
+                                    "-framework CoreFoundation"
+)
 
 add_library(ImageControlRust STATIC IMPORTED GLOBAL)
 set_target_properties(ImageControlRust PROPERTIES IMPORTED_LOCATION "${IMAGE_CONTROL_RUST_LIBRARY}")
 
-add_library(ImageControlRSAU MODULE)
-target_link_libraries(ImageControlRSAU PRIVATE ImageControlRust)
-# Force retention and export of the data symbol used by upstream's CFBundle self-resolution.
-# Do not set STATICALLY_LINKED_CLAP_ENTRY on the shared helper: its build-time generator must remain plugin-free.
-target_link_options(ImageControlRSAU PRIVATE "LINKER:-u,_clap_entry")
-target_add_auv2_wrapper(
-    TARGET
+# libobjc keeps one class per name across every component in a host process.
+# A configure-time suffix keeps the view classes distinct from other builds of this plugin.
+if(NOT IMAGE_CONTROL_AU_VIEW_SUFFIX)
+    string(
+        RANDOM
+        LENGTH 12
+        ALPHABET 0123456789abcdef suffix
+    )
+    set(IMAGE_CONTROL_AU_VIEW_SUFFIX "${suffix}" CACHE INTERNAL "Build-unique Cocoa view class suffix")
+endif()
+string(REPLACE "." "_" IMAGE_CONTROL_AU_VIEW_VERSION "${IMAGE_CONTROL_VERSION}")
+set(IMAGE_CONTROL_AU_VIEW_STEM
+    "ImageControlRS_Esgr_Egir_${IMAGE_CONTROL_AU_VIEW_VERSION}_${IMAGE_CONTROL_AU_VIEW_SUFFIX}"
+)
+set(IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER com.esgrove.imagecontrol-rs.au)
+string(REPLACE "." ";" IMAGE_CONTROL_VERSION_PARTS "${IMAGE_CONTROL_VERSION}")
+list(GET IMAGE_CONTROL_VERSION_PARTS 0 IMAGE_CONTROL_VERSION_MAJOR)
+list(GET IMAGE_CONTROL_VERSION_PARTS 1 IMAGE_CONTROL_VERSION_MINOR)
+list(GET IMAGE_CONTROL_VERSION_PARTS 2 IMAGE_CONTROL_VERSION_PATCH)
+math(
+    EXPR IMAGE_CONTROL_AU_COMPONENT_VERSION
+    "(${IMAGE_CONTROL_VERSION_MAJOR} << 16) | (${IMAGE_CONTROL_VERSION_MINOR} << 8) | ${IMAGE_CONTROL_VERSION_PATCH}"
+)
+configure_file(Info.plist.in "${CMAKE_BINARY_DIR}/ImageControlRSAU-Info.plist" @ONLY)
+file(WRITE "${CMAKE_BINARY_DIR}/ImageControlRSAU-exports.txt" "_ImageControlRSAUFactory\n")
+
+add_library(ImageControlRSAU MODULE src/ImageControlAU.mm src/ImageControlAUView.mm)
+target_include_directories(ImageControlRSAU PRIVATE include src)
+target_compile_definitions(
     ImageControlRSAU
-    OUTPUT_NAME
-    "ImageControl RS"
-    BUNDLE_IDENTIFIER
-    com.esgrove.imagecontrol-rs-own.au
-    BUNDLE_VERSION
-    "${IMAGE_CONTROL_VERSION}"
-    MANUFACTURER_NAME
-    Esgrove
-    MANUFACTURER_CODE
-    Esgr
-    SUBTYPE_CODE
-    Egir
-    INSTRUMENT_TYPE
-    aufx
-    PREFER_CMAKE_AUV2_CONFIGURATION
-    TRUE
-    DICTIONARY_STREAM_FORMAT
-    WRAPPER
+    PRIVATE
+        IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER="${IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER}"
+        IMAGE_CONTROL_AU_VIEW_FACTORY=${IMAGE_CONTROL_AU_VIEW_STEM}_ViewFactory
+        IMAGE_CONTROL_AU_VIEW_FACTORY_NAME="${IMAGE_CONTROL_AU_VIEW_STEM}_ViewFactory"
+        IMAGE_CONTROL_AU_VIEW_CONTAINER=${IMAGE_CONTROL_AU_VIEW_STEM}_View
+)
+target_compile_options(
+    ImageControlRSAU
+    PRIVATE
+        -fobjc-arc
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wshadow
+        -Wconversion
+        -Wsign-conversion
+        -Wdouble-promotion
+        -Wfloat-equal
+        -Wold-style-cast
+        -Wnon-virtual-dtor
+        -Wimplicit-fallthrough
+        -Wfunction-effects
+        -Werror
+)
+target_link_libraries(ImageControlRSAU PRIVATE ImageControlAudioUnitSDK ImageControlRust)
+# The factory is the only export. Dead stripping drops the archive's unused VST3 and CLAP entry points.
+target_link_options(
+    ImageControlRSAU PRIVATE "LINKER:-exported_symbols_list,${CMAKE_BINARY_DIR}/ImageControlRSAU-exports.txt"
+    "LINKER:-dead_strip"
 )
 set_target_properties(
     ImageControlRSAU
     PROPERTIES
+        BUNDLE TRUE
+        BUNDLE_EXTENSION component
+        OUTPUT_NAME "ImageControl RS"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_BINARY_DIR}/ImageControlRSAU-Info.plist"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
         XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED NO
@@ -123,6 +159,8 @@ target_link_libraries(
     ImageControlRSAU
     PRIVATE
         "-framework Accelerate"
+        "-framework AppKit"
+        "-framework AudioToolbox"
         "-framework AudioUnit"
         "-framework CoreAudio"
         "-framework CoreGraphics"
@@ -135,17 +173,26 @@ target_link_libraries(
         "-lobjc"
         "-liconv"
 )
-# CMake regenerates its placeholder plist during configuration, even without relinking the module.
-# Restore the complete wrapper metadata and signature on every packaging or qualification build.
+# CMake writes the bundle plist during configuration. Signing runs on every packaging or qualification build.
 add_custom_target(
     ImageControlRSAUFinalize
-    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/ImageControlRSAU-build-helper-output/auv2_Info.plist"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/ImageControlRSAU-Info.plist"
             "$<TARGET_BUNDLE_DIR:ImageControlRSAU>/Contents/Info.plist"
     COMMAND /usr/bin/codesign --force --sign - --timestamp=none "$<TARGET_BUNDLE_DIR:ImageControlRSAU>"
     COMMAND /usr/bin/codesign --verify --deep --strict "$<TARGET_BUNDLE_DIR:ImageControlRSAU>"
     DEPENDS ImageControlRSAU
     VERBATIM
 )
+
+# fmt 12.2.1 at the C++ application's pin, header-only, for the qualification hosts only.
+FetchContent_Declare(
+    image_control_fmt
+    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
+    GIT_TAG 208219daff58f2a7438f6931cc2ddc358acf33ef GIT_SUBMODULES ""
+    SOURCE_SUBDIR image-control-no-subdirectory
+)
+FetchContent_MakeAvailable(image_control_fmt)
+set(IMAGE_CONTROL_FMT_INCLUDE_DIR "${image_control_fmt_SOURCE_DIR}/include")
 
 # The exact path is stable for xtask and CTest. No registration service, plugin folders, or auval is involved.
 set(IMAGE_CONTROL_AU_BUNDLE "${CMAKE_BINARY_DIR}/ImageControl RS.component" CACHE INTERNAL "Build-tree AU bundle")
@@ -161,7 +208,7 @@ if(IMAGE_CONTROL_AU_BUILD_TESTS)
         ImageControlRSAUHost PRIVATE FMT_HEADER_ONLY IMAGE_CONTROL_VERSION="${IMAGE_CONTROL_VERSION}"
     )
     target_compile_options(ImageControlRSAUHost PRIVATE -fobjc-arc)
-    target_include_directories(ImageControlRSAUHost SYSTEM PRIVATE "${image_control_clap_wrapper_SOURCE_DIR}/libs/fmt")
+    target_include_directories(ImageControlRSAUHost SYSTEM PRIVATE "${IMAGE_CONTROL_FMT_INCLUDE_DIR}")
     target_link_libraries(
         ImageControlRSAUHost PRIVATE "-framework AudioToolbox" "-framework AudioUnit" "-framework AppKit"
                                      "-framework CoreFoundation"
@@ -188,7 +235,7 @@ if(IMAGE_CONTROL_AU_BUILD_TESTS)
     add_test(
         NAME ImageControlRSAUUpstreamAudit
         COMMAND "${IMAGE_CONTROL_UV}" run --script "${CMAKE_CURRENT_SOURCE_DIR}/tests/audit_upstream.py" --source
-                "${image_control_clap_wrapper_SOURCE_DIR}"
+                "${image_control_audio_unit_sdk_SOURCE_DIR}"
     )
     set_tests_properties(ImageControlRSAUUpstreamAudit PROPERTIES TIMEOUT 30 LABELS "au;dependency-audit")
 endif()

@@ -143,12 +143,12 @@ fn copy_bundle(source: &Path, destination: &Path) -> Result<(), Box<dyn Error>> 
     Ok(())
 }
 
-/// Emits only wrapper metadata. The executable contains both exports and is never opened by packaging.
+/// Emits VST3 and CLAP bundle metadata. The AU component's CMake build writes its own, so packaging never opens it.
 fn info_plist(format: PluginFormat, version: &str) -> Result<String, Box<dyn Error>> {
     let identifier = match format {
         PluginFormat::Vst3 => BUNDLE_ID.to_owned(),
         PluginFormat::Clap => format!("{BUNDLE_ID}.clap"),
-        PluginFormat::AudioUnit => return Err("AU metadata must come from its native wrapper".into()),
+        PluginFormat::AudioUnit => return Err("AU metadata must come from its native component build".into()),
     };
     let version = xml_text(version);
     Ok(format!(

@@ -67,7 +67,7 @@ format_audio_unit_sources() {
     if [ "$CHECK" = true ]; then arguments=(--dry-run --Werror); else arguments=(-i); fi
     # The Objective-C++ host sources are macOS only, and the shared C++ style does not cover Objective-C on Windows.
     if [ "$BASH_PLATFORM" = "mac" ] && command -v clang-format > /dev/null 2>&1; then
-        clang-format "${arguments[@]}" --style=file au/tests/*.mm
+        clang-format "${arguments[@]}" --style=file au/tests/*.mm au/src/*.mm au/src/*.h au/include/*.h
     fi
     if command -v cmake-format > /dev/null 2>&1; then
         if [ "$CHECK" = true ]; then

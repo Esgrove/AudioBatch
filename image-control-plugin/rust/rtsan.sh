@@ -1,5 +1,5 @@
 #!/bin/bash
-# Audits exact build-tree format packages with instrumented Rust, native wrappers, and isolated callback hosts.
+# Audits exact build-tree format packages with instrumented Rust, the native AU component, and isolated callback hosts.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,10 +22,6 @@ OPTIONS:
         Select independently audited formats (default: vst3).
         AU requires the native host's RTSan-only detector and marked render/reset cases.
 
-    -G | --diagnostic
-        Verify the pinned AU dependency findings as BLOCKED audits, never clean results.
-        Only --format au accepts this mode.
-
     -b | --bundle <path>
         Audit this exact instrumented build-tree package. Requires --no-build and a single format, not all.
         IMAGE_CONTROL_OWN_BUNDLE remains the VST3 default override.
@@ -39,7 +35,8 @@ CASES:
     Detector controls for each format, cold automation, and reset.
     VST3 also checks concurrent detached state save/restore and native editor lifecycle.
     CLAP also checks concurrent detached state save/restore.
-    AU requires separate native wrapper qualification and never inherits VST3/CLAP results.
+    AU also checks state interaction and a dense scheduled-parameter burst through its native component.
+    AU never inherits VST3/CLAP results.
 
 ENVIRONMENT:
     AUDIOBATCH_RTSAN_TOOLCHAIN  Installed nightly toolchain, default nightly.
@@ -49,7 +46,6 @@ parse_arguments() {
     BUNDLE=""
     USE_DEFAULT_BUNDLE=true
     FORMAT=vst3
-    DIAGNOSTIC=false
     SKIP_BUILD=false
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -68,7 +64,6 @@ parse_arguments() {
                 FORMAT="$2"
                 shift
                 ;;
-            -G | --diagnostic) DIAGNOSTIC=true ;;
             -N | --no-build | --skip-build) SKIP_BUILD=true ;;
             *) print_error_and_exit "Unknown option: $1. See --help." ;;
         esac
@@ -82,9 +77,6 @@ parse_arguments() {
             ;;
         *) print_error_and_exit "Unsupported --format: $FORMAT. Expected vst3, clap, au, or all." ;;
     esac
-    if [ "$DIAGNOSTIC" = true ] && [ "$FORMAT" != au ]; then
-        print_error_and_exit "--diagnostic requires --format au"
-    fi
     if [ "$USE_DEFAULT_BUNDLE" = true ] && [ "$FORMAT" = vst3 ] && [ -n "${IMAGE_CONTROL_OWN_BUNDLE:-}" ]; then
         BUNDLE="$IMAGE_CONTROL_OWN_BUNDLE"
         USE_DEFAULT_BUNDLE=false
@@ -201,7 +193,7 @@ run_cases() {
     if [ "$CURRENT_FORMAT" = au ]; then
         local help
         help=$("$EXECUTABLE" --help) || print_error_and_exit "Native AU host lacks the RTSan-only --case interface. No AU clean result is available."
-        for name in clean-control allocation-control mutex-control au-cold-automation au-reset; do
+        for name in clean-control allocation-control mutex-control au-cold-automation au-reset au-state-interaction au-schedule-burst; do
             [[ "$help" == *"$name"* ]] || print_error_and_exit "Native AU host lacks marked RTSan case $name. Enable IMAGE_CONTROL_AU_RTSAN with nonblocking render/reset boundaries. No AU clean result is available."
         done
     fi
@@ -222,14 +214,9 @@ run_cases() {
             done
             ;;
         au)
-            if [ "$DIAGNOSTIC" = true ]; then
-                run_case au-cold-automation --expect malloc --stack 'Clap::Plugin::AlwaysAudioThread'
-                run_case au-reset --expect pthread_mutex_lock --stack 'ausdk::AUMethodReset' --stack au_reset_region
-            else
-                for name in au-cold-automation au-reset; do
-                    run_case "$name" --require-output "CASE_OK $name"
-                done
-            fi
+            for name in au-cold-automation au-reset au-state-interaction au-schedule-burst; do
+                run_case "$name" --require-output "CASE_OK $name"
+            done
             ;;
     esac
 }
