@@ -35,7 +35,8 @@ OPTIONS:
         Install into this Audio Unit directory instead of the default (macOS only).
 
     -V | --validate
-        Validate the installed VST3, the byte-identical build-tree CLAP, and on macOS the registered AU with strict auval.
+        Validate the installed VST3, the byte-identical build-tree CLAP with its contracts and clap-validator,
+        and on macOS the registered AU with strict auval after checking that no other component shares its codes.
 
     -L | --validation-level <5-10>
         Set pluginval strictness and enable installed validation.
@@ -215,12 +216,46 @@ publish_bundles() {
     done
 }
 
+# Fails when another installed component declares the Rust AU identity.
+# Duplicate registrations make auval and hosts load an arbitrary copy, which shows up as -10875 initialization failures.
+check_duplicate_audio_units() {
+    require_command jq
+    local installed="$AU_DESTINATION/ImageControl RS.component" directory component duplicates=()
+    for directory in "$HOME/Library/Audio/Plug-Ins/Components" /Library/Audio/Plug-Ins/Components "$AU_DESTINATION"; do
+        for component in "$directory"/*.component; do
+            [ -f "$component/Contents/Info.plist" ] || continue
+            [ "$(cd "$component" && pwd -P)" != "$(cd "$installed" && pwd -P)" ] || continue
+            if plutil -convert json -o - "$component/Contents/Info.plist" 2> /dev/null | jq -e \
+                '[.AudioComponents[]? | select(.type == "aufx" and .subtype == "Egir" and .manufacturer == "Esgr")]
+                    | length > 0' > /dev/null; then
+                duplicates+=("$component")
+            fi
+        done
+    done
+    if [ ${#duplicates[@]} -ne 0 ]; then
+        print_error_and_exit "Other installed components declare aufx Egir Esgr: ${duplicates[*]}. Remove them before validating."
+    fi
+}
+
+# Runs auval without the dynamic loader variables that cargo run and IDE launchers inject,
+# which would otherwise load the wrong libraries into the validator and the component.
+run_auval() {
+    local name unset_loader=()
+    while IFS='=' read -r name _; do
+        case "$name" in
+            DYLD_* | LD_*) unset_loader+=(-u "$name") ;;
+        esac
+    done < <(env)
+    env "${unset_loader[@]}" auval "$@"
+}
+
 # Polls only the Rust component identity after publication, then requires Apple's strict validation.
 validate_audio_unit() {
     require_command auval
+    check_duplicate_audio_units
     local attempt listing line registered=false
     for ((attempt = 0; attempt < 30; attempt++)); do
-        if listing=$(auval -a); then
+        if listing=$(run_auval -a); then
             while IFS= read -r line; do
                 if [[ "$line" =~ ^[[:space:]]*aufx[[:space:]]+Egir[[:space:]]+Esgr([[:space:]]|$) ]]; then
                     registered=true
@@ -232,7 +267,7 @@ validate_audio_unit() {
         [ "$attempt" -eq 29 ] || sleep 1
     done
     [ "$registered" = true ] || print_error_and_exit "The Audio Unit did not register: aufx Egir Esgr"
-    auval -strict -v aufx Egir Esgr
+    run_auval -strict -v aufx Egir Esgr
 }
 
 install_plugin() {
@@ -252,6 +287,7 @@ install_plugin() {
         plugin_validate_vst3 "${INSTALLED[0]}" "$VALIDATION_LEVEL"
         # The direct host authorizes build artifacts only. Publication verifies the installed CLAP is byte-identical.
         image_control_validate_clap "$CLAP_BUNDLE"
+        image_control_run_clap_validator "$CLAP_BUNDLE"
         if [ "$BASH_PLATFORM" = mac ]; then
             validate_audio_unit
         fi

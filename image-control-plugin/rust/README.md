@@ -165,6 +165,8 @@ to select format-specific folders, and `--validation-level <5-10>` for installed
 Rescan the host and select **ImageControl RS**.
 The installer never replaces the C++ ImageControl bundles.
 Installed AU validation registers and checks the distinct `aufx / Egir / Esgr` component with strict auval.
+It fails when another installed component declares the same codes, and runs auval without `DYLD_*` or `LD_*` variables.
+`./reset-au-cache.sh` clears stale macOS, Logic, and REAPER Audio Unit caches during development.
 Build-tree tests load the exact artifacts without installation or registrar changes.
 Local macOS signing is ad-hoc, not Developer ID signing or notarization.
 
