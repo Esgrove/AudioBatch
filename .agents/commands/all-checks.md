@@ -1,4 +1,5 @@
 ---
+name: all-checks
 description: Run the complete applicable AudioBatch verification suite, fix issues, and report remaining coverage gaps.
 argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [check-only] [additional instructions]"
 ---

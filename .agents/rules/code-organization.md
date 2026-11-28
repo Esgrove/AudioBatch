@@ -1,5 +1,6 @@
 ---
 description: Declaration order and file organization of the C++ sources
+trigger: glob
 globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, image-control-plugin/src/**, image-control-plugin/tests/**, image-control-plugin/benchmarks/**
 paths:
   - "cpp/src/**"

@@ -1,4 +1,5 @@
 ---
+name: guidelines-review
 description: Apply a lightweight, behavior-preserving cleanup against the project's existing organization and style rules.
 argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [changes|path] [check-only]"
 ---

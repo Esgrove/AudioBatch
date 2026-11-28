@@ -1,5 +1,6 @@
 ---
 description: Commenting conventions for the C++ sources, the test plugin, and the documentation next to them
+trigger: glob
 globs: cpp/**, test-plugin/**, image-control-plugin/**
 paths:
   - "cpp/**"

@@ -1,4 +1,5 @@
 ---
+name: code-review
 description: Review project correctness, safety, architecture, and tests, optionally limited to a subproject.
 argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [changes|base=<ref>] [focus]"
 ---

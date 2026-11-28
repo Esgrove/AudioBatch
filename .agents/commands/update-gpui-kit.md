@@ -1,4 +1,5 @@
 ---
+name: update-gpui-kit
 description: Update gpui-kit, its gpui-pre pins, and all other Rust crates, then adapt the code to the release notes.
 argument-hint: "[version] [check-only]"
 ---
