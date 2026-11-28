@@ -12,11 +12,23 @@ repos:
         priority: 1
       - id: check-case-conflict
         priority: 1
+      - id: check-executables-have-shebangs
+        priority: 1
       - id: check-json
         priority: 1
       - id: check-merge-conflict
         priority: 1
+      - id: check-shebang-scripts-are-executable
+        priority: 1
+      - id: check-symlinks
+        priority: 1
       - id: check-toml
+        priority: 1
+      - id: check-yaml
+        # The clang-format and clang-tidy configurations hold one YAML document per language section.
+        args: [--allow-multiple-documents]
+        priority: 1
+      - id: destroyed-symlinks
         priority: 1
       - id: end-of-file-fixer
         priority: 1
@@ -54,6 +66,17 @@ repos:
         pass_filenames: false
         priority: 1
 
+      # After cargo fmt, so clippy inspects the formatted files.
+      - id: cargo-clippy
+        name: Rust Lint
+        description: Run cargo clippy on the Rust workspace, denying all warnings.
+        entry: cargo clippy --workspace --all-targets -- -Dwarnings
+        language: system
+        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/config\.toml$|^clippy\.toml$'
+        exclude: ^rust/fuzz/
+        pass_filenames: false
+        priority: 2
+
       - id: ruff-format
         name: Python Format
         description: Run ruff format on Python files included in the commit, with the pyproject.toml settings.
@@ -70,6 +93,16 @@ repos:
         types: [python]
         language: system
         priority: 2
+
+      # After ruff check, so ty inspects the formatted and lint-fixed files.
+      - id: ty-check
+        name: Python Typecheck
+        description: Run ty across the Python scripts with the pyproject.toml settings.
+        entry: uv run --frozen ty check --force-exclude
+        pass_filenames: false
+        files: '\.py$|^pyproject\.toml$|^uv\.lock$'
+        language: system
+        priority: 3
 
       - id: shfmt
         name: Shell Format
