@@ -134,8 +134,8 @@ After edits, the required project validation still applies. A lightweight review
 - For Rust code edits, follow `rust/AGENTS.md`'s clippy, format, and test-tier requirements.
   In check-only mode use `./lint.sh --check` and `./format.sh --check` instead of autofixes.
   Formatting or comment-only edits need not trigger unrelated sanitizer, fuzz, coverage, or benchmark campaigns.
-- Check changed Python with `uv run --frozen ruff format --check <paths>`
-  and `uv run --frozen ruff check <paths>` from the repository root.
+- Check changed Python with `uv run --frozen ruff format --check <paths>`,
+  `uv run --frozen ruff check <paths>`, and `uv run --frozen ty check` from the repository root.
   Format changed shell files with shfmt and prose with slb when available.
 - Escalate to the existing sanitizers or Miri when a change affects ownership, threading,
   unsafe code, or buffer handling, following the project instructions.

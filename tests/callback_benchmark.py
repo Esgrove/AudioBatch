@@ -53,7 +53,7 @@ import tempfile
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 
 PREFIX = "CALLBACK_BENCHMARK_JSON="
 BOOTSTRAP_SEED = 739391
@@ -93,14 +93,15 @@ def get_path(value: object, path: str) -> object:
 
 def number(value: object, field: str) -> float:
     """Require finite nonnegative measurements, rejecting booleans and unsupported scalar types."""
+    measurement = cast("float", value)
     try:
-        valid = type(value) in (int, float) and math.isfinite(value) and value >= 0
+        valid = type(value) in (int, float) and math.isfinite(measurement) and measurement >= 0
     except OverflowError:
         valid = False
     if not valid:
         message = f"{field} must be a finite nonnegative number"
         raise ValueError(message)
-    return float(value)
+    return float(measurement)
 
 
 def samples(value: object, field: str) -> list[float]:
@@ -117,11 +118,11 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def native_count(record: dict[str, object], field: str) -> int:
+def native_count(record: dict[str, Any], field: str) -> int:
     """Read exact nonnegative native counters without truncating float values or accepting booleans."""
     value = get_path(record, field)
     require(type(value) is int and value >= 0, f"native {field} must be a nonnegative integer")
-    return value
+    return cast("int", value)
 
 
 def seconds_to_ns(value: object, field: str) -> float:
@@ -129,14 +130,14 @@ def seconds_to_ns(value: object, field: str) -> float:
     return number(number(value, field) * NANOSECONDS_PER_SECOND, field)
 
 
-def native_list(record: dict[str, object], field: str) -> list[object]:
+def native_list(record: dict[str, Any], field: str) -> list[Any]:
     """Require a native array before checking phase boundaries or sample counts."""
     value = get_path(record, field)
     require(isinstance(value, list), f"native {field} must be an array")
-    return value
+    return cast("list[Any]", value)
 
 
-def normalize_cpp(record: dict[str, object]) -> dict[str, object]:
+def normalize_cpp(record: dict[str, Any]) -> dict[str, Any]:
     """Adapt frozen C++ measured-phase seconds and preserve its independent audio validity checks."""
     require(record.get("valid") is True, "C++ native report valid must be true")
     require(record.get("smoke") is False, "C++ smoke reports do not contain measured callback timing")
@@ -218,7 +219,7 @@ def normalize_cpp(record: dict[str, object]) -> dict[str, object]:
     return case
 
 
-def rust_samples(record: dict[str, object]) -> tuple[list[dict[str, object]], list[dict[str, object]], str]:
+def rust_samples(record: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Validate complete raw callback and batch coverage before selecting a measured phase."""
     require(
         record.get("mode") == "latency",
@@ -310,9 +311,7 @@ def rust_samples(record: dict[str, object]) -> tuple[list[dict[str, object]], li
     )
 
 
-def validate_rust_oracle(
-    record: dict[str, object], raw: list[dict[str, object]], batches: list[dict[str, object]]
-) -> None:
+def validate_rust_oracle(record: dict[str, Any], raw: list[dict[str, Any]], batches: list[dict[str, Any]]) -> None:
     """Require revised transition-oracle evidence rather than trusting a success marker alone."""
     for item in raw:
         require(
@@ -350,7 +349,7 @@ def validate_rust_oracle(
         require(steady > 0, "Rust transitions must render active audio during the measured phase")
 
 
-def normalize_rust(record: dict[str, object]) -> dict[str, object]:
+def normalize_rust(record: dict[str, Any]) -> dict[str, Any]:
     """Select raw measured Rust latency callbacks and matching CPU/consumption batches without mixing warmup."""
     raw, batches, phase = rust_samples(record)
     require(bool(raw), "Rust report has no measured callbacks in the selected phase")
@@ -389,7 +388,7 @@ def normalize_rust(record: dict[str, object]) -> dict[str, object]:
     return case
 
 
-def normalize_native(record: dict[str, object], schema: str) -> dict[str, object]:
+def normalize_native(record: dict[str, Any], schema: str) -> dict[str, Any]:
     """Select only known versioned native units, rejecting incompatible schema and explicit unit declarations."""
     require(schema in {"cpp", "rust"}, f"unsupported native schema: {schema}")
     require(
@@ -409,7 +408,7 @@ def normalize_native(record: dict[str, object], schema: str) -> dict[str, object
 
 def normalize_report(
     source: object, report_key: str, field_map: dict[str, str], native_schema: str | None = None
-) -> list[dict[str, object]]:
+) -> list[dict[str, Any]]:
     """Map an explicitly selected native schema into a small strict comparison contract."""
     selected = get_path(source, report_key)
     if isinstance(selected, dict) and "cases" in selected:
@@ -441,7 +440,7 @@ def normalize_report(
     return normalized
 
 
-def validate_case(case: dict[str, object]) -> None:  # noqa: PLR0912 - explicit independent field contracts
+def validate_case(case: dict[str, Any]) -> None:  # noqa: PLR0912 - explicit independent field contracts
     """Reject missing work, malformed counts, and measurements that cannot describe the same workload."""
     for field in ("case", "mode"):
         if not isinstance(case[field], str) or not case[field].strip():
@@ -497,7 +496,7 @@ def percentile(ordered: list[float], fraction: float) -> float:
     return ordered[left] + (ordered[right] - ordered[left]) * (position - left)
 
 
-def metrics(case: dict[str, object]) -> dict[str, float]:
+def metrics(case: dict[str, Any]) -> dict[str, float]:
     """Summarize each run before resampling, keeping workloads and timing tails separate."""
     callback = samples(case["callback_ns"], "callback_ns")
     result = {}
@@ -533,7 +532,7 @@ def metrics(case: dict[str, object]) -> dict[str, float]:
     return result
 
 
-def paired_bounds(differences: list[float]) -> dict[str, object]:
+def paired_bounds(differences: list[float]) -> dict[str, Any]:
     """Bootstrap whole paired runs, never pretending callbacks within a run are independent replicates."""
     mean = statistics.fmean(differences)
     if len(differences) < MIN_COMPARISON_PAIRS:
@@ -548,7 +547,7 @@ def paired_bounds(differences: list[float]) -> dict[str, object]:
     return {"mean_difference": mean, "confidence_interval": [lower, upper], "outcome": outcome}
 
 
-def compare_pairs(pairs: list[dict[str, list[dict[str, object]]]]) -> dict[str, object]:  # noqa: PLR0912
+def compare_pairs(pairs: list[dict[str, list[dict[str, Any]]]]) -> dict[str, Any]:  # noqa: PLR0912
     """Flag deterministic semantic/coverage changes separately from measured timing uncertainty."""
     issues = []
     observations: dict[str, dict[str, list[float]]] = {}
@@ -586,7 +585,7 @@ def compare_pairs(pairs: list[dict[str, list[dict[str, object]]]]) -> dict[str, 
             case_observations = observations.setdefault(identity, {})
             for metric in left.keys() & right.keys():
                 case_observations.setdefault(metric, []).append(right[metric] - left[metric])
-    comparisons = []
+    comparisons: list[dict[str, Any]] = []
     for identity, values in sorted(observations.items()):
         measured = {
             metric: {"paired_differences": differences, **paired_bounds(differences)}
@@ -609,7 +608,7 @@ def compare_pairs(pairs: list[dict[str, list[dict[str, object]]]]) -> dict[str, 
     return {"outcome": outcome, "semantic_issues": issues, "comparisons": comparisons}
 
 
-def executable_identity(command: list[str], environment: dict[str, str], cwd: Path) -> dict[str, object]:
+def executable_identity(command: list[str], environment: dict[str, str], cwd: Path) -> dict[str, Any]:
     """Hash the exact launched executable, resolving PATH with the caller's environment rather than a shell."""
     executable = command[0]
     if not Path(executable).is_absolute():
@@ -712,14 +711,14 @@ def extract_report(stdout: bytes, stderr: bytes) -> object:
     return extract_report_streams(BytesIO(stdout), BytesIO(stderr))
 
 
-def capture_run(options: argparse.Namespace, role: str, pair: int) -> dict[str, object]:
+def capture_run(options: argparse.Namespace, role: str, pair: int) -> dict[str, Any]:
     """Persist exact streams and provenance even when launch, timeout, schema, or binary-stability checks fail."""
     directory = options.artifacts / f"pair-{pair:04d}-{role}"
     directory.mkdir()
     command = getattr(options, f"{role}_command")
     overrides = options.env | getattr(options, f"{role}_env")
     environment = os.environ | overrides
-    result: dict[str, object] = {
+    result: dict[str, Any] = {
         "role": role,
         "pair": pair,
         "command": command,
@@ -913,6 +912,7 @@ def main(arguments: list[str] | None = None) -> int:
         pairs.append(captured)
         if failures:
             break
+    summary: dict[str, Any]
     if failures:
         summary = {"outcome": "FAILED", "errors": failures}
     elif options.capture_only:

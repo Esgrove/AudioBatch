@@ -42,7 +42,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import soundfile as sf
@@ -160,8 +160,13 @@ def pan_steps(signal: np.ndarray, pans: list[Pan]) -> np.ndarray:
 
 def comb(pans: list[Pan]) -> np.ndarray:
     """Returns the octave comb with each tone placed at its own pan."""
-    return sum(
-        place(sine(frequency, COMB_TONE_GAIN_DB), pan) for frequency, pan in zip(COMB_FREQUENCIES, pans, strict=True)
+    # The sum starts from the integer zero, which the first stereo array replaces.
+    return cast(
+        "np.ndarray",
+        sum(
+            place(sine(frequency, COMB_TONE_GAIN_DB), pan)
+            for frequency, pan in zip(COMB_FREQUENCIES, pans, strict=True)
+        ),
     )
 
 

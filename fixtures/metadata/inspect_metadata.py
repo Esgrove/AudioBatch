@@ -261,17 +261,19 @@ def inspect(path: Path) -> dict:
         else:
             unknown.append({"name": name, "hex": body.hex()})
     grid_data = tags.get("Serato BeatGrid")
-    count = int.from_bytes(grid_data[2:6], "big") if grid_data is not None else 0
-    grid = [] if grid_data is not None else None
-    for index in range(count):
-        row = grid_data[6 + 8 * index : 14 + 8 * index]
-        grid.append(
-            {
-                "position_seconds": struct.unpack(">f", row[:4])[0],
-                "beats_until_next": int.from_bytes(row[4:], "big") if index + 1 < count else 0,
-                "bpm": struct.unpack(">f", row[4:])[0] if index + 1 == count else None,
-            }
-        )
+    grid = None
+    if grid_data is not None:
+        count = int.from_bytes(grid_data[2:6], "big")
+        grid = []
+        for index in range(count):
+            row = grid_data[6 + 8 * index : 14 + 8 * index]
+            grid.append(
+                {
+                    "position_seconds": struct.unpack(">f", row[:4])[0],
+                    "beats_until_next": int.from_bytes(row[4:], "big") if index + 1 < count else 0,
+                    "bpm": struct.unpack(">f", row[4:])[0] if index + 1 == count else None,
+                }
+            )
     autotags = tags["Serato Autotags"]
     if autotags[:2] != b"\1\1":
         message = f"Unexpected Autotags version: {path}"

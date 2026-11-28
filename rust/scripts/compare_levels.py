@@ -21,6 +21,7 @@ import struct
 import sys
 import wave
 from pathlib import Path
+from typing import cast
 
 PEAK_TARGET_TOLERANCE = 0.01
 LOUDNESS_TARGET_TOLERANCE = 0.1
@@ -84,7 +85,8 @@ def expected_failure(properties: dict, peak: float | None, lufs: float | None) -
     if amplitude <= 0:
         return True
     if lufs is None:
-        gain = peak - 20 * math.log10(amplitude)
+        # The early return above guarantees a peak target whenever no loudness target is set.
+        gain = cast("float", peak) - 20 * math.log10(amplitude)
     else:
         loudness = golden_number(properties, "integrated_lufs")
         if loudness <= SILENT_LOUDNESS:

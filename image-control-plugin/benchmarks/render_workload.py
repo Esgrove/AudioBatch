@@ -23,6 +23,7 @@ import math
 import struct
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 MAGIC = b"ICRB0001"
 HEADER = struct.Struct("<8sIIff")
@@ -138,7 +139,7 @@ def decode_bytes(data: bytes) -> WorkloadHeader:
     return header
 
 
-def write_workload(path: Path, header: WorkloadHeader, seed: int = DEFAULT_SEED) -> dict[str, object]:
+def write_workload(path: Path, header: WorkloadHeader, seed: int = DEFAULT_SEED) -> dict[str, Any]:
     """Write bounded binary evidence and a self-hashed sidecar manifest, never touching installed plugins."""
     data = generate_bytes(header, seed)
     stored = decode_bytes(data)
@@ -158,7 +159,7 @@ def write_workload(path: Path, header: WorkloadHeader, seed: int = DEFAULT_SEED)
     return manifest
 
 
-def read_workload(path: Path) -> dict[str, object]:
+def read_workload(path: Path) -> dict[str, Any]:
     """Validate supplied binary evidence and its self-hashed provenance before native execution."""
     require(path.is_file() and path.stat().st_size <= MAX_WORKLOAD_BYTES, "missing or oversized input")
     sidecar = path.with_suffix(path.suffix + ".json")
