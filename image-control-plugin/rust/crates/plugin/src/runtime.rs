@@ -27,9 +27,16 @@ pub trait BlockAudio {
     fn read_frame(&self, index: usize) -> [f32; 2];
     /// Writes one processed output frame after its input frame has been read.
     fn write_frame(&mut self, index: usize, frame: [f32; 2]);
+
+    /// Writes zeros to every output sample of the block.
+    fn write_silence(&mut self, frames: usize) {
+        for index in 0..frames {
+            self.write_frame(index, [0.0; 2]);
+        }
+    }
 }
 
-/// Whether one host block reached the processor.
+/// Whether one host block reached the processor or was replaced by silence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BlockOutcome {
     Processed,
@@ -90,7 +97,8 @@ impl Instance {
     ///
     /// Publishes the current controls, begins the block, and processes each frame in order.
     /// Runs on the audio thread without allocating, locking, or waiting.
-    /// An overlapping lifecycle call rejects the block without touching processing history.
+    /// An overlapping lifecycle call rejects the block without touching processing history,
+    /// and the block outputs silence so hosts never play stale or unwritten buffers.
     pub(super) fn process_block(&self, audio: &mut impl BlockAudio, frames: usize) -> BlockOutcome {
         let processed = self.audio.try_with(|imager| {
             self.parameters.publish(&self.shared);
@@ -103,6 +111,7 @@ impl Instance {
         if processed.is_some() {
             BlockOutcome::Processed
         } else {
+            audio.write_silence(frames);
             BlockOutcome::Rejected
         }
     }

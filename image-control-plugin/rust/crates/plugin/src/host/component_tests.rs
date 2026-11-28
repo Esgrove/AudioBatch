@@ -161,32 +161,52 @@ fn silent_null_input_channels_do_not_get_dereferenced() {
     assert_eq!(unsafe { component.process(&raw mut data) }, kInvalidArgument);
 }
 
+/// A block that overlaps a lifecycle call outputs flagged silence instead of stale or unwritten samples.
 #[test]
 fn overlapping_lifecycle_reset_and_process_are_rejected_without_waiting() {
     let component = Component::new();
-    component.maximum_frames.store(1, Ordering::Relaxed);
+    component.maximum_frames.store(2, Ordering::Relaxed);
     component.active.store(true, Ordering::Relaxed);
-    let mut samples = [0.25_f32; 1];
-    let mut channels = [samples.as_mut_ptr(); 2];
-    let mut bus = AudioBusBuffers {
+    let input_left = [0.25_f32, -0.5];
+    let input_right = [0.75_f32, 1.0];
+    let mut output_left = [0.5_f32; 2];
+    let mut output_right = [-0.5_f32; 2];
+    let mut inputs = [input_left.as_ptr().cast_mut(), input_right.as_ptr().cast_mut()];
+    let mut outputs = [output_left.as_mut_ptr(), output_right.as_mut_ptr()];
+    let mut input = AudioBusBuffers {
         numChannels: 2,
         silenceFlags: 0,
         __field0: AudioBusBuffers__type0 {
-            channelBuffers32: channels.as_mut_ptr(),
+            channelBuffers32: inputs.as_mut_ptr(),
         },
     };
-    let mut data = process_data(&raw mut bus, 1);
+    let mut output = AudioBusBuffers {
+        numChannels: 2,
+        silenceFlags: 0,
+        __field0: AudioBusBuffers__type0 {
+            channelBuffers32: outputs.as_mut_ptr(),
+        },
+    };
+    let mut data = process_data(&raw mut input, 2);
+    data.outputs = &raw mut output;
     component
         .audio
         .try_with(|_| {
             // SAFETY: all process storage is valid, but admission must reject access before any mutable DSP alias occurs.
             unsafe {
-                assert_eq!(component.process(&raw mut data), kResultFalse);
+                assert_eq!(component.process(&raw mut data), kResultOk);
                 assert_eq!(component.setProcessing(1), kResultFalse);
                 assert_eq!(component.setProcessing(0), kResultFalse);
             }
         })
         .expect("outer admission");
+    assert!(
+        output_left
+            .into_iter()
+            .chain(output_right)
+            .all(|sample| sample.to_bits() == 0.0_f32.to_bits())
+    );
+    assert_eq!(output.silenceFlags, 3);
     // SAFETY: no outer admission is held, so reset can obtain exclusive DSP ownership.
     assert_eq!(unsafe { component.setProcessing(1) }, kResultOk);
 }

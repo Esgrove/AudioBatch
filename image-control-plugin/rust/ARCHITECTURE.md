@@ -47,6 +47,8 @@ Controller callbacks and host restores never borrow mutable DSP history.
 The external crates' safe APIs admit exclusive access through one CAS in `try_borrow_mut`,
 without a custom `UnsafeCell` or `unsafe Sync` implementation.
 An overlapping lifecycle or processing call is rejected rather than waiting.
+A rejected processing block writes silence and reports it through VST3 silence flags or the CLAP constant mask,
+so hosts never play stale or unwritten buffers.
 The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
 Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
 

@@ -212,11 +212,13 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
             left: &mut left,
             right: right.as_mut(),
         };
-        if self.shared.instance.process_block(&mut block, frames as usize) == BlockOutcome::Rejected {
-            return Err(PluginError::Message("Concurrent audio lifecycle call"));
-        }
+        // A rejected block is silence, which CLAP reports as constant output channels.
+        let constant_channels = match self.shared.instance.process_block(&mut block, frames as usize) {
+            BlockOutcome::Processed => 0,
+            BlockOutcome::Rejected => (1_u64 << self.channels) - 1,
+        };
         if let Some(mut output) = port.output() {
-            output.set_constant_mask(clack_plugin::process::ConstantMask::from_bits(0));
+            output.set_constant_mask(clack_plugin::process::ConstantMask::from_bits(constant_channels));
         }
         Ok(ProcessStatus::Continue)
     }

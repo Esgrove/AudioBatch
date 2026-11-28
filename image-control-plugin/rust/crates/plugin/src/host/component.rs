@@ -417,11 +417,12 @@ impl IAudioProcessorTrait for Component {
             right_silent,
             stereo: channels == 2,
         };
-        if self.instance.process_block(&mut block, data.numSamples as usize) == BlockOutcome::Rejected {
-            return kResultFalse;
-        }
+        let silence_flags = match self.instance.process_block(&mut block, data.numSamples as usize) {
+            BlockOutcome::Processed => 0,
+            BlockOutcome::Rejected => (1_u64 << channels) - 1,
+        };
         // SAFETY: the host grants writable output bus metadata, and bus copies hold no references into it.
-        unsafe { (*data.outputs).silenceFlags = 0 };
+        unsafe { (*data.outputs).silenceFlags = silence_flags };
         kResultOk
     }
 

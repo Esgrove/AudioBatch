@@ -91,3 +91,39 @@ fn prepared_audio_is_bit_exact_in_both_buffer_modes() {
         }
     }
 }
+
+/// A CLAP block that overlaps a lifecycle call outputs silence in both buffer modes.
+#[test]
+fn rejected_blocks_output_silence_in_both_buffer_modes() {
+    let input_left = [0.25_f32, -0.5, 0.75];
+    let input_right = [1.0_f32, -1.0, 0.5];
+    for in_place in [false, true] {
+        let instance = Instance::new();
+        let mut left = if in_place { input_left } else { [0.5; 3] };
+        let mut right = if in_place { input_right } else { [-0.5; 3] };
+        let mut left_pair = if in_place {
+            ChannelPair::InPlace(&mut left)
+        } else {
+            ChannelPair::InputOutput(&input_left, &mut left)
+        };
+        let mut right_pair = if in_place {
+            ChannelPair::InPlace(&mut right)
+        } else {
+            ChannelPair::InputOutput(&input_right, &mut right)
+        };
+        let mut block = ClapBlock {
+            left: &mut left_pair,
+            right: Some(&mut right_pair),
+        };
+        let outcome = instance
+            .audio
+            .try_with(|_| instance.process_block(&mut block, 3))
+            .expect("outer admission");
+        assert_eq!(outcome, BlockOutcome::Rejected);
+        assert!(
+            left.into_iter()
+                .chain(right)
+                .all(|sample| sample.to_bits() == 0.0_f32.to_bits())
+        );
+    }
+}
