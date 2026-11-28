@@ -2,10 +2,11 @@
 //!
 //! The audio thread moves boxes through SPSC queues without dropping their contents.
 //! Only explicit offline mode, stopped destruction, and the worker may allocate or destroy kernels.
+//! The worker parks until the audio thread unparks it with new work, which neither allocates nor locks.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -15,8 +16,8 @@ use crate::crossover::{MultibandError, design_kernels, same_crossovers};
 
 /// Bounded publications and retirements, independent of host block size and automation rate.
 const QUEUE_CAPACITY: usize = 2;
-/// Worker polling keeps callback publication free of condition-variable notifications.
-const POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// Longest park between passes. Every queue change unparks the worker, so this only bounds a missed wake-up.
+const SAFETY_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Shared atomic request, with one processing-thread writer and one design-thread reader.
 struct Request {
@@ -27,6 +28,9 @@ struct Request {
     stopping: AtomicBool,
     failed: AtomicBool,
     design_barrier: Mutex<()>,
+    /// Completed worker loop passes, observed by tests of idle wake-ups.
+    #[cfg(test)]
+    passes: AtomicU32,
 }
 
 /// Processing-thread queue endpoints and a designer joined only during stopped destruction.
@@ -36,12 +40,14 @@ pub struct KernelWorker {
     retired: Producer<Box<KernelSpectra>>,
     deferred_retirement: Option<Box<KernelSpectra>>,
     thread: Option<JoinHandle<()>>,
+    /// Worker handle that the audio thread unparks after queueing work.
+    waker: Thread,
     sample_rate: f32,
     half_length: usize,
 }
 
 impl Request {
-    /// Reads a coherent request in one bounded attempt, retrying only on a later worker poll.
+    /// Reads a coherent request in one bounded attempt. A torn read retries after the writer's unpark.
     fn read(&self) -> Option<[f32; 3]> {
         let before = self.sequence.load(Ordering::SeqCst);
         if before & 1 != 0 {
@@ -66,6 +72,8 @@ impl KernelWorker {
             stopping: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             design_barrier: Mutex::new(()),
+            #[cfg(test)]
+            passes: AtomicU32::new(0),
         });
         let (ready_producer, ready) = RingBuffer::new(QUEUE_CAPACITY);
         let (retired, retired_consumer) = RingBuffer::new(QUEUE_CAPACITY);
@@ -87,19 +95,21 @@ impl KernelWorker {
             ready,
             retired,
             deferred_retirement: None,
+            waker: thread.thread().clone(),
             thread: Some(thread),
             sample_rate,
             half_length,
         })
     }
 
-    /// Publishes one complete request using atomics only, with no callback-side retry or wakeup.
+    /// Publishes one complete request using atomics only, then unparks the worker without waiting.
     pub fn request(&self, crossovers: [f32; 3]) {
         self.request.sequence.fetch_add(1, Ordering::SeqCst);
         for (destination, value) in self.request.values.iter().zip(crossovers) {
             destination.store(value.to_bits(), Ordering::SeqCst);
         }
         self.request.sequence.fetch_add(1, Ordering::SeqCst);
+        self.waker.unpark();
     }
 
     /// Enables explicit synchronous rendering, joining in-flight publication before discarding queued work.
@@ -119,6 +129,7 @@ impl KernelWorker {
             drop(self.deferred_retirement.take());
             drop(guard);
         }
+        self.waker.unpark();
     }
 
     /// Returns one ready publication only when the old active allocation has guaranteed retirement capacity.
@@ -132,7 +143,12 @@ impl KernelWorker {
         if self.retired.slots() == 0 {
             return None;
         }
-        self.ready.pop().ok()
+        let kernel = self.ready.pop().ok();
+        if kernel.is_some() {
+            // A pending design can now take the freed ready slot.
+            self.waker.unpark();
+        }
+        kernel
     }
 
     /// Transfers the old allocation to its sole destruction thread, retaining it if backpressure intervenes.
@@ -141,6 +157,7 @@ impl KernelWorker {
             // take_ready guarantees there is no outstanding deferred allocation when accepting a replacement.
             self.deferred_retirement = Some(kernel);
         }
+        self.waker.unpark();
     }
 
     /// Designs deterministically on the calling offline thread, independently of background scheduling.
@@ -157,6 +174,7 @@ impl KernelWorker {
 impl Drop for KernelWorker {
     fn drop(&mut self) {
         self.request.stopping.store(true, Ordering::Release);
+        self.waker.unpark();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -173,7 +191,8 @@ pub fn design(
     Ok(Box::new(KernelSpectra::new(&kernels, crossovers)?))
 }
 
-/// Polls requests and destroys retired kernels exclusively on the worker thread.
+/// Serves requests and destroys retired kernels exclusively on the worker thread.
+/// Parks between passes. A pending unpark makes the next park return at once, so no wake-up is lost.
 fn run_worker(
     request: &Request,
     mut ready: Producer<Box<KernelSpectra>>,
@@ -222,6 +241,68 @@ fn run_worker(
             }
         }
         drop(guard);
-        thread::sleep(POLL_INTERVAL);
+        #[cfg(test)]
+        request.passes.fetch_add(1, Ordering::Relaxed);
+        // A design left pending by a full ready queue waits for take_ready to unpark the worker.
+        thread::park_timeout(SAFETY_INTERVAL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::crossover::{DEFAULT_CROSSOVERS, half_length};
+
+    /// Starts a worker with the default crossovers at 48 kHz.
+    fn worker() -> KernelWorker {
+        KernelWorker::new(DEFAULT_CROSSOVERS, 48_000.0, half_length(48_000.0).expect("valid rate")).expect("worker")
+    }
+
+    /// An idle worker sleeps until it has work, instead of waking at a fixed polling rate.
+    #[test]
+    #[cfg_attr(miri, ignore = "kernel design is verified natively")]
+    fn idle_worker_does_not_poll() {
+        let worker = worker();
+        thread::sleep(Duration::from_millis(500));
+        let passes = worker.request.passes.load(Ordering::Relaxed);
+        assert!(passes <= 4, "an idle worker woke {passes} times in 500 ms");
+    }
+
+    /// A request wakes the worker, which publishes the replacement well within its safety timeout.
+    #[test]
+    #[cfg_attr(miri, ignore = "kernel design is verified natively")]
+    fn request_wakes_the_worker_and_publishes() {
+        let mut worker = worker();
+        thread::sleep(Duration::from_millis(50));
+        worker.request([250.0, 1200.0, 8000.0]);
+        let started = Instant::now();
+        let kernel = loop {
+            if let Some(kernel) = worker.take_ready() {
+                break kernel;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "no replacement kernel was published"
+            );
+            thread::sleep(Duration::from_millis(1));
+        };
+        worker.retire(kernel);
+    }
+
+    /// Destruction wakes a sleeping worker instead of waiting for its timeout.
+    #[test]
+    #[cfg_attr(miri, ignore = "kernel design is verified natively")]
+    fn drop_returns_promptly() {
+        let worker = worker();
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        drop(worker);
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "dropping an idle worker took {:?}",
+            started.elapsed()
+        );
     }
 }

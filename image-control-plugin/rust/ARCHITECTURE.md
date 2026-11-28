@@ -64,7 +64,9 @@ It never acquires editor or host-handler locks, performs GPU work, signals the G
 ### Background work
 
 Each prepared imager owns a [kernel design worker](crates/dsp/src/kernel_worker.rs).
-It polls coherent crossover requests every 20 ms and returns complete ordinary/quadrature kernel sets.
+It parks until the processing thread unparks it with a crossover request, a retirement, or a freed ready slot,
+and returns complete ordinary/quadrature kernel sets. `Thread::unpark` neither allocates nor locks.
+A 250 ms park timeout only bounds a missed wake-up.
 Bounded ready and retirement queues transfer ownership without callback-side destruction.
 Backpressure delays a replacement rather than dropping allocated kernels on the processing thread.
 Stopped destruction joins the worker.
