@@ -48,21 +48,14 @@ JUCE supports both formats.
 The C++ ImageControl builds VST3 and AUv2 by default, and an AUv3 with `build.sh --auv3`.
 A native AUv2 therefore covers Logic on macOS, and AUv3 stays optional.
 
-### Current delivery and its limits
+### Current delivery
 
-The [AU build](../au/CMakeLists.txt) wraps the statically linked Rust CLAP with a pinned clap-wrapper
-and Apple AudioUnitSDK.
-[AU dependency limitations](../ARCHITECTURE.md#au-dependency-limitations) lists what that costs.
-Offline mode does not reach `clap.render`.
-State save and restore are rejected before initialization, and restore ignores the loader result.
-Contended render can output silence, and parameter ingress and reset spin without bound.
-The first render on a new thread allocates in clap-wrapper's thread-local setup.
-The reset entry takes the AudioUnitSDK `AUEntryGuard` lock.
-The SDK takes that lock only when the Audio Unit installs a mutex with `AUBase::SetMutex`,
-and `mAUMutex` is null by default (`AUBase.h`).
-Every other limitation comes from clap-wrapper's translation layer.
-Replacing clap-wrapper with a first-party `AUEffectBase` subclass removes all of them
-without replacing the SDK.
+The [AU build](../au/CMakeLists.txt) subclasses `AUEffectBase` from AudioUnitSDK 1.4.0
+and calls Rust through the [versioned callback table](../crates/plugin/src/au.rs), as recommended below.
+[Native AU component](../ARCHITECTURE.md#native-au-component) describes its locking, offline, parameter, buffer,
+and editor behavior.
+The component never installs an SDK mutex, so the `AUEntryGuard` lock that `AUBase::SetMutex` enables stays inert.
+Host qualification in Logic, Ableton Live, REAPER, and AudioBatch remains open.
 
 ### SDK version
 

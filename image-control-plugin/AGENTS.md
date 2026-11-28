@@ -26,11 +26,13 @@ Read the architecture section of the area you change before changing DSP, state,
 ## Rust experiment
 
 `rust/` contains one independent DSP/editor implementation in the repository-root Cargo workspace.
-It exports VST3 and CLAP on macOS and Windows, plus experimental AUv2 on macOS through pinned upstream clap-wrapper.
+It exports VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
 `rust/crates/dsp` owns framework-independent processing, `rust/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
 and `rust/crates/xtask` the bundler. `rust/au/` owns the native AU build and isolated qualification host.
-The AU component statically hosts Rust CLAP, with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
-Preserve explicit upstream offline/state/contention diagnostics and do not generalize VST3 realtime evidence to AU.
+The AU component calls Rust through the versioned table in `rust/crates/plugin/src/au.rs`,
+with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
+Keep that table and `rust/au/include/ImageControlAUTable.h` in lockstep, and bump its version on any layout change.
+Do not generalize VST3 or CLAP realtime evidence to the AU.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.

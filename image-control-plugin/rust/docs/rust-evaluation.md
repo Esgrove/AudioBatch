@@ -18,7 +18,7 @@ The implementation has three production crates and one macOS AU build:
   shared instance state, Iced editor, native window bridge, and wgpu rendering.
 - [`image-control-xtask`](../crates/xtask/src/main.rs) packages VST3 and CLAP bundles
   and invokes the AU build on macOS.
-- [`au/`](../au/CMakeLists.txt) builds the experimental AUv2 wrapper and its isolated native host.
+- [`au/`](../au/CMakeLists.txt) builds the native AudioUnitSDK AUv2 component and its isolated native hosts.
 
 The packages use the [repository Cargo workspace](../../../Cargo.toml) and root lockfile.
 The plugin does not import AudioBatch application services or its GPUI application GUI.
@@ -119,20 +119,17 @@ The tested VST3 passes the repository-pinned pluginval at strictness 10.
 Packaged C++/Rust parity runs against independent plain-unit expectations.
 Native CLAP editor and AU editor checks run in macOS CI.
 VST3 and CLAP have required-clean RealtimeSanitizer scenarios, with detector controls checked separately.
-Miri covers bounded controller, state, and callback-admission contracts.
+Miri covers bounded controller, state, callback-admission, and AU table contracts.
 
-AUv2 is experimental and does not inherit VST3 or direct CLAP qualification.
-It statically hosts the Rust CLAP implementation through the pinned upstream clap-wrapper.
+The AUv2 is a native AudioUnitSDK 1.4.0 component that calls the Rust library through a versioned callback table.
+It does not inherit VST3 or direct CLAP qualification.
 Its separate component identity is `aufx / Egir / Esgr`.
-Strict AU validation is performed on macOS, but several wrapper and SDK limitations remain open:
-
-- The pinned wrapper does not forward host offline mode to `clap.render`.
-- State save and restore require initialized wrapper state, and restore does not propagate the CLAP loader result.
-- Render admission can return silence under contention, while parameter ingress and reset can spin.
-- AU RealtimeSanitizer diagnostics report first-use allocation in clap-wrapper and reset-entry locking in AudioUnitSDK.
-
-The known AU findings are reported as `BLOCKED` diagnostics, not clean callback evidence.
-AU offline behavior, contention, and broader host compatibility remain unqualified.
+Strict AU validation runs on macOS against the installed component.
+The isolated host checks offline determinism, state before initialization, rejected states,
+bounded contention, scheduled-parameter bursts, and editor lifetime on the exact build-tree component.
+AU RealtimeSanitizer cases for cold automation, reset, state interaction, and scheduled bursts are required clean.
+Qualification in Logic Pro, Ableton Live, REAPER, and AudioBatch remains open,
+including offline bounces with crossover changes, state recall, automation, and editor open and close.
 
 Native macOS accessibility qualification, complete upstream widget-cache reclamation,
 renderer device-loss recovery, and arbitrary module unloading also remain open.
@@ -226,7 +223,7 @@ Project behavior and verification:
 - [Plugin agent instructions](../../AGENTS.md)
 - [ImageControl CI workflow](../../../.github/workflows/image-control.yml)
 - [Root Cargo workspace and dependency versions](../../../Cargo.toml)
-- [AU wrapper build](../au/CMakeLists.txt)
+- [AU component build](../au/CMakeLists.txt)
 - [Packaged parity runner](../parity.sh)
 
 Core upstream projects and licenses:
@@ -240,5 +237,4 @@ Core upstream projects and licenses:
 - [RealFFT](https://github.com/HEnquist/realfft)
 - [RustFFT](https://github.com/ejmahler/RustFFT)
 - [rtrb](https://github.com/mgeier/rtrb)
-- [clap-wrapper](https://github.com/free-audio/clap-wrapper)
 - [Apple AudioUnitSDK](https://github.com/apple/AudioUnitSDK)

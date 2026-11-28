@@ -67,8 +67,8 @@ Use the Rust toolchain declared by the [root workspace](../../Cargo.toml), a nat
 and a GPU supported by wgpu's Metal or Direct3D backend.
 The Rust plugin does not require JUCE to compile.
 The macOS AU build additionally requires CMake and an Apple C++/Objective-C++ toolchain.
-It fetches immutable upstream clap-wrapper, CLAP SDK, and AudioUnitSDK revisions into the selected build tree.
-The component statically links the Rust CLAP implementation and does not search for an installed CLAP.
+It fetches an immutable AudioUnitSDK 1.4.0 revision into the selected build tree.
+The component statically links the Rust library and does not depend on an installed CLAP or VST3.
 Build-tree validation can build the repository-pinned pluginval and clap-validator when they are not on `PATH`.
 
 ```shell
@@ -91,8 +91,7 @@ Build-tree validation can build the repository-pinned pluginval and clap-validat
 ./test.sh --licenses
 ./rtsan.sh
 ./rtsan.sh --format clap
-# Verify known AU dependency reports as BLOCKED, not clean callback evidence.
-./rtsan.sh --format au --diagnostic
+./rtsan.sh --format au
 ```
 
 The default artifacts are `rust/target/bundled/ImageControl RS.vst3`, `ImageControl RS.clap`,
@@ -173,13 +172,13 @@ Local macOS signing is ad-hoc, not Developer ID signing or notarization.
 ## Scope and limitations
 
 - The VST3 retains its own class identity and `com.esgrove.imagecontrol-rs-own` bundle identity.
-  CLAP uses descriptor ID `com.esgrove.imagecontrol-rs-own`, while the AU has a separate component identity.
+  CLAP uses descriptor ID `com.esgrove.imagecontrol-rs-own`.
+  The AU uses component identity `aufx / Egir / Esgr` and bundle identity `com.esgrove.imagecontrol-rs.au`.
   Formats share the Rust state codec, not JUCE ImageControl project compatibility or the removed Nice experiment.
-- AUv2 is experimental because of known limitations in the upstream clap-wrapper and Apple AudioUnitSDK dependencies,
-  not the Rust imaging DSP. These affect offline-mode forwarding, state lifecycle/error reporting, and contention.
-  AU realtime diagnostics also detect first-use allocation and reset-entry locking.
-  See [AU dependency limitations](ARCHITECTURE.md#au-dependency-limitations) for ownership, practical effects,
-  and the evidence boundaries. Clean VST3 or direct CLAP checks do not qualify the AU wrapper.
+- The AUv2 is a native AudioUnitSDK component, described in [Native AU component](ARCHITECTURE.md#native-au-component).
+  It supports offline rendering, state before initialization, and restore error reporting.
+  It has not been qualified in every host, and state saved by its clap-wrapper builds does not load.
+  Clean VST3 or direct CLAP checks do not qualify the AU.
 - Only matching mono-to-mono and stereo-to-stereo main buses and 32-bit floating-point processing are supported.
   Automation is sampled per host block, not sample-accurate within a block.
 - Audio preparation supports actual rates from 1 through 2,822,400 Hz.

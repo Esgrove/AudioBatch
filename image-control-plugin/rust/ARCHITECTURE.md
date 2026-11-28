@@ -1,7 +1,7 @@
 # ImageControl RS architecture
 
 ImageControl RS is a Rust VST3 and CLAP effect with framework-independent DSP and an embedded Iced/wgpu editor.
-On macOS, a pinned upstream clap-wrapper AUv2 shell statically hosts the same CLAP implementation.
+On macOS, a native AUv2 component built on Apple's AudioUnitSDK calls the same Rust implementation.
 It is a separate plugin identity, not a binary-compatible replacement for the C++ ImageControl implementation.
 C++ is the feature, close user-experience, and audio reference, not an exact internal implementation blueprint.
 Older RS project-state and normalized-automation compatibility are not requirements.
@@ -20,8 +20,10 @@ There is one Rust plugin implementation, divided into three packages:
   native editor attachment, Iced controls, and wgpu passes.
 - [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP and orchestrates the macOS AU CMake build.
   Packaging does not load the plugin or install it.
-- [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AU wrapper/SDK build and isolated native contract host.
-  The AU component contains the Rust CLAP implementation, with no separately installed-plugin dependency.
+- [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
+  and the isolated native contract hosts.
+  The component statically links the Rust library and reaches it only through the
+  [versioned callback table](crates/plugin/src/au.rs), with no separately installed-plugin dependency.
 
 The production plugin does not import AudioBatch's application core, playback engine, GUI, or storage.
 The `vst3-host` package is development-only infrastructure for native host tests and examples.
@@ -318,7 +320,10 @@ The existing surface branches remain unqualified by injected Windows faults.
 [`state.rs`](crates/plugin/src/state.rs) validates and serializes detached JSON independently of host transport.
 [`host/state.rs`](crates/plugin/src/host/state.rs) provides VST3 stream transport,
 with a four-byte little-endian payload length preceding at most 16 KiB.
-CLAP streams use the same bounded codec. The AU wrapper stores the CLAP stream in its host property-list container.
+CLAP streams use the same bounded codec.
+The AU stores the same bytes under one key of the SDK's class-info dictionary.
+Save and restore work before initialization, and a rejected restore returns an error.
+State saved by clap-wrapper builds of this AU does not load.
 Parameter and project-state persistence starts at schema 1 for the first supported iteration.
 Its detached envelope uses `Snapshot` for normalized parameters,
 `AnalysisTap` for Pre/Post, and `DisplayPreferences` directly, without duplicate mirrors or migration codecs.
@@ -447,17 +452,18 @@ Neither submission timing nor completed offscreen work establishes physical pres
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
 
-`./test.sh --miri` covers bounded parameter/controller and admission contracts, not full native FIR or GPU execution.
+`./test.sh --miri` covers bounded parameter/controller, admission, and AU table contracts,
+not full native FIR or GPU execution.
 `./rtsan.sh` separates positive detector controls from required-clean packaged callbacks,
 including cold automation, reset, concurrent state restore, and two-editor lifecycle with live monitoring.
 On macOS, the lifecycle case also clicks the Pre and Post header buttons through AppKit,
 except under `CI`, where the desktop session makes fixed-position synthetic clicks unreliable.
 The license audit checks the resolved dependency graph with cargo-deny.
-Build-tree pluginval checks validate the exact packaged format.
+Build-tree pluginval and clap-validator checks validate the exact packaged VST3 and CLAP.
 Windows package and parity checks do not establish broad native GUI or playback qualification.
 
 CI builds and tests Debug and Release packages on macOS and Windows,
-validates VST3 with pinned pluginval strictness 10,
+validates VST3 with pinned pluginval strictness 10 and CLAP with pinned clap-validator,
 exercises CLAP host scenarios, runs packaged parity, Miri, RealtimeSanitizer, and cargo-deny,
 and checks native CLAP and AU editors on macOS.
 Strict AU validation also runs on macOS.
@@ -469,45 +475,37 @@ Other gates include complete AU host qualification, native accessibility, upstre
 device-loss handling, and arbitrary module-unload safety.
 The [evaluation](docs/rust-evaluation.md) summarizes the current stack, platform status, and verification scope.
 
-### AU dependency limitations
+### Native AU component
 
-The macOS AU component statically hosts our Rust CLAP plugin.
-Its translation layer uses upstream [clap-wrapper](https://github.com/free-audio/clap-wrapper)
-and Apple's [AudioUnitSDK](https://github.com/apple/AudioUnitSDK).
-The own-wrapper VST3 and direct CLAP artifacts do not use this AU translation layer.
-The AU identity `aufx / Egir / Esgr` is distinct from C++ `aufx / Egic / Esgr`.
+The macOS AU is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),
+built on Apple's [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) 1.4.0.
+The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
+Parameters, state, processing, and the editor stay in Rust behind the callback table.
+The table's first words carry a magic number, a version, and its size, and the component checks them before creating an instance.
+The AU identity `aufx / Egir / Esgr` is distinct from C++ `aufx / Egic / Esgr`,
+and the bundle exports only its factory.
 
-These are known dependency limitations and qualification blockers, not defects in our imaging algorithm:
+- **Locking:** the component never installs an SDK mutex, so no entry point waits on another.
+  Render, reset, and lifecycle calls use the same single-attempt admission as VST3 and CLAP.
+  A contended or panicking slice outputs silence,
+  and a contended reset or offline switch returns an error instead of waiting.
+- **Offline rendering:** `kAudioUnitProperty_OfflineRender` switches the Rust DSP to synchronous kernel design,
+  so offline bounces with crossover changes do not depend on the block size.
+- **Parameters:** the 31 shared parameters keep their ids and plain-unit ranges.
+  `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
+  and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
+  The host's bypass property sets the latency-preserving Bypass parameter.
+- **Buffers:** processing is out of place, because pulled input buffers may belong to the host.
+  The SDK refuses a slice above the maximum frame count before the component renders.
+- **Editor:** the Cocoa view factory and its container view have build-unique class names,
+  because libobjc keeps one class per name in a host process.
+  The container reaches its component only through an editor token, which stops resolving when the component is destroyed.
+  Editor gestures and values reach the host through `AUEventListenerNotify` and `AUParameterSet` on the main thread.
+  A grip resize sets the container's frame, which hosts follow.
 
-- **Offline mode, clap-wrapper:** the pinned AU implementation does not forward `OfflineRender` to `clap.render`.
-  Our Rust adapter supports offline mode, but the AU route does not activate it.
-  Deterministic synchronous crossover replacement is therefore not established for AU bounces,
-  particularly when crossovers change during rendering.
-- **State lifecycle and errors, clap-wrapper:** save and restore reject access before initialization,
-  and restore ignores the Boolean result of the CLAP state loader.
-  Hosts using that initialization order or relying on restore failure reporting need independent qualification.
-  Bounded initialized-state round trips pass. This is not a claim that ordinary state recall always fails.
-- **Contention, clap-wrapper:** render try-admission can output a silent block when processing admission fails.
-  Parameter ingress and reset use an unbounded spin wait.
-  These are risks under concurrent calls, not evidence that every host session drops audio.
-  A clean sanitizer run alone would not establish bounded waiting or dropout-free automation.
-- **First-use allocation, clap-wrapper:** the exercised fresh-thread AU render allocates.
-  RTSan attributes `malloc` to `Clap::Plugin::AlwaysAudioThread` lazy thread-local initialization.
-- **Reset-entry locking, Apple AudioUnitSDK:** the exercised AU reset entry locks.
-  RTSan attributes `pthread_mutex_lock` to `AUEntryGuard`.
-  This requires separate consideration of the host's reset-thread contract.
-  It does not establish that every ordinary processing callback locks.
-
-We own the AU build configuration, immutable dependency pins, and diagnostic hosts/tests,
-and remain responsible for the component we distribute.
-Remediation requires an upstream dependency fix/update or a different AU integration,
-followed by exact-artifact validation, rather than a DSP rewrite.
-There are no local third-party source patches.
-
-[`au/tests/audit_upstream.py`](au/tests/audit_upstream.py) checks the pinned wrapper's source identities
-and state/offline/contention paths.
-[`au/tests/AUHost.mm`](au/tests/AUHost.mm) exercises bounded functional contracts.
-`./rtsan.sh --format au --diagnostic` verifies the known allocation and reset-lock reports as `BLOCKED`, not clean.
-Passing these audits, bounded checks, or auval does not establish clean AU callbacks.
-Separate VST3/CLAP realtime results do not qualify the AU dependency layer either.
-None establishes audio deadline guarantees or complete AU host qualification.
+[`au/tests/audit_upstream.py`](au/tests/audit_upstream.py) checks the pinned SDK paths that these overrides rely on.
+[`au/tests/AUHost.mm`](au/tests/AUHost.mm) loads the exact build-tree component and checks metadata, neutral output,
+state before initialization, rejected states, offline determinism, contention, slice limits, scheduled bursts,
+and editor lifetime.
+`./rtsan.sh --format au` requires clean cold automation, reset, state interaction, and scheduled-burst callbacks.
+None of these establishes audio deadline guarantees or complete AU host qualification.
