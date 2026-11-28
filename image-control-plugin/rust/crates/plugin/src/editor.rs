@@ -55,6 +55,72 @@ const FRAME_RATE_WINDOW: Duration = Duration::from_millis(500);
 
 pub use crate::params::EditorBinding;
 
+/// Editor state that decides which keys the editor claims from the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShortcutState {
+    /// Sound commands are allowed, because no dialog or text draft suppresses them.
+    pub sound_shortcuts_enabled: bool,
+    /// A dialog or overlay is open, so Escape closes it.
+    pub modal_shown: bool,
+    /// The pointer is over a band, so Solo has a target.
+    pub band_hovered: bool,
+}
+
+impl Default for ShortcutState {
+    /// Matches a freshly opened editor, before its first update publishes the real state.
+    fn default() -> Self {
+        Self {
+            sound_shortcuts_enabled: true,
+            modal_shown: false,
+            band_hovered: false,
+        }
+    }
+}
+
+/// Bit of [`ShortcutState::sound_shortcuts_enabled`] in [`SharedShortcutState`].
+const SOUND_SHORTCUTS_BIT: u8 = 1;
+/// Bit of [`ShortcutState::modal_shown`] in [`SharedShortcutState`].
+const MODAL_SHOWN_BIT: u8 = 2;
+/// Bit of [`ShortcutState::band_hovered`] in [`SharedShortcutState`].
+const BAND_HOVERED_BIT: u8 = 4;
+
+/// Publishes the editor's latest [`ShortcutState`] to the window's key claim,
+/// which baseview evaluates outside the Iced program.
+///
+/// The program and the claim run on the same GUI thread,
+/// but the window settings require a `Send + Sync` claim, so the state is one atomic byte.
+#[derive(Debug)]
+pub struct SharedShortcutState(std::sync::atomic::AtomicU8);
+
+impl Default for SharedShortcutState {
+    /// Starts from the state of a freshly opened editor.
+    fn default() -> Self {
+        let shared = Self(std::sync::atomic::AtomicU8::new(0));
+        shared.store(ShortcutState::default());
+        shared
+    }
+}
+
+impl SharedShortcutState {
+    /// Returns the most recently published state.
+    pub fn load(&self) -> ShortcutState {
+        let bits = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        ShortcutState {
+            sound_shortcuts_enabled: bits & SOUND_SHORTCUTS_BIT != 0,
+            modal_shown: bits & MODAL_SHOWN_BIT != 0,
+            band_hovered: bits & BAND_HOVERED_BIT != 0,
+        }
+    }
+
+    /// Publishes the state after an editor update.
+    pub fn store(&self, state: ShortcutState) {
+        let bits = (u8::from(state.sound_shortcuts_enabled) * SOUND_SHORTCUTS_BIT)
+            | (u8::from(state.modal_shown) * MODAL_SHOWN_BIT)
+            | (u8::from(state.band_hovered) * BAND_HOVERED_BIT);
+        self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Messages carry stable parameter ids instead of borrowed widget or host objects.
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -152,6 +218,7 @@ struct EditorProgram {
     window_size: iced::shell::SharedWindowSize,
     notifier: Option<iced::PollSubNotifier>,
     analysis: Rc<std::cell::RefCell<Option<image_control_dsp::AnalysisShutdown>>>,
+    shortcuts: Arc<SharedShortcutState>,
 }
 
 /// Window-owned state keeps parameter atomics authoritative and never holds mutable audio-processing state.
@@ -276,7 +343,9 @@ impl iced_program::Program for EditorProgram {
     }
 
     fn update(&self, state: &mut EditorState, message: Message) -> Task<Message> {
-        state.update(message)
+        let task = state.update(message);
+        self.shortcuts.store(state.shortcut_state());
+        task
     }
     fn view<'a>(&self, state: &'a EditorState, _: iced::window::Id) -> Element<'a, Message> {
         state.view()
@@ -388,11 +457,7 @@ impl EditorState {
             | Message::Tap(_) => self.update_layout(&message),
             Message::Plot(event) => self.update_plot(event),
             Message::Shortcut(command) => {
-                if matches!(
-                    *command,
-                    Message::Undo | Message::Redo | Message::SoloHovered | Message::Toggle(_)
-                ) && !self.sound_shortcuts_enabled()
-                {
+                if is_sound_shortcut(&command) && !self.sound_shortcuts_enabled() {
                     return Task::none();
                 }
                 return self.update(*command);
@@ -448,6 +513,15 @@ impl EditorState {
     /// Keeps global sound shortcuts out of modal dialogs and uncommitted text fields.
     const fn sound_shortcuts_enabled(&self) -> bool {
         !self.settings_shown && !self.presets.shown && self.numeric_draft.is_none()
+    }
+
+    /// Captures the state that decides which keys the editor claims from the host.
+    const fn shortcut_state(&self) -> ShortcutState {
+        ShortcutState {
+            sound_shortcuts_enabled: self.sound_shortcuts_enabled(),
+            modal_shown: self.settings_shown || self.presets.shown || self.shortcuts_shown,
+            band_hovered: self.plot_band.is_some(),
+        }
     }
 
     /// Captures view choices before notifying hosts, without retaining editor state in the state codec.
@@ -614,7 +688,7 @@ impl EditorState {
                 {
                     Some(Message::FocusNext(modifiers.shift()))
                 } else {
-                    shortcut_message(&event)
+                    shortcut_event_message(&event)
                         .map(|message| Message::Shortcut(Box::new(message)))
                         .filter(|_| status == iced::event::Status::Ignored)
                         .or_else(|| release_message(&event))
@@ -923,6 +997,7 @@ impl Drop for EditorState {
 }
 
 /// Shares the window's poll notifier so each bounded timer callback rearms the next analyzer refresh.
+/// Publishes the shortcut state to `shortcuts` after each update, for the window's key claim.
 pub fn create_program_with_notifier(
     parameters: Arc<Parameters>,
     shared: Arc<SharedState>,
@@ -930,6 +1005,7 @@ pub fn create_program_with_notifier(
     window_size: iced::shell::SharedWindowSize,
     notifier: iced::PollSubNotifier,
     analysis: Rc<std::cell::RefCell<Option<image_control_dsp::AnalysisShutdown>>>,
+    shortcuts: Arc<SharedShortcutState>,
 ) -> impl iced_program::Program<State = EditorState, Message = Message, Theme = Theme, Renderer = iced::Renderer> {
     EditorProgram {
         parameters,
@@ -938,6 +1014,7 @@ pub fn create_program_with_notifier(
         window_size,
         notifier: Some(notifier),
         analysis,
+        shortcuts,
     }
 }
 
@@ -957,11 +1034,41 @@ fn plot_message(event: plot_overlay::PlotEvent) -> Message {
     }
 }
 
+/// Returns whether a command changes the sound, which dialogs and text drafts suppress.
+const fn is_sound_shortcut(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Undo | Message::Redo | Message::SoloHovered | Message::Toggle(_)
+    )
+}
+
+/// Returns whether the editor handles this key press, so the window keeps it from the host.
+///
+/// It reads the same table as the shortcut subscription,
+/// with Tab for focus navigation and Escape while a dialog or overlay can close.
+/// Solo needs a hovered band, and sound commands follow their dialog and draft suppression.
+/// Keys that a focused widget captures, such as digits in a numeric field, stay in the editor without a claim.
+pub fn claims_key(key: &Key, modifiers: iced::keyboard::Modifiers, state: ShortcutState) -> bool {
+    match key {
+        Key::Named(Named::Tab) => true,
+        Key::Named(Named::Escape) => state.modal_shown,
+        _ => shortcut_message(key, modifiers).is_some_and(|message| match message {
+            Message::SoloHovered => state.band_hovered && state.sound_shortcuts_enabled,
+            message => !is_sound_shortcut(&message) || state.sound_shortcuts_enabled,
+        }),
+    }
+}
+
 /// Routes uncaptured plugin commands, leaving ordinary text-input shortcuts with their focused field.
-fn shortcut_message(event: &iced::Event) -> Option<Message> {
+fn shortcut_event_message(event: &iced::Event) -> Option<Message> {
     let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
         return None;
     };
+    shortcut_message(key, *modifiers)
+}
+
+/// Maps a key press to its plugin command, the one table that both handling and host key claims read.
+fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
     if matches!(key, Key::Named(Named::F1)) {
         return Some(Message::Shortcuts);
     }

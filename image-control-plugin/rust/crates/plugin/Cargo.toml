@@ -35,7 +35,7 @@ required-features = ["render-benchmark"]
 [dependencies]
 arc-swap = "1.9.5"
 atomic_refcell = "0.1.14"
-baseview = { version = "0.4.2", optional = true }
+baseview = { git = "https://github.com/Esgrove/baseview.git", rev = "434d2d62a93362da55d374bbb0d1af28206ca5c0", optional = true }
 clack-extensions = { workspace = true, optional = true, features = ["clack-plugin", "audio-ports", "configurable-audio-ports", "gui", "latency", "params", "render", "state", "tail"] }
 clack-plugin = { workspace = true, optional = true }
 crossbeam-queue = { workspace = true, optional = true }

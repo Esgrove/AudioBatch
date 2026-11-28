@@ -1045,3 +1045,112 @@ fn marker_messages_use_registry_conversions_not_screen_units() {
     // The native float-skew round trip has float precision, not a double-precision frequency contract.
     assert!((spec.normalized_to_plain(normalized) - 2000.0).abs() <= 2000.0 * f64::from(f32::EPSILON) * 8.0);
 }
+
+/// Shortcut state with every claim enabled, for checking which key combinations the editor claims.
+const CLAIMING: ShortcutState = ShortcutState {
+    sound_shortcuts_enabled: true,
+    modal_shown: false,
+    band_hovered: true,
+};
+
+/// Builds a logical character key as baseview reports it.
+fn character_key(text: &str) -> Key {
+    Key::Character(text.into())
+}
+
+/// The editor claims exactly its documented shortcuts from the host.
+#[test]
+fn key_claims_accept_exactly_the_editor_shortcuts() {
+    let command = iced::keyboard::Modifiers::COMMAND;
+    let none = iced::keyboard::Modifiers::empty();
+    let shift = iced::keyboard::Modifiers::SHIFT;
+    for (key, modifiers) in [
+        (Key::Named(Named::F1), none),
+        (character_key("s"), none),
+        (character_key("S"), shift),
+        (character_key("z"), command),
+        (character_key("Z"), command | shift),
+        (character_key("y"), command),
+        (character_key("b"), command),
+        (character_key("d"), command),
+        (character_key(","), command),
+        (Key::Named(Named::Tab), none),
+        (Key::Named(Named::Tab), shift),
+    ] {
+        assert!(claims_key(&key, modifiers, CLAIMING), "{key:?} {modifiers:?}");
+    }
+    for (key, modifiers) in [
+        (Key::Named(Named::Space), none),
+        (character_key("1"), none),
+        (Key::Named(Named::ArrowLeft), none),
+        (Key::Named(Named::Enter), none),
+        (Key::Named(Named::Escape), none),
+        (character_key("z"), none),
+        (character_key("x"), command),
+        (character_key("s"), command),
+        (character_key("s"), iced::keyboard::Modifiers::ALT),
+    ] {
+        assert!(!claims_key(&key, modifiers, CLAIMING), "{key:?} {modifiers:?}");
+    }
+}
+
+/// Sound shortcuts reach the host while a dialog or text draft suppresses them, unlike F1 and Settings.
+#[test]
+fn key_claims_follow_sound_shortcut_suppression() {
+    let command = iced::keyboard::Modifiers::COMMAND;
+    let suppressed = ShortcutState {
+        sound_shortcuts_enabled: false,
+        ..CLAIMING
+    };
+    for key in ["z", "y", "b", "d"] {
+        assert!(!claims_key(&character_key(key), command, suppressed), "{key}");
+    }
+    assert!(!claims_key(
+        &character_key("s"),
+        iced::keyboard::Modifiers::empty(),
+        suppressed
+    ));
+    assert!(claims_key(
+        &Key::Named(Named::F1),
+        iced::keyboard::Modifiers::empty(),
+        suppressed
+    ));
+    assert!(claims_key(&character_key(","), command, suppressed));
+}
+
+/// Solo and Escape are claimed only while they have a target in the editor.
+#[test]
+fn key_claims_require_a_hovered_band_for_solo_and_a_modal_for_escape() {
+    let none = iced::keyboard::Modifiers::empty();
+    let without_band = ShortcutState {
+        band_hovered: false,
+        ..CLAIMING
+    };
+    assert!(!claims_key(&character_key("s"), none, without_band));
+    let modal = ShortcutState {
+        modal_shown: true,
+        ..CLAIMING
+    };
+    assert!(claims_key(&Key::Named(Named::Escape), none, modal));
+}
+
+/// The published shortcut state follows dialogs, drafts, and band hover through production updates.
+#[test]
+fn shortcut_state_tracks_dialogs_drafts_and_hover() {
+    let (mut state, _) = editor();
+    let initial = state.shortcut_state();
+    assert!(initial.sound_shortcuts_enabled && !initial.modal_shown && !initial.band_hovered);
+    state.plot_band = Some(1);
+    assert!(state.shortcut_state().band_hovered);
+    state.shortcuts_shown = true;
+    let shown = state.shortcut_state();
+    assert!(shown.modal_shown && shown.sound_shortcuts_enabled);
+    let _ = state.update(Message::CloseSettings);
+    assert!(!state.shortcut_state().modal_shown);
+    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6".into()));
+    assert!(!state.shortcut_state().sound_shortcuts_enabled);
+    let shared = SharedShortcutState::default();
+    assert_eq!(shared.load(), ShortcutState::default());
+    shared.store(state.shortcut_state());
+    assert_eq!(shared.load(), state.shortcut_state());
+}

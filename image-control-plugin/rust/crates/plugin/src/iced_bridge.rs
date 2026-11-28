@@ -1,6 +1,7 @@
 //! Direct Iced/baseview child-window ownership, UI-only host callbacks, and bounded editor polling.
 //!
-//! The UI module supplies `create_program_with_notifier(parameters, shared, binding, window_size, notifier)`,
+//! The UI module supplies
+//! `create_program_with_notifier(parameters, shared, binding, window_size, notifier, analysis, shortcuts)`,
 //! returning an `iced_program::Program<Renderer = iced_baseview::Renderer>`.
 //! Its state owns its analysis worker. Its polling subscription uses `iced_baseview::poll_events()`
 //! and rearms the notifier after each refresh. No parameter or audio callback sends messages into this bridge.
@@ -171,6 +172,9 @@ impl Editor {
         };
         #[cfg(not(target_os = "windows"))]
         let poll_interval = DISPLAY_INTERVAL;
+        // Keys the editor handles stay in the editor, and baseview passes every other key to the host.
+        let shortcuts = Arc::new(crate::editor::SharedShortcutState::default());
+        let claim_shortcuts = Arc::clone(&shortcuts);
         let settings = IcedWindowSettings::new()
             .with_title("ImageControl RS")
             .with_size(size)
@@ -186,6 +190,7 @@ impl Editor {
                 f64::from(crate::editor_geometry::MAX_EDITOR_SIZE.1),
             )))
             .with_poll_interval(poll_interval)
+            .with_key_claim(move |key, modifiers| crate::editor::claims_key(key, modifiers, claim_shortcuts.load()))
             // macOS uses baseview's existing NSView display link.
             // Windows keeps compatibility scheduling because baseview's native redraw source is a fixed 15 ms timer.
             // The frame pacer instead requests one WM_PAINT per desktop composition.
@@ -222,6 +227,7 @@ impl Editor {
                         shared_window_size,
                         build_notifier,
                         analysis,
+                        shortcuts,
                     ))
                 },
                 Some(host),
