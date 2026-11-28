@@ -54,6 +54,9 @@ so hosts never play stale or unwritten buffers.
 The block core and the VST3 state callbacks contain Rust panics instead of unwinding into the host.
 A panicking block outputs silence and poisons the instance, which outputs silence until the next successful preparation.
 The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
+The block core and kernel design hold a [`DenormalGuard`](crates/dsp/src/denormal.rs),
+which flushes subnormal values to zero through FPCR on Apple Silicon and MXCSR on x86-64.
+Offline and background kernel designs therefore use the same floating-point mode.
 Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
 
 The host serializes preparation and destruction against processing.

@@ -7,6 +7,7 @@ mod analyzer;
 mod convolver;
 mod correlation;
 mod crossover;
+mod denormal;
 mod kernel_worker;
 mod monitoring;
 mod multiband;
@@ -23,6 +24,7 @@ pub use analyzer::{
     ANALYSIS_TIER_COUNT, AnalysisError, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve,
 };
 pub use crossover::order_crossovers;
+pub use denormal::DenormalGuard;
 use monitoring::{AnalysisSample, Monitoring};
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DisplayConfiguration, DisplayPreferences,

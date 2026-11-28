@@ -231,6 +231,8 @@ fn decaying_tail(criterion: &mut Criterion) {
             bencher.iter_custom(|iterations| {
                 imager.reset();
                 let mut stream = input.as_chunks::<ITERATION_FRAMES>().0.iter().cycle();
+                // The plugin's block core holds the same guard around every production callback.
+                let _guard = image_control_dsp::DenormalGuard::new();
                 let started = Instant::now();
                 for _ in 0..iterations {
                     process_blocks(

@@ -134,6 +134,8 @@ impl Instance {
     /// A panic is contained here, poisons the instance, and also outputs silence.
     /// Only that failure path allocates, when the panic payload is created and dropped.
     pub(super) fn process_block(&self, audio: &mut impl BlockAudio, frames: usize) -> BlockOutcome {
+        // Decaying histories reach the subnormal range after the input stops, so the block flushes them to zero.
+        let _guard = image_control_dsp::DenormalGuard::new();
         if !self.poisoned.load(Ordering::Relaxed) {
             let processed = catch_unwind(AssertUnwindSafe(|| {
                 self.audio.try_with(|imager| {

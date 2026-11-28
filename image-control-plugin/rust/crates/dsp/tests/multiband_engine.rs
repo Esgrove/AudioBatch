@@ -6,6 +6,8 @@ mod convolver;
 mod correlation;
 #[path = "../src/crossover.rs"]
 mod crossover;
+#[path = "../src/denormal.rs"]
+mod denormal;
 #[path = "../src/kernel_worker.rs"]
 mod kernel_worker;
 #[path = "../src/multiband.rs"]

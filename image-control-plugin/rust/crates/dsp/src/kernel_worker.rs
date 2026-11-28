@@ -182,11 +182,13 @@ impl Drop for KernelWorker {
 }
 
 /// Designs complete coherent ordinary/quadrature spectra off the real-time thread.
+/// Design always flushes subnormals, so the worker and offline processing produce identical kernels.
 pub fn design(
     crossovers: [f32; 3],
     sample_rate: f32,
     half_length: usize,
 ) -> Result<Box<KernelSpectra>, MultibandError> {
+    let _guard = crate::denormal::DenormalGuard::new();
     let kernels = design_kernels(crossovers, sample_rate, half_length)?;
     Ok(Box::new(KernelSpectra::new(&kernels, crossovers)?))
 }
