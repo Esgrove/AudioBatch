@@ -7,6 +7,7 @@ use std::f64::consts::{FRAC_PI_4, TAU};
 pub enum SignalKind {
     Tones,
     MovingNoise,
+    DecayingTail,
 }
 
 impl SignalKind {
@@ -15,11 +16,15 @@ impl SignalKind {
         match self {
             Self::Tones => "tones",
             Self::MovingNoise => "moving-noise",
+            Self::DecayingTail => "decaying-tail",
         }
     }
 
     /// Precomputes immutable audio outside all measured DSP, analysis, and rendering paths.
     pub fn frames(self, sample_rate: f64, channels: usize, count: usize) -> Vec<[f32; 2]> {
+        if self == Self::DecayingTail {
+            return decaying_tail(Self::MovingNoise.frames(sample_rate, channels, count), sample_rate);
+        }
         if self == Self::Tones {
             return (0..count)
                 .map(|index| input_frame(index, sample_rate, channels))
@@ -64,6 +69,22 @@ impl SignalKind {
             })
             .collect()
     }
+}
+
+/// Repeats an exponential fade of the source from 1e-30 to 1e-44 every two seconds.
+/// Most of every fade lies below `f32::MIN_POSITIVE`, so processing it exercises subnormal arithmetic,
+/// as a reverb or FIR tail does after its input stops.
+fn decaying_tail(frames: Vec<[f32; 2]>, sample_rate: f64) -> Vec<[f32; 2]> {
+    let period = (sample_rate * 2.0) as usize;
+    frames
+        .into_iter()
+        .enumerate()
+        .map(|(index, frame)| {
+            let position = (index % period) as f64 / period as f64;
+            let gain = 10.0_f64.powf(position.mul_add(-14.0, -30.0));
+            frame.map(|sample| (f64::from(sample) * gain) as f32)
+        })
+        .collect()
 }
 
 /// Representative saved-control cases, with neutral controls isolated from active imaging paths.

@@ -209,5 +209,43 @@ fn signal_frame_count(signal: SignalKind, sample_rate: u32) -> usize {
     }
 }
 
-criterion_group!(benches, preparation, warm_imager, spatial_analysis);
+/// Measures warmed processing of a signal fading through the f32 subnormal range, at one rate and block size.
+/// Compare it against a matched baseline when changing floating-point modes such as flush-to-zero.
+fn decaying_tail(criterion: &mut Criterion) {
+    require_build::require_release_native();
+    let mut group = criterion.benchmark_group("imager_decaying_tail");
+    group.throughput(Throughput::Elements(ITERATION_FRAMES as u64));
+    let sample_rate = 48_000;
+    let signal = SignalKind::DecayingTail;
+    for scenario in [Scenario::Neutral, Scenario::Width, Scenario::Recover] {
+        let input = signal.frames(
+            f64::from(sample_rate),
+            scenario.channels(),
+            signal_frame_count(signal, sample_rate),
+        );
+        let mut output = vec![[0.0; 2]; ITERATION_FRAMES];
+        let mut imager = Imager::new();
+        configure(&mut imager, scenario);
+        assert!(imager.prepare(sample_rate as f32));
+        group.bench_function(BenchmarkId::new(scenario.name(), sample_rate), |bencher| {
+            bencher.iter_custom(|iterations| {
+                imager.reset();
+                let mut stream = input.as_chunks::<ITERATION_FRAMES>().0.iter().cycle();
+                let started = Instant::now();
+                for _ in 0..iterations {
+                    process_blocks(
+                        &mut imager,
+                        black_box(stream.next().expect("audio chunk")),
+                        &mut output,
+                        &[256],
+                    );
+                }
+                started.elapsed()
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, preparation, warm_imager, spatial_analysis, decaying_tail);
 criterion_main!(benches);

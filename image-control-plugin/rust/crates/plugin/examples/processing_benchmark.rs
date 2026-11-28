@@ -31,7 +31,7 @@ const USAGE: &str = "Usage: processing_benchmark [OPTIONS]
   -S, --sample-rate HZ      44100|48000|96000|192000 [48000]
   -k, --block FRAMES        1..4096, or irregular (1,17,257,511) [irregular]
   -f, --frames COUNT        Measured audio frames, 4096..4000000 [96000]
-    -a, --signal NAME         tones|moving-noise [tones]; broadband moving stereo is additive
+    -a, --signal NAME         tones|moving-noise|decaying-tail [tones]; decaying-tail fades below f32 normals
 
 JSON includes finite sample count, bit checksum, energy, reported latency, and callback-only elapsed time.
 Hyperfine wall time includes setup, signal copies, warmup, output checks, and teardown, not just callbacks.
@@ -242,7 +242,8 @@ fn options() -> Result<Option<Options>> {
                 signal = match value.to_str() {
                     Some("tones") => SignalKind::Tones,
                     Some("moving-noise") => SignalKind::MovingNoise,
-                    _ => bail!("--signal must be tones or moving-noise"),
+                    Some("decaying-tail") => SignalKind::DecayingTail,
+                    _ => bail!("--signal must be tones, moving-noise, or decaying-tail"),
                 };
             }
             _ => bail!("unknown option {name}"),

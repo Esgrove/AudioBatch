@@ -19,6 +19,7 @@ from typing import NoReturn
 LATENCY_BY_RATE = {44_100: 4352, 48_000: 4352, 96_000: 8448, 192_000: 16_640}
 MAXIMUM_BLOCK = 4096
 PREPARATION_TIMINGS = ("module_load_seconds", "preparation_seconds")
+SIGNALS = ("tones", "moving-noise", "decaying-tail")
 
 
 def fail(message: str) -> NoReturn:
@@ -51,7 +52,7 @@ def checked_bundle(root: Path, bundle: Path, mode: str) -> None:
 def report(path: Path, frames: int, case: str, signal: str = "tones") -> dict:
     """Check independent geometry and signal sanity, not a checksum recorded from the implementation."""
     value = json.loads(path.read_text(encoding="utf-8"))
-    if signal not in ("tones", "moving-noise") or value.get("signal", "tones") != signal:
+    if signal not in SIGNALS or value.get("signal", "tones") != signal:
         fail(f"{path.name}: signal does not match independently requested {signal}")
     channels = 1 if case == "mono-input" else 2
     expected = {
@@ -201,7 +202,7 @@ def main() -> None:
     check.add_argument("second", type=Path)
     check.add_argument("frames", type=int)
     check.add_argument("case")
-    check.add_argument("signal", nargs="?", choices=("tones", "moving-noise"), default="tones")
+    check.add_argument("signal", nargs="?", choices=SIGNALS, default="tones")
     record = subparsers.add_parser("metadata", help="record exact machine/build provenance")
     for name in ("root", "directory", "host", "bundle"):
         record.add_argument(name, type=Path)

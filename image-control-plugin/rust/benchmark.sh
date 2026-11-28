@@ -31,7 +31,8 @@ OPTIONS:
     -C | --case <name>
         neutral|width|pan|gains|recover|delta|bypass|mono|solo|mono-input. Default: recover.
     -a | --signal <name>
-        tones|moving-noise. Default: tones. Moving noise has six independently enveloped, panned bands.
+        tones|moving-noise|decaying-tail. Default: tones. Moving noise has six independently enveloped, panned bands.
+        Decaying tail repeats a fade of the moving noise through the f32 subnormal range.
     -S | --sample-rate <Hz>
         44100|48000|96000|192000. Default: 48000.
     -k | --block <frames|irregular>
@@ -101,7 +102,7 @@ check_integer() {
 
 validate_options() {
     case "$SIGNAL" in
-        tones | moving-noise) ;;
+        tones | moving-noise | decaying-tail) ;;
         *) print_error_and_exit "Unknown --signal: $SIGNAL." ;;
     esac
     check_integer --frames "$FRAMES" 4096 4000000
