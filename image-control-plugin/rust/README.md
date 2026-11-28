@@ -197,6 +197,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for ownership, DSP, analysis, rendering, 
 The bounded `editor_compare` example hosts explicit C++ and Rust build-tree bundles with the same stereo comb.
 Use it for manual layout and spectrum comparison without audio hardware.
 The [current-status evaluation](docs/rust-evaluation.md) summarizes the selected stack and remaining gates.
-The [truce reference notes](docs/truce-reference.md) list techniques worth reimplementing,
-including native AUv2 and AUv3.
+[Follow-up work](docs/follow-up-work.md) describes planned changes,
+including editor keyboard ownership and AUv3.
 [Plugin agent instructions](../AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.

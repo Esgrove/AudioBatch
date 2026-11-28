@@ -159,9 +159,9 @@ The pinned `iced_baseview` reports every keyboard event to baseview as ignored, 
 Hosts therefore also receive the editor's shortcuts, such as Cmd/Ctrl+Z, B, and D,
 and keys typed into numeric fields, so a host shortcut on the same key also fires.
 Unclaimed keys such as Space correctly reach the host.
-The fix belongs in the `iced_baseview` fork, which should report a key as captured when an Iced widget
-or the editor's shortcut handling consumed it.
+On Windows, `baseview` keeps every key instead, so host shortcuts such as Space do nothing while the editor has focus.
 A plugin-side claim list cannot change the reported status.
+[Follow-up work](follow-up-work.md#keyboard-ownership-in-the-editor) describes the fork changes and their tests.
 
 Repeated editor close/reopen and bounded callback-removal tests are not proof of complete resource reclamation.
 Upstream Iced widget-cache cleanup remains incomplete.
