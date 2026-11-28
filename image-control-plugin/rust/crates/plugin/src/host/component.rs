@@ -25,7 +25,7 @@ use vst3::{Class, ComPtr, ComRef};
 
 use super::enums::{to_i32, to_u32};
 use super::state;
-use crate::runtime::Instance;
+use crate::runtime::{BlockAudio, BlockOutcome, Instance};
 use crate::strings_utf16;
 use notifications::LatencyNotifications;
 
@@ -407,46 +407,17 @@ impl IAudioProcessorTrait for Component {
         {
             return kInvalidArgument;
         }
-        if self
-            .audio
-            .try_with(|imager| {
-                self.parameters.publish(&self.shared);
-                imager.begin_block();
-                for index in 0..data.numSamples as usize {
-                    let left = if left_silent {
-                        0.0
-                    } else {
-                        // SAFETY: non-silent channel buffers cover numSamples readable samples.
-                        unsafe { left_input.add(index).read() }
-                    };
-                    let right = if channels == 2 && !right_silent {
-                        // SAFETY: the second non-silent channel covers numSamples readable samples.
-                        unsafe { right_input.add(index).read() }
-                    } else {
-                        left
-                    };
-                    // Read both inputs before writing either output, supporting legal in-place sample aliasing.
-                    let [left, right] = imager.process_frame([
-                        left,
-                        if channels == 1 {
-                            left
-                        } else if right_silent {
-                            0.0
-                        } else {
-                            right
-                        },
-                    ]);
-                    // SAFETY: output channels cover numSamples writable samples, with no live Rust sample references.
-                    unsafe {
-                        left_output.add(index).write(left);
-                        if channels == 2 {
-                            right_output.add(index).write(right);
-                        }
-                    }
-                }
-            })
-            .is_none()
-        {
+        // The checks above establish every `RawBlock` invariant for numSamples frames.
+        let mut block = RawBlock {
+            left_input,
+            right_input,
+            left_output,
+            right_output,
+            left_silent,
+            right_silent,
+            stereo: channels == 2,
+        };
+        if self.instance.process_block(&mut block, data.numSamples as usize) == BlockOutcome::Rejected {
             return kResultFalse;
         }
         // SAFETY: the host grants writable output bus metadata, and bus copies hold no references into it.
@@ -456,6 +427,62 @@ impl IAudioProcessorTrait for Component {
 
     unsafe fn getTailSamples(&self) -> u32 {
         self.tail_samples.load(Ordering::Relaxed)
+    }
+}
+
+/// Raw channel pointers of one validated VST3 block, holding no Rust references into host buffers.
+///
+/// Only `process` constructs it, after checking these invariants for the block's frame count:
+/// every output pointer of an active channel is non-null and writable,
+/// and every input pointer of an active, non-silent channel is non-null and readable.
+/// Inputs and outputs may alias, which the frame-at-a-time read-then-write order supports.
+struct RawBlock {
+    /// First input channel, unread when `left_silent` is set.
+    left_input: *mut f32,
+    /// Second input channel, unread for mono or when `right_silent` is set.
+    right_input: *mut f32,
+    /// First output channel.
+    left_output: *mut f32,
+    /// Second output channel, unused for mono.
+    right_output: *mut f32,
+    /// The host marked the first input channel silent.
+    left_silent: bool,
+    /// The host marked the second input channel silent.
+    right_silent: bool,
+    /// Whether the activated arrangement has two channels.
+    stereo: bool,
+}
+
+impl BlockAudio for RawBlock {
+    /// Reads both inputs by value before any output of the frame is written.
+    fn read_frame(&self, index: usize) -> [f32; 2] {
+        let left = if self.left_silent {
+            0.0
+        } else {
+            // SAFETY: non-silent channel buffers cover the block's readable samples.
+            unsafe { self.left_input.add(index).read() }
+        };
+        if !self.stereo {
+            return [left, left];
+        }
+        let right = if self.right_silent {
+            0.0
+        } else {
+            // SAFETY: the second non-silent channel covers the block's readable samples.
+            unsafe { self.right_input.add(index).read() }
+        };
+        [left, right]
+    }
+
+    /// Writes the active output channels without creating sample references.
+    fn write_frame(&mut self, index: usize, frame: [f32; 2]) {
+        // SAFETY: output channels cover the block's writable samples, with no live Rust sample references.
+        unsafe {
+            self.left_output.add(index).write(frame[0]);
+            if self.stereo {
+                self.right_output.add(index).write(frame[1]);
+            }
+        }
     }
 }
 

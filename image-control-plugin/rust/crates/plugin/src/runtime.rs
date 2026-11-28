@@ -17,6 +17,25 @@ pub struct PreparedProcessing {
     pub(super) tail_samples: u32,
 }
 
+/// Format-specific sample access for one host block, implemented by each plugin format adapter.
+///
+/// Implementations read both input channels of a frame before any output write of that frame,
+/// so hosts may legally alias input and output buffers.
+/// Mono adapters duplicate the input into both lanes and write only the first output lane.
+pub trait BlockAudio {
+    /// Reads one input frame. Channels the host marks silent read as zero.
+    fn read_frame(&self, index: usize) -> [f32; 2];
+    /// Writes one processed output frame after its input frame has been read.
+    fn write_frame(&mut self, index: usize, frame: [f32; 2]);
+}
+
+/// Whether one host block reached the processor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BlockOutcome {
+    Processed,
+    Rejected,
+}
+
 /// Stable parameter, monitoring, geometry, and exclusively admitted DSP ownership.
 pub struct Instance {
     /// Authoritative sound controls, independent of mutable processing history.
@@ -65,6 +84,27 @@ impl Instance {
         self.shared.set_processing_active(false);
         self.shared.invalidate_monitoring();
         Some(report)
+    }
+
+    /// Processes one non-empty host block through single-attempt admission.
+    ///
+    /// Publishes the current controls, begins the block, and processes each frame in order.
+    /// Runs on the audio thread without allocating, locking, or waiting.
+    /// An overlapping lifecycle call rejects the block without touching processing history.
+    pub(super) fn process_block(&self, audio: &mut impl BlockAudio, frames: usize) -> BlockOutcome {
+        let processed = self.audio.try_with(|imager| {
+            self.parameters.publish(&self.shared);
+            imager.begin_block();
+            for index in 0..frames {
+                let frame = audio.read_frame(index);
+                audio.write_frame(index, imager.process_frame(frame));
+            }
+        });
+        if processed.is_some() {
+            BlockOutcome::Processed
+        } else {
+            BlockOutcome::Rejected
+        }
     }
 }
 

@@ -79,14 +79,11 @@ fn prepared_audio_is_bit_exact_in_both_buffer_modes() {
         } else {
             ChannelPair::InputOutput(&input_right, &mut right)
         };
-        instance
-            .audio
-            .try_with(|imager| {
-                instance.parameters.publish(&instance.shared);
-                imager.begin_block();
-                process_channels(imager, &mut left_pair, Some(&mut right_pair), frames);
-            })
-            .expect("valid contract setup");
+        let mut block = ClapBlock {
+            left: &mut left_pair,
+            right: Some(&mut right_pair),
+        };
+        assert_eq!(instance.process_block(&mut block, frames), BlockOutcome::Processed);
         assert!(left[..latency as usize].iter().all(|sample| *sample == 0.0));
         for index in latency as usize..frames {
             assert_eq!(left[index].to_bits(), input_left[index - latency as usize].to_bits());

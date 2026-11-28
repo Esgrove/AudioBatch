@@ -28,7 +28,7 @@ use clack_plugin::prelude::*;
 use clack_plugin::process::audio::ChannelPair;
 use image_control_dsp::Imager;
 
-use crate::runtime::Instance;
+use crate::runtime::{BlockAudio, BlockOutcome, Instance};
 
 /// One format identity, shared by standalone CLAP and the statically linked AU wrapper.
 struct ImageControl;
@@ -208,15 +208,13 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         } else {
             None
         };
-        self.shared
-            .instance
-            .audio
-            .try_with(|imager| {
-                self.shared.instance.parameters.publish(&self.shared.instance.shared);
-                imager.begin_block();
-                process_channels(imager, &mut left, right.as_mut(), frames as usize);
-            })
-            .ok_or(PluginError::Message("Concurrent audio lifecycle call"))?;
+        let mut block = ClapBlock {
+            left: &mut left,
+            right: right.as_mut(),
+        };
+        if self.shared.instance.process_block(&mut block, frames as usize) == BlockOutcome::Rejected {
+            return Err(PluginError::Message("Concurrent audio lifecycle call"));
+        }
         if let Some(mut output) = port.output() {
             output.set_constant_mask(clack_plugin::process::ConstantMask::from_bits(0));
         }
@@ -253,22 +251,31 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
     }
 }
 
-/// Reads each input frame before either output write, retaining legal in-place operation.
-fn process_channels(
-    imager: &mut Imager,
-    left: &mut ChannelPair<'_, f32>,
-    mut right: Option<&mut ChannelPair<'_, f32>>,
-    frames: usize,
-) {
-    for index in 0..frames {
-        let left_sample = read_sample(left, index);
-        let right_sample = right
-            .as_ref()
-            .map_or(left_sample, |channel| read_sample(channel, index));
-        let output = imager.process_frame([left_sample, right_sample]);
-        write_sample(left, index, output[0]);
-        if let Some(channel) = right.as_mut() {
-            write_sample(channel, index, output[1]);
+/// Clack channel pairs of one validated CLAP block.
+/// Each frame's inputs are read before either output write, retaining legal in-place operation.
+struct ClapBlock<'pair, 'buffer> {
+    /// First channel pair.
+    left: &'pair mut ChannelPair<'buffer, f32>,
+    /// Second channel pair, absent for mono.
+    right: Option<&'pair mut ChannelPair<'buffer, f32>>,
+}
+
+impl BlockAudio for ClapBlock<'_, '_> {
+    /// Duplicates the first input into both lanes for mono.
+    fn read_frame(&self, index: usize) -> [f32; 2] {
+        let left = read_sample(self.left, index);
+        let right = self
+            .right
+            .as_deref()
+            .map_or(left, |channel| read_sample(channel, index));
+        [left, right]
+    }
+
+    /// Writes the second lane only when a second channel exists.
+    fn write_frame(&mut self, index: usize, frame: [f32; 2]) {
+        write_sample(self.left, index, frame[0]);
+        if let Some(channel) = self.right.as_deref_mut() {
+            write_sample(channel, index, frame[1]);
         }
     }
 }
