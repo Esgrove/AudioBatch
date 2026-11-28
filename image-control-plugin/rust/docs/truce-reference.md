@@ -36,6 +36,30 @@ Copied code would need its MIT or Apache-2.0 notice in the bundle's third-party 
 and the generated notices cover crates, not vendored snippets.
 The ideas below are all small enough to rewrite against the existing ImageControl RS types.
 
+## Implementation status
+
+Every item below except AUv3 is implemented in ImageControl RS, with these exceptions and differences:
+
+- **Native AUv2:** implemented as described, with host qualification in Logic,
+  Ableton Live, REAPER, and AudioBatch still open.
+  The SDK refuses a slice above the maximum frame count before the component renders.
+  The component processes out of place, because pulled input buffers may belong to the host.
+- **Build-tree auval:** not added. auval needs a registered component,
+  so it stays in `install.sh --validate`, which also rejects duplicate registrations and strips loader variables.
+- **Panic containment, kernel worker wake-up, block-boundary restore, clap-validator, and the AU cache reset helper:**
+  implemented. Restore uses a sequence counter instead of a queued snapshot, which also covers the read after a dequeue.
+- **Denormals:** the guard is adopted. On Apple Silicon it speeds up the decaying-tail Recover workload by about 7%,
+  and x86-64 was not measured.
+- **Ramp start at the event offset:** implemented in both the Rust and the C++ plugin,
+  because the C++ glides also started at the partition start and parity requires matching timing.
+- **Editor edit queue overflow:** values fold per parameter, as truce does.
+- **Key passthrough:** not fixable in the plugin.
+  The pinned `iced_baseview` reports every key as ignored, so hosts also receive the editor's own shortcuts.
+  [The evaluation](rust-evaluation.md) records the gap and the fork fix it needs.
+- **Re-entrant resize:** no change needed. `onSize` only records the size,
+  and the editor applies it after every host callback returns, so no grip request runs inside `onSize`.
+- **Module unload:** unchanged, as recommended.
+
 ## Native AUv2
 
 ### Why AUv2
