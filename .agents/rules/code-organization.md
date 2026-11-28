@@ -119,9 +119,11 @@ Keep dependency-sensitive order and explain non-obvious requirements in a short 
   Do not mechanically require one type per file or split implementation-local fixture helpers into public headers.
 - Keep headers self-contained and include the declarations used directly rather than relying on transitive includes.
   Avoid cyclic dependencies.
-- Split a file that reaches about 1000 lines into focused parts by topic.
-  Each part should be a few hundred lines,
+- Around 1000 lines of non-test code is a signal to inspect whether a file mixes separate concerns,
+  not a hard limit or permission for arbitrary splits or tiny single-helper files.
+  When splitting, split along the concerns the file has grown into, each part a few hundred lines,
   with a shared internal header for constants and helpers used by several parts.
+  Give each new file its own file-level comment.
 - Avoid very small files.
   Fold a tiny header or source into the file of the closest topic,
   or merge small related files into one.

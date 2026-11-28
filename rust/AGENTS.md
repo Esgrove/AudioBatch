@@ -537,18 +537,20 @@ Keep its binary names in step with the `[[bin]]` names in the crate manifests.
 Order the items of a source file like this:
 
 1. Constants and statics.
-2. Enums, public before private.
-3. Structs, public before private.
+2. Structs, public before private.
+3. Enums, public before private.
 4. Implementations, in the order the types are defined.
    A type's trait implementations directly follow its inherent `impl` block.
-5. Functions, public before private.
-6. Root-level test modules.
+5. Public functions.
+6. Private functions.
+7. Root-level test modules.
 
 Within an `impl` block:
 
-- Constructors come first.
-  `new` comes first when there is one,
-  then the other associated functions that return `Self`, `Result<Self>`, or `Arc<Self>`, such as `from_*` and `open_*`.
+- Constructors and factories come first.
+  `new` comes first when there is one, then `default`,
+  then the other associated functions that return `Self`, `Result<Self>`, or `Arc<Self>`,
+  such as `from_*`, `open_*`, and builder-style `with_*` methods.
 - After the constructors, public methods come before private ones.
   Within each visibility, methods that take `self` come before associated functions.
 

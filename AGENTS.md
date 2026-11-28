@@ -17,18 +17,25 @@ Read [`image-control-plugin/AGENTS.md`](image-control-plugin/AGENTS.md) before c
 When Plan Mode is active or when creating or adjusting an implementation plan,
 read and follow `.agents/skills/plan-workflow/SKILL.md`.
 
-## Agent Commands
+## Agent Commands and Rules
 
-Reusable command prompts live in [`.agents/commands/`](.agents/commands/).
-`.cursor/commands`, `.claude/commands`, and `.opencode/commands` link to that directory,
-so edit the canonical files only.
-Each command also has a `.agents/skills/<name>/SKILL.md` symlink to its file,
-which exposes it as a skill to Google Antigravity and other agents that read `.agents/skills/`.
+Reusable command prompts live in [`.agents/commands/`](.agents/commands/)
+and scoped rules live in [`.agents/rules/`](.agents/rules/).
+`.claude/commands`, `.cursor/commands`, and `.opencode/commands` link to `.agents/commands/`.
+Each `.agents/skills/<name>/SKILL.md` links to `.agents/commands/<name>.md`,
+so Google Antigravity and other agents that discover slash commands as skills can use them.
+`.claude/rules` links to `.agents/rules/`,
+the `.mdc` files in `.cursor/rules/` link to its files because Cursor reads only `.mdc` rules there,
+and `opencode.json` loads them as opencode instructions.
+`CLAUDE.md` is a symlink to `AGENTS.md` in every directory that has one.
+Edit only the canonical files in `.agents/` and `AGENTS.md`.
 
 - `/all-checks [scope] [check-only]` runs the complete applicable verification suite and fixes found issues by default.
   Add `check-only` to report without applying fixes.
 - `/code-review [scope]` reviews current project code without editing.
   Add `changes` for local changes or `base=<ref>` for branch changes plus local work.
+- `/update-deps [dependency|all] [version] [check-only]` updates the Rust and Python dependencies
+  and adapts the code to their release notes.
 - `/update-gpui-kit [version] [check-only]` moves the Rust workspace to a new gpui-kit release with its `gpui-pre` pins,
   runs `cargo upgrade -i` and `cargo update`, and adapts the GUI to the release notes.
   Add `check-only` to report without editing.

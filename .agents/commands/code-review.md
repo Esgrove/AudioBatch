@@ -42,7 +42,7 @@ Do not interpolate arbitrary command arguments into shell commands.
 
 ## Load project guidance
 
-1. Read root `AGENTS.md` and record `git status --short`.
+1. Read root `AGENTS.md` and `README.md`, and record `git status --short`.
 2. For `cpp`, read `cpp/AGENTS.md`, `cpp/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
 3. For `rust`, read `rust/AGENTS.md` and `rust/ARCHITECTURE.md`.
    Read the C++ instructions where Rust explicitly inherits prose, naming, and documentation conventions.
@@ -51,6 +51,7 @@ Do not interpolate arbitrary command arguments into shell commands.
    Do not impose AudioBatch branding or application parity on this plugin.
 5. Load the GPUI Kit coding skill before reviewing Rust GUI architecture, ownership, API, or testing decisions.
    Load its design guides too when assessing layout, interaction, or interface copy, if those skills are available.
+   When another skill exists for a framework or domain in the selected scope, load it before judging that code.
 
 Use repository instructions as the authority, not personal style preferences.
 A focused style-and-organization cleanup belongs in `.agents/commands/guidelines-review.md`.
@@ -100,6 +101,8 @@ Do not invoke specialized Bugbot or security-review agents unless the user expli
   stable parameter ids and version hints, parameter automation and smoothing, latency and tail reporting,
   saved-state compatibility, presets, undo/A-B state, and analyzer handoff.
   Apply these only when ImageControl is selected.
+- CLI argument handling, exit codes, and error reporting,
+  and panics, `unwrap`, ignored errors, or unchecked results in production code.
 - Test independence and failure visibility, immutable recording inputs, fixture provenance,
   shared expectation coverage, silently skipped plugin or LFS tests, CI path filters, and packaging contracts.
 - Architecture and guideline violations when they create a concrete maintenance, safety, or dependency problem.
