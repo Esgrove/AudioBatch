@@ -60,6 +60,7 @@ run_native_tests() {
 run_miri_tests() {
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --test parameters --test controller_contracts
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --lib -- host::component::component_tests::admission_releases_after_nested_rejection_and_unwind
+    cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --lib -- params::tests
     if [ "$BASH_PLATFORM" = mac ]; then
         # The AU table's ABI, metadata, state, and silence paths. Full FIR preparation is ignored under Miri.
         cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --features au --lib -- au::tests

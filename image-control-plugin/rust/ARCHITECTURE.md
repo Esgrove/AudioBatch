@@ -343,6 +343,8 @@ Rejected restores leave parameters, preferences, geometry, comparisons, and rest
 
 State save/restore belongs off the audio thread and does not dispatch to or wait for the GUI.
 Publication does not mutate convolution history and is not sample-atomic across concurrent parameter automation.
+A restore is atomic per block: a sequence counter marks a block's parameter read that overlapped a restore,
+and that block keeps its previous targets, so the next block applies the whole restored state.
 Display preferences, layout preferences, and logical geometry use full immutable `ArcSwap` snapshots,
 not read-mostly mutexes. Snapshot loads, replacement allocation, and retired-owner drops all stay off audio.
 The records are individually coherent, not one aggregate transaction across every setting.
