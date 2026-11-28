@@ -12,10 +12,18 @@ which explains how its parts work together.
 The ImageControl plugin in `image-control-plugin/` is a separate C++ project with its own instructions.
 Read [`image-control-plugin/AGENTS.md`](image-control-plugin/AGENTS.md) before changing anything under it.
 
+## Planning
+
+When Plan Mode is active or when creating or adjusting an implementation plan,
+read and follow `.agents/skills/plan-workflow/SKILL.md`.
+
 ## Agent Commands
 
 Reusable command prompts live in [`.agents/commands/`](.agents/commands/).
-`.cursor/commands`, `.claude/commands`, and `.opencode/commands` link to that directory, so edit the canonical files only.
+`.cursor/commands`, `.claude/commands`, and `.opencode/commands` link to that directory,
+so edit the canonical files only.
+Each command also has a `.agents/skills/<name>/SKILL.md` symlink to its file,
+which exposes it as a skill to Google Antigravity and other agents that read `.agents/skills/`.
 
 - `/all-checks [scope] [check-only]` runs the complete applicable verification suite and fixes found issues by default.
   Add `check-only` to report without applying fixes.
@@ -26,8 +34,11 @@ Reusable command prompts live in [`.agents/commands/`](.agents/commands/).
   Add `check-only` to report without editing.
 - `/guidelines-review [scope]` applies small, behavior-preserving organization and style fixes.
   Add `check-only` to report without editing, or `changes` to limit cleanup to local changes.
+- `/commit` commits completed work in separate, logical units with explicit-path staging.
+- `/plan-workflow [goal]` creates or adjusts an implementation plan with the scope, parity, commit,
+  testing, and verification standards.
 
-All commands default to the whole repository.
+The review and check commands default to the whole repository.
 Scopes are `all`, `audiobatch` for both applications and shared support, `cpp`, `rust`, and `imagecontrol` for the plugin.
 Each command documents its scope, safety boundaries, and reporting requirements.
 
@@ -136,7 +147,9 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
   `rust/miri.sh` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
   the Serato parsers, playback callback admission, and cache blob readers under Miri.
-- `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and ImageControl.
+- `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and ImageControl,
+  and the commit message conventions in `commit-messages.md`.
+  Each rule's `trigger` frontmatter tells Antigravity when to apply it.
   `.claude/rules` is a symlink to it, and the `.mdc` files in `.cursor/rules/` are symlinks to its files,
   because Cursor reads only `.mdc` rules there.
   OpenCode has no rules directory, so `opencode.json` loads `.agents/rules/*.md` through its `instructions` globs.
