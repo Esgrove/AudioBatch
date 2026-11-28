@@ -155,6 +155,14 @@ Windows CLAP custom-editor destruction and broader native interaction remain sub
 
 ### Open lifecycle and qualification gates
 
+The pinned `iced_baseview` reports every keyboard event to baseview as ignored, including keys the editor handled.
+Hosts therefore also receive the editor's shortcuts, such as Cmd/Ctrl+Z, B, and D,
+and keys typed into numeric fields, so a host shortcut on the same key also fires.
+Unclaimed keys such as Space correctly reach the host.
+The fix belongs in the `iced_baseview` fork, which should report a key as captured when an Iced widget
+or the editor's shortcut handling consumed it.
+A plugin-side claim list cannot change the reported status.
+
 Repeated editor close/reopen and bounded callback-removal tests are not proof of complete resource reclamation.
 Upstream Iced widget-cache cleanup remains incomplete.
 Invalid or reentrant final release retains UI resources as leak containment.
