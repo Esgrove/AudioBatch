@@ -1,6 +1,6 @@
-/// ImageControlAUTable mirrors the versioned C callback table that the Rust plugin exports for the native AUv2
-/// component. The layout must match `crates/plugin/src/au.rs`, and the static assertions below fail the build when it
-/// drifts.
+/// ImageControlAUTable mirrors the versioned C callback table
+/// that the Rust plugin exports for the native AUv2 component.
+/// The layout must match `crates/plugin/src/au.rs`, and the static assertions below fail the build when it drifts.
 
 #pragma once
 

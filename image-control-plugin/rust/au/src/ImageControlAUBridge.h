@@ -1,5 +1,5 @@
-/// ImageControlAUBridge defines the private property through which the Cocoa view reaches the Rust editor of its
-/// component.
+/// ImageControlAUBridge defines the private property through
+/// which the Cocoa view reaches the Rust editor of its component.
 
 #pragma once
 

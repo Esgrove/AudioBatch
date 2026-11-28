@@ -66,8 +66,9 @@ pub struct Instance {
     pub(super) geometry: Arc<EditorGeometry>,
     /// Mutable DSP history, accessed only through bounded admission.
     pub(super) audio: AudioState,
-    /// Set when processing panicked, so later blocks output silence instead of using
-    /// processing history that the panic may have left inconsistent. A successful preparation clears it.
+    /// Set when processing panicked, so later blocks output silence
+    /// instead of using processing history that the panic may have left inconsistent.
+    /// A successful preparation clears it.
     poisoned: AtomicBool,
     /// Test-only request to panic inside the next admitted block.
     #[cfg(test)]

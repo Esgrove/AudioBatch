@@ -19,8 +19,9 @@ use multiband::{BandControls, ControlOffsets, MultibandImager};
 
 /// An output change that starts in a later partition leaves the current partition on the exact-neutral copy path,
 /// then ramps to its target from its own sample.
-/// Ramps advance as partitions are computed, so a change starting at input frame 400 reaches the output
-/// from the partition computed after that frame onward, which plays one partition later.
+/// Ramps advance as partitions are computed,
+/// so a change starting at input frame 400 reaches the output from the partition computed
+/// after that frame onward, which plays one partition later.
 #[test]
 fn later_offsets_keep_the_current_partition_exact() {
     let mut changed = MultibandImager::new(48_000.0).expect("imager");
@@ -55,7 +56,8 @@ fn later_offsets_keep_the_current_partition_exact() {
     }
 }
 
-/// Re-sending unchanged controls with offsets, as every host block does, never restarts a ramp or leaves the exact copy.
+/// Re-sending unchanged controls with offsets, as every host block does,
+/// never restarts a ramp or leaves the exact copy.
 #[test]
 fn unchanged_controls_with_offsets_stay_exact() {
     let mut offset = MultibandImager::new(48_000.0).expect("imager");

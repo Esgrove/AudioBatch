@@ -796,7 +796,8 @@ namespace esgrove::image_control::test
 			fmt::print("PASS render contended by restore, automation, and reset\n");
 		}
 
-		/// Requires a slice above the maximum frame count to be refused, and a scheduled burst to keep the newest value.
+		/// Requires a slice above the maximum frame count to be refused,
+		/// and a scheduled burst to keep the newest value.
 		void checkSliceLimitsAndScheduledBurst(AudioComponent component)
 		{
 			const Unit unit(component);
