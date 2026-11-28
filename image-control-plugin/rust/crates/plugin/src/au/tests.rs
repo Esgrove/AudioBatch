@@ -51,10 +51,8 @@ impl TestInstance {
     fn get(&self, parameter: u32) -> f64 {
         let mut value = f64::NAN;
         // SAFETY: the handle is live and the output is writable.
-        assert_eq!(
-            unsafe { (table().get_parameter)(self.0, parameter, &raw mut value) },
-            STATUS_OK
-        );
+        let status = unsafe { (table().get_parameter)(self.0, parameter, &raw mut value) };
+        assert_eq!(status, STATUS_OK);
         value
     }
 
@@ -141,10 +139,8 @@ fn parameter_metadata_uses_plain_units() {
     assert_eq!(unsafe { (table().parameter_info)(1, &raw mut info) }, STATUS_OK);
     assert_eq!(info.kind, PARAMETER_KIND_HERTZ);
     // SAFETY: an unknown id is rejected before the output is written.
-    assert_eq!(
-        unsafe { (table().parameter_info)(31, &raw mut info) },
-        STATUS_INVALID_ARGUMENT
-    );
+    let status = unsafe { (table().parameter_info)(31, &raw mut info) };
+    assert_eq!(status, STATUS_INVALID_ARGUMENT);
 }
 
 /// Plain values round trip, and non-finite or unknown values leave the parameter unchanged.
@@ -322,10 +318,8 @@ fn destroyed_tokens_no_longer_resolve() {
     assert_ne!(token, 0);
     let (mut width, mut height) = (0, 0);
     // SAFETY: both outputs are writable.
-    assert_eq!(
-        unsafe { (table().editor_size)(token, &raw mut width, &raw mut height) },
-        STATUS_OK
-    );
+    let status = unsafe { (table().editor_size)(token, &raw mut width, &raw mut height) };
+    assert_eq!(status, STATUS_OK);
     assert!(width > 0 && height > 0);
     drop(instance);
     // SAFETY: both outputs are writable, and the destroyed token is rejected.
