@@ -25,6 +25,7 @@ fn arguments() -> Result<Option<PathBuf>> {
 Runs the actual packaged CLAP Iced editor on its native owner thread.\n\
 IMAGE_CONTROL_CLAP_BUNDLE supplies the explicit package when --bundle is absent.\n\
 Checks create, size, parent, show, hide, show, resize, destroy, and two reopens.\n\
+On macOS, also checks which keys reach the host parent and which stay in the editor.\n\
 No installation, audio hardware, screenshots, or installed-plugin discovery."
                 );
                 return Ok(None);

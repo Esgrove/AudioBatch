@@ -5,6 +5,7 @@
     reason = "`AppKit` construction, bounded event dispatch, and the retained NSView-to-CLAP parent boundary"
 )]
 
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -12,11 +13,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window};
-use objc2::{MainThreadMarker, MainThreadOnly as _, rc::Retained};
+use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSView, NSWindow, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEvent, NSEventMask, NSEventModifierFlags,
+    NSEventType, NSResponder, NSView, NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 #[path = "clap_editor_host.rs"]
 mod host;
@@ -32,6 +34,71 @@ const CONFIGURATION: GuiConfiguration<'static> = GuiConfiguration {
     api_type: GuiApiType::COCOA,
     is_floating: false,
 };
+
+/// Virtual key code of Space, which hosts use for transport.
+const SPACE_KEY_CODE: u16 = 49;
+/// Virtual key code of Z, the editor's Cmd+Z undo shortcut.
+const Z_KEY_CODE: u16 = 6;
+/// Virtual key code of Tab, which moves editor focus to the next control.
+const TAB_KEY_CODE: u16 = 48;
+/// Virtual key code of the digit 1, typed into the focused numeric field.
+const DIGIT_ONE_KEY_CODE: u16 = 18;
+/// Center of the header Output value field, from the parent's right and top edges.
+/// The field is the last 70 points of the header row, inside its 8-point margin.
+const OUTPUT_FIELD_POINT: (f64, f64) = (43.0, 22.0);
+
+/// A key message that reached the host parent view through the responder chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ReceivedKey {
+    /// Virtual key code of the native event.
+    key_code: u16,
+    /// Key down rather than key up.
+    pressed: bool,
+}
+
+define_class!(
+    // SAFETY: `NSView` has no subclassing requirements, and the view does not implement `Drop`.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ImageControlKeyRecordingParentView"]
+    #[ivars = RefCell<Vec<ReceivedKey>>]
+    /// Host parent view that records the keys the embedded editor passes up the responder chain.
+    struct RecordingView;
+
+    impl RecordingView {
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            self.record(event, true);
+        }
+
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, event: &NSEvent) {
+            self.record(event, false);
+        }
+    }
+);
+
+impl RecordingView {
+    /// Creates an empty recording view with the given frame on the main thread.
+    fn create(marker: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+        let view = Self::alloc(marker).set_ivars(RefCell::new(Vec::new()));
+        // SAFETY: `initWithFrame:` is the designated `NSView` initializer, and the ivars are set above.
+        unsafe { msg_send![super(view), initWithFrame: frame] }
+    }
+
+    /// Records one key message instead of passing it further up to the window.
+    fn record(&self, event: &NSEvent, pressed: bool) {
+        self.ivars().borrow_mut().push(ReceivedKey {
+            key_code: event.keyCode(),
+            pressed,
+        });
+    }
+
+    /// Returns and clears the keys received since the previous call.
+    fn take(&self) -> Vec<ReceivedKey> {
+        std::mem::take(&mut *self.ivars().borrow_mut())
+    }
+}
 
 /// Private application belongs to this executable and stays on `AppKit`'s real main thread.
 struct Application(Retained<NSApplication>);
@@ -50,6 +117,8 @@ struct Parent {
     window: Retained<NSWindow>,
     /// Stable direct parent used for native child identity, visibility, and detachment assertions.
     view: Retained<NSView>,
+    /// The same parent view, recording the keys that the editor passes on to the host.
+    recorder: Retained<RecordingView>,
 }
 
 /// Guard destroys the GUI before its borrowed native parent or owning Clack instance can be released.
@@ -161,11 +230,12 @@ impl Parent {
         // SAFETY: this guard owns the window's retained reference, so close must not release it independently.
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitle(&NSString::from_str("ImageControl direct CLAP native editor smoke"));
-        let view = NSView::initWithFrame(NSView::alloc(marker), rectangle);
+        let recorder = RecordingView::create(marker, rectangle);
+        let view = Retained::into_super(recorder.clone());
         window.setContentView(Some(&view));
         window.center();
         window.makeKeyAndOrderFront(None);
-        Self { window, view }
+        Self { window, view, recorder }
     }
 
     /// Mirrors host-accepted logical point dimensions in the real `AppKit` client area.
@@ -313,6 +383,124 @@ fn visibility(application: &Application, editor: &mut Editor<'_>, child: &NSView
     Ok(())
 }
 
+/// Sends one synthesized key event through the host window to its first responder.
+///
+/// `NSWindow sendEvent:` skips the application's menu key equivalents,
+/// so the event reaches the editor view exactly as a host forwards an unclaimed key.
+fn send_key(window: &NSWindow, key_code: u16, characters: &str, modifiers: NSEventModifierFlags) -> Result<()> {
+    for event_type in [NSEventType::KeyDown, NSEventType::KeyUp] {
+        let characters = NSString::from_str(characters);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            event_type,
+            NSPoint::new(0.0, 0.0),
+            modifiers,
+            0.0,
+            window.windowNumber(),
+            None,
+            &characters,
+            &characters,
+            false,
+            key_code,
+        )
+        .context("synthesized key event")?;
+        window.sendEvent(&event);
+    }
+    Ok(())
+}
+
+/// Clicks the editor at a point measured from the parent's right and top edges.
+fn click(parent: &Parent, point: (f64, f64)) -> Result<()> {
+    let bounds = parent.view.bounds();
+    let y = if parent.view.isFlipped() {
+        point.1
+    } else {
+        bounds.size.height - point.1
+    };
+    let local = NSPoint::new(bounds.size.width - point.0, y);
+    let target = parent.view.hitTest(local).context("click target was not hit")?;
+    ensure!(
+        Retained::as_ptr(&target) != Retained::as_ptr(&parent.view),
+        "click hit only the host parent"
+    );
+    let location = parent.view.convertPoint_toView(local, None);
+    let event = |event_type, pressure| {
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            event_type,
+            location,
+            NSEventModifierFlags::empty(),
+            0.0,
+            parent.window.windowNumber(),
+            None,
+            1,
+            1,
+            pressure,
+        )
+        .context("synthesized mouse event")
+    };
+    let moved = event(NSEventType::MouseMoved, 0.0)?;
+    let down = event(NSEventType::LeftMouseDown, 1.0)?;
+    let up = event(NSEventType::LeftMouseUp, 0.0)?;
+    // SAFETY: hitTest retained the live editor view, and every event references the owned host window.
+    // Each handler runs synchronously on the main thread, as NSApplication dispatch does.
+    unsafe {
+        let _: () = msg_send![&*target, mouseMoved: &*moved];
+        let _: () = msg_send![&*target, mouseDown: &*down];
+        let _: () = msg_send![&*target, mouseUp: &*up];
+    }
+    Ok(())
+}
+
+/// Requires unclaimed keys to reach the host parent, and claimed or widget-captured keys to stay in the editor.
+fn key_ownership(application: &Application, instance: &mut host::Instance, parent: &Parent) -> Result<()> {
+    let size = GuiSize {
+        width: 1000,
+        height: 764,
+    };
+    let mut editor = Editor::open(instance, parent, size)?;
+    let child = parent.child()?;
+    visibility(application, &mut editor, &child, true)?;
+    ensure!(
+        parent.window.makeFirstResponder(Some(&child)),
+        "editor view refused first responder"
+    );
+    parent.recorder.take();
+    let none = NSEventModifierFlags::empty();
+    send_key(&parent.window, SPACE_KEY_CODE, " ", none)?;
+    application.settle(editor.instance)?;
+    let space = [
+        ReceivedKey {
+            key_code: SPACE_KEY_CODE,
+            pressed: true,
+        },
+        ReceivedKey {
+            key_code: SPACE_KEY_CODE,
+            pressed: false,
+        },
+    ];
+    ensure!(parent.recorder.take() == space, "Space did not reach the host parent");
+    send_key(&parent.window, Z_KEY_CODE, "z", NSEventModifierFlags::Command)?;
+    application.settle(editor.instance)?;
+    let undo = parent.recorder.take();
+    ensure!(undo.is_empty(), "Cmd+Z reached the host parent: {undo:?}");
+    send_key(&parent.window, TAB_KEY_CODE, "\t", none)?;
+    application.settle(editor.instance)?;
+    let tab = parent.recorder.take();
+    ensure!(tab.is_empty(), "Tab reached the host parent: {tab:?}");
+    click(parent, OUTPUT_FIELD_POINT)?;
+    application.settle(editor.instance)?;
+    send_key(&parent.window, DIGIT_ONE_KEY_CODE, "1", none)?;
+    application.settle(editor.instance)?;
+    let digit = parent.recorder.take();
+    ensure!(
+        digit.is_empty(),
+        "a digit typed into the focused Output field reached the host parent: {digit:?}"
+    );
+    editor.destroy();
+    application.settle(editor.instance)?;
+    println!("native-clap-editor keys space=host cmd-z=editor tab=editor numeric-digit=editor");
+    Ok(())
+}
+
 /// Runs an initial open and two independent reopen lifetimes on the same real packaged CLAP instance.
 pub fn run(bundle: &Path) -> Result<()> {
     let watchdog = Watchdog::start()?;
@@ -376,6 +564,7 @@ pub fn run(bundle: &Path) -> Result<()> {
             size.width, size.height, resized.width, resized.height
         );
     }
+    key_ownership(&application, &mut instance, &parent)?;
     drop(instance);
     drop(parent);
     application.pump();
