@@ -46,7 +46,7 @@ The Rust installers need `cargo install --locked cargo-about --features cli` and
 
 On Windows,
 `./package-windows.sh` builds x64 Inno Setup installers in `dist/windows/` for both applications and ImageControl.
-They install for all users or only the current user, with App/CLI components and the CLI added to PATH.
+They install for all users or only the current user, with App/CLI components and the CLI on PATH.
 Distribution targets AVX2 (`x86-64-v3`) and links the Visual C++ runtime statically,
 so no redistributable is needed.
 It requires Inno Setup 7 (`winget install JRSoftware.InnoSetup.7`).

@@ -180,7 +180,8 @@ It builds the `dist` profile for `x86_64-pc-windows-msvc` with `target-cpu=x86-6
 and fails if either binary still imports the Visual C++ runtime DLLs.
 The installer offers Application and Command-Line Tool components.
 It puts the GUI in `Program Files\AudioBatchRs` and the CLI in its `bin` folder, which it adds to PATH.
-For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatchRs` instead.
+For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatchRs` instead,
+and puts the CLI in `%USERPROFILE%\.local\bin`, where `install.sh` puts it, when PATH already lists that folder.
 An optional task installs the PowerShell and Git Bash completions,
 and the uninstaller keeps the settings and the shared analysis database.
 See `./package-windows.sh --help` for the options and the signing variables.
