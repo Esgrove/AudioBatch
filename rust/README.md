@@ -173,6 +173,18 @@ installer in `../dist/macos/AudioBatchRs-<version>.pkg` with customizable Applic
 codesign --verify --deep --strict --verbose=2 AudioBatchRs.app
 ```
 
+### Windows installer
+
+`./package-windows.sh` builds `../dist/windows/AudioBatchRs-<version>-x64-setup.exe` with Inno Setup 7.
+It builds the `dist` profile for `x86_64-pc-windows-msvc` with `target-cpu=x86-64-v3` and `+crt-static`,
+and fails if either binary still imports the Visual C++ runtime DLLs.
+The installer offers Application and Command-Line Tool components.
+It puts the GUI in `Program Files\AudioBatchRs` and the CLI in its `bin` folder, which it adds to PATH.
+For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatchRs` instead.
+An optional task installs the PowerShell and Git Bash completions,
+and the uninstaller keeps the settings and the shared analysis database.
+See `./package-windows.sh --help` for the options and the signing variables.
+
 ## Shell Completions
 
 `audiobatch-rs` generates shell completions with the `completion` subcommand.
