@@ -216,6 +216,11 @@ For distribution on macOS, `./package-macos.sh` builds `../dist/macos/ImageContr
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),
 plus optional `--sign` and `--notarize`.
 Both bundles include the third-party notices of JUCE and its bundled libraries in `Contents/Resources/licenses/`.
+On Windows, `./package-windows.sh` builds `../dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
+Like `install.sh`, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
+or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
+built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
+The third-party notices go into the `licenses` folder beside its uninstaller.
 `./build.sh --validate` validates the built VST3 with pluginval, without installing the plugin.
 `./install.sh --validate` validates the installed VST3 and, on macOS, the registered Audio Unit with auval.
 Both use pluginval from `PATH` when available.
