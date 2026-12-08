@@ -1,0 +1,58 @@
+#!/bin/bash
+set -eo pipefail
+
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/common.sh"
+
+USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
+
+Build Windows x64 Inno Setup installers for C++ AudioBatch, Rust AudioBatchRs, and C++ ImageControl
+(Windows 10+, AVX2 baseline, static Visual C++ runtime).
+Writes AudioBatch-<version>-x64-setup.exe, AudioBatchRs-<version>-x64-setup.exe,
+and ImageControl-<version>-x64-setup.exe to dist/windows/.
+Name cpp, rust, or image-control to build only that installer.
+Requires Inno Setup 7: winget install JRSoftware.InnoSetup.7
+
+OPTIONS: All options are optional
+    -h | --help
+        Display these instructions.
+        After a project name, display the instructions of that project's script.
+
+    -o | --output-dir <dir>
+        Directory for the generated installers. Defaults to dist/windows in the repository root.
+
+    -c | --clean
+        Clean the isolated dist build directories before configuring.
+
+    -r | --reuse
+        Reuse the existing dist build directories without configuring them again.
+
+    -N | --no-build
+        Package existing dist artifacts without rebuilding.
+
+    -s | --sign
+        Sign the binaries, setups, and uninstallers with signtool.
+
+    -v | --verbose
+        Display commands being executed.
+"
+
+parse_arguments() {
+    parse_project_arguments package-windows.sh true "$@"
+}
+
+package_projects() {
+    parse_arguments "$@"
+    if [ "$BASH_PLATFORM" != windows ]; then
+        print_error_and_exit "Windows installer packaging is only supported on Windows."
+    fi
+    run_project_scripts package-windows.sh "${PROJECT_ARGUMENTS[@]}"
+    if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
+        return
+    fi
+    print_magenta "Running image-control-plugin/package-windows.sh ${PROJECT_ARGUMENTS[*]}"
+    "$REPO_ROOT/image-control-plugin/package-windows.sh" "${PROJECT_ARGUMENTS[@]}"
+}
+
+package_projects "$@"

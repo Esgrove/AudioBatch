@@ -728,6 +728,183 @@ finalize_mac_distribution_pkg() {
     fi
 }
 
+# Parse the options shared by the package-windows.sh scripts, printing the calling script's USAGE for help.
+# Sets OUTPUT_DIR, CLEAN_BUILD_DIR, REUSE_BUILD_DIR, NO_BUILD, and SIGN_INSTALLER for the caller.
+# shellcheck disable=SC2034
+parse_windows_package_arguments() {
+    OUTPUT_DIR="$REPO_ROOT/dist/windows"
+    CLEAN_BUILD_DIR=false
+    REUSE_BUILD_DIR=false
+    NO_BUILD=false
+    SIGN_INSTALLER=false
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h | --help)
+                print_usage_and_exit 0
+                ;;
+            -o | --output-dir)
+                if [ $# -lt 2 ] || [ -z "$2" ]; then
+                    print_error_and_exit "Missing value for $1."
+                fi
+                OUTPUT_DIR="$2"
+                shift
+                ;;
+            -c | --clean)
+                CLEAN_BUILD_DIR=true
+                ;;
+            -r | --reuse)
+                REUSE_BUILD_DIR=true
+                ;;
+            -N | --no-build)
+                NO_BUILD=true
+                ;;
+            -s | --sign)
+                SIGN_INSTALLER=true
+                ;;
+            -v | --verbose)
+                set -x
+                ;;
+            *)
+                print_error "Unknown option: $1"
+                print_usage_and_exit
+                ;;
+        esac
+        shift
+    done
+
+    if [ "$CLEAN_BUILD_DIR" = true ] && { [ "$REUSE_BUILD_DIR" = true ] || [ "$NO_BUILD" = true ]; }; then
+        print_error_and_exit "--clean cannot be combined with --reuse or --no-build."
+    fi
+    if [ "$BASH_PLATFORM" != windows ]; then
+        print_error_and_exit "Windows installer packaging is only supported on Windows."
+    fi
+    mkdir -p "$OUTPUT_DIR"
+    OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd)
+}
+
+# Find ISCC, the command-line compiler of Inno Setup 7 or newer, and store its path in INNO_COMPILER.
+# INNO_SETUP_COMPILER overrides the search, which then checks the winget per-user location,
+# the machine-wide locations, and PATH.
+# Each candidate must report version 7 or newer, because an Inno Setup 6 ISCC can come first on PATH.
+require_inno_compiler() {
+    local candidates=() candidate banner major
+    if [ -n "${INNO_SETUP_COMPILER:-}" ]; then
+        candidates+=("$(cygpath -u "$INNO_SETUP_COMPILER")")
+    fi
+    if [ -n "${LOCALAPPDATA:-}" ]; then
+        candidates+=("$(cygpath -u "$LOCALAPPDATA")/Programs/Inno Setup 7/ISCC.exe")
+    fi
+    if [ -n "${PROGRAMFILES:-}" ]; then
+        candidates+=("$(cygpath -u "$PROGRAMFILES")/Inno Setup 7/ISCC.exe")
+        candidates+=("$(cygpath -u "$PROGRAMFILES") (x86)/Inno Setup 7/ISCC.exe")
+    fi
+    candidate=$(command -v ISCC 2> /dev/null || true)
+    if [ -n "$candidate" ]; then
+        candidates+=("$candidate")
+    fi
+
+    local version_pattern='Inno Setup ([0-9]+) Command-Line Compiler'
+    for candidate in "${candidates[@]}"; do
+        [ -f "$candidate" ] || continue
+        banner=$("$candidate" -? 2>&1 || true)
+        if [[ "$banner" =~ $version_pattern ]]; then
+            major="${BASH_REMATCH[1]}"
+            if [ "$major" -ge 7 ]; then
+                INNO_COMPILER="$candidate"
+                return
+            fi
+            print_yellow "Skipping Inno Setup $major compiler: $candidate"
+        fi
+    done
+    print_error_and_exit "Inno Setup 7 not found. Install it with: winget install JRSoftware.InnoSetup.7, or set INNO_SETUP_COMPILER."
+}
+
+# Prepare the Authenticode sign tool that ISCC runs for the installed binaries, the setup, and the uninstaller.
+# The certificate is either WINDOWS_SIGN_CERT_SHA1, the thumbprint of a certificate in the certificate store,
+# or WINDOWS_SIGN_PFX with an optional WINDOWS_SIGN_PFX_PASSWORD.
+# WINDOWS_TIMESTAMP_URL selects the RFC 3161 timestamp server.
+# Stores the ISCC sign tool definition in WINDOWS_SIGN_TOOL.
+require_windows_signing() {
+    load_msvc_environment
+    local signtool
+    signtool=$(command -v signtool 2> /dev/null || true)
+    if [ -z "$signtool" ]; then
+        # The newest Windows SDK, for shells where the developer environment came without the SDK tools.
+        signtool=$(find "$(cygpath -u "$PROGRAMFILES") (x86)/Windows Kits/10/bin" -path '*/x64/signtool.exe' 2> /dev/null |
+            sort -V | tail -n 1)
+    fi
+    [ -n "$signtool" ] || print_error_and_exit "signtool.exe not found. Install the Windows SDK with Visual Studio."
+
+    local certificate_args timestamp_url="${WINDOWS_TIMESTAMP_URL:-http://timestamp.digicert.com}"
+    if [ -n "${WINDOWS_SIGN_CERT_SHA1:-}" ]; then
+        certificate_args="/sha1 $WINDOWS_SIGN_CERT_SHA1"
+    elif [ -n "${WINDOWS_SIGN_PFX:-}" ]; then
+        [ -f "$WINDOWS_SIGN_PFX" ] || print_error_and_exit "WINDOWS_SIGN_PFX not found: $WINDOWS_SIGN_PFX"
+        # ISCC replaces $q with a quote and $$ with a dollar sign in the sign tool command.
+        certificate_args="/f \$q$(cygpath -w "$WINDOWS_SIGN_PFX")\$q"
+        if [ -n "${WINDOWS_SIGN_PFX_PASSWORD:-}" ]; then
+            certificate_args+=" /p \$q${WINDOWS_SIGN_PFX_PASSWORD//\$/\$\$}\$q"
+        fi
+    else
+        print_error_and_exit "Signing needs WINDOWS_SIGN_CERT_SHA1 or WINDOWS_SIGN_PFX."
+    fi
+    WINDOWS_SIGN_TOOL="audiobatch=\$q$(cygpath -w "$signtool")\$q sign /fd SHA256 /td SHA256 /tr $timestamp_url $certificate_args \$f"
+}
+
+# Refuse cached CMake configurations that would package native-CPU or dynamic-runtime binaries.
+require_windows_dist_cmake_cache() {
+    local cache="$1/CMakeCache.txt" entry key value
+    [ -f "$cache" ] || print_error_and_exit "Missing distribution configuration. Rebuild without --reuse or --no-build."
+    for entry in \
+        'CMAKE_BUILD_TYPE=Release' \
+        'CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' \
+        'AUDIOBATCH_NATIVE_CPU=OFF'; do
+        key="${entry%%=*}"
+        value=$(awk -F= -v key="$key" '$1 ~ "^" key ":[A-Z_]+$" { print substr($0, index($0, "=") + 1) }' "$cache")
+        if [ "$value" != "${entry#*=}" ]; then
+            print_error_and_exit "Incompatible distribution configuration: $entry. Rebuild without --reuse or --no-build."
+        fi
+    done
+}
+
+# Fail when a Windows binary imports the Visual C++ runtime DLLs,
+# so the installers never need the Visual C++ Redistributable.
+# The arguments are the executables and plugin DLLs to check.
+verify_static_crt() {
+    load_msvc_environment
+    require_command dumpbin "dumpbin not found. Install Visual Studio with the C++ tools."
+    local binary imports
+    for binary in "$@"; do
+        imports=$(MSYS2_ARG_CONV_EXCL='*' dumpbin /nologo /dependents "$(cygpath -w "$binary")" | tr -d '\r')
+        if grep -qiE '^\s*(vcruntime|msvcp|concrt|api-ms-win-crt-)[^ ]*\.dll' <<< "$imports"; then
+            print_error "$binary links the Visual C++ runtime dynamically:"
+            grep -iE '^\s*(vcruntime|msvcp|concrt|api-ms-win-crt-)' <<< "$imports" >&2
+            exit 1
+        fi
+    done
+    print_green "Verified the static Visual C++ runtime of $# binaries"
+}
+
+# Compile a Windows installer with Inno Setup 7.
+# The arguments are the product .iss script, the staging directory, the product version,
+# the output directory, and "true" to sign with the sign tool from require_windows_signing.
+compile_windows_installer() {
+    local script="$1" stage="$2" version="$3" output_dir="$4" sign="$5"
+    local args=(
+        -q
+        "-dAppVersion=$version"
+        "-dStageDir=$(cygpath -w "$stage")"
+        "-dOutputDir=$(cygpath -w "$output_dir")"
+        "-dRepoRoot=$(cygpath -w "$REPO_ROOT")"
+    )
+    if [ "$sign" = true ]; then
+        args+=(-dSign "-s$WINDOWS_SIGN_TOOL")
+    fi
+    # Git Bash would otherwise rewrite the option values that look like paths.
+    MSYS2_ARG_CONV_EXCL='*' "$INNO_COMPILER" "${args[@]}" "$(cygpath -w "$script")"
+}
+
 # The file name of the generated third-party notices in every distribution's license directory.
 THIRD_PARTY_NOTICES_FILE="THIRD-PARTY-NOTICES.txt"
 # Marks the section boundaries of the generated notices.
