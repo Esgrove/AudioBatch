@@ -30,9 +30,10 @@ pub fn schedule(window: AnyWindowHandle, cx: &App) {
         .and_then(|seconds| seconds.parse::<f64>().ok())
         .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
         .unwrap_or(DEFAULT_DELAY);
-    let actions: Vec<String> = std::env::var("AUDIOBATCH_GUI_SNAPSHOT_ACTIONS")
-        .map(|names| names.split(',').map(|name| name.trim().to_string()).collect())
-        .unwrap_or_default();
+    let actions: Vec<String> = std::env::var("AUDIOBATCH_GUI_SNAPSHOT_ACTIONS").map_or_else(
+        |_| Vec::new(),
+        |names| names.split(',').map(|name| name.trim().to_string()).collect(),
+    );
     let capture_active_window = std::env::var_os("AUDIOBATCH_GUI_SNAPSHOT_ACTIVE_WINDOW").is_some();
     let dimensions = std::env::var("AUDIOBATCH_GUI_SNAPSHOT_SIZE").ok().and_then(|value| {
         let (width, height) = value.split_once('x')?;

@@ -19,7 +19,8 @@
 //! The modes and the target slider are disabled while the option that normalizes before the plugins is off.
 //! Everything above the playback row scrolls when the preview is short, so the buttons always stay visible.
 //! Double-clicking a slider resets it to its default value.
-//! Focused sliders support arrows, Shift or Page keys for larger steps, Home/End, and the primary modifier with 0 to reset.
+//! Focused sliders support arrows, Shift or Page keys for larger steps,
+//! Home/End, and the primary modifier with 0 to reset.
 
 mod slider;
 

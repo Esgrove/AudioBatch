@@ -21,6 +21,9 @@ plugin-host-core.workspace = true
 raw-window-handle = { workspace = true, optional = true }
 thiserror.workspace = true
 walkdir.workspace = true
+
+# The home folder of the per-user CLAP folder in `src/discovery.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
 dirs.workspace = true
 
 [dev-dependencies]
