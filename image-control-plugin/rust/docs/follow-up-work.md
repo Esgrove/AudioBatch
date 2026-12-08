@@ -6,8 +6,8 @@ The [evaluation](rust-evaluation.md) records the current status and qualificatio
 ## Windows keyboard qualification
 
 The editor reports each key's status to baseview through the pinned forks.
-A key reaches the host unless a widget captured it or the editor claims it as a shortcut
-with `claims_key` in `crates/plugin/src/editor.rs`.
+A key reaches the host unless a widget captured it or the editor claims it
+as a shortcut with `claims_key` in `crates/plugin/src/editor.rs`.
 On Windows, the [Esgrove/baseview](https://github.com/Esgrove/baseview) fork posts ignored keys to the parent window,
 which upstream baseview does not do.
 
@@ -15,10 +15,11 @@ The macOS behavior is checked natively by the `clap_editor` example,
 whose host parent view records the keys that reach it.
 Windows still needs the same check:
 
-- In `examples/support/clap_editor_windows.rs`, subclass the parent window procedure
-  to record `WM_KEYDOWN`, `WM_KEYUP`, and `WM_CHAR`.
-- Post Space, Ctrl+Z with `SetKeyboardState` holding Ctrl, and a digit after clicking the Output value field
-  to the editor's child window, and require only Space to reach the parent.
+- In `examples/support/clap_editor_windows.rs`,
+  subclass the parent window procedure to record `WM_KEYDOWN`, `WM_KEYUP`, and `WM_CHAR`.
+- Post Space, Ctrl+Z with `SetKeyboardState` holding Ctrl,
+  and a digit after clicking the Output value field to the editor's child window,
+  and require only Space to reach the parent.
 - Add a Windows CI step that runs the example after the Release build.
 
 The `key_forwarding` unit tests in the baseview fork run only on Windows.
