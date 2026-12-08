@@ -674,6 +674,18 @@ installer in `../dist/macos/AudioBatch-<version>.pkg` with customizable Applicat
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 The app bundle and CLI include the third-party notices of JUCE, its bundled libraries, and the fetched dependencies.
 
+### Windows installer
+
+`./package-windows.sh` builds `../dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.
+It builds in `cmake-build-windows-dist` with Ninja, MSVC, the AVX2 baseline, and the static Visual C++ runtime,
+and fails if either binary still imports the runtime DLLs.
+The installer offers Application and Command-Line Tool components.
+It puts the GUI in `Program Files\AudioBatch` and the CLI in its `bin` folder, which it adds to PATH.
+For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatch` instead.
+An optional task installs the PowerShell and Git Bash completions,
+and the uninstaller keeps the settings and the shared analysis database.
+See `./package-windows.sh --help` for the options and the signing variables.
+
 ```shell
 codesign --verify --deep --strict --verbose=2 cmake-build-mac-debug/AudioBatch_artefacts/Debug/AudioBatch.app
 ```
