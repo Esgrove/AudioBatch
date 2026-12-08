@@ -81,6 +81,19 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Every app, CLI, and plugin bundle gets a generated `THIRD-PARTY-NOTICES.txt` from the notices helpers in `common.sh`.
   The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature and jq,
   configured by the root `about.toml`.
+- `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/` through
+  the `package-windows.sh` scripts of `cpp/`, `rust/`, and `image-control-plugin/`.
+  Their product scripts are `cpp/installer/AudioBatch.iss`, `rust/installer/AudioBatchRs.iss`,
+  and `image-control-plugin/installer/ImageControl.iss`.
+  They include the shared settings in `installer/windows/common.iss`.
+  The applications also include their shared App/CLI layout and PATH handling from `installer/windows/application.iss`.
+  Setup installs for all users by default and offers a current-user install, follows the Windows dark mode,
+  and keeps a fixed AppId per product, so newer installers upgrade in place.
+  Distribution builds target AVX2 (`x86-64-v3`) with the static Visual C++ runtime,
+  and `verify_static_crt` fails the packaging when a binary imports the runtime DLLs.
+  The optional `--sign` mode signs through signtool and ISCC's sign tool.
+  The Windows helpers live in the root `common.sh`, which requires ISCC version 7,
+  because an Inno Setup 6 ISCC can come first on PATH.
 - `bump-version.sh` bumps the versions of the C++ application, the Rust workspace, and the test plugin together,
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
