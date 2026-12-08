@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(windows)]
+use walkdir::os::windows::MetadataExt as _;
 use walkdir::{DirEntry, WalkDir};
 
 use crate::sorting::compare_natural;
@@ -117,23 +119,38 @@ pub(crate) fn collect_input_files(
 fn is_hidden(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
-        || is_windows_hidden(path.metadata().ok().as_ref())
+        || is_windows_hidden_path(path)
 }
 
 /// Returns true when a directory entry is dot-prefixed or marked hidden by Windows metadata.
 fn is_hidden_entry(entry: &DirEntry) -> bool {
-    entry.file_name().as_encoded_bytes().starts_with(b".") || is_windows_hidden(entry.metadata().ok().as_ref())
+    entry.file_name().as_encoded_bytes().starts_with(b".") || is_windows_hidden_entry(entry)
 }
 
-/// Checks Windows `FILE_ATTRIBUTE_HIDDEN`, returning false on other platforms.
+/// Checks Windows `FILE_ATTRIBUTE_HIDDEN` on a path, treating unreadable metadata as not hidden.
 #[cfg(windows)]
-fn is_windows_hidden(metadata: Option<&std::fs::Metadata>) -> bool {
-    metadata.is_some_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+fn is_windows_hidden_path(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+/// Checks Windows `FILE_ATTRIBUTE_HIDDEN` on a walked entry, from the metadata walkdir already holds.
+#[cfg(windows)]
+fn is_windows_hidden_entry(entry: &DirEntry) -> bool {
+    entry
+        .metadata()
+        .is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+/// Non-Windows platforms identify hidden paths strictly by dot-prefixed names.
+#[cfg(not(windows))]
+const fn is_windows_hidden_path(_path: &Path) -> bool {
+    false
 }
 
 /// Non-Windows platforms identify hidden entries strictly by dot-prefixed names.
 #[cfg(not(windows))]
-const fn is_windows_hidden(_metadata: Option<&std::fs::Metadata>) -> bool {
+const fn is_windows_hidden_entry(_entry: &DirEntry) -> bool {
     false
 }
 
