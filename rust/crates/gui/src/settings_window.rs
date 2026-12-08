@@ -788,6 +788,7 @@ mod integration_tests {
     use gpui_kit::{AnyWindowHandle, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 
     use super::*;
+    use crate::test_helpers::open_test_window;
 
     /// Production preferences view and the framework handle of its owning window.
     struct OpenedSettings {
@@ -801,20 +802,17 @@ mod integration_tests {
             gpui_kit::init(cx);
             crate::theme::install(cx);
         });
-        let (window, view) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Point::default(),
-                        size(px(800.0), px(900.0)),
-                    ))),
-                    ..WindowOptions::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| SettingsView::new(&SettingsSnapshot::default(), window, cx)),
-            )
-            .expect("opens the settings view")
-        });
+        let (window, view) = open_test_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Point::default(),
+                    size(px(800.0), px(900.0)),
+                ))),
+                ..WindowOptions::default()
+            },
+            |window, cx| cx.new(|cx| SettingsView::new(&SettingsSnapshot::default(), window, cx)),
+        );
         OpenedSettings { handle: window, view }
     }
 

@@ -466,19 +466,18 @@ mod test_run_progress {
 
     use super::*;
     use crate::app::LaunchOptions;
-    use crate::test_helpers::plugin_dispatcher;
+    use crate::test_helpers::{open_test_window, plugin_dispatcher};
 
     /// Delivers captured events through the production adoption path after a release has submitted the edit.
     #[gpui_kit::test]
     fn finished_scan_event_preserves_a_newer_submitted_gain_without_replaying_it(cx: &TestAppContext) {
-        let (_, view) = cx.update(|cx| {
+        cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             crate::menus::install(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx))
-            })
-            .expect("production test view")
+        });
+        let (_, view) = open_test_window(cx, WindowOptions::default(), |window, cx| {
+            cx.new(|cx| AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx))
         });
         cx.update(|cx| {
             view.update(cx, |view, cx| {

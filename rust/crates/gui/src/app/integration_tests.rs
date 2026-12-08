@@ -35,7 +35,7 @@ use crate::menus::{
     ToggleTruePeakOverloads,
 };
 use crate::settings::{GuiSettings, NormalizeMode, PreviewViewMode};
-use crate::test_helpers::plugin_dispatcher;
+use crate::test_helpers::{open_test_window, plugin_dispatcher};
 use crate::waveform::WaveformEvent;
 
 /// Source-time tolerance for pointer fractions resolved through binary32 window coordinates.
@@ -184,27 +184,24 @@ impl Workflow {
 
     /// Reuses the persisted storage while replacing all view-owned entities and subscriptions.
     fn open(services: Option<AppOptions>, cx: &mut TestAppContext) -> OpenedApp {
-        let opened = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Point::default(),
-                        size(px(1600.0), px(1000.0)),
-                    ))),
-                    ..WindowOptions::default()
-                },
-                cx,
-                |window, cx| {
-                    cx.new(|cx| match services {
-                        Some(services) => {
-                            AppView::with_options(&LaunchOptions::default(), plugin_dispatcher(), services, window, cx)
-                        }
-                        None => AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx),
-                    })
-                },
-            )
-            .expect("headless production window")
-        });
+        let opened = open_test_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Point::default(),
+                    size(px(1600.0), px(1000.0)),
+                ))),
+                ..WindowOptions::default()
+            },
+            |window, cx| {
+                cx.new(|cx| match services {
+                    Some(services) => {
+                        AppView::with_options(&LaunchOptions::default(), plugin_dispatcher(), services, window, cx)
+                    }
+                    None => AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx),
+                })
+            },
+        );
         cx.update_window(opened.0, |_, window, cx| window.render_frame(cx))
             .expect("render initial frame");
         OpenedApp {
@@ -2159,7 +2156,7 @@ fn assert_result_columns_aligned(workflow: &Workflow, path: &Path, window: &mut 
         }
         let cell = window
             .within(Arc::<Path>::from(path))
-            .find(format!("table-cell-{row_index}:{column_index}"));
+            .find(table_cell_id(row_index, column_index));
         assert!(cell.visible(), "a visible header has a visible cell below it");
         assert!((header.bounds().left() - cell.bounds().left()).abs() < px(0.01));
         assert!((header.bounds().right() - cell.bounds().right()).abs() < px(0.01));
@@ -2167,6 +2164,14 @@ fn assert_result_columns_aligned(workflow: &Workflow, path: &Path, window: &mut 
         aligned += 1;
     }
     assert!(aligned > 1, "compare multiple live header and cell edges");
+}
+
+/// Returns the element id that the gpui-component table gives the body cell of a row and column.
+/// The table packs both indices into one integer, and its private `table_cell_id` is not exported.
+fn table_cell_id(row_index: usize, column_index: usize) -> gpui_kit::ElementId {
+    let row = u64::try_from(row_index).expect("row index fits the cell id");
+    let column = u64::try_from(column_index).expect("column index fits the cell id");
+    gpui_kit::ElementId::from(("table-cell", (row << 32) | column))
 }
 
 /// Returns source identities for real rows currently intersecting the production table viewport.

@@ -105,6 +105,18 @@ pub struct LaunchOptions {
     pub autoplay: bool,
 }
 
+/// The secondary windows whose asynchronous opening has not finished yet.
+/// A request to open a window that is still opening is ignored, so it opens only once.
+#[derive(Debug, Default, Clone, Copy)]
+struct OpeningWindows {
+    /// The Plugin Chain window is opening.
+    chain: bool,
+    /// The Plugin Manager window is opening.
+    manager: bool,
+    /// The Audio Settings window is opening.
+    settings: bool,
+}
+
 /// The root view of the main window.
 pub struct AppView {
     focus_handle: FocusHandle,
@@ -148,6 +160,8 @@ pub struct AppView {
     chain_window: Option<PluginWindow<ChainView>>,
     /// The Plugin Manager window while it is open.
     manager_window: Option<PluginWindow<ManagerView>>,
+    /// The secondary windows that are still opening.
+    opening_windows: OpeningWindows,
     player: Option<Player>,
     /// macOS output-list discovery never owns or reopens the playback device.
     #[cfg(target_os = "macos")]
@@ -363,6 +377,7 @@ impl AppView {
             plugins,
             chain_window: None,
             manager_window: None,
+            opening_windows: OpeningWindows::default(),
             player,
             #[cfg(target_os = "macos")]
             device_refresh: preferences::DeviceRefresh::default(),

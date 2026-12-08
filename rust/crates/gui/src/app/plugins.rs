@@ -103,8 +103,9 @@ impl AppView {
     }
 
     /// Opens the Plugin Chain window, or brings it to the front when it is already open.
+    /// The window opens asynchronously, and a request while it is still opening is ignored.
     pub(super) fn open_chain_window(&mut self, cx: &mut Context<Self>) {
-        if activate(self.chain_window.as_ref(), cx) {
+        if self.opening_windows.chain || activate(self.chain_window.as_ref(), cx) {
             return;
         }
         // The window shows the latency of every slot, so the plugins load the first time it opens.
@@ -113,41 +114,64 @@ impl AppView {
         }
         let snapshot = self.chain_snapshot();
         let options = plugin_window_options(CHAIN_TITLE, CHAIN_WIDTH, CHAIN_HEIGHT, cx);
-        match gpui_kit::open_window(options, cx, move |window, cx| {
+        let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| ChainView::new(snapshot, window, cx))
-        }) {
-            Ok((handle, view)) => {
-                let subscription = cx.subscribe(&view, Self::on_chain_event);
-                self.chain_window = Some(PluginWindow {
-                    handle,
-                    view: view.downgrade(),
-                    _subscription: subscription,
-                });
-            }
-            Err(error) => self.report_status(format!("Could not open the plugin chain: {error:#}"), cx),
-        }
+        });
+        self.opening_windows.chain = true;
+        cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| {
+                this.opening_windows.chain = false;
+                match opened {
+                    Ok((handle, view)) => {
+                        let subscription = cx.subscribe(&view, Self::on_chain_event);
+                        this.chain_window = Some(PluginWindow {
+                            handle,
+                            view: view.downgrade(),
+                            _subscription: subscription,
+                        });
+                        // The chain may have changed while the window was opening.
+                        this.sync_chain_window(cx);
+                    }
+                    Err(error) => this.report_status(format!("Could not open the plugin chain: {error:#}"), cx),
+                }
+            })
+        })
+        .detach();
     }
 
     /// Opens the Plugin Manager window, or brings it to the front when it is already open.
+    /// The window opens asynchronously, and a request while it is still opening is ignored.
     pub(super) fn open_manager_window(&mut self, cx: &mut Context<Self>) {
-        if activate(self.manager_window.as_ref(), cx) {
+        if self.opening_windows.manager || activate(self.manager_window.as_ref(), cx) {
             return;
         }
         let snapshot = self.manager_snapshot();
         let options = plugin_window_options(MANAGER_TITLE, MANAGER_WIDTH, MANAGER_HEIGHT, cx);
-        match gpui_kit::open_window(options, cx, move |window, cx| {
+        let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| ManagerView::new(snapshot, window, cx))
-        }) {
-            Ok((handle, view)) => {
-                let subscription = cx.subscribe(&view, Self::on_manager_event);
-                self.manager_window = Some(PluginWindow {
-                    handle,
-                    view: view.downgrade(),
-                    _subscription: subscription,
-                });
-            }
-            Err(error) => self.report_status(format!("Could not open the plugin manager: {error:#}"), cx),
-        }
+        });
+        self.opening_windows.manager = true;
+        cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| {
+                this.opening_windows.manager = false;
+                match opened {
+                    Ok((handle, view)) => {
+                        let subscription = cx.subscribe(&view, Self::on_manager_event);
+                        this.manager_window = Some(PluginWindow {
+                            handle,
+                            view: view.downgrade(),
+                            _subscription: subscription,
+                        });
+                        // The known plugins may have changed while the window was opening.
+                        this.sync_manager_window(cx);
+                    }
+                    Err(error) => this.report_status(format!("Could not open the plugin manager: {error:#}"), cx),
+                }
+            })
+        })
+        .detach();
     }
 
     /// Adds the effect a Plugins menu item names.
@@ -830,37 +854,45 @@ mod integration_tests {
 
     use super::*;
     use crate::app::LaunchOptions;
-    use crate::test_helpers::plugin_dispatcher;
+    use crate::test_helpers::{open_test_window, plugin_dispatcher};
 
-    #[gpui_kit::test]
-    fn failed_preset_load_reconciles_open_chain_without_saving_or_clearing_name(cx: &mut TestAppContext) {
-        let (main_window, app) = cx.update(|cx| {
+    /// Opens the isolated production application.
+    fn open_app(cx: &TestAppContext) -> (AnyWindowHandle, Entity<AppView>) {
+        cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::install(cx);
             crate::menus::install(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx))
-            })
-            .expect("opens isolated production application")
         });
-        let chain_window = cx
-            .update_window(main_window, |_, _, cx| {
-                app.update(cx, |view, cx| {
-                    view.plugins
-                        .presets
-                        .save("Mastering", &PluginChain::default())
-                        .expect("temporary canonical preset");
-                    fs::write(view.plugins.presets.folder().join("Streaming.json"), "not a preset")
-                        .expect("temporary corrupt preset");
-                    view.plugins.chain.set_preset_name(Some(String::from("Mastering")));
-                    fs::write(&view.plugins.paths.chain, "unchanged persisted chain")
-                        .expect("chain persistence sentinel");
-                    view.plugins.pending_editor_capture = Some(3);
-                    view.open_chain_window(cx);
-                    view.chain_window.as_ref().expect("open chain window").handle
-                })
-            })
-            .expect("opens production chain with temporary presets");
+        open_test_window(cx, WindowOptions::default(), |window, cx| {
+            cx.new(|cx| AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx))
+        })
+    }
+
+    /// Waits for the asynchronously opening Plugin Chain window and returns it.
+    fn opened_chain_window(app: &Entity<AppView>, cx: &TestAppContext) -> AnyWindowHandle {
+        cx.run_until_parked();
+        cx.read(|cx| app.read(cx).chain_window.as_ref().expect("open chain window").handle)
+    }
+
+    #[gpui_kit::test]
+    fn failed_preset_load_reconciles_open_chain_without_saving_or_clearing_name(cx: &mut TestAppContext) {
+        let (main_window, app) = open_app(cx);
+        cx.update_window(main_window, |_, _, cx| {
+            app.update(cx, |view, cx| {
+                view.plugins
+                    .presets
+                    .save("Mastering", &PluginChain::default())
+                    .expect("temporary canonical preset");
+                fs::write(view.plugins.presets.folder().join("Streaming.json"), "not a preset")
+                    .expect("temporary corrupt preset");
+                view.plugins.chain.set_preset_name(Some(String::from("Mastering")));
+                fs::write(&view.plugins.paths.chain, "unchanged persisted chain").expect("chain persistence sentinel");
+                view.plugins.pending_editor_capture = Some(3);
+                view.open_chain_window(cx);
+            });
+        })
+        .expect("opens production chain with temporary presets");
+        let chain_window = opened_chain_window(&app, cx);
         cx.update_window(chain_window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(window.find_by_label("Chain preset").value(), Some("Mastering"));
@@ -901,28 +933,19 @@ mod integration_tests {
 
     #[gpui_kit::test]
     fn deleting_selected_preset_clears_owner_selection_without_clearing_typed_name(cx: &mut TestAppContext) {
-        let (main_window, app) = cx.update(|cx| {
-            gpui_kit::init(cx);
-            crate::theme::install(cx);
-            crate::menus::install(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx))
-            })
-            .expect("opens isolated production application")
-        });
-        let chain_window = cx
-            .update_window(main_window, |_, _, cx| {
-                app.update(cx, |view, cx| {
-                    view.plugins
-                        .presets
-                        .save("Mastering", &PluginChain::default())
-                        .expect("temporary preset");
-                    view.plugins.chain.set_preset_name(Some(String::from("Mastering")));
-                    view.open_chain_window(cx);
-                    view.chain_window.as_ref().expect("open chain window").handle
-                })
-            })
-            .expect("opens chain for preset deletion");
+        let (main_window, app) = open_app(cx);
+        cx.update_window(main_window, |_, _, cx| {
+            app.update(cx, |view, cx| {
+                view.plugins
+                    .presets
+                    .save("Mastering", &PluginChain::default())
+                    .expect("temporary preset");
+                view.plugins.chain.set_preset_name(Some(String::from("Mastering")));
+                view.open_chain_window(cx);
+            });
+        })
+        .expect("opens chain for preset deletion");
+        let chain_window = opened_chain_window(&app, cx);
         cx.update_window(chain_window, |_, window, cx| {
             window.render_frame(cx);
             window.click("chain-preset-name", cx);

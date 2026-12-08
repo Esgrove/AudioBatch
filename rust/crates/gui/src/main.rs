@@ -49,7 +49,7 @@ use std::process::ExitCode;
 
 use audiobatch_core::log_file;
 use audiobatch_plugins::{is_scan_worker_invocation, run_scan_worker};
-use gpui_kit::{App, AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use tracing::level_filters::LevelFilter;
 use vst3_host::{UiDispatcher, UiThread, ui_channel};
 
@@ -158,7 +158,7 @@ fn main() -> ExitCode {
                 focus: true,
                 ..Default::default()
             };
-            let window = match gpui_kit::open_window(window_options, cx, |window, cx| {
+            let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
                 if cfg!(target_os = "windows") {
                     // Quit before Win32 destroys the HWND, so GPUI tears down its resources once.
                     window.on_window_should_close(cx, |_, cx| {
@@ -169,33 +169,42 @@ fn main() -> ExitCode {
                 cx.new(|cx| {
                     let mut view = AppView::new(&options, dispatcher, window, cx);
                     view.schedule_preview_startup_fit(initially_maximized, window, cx);
-                    if let Some(launches) = launches.clone() {
+                    if let Some(launches) = launches {
                         view.listen_for_launches(launches, window, cx);
                     }
                     view
                 })
-            }) {
-                Ok((window, _)) => window,
-                Err(error) => {
-                    tracing::error!("Failed to open the main window: {error:#}");
-                    cx.quit();
-                    return;
-                }
-            };
-            #[cfg(feature = "snapshot")]
-            snapshot::schedule(window, cx);
-            // Closing the main window quits, also while the Audio Settings window is open.
-            let main_window = window.window_id();
-            cx.on_window_closed(move |cx, closed_window| {
-                if closed_window == main_window || cx.windows().is_empty() {
-                    cx.quit();
-                }
+            });
+            // The window opens asynchronously, so the rest of the setup waits for it.
+            cx.spawn(async move |cx| {
+                let opened = opening.await;
+                cx.update(|cx| match opened {
+                    Ok((window, _)) => watch_main_window(window, cx),
+                    Err(error) => {
+                        tracing::error!("Failed to open the main window: {error:#}");
+                        cx.quit();
+                    }
+                });
             })
             .detach();
             cx.activate(true);
         });
     tracing::info!("Quit");
     ExitCode::SUCCESS
+}
+
+/// Quits when the main window closes, also while the Audio Settings window is open,
+/// and schedules the snapshot of the window when that feature is on.
+fn watch_main_window(window: AnyWindowHandle, cx: &App) {
+    #[cfg(feature = "snapshot")]
+    snapshot::schedule(window, cx);
+    let main_window = window.window_id();
+    cx.on_window_closed(move |cx, closed_window| {
+        if closed_window == main_window || cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
 }
 
 /// Registers the main thread as the plugin UI thread,

@@ -139,7 +139,11 @@ impl AppView {
 
     /// Opens settings on the main window's display, or brings the existing settings window to the front.
     /// Session dimensions are clamped to the target display's visible bounds when centered.
+    /// The window opens asynchronously, and a request while it is still opening is ignored.
     pub(super) fn open_settings_window(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.opening_windows.settings {
+            return;
+        }
         if let Some(settings_window) = &self.settings_window
             && settings_window
                 .handle
@@ -165,22 +169,33 @@ impl AppView {
             focus: true,
             ..Default::default()
         };
-        match gpui_kit::open_window(options, cx, move |window, cx| {
+        let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| SettingsView::new(&snapshot, window, cx))
-        }) {
-            Ok((handle, view)) => {
-                let subscription = cx.subscribe(&view, Self::on_settings_event);
-                self.settings_window = Some(SettingsWindow {
-                    handle,
-                    view: view.downgrade(),
-                    _subscription: subscription,
-                });
-            }
-            Err(error) => {
-                self.status = format!("Could not open the settings: {error:#}").into();
-                cx.notify();
-            }
-        }
+        });
+        self.opening_windows.settings = true;
+        cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| {
+                this.opening_windows.settings = false;
+                match opened {
+                    Ok((handle, view)) => {
+                        let subscription = cx.subscribe(&view, Self::on_settings_event);
+                        this.settings_window = Some(SettingsWindow {
+                            handle,
+                            view: view.downgrade(),
+                            _subscription: subscription,
+                        });
+                        // The devices or settings may have changed while the window was opening.
+                        this.sync_settings_window(cx);
+                    }
+                    Err(error) => {
+                        this.status = format!("Could not open the settings: {error:#}").into();
+                        cx.notify();
+                    }
+                }
+            })
+        })
+        .detach();
     }
 
     /// Turns colouring the waveform from the Serato Overview tag on or off, from the Options menu.

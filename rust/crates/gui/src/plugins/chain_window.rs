@@ -680,7 +680,7 @@ mod integration_tests {
     use tempfile::tempdir;
 
     use crate::plugins::live_chain::LiveChain;
-    use crate::test_helpers::{effect, plugin_dispatcher};
+    use crate::test_helpers::{effect, open_test_window, plugin_dispatcher};
 
     use super::*;
 
@@ -697,18 +697,19 @@ mod integration_tests {
             cx.update(|cx| {
                 gpui_kit::init(cx);
                 crate::theme::install(cx);
-                let (handle, view) = gpui_kit::open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            Point::default(),
-                            size(px(900.0), px(760.0)),
-                        ))),
-                        ..WindowOptions::default()
-                    },
-                    cx,
-                    |window, cx| cx.new(|cx| ChainView::new(snapshot, window, cx)),
-                )
-                .expect("opens the chain window");
+            });
+            let (handle, view) = open_test_window(
+                cx,
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Point::default(),
+                        size(px(900.0), px(760.0)),
+                    ))),
+                    ..WindowOptions::default()
+                },
+                |window, cx| cx.new(|cx| ChainView::new(snapshot, window, cx)),
+            );
+            cx.update(|cx| {
                 let events = Rc::clone(events);
                 let subscription = cx.subscribe(&view, move |_, event: &ChainEvent, _| {
                     events.borrow_mut().push(event.clone());
@@ -1031,23 +1032,7 @@ mod integration_tests {
             handle,
             view,
             _subscription,
-        } = cx.update(|cx| {
-            gpui_kit::init(cx);
-            crate::theme::install(cx);
-            let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| ChainView::new(ChainSnapshot::default(), window, cx))
-            })
-            .expect("opens the chain window");
-            let events = Rc::clone(&events);
-            let subscription = cx.subscribe(&view, move |_, event: &ChainEvent, _| {
-                events.borrow_mut().push(event.clone());
-            });
-            OpenedChain {
-                handle,
-                view,
-                _subscription: subscription,
-            }
-        });
+        } = OpenedChain::new(ChainSnapshot::default(), &events, cx);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("chain-rescan-plugins", cx);

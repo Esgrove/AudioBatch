@@ -8,7 +8,7 @@ use audiobatch_core::storage::StoragePaths;
 use audiobatch_core::{AnalysisCache, AnalysisCoordinator, NormalizeCoordinator};
 use audiobatch_playback::Player;
 use audiobatch_plugins::{PluginDataPaths, ProcessingCoordinator, default_worker_count};
-use gpui_kit::component::slider::{SliderEvent, SliderScale, SliderState};
+use gpui_kit::component::slider::{SliderEvent, SliderState, ValueMapping};
 use gpui_kit::component::table::TableState;
 use gpui_kit::{AppContext as _, Context, Entity, SharedString, Subscription, Window};
 use raw_window_handle::RawWindowHandle;
@@ -199,7 +199,7 @@ fn new_view_sliders(cx: &mut Context<AppView>) -> ViewSliders {
         SliderState::new()
             .min(MINIMUM_ZOOM as f32)
             .max(MAXIMUM_ZOOM as f32)
-            .scale(SliderScale::Logarithmic)
+            .mapping(ValueMapping::Logarithmic)
             .step(0.01)
             .default_value(MINIMUM_ZOOM as f32)
     });
