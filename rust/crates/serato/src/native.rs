@@ -67,28 +67,6 @@ pub fn decode_tag_base64(text: &[u8]) -> Option<Vec<u8>> {
     decode_cleaned_base64(&cleaned)
 }
 
-/// Decodes already whitespace-stripped base64 bytes with strict alphabet and padding checks.
-fn decode_cleaned_base64(cleaned: &[u8]) -> Option<Vec<u8>> {
-    if cleaned.is_empty()
-        || !cleaned
-            .iter()
-            .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
-    {
-        return None;
-    }
-    if let Some(padding) = cleaned.iter().position(|&byte| byte == b'=') {
-        let padding_length = cleaned.len() - padding;
-        let only_padding = cleaned.iter().skip(padding).all(|&byte| byte == b'=');
-        if !cleaned.len().is_multiple_of(4) || padding_length > 2 || !only_padding {
-            return None;
-        }
-    }
-    if cleaned.len() % 4 == 1 {
-        return None;
-    }
-    LENIENT_BASE64.decode(cleaned).ok()
-}
-
 /// Decodes a native Serato comment value and returns the `GEOB` payload inside it.
 ///
 /// The wrapper must hold the Serato MIME type, an empty file name, and the expected description.
@@ -142,6 +120,28 @@ pub fn decode_native_value(value: &str, expected_description: &str) -> Option<Ve
         remaining = payload;
     }
     (!remaining.is_empty()).then(|| remaining.to_vec())
+}
+
+/// Decodes already whitespace-stripped base64 bytes with strict alphabet and padding checks.
+fn decode_cleaned_base64(cleaned: &[u8]) -> Option<Vec<u8>> {
+    if cleaned.is_empty()
+        || !cleaned
+            .iter()
+            .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    {
+        return None;
+    }
+    if let Some(padding) = cleaned.iter().position(|&byte| byte == b'=') {
+        let padding_length = cleaned.len() - padding;
+        let only_padding = cleaned.iter().skip(padding).all(|&byte| byte == b'=');
+        if !cleaned.len().is_multiple_of(4) || padding_length > 2 || !only_padding {
+            return None;
+        }
+    }
+    if cleaned.len() % 4 == 1 {
+        return None;
+    }
+    LENIENT_BASE64.decode(cleaned).ok()
 }
 
 #[cfg(test)]

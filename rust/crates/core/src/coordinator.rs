@@ -32,6 +32,74 @@ const PROGRESS_STEP: f32 = 0.02;
 /// Minimum interval between selected-file waveform snapshots on a decoding worker.
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(250);
 
+/// A failure to create the analysis worker threads.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to create the analysis worker pool")]
+pub struct AnalysisCoordinatorError(#[source] pub rayon::ThreadPoolBuildError);
+
+/// A provisional selected-file waveform, never a completed measurement or a cache artifact.
+/// The waveform covers decoded frames only, while consumers retain the full source timeline independently.
+#[derive(Debug, Clone)]
+pub struct AnalysisPreview {
+    path: PathBuf,
+    source_identity: SourceIdentity,
+    file_size: u64,
+    modified_time_ms: i64,
+    generation: u64,
+    run_id: u64,
+    decoded_frames: u64,
+    expected_frames: Option<u64>,
+    waveform: Arc<WaveformOverview>,
+}
+
+/// Runs analysis in the background on a fixed-size worker pool.
+pub struct AnalysisCoordinator {
+    cache: Arc<AnalysisCache>,
+    pool: Arc<ThreadPool>,
+    current_run: Arc<AtomicU64>,
+    preview: Arc<Mutex<PreviewSlot>>,
+}
+
+/// Started analysis run and the event stream that belongs to it.
+pub struct AnalysisRun {
+    /// Generation used to reject events from superseded runs.
+    pub run_id: u64,
+    /// Events until all jobs finish or the caller stops listening.
+    pub receiver: Receiver<AnalysisEvent>,
+}
+
+/// Current selection and its only pending preview, shared with all analysis workers.
+#[derive(Default)]
+struct PreviewSlot {
+    selected: Option<PreviewSelection>,
+    latest: Option<AnalysisPreview>,
+}
+
+/// Selection admission token, with source identity captured before a worker copies any waveform buckets.
+#[derive(Clone, PartialEq, Eq)]
+struct PreviewSelection {
+    path: PathBuf,
+    generation: u64,
+    file_size: u64,
+    modified_time_ms: i64,
+    source_identity: SourceIdentity,
+}
+
+/// Identity and throttling retained by one decoding worker without keeping preview payloads.
+struct PreviewProgress {
+    source_identity: Option<SourceIdentity>,
+    last_preview: Option<(u64, Instant)>,
+}
+
+/// State shared by the jobs of one run.
+struct RunContext {
+    run_id: u64,
+    current_run: Arc<AtomicU64>,
+    cache: Arc<AnalysisCache>,
+    sender: Sender<AnalysisEvent>,
+    preview: Arc<Mutex<PreviewSlot>>,
+}
+
 /// Events of one analysis run, in the order they are published.
 #[derive(Debug, Clone)]
 pub enum AnalysisEvent {
@@ -75,88 +143,6 @@ pub enum AnalysisEvent {
         /// Number of files in the run.
         total_files: usize,
     },
-}
-
-/// A failure to create the analysis worker threads.
-#[derive(Debug, thiserror::Error)]
-#[error("Failed to create the analysis worker pool")]
-pub struct AnalysisCoordinatorError(#[source] pub rayon::ThreadPoolBuildError);
-
-/// A provisional selected-file waveform, never a completed measurement or a cache artifact.
-/// The waveform covers decoded frames only, while consumers retain the full source timeline independently.
-#[derive(Debug, Clone)]
-pub struct AnalysisPreview {
-    path: PathBuf,
-    source_identity: SourceIdentity,
-    file_size: u64,
-    modified_time_ms: i64,
-    generation: u64,
-    run_id: u64,
-    decoded_frames: u64,
-    expected_frames: Option<u64>,
-    waveform: Arc<WaveformOverview>,
-}
-
-/// Runs analysis in the background on a fixed-size worker pool.
-pub struct AnalysisCoordinator {
-    cache: Arc<AnalysisCache>,
-    pool: Arc<ThreadPool>,
-    current_run: Arc<AtomicU64>,
-    preview: Arc<Mutex<PreviewSlot>>,
-}
-
-/// Current selection and its only pending preview, shared with all analysis workers.
-#[derive(Default)]
-struct PreviewSlot {
-    selected: Option<PreviewSelection>,
-    latest: Option<AnalysisPreview>,
-}
-
-/// Selection admission token, with source identity captured before a worker copies any waveform buckets.
-#[derive(Clone, PartialEq, Eq)]
-struct PreviewSelection {
-    path: PathBuf,
-    generation: u64,
-    file_size: u64,
-    modified_time_ms: i64,
-    source_identity: SourceIdentity,
-}
-
-/// Identity and throttling retained by one decoding worker without keeping preview payloads.
-struct PreviewProgress {
-    source_identity: Option<SourceIdentity>,
-    last_preview: Option<(u64, Instant)>,
-}
-
-/// State shared by the jobs of one run.
-struct RunContext {
-    run_id: u64,
-    current_run: Arc<AtomicU64>,
-    cache: Arc<AnalysisCache>,
-    sender: Sender<AnalysisEvent>,
-    preview: Arc<Mutex<PreviewSlot>>,
-}
-
-/// Started analysis run and the event stream that belongs to it.
-pub struct AnalysisRun {
-    /// Generation used to reject events from superseded runs.
-    pub run_id: u64,
-    /// Events until all jobs finish or the caller stops listening.
-    pub receiver: Receiver<AnalysisEvent>,
-}
-
-impl AnalysisEvent {
-    /// Returns the run the event belongs to.
-    #[must_use]
-    pub const fn run_id(&self) -> u64 {
-        match self {
-            Self::Planned { run_id, .. }
-            | Self::Started { run_id, .. }
-            | Self::Progress { run_id, .. }
-            | Self::Finished { run_id, .. }
-            | Self::Completed { run_id, .. } => *run_id,
-        }
-    }
 }
 
 impl AnalysisPreview {
@@ -419,6 +405,20 @@ impl RunContext {
     fn publish(&self, event: AnalysisEvent) {
         if !self.is_cancelled() {
             let _ = self.sender.send(event);
+        }
+    }
+}
+
+impl AnalysisEvent {
+    /// Returns the run the event belongs to.
+    #[must_use]
+    pub const fn run_id(&self) -> u64 {
+        match self {
+            Self::Planned { run_id, .. }
+            | Self::Started { run_id, .. }
+            | Self::Progress { run_id, .. }
+            | Self::Finished { run_id, .. }
+            | Self::Completed { run_id, .. } => *run_id,
         }
     }
 }

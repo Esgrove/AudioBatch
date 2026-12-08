@@ -105,18 +105,6 @@ pub struct LaunchOptions {
     pub autoplay: bool,
 }
 
-/// The secondary windows whose asynchronous opening has not finished yet.
-/// A request to open a window that is still opening is ignored, so it opens only once.
-#[derive(Debug, Default, Clone, Copy)]
-struct OpeningWindows {
-    /// The Plugin Chain window is opening.
-    chain: bool,
-    /// The Plugin Manager window is opening.
-    manager: bool,
-    /// The Audio Settings window is opening.
-    settings: bool,
-}
-
 /// The root view of the main window.
 pub struct AppView {
     focus_handle: FocusHandle,
@@ -258,6 +246,18 @@ pub struct AppView {
     /// Keeps scratch storage alive until every view-owned worker and persistence service has been dropped.
     #[cfg(test)]
     test_directory: Arc<tempfile::TempDir>,
+}
+
+/// The secondary windows whose asynchronous opening has not finished yet.
+/// A request to open a window that is still opening is ignored, so it opens only once.
+#[derive(Debug, Default, Clone, Copy)]
+struct OpeningWindows {
+    /// The Plugin Chain window is opening.
+    chain: bool,
+    /// The Plugin Manager window is opening.
+    manager: bool,
+    /// The Audio Settings window is opening.
+    settings: bool,
 }
 
 /// Startup services captured once before constructing the view and starting its workers.
@@ -445,6 +445,49 @@ impl AppView {
         view
     }
 
+    /// Synchronizes action enablement flags on the menu bar when selection, chain, or run state changes.
+    pub(super) fn sync_action_menus(&mut self, cx: &mut Context<Self>) {
+        let (has_selection, any_ready, any_processable) = {
+            let delegate = self.table.read(cx).delegate();
+            let has_selection = self.selected.is_some() || delegate.selected_paths_iter().next().is_some();
+            let any_ready =
+                (0..delegate.len()).any(|index| delegate.row(index).is_some_and(|row| row.ready_record().is_some()));
+            let any_processable = (0..delegate.len()).any(|index| {
+                delegate
+                    .row(index)
+                    .and_then(|row| row.ready_record())
+                    .is_some_and(|record| (1..=2).contains(&record.channels))
+            });
+            (has_selection, any_ready, any_processable)
+        };
+        let file_operation_active = self.is_normalizing() || self.is_processing() || self.is_winding_down();
+        let can_normalize_selected = self.can_normalize_selected(cx);
+        let can_normalize_all = self.can_start_normalization() && any_ready;
+        let can_process_selected = self.can_process_selected(cx);
+        let can_process_all = self.can_start_processing() && any_processable;
+        let has_chain_slots = self.plugins.chain.len() > 0;
+        let can_cancel = self.is_analyzing() || self.is_normalizing() || self.is_processing();
+        if self.menu_state.file_operation_active != file_operation_active
+            || self.menu_state.has_selection != has_selection
+            || self.menu_state.can_normalize_selected != can_normalize_selected
+            || self.menu_state.can_normalize_all != can_normalize_all
+            || self.menu_state.can_process_selected != can_process_selected
+            || self.menu_state.can_process_all != can_process_all
+            || self.menu_state.has_chain_slots != has_chain_slots
+            || self.menu_state.can_cancel != can_cancel
+        {
+            self.menu_state.file_operation_active = file_operation_active;
+            self.menu_state.has_selection = has_selection;
+            self.menu_state.can_normalize_selected = can_normalize_selected;
+            self.menu_state.can_normalize_all = can_normalize_all;
+            self.menu_state.can_process_selected = can_process_selected;
+            self.menu_state.can_process_all = can_process_all;
+            self.menu_state.has_chain_slots = has_chain_slots;
+            self.menu_state.can_cancel = can_cancel;
+            self.refresh_menus(cx);
+        }
+    }
+
     /// Saves preferences to the destination captured by the constructor.
     fn save_settings(&self) {
         if let Err(error) = self.settings.save_to(&self.settings_path) {
@@ -501,49 +544,6 @@ impl AppView {
         set_menus(cx, &self.menu_state);
         #[cfg(target_os = "windows")]
         self.menu_bar.update(cx, AppMenuBar::reload);
-    }
-
-    /// Synchronizes action enablement flags on the menu bar when selection, chain, or run state changes.
-    pub(super) fn sync_action_menus(&mut self, cx: &mut Context<Self>) {
-        let (has_selection, any_ready, any_processable) = {
-            let delegate = self.table.read(cx).delegate();
-            let has_selection = self.selected.is_some() || delegate.selected_paths_iter().next().is_some();
-            let any_ready =
-                (0..delegate.len()).any(|index| delegate.row(index).is_some_and(|row| row.ready_record().is_some()));
-            let any_processable = (0..delegate.len()).any(|index| {
-                delegate
-                    .row(index)
-                    .and_then(|row| row.ready_record())
-                    .is_some_and(|record| (1..=2).contains(&record.channels))
-            });
-            (has_selection, any_ready, any_processable)
-        };
-        let file_operation_active = self.is_normalizing() || self.is_processing() || self.is_winding_down();
-        let can_normalize_selected = self.can_normalize_selected(cx);
-        let can_normalize_all = self.can_start_normalization() && any_ready;
-        let can_process_selected = self.can_process_selected(cx);
-        let can_process_all = self.can_start_processing() && any_processable;
-        let has_chain_slots = self.plugins.chain.len() > 0;
-        let can_cancel = self.is_analyzing() || self.is_normalizing() || self.is_processing();
-        if self.menu_state.file_operation_active != file_operation_active
-            || self.menu_state.has_selection != has_selection
-            || self.menu_state.can_normalize_selected != can_normalize_selected
-            || self.menu_state.can_normalize_all != can_normalize_all
-            || self.menu_state.can_process_selected != can_process_selected
-            || self.menu_state.can_process_all != can_process_all
-            || self.menu_state.has_chain_slots != has_chain_slots
-            || self.menu_state.can_cancel != can_cancel
-        {
-            self.menu_state.file_operation_active = file_operation_active;
-            self.menu_state.has_selection = has_selection;
-            self.menu_state.can_normalize_selected = can_normalize_selected;
-            self.menu_state.can_normalize_all = can_normalize_all;
-            self.menu_state.can_process_selected = can_process_selected;
-            self.menu_state.can_process_all = can_process_all;
-            self.menu_state.has_chain_slots = has_chain_slots;
-            self.menu_state.can_cancel = can_cancel;
-            self.refresh_menus(cx);
-        }
     }
 
     /// Points the waveform playhead at the current player.

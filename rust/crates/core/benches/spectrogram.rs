@@ -55,6 +55,12 @@ struct SignalCase {
     chunk_frames: usize,
 }
 
+/// Bounded preview artifacts decoded together outside measurement-only cache reads.
+struct DecodedPreviews {
+    waveform: Arc<WaveformOverview>,
+    spectrogram: Arc<SpectrogramData>,
+}
+
 impl SignalCase {
     /// Names all input properties so saved Criterion baselines remain interpretable.
     fn id(&self) -> String {
@@ -372,12 +378,6 @@ fn bench_codec(criterion: &mut Criterion) {
         });
     }
     group.finish();
-}
-
-/// Bounded preview artifacts decoded together outside measurement-only cache reads.
-struct DecodedPreviews {
-    waveform: Arc<WaveformOverview>,
-    spectrogram: Arc<SpectrogramData>,
 }
 
 /// Streams one source through production preview builders, retaining only the current decoder packet and bounded grids.

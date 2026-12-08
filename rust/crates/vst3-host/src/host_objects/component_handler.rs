@@ -23,15 +23,6 @@ use vst3::Steinberg::{FIDString, TBool, kResultFalse, kResultOk, tresult};
 /// When the queue is full the oldest edit is dropped, because a newer value supersedes it.
 pub const EDIT_QUEUE_CAPACITY: usize = 1024;
 
-/// Lifecycle work required by a restart request, with reload taking precedence over reconfiguration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RestartAction {
-    /// Recreate both component and controller, restoring the captured state.
-    Reload,
-    /// Reuse the objects and prepare their buses, latency and processing setup again.
-    Reconfigure,
-}
-
 /// One parameter change made in a plugin's controller.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParameterEdit {
@@ -53,6 +44,15 @@ pub struct ComponentHandler {
     restart_flags: AtomicI32,
     /// Whether the plugin changed since this was last cleared.
     dirty: AtomicBool,
+}
+
+/// Lifecycle work required by a restart request, with reload taking precedence over reconfiguration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartAction {
+    /// Recreate both component and controller, restoring the captured state.
+    Reload,
+    /// Reuse the objects and prepare their buses, latency and processing setup again.
+    Reconfigure,
 }
 
 impl RestartFlags {

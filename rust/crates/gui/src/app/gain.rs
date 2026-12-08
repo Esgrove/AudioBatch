@@ -140,21 +140,6 @@ impl AppView {
         }
     }
 
-    /// Moves only new explicit edits to an ordered worker using their already captured source identity.
-    fn persist_gain_edits(&self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let writes = self.table.update(cx, |state, _| {
-            paths
-                .iter()
-                .filter_map(|path| state.delegate_mut().take_gain_write(path))
-                .collect::<Vec<_>>()
-        });
-        if let Some(writer) = &self.gain_writer {
-            for write in writes {
-                writer.enqueue(write);
-            }
-        }
-    }
-
     /// Applies gain only to matching source analysis, retaining static waveform gain without a decoder.
     /// An absent or mismatched loaded source gets unity audible gain instead of a different file's override.
     /// The player applies it only in front of the plugin chain, so a plain preview plays the file as it is.
@@ -187,6 +172,21 @@ impl AppView {
         if (current - target).abs() >= GAIN_SLIDER_TOLERANCE_DB {
             self.gain_slider
                 .update(cx, |slider, cx| slider.set_value(target, window, cx));
+        }
+    }
+
+    /// Moves only new explicit edits to an ordered worker using their already captured source identity.
+    fn persist_gain_edits(&self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let writes = self.table.update(cx, |state, _| {
+            paths
+                .iter()
+                .filter_map(|path| state.delegate_mut().take_gain_write(path))
+                .collect::<Vec<_>>()
+        });
+        if let Some(writer) = &self.gain_writer {
+            for write in writes {
+                writer.enqueue(write);
+            }
         }
     }
 }

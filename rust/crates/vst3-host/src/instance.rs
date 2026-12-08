@@ -39,6 +39,92 @@ use crate::module::{FactoryError, Module};
 use crate::processor::ProcessorHandle;
 use crate::thread::{UiDispatcher, UiThread};
 
+/// The audio buses of a plugin and their channel counts. Bus 0 in each direction is the main bus.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BusLayout {
+    /// Channel count of each input bus.
+    pub inputs: Vec<usize>,
+    /// Channel count of each output bus.
+    pub outputs: Vec<usize>,
+}
+
+/// The saved state of a plugin: the component's blob and the controller's blob.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PluginState {
+    /// State of the audio component.
+    pub component: Vec<u8>,
+    /// State of the edit controller, such as editor settings.
+    pub controller: Vec<u8>,
+}
+
+/// The processing setup a processor handle is built for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ProcessingSetup {
+    /// Realtime or offline.
+    pub(crate) mode: ProcessMode,
+    /// Sample rate in hertz.
+    pub(crate) sample_rate: f64,
+    /// Largest block passed to `process`.
+    pub(crate) max_block_frames: usize,
+}
+
+/// The parts of a plugin instance, shared by the instance and its processor handles.
+pub(crate) struct InstanceCore {
+    /// The COM objects, taken out for teardown when the core is dropped.
+    parts: ManuallyDrop<InstanceParts>,
+    /// Queue of parameter edits from the controller, drained into `process`.
+    edits: Arc<ArrayQueue<ParameterEdit>>,
+    /// Runs the teardown on the UI thread when the core is dropped elsewhere.
+    dispatcher: Option<UiDispatcher>,
+    /// Whether `setActive(true)` is in effect.
+    active: AtomicBool,
+    /// Number of processor handles alive.
+    live_processors: AtomicUsize,
+    /// Whether a processor handle is inside a processing call.
+    processing: AtomicBool,
+    /// Number of edits a processor handle took from the queue but could not deliver yet.
+    /// The handle stores it before its processing call ends, so `live_state` can tell that edits are in flight.
+    carried_edits: AtomicUsize,
+}
+
+/// A plugin instance.
+pub struct PluginInstance {
+    /// The parts shared with processor handles.
+    core: Arc<InstanceCore>,
+    /// The class this instance was created from.
+    class_id: ClassId,
+    /// The bus layout after `configure_main_buses`.
+    layout: Option<BusLayout>,
+    /// The setup after `setup`.
+    setup: Option<ProcessingSetup>,
+}
+
+/// The COM objects of an instance.
+struct InstanceParts {
+    /// The audio component.
+    component: ComPtr<IComponent>,
+    /// The audio processor of the component.
+    processor: ComPtr<IAudioProcessor>,
+    /// The edit controller, which is the component itself for single-component plugins.
+    controller: Option<ComPtr<IEditController>>,
+    /// Whether the controller is a separate object that this host initialized.
+    separate_controller: bool,
+    /// The connection points of the component and the controller, when they were connected.
+    connection: Option<ConnectedPoints>,
+    /// The component handler given to the controller.
+    handler: ComWrapper<ComponentHandler>,
+    /// The host context the component and controller were initialized with.
+    _host: ComWrapper<HostApplication>,
+    /// Keeps the module of the plugin loaded.
+    module: Arc<Module>,
+}
+
+/// Paired component and controller connection endpoints retained until teardown.
+struct ConnectedPoints {
+    component: ComPtr<IConnectionPoint>,
+    controller: ComPtr<IConnectionPoint>,
+}
+
 /// Why an instance could not be created, configured, or controlled.
 #[derive(Debug, Clone, Copy, PartialEq, Error)]
 pub enum InstanceError {
@@ -153,102 +239,6 @@ enum BusDirection {
     Output,
 }
 
-/// The audio buses of a plugin and their channel counts. Bus 0 in each direction is the main bus.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BusLayout {
-    /// Channel count of each input bus.
-    pub inputs: Vec<usize>,
-    /// Channel count of each output bus.
-    pub outputs: Vec<usize>,
-}
-
-/// The saved state of a plugin: the component's blob and the controller's blob.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PluginState {
-    /// State of the audio component.
-    pub component: Vec<u8>,
-    /// State of the edit controller, such as editor settings.
-    pub controller: Vec<u8>,
-}
-
-/// The processing setup a processor handle is built for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ProcessingSetup {
-    /// Realtime or offline.
-    pub(crate) mode: ProcessMode,
-    /// Sample rate in hertz.
-    pub(crate) sample_rate: f64,
-    /// Largest block passed to `process`.
-    pub(crate) max_block_frames: usize,
-}
-
-/// The parts of a plugin instance, shared by the instance and its processor handles.
-pub(crate) struct InstanceCore {
-    /// The COM objects, taken out for teardown when the core is dropped.
-    parts: ManuallyDrop<InstanceParts>,
-    /// Queue of parameter edits from the controller, drained into `process`.
-    edits: Arc<ArrayQueue<ParameterEdit>>,
-    /// Runs the teardown on the UI thread when the core is dropped elsewhere.
-    dispatcher: Option<UiDispatcher>,
-    /// Whether `setActive(true)` is in effect.
-    active: AtomicBool,
-    /// Number of processor handles alive.
-    live_processors: AtomicUsize,
-    /// Whether a processor handle is inside a processing call.
-    processing: AtomicBool,
-    /// Number of edits a processor handle took from the queue but could not deliver yet.
-    /// The handle stores it before its processing call ends, so `live_state` can tell that edits are in flight.
-    carried_edits: AtomicUsize,
-}
-
-/// The COM objects of an instance.
-struct InstanceParts {
-    /// The audio component.
-    component: ComPtr<IComponent>,
-    /// The audio processor of the component.
-    processor: ComPtr<IAudioProcessor>,
-    /// The edit controller, which is the component itself for single-component plugins.
-    controller: Option<ComPtr<IEditController>>,
-    /// Whether the controller is a separate object that this host initialized.
-    separate_controller: bool,
-    /// The connection points of the component and the controller, when they were connected.
-    connection: Option<ConnectedPoints>,
-    /// The component handler given to the controller.
-    handler: ComWrapper<ComponentHandler>,
-    /// The host context the component and controller were initialized with.
-    _host: ComWrapper<HostApplication>,
-    /// Keeps the module of the plugin loaded.
-    module: Arc<Module>,
-}
-
-/// A plugin instance.
-pub struct PluginInstance {
-    /// The parts shared with processor handles.
-    core: Arc<InstanceCore>,
-    /// The class this instance was created from.
-    class_id: ClassId,
-    /// The bus layout after `configure_main_buses`.
-    layout: Option<BusLayout>,
-    /// The setup after `setup`.
-    setup: Option<ProcessingSetup>,
-}
-
-/// Paired component and controller connection endpoints retained until teardown.
-struct ConnectedPoints {
-    component: ComPtr<IConnectionPoint>,
-    controller: ComPtr<IConnectionPoint>,
-}
-
-impl BusDirection {
-    /// Returns the value the VST3 interfaces take.
-    fn value(self) -> i32 {
-        match self {
-            Self::Input => to_i32(BusDirections_::kInput),
-            Self::Output => to_i32(BusDirections_::kOutput),
-        }
-    }
-}
-
 impl InstanceCore {
     /// Returns the audio processor.
     pub(crate) fn processor(&self) -> &ComPtr<IAudioProcessor> {
@@ -328,30 +318,6 @@ impl Drop for InstanceCore {
         let parts = ManuallyDrop::new(parts);
         if let Some(dispatcher) = self.dispatcher.take() {
             dispatcher.post(move |ui| ManuallyDrop::into_inner(parts).teardown(ui, active));
-        }
-    }
-}
-
-impl InstanceParts {
-    /// Deactivates and terminates the plugin, in the reverse order of its creation.
-    fn teardown(self, _ui: &UiThread, active: bool) {
-        // SAFETY: every pointer is valid, and the calls follow the order the VST3 lifecycle requires.
-        unsafe {
-            if active {
-                self.processor.setProcessing(0);
-                self.component.setActive(0);
-            }
-            if let Some(ConnectedPoints { component, controller }) = &self.connection {
-                component.disconnect(controller.as_ptr());
-                controller.disconnect(component.as_ptr());
-            }
-            if let Some(controller) = &self.controller {
-                controller.setComponentHandler(std::ptr::null_mut());
-                if self.separate_controller {
-                    controller.terminate();
-                }
-            }
-            self.component.terminate();
         }
     }
 }
@@ -865,37 +831,6 @@ impl PluginInstance {
         result
     }
 
-    /// Delivers one preallocated parameter batch without audio buffers.
-    fn process_parameter_changes(&self, changes: &ComWrapper<ParameterChanges>) -> Result<(), InstanceError> {
-        let mut data = ProcessData {
-            processMode: self.setup.map_or_else(
-                || to_i32(ProcessModes_::kRealtime),
-                |setup| process_mode_value(setup.mode),
-            ),
-            symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
-            numSamples: 0,
-            numInputs: 0,
-            numOutputs: 0,
-            inputs: std::ptr::null_mut(),
-            outputs: std::ptr::null_mut(),
-            inputParameterChanges: changes
-                .as_com_ref::<IParameterChanges>()
-                .map_or(std::ptr::null_mut(), |changes| changes.as_ptr()),
-            outputParameterChanges: std::ptr::null_mut(),
-            inputEvents: std::ptr::null_mut(),
-            outputEvents: std::ptr::null_mut(),
-            processContext: std::ptr::null_mut(),
-        };
-        // SAFETY: the instance is active, no processor handle exists, and the processing mark excludes overlap.
-        // The parameter batch and process data remain valid throughout the call.
-        let result = unsafe { self.core.parts.processor.process(&raw mut data) };
-        if result == kResultOk {
-            Ok(())
-        } else {
-            Err(InstanceError::ParameterFlush { result })
-        }
-    }
-
     /// Returns and clears the restart requests the plugin made.
     #[must_use]
     pub fn take_restart_flags(&self) -> RestartFlags {
@@ -932,6 +867,37 @@ impl PluginInstance {
     )]
     pub(crate) const fn core(&self) -> &Arc<InstanceCore> {
         &self.core
+    }
+
+    /// Delivers one preallocated parameter batch without audio buffers.
+    fn process_parameter_changes(&self, changes: &ComWrapper<ParameterChanges>) -> Result<(), InstanceError> {
+        let mut data = ProcessData {
+            processMode: self.setup.map_or_else(
+                || to_i32(ProcessModes_::kRealtime),
+                |setup| process_mode_value(setup.mode),
+            ),
+            symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
+            numSamples: 0,
+            numInputs: 0,
+            numOutputs: 0,
+            inputs: std::ptr::null_mut(),
+            outputs: std::ptr::null_mut(),
+            inputParameterChanges: changes
+                .as_com_ref::<IParameterChanges>()
+                .map_or(std::ptr::null_mut(), |changes| changes.as_ptr()),
+            outputParameterChanges: std::ptr::null_mut(),
+            inputEvents: std::ptr::null_mut(),
+            outputEvents: std::ptr::null_mut(),
+            processContext: std::ptr::null_mut(),
+        };
+        // SAFETY: the instance is active, no processor handle exists, and the processing mark excludes overlap.
+        // The parameter batch and process data remain valid throughout the call.
+        let result = unsafe { self.core.parts.processor.process(&raw mut data) };
+        if result == kResultOk {
+            Ok(())
+        } else {
+            Err(InstanceError::ParameterFlush { result })
+        }
     }
 
     /// Returns an error while the plugin is active or processor handles exist.
@@ -1051,9 +1017,51 @@ impl std::fmt::Debug for PluginInstance {
     }
 }
 
+impl InstanceParts {
+    /// Deactivates and terminates the plugin, in the reverse order of its creation.
+    fn teardown(self, _ui: &UiThread, active: bool) {
+        // SAFETY: every pointer is valid, and the calls follow the order the VST3 lifecycle requires.
+        unsafe {
+            if active {
+                self.processor.setProcessing(0);
+                self.component.setActive(0);
+            }
+            if let Some(ConnectedPoints { component, controller }) = &self.connection {
+                component.disconnect(controller.as_ptr());
+                controller.disconnect(component.as_ptr());
+            }
+            if let Some(controller) = &self.controller {
+                controller.setComponentHandler(std::ptr::null_mut());
+                if self.separate_controller {
+                    controller.terminate();
+                }
+            }
+            self.component.terminate();
+        }
+    }
+}
+
+impl BusDirection {
+    /// Returns the value the VST3 interfaces take.
+    fn value(self) -> i32 {
+        match self {
+            Self::Input => to_i32(BusDirections_::kInput),
+            Self::Output => to_i32(BusDirections_::kOutput),
+        }
+    }
+}
+
 /// Returns the number of channels in a speaker arrangement.
 pub(crate) const fn channel_count(arrangement: SpeakerArrangement) -> usize {
     arrangement.count_ones() as usize
+}
+
+/// Returns the VST3 value of a process mode.
+pub(crate) fn process_mode_value(mode: ProcessMode) -> i32 {
+    match mode {
+        ProcessMode::Realtime => to_i32(ProcessModes_::kRealtime),
+        ProcessMode::Offline => to_i32(ProcessModes_::kOffline),
+    }
 }
 
 /// Returns a bus count as the integer type `setBusArrangements` takes.
@@ -1067,14 +1075,6 @@ const fn arrangement_for(channels: usize) -> Option<SpeakerArrangement> {
         1 => Some(SpeakerArr::kMono),
         2 => Some(SpeakerArr::kStereo),
         _ => None,
-    }
-}
-
-/// Returns the VST3 value of a process mode.
-pub(crate) fn process_mode_value(mode: ProcessMode) -> i32 {
-    match mode {
-        ProcessMode::Realtime => to_i32(ProcessModes_::kRealtime),
-        ProcessMode::Offline => to_i32(ProcessModes_::kOffline),
     }
 }
 

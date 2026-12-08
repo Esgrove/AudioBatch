@@ -10,6 +10,21 @@ pub enum SignalKind {
     DecayingTail,
 }
 
+/// Representative saved-control cases, with neutral controls isolated from active imaging paths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Scenario {
+    Neutral,
+    Width,
+    Pan,
+    Gains,
+    Recover,
+    Delta,
+    Bypass,
+    Mono,
+    Solo,
+    MonoInput,
+}
+
 impl SignalKind {
     /// Stable source names keep new broadband measurements separate from historical tone measurements.
     pub const fn name(self) -> &'static str {
@@ -69,37 +84,6 @@ impl SignalKind {
             })
             .collect()
     }
-}
-
-/// Repeats an exponential fade of the source from 1e-30 to 1e-44 every two seconds.
-/// Most of every fade lies below `f32::MIN_POSITIVE`, so processing it exercises subnormal arithmetic,
-/// as a reverb or FIR tail does after its input stops.
-fn decaying_tail(frames: Vec<[f32; 2]>, sample_rate: f64) -> Vec<[f32; 2]> {
-    let period = (sample_rate * 2.0) as usize;
-    frames
-        .into_iter()
-        .enumerate()
-        .map(|(index, frame)| {
-            let position = (index % period) as f64 / period as f64;
-            let gain = 10.0_f64.powf(position.mul_add(-14.0, -30.0));
-            frame.map(|sample| (f64::from(sample) * gain) as f32)
-        })
-        .collect()
-}
-
-/// Representative saved-control cases, with neutral controls isolated from active imaging paths.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Scenario {
-    Neutral,
-    Width,
-    Pan,
-    Gains,
-    Recover,
-    Delta,
-    Bypass,
-    Mono,
-    Solo,
-    MonoInput,
 }
 
 impl Scenario {
@@ -181,6 +165,22 @@ pub fn input_frame(index: usize, sample_rate: f64, channels: usize) -> [f32; 2] 
     } else {
         [(mid + side) as f32, (mid - side) as f32]
     }
+}
+
+/// Repeats an exponential fade of the source from 1e-30 to 1e-44 every two seconds.
+/// Most of every fade lies below `f32::MIN_POSITIVE`, so processing it exercises subnormal arithmetic,
+/// as a reverb or FIR tail does after its input stops.
+fn decaying_tail(frames: Vec<[f32; 2]>, sample_rate: f64) -> Vec<[f32; 2]> {
+    let period = (sample_rate * 2.0) as usize;
+    frames
+        .into_iter()
+        .enumerate()
+        .map(|(index, frame)| {
+            let position = (index % period) as f64 / period as f64;
+            let gain = 10.0_f64.powf(position.mul_add(-14.0, -30.0));
+            frame.map(|sample| (f64::from(sample) * gain) as f32)
+        })
+        .collect()
 }
 
 #[cfg(test)]

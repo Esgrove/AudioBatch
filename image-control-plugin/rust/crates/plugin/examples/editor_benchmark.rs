@@ -33,16 +33,6 @@ const BLOCK_FRAMES: usize = 512;
 /// Bounds host memory, plugin telemetry, and unattended visible-window lifetime.
 const MAXIMUM_SECONDS: f64 = 120.0;
 
-/// Only supported appearance states are applied through ordinary component state before activation.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum Case {
-    Default,
-    Solid,
-    PersistenceContrast,
-    Maximize,
-}
-
 /// One invocation owns exactly one module, component, processor, and visible native editor.
 struct Options {
     bundle: PathBuf,
@@ -104,6 +94,24 @@ struct RefreshSample {
     elapsed_seconds: f64,
     successful_frames: u64,
     update_seconds: f64,
+}
+
+/// The host owns this observation interval independently of plugin boot and close-time serialization.
+#[derive(Serialize)]
+struct EditorObservation {
+    started_unix_seconds: f64,
+    ended_unix_seconds: f64,
+    native_samples: Vec<serde_json::Value>,
+}
+
+/// Only supported appearance states are applied through ordinary component state before activation.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Case {
+    Default,
+    Solid,
+    PersistenceContrast,
+    Maximize,
 }
 
 /// Runs all environment mutation before loading plugin code or starting any host/native worker threads.
@@ -380,14 +388,6 @@ fn set_report_environment(path: &std::path::Path, case: Case) {
             std::env::remove_var("AUDIO_IMAGECONTROL_RENDER_SWEEP");
         }
     }
-}
-
-/// The host owns this observation interval independently of plugin boot and close-time serialization.
-#[derive(Serialize)]
-struct EditorObservation {
-    started_unix_seconds: f64,
-    ended_unix_seconds: f64,
-    native_samples: Vec<serde_json::Value>,
 }
 
 /// Keeps the native window shown, pumps real host events, and destroys the editor on its opening thread.

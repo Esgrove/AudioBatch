@@ -8,23 +8,6 @@ use iced_baseview as iced;
 
 use super::{Message, theme};
 
-/// Builds an owned native text input whose messages address the authoritative editor parameter.
-/// `active` identifies the editor's current draft, so rebuilding releases focus from superseded edits.
-/// All allocation and event processing belong to the editor thread, never the audio callback.
-pub(super) fn input<'a>(
-    id: u32,
-    value: &str,
-    width: f32,
-    height: f32,
-    invalid: bool,
-    active: bool,
-    blocked: bool,
-) -> Element<'a, Message> {
-    let mut input = NumericInput::<iced::Renderer>::new(id, value, width, height, invalid, active);
-    input.blocked = blocked;
-    Element::new(input)
-}
-
 /// A single native child retains text editing state while the wrapper observes its focus transitions.
 struct NumericInput<'a, Renderer: text::Renderer> {
     id: u32,
@@ -251,6 +234,23 @@ impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput
         self.child
             .overlay(child_tree(tree), layout, renderer, viewport, translation)
     }
+}
+
+/// Builds an owned native text input whose messages address the authoritative editor parameter.
+/// `active` identifies the editor's current draft, so rebuilding releases focus from superseded edits.
+/// All allocation and event processing belong to the editor thread, never the audio callback.
+pub(super) fn input<'a>(
+    id: u32,
+    value: &str,
+    width: f32,
+    height: f32,
+    invalid: bool,
+    active: bool,
+    blocked: bool,
+) -> Element<'a, Message> {
+    let mut input = NumericInput::<iced::Renderer>::new(id, value, width, height, invalid, active);
+    input.blocked = blocked;
+    Element::new(input)
 }
 
 /// Borrows the one retained native child without exposing its storage to the editor.

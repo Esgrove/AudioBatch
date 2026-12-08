@@ -19,20 +19,6 @@ use crate::waveform::WaveformOverview;
 /// Error message of a cancelled analysis, which callers must not cache.
 pub const CANCELLED_MESSAGE: &str = "Analysis was cancelled";
 
-/// A decoding, cancellation, or loudness measurement failure.
-#[derive(Debug, thiserror::Error)]
-enum MeasurementError {
-    /// The audio stream could not be decoded.
-    #[error(transparent)]
-    Decode(#[from] DecodeError),
-    /// The analysis was cancelled.
-    #[error(transparent)]
-    Analysis(#[from] AnalysisFailure),
-    /// The loudness meter failed.
-    #[error(transparent)]
-    Meter(#[from] MeterError),
-}
-
 /// Left, right, and overall values reduced from per-channel values.
 #[derive(Debug, Clone, Copy)]
 struct ChannelSummary<T> {
@@ -57,6 +43,20 @@ struct DecodeMeasurements {
     spectrogram: Option<Arc<SpectrogramData>>,
     overloads: Arc<OverloadHistory>,
     signal_metrics: crate::signal_metrics::SignalMetrics,
+}
+
+/// A decoding, cancellation, or loudness measurement failure.
+#[derive(Debug, thiserror::Error)]
+enum MeasurementError {
+    /// The audio stream could not be decoded.
+    #[error(transparent)]
+    Decode(#[from] DecodeError),
+    /// The analysis was cancelled.
+    #[error(transparent)]
+    Analysis(#[from] AnalysisFailure),
+    /// The loudness meter failed.
+    #[error(transparent)]
+    Meter(#[from] MeterError),
 }
 
 impl MeasurementError {

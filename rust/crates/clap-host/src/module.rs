@@ -15,29 +15,6 @@ use crate::UiThread;
 /// Loaded disk-backed CLAP modules cached by path, retained for the process lifetime like VST3 modules.
 static LOADED_MODULES: OnceLock<Mutex<HashMap<PathBuf, Arc<Module>>>> = OnceLock::new();
 
-/// A failure to load a CLAP entry or read its plugin factory.
-#[derive(Debug, Error)]
-pub enum ModuleError {
-    /// The entry could not be loaded or initialized.
-    #[error("Could not load CLAP plugin {path}: {source}")]
-    Load {
-        /// Requested plugin path.
-        path: PathBuf,
-        /// Concrete Clack entry failure.
-        #[source]
-        source: PluginEntryError,
-    },
-    /// The entry does not advertise a plugin factory.
-    #[error("The CLAP entry has no plugin factory")]
-    MissingFactory,
-    /// The factory supplied an invalid mandatory identity.
-    #[error("CLAP descriptor {index} has no valid UTF-8 id or name")]
-    InvalidDescriptor {
-        /// Factory descriptor index.
-        index: usize,
-    },
-}
-
 /// One plugin class advertised by a CLAP entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassInfo {
@@ -62,6 +39,29 @@ pub struct Module {
     pub(crate) entry: PluginEntry,
     path: PathBuf,
     classes: Vec<ClassInfo>,
+}
+
+/// A failure to load a CLAP entry or read its plugin factory.
+#[derive(Debug, Error)]
+pub enum ModuleError {
+    /// The entry could not be loaded or initialized.
+    #[error("Could not load CLAP plugin {path}: {source}")]
+    Load {
+        /// Requested plugin path.
+        path: PathBuf,
+        /// Concrete Clack entry failure.
+        #[source]
+        source: PluginEntryError,
+    },
+    /// The entry does not advertise a plugin factory.
+    #[error("The CLAP entry has no plugin factory")]
+    MissingFactory,
+    /// The factory supplied an invalid mandatory identity.
+    #[error("CLAP descriptor {index} has no valid UTF-8 id or name")]
+    InvalidDescriptor {
+        /// Factory descriptor index.
+        index: usize,
+    },
 }
 
 impl Module {

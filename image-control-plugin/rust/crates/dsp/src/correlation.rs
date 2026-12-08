@@ -7,6 +7,15 @@ const CORRELATION_SECONDS: f64 = 0.15;
 /// Minimum centered power in each channel, equivalent to -100 dBFS RMS.
 const MIN_CORRELATION_POWER: f64 = 1.0e-10;
 
+/// Fixed four-band correlation state accessed exclusively by the processing thread.
+/// A NaN reading denotes insufficient power in either channel, not zero correlation.
+pub struct BandCorrelation {
+    moments: [CorrelationMoments; 4],
+    readings: [f32; 4],
+    sample_weight: f64,
+    revision: u64,
+}
+
 /// Double-precision exponentially weighted means, second moments, and cross moment for one band.
 #[derive(Clone, Copy, Default)]
 struct CorrelationMoments {
@@ -15,15 +24,6 @@ struct CorrelationMoments {
     left_power: f64,
     right_power: f64,
     cross_power: f64,
-}
-
-/// Fixed four-band correlation state accessed exclusively by the processing thread.
-/// A NaN reading denotes insufficient power in either channel, not zero correlation.
-pub struct BandCorrelation {
-    moments: [CorrelationMoments; 4],
-    readings: [f32; 4],
-    sample_weight: f64,
-    revision: u64,
 }
 
 impl BandCorrelation {

@@ -35,6 +35,18 @@ macro_rules! delegate_class_name {
     };
 }
 
+/// A native editor window that stays on the UI thread and hides on a user close request.
+///
+/// The content view stays alive until the window is dropped.
+pub struct NativeWindow {
+    /// The window, which is not released when it closes because this owns it.
+    window: Retained<NSWindow>,
+    /// The content view exposed to the plugin for the full lifetime of the native window.
+    content: Retained<NSView>,
+    /// The window holds only a weak reference to its delegate.
+    _delegate: Retained<WindowDelegate>,
+}
+
 define_class!(
     // SAFETY: `NSObject` has no subclassing requirements, and the delegate does not implement `Drop`.
     #[unsafe(super(NSObject))]
@@ -76,27 +88,6 @@ define_class!(
         }
     }
 );
-
-/// A native editor window that stays on the UI thread and hides on a user close request.
-///
-/// The content view stays alive until the window is dropped.
-pub struct NativeWindow {
-    /// The window, which is not released when it closes because this owns it.
-    window: Retained<NSWindow>,
-    /// The content view exposed to the plugin for the full lifetime of the native window.
-    content: Retained<NSView>,
-    /// The window holds only a weak reference to its delegate.
-    _delegate: Retained<WindowDelegate>,
-}
-
-impl WindowDelegate {
-    /// Creates a delegate that does not keep the host's callbacks alive.
-    fn new(marker: MainThreadMarker, callbacks: Weak<dyn EditorCallbacks>) -> Retained<Self> {
-        let this = Self::alloc(marker).set_ivars(callbacks);
-        // SAFETY: `NSObject`'s `init` has no requirements.
-        unsafe { msg_send![super(this), init] }
-    }
-}
 
 impl NativeWindow {
     /// Creates a hidden window with a content area of `size` points in the middle of the screen.
@@ -214,6 +205,15 @@ impl Drop for NativeWindow {
         self.window.setDelegate(None);
         self.window.orderOut(None);
         self.window.close();
+    }
+}
+
+impl WindowDelegate {
+    /// Creates a delegate that does not keep the host's callbacks alive.
+    fn new(marker: MainThreadMarker, callbacks: Weak<dyn EditorCallbacks>) -> Retained<Self> {
+        let this = Self::alloc(marker).set_ivars(callbacks);
+        // SAFETY: `NSObject`'s `init` has no requirements.
+        unsafe { msg_send![super(this), init] }
     }
 }
 

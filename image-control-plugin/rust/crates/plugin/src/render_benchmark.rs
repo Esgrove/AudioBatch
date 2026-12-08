@@ -49,20 +49,6 @@ Completion throughput includes delayed timestamp readback and a bounded wait eve
 No pixels are read, no presentation occurs, and no per-frame GPU completion wait is used.
 ";
 
-/// Failures are explicit so unavailable GPU timing never masquerades as a successful zero measurement.
-#[derive(Debug, thiserror::Error)]
-pub enum BenchmarkError {
-    /// Filesystem failures outside measured rendering.
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
-    /// Invalid workload or command-line input.
-    #[error("{0}")]
-    Invalid(String),
-    /// Adapter, device, bounded completion, or readback failure.
-    #[error("GPU benchmark failed: {0}")]
-    Gpu(String),
-}
-
 /// Fully validated CLI settings, constructed before any GPU initialization.
 pub struct Options {
     input: PathBuf,
@@ -74,17 +60,6 @@ pub struct Options {
     frames: usize,
     warmup: usize,
     timestamps: bool,
-}
-
-/// Decoded and hashed immutable workload, never parsed inside the measured frame loop.
-struct Workload {
-    frames: Vec<Vec<[f32; ATTRIBUTE_COUNT]>>,
-    particles_per_frame: usize,
-    step_seconds: f32,
-    persistence: f32,
-    sha256: String,
-    fnv1a64: String,
-    byte_count: usize,
 }
 
 /// Actual production intermediate dimensions, including floor-halved bloom levels.
@@ -106,6 +81,38 @@ pub struct Report {
     targets: TargetsReport,
     timing: TimingReport,
     frames: Vec<FrameTiming>,
+}
+
+/// Physical production-renderer configuration for an in-process benchmark, independent of filesystem reports.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderSettings {
+    /// Output and accumulation width in physical pixels, limited to the production target bounds.
+    pub width: u32,
+    /// Output and accumulation height in physical pixels, limited to the production target bounds.
+    pub height: u32,
+    /// Sprite and rounded-corner scale, independent of the physical dimensions.
+    pub scale: f32,
+    /// Includes production solid-density layers and contours when enabled.
+    pub solid: bool,
+}
+
+/// Persistent native resources for Criterion. Construction, parsing, and cold warmup are outside measurement.
+/// The caller must run instances sequentially so separate cases do not compete for the GPU.
+pub struct PreparedRenderer {
+    runner: Runner,
+    workload: Workload,
+    next_input: usize,
+}
+
+/// Decoded and hashed immutable workload, never parsed inside the measured frame loop.
+struct Workload {
+    frames: Vec<Vec<[f32; ATTRIBUTE_COUNT]>>,
+    particles_per_frame: usize,
+    step_seconds: f32,
+    persistence: f32,
+    sha256: String,
+    fnv1a64: String,
+    byte_count: usize,
 }
 
 /// Native identity and timestamp capability requested explicitly during device creation.
@@ -200,25 +207,24 @@ struct Runner {
     invalid_timestamps: bool,
 }
 
-/// Physical production-renderer configuration for an in-process benchmark, independent of filesystem reports.
-#[derive(Clone, Copy, Debug)]
-pub struct RenderSettings {
-    /// Output and accumulation width in physical pixels, limited to the production target bounds.
-    pub width: u32,
-    /// Output and accumulation height in physical pixels, limited to the production target bounds.
-    pub height: u32,
-    /// Sprite and rounded-corner scale, independent of the physical dimensions.
-    pub scale: f32,
-    /// Includes production solid-density layers and contours when enabled.
-    pub solid: bool,
+/// Keeps native initialization results separate from measured records without positional tuple fields.
+struct InitializedRenderer {
+    runner: Runner,
+    adapter: AdapterReport,
 }
 
-/// Persistent native resources for Criterion. Construction, parsing, and cold warmup are outside measurement.
-/// The caller must run instances sequentially so separate cases do not compete for the GPU.
-pub struct PreparedRenderer {
-    runner: Runner,
-    workload: Workload,
-    next_input: usize,
+/// Failures are explicit so unavailable GPU timing never masquerades as a successful zero measurement.
+#[derive(Debug, thiserror::Error)]
+pub enum BenchmarkError {
+    /// Filesystem failures outside measured rendering.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    /// Invalid workload or command-line input.
+    #[error("{0}")]
+    Invalid(String),
+    /// Adapter, device, bounded completion, or readback failure.
+    #[error("GPU benchmark failed: {0}")]
+    Gpu(String),
 }
 
 impl PreparedRenderer {
@@ -347,112 +353,6 @@ impl PreparedRenderer {
     }
 }
 
-/// Parses UTF-8 numeric values while keeping filesystem paths in their native representation.
-fn number<T: std::str::FromStr>(value: &OsString, option: &str) -> Result<T, BenchmarkError> {
-    value
-        .to_str()
-        .and_then(|text| text.parse().ok())
-        .ok_or_else(|| BenchmarkError::Invalid(format!("{option} requires a number")))
-}
-
-/// Validates all settings before reading input or creating an instance.
-///
-/// # Errors
-/// Rejects unknown options, missing values, invalid dimensions, and unbounded frame counts.
-pub fn parse_options(arguments: Vec<OsString>) -> Result<Option<Options>, BenchmarkError> {
-    if arguments
-        .iter()
-        .any(|argument| argument == "--help" || argument == "-h")
-    {
-        return Ok(None);
-    }
-    let mut options = Options {
-        input: PathBuf::new(),
-        report: PathBuf::new(),
-        width: 1000,
-        height: 600,
-        scale: 1.0,
-        mode: "particles".into(),
-        frames: 120,
-        warmup: 32,
-        timestamps: true,
-    };
-    let mut arguments = arguments.into_iter();
-    while let Some(option) = arguments.next() {
-        let option = option
-            .to_str()
-            .ok_or_else(|| BenchmarkError::Invalid("option must be UTF-8".into()))?;
-        let value = arguments
-            .next()
-            .ok_or_else(|| BenchmarkError::Invalid(format!("{option} requires a value")))?;
-        match option {
-            "--input" | "-i" => options.input = value.into(),
-            "--report" | "-r" => options.report = value.into(),
-            "--width" | "-w" => options.width = number(&value, option)?,
-            "--height" | "-H" => options.height = number(&value, option)?,
-            "--scale" | "-s" => options.scale = number(&value, option)?,
-            "--frames" | "-f" => options.frames = number(&value, option)?,
-            "--warmup" | "-W" => options.warmup = number(&value, option)?,
-            "--mode" | "-m" => {
-                options.mode = value
-                    .into_string()
-                    .map_err(|_| BenchmarkError::Invalid("mode must be UTF-8".into()))?;
-            }
-            "--timestamps" | "-T" => {
-                options.timestamps = match value.to_str() {
-                    Some("auto") => true,
-                    Some("off") => false,
-                    _ => return Err(BenchmarkError::Invalid("--timestamps must be auto or off".into())),
-                }
-            }
-            _ => return Err(BenchmarkError::Invalid(format!("unknown option {option}"))),
-        }
-    }
-    if options.input.as_os_str().is_empty() || options.report.as_os_str().is_empty() {
-        return Err(BenchmarkError::Invalid("--input and --report are required".into()));
-    }
-    if !(1..=4096).contains(&options.width)
-        || !(1..=4096).contains(&options.height)
-        || !options.scale.is_finite()
-        || options.scale <= 0.0
-        || options.scale > 8.0
-        || !(1..=MAX_FRAMES).contains(&options.frames)
-        || options.warmup > MAX_FRAMES
-        || !matches!(options.mode.as_str(), "particles" | "solid")
-    {
-        return Err(BenchmarkError::Invalid(
-            "invalid dimensions, scale, mode, or frame count. See --help".into(),
-        ));
-    }
-    Ok(Some(options))
-}
-
-/// Computes the dependency-free shared input identity, independently of the stronger provenance hash.
-fn fnv1a64_hex(bytes: &[u8]) -> String {
-    let value = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{value:016x}")
-}
-
-/// Formats the complete source identity outside all measured rendering stages.
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
-        let _ = write!(output, "{byte:02x}");
-    }
-    output
-}
-
-/// Consumes exactly one little-endian 32-bit word without alignment assumptions or unchecked slicing.
-fn word(bytes: &mut &[u8]) -> Result<u32, BenchmarkError> {
-    let (value, remainder) = bytes
-        .split_first_chunk::<4>()
-        .ok_or_else(|| BenchmarkError::Invalid("truncated workload".into()))?;
-    *bytes = remainder;
-    Ok(u32::from_le_bytes(*value))
-}
-
 impl Workload {
     /// Validates exact size, finite attributes, normalized domains, and the immutable file hash before timing.
     fn parse(bytes: &[u8]) -> Result<Self, BenchmarkError> {
@@ -516,16 +416,6 @@ impl Workload {
             byte_count: bytes.len(),
         })
     }
-}
-
-/// Rejects unavailable, sentinel, non-monotonic, and physically unbounded native timestamp intervals.
-fn timestamp_milliseconds(start: u64, end: u64, period: f32) -> Option<f64> {
-    if [start, end].iter().any(|tick| *tick == 0 || *tick == u64::MAX) {
-        return None;
-    }
-    let milliseconds = end.checked_sub(start)? as f64 * f64::from(period) / 1_000_000.0;
-    (milliseconds.is_finite() && milliseconds > 0.0 && milliseconds <= COMPLETION_TIMEOUT.as_secs_f64() * 1000.0)
-        .then_some(milliseconds)
 }
 
 impl TimestampSlot {
@@ -682,10 +572,210 @@ impl Runner {
     }
 }
 
-/// Keeps native initialization results separate from measured records without positional tuple fields.
-struct InitializedRenderer {
-    runner: Runner,
-    adapter: AdapterReport,
+/// Validates all settings before reading input or creating an instance.
+///
+/// # Errors
+/// Rejects unknown options, missing values, invalid dimensions, and unbounded frame counts.
+pub fn parse_options(arguments: Vec<OsString>) -> Result<Option<Options>, BenchmarkError> {
+    if arguments
+        .iter()
+        .any(|argument| argument == "--help" || argument == "-h")
+    {
+        return Ok(None);
+    }
+    let mut options = Options {
+        input: PathBuf::new(),
+        report: PathBuf::new(),
+        width: 1000,
+        height: 600,
+        scale: 1.0,
+        mode: "particles".into(),
+        frames: 120,
+        warmup: 32,
+        timestamps: true,
+    };
+    let mut arguments = arguments.into_iter();
+    while let Some(option) = arguments.next() {
+        let option = option
+            .to_str()
+            .ok_or_else(|| BenchmarkError::Invalid("option must be UTF-8".into()))?;
+        let value = arguments
+            .next()
+            .ok_or_else(|| BenchmarkError::Invalid(format!("{option} requires a value")))?;
+        match option {
+            "--input" | "-i" => options.input = value.into(),
+            "--report" | "-r" => options.report = value.into(),
+            "--width" | "-w" => options.width = number(&value, option)?,
+            "--height" | "-H" => options.height = number(&value, option)?,
+            "--scale" | "-s" => options.scale = number(&value, option)?,
+            "--frames" | "-f" => options.frames = number(&value, option)?,
+            "--warmup" | "-W" => options.warmup = number(&value, option)?,
+            "--mode" | "-m" => {
+                options.mode = value
+                    .into_string()
+                    .map_err(|_| BenchmarkError::Invalid("mode must be UTF-8".into()))?;
+            }
+            "--timestamps" | "-T" => {
+                options.timestamps = match value.to_str() {
+                    Some("auto") => true,
+                    Some("off") => false,
+                    _ => return Err(BenchmarkError::Invalid("--timestamps must be auto or off".into())),
+                }
+            }
+            _ => return Err(BenchmarkError::Invalid(format!("unknown option {option}"))),
+        }
+    }
+    if options.input.as_os_str().is_empty() || options.report.as_os_str().is_empty() {
+        return Err(BenchmarkError::Invalid("--input and --report are required".into()));
+    }
+    if !(1..=4096).contains(&options.width)
+        || !(1..=4096).contains(&options.height)
+        || !options.scale.is_finite()
+        || options.scale <= 0.0
+        || options.scale > 8.0
+        || !(1..=MAX_FRAMES).contains(&options.frames)
+        || options.warmup > MAX_FRAMES
+        || !matches!(options.mode.as_str(), "particles" | "solid")
+    {
+        return Err(BenchmarkError::Invalid(
+            "invalid dimensions, scale, mode, or frame count. See --help".into(),
+        ));
+    }
+    Ok(Some(options))
+}
+
+/// Runs the actual headless production renderer after validating and hashing the complete workload.
+///
+/// # Errors
+/// Returns file validation, native adapter/device, or bounded completion/readback failures.
+pub fn run(options: &Options) -> Result<Report, BenchmarkError> {
+    crate::benchmark_build::require_optimized_native().map_err(|message| BenchmarkError::Invalid(message.into()))?;
+    if std::fs::metadata(&options.input)?.len() > MAX_INPUT_BYTES {
+        return Err(BenchmarkError::Invalid("input exceeds the 512 MiB bound".into()));
+    }
+    let workload = Workload::parse(&std::fs::read(&options.input)?)?;
+    let InitializedRenderer {
+        mut runner,
+        mut adapter,
+    } = initialize(options, &workload)?;
+    let sizes = runner.renderer.target_sizes();
+    let output_size = runner.output_size;
+    let mut warmup = Vec::with_capacity(options.warmup);
+    let mut frames = Vec::with_capacity(options.frames);
+    runner.run(&workload, options.warmup, 0, &mut warmup)?;
+    // Complete cold pipeline work even when the caller explicitly requests no warmup.
+    runner
+        .device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(COMPLETION_TIMEOUT),
+        })
+        .map_err(|error| BenchmarkError::Gpu(error.to_string()))?;
+    let start = Instant::now();
+    runner.run(&workload, options.frames, options.warmup, &mut frames)?;
+    let elapsed_seconds = start.elapsed().as_secs_f64();
+    if adapter.timestamp_enabled {
+        adapter.timestamp_status = if runner.invalid_timestamps {
+            "native adapter advertised timestamps but returned zero or non-monotonic intervals; invalid samples are null; use completion throughput"
+        } else { "validated positive monotonic native render-pass intervals" }.into();
+    }
+    if let Some(error) = block_on(runner.device.pop_error_scope()) {
+        return Err(BenchmarkError::Gpu(error.to_string()));
+    }
+    Ok(Report {
+        schema_version: 1,
+        renderer: "rust-wgpu",
+        adapter,
+        workload: WorkloadReport {
+            path: options.input.clone(),
+            sha256: workload.sha256,
+            fnv1a64: workload.fnv1a64,
+            byte_count: workload.byte_count,
+            frame_count: workload.frames.len(),
+            particles_per_frame: workload.particles_per_frame,
+            step_seconds: workload.step_seconds,
+            persistence_seconds: workload.persistence,
+        },
+        settings: SettingsReport {
+            physical_size: [options.width, options.height],
+            scale: options.scale,
+            mode: options.mode.clone(),
+            measured_frames: options.frames,
+            warmup_frames: options.warmup,
+        },
+        targets: TargetsReport {
+            output_size,
+            output_format: format!("{OUTPUT_FORMAT:?}"),
+            energy_format: "Rgba16Float",
+            sizes,
+        },
+        timing: TimingReport {
+            elapsed_seconds,
+            completed_frames: frames.len(),
+            frames_per_second: frames.len() as f64 / elapsed_seconds,
+            completion_batch_frames: BATCH_FRAMES,
+            completion_batches: options.frames.div_ceil(BATCH_FRAMES),
+            completion_timeout_seconds: COMPLETION_TIMEOUT.as_secs(),
+            gpu_timing_scope: "native render-pass timestamps from fade start through composite end; excludes upload, resolve, readback, presentation",
+            cpu_timing_scope: "prepare=attribute packing; upload=queue writes and uniforms; encode=encoder creation through finish including timestamp resolve; submit=queue.submit; elapsed includes batch completion/readback",
+        },
+        frames,
+    })
+}
+
+/// Writes the versioned artifact only after successful GPU completion, outside all recorded timings.
+///
+/// # Errors
+/// Returns JSON serialization or filesystem failures without creating a misleading success report.
+pub fn write_report(options: &Options, report: &Report) -> Result<(), Box<dyn std::error::Error>> {
+    let shared = shared_report(report);
+    let bytes = serde_json::to_vec_pretty(&shared)?;
+    std::fs::write(&options.report, bytes)?;
+    Ok(())
+}
+
+/// Parses UTF-8 numeric values while keeping filesystem paths in their native representation.
+fn number<T: std::str::FromStr>(value: &OsString, option: &str) -> Result<T, BenchmarkError> {
+    value
+        .to_str()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| BenchmarkError::Invalid(format!("{option} requires a number")))
+}
+
+/// Computes the dependency-free shared input identity, independently of the stronger provenance hash.
+fn fnv1a64_hex(bytes: &[u8]) -> String {
+    let value = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{value:016x}")
+}
+
+/// Formats the complete source identity outside all measured rendering stages.
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+/// Consumes exactly one little-endian 32-bit word without alignment assumptions or unchecked slicing.
+fn word(bytes: &mut &[u8]) -> Result<u32, BenchmarkError> {
+    let (value, remainder) = bytes
+        .split_first_chunk::<4>()
+        .ok_or_else(|| BenchmarkError::Invalid("truncated workload".into()))?;
+    *bytes = remainder;
+    Ok(u32::from_le_bytes(*value))
+}
+
+/// Rejects unavailable, sentinel, non-monotonic, and physically unbounded native timestamp intervals.
+fn timestamp_milliseconds(start: u64, end: u64, period: f32) -> Option<f64> {
+    if [start, end].iter().any(|tick| *tick == 0 || *tick == u64::MAX) {
+        return None;
+    }
+    let milliseconds = end.checked_sub(start)? as f64 * f64::from(period) / 1_000_000.0;
+    (milliseconds.is_finite() && milliseconds > 0.0 && milliseconds <= COMPLETION_TIMEOUT.as_secs_f64() * 1000.0)
+        .then_some(milliseconds)
 }
 
 /// Creates the headless native device and all production resources outside measured work.
@@ -790,96 +880,6 @@ fn initialize(options: &Options, workload: &Workload) -> Result<InitializedRende
         },
         adapter: adapter_report,
     })
-}
-
-/// Runs the actual headless production renderer after validating and hashing the complete workload.
-///
-/// # Errors
-/// Returns file validation, native adapter/device, or bounded completion/readback failures.
-pub fn run(options: &Options) -> Result<Report, BenchmarkError> {
-    crate::benchmark_build::require_optimized_native().map_err(|message| BenchmarkError::Invalid(message.into()))?;
-    if std::fs::metadata(&options.input)?.len() > MAX_INPUT_BYTES {
-        return Err(BenchmarkError::Invalid("input exceeds the 512 MiB bound".into()));
-    }
-    let workload = Workload::parse(&std::fs::read(&options.input)?)?;
-    let InitializedRenderer {
-        mut runner,
-        mut adapter,
-    } = initialize(options, &workload)?;
-    let sizes = runner.renderer.target_sizes();
-    let output_size = runner.output_size;
-    let mut warmup = Vec::with_capacity(options.warmup);
-    let mut frames = Vec::with_capacity(options.frames);
-    runner.run(&workload, options.warmup, 0, &mut warmup)?;
-    // Complete cold pipeline work even when the caller explicitly requests no warmup.
-    runner
-        .device
-        .poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(COMPLETION_TIMEOUT),
-        })
-        .map_err(|error| BenchmarkError::Gpu(error.to_string()))?;
-    let start = Instant::now();
-    runner.run(&workload, options.frames, options.warmup, &mut frames)?;
-    let elapsed_seconds = start.elapsed().as_secs_f64();
-    if adapter.timestamp_enabled {
-        adapter.timestamp_status = if runner.invalid_timestamps {
-            "native adapter advertised timestamps but returned zero or non-monotonic intervals; invalid samples are null; use completion throughput"
-        } else { "validated positive monotonic native render-pass intervals" }.into();
-    }
-    if let Some(error) = block_on(runner.device.pop_error_scope()) {
-        return Err(BenchmarkError::Gpu(error.to_string()));
-    }
-    Ok(Report {
-        schema_version: 1,
-        renderer: "rust-wgpu",
-        adapter,
-        workload: WorkloadReport {
-            path: options.input.clone(),
-            sha256: workload.sha256,
-            fnv1a64: workload.fnv1a64,
-            byte_count: workload.byte_count,
-            frame_count: workload.frames.len(),
-            particles_per_frame: workload.particles_per_frame,
-            step_seconds: workload.step_seconds,
-            persistence_seconds: workload.persistence,
-        },
-        settings: SettingsReport {
-            physical_size: [options.width, options.height],
-            scale: options.scale,
-            mode: options.mode.clone(),
-            measured_frames: options.frames,
-            warmup_frames: options.warmup,
-        },
-        targets: TargetsReport {
-            output_size,
-            output_format: format!("{OUTPUT_FORMAT:?}"),
-            energy_format: "Rgba16Float",
-            sizes,
-        },
-        timing: TimingReport {
-            elapsed_seconds,
-            completed_frames: frames.len(),
-            frames_per_second: frames.len() as f64 / elapsed_seconds,
-            completion_batch_frames: BATCH_FRAMES,
-            completion_batches: options.frames.div_ceil(BATCH_FRAMES),
-            completion_timeout_seconds: COMPLETION_TIMEOUT.as_secs(),
-            gpu_timing_scope: "native render-pass timestamps from fade start through composite end; excludes upload, resolve, readback, presentation",
-            cpu_timing_scope: "prepare=attribute packing; upload=queue writes and uniforms; encode=encoder creation through finish including timestamp resolve; submit=queue.submit; elapsed includes batch completion/readback",
-        },
-        frames,
-    })
-}
-
-/// Writes the versioned artifact only after successful GPU completion, outside all recorded timings.
-///
-/// # Errors
-/// Returns JSON serialization or filesystem failures without creating a misleading success report.
-pub fn write_report(options: &Options, report: &Report) -> Result<(), Box<dyn std::error::Error>> {
-    let shared = shared_report(report);
-    let bytes = serde_json::to_vec_pretty(&shared)?;
-    std::fs::write(&options.report, bytes)?;
-    Ok(())
 }
 
 /// Exposes the shared flat comparison contract while retaining every native stage sample in `details`.

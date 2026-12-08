@@ -43,6 +43,13 @@ pub(super) struct DeviceRefresh {
     enumerate: Arc<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>,
 }
 
+/// The open settings window and the subscription to its changes.
+pub(super) struct SettingsWindow {
+    handle: AnyWindowHandle,
+    view: WeakEntity<SettingsView>,
+    _subscription: Subscription,
+}
+
 #[cfg(target_os = "macos")]
 impl Default for DeviceRefresh {
     fn default() -> Self {
@@ -63,13 +70,6 @@ impl Default for DeviceRefresh {
             }),
         }
     }
-}
-
-/// The open settings window and the subscription to its changes.
-pub(super) struct SettingsWindow {
-    handle: AnyWindowHandle,
-    view: WeakEntity<SettingsView>,
-    _subscription: Subscription,
 }
 
 impl AppView {

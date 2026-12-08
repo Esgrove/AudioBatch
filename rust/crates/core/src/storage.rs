@@ -42,24 +42,6 @@ impl StoragePaths {
         Self::resolve(Some(root.as_os_str()))
     }
 
-    /// Returns the common analysis database path.
-    #[must_use]
-    pub fn database(&self) -> &Path {
-        &self.database
-    }
-
-    /// Returns the Rust-specific settings, plugins, presets, and instance-lock directory.
-    #[must_use]
-    pub fn data(&self) -> &Path {
-        &self.data
-    }
-
-    /// Returns the Rust-specific log directory.
-    #[must_use]
-    pub fn logs(&self) -> &Path {
-        &self.logs
-    }
-
     /// Resolves a supplied environment value, keeping validation independently testable.
     /// Line breaks are refused like NUL bytes, the same rule the C++ application applies,
     /// so both applications accept exactly the same explicit roots.
@@ -101,6 +83,24 @@ impl StoragePaths {
             data,
             logs,
         })
+    }
+
+    /// Returns the common analysis database path.
+    #[must_use]
+    pub fn database(&self) -> &Path {
+        &self.database
+    }
+
+    /// Returns the Rust-specific settings, plugins, presets, and instance-lock directory.
+    #[must_use]
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
+    /// Returns the Rust-specific log directory.
+    #[must_use]
+    pub fn logs(&self) -> &Path {
+        &self.logs
     }
 }
 

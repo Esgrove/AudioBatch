@@ -17,34 +17,6 @@ use audiobatch_core::{
     AnalysisCache, AnalysisCoordinator, AnalysisEvent, AnalysisOptions, OperationOutcome, analyze_file,
 };
 
-/// Atomically replaces source bytes while preserving the size and exact modification time used by weak cache keys.
-fn replace_with_matching_stats(path: &Path) {
-    let before = file_identity(path).expect("source identity");
-    let modified = std::fs::metadata(path)
-        .expect("source metadata")
-        .modified()
-        .expect("source mtime");
-    let mut bytes = read(path).expect("source bytes");
-    let last = bytes.last_mut().expect("nonempty fixture");
-    *last ^= 1;
-    let mut replacement =
-        tempfile::NamedTempFile::new_in(path.parent().expect("source parent")).expect("replacement temporary file");
-    replacement.write_all(&bytes).expect("replacement bytes");
-    replacement
-        .as_file()
-        .set_times(FileTimes::new().set_modified(modified))
-        .expect("preserves source mtime");
-    // Unlike `persist`, `fs::rename` also replaces a file that the analysis still holds open on Windows.
-    let (file, temporary_path) = replacement.keep().expect("keeps replacement");
-    drop(file);
-    std::fs::rename(&temporary_path, path).expect("atomic source replacement");
-    assert_eq!(
-        file_identity(path),
-        Some(before),
-        "weak source identity deliberately unchanged"
-    );
-}
-
 mod test_observed_snapshots {
     use super::*;
 
@@ -363,4 +335,32 @@ mod test_artifact_persistence {
         );
         assert!(record.spectrogram.is_some());
     }
+}
+
+/// Atomically replaces source bytes while preserving the size and exact modification time used by weak cache keys.
+fn replace_with_matching_stats(path: &Path) {
+    let before = file_identity(path).expect("source identity");
+    let modified = std::fs::metadata(path)
+        .expect("source metadata")
+        .modified()
+        .expect("source mtime");
+    let mut bytes = read(path).expect("source bytes");
+    let last = bytes.last_mut().expect("nonempty fixture");
+    *last ^= 1;
+    let mut replacement =
+        tempfile::NamedTempFile::new_in(path.parent().expect("source parent")).expect("replacement temporary file");
+    replacement.write_all(&bytes).expect("replacement bytes");
+    replacement
+        .as_file()
+        .set_times(FileTimes::new().set_modified(modified))
+        .expect("preserves source mtime");
+    // Unlike `persist`, `fs::rename` also replaces a file that the analysis still holds open on Windows.
+    let (file, temporary_path) = replacement.keep().expect("keeps replacement");
+    drop(file);
+    std::fs::rename(&temporary_path, path).expect("atomic source replacement");
+    assert_eq!(
+        file_identity(path),
+        Some(before),
+        "weak source identity deliberately unchanged"
+    );
 }

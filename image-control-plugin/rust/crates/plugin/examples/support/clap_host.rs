@@ -50,6 +50,39 @@ pub struct Deadline {
     worker: Option<JoinHandle<()>>,
 }
 
+/// Minimal hardware-free host with atomically retained plugin requests.
+pub struct ContractHost;
+
+/// Requests remain observable without callback-side allocation, locking, logging, or wakeups.
+#[derive(Default)]
+pub struct Shared {
+    /// Deferred main-thread callback request.
+    callback: AtomicBool,
+    /// Deferred restart request.
+    restart: AtomicBool,
+    /// Deferred processing request.
+    process: AtomicBool,
+}
+
+/// Main-thread-owned instance. Clack retains its dynamic entry until all processor handles are retired.
+pub type Instance = PluginInstance<ContractHost>;
+/// Only this prepared stopped handle is transferred to a fresh callback thread.
+pub type Stopped = StoppedPluginAudioProcessor<ContractHost>;
+/// Exclusive started handle used within callback markers.
+pub type Started = StartedPluginAudioProcessor<ContractHost>;
+
+/// Owns all host sample storage and preallocated port-pointer arrays before the first callback.
+pub struct Buffers {
+    /// Fixed input sample buffers owned by the host.
+    pub input: Vec<Vec<f32>>,
+    /// Fixed output sample buffers owned by the host.
+    pub output: Vec<Vec<f32>>,
+    /// Prepared Clack input pointer scratch.
+    input_ports: AudioPorts,
+    /// Prepared Clack output pointer scratch.
+    output_ports: AudioPorts,
+}
+
 impl Deadline {
     /// Makes a blocked native callback fatal instead of allowing an indefinitely hung integration test.
     pub fn start() -> Result<Self> {
@@ -75,6 +108,53 @@ impl Drop for Deadline {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+impl HostHandlers for ContractHost {
+    type Shared<'a> = Shared;
+    type MainThread<'a> = ();
+    type AudioProcessor<'a> = ();
+}
+
+impl SharedHandler<'_> for Shared {
+    fn request_restart(&self) {
+        self.restart.store(true, Ordering::Release);
+    }
+    fn request_process(&self) {
+        self.process.store(true, Ordering::Release);
+    }
+    fn request_callback(&self) {
+        self.callback.store(true, Ordering::Release);
+    }
+}
+
+impl Buffers {
+    /// Allocates sample and pointer storage before the fresh processing thread starts.
+    pub fn new(channels: usize) -> Self {
+        Self {
+            input: vec![vec![0.0; BLOCK_FRAMES]; channels],
+            output: vec![vec![0.0; BLOCK_FRAMES]; channels],
+            input_ports: AudioPorts::with_capacity(channels, 1),
+            output_ports: AudioPorts::with_capacity(channels, 1),
+        }
+    }
+
+    /// Wraps existing audio storage outside the marked native callback and processes one complete block.
+    pub fn process(
+        &mut self,
+        processor: &mut Started,
+        events: &[ParamValueEvent],
+    ) -> Result<ProcessStatus, PluginInstanceError> {
+        let input = self.input_ports.with_input_buffers([AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_input_only(self.input.iter_mut().map(InputChannel::variable)),
+        }]);
+        let mut output = self.output_ports.with_output_buffers([AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_output_only(self.output.iter_mut().map(Vec::as_mut_slice)),
+        }]);
+        process_region(processor, &input, &mut output, &InputEvents::from_buffer(&events))
     }
 }
 
@@ -113,45 +193,6 @@ pub fn selected_bundle() -> Result<Option<PathBuf>> {
     };
     checked_bundle(Path::new(&path)).map(Some)
 }
-
-/// Minimal hardware-free host with atomically retained plugin requests.
-pub struct ContractHost;
-
-/// Requests remain observable without callback-side allocation, locking, logging, or wakeups.
-#[derive(Default)]
-pub struct Shared {
-    /// Deferred main-thread callback request.
-    callback: AtomicBool,
-    /// Deferred restart request.
-    restart: AtomicBool,
-    /// Deferred processing request.
-    process: AtomicBool,
-}
-
-impl HostHandlers for ContractHost {
-    type Shared<'a> = Shared;
-    type MainThread<'a> = ();
-    type AudioProcessor<'a> = ();
-}
-
-impl SharedHandler<'_> for Shared {
-    fn request_restart(&self) {
-        self.restart.store(true, Ordering::Release);
-    }
-    fn request_process(&self) {
-        self.process.store(true, Ordering::Release);
-    }
-    fn request_callback(&self) {
-        self.callback.store(true, Ordering::Release);
-    }
-}
-
-/// Main-thread-owned instance. Clack retains its dynamic entry until all processor handles are retired.
-pub type Instance = PluginInstance<ContractHost>;
-/// Only this prepared stopped handle is transferred to a fresh callback thread.
-pub type Stopped = StoppedPluginAudioProcessor<ContractHost>;
-/// Exclusive started handle used within callback markers.
-pub type Started = StartedPluginAudioProcessor<ContractHost>;
 
 /// Loads the real packaged binary, validates its descriptor, and instantiates by its stable CLAP identity.
 pub fn load(bundle: &Path) -> Result<Instance> {
@@ -277,44 +318,17 @@ pub const fn event(id: u32, value: f64) -> ParamValueEvent {
     ParamValueEvent::new(0, ClapId::new(id), Pckn::match_all(), value)
 }
 
-/// Owns all host sample storage and preallocated port-pointer arrays before the first callback.
-pub struct Buffers {
-    /// Fixed input sample buffers owned by the host.
-    pub input: Vec<Vec<f32>>,
-    /// Fixed output sample buffers owned by the host.
-    pub output: Vec<Vec<f32>>,
-    /// Prepared Clack input pointer scratch.
-    input_ports: AudioPorts,
-    /// Prepared Clack output pointer scratch.
-    output_ports: AudioPorts,
+/// Marks only the real plugin's reset callback on its owning audio thread.
+#[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
+#[inline(never)]
+pub fn reset_region(processor: &mut Started) {
+    processor.reset();
 }
 
-impl Buffers {
-    /// Allocates sample and pointer storage before the fresh processing thread starts.
-    pub fn new(channels: usize) -> Self {
-        Self {
-            input: vec![vec![0.0; BLOCK_FRAMES]; channels],
-            output: vec![vec![0.0; BLOCK_FRAMES]; channels],
-            input_ports: AudioPorts::with_capacity(channels, 1),
-            output_ports: AudioPorts::with_capacity(channels, 1),
-        }
-    }
-
-    /// Wraps existing audio storage outside the marked native callback and processes one complete block.
-    pub fn process(
-        &mut self,
-        processor: &mut Started,
-        events: &[ParamValueEvent],
-    ) -> Result<ProcessStatus, PluginInstanceError> {
-        let input = self.input_ports.with_input_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_input_only(self.input.iter_mut().map(InputChannel::variable)),
-        }]);
-        let mut output = self.output_ports.with_output_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_output_only(self.output.iter_mut().map(Vec::as_mut_slice)),
-        }]);
-        process_region(processor, &input, &mut output, &InputEvents::from_buffer(&events))
+/// Delivers deferred plugin main-thread requests without logging or dispatching from the audio callback.
+pub fn service_callbacks(instance: &mut Instance) {
+    if instance.access_shared_handler(|shared| shared.callback.swap(false, Ordering::AcqRel)) {
+        instance.call_on_main_thread_callback();
     }
 }
 
@@ -328,18 +342,4 @@ fn process_region(
     events: &InputEvents<'_>,
 ) -> Result<ProcessStatus, PluginInstanceError> {
     processor.process(input, output, events, &mut OutputEvents::void(), None, None)
-}
-
-/// Marks only the real plugin's reset callback on its owning audio thread.
-#[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
-#[inline(never)]
-pub fn reset_region(processor: &mut Started) {
-    processor.reset();
-}
-
-/// Delivers deferred plugin main-thread requests without logging or dispatching from the audio callback.
-pub fn service_callbacks(instance: &mut Instance) {
-    if instance.access_shared_handler(|shared| shared.callback.swap(false, Ordering::AcqRel)) {
-        instance.call_on_main_thread_callback();
-    }
 }

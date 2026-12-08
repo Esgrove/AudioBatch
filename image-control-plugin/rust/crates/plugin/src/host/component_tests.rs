@@ -29,6 +29,163 @@ use super::super::enums::to_i32;
 use super::Component;
 use crate::params::GAIN_PARAMETER;
 
+/// Raw host vtable permits reference-count behavior that the automatic Rust COM wrapper cannot script.
+const REENTRANT_REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl {
+    base: FUnknownVtbl {
+        queryInterface: reference_query,
+        addRef: reference_add,
+        release: reference_release,
+    },
+    beginEdit: reference_edit,
+    performEdit: reference_perform,
+    endEdit: reference_edit,
+    restartComponent: reference_restart,
+};
+
+/// A host reentry hook is cloned outside its short evidence borrow before production code runs.
+type RestartAction = Rc<dyn Fn(&Component)>;
+
+/// One restart records the completely published lifecycle report and its actual callback thread.
+#[derive(Debug)]
+struct RestartEvent {
+    /// Exact SDK restart bitmask received from the component.
+    flags: i32,
+    /// Published group delay at callback entry.
+    latency: u32,
+    /// Published finite tail at callback entry.
+    tail: u32,
+    /// Published maximum block size at callback entry.
+    maximum_frames: i32,
+    /// Host-designated UI callback thread, independently of component construction.
+    thread: ThreadId,
+}
+
+/// Shared observations remain live after temporary COM owners and replaced handlers are released.
+struct RestartEvidence {
+    /// Completed callback-entry observations.
+    events: RefCell<Vec<RestartEvent>>,
+    /// Optional host reentry executed without retaining an evidence borrow.
+    action: RefCell<Option<RestartAction>>,
+    /// Number of host restart calls currently on the stack.
+    depth: Cell<usize>,
+    /// Largest nested restart depth observed.
+    maximum_depth: Cell<usize>,
+    /// Whether any callback encountered the plugin's handler mutex locked.
+    locked: Cell<bool>,
+    /// Whether any callback encountered mutable DSP admission held.
+    audio_busy: Cell<bool>,
+    /// Result returned to the plugin, including explicit host rejection.
+    result: Cell<tresult>,
+}
+
+/// A real headless COM handler observes reports and can synchronously reenter host-facing lifecycle calls.
+struct RecordingHandler {
+    /// Weak ownership prevents a cycle through the component's retained handler.
+    component: Weak<Component>,
+    /// Independent host observations and reentry script.
+    evidence: Rc<RestartEvidence>,
+}
+
+/// Stack-owned COM storage permits `AddRef` and `Release` reentry without a fixture lifetime cycle.
+#[repr(C)]
+struct ReentrantReferenceHandler {
+    /// First-field ABI interface remains live until the test clears every plugin reference.
+    interface: IComponentHandler,
+    /// Component remains live while any fixture callback executes.
+    component: Rc<Component>,
+    /// Host-owned initial reference plus the plugin's explicit COM owner.
+    references: Cell<u32>,
+    /// Whether a reference-count callback found the handler lock held.
+    locked: Cell<bool>,
+    /// Whether a reference-count callback found mutable DSP admitted.
+    audio_busy: Cell<bool>,
+    /// Whether restart detaches itself, making dispatch release the last plugin-owned COM reference.
+    remove_on_restart: Cell<bool>,
+    /// Number of restart calls received while the raw handler remained current.
+    restarts: Cell<usize>,
+}
+
+impl Default for RestartEvidence {
+    /// Starts with a successful idle host and empty independent observations.
+    fn default() -> Self {
+        Self {
+            events: RefCell::new(Vec::new()),
+            action: RefCell::new(None),
+            depth: Cell::new(0),
+            maximum_depth: Cell::new(0),
+            locked: Cell::new(false),
+            audio_busy: Cell::new(false),
+            result: Cell::new(kResultOk),
+        }
+    }
+}
+
+impl Class for RecordingHandler {
+    type Interfaces = (IComponentHandler,);
+}
+
+impl IComponentHandlerTrait for RecordingHandler {
+    unsafe fn beginEdit(&self, _: u32) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn performEdit(&self, _: u32, _: f64) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn endEdit(&self, _: u32) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn restartComponent(&self, flags: i32) -> tresult {
+        let Some(component) = self.component.upgrade() else {
+            return kResultFalse;
+        };
+        self.evidence.depth.set(self.evidence.depth.get() + 1);
+        self.evidence
+            .maximum_depth
+            .set(self.evidence.maximum_depth.get().max(self.evidence.depth.get()));
+        self.evidence
+            .locked
+            .set(self.evidence.locked.get() || component.handler.try_lock().is_err());
+        self.evidence
+            .audio_busy
+            .set(self.evidence.audio_busy.get() || component.audio.try_with(|_| ()).is_none());
+        // SAFETY: the component remains live on this host UI callback's stack, and report getters borrow no DSP.
+        let (latency, tail) = unsafe { (component.getLatencySamples(), component.getTailSamples()) };
+        self.evidence.events.borrow_mut().push(RestartEvent {
+            flags,
+            latency,
+            tail,
+            maximum_frames: component.maximum_frames.load(Ordering::Relaxed),
+            thread: thread::current().id(),
+        });
+        let action = self.evidence.action.borrow().clone();
+        if !self.evidence.locked.get()
+            && !self.evidence.audio_busy.get()
+            && let Some(action) = action
+        {
+            action(&component);
+        }
+        self.evidence.depth.set(self.evidence.depth.get() - 1);
+        self.evidence.result.get()
+    }
+}
+
+impl ReentrantReferenceHandler {
+    /// Nonblocking probes keep regressions bounded before a reference-count callback removes the current handler.
+    fn reenter(&self) {
+        self.locked
+            .set(self.locked.get() || self.component.handler.try_lock().is_err());
+        self.audio_busy
+            .set(self.audio_busy.get() || self.component.audio.try_with(|_| ()).is_none());
+        if !self.locked.get() && !self.audio_busy.get() {
+            // SAFETY: reference-count callbacks are synchronous in this fixture's host UI lifecycle calls.
+            unsafe { self.component.setComponentHandler(std::ptr::null_mut()) };
+        }
+    }
+}
+
 /// Builds fully allocated zero-initialized scalar callback metadata without invoking native DSP preparation.
 fn process_data(bus: *mut AudioBusBuffers, frames: i32) -> ProcessData {
     // SAFETY: every field is an integer, float, raw pointer, or nullable C handle, for which zero is valid.
@@ -278,117 +435,6 @@ fn admission_releases_after_nested_rejection_and_unwind() {
     assert!(audio.try_with(Imager::reset).is_some());
 }
 
-/// A host reentry hook is cloned outside its short evidence borrow before production code runs.
-type RestartAction = Rc<dyn Fn(&Component)>;
-
-/// One restart records the completely published lifecycle report and its actual callback thread.
-#[derive(Debug)]
-struct RestartEvent {
-    /// Exact SDK restart bitmask received from the component.
-    flags: i32,
-    /// Published group delay at callback entry.
-    latency: u32,
-    /// Published finite tail at callback entry.
-    tail: u32,
-    /// Published maximum block size at callback entry.
-    maximum_frames: i32,
-    /// Host-designated UI callback thread, independently of component construction.
-    thread: ThreadId,
-}
-
-/// Shared observations remain live after temporary COM owners and replaced handlers are released.
-struct RestartEvidence {
-    /// Completed callback-entry observations.
-    events: RefCell<Vec<RestartEvent>>,
-    /// Optional host reentry executed without retaining an evidence borrow.
-    action: RefCell<Option<RestartAction>>,
-    /// Number of host restart calls currently on the stack.
-    depth: Cell<usize>,
-    /// Largest nested restart depth observed.
-    maximum_depth: Cell<usize>,
-    /// Whether any callback encountered the plugin's handler mutex locked.
-    locked: Cell<bool>,
-    /// Whether any callback encountered mutable DSP admission held.
-    audio_busy: Cell<bool>,
-    /// Result returned to the plugin, including explicit host rejection.
-    result: Cell<tresult>,
-}
-
-impl Default for RestartEvidence {
-    /// Starts with a successful idle host and empty independent observations.
-    fn default() -> Self {
-        Self {
-            events: RefCell::new(Vec::new()),
-            action: RefCell::new(None),
-            depth: Cell::new(0),
-            maximum_depth: Cell::new(0),
-            locked: Cell::new(false),
-            audio_busy: Cell::new(false),
-            result: Cell::new(kResultOk),
-        }
-    }
-}
-
-/// A real headless COM handler observes reports and can synchronously reenter host-facing lifecycle calls.
-struct RecordingHandler {
-    /// Weak ownership prevents a cycle through the component's retained handler.
-    component: Weak<Component>,
-    /// Independent host observations and reentry script.
-    evidence: Rc<RestartEvidence>,
-}
-
-impl Class for RecordingHandler {
-    type Interfaces = (IComponentHandler,);
-}
-
-impl IComponentHandlerTrait for RecordingHandler {
-    unsafe fn beginEdit(&self, _: u32) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn performEdit(&self, _: u32, _: f64) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn endEdit(&self, _: u32) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn restartComponent(&self, flags: i32) -> tresult {
-        let Some(component) = self.component.upgrade() else {
-            return kResultFalse;
-        };
-        self.evidence.depth.set(self.evidence.depth.get() + 1);
-        self.evidence
-            .maximum_depth
-            .set(self.evidence.maximum_depth.get().max(self.evidence.depth.get()));
-        self.evidence
-            .locked
-            .set(self.evidence.locked.get() || component.handler.try_lock().is_err());
-        self.evidence
-            .audio_busy
-            .set(self.evidence.audio_busy.get() || component.audio.try_with(|_| ()).is_none());
-        // SAFETY: the component remains live on this host UI callback's stack, and report getters borrow no DSP.
-        let (latency, tail) = unsafe { (component.getLatencySamples(), component.getTailSamples()) };
-        self.evidence.events.borrow_mut().push(RestartEvent {
-            flags,
-            latency,
-            tail,
-            maximum_frames: component.maximum_frames.load(Ordering::Relaxed),
-            thread: thread::current().id(),
-        });
-        let action = self.evidence.action.borrow().clone();
-        if !self.evidence.locked.get()
-            && !self.evidence.audio_busy.get()
-            && let Some(action) = action
-        {
-            action(&component);
-        }
-        self.evidence.depth.set(self.evidence.depth.get() - 1);
-        self.evidence.result.get()
-    }
-}
-
 /// Creates a retained headless host handler without opening a view or requiring editor features.
 fn recording_handler(component: &Rc<Component>, evidence: &Rc<RestartEvidence>) -> ComPtr<IComponentHandler> {
     ComWrapper::new(RecordingHandler {
@@ -609,39 +655,6 @@ fn continuous_reentry_is_bounded_and_preserves_pending_work_for_the_next_ui_call
     assert_restart_safety(&evidence);
 }
 
-/// Stack-owned COM storage permits `AddRef` and `Release` reentry without a fixture lifetime cycle.
-#[repr(C)]
-struct ReentrantReferenceHandler {
-    /// First-field ABI interface remains live until the test clears every plugin reference.
-    interface: IComponentHandler,
-    /// Component remains live while any fixture callback executes.
-    component: Rc<Component>,
-    /// Host-owned initial reference plus the plugin's explicit COM owner.
-    references: Cell<u32>,
-    /// Whether a reference-count callback found the handler lock held.
-    locked: Cell<bool>,
-    /// Whether a reference-count callback found mutable DSP admitted.
-    audio_busy: Cell<bool>,
-    /// Whether restart detaches itself, making dispatch release the last plugin-owned COM reference.
-    remove_on_restart: Cell<bool>,
-    /// Number of restart calls received while the raw handler remained current.
-    restarts: Cell<usize>,
-}
-
-impl ReentrantReferenceHandler {
-    /// Nonblocking probes keep regressions bounded before a reference-count callback removes the current handler.
-    fn reenter(&self) {
-        self.locked
-            .set(self.locked.get() || self.component.handler.try_lock().is_err());
-        self.audio_busy
-            .set(self.audio_busy.get() || self.component.audio.try_with(|_| ()).is_none());
-        if !self.locked.get() && !self.audio_busy.get() {
-            // SAFETY: reference-count callbacks are synchronous in this fixture's host UI lifecycle calls.
-            unsafe { self.component.setComponentHandler(std::ptr::null_mut()) };
-        }
-    }
-}
-
 /// Borrows the fixture through the first repr(C) interface, whose storage the test retains throughout every call.
 unsafe fn reference_fixture<'a>(this: *mut FUnknown) -> &'a ReentrantReferenceHandler {
     // SAFETY: this vtable is installed only in the live stack-owned fixture below.
@@ -699,19 +712,6 @@ unsafe extern "system" fn reference_restart(this: *mut IComponentHandler, _: i32
     }
     kResultOk
 }
-
-/// Raw host vtable permits reference-count behavior that the automatic Rust COM wrapper cannot script.
-const REENTRANT_REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl {
-    base: FUnknownVtbl {
-        queryInterface: reference_query,
-        addRef: reference_add,
-        release: reference_release,
-    },
-    beginEdit: reference_edit,
-    performEdit: reference_perform,
-    endEdit: reference_edit,
-    restartComponent: reference_restart,
-};
 
 #[test]
 fn handler_reference_callbacks_replace_safely_and_pending_notifications_follow_the_current_handler() {

@@ -37,20 +37,6 @@ struct Observation {
     analysis_status: image_control_dsp::AnalysisStatus,
 }
 
-impl Observation {
-    /// Reads independent atomics and detached immutable settings without a GUI borrow.
-    fn read(parameters: &Parameters, shared: &SharedState) -> Self {
-        Self {
-            parameters: std::array::from_fn(|id| parameters.get(id as u32).map(f64::to_bits)),
-            restore_generation: parameters.restore_generation(),
-            display: shared.display_preferences(),
-            layout: parameters.layout.preferences(),
-            size: parameters.layout.snapshot(),
-            analysis_status: shared.analysis_status(),
-        }
-    }
-}
-
 impl Recipe for ControlRefresh {
     type Output = Message;
 
@@ -93,6 +79,20 @@ impl Recipe for ControlRefresh {
                 std::future::ready(changed.then_some(Message::Refresh))
             })
             .boxed()
+    }
+}
+
+impl Observation {
+    /// Reads independent atomics and detached immutable settings without a GUI borrow.
+    fn read(parameters: &Parameters, shared: &SharedState) -> Self {
+        Self {
+            parameters: std::array::from_fn(|id| parameters.get(id as u32).map(f64::to_bits)),
+            restore_generation: parameters.restore_generation(),
+            display: shared.display_preferences(),
+            layout: parameters.layout.preferences(),
+            size: parameters.layout.snapshot(),
+            analysis_status: shared.analysis_status(),
+        }
     }
 }
 

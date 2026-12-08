@@ -26,21 +26,6 @@ pub fn module_library_path() -> io::Result<PathBuf> {
     Ok(profile_folder.join("examples").join(file_name))
 }
 
-/// Resolves the Cargo profile folder (`<target>/<profile>`) across both `<profile>/deps/<exe>`
-/// and Cargo 1.100's `<profile>/build/<pkg>/<hash>/out/<exe>` build-dir layouts.
-fn profile_folder(executable: &Path) -> Option<&Path> {
-    let direct = executable.parent()?.parent()?;
-    if direct
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "build")
-    {
-        return direct.parent()?.parent()?.parent();
-    }
-    Some(direct)
-}
-
 /// Creates the bundle `<folder>/<name>.vst3` around a copy of the `module` example library and returns its path.
 ///
 /// Each bundle holds its own copy, so bundles with different names load as separate modules.
@@ -71,6 +56,21 @@ pub fn create_bundle(folder: &Path, name: &str) -> io::Result<PathBuf> {
         std::fs::write(contents.join("Info.plist"), info_plist(name))?;
     }
     Ok(bundle)
+}
+
+/// Resolves the Cargo profile folder (`<target>/<profile>`) across both `<profile>/deps/<exe>`
+/// and Cargo 1.100's `<profile>/build/<pkg>/<hash>/out/<exe>` build-dir layouts.
+fn profile_folder(executable: &Path) -> Option<&Path> {
+    let direct = executable.parent()?.parent()?;
+    if direct
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == "build")
+    {
+        return direct.parent()?.parent()?.parent();
+    }
+    Some(direct)
 }
 
 /// Returns where the library goes inside the bundle contents.

@@ -76,19 +76,22 @@ pub struct SpectralFrameInfo {
     pub last_at_time: bool,
 }
 
-/// Worker-side setup errors, never formatted in an audio callback.
-#[derive(Debug, Error)]
-pub enum AnalysisError {
-    /// Rates must be finite and lie between 8 kHz and 768 kHz inclusive.
-    #[error("unsupported spatial analyzer sample rate")]
-    InvalidRate,
-}
-
 /// Validated level-difference curve, matching the reference midpoint and edge controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StereoPositionCurve {
     exponent: f32,
     scale_decibels: f32,
+}
+
+/// Worker-owned analyzer. Construction allocates. Streaming and reset reuse all internal storage.
+pub struct SpatialAnalyzer {
+    tiers: Vec<AnalysisTier>,
+    history: Vec<[f32; 2]>,
+    points: Vec<SpectralPoint>,
+    curve: StereoPositionCurve,
+    sample_rate: f64,
+    write_index: usize,
+    processed_samples: u64,
 }
 
 /// Unscaled window geometry and reported frequency range for one analysis tier.
@@ -129,15 +132,12 @@ struct AnalyzedBin {
     reassigned_frequency: f32,
 }
 
-/// Worker-owned analyzer. Construction allocates. Streaming and reset reuse all internal storage.
-pub struct SpatialAnalyzer {
-    tiers: Vec<AnalysisTier>,
-    history: Vec<[f32; 2]>,
-    points: Vec<SpectralPoint>,
-    curve: StereoPositionCurve,
-    sample_rate: f64,
-    write_index: usize,
-    processed_samples: u64,
+/// Worker-side setup errors, never formatted in an audio callback.
+#[derive(Debug, Error)]
+pub enum AnalysisError {
+    /// Rates must be finite and lie between 8 kHz and 768 kHz inclusive.
+    #[error("unsupported spatial analyzer sample rate")]
+    InvalidRate,
 }
 
 impl SpectralPoint {

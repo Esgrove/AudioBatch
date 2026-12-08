@@ -63,6 +63,67 @@ const WRITE_PROGRESS_END: f32 = 0.85;
 /// Bytes per rendered sample in the temporary file.
 const SAMPLE_BYTES: usize = size_of::<f32>();
 
+/// Settings for processing files through a plugin chain.
+#[derive(Clone)]
+pub struct ProcessingOptions {
+    /// Normalization applied before the first plugin to files without a custom gain, or `None` for no gain.
+    /// Only its target settings are used.
+    pub normalize_before_plugins: Option<NormalizationOptions>,
+    /// Replace an existing output file that is not the source.
+    pub overwrite_existing: bool,
+    /// Disposes of the files a processed output replaces.
+    pub dispose: FileDisposer,
+}
+
+/// Gain selected before the chain and a notice explaining any skipped normalization.
+struct InputGain {
+    linear: f32,
+    notice: Option<String>,
+}
+
+/// Quantized PCM sample and whether the original value exceeded its representable range.
+#[derive(Debug, PartialEq, Eq)]
+struct QuantizedSample {
+    value: i32,
+    saturated: bool,
+}
+
+/// What rendering through the chain produced.
+struct RenderedAudio {
+    /// The rendered samples, interleaved native endian `f32`.
+    file: BufWriter<File>,
+    /// Channels of the rendered audio, the same as the source.
+    channels: u32,
+    /// Sample rate of the source.
+    sample_rate: u32,
+    /// Frames the source decoded to.
+    source_frames: u64,
+    /// Frames written after removing the latency.
+    frames_written: u64,
+    /// Position of the last sample above the silence threshold, or `None` when the output is silent.
+    last_audible_frame: Option<u64>,
+    /// Notice about source packets that failed to decode and were rendered as silence.
+    decode_notice: Option<String>,
+    /// Notice naming the plugins that refused their saved settings and processed with their current ones.
+    settings_notice: Option<String>,
+    /// Reusable interleaved byte buffer for batched block writes.
+    scratch: Vec<u8>,
+}
+
+/// Reads the source in blocks of the chain's size, applying the input gain.
+struct SourceBlocks<'a> {
+    /// The source decoder.
+    decoder: &'a mut AudioFileDecoder,
+    /// The decoded chunk not yet passed on, one buffer per channel.
+    pending: Vec<Vec<f32>>,
+    /// Frames of `pending` already passed on.
+    offset: usize,
+    /// Linear gain applied to every sample.
+    gain: f32,
+    /// Whether the decoder has no more chunks.
+    exhausted: bool,
+}
+
 /// Failures before a processed output is committed.
 #[derive(Debug, thiserror::Error)]
 enum ProcessingError {
@@ -137,67 +198,6 @@ enum ProcessingError {
     /// The original could not be preserved in the trash.
     #[error("Could not move a copy of the original file to the system trash")]
     DisposeOriginal,
-}
-
-/// Settings for processing files through a plugin chain.
-#[derive(Clone)]
-pub struct ProcessingOptions {
-    /// Normalization applied before the first plugin to files without a custom gain, or `None` for no gain.
-    /// Only its target settings are used.
-    pub normalize_before_plugins: Option<NormalizationOptions>,
-    /// Replace an existing output file that is not the source.
-    pub overwrite_existing: bool,
-    /// Disposes of the files a processed output replaces.
-    pub dispose: FileDisposer,
-}
-
-/// Gain selected before the chain and a notice explaining any skipped normalization.
-struct InputGain {
-    linear: f32,
-    notice: Option<String>,
-}
-
-/// Quantized PCM sample and whether the original value exceeded its representable range.
-#[derive(Debug, PartialEq, Eq)]
-struct QuantizedSample {
-    value: i32,
-    saturated: bool,
-}
-
-/// What rendering through the chain produced.
-struct RenderedAudio {
-    /// The rendered samples, interleaved native endian `f32`.
-    file: BufWriter<File>,
-    /// Channels of the rendered audio, the same as the source.
-    channels: u32,
-    /// Sample rate of the source.
-    sample_rate: u32,
-    /// Frames the source decoded to.
-    source_frames: u64,
-    /// Frames written after removing the latency.
-    frames_written: u64,
-    /// Position of the last sample above the silence threshold, or `None` when the output is silent.
-    last_audible_frame: Option<u64>,
-    /// Notice about source packets that failed to decode and were rendered as silence.
-    decode_notice: Option<String>,
-    /// Notice naming the plugins that refused their saved settings and processed with their current ones.
-    settings_notice: Option<String>,
-    /// Reusable interleaved byte buffer for batched block writes.
-    scratch: Vec<u8>,
-}
-
-/// Reads the source in blocks of the chain's size, applying the input gain.
-struct SourceBlocks<'a> {
-    /// The source decoder.
-    decoder: &'a mut AudioFileDecoder,
-    /// The decoded chunk not yet passed on, one buffer per channel.
-    pending: Vec<Vec<f32>>,
-    /// Frames of `pending` already passed on.
-    offset: usize,
-    /// Linear gain applied to every sample.
-    gain: f32,
-    /// Whether the decoder has no more chunks.
-    exhausted: bool,
 }
 
 impl Default for ProcessingOptions {

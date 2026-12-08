@@ -29,6 +29,36 @@ thread_local! {
     static ASIO_OUTPUT_DEVICES: OnceCell<Vec<Device>> = const { OnceCell::new() };
 }
 
+/// The output device, sample rate, and buffer size to open, with `None` for what the device prefers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutputConfig {
+    /// Device name as reported by the audio host, or its default output device.
+    pub device: Option<String>,
+    /// Sample rate in hertz, or the device default.
+    pub sample_rate: Option<u32>,
+    /// Buffer size in frames, or the device default.
+    pub buffer_size: Option<u32>,
+}
+
+/// Sample rates and buffer sizes an output device supports.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceCapabilities {
+    /// Sample rate the device uses by default, in hertz.
+    pub default_sample_rate: u32,
+    /// Supported common sample rates in ascending order, including the default.
+    pub sample_rates: Vec<u32>,
+    /// Supported common buffer sizes in frames, empty when the device does not report a range.
+    pub buffer_sizes: Vec<u32>,
+}
+
+/// Stream settings and sample representation selected together for one output device.
+pub struct SelectedStreamConfig {
+    /// Channels, rate, and buffer size passed to the device stream.
+    pub config: StreamConfig,
+    /// Sample representation required by that stream.
+    pub sample_format: SampleFormat,
+}
+
 /// Failures while selecting an output device or reading its stream configuration.
 #[derive(Debug, Error)]
 pub enum DeviceError {
@@ -73,36 +103,6 @@ pub enum DeviceError {
     /// No configuration has a usable sample rate.
     #[error("The output device does not report a supported sample rate")]
     NoSupportedSampleRate,
-}
-
-/// The output device, sample rate, and buffer size to open, with `None` for what the device prefers.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OutputConfig {
-    /// Device name as reported by the audio host, or its default output device.
-    pub device: Option<String>,
-    /// Sample rate in hertz, or the device default.
-    pub sample_rate: Option<u32>,
-    /// Buffer size in frames, or the device default.
-    pub buffer_size: Option<u32>,
-}
-
-/// Sample rates and buffer sizes an output device supports.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DeviceCapabilities {
-    /// Sample rate the device uses by default, in hertz.
-    pub default_sample_rate: u32,
-    /// Supported common sample rates in ascending order, including the default.
-    pub sample_rates: Vec<u32>,
-    /// Supported common buffer sizes in frames, empty when the device does not report a range.
-    pub buffer_sizes: Vec<u32>,
-}
-
-/// Stream settings and sample representation selected together for one output device.
-pub struct SelectedStreamConfig {
-    /// Channels, rate, and buffer size passed to the device stream.
-    pub config: StreamConfig,
-    /// Sample representation required by that stream.
-    pub sample_format: SampleFormat,
 }
 
 /// Returns the supported sample rates and buffer sizes of the named device, or of the default device.

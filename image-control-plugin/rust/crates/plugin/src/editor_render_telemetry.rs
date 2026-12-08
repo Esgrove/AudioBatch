@@ -10,38 +10,6 @@ use serde::Serialize;
 /// At 240 Hz this retains over four minutes without growing storage during refresh or encoding.
 const MAXIMUM_SAMPLES: usize = 65_536;
 
-/// A counter observation is not a GPU completion fence or physical presentation timestamp.
-#[derive(Serialize)]
-struct RefreshSample {
-    elapsed_seconds: f64,
-    successful_frames: u64,
-    update_seconds: f64,
-    logical_width: f32,
-    logical_height: f32,
-}
-
-/// A successful CPU command-encoding endpoint, not GPU completion or compositor presentation.
-#[derive(Serialize)]
-struct NativeFrameSample {
-    elapsed_seconds: f64,
-    successful_frames: u64,
-    encoding_seconds: f64,
-    physical_plot_width: u32,
-    physical_plot_height: u32,
-}
-
-/// Deterministic four-second triangular UI gesture, shared numerically with the C++ benchmark driver.
-fn sweep_preferences(
-    elapsed: f64,
-    mut preferences: image_control_dsp::DisplayPreferences,
-) -> image_control_dsp::DisplayPreferences {
-    let phase = (elapsed / 4.0).rem_euclid(1.0);
-    let triangle = 1.0 - phase.mul_add(2.0, -1.0).abs();
-    preferences.persistence_seconds = triangle.mul_add(2.4, 0.1) as f32;
-    preferences.contrast = triangle.mul_add(0.8, 0.1) as f32;
-    preferences
-}
-
 /// The editor alone owns this opt-in store. Cached shader programs retain only a weak reference.
 /// Its mutex is never reachable from an audio callback or retained by an analysis worker.
 pub struct FrameSamples {
@@ -60,6 +28,45 @@ pub struct FrameSamples {
     sweep_max_persistence: Option<f32>,
     sweep_min_contrast: Option<f32>,
     sweep_max_contrast: Option<f32>,
+}
+
+/// Dedicated benchmark hosts opt in before loading the plugin, without changing ordinary host behavior.
+#[derive(Serialize)]
+pub(super) struct Recorder {
+    #[serde(skip)]
+    path: PathBuf,
+    #[serde(skip)]
+    started: Instant,
+    #[serde(skip)]
+    native_frames: Arc<Mutex<FrameSamples>>,
+    schema_version: u32,
+    implementation: &'static str,
+    frame_timestamp_kind: &'static str,
+    counter_kind: &'static str,
+    started_unix_seconds: f64,
+    maximum_samples: usize,
+    dropped_samples: u64,
+    samples: Vec<RefreshSample>,
+}
+
+/// A counter observation is not a GPU completion fence or physical presentation timestamp.
+#[derive(Serialize)]
+struct RefreshSample {
+    elapsed_seconds: f64,
+    successful_frames: u64,
+    update_seconds: f64,
+    logical_width: f32,
+    logical_height: f32,
+}
+
+/// A successful CPU command-encoding endpoint, not GPU completion or compositor presentation.
+#[derive(Serialize)]
+struct NativeFrameSample {
+    elapsed_seconds: f64,
+    successful_frames: u64,
+    encoding_seconds: f64,
+    physical_plot_width: u32,
+    physical_plot_height: u32,
 }
 
 impl FrameSamples {
@@ -88,6 +95,26 @@ impl FrameSamples {
     /// No restore, parameter gesture, audio callback, or offscreen render benchmark uses this path.
     pub(crate) fn sweep(&mut self, shared: &image_control_dsp::SharedState) {
         self.sweep_at(shared, self.started.elapsed().as_secs_f64());
+    }
+
+    /// Records only a successfully encoded composite. Locking and timestamps are benchmark-only render work.
+    pub(crate) fn observe(&mut self, started: Instant, successful_frames: u64, physical_size: [u32; 2]) {
+        if self.closed {
+            return;
+        }
+        if self.samples.len() == MAXIMUM_SAMPLES {
+            self.dropped_samples = self.dropped_samples.saturating_add(1);
+            return;
+        }
+        let encoded = Instant::now();
+        let [physical_plot_width, physical_plot_height] = physical_size;
+        self.samples.push(NativeFrameSample {
+            elapsed_seconds: encoded.saturating_duration_since(self.started).as_secs_f64(),
+            successful_frames,
+            encoding_seconds: encoded.saturating_duration_since(started).as_secs_f64(),
+            physical_plot_width,
+            physical_plot_height,
+        });
     }
 
     /// Keeps deterministic gesture generation independently testable
@@ -141,45 +168,6 @@ impl FrameSamples {
                 .map_or(preferences.contrast, |value| value.max(preferences.contrast)),
         );
     }
-
-    /// Records only a successfully encoded composite. Locking and timestamps are benchmark-only render work.
-    pub(crate) fn observe(&mut self, started: Instant, successful_frames: u64, physical_size: [u32; 2]) {
-        if self.closed {
-            return;
-        }
-        if self.samples.len() == MAXIMUM_SAMPLES {
-            self.dropped_samples = self.dropped_samples.saturating_add(1);
-            return;
-        }
-        let encoded = Instant::now();
-        let [physical_plot_width, physical_plot_height] = physical_size;
-        self.samples.push(NativeFrameSample {
-            elapsed_seconds: encoded.saturating_duration_since(self.started).as_secs_f64(),
-            successful_frames,
-            encoding_seconds: encoded.saturating_duration_since(started).as_secs_f64(),
-            physical_plot_width,
-            physical_plot_height,
-        });
-    }
-}
-
-/// Dedicated benchmark hosts opt in before loading the plugin, without changing ordinary host behavior.
-#[derive(Serialize)]
-pub(super) struct Recorder {
-    #[serde(skip)]
-    path: PathBuf,
-    #[serde(skip)]
-    started: Instant,
-    #[serde(skip)]
-    native_frames: Arc<Mutex<FrameSamples>>,
-    schema_version: u32,
-    implementation: &'static str,
-    frame_timestamp_kind: &'static str,
-    counter_kind: &'static str,
-    started_unix_seconds: f64,
-    maximum_samples: usize,
-    dropped_samples: u64,
-    samples: Vec<RefreshSample>,
 }
 
 impl Recorder {
@@ -299,6 +287,18 @@ impl Recorder {
         serde_json::to_writer(&mut writer, &report).map_err(std::io::Error::other)?;
         writer.flush()
     }
+}
+
+/// Deterministic four-second triangular UI gesture, shared numerically with the C++ benchmark driver.
+fn sweep_preferences(
+    elapsed: f64,
+    mut preferences: image_control_dsp::DisplayPreferences,
+) -> image_control_dsp::DisplayPreferences {
+    let phase = (elapsed / 4.0).rem_euclid(1.0);
+    let triangle = 1.0 - phase.mul_add(2.0, -1.0).abs();
+    preferences.persistence_seconds = triangle.mul_add(2.4, 0.1) as f32;
+    preferences.contrast = triangle.mul_add(0.8, 0.1) as f32;
+    preferences
 }
 
 #[cfg(test)]

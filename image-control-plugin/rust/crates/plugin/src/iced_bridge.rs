@@ -36,61 +36,6 @@ const DISPLAY_INTERVAL: Duration = Duration::from_millis(16);
 #[cfg(target_os = "windows")]
 const PACED_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Failures at the native embedding boundary. None creates a replacement standalone window.
-#[derive(Debug)]
-pub enum EditorError {
-    /// The native parent is null or is not owned by the calling window thread.
-    InvalidParent,
-    /// The host supplied a zero or unrepresentable native size.
-    InvalidSize,
-    /// The call is not on the native parent's UI thread.
-    WrongThread,
-    /// The host supplied a non-positive or non-finite content scale.
-    InvalidScaleFactor,
-    /// The window was destroyed and cannot accept further operations.
-    Closed,
-    /// The host declined an editor-originated resize.
-    ResizeDenied,
-    /// The editor's owned task worker could not be started.
-    Executor(std::io::Error),
-    /// Native window creation, GPU initialization, or a window operation failed.
-    Native(baseview::Error),
-}
-
-impl fmt::Display for EditorError {
-    /// Formats attachment errors outside the audio thread without installing a host-global logger.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidParent => formatter.write_str("the editor requires a live native host parent"),
-            Self::InvalidSize => formatter.write_str("the editor dimensions must be positive native coordinates"),
-            Self::WrongThread => formatter.write_str("the editor must be operated on its native UI thread"),
-            Self::InvalidScaleFactor => formatter.write_str("the editor content scale must be positive and finite"),
-            Self::Closed => formatter.write_str("the embedded editor has been closed"),
-            Self::ResizeDenied => formatter.write_str("the host declined the editor resize"),
-            Self::Executor(error) => write!(formatter, "could not start editor tasks: {error}"),
-            Self::Native(error) => write!(formatter, "could not operate the embedded Iced editor: {error}"),
-        }
-    }
-}
-
-impl Error for EditorError {
-    /// Retains the native failure as a diagnostic source, never printing from plugin code.
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Native(error) => Some(error),
-            Self::Executor(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<baseview::Error> for EditorError {
-    /// Preserves native/GPU failures for the host wrapper's explicit attachment error path.
-    fn from(error: baseview::Error) -> Self {
-        Self::Native(error)
-    }
-}
-
 /// Owns an embedded Iced window and its message endpoint on the parent's native UI thread.
 /// Drop it before releasing the host parent. This type is deliberately neither Send nor Sync.
 pub struct Editor {
@@ -119,6 +64,48 @@ pub struct Editor {
     /// Requests composition-paced paints, stopped before the child can be destroyed.
     #[cfg(target_os = "windows")]
     frame_pacer: RefCell<Option<frame_pacer::FramePacer>>,
+}
+
+/// Gives Iced controls logical resize coordinates while preserving native coordinates at the VST3 boundary.
+/// The shared size is read without borrowing either the active Iced state or the baseview window.
+struct LogicalBinding {
+    /// Host binding takes platform-native dimensions and owns balanced parameter gestures.
+    native: Rc<dyn EditorBinding>,
+    /// Native DPI follows the live child, rather than an unrelated host fallback or backing-pixel guess.
+    window_size: iced_baseview::shell::SharedWindowSize,
+    /// Independent file-worker joins are retired without waiting for program-state destruction.
+    shutdowns: Rc<RefCell<Vec<crate::params::EditorShutdown>>>,
+    /// Native close rejects registration even before or during reentrant host gesture cleanup.
+    open: Rc<Cell<bool>>,
+}
+
+/// Main-thread host callbacks use the same Rc as parameter gestures, never an Arc/Send COM proxy.
+struct EditorHost {
+    /// The host wrapper owns the actual UI-thread interface implementation.
+    binding: Rc<dyn EditorBinding>,
+    /// Suppresses late requests when the native window is being destroyed.
+    open: Rc<Cell<bool>>,
+}
+
+/// Failures at the native embedding boundary. None creates a replacement standalone window.
+#[derive(Debug)]
+pub enum EditorError {
+    /// The native parent is null or is not owned by the calling window thread.
+    InvalidParent,
+    /// The host supplied a zero or unrepresentable native size.
+    InvalidSize,
+    /// The call is not on the native parent's UI thread.
+    WrongThread,
+    /// The host supplied a non-positive or non-finite content scale.
+    InvalidScaleFactor,
+    /// The window was destroyed and cannot accept further operations.
+    Closed,
+    /// The host declined an editor-originated resize.
+    ResizeDenied,
+    /// The editor's owned task worker could not be started.
+    Executor(std::io::Error),
+    /// Native window creation, GPU initialization, or a window operation failed.
+    Native(baseview::Error),
 }
 
 impl Editor {
@@ -358,19 +345,6 @@ impl Drop for Editor {
     }
 }
 
-/// Gives Iced controls logical resize coordinates while preserving native coordinates at the VST3 boundary.
-/// The shared size is read without borrowing either the active Iced state or the baseview window.
-struct LogicalBinding {
-    /// Host binding takes platform-native dimensions and owns balanced parameter gestures.
-    native: Rc<dyn EditorBinding>,
-    /// Native DPI follows the live child, rather than an unrelated host fallback or backing-pixel guess.
-    window_size: iced_baseview::shell::SharedWindowSize,
-    /// Independent file-worker joins are retired without waiting for program-state destruction.
-    shutdowns: Rc<RefCell<Vec<crate::params::EditorShutdown>>>,
-    /// Native close rejects registration even before or during reentrant host gesture cleanup.
-    open: Rc<Cell<bool>>,
-}
-
 impl EditorBinding for LogicalBinding {
     fn register_shutdown(&self, shutdown: crate::params::EditorShutdown) {
         if self.open.get() && self.native.is_open() {
@@ -422,6 +396,61 @@ impl EditorBinding for LogicalBinding {
     }
 }
 
+impl HostCallbacks for EditorHost {
+    /// Negotiates editor-originated dimensions in native units before baseview commits its resize.
+    fn request_resize(&mut self, new_size: WindowSize) -> Result<(), HandlerError> {
+        if !self.open.get() {
+            return Err(EditorError::Closed.into());
+        }
+        let size = NativeSize::<u32>::from(new_size);
+        validate_size(size.width, size.height)?;
+        if self.binding.request_resize(size.width, size.height) {
+            Ok(())
+        } else {
+            Err(EditorError::ResizeDenied.into())
+        }
+    }
+
+    /// Marks an unexpectedly destroyed child closed without dispatching callbacks into a removed editor.
+    fn destroyed(&mut self) {
+        self.open.set(false);
+    }
+}
+
+impl fmt::Display for EditorError {
+    /// Formats attachment errors outside the audio thread without installing a host-global logger.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidParent => formatter.write_str("the editor requires a live native host parent"),
+            Self::InvalidSize => formatter.write_str("the editor dimensions must be positive native coordinates"),
+            Self::WrongThread => formatter.write_str("the editor must be operated on its native UI thread"),
+            Self::InvalidScaleFactor => formatter.write_str("the editor content scale must be positive and finite"),
+            Self::Closed => formatter.write_str("the embedded editor has been closed"),
+            Self::ResizeDenied => formatter.write_str("the host declined the editor resize"),
+            Self::Executor(error) => write!(formatter, "could not start editor tasks: {error}"),
+            Self::Native(error) => write!(formatter, "could not operate the embedded Iced editor: {error}"),
+        }
+    }
+}
+
+impl Error for EditorError {
+    /// Retains the native failure as a diagnostic source, never printing from plugin code.
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            Self::Executor(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<baseview::Error> for EditorError {
+    /// Preserves native/GPU failures for the host wrapper's explicit attachment error path.
+    fn from(error: baseview::Error) -> Self {
+        Self::Native(error)
+    }
+}
+
 /// Bounds logical user geometry before DPI conversion. macOS host coordinates remain points at every backing scale.
 fn logical_resize_size(width: u32, height: u32, scale: f64, physical: bool) -> Option<(u32, u32)> {
     if !scale.is_finite() || scale <= 0.0 || width == 0 || height == 0 {
@@ -444,35 +473,6 @@ fn logical_resize_size(width: u32, height: u32, scale: f64, physical: bool) -> O
             crate::editor_geometry::MAX_EDITOR_SIZE.1,
         )?,
     ))
-}
-
-/// Main-thread host callbacks use the same Rc as parameter gestures, never an Arc/Send COM proxy.
-struct EditorHost {
-    /// The host wrapper owns the actual UI-thread interface implementation.
-    binding: Rc<dyn EditorBinding>,
-    /// Suppresses late requests when the native window is being destroyed.
-    open: Rc<Cell<bool>>,
-}
-
-impl HostCallbacks for EditorHost {
-    /// Negotiates editor-originated dimensions in native units before baseview commits its resize.
-    fn request_resize(&mut self, new_size: WindowSize) -> Result<(), HandlerError> {
-        if !self.open.get() {
-            return Err(EditorError::Closed.into());
-        }
-        let size = NativeSize::<u32>::from(new_size);
-        validate_size(size.width, size.height)?;
-        if self.binding.request_resize(size.width, size.height) {
-            Ok(())
-        } else {
-            Err(EditorError::ResizeDenied.into())
-        }
-    }
-
-    /// Marks an unexpectedly destroyed child closed without dispatching callbacks into a removed editor.
-    fn destroyed(&mut self) {
-        self.open.set(false);
-    }
 }
 
 /// Bounds native dimensions before casting into the host's signed rectangle coordinates.

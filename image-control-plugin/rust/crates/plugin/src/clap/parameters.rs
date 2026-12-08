@@ -23,6 +23,80 @@ use crate::params::{
 /// This policy bounds work even for pathological hosts independently of their block size.
 pub(super) const MAXIMUM_INPUT_EVENTS: usize = 4096;
 
+impl PluginMainThreadParams for MainThread<'_> {
+    /// Reports the fixed append-only registry size.
+    fn count(&self) -> u32 {
+        PARAMETER_COUNT as u32
+    }
+
+    /// Writes stable numeric ids and plain-unit ranges, rather than VST3 normalized host values.
+    fn get_info(&self, index: u32, writer: &mut ParamInfoWriter) {
+        if let Some(spec) = parameter_spec(index) {
+            writer.set(&info(spec));
+        }
+    }
+
+    /// Reads independent parameter atomics without borrowing DSP or GUI state.
+    fn get_value(&self, id: ClapId) -> Option<f64> {
+        let spec = parameter_spec(id.get())?;
+        Some(spec.normalized_to_plain(self.shared.instance.parameters.get(id.get())?))
+    }
+
+    /// Uses the same units, muted-gain labels, and signed pan labels as the existing editor.
+    fn value_to_text(&self, id: ClapId, value: f64, writer: &mut ParamDisplayWriter) -> std::fmt::Result {
+        let spec = parameter_spec(id.get())
+            .filter(|_| value.is_finite())
+            .ok_or(std::fmt::Error)?;
+        writer.write_str(&spec.format(spec.plain_to_normalized(value)))
+    }
+
+    /// Parses finite range-checked text using the shared registry and returns CLAP plain units.
+    fn text_to_value(&self, id: ClapId, text: &CStr) -> Option<f64> {
+        let spec = parameter_spec(id.get())?;
+        Some(spec.normalized_to_plain(spec.parse(text.to_str().ok()?)?))
+    }
+
+    /// Applies stopped automation without touching unprepared DSP history.
+    fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
+        let _ = apply_events(&self.shared.instance.parameters, input, None);
+        #[cfg(feature = "editor")]
+        self.shared.edits.flush(output, &self.shared.instance.parameters);
+        #[cfg(not(feature = "editor"))]
+        let _ = output;
+    }
+}
+
+impl PluginAudioProcessorParams for AudioProcessor<'_> {
+    /// Applies active flushes through atomics only, with the next audio block sampling the new targets.
+    fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
+        let _ = apply_events(&self.shared.instance.parameters, input, None);
+        #[cfg(feature = "editor")]
+        self.shared.edits.flush(output, &self.shared.instance.parameters);
+        #[cfg(not(feature = "editor"))]
+        let _ = output;
+    }
+}
+
+impl PluginStateImpl for MainThread<'_> {
+    /// Serializes the common versioned JSON document without a format-specific envelope.
+    fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
+        let instance = &self.shared.instance;
+        let bytes = crate::state::save_bytes(&instance.parameters, &instance.shared, &instance.geometry)?;
+        write_state(output, &bytes)
+    }
+
+    /// Validates the entire bounded payload before atomically publishing independent sound/display fields.
+    fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
+        let bytes = read_state(input)?;
+        let instance = &self.shared.instance;
+        crate::state::restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry)?;
+        if let Some(params) = self.host.get_extension::<HostParams>() {
+            params.rescan(&self.host, ParamRescanFlags::VALUES);
+        }
+        Ok(())
+    }
+}
+
 /// Converts only finite plain-unit host values, never permitting NaN to enter the registry conversion.
 pub(super) fn apply_plain(parameters: &Parameters, id: u32, value: f64) -> bool {
     let Some(spec) = parameter_spec(id).filter(|_| value.is_finite()) else {
@@ -91,60 +165,6 @@ pub(super) fn info(spec: ParameterSpec) -> ParamInfo<'static> {
     }
 }
 
-impl PluginMainThreadParams for MainThread<'_> {
-    /// Reports the fixed append-only registry size.
-    fn count(&self) -> u32 {
-        PARAMETER_COUNT as u32
-    }
-
-    /// Writes stable numeric ids and plain-unit ranges, rather than VST3 normalized host values.
-    fn get_info(&self, index: u32, writer: &mut ParamInfoWriter) {
-        if let Some(spec) = parameter_spec(index) {
-            writer.set(&info(spec));
-        }
-    }
-
-    /// Reads independent parameter atomics without borrowing DSP or GUI state.
-    fn get_value(&self, id: ClapId) -> Option<f64> {
-        let spec = parameter_spec(id.get())?;
-        Some(spec.normalized_to_plain(self.shared.instance.parameters.get(id.get())?))
-    }
-
-    /// Uses the same units, muted-gain labels, and signed pan labels as the existing editor.
-    fn value_to_text(&self, id: ClapId, value: f64, writer: &mut ParamDisplayWriter) -> std::fmt::Result {
-        let spec = parameter_spec(id.get())
-            .filter(|_| value.is_finite())
-            .ok_or(std::fmt::Error)?;
-        writer.write_str(&spec.format(spec.plain_to_normalized(value)))
-    }
-
-    /// Parses finite range-checked text using the shared registry and returns CLAP plain units.
-    fn text_to_value(&self, id: ClapId, text: &CStr) -> Option<f64> {
-        let spec = parameter_spec(id.get())?;
-        Some(spec.normalized_to_plain(spec.parse(text.to_str().ok()?)?))
-    }
-
-    /// Applies stopped automation without touching unprepared DSP history.
-    fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
-        let _ = apply_events(&self.shared.instance.parameters, input, None);
-        #[cfg(feature = "editor")]
-        self.shared.edits.flush(output, &self.shared.instance.parameters);
-        #[cfg(not(feature = "editor"))]
-        let _ = output;
-    }
-}
-
-impl PluginAudioProcessorParams for AudioProcessor<'_> {
-    /// Applies active flushes through atomics only, with the next audio block sampling the new targets.
-    fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
-        let _ = apply_events(&self.shared.instance.parameters, input, None);
-        #[cfg(feature = "editor")]
-        self.shared.edits.flush(output, &self.shared.instance.parameters);
-        #[cfg(not(feature = "editor"))]
-        let _ = output;
-    }
-}
-
 /// Writes bounded progress explicitly because CLAP hosts may transfer partial stream chunks.
 fn write_state(output: &mut impl Write, bytes: &[u8]) -> Result<(), PluginError> {
     let mut remaining = bytes;
@@ -182,26 +202,6 @@ fn read_state(input: &mut impl Read) -> Result<Vec<u8>, PluginError> {
     }
     bytes.truncate(length);
     Ok(bytes)
-}
-
-impl PluginStateImpl for MainThread<'_> {
-    /// Serializes the common versioned JSON document without a format-specific envelope.
-    fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
-        let instance = &self.shared.instance;
-        let bytes = crate::state::save_bytes(&instance.parameters, &instance.shared, &instance.geometry)?;
-        write_state(output, &bytes)
-    }
-
-    /// Validates the entire bounded payload before atomically publishing independent sound/display fields.
-    fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
-        let bytes = read_state(input)?;
-        let instance = &self.shared.instance;
-        crate::state::restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry)?;
-        if let Some(params) = self.host.get_extension::<HostParams>() {
-            params.rescan(&self.host, ParamRescanFlags::VALUES);
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

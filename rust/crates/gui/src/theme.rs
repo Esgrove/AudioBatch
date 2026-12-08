@@ -14,30 +14,6 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
 use gpui_kit::{AnyView, App, Context, Hsla, Rgba, SharedString, Subscription, Window, hsla, rgba};
 
-/// Proportional text font.
-pub const TEXT_FONT: &str = "Roboto";
-
-/// Monospaced font for tabular values.
-pub const MONO_FONT: &str = "Roboto Mono";
-
-/// Base font size used by the GPUI theme.
-const THEME_FONT_SIZE: f32 = 15.0;
-
-/// Monospaced font size used by the GPUI theme.
-const THEME_MONO_FONT_SIZE: f32 = 14.0;
-
-/// General corner radius used by the GPUI theme.
-const THEME_RADIUS: usize = 4;
-
-/// Large corner radius used by the GPUI theme.
-const THEME_RADIUS_LG: usize = 6;
-
-/// Roboto Regular, from the repository's shared assets.
-const ROBOTO: &[u8] = include_bytes!("../../../../assets/Roboto-Regular.ttf");
-
-/// Roboto Mono Regular, from the repository's shared assets.
-const ROBOTO_MONO: &[u8] = include_bytes!("../../../../assets/RobotoMono-Regular.ttf");
-
 /// Palette colors shared by the GPUI theme and custom views.
 pub mod palette {
     use super::PaletteColor;
@@ -105,6 +81,30 @@ pub mod palette {
     /// Orange red, used for the loudness curve.
     pub const ORANGE_RED: PaletteColor = PaletteColor::new("#FF4500");
 }
+
+/// Proportional text font.
+pub const TEXT_FONT: &str = "Roboto";
+
+/// Monospaced font for tabular values.
+pub const MONO_FONT: &str = "Roboto Mono";
+
+/// Base font size used by the GPUI theme.
+const THEME_FONT_SIZE: f32 = 15.0;
+
+/// Monospaced font size used by the GPUI theme.
+const THEME_MONO_FONT_SIZE: f32 = 14.0;
+
+/// General corner radius used by the GPUI theme.
+const THEME_RADIUS: usize = 4;
+
+/// Large corner radius used by the GPUI theme.
+const THEME_RADIUS_LG: usize = 6;
+
+/// Roboto Regular, from the repository's shared assets.
+const ROBOTO: &[u8] = include_bytes!("../../../../assets/Roboto-Regular.ttf");
+
+/// Roboto Mono Regular, from the repository's shared assets.
+const ROBOTO_MONO: &[u8] = include_bytes!("../../../../assets/RobotoMono-Regular.ttf");
 
 /// A palette color, written once as a `#RRGGBB` or `#RRGGBBAA` literal.
 ///

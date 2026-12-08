@@ -83,31 +83,6 @@ const STREAM_IDLE_TIMEOUT: Duration = Duration::from_millis(300);
 /// Control-side interval while native callback closures finish releasing their pinned captures.
 const CAPTURE_RETIRE_POLL_INTERVAL: Duration = Duration::from_micros(50);
 
-/// Failures while preparing a player on its owning thread.
-#[derive(Debug, Error)]
-pub enum PlayerError {
-    /// The output device or requested configuration is unavailable.
-    #[error(transparent)]
-    Device(#[from] DeviceError),
-    /// The operating system could not start the decode worker.
-    #[error("Could not start the decode thread")]
-    DecodeThread(#[source] std::io::Error),
-}
-
-/// Failures while opening and starting the output stream on the player's thread.
-#[derive(Debug, Error)]
-enum OutputStreamError {
-    /// The device's sample format has no renderer.
-    #[error("Unsupported output sample format {0}")]
-    UnsupportedSampleFormat(SampleFormat),
-    /// The device could not open the configured output stream.
-    #[error("Could not open the output stream")]
-    Open(#[source] cpal::Error),
-    /// The opened stream could not start playing.
-    #[error("Could not start the output stream")]
-    Start(#[source] cpal::Error),
-}
-
 /// Read-only view of the playback position, cheap to clone and safe to read from any thread.
 ///
 /// The GUI reads it on every animation frame to draw the playhead without borrowing the player.
@@ -169,98 +144,29 @@ struct CallbackCapture {
     is_error: bool,
 }
 
-impl RendererAccess {
-    /// Keeps the renderer unavailable to any stream until an owner publishes its first epoch.
-    const fn new(renderer: OutputRenderer) -> Self {
-        Self {
-            renderer: CallbackAccess::new(renderer),
-            epoch: AtomicU64::new(0),
-        }
-    }
-
-    /// Settles the captured insert commands with retirement space available, without dropping inserts under exclusion.
-    /// The retire queue holds more entries than the entire command queue, so one application pass suffices.
-    fn flush_insert_changes(&self, insert: &mut InsertControl) -> Vec<Box<dyn PreviewInsert>> {
-        let mut retired = insert.take_retired();
-        self.renderer.with_control(OutputRenderer::apply_insert_changes);
-        retired.extend(insert.take_retired());
-        retired
-    }
-
-    /// Advances the stream identity only after every earlier admitted render callback has returned.
-    /// A delayed callback checks its epoch after admission and cannot consume replacement-stream audio.
-    fn advance_epoch(&self) -> u64 {
-        self.renderer
-            .with_control(|_| {
-                let epoch = self
-                    .epoch
-                    .load(Ordering::Relaxed)
-                    .checked_add(1)
-                    .expect("stream epoch exhausted");
-                self.epoch.store(epoch, Ordering::Release);
-                epoch
-            })
-            .expect("live player renderer")
-    }
+/// Failures while preparing a player on its owning thread.
+#[derive(Debug, Error)]
+pub enum PlayerError {
+    /// The output device or requested configuration is unavailable.
+    #[error(transparent)]
+    Device(#[from] DeviceError),
+    /// The operating system could not start the decode worker.
+    #[error("Could not start the decode thread")]
+    DecodeThread(#[source] std::io::Error),
 }
 
-impl StreamCapture {
-    /// Pins all callback captures on the control thread before native stream construction can retain them.
-    const fn new(renderer: Arc<RendererAccess>, epoch: u64, errors: StreamErrors) -> Self {
-        Self {
-            renderer,
-            epoch,
-            errors: CallbackAccess::new(errors),
-            render_released: AtomicBool::new(false),
-            error_released: AtomicBool::new(false),
-        }
-    }
-
-    /// Closes error publication and destroys its owned transport state on the player's thread.
-    fn close(&self) {
-        drop(self.errors.retire());
-    }
-
-    /// Forwards native errors only while this stream remains current.
-    /// Owned-error destruction on rejection is part of the separately diagnosed error callback boundary.
-    #[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
-    fn report(&self, error: cpal::Error) {
-        self.errors.try_with_if(
-            || self.renderer.epoch.load(Ordering::Acquire) == self.epoch,
-            |errors| errors.report(error),
-        );
-    }
-
-    /// Confirms backend ownership is completely gone before freeing the owner pin.
-    fn released(capture: &Arc<Self>) -> bool {
-        capture.render_released.load(Ordering::Acquire)
-            && capture.error_released.load(Ordering::Acquire)
-            && Arc::strong_count(capture) == 1
-    }
-}
-
-impl CallbackCapture {
-    /// Keeps the whole acknowledged capture in the backend closure rather than capturing only its Arc field.
-    fn render<T: SizedSample + FromSample<f32>>(&self, output: &mut [T]) {
-        render_typed_callback(&self.capture.renderer, self.capture.epoch, output);
-    }
-
-    /// Forwards through this stream's drained error-publication gate.
-    fn report(&self, error: cpal::Error) {
-        self.capture.report(error);
-    }
-}
-
-impl Drop for CallbackCapture {
-    fn drop(&mut self) {
-        let released = if self.is_error {
-            &self.capture.error_released
-        } else {
-            &self.capture.render_released
-        };
-        released.store(true, Ordering::Release);
-        // The owner also observes the strong count, so acknowledgement cannot race the field's Arc destruction.
-    }
+/// Failures while opening and starting the output stream on the player's thread.
+#[derive(Debug, Error)]
+enum OutputStreamError {
+    /// The device's sample format has no renderer.
+    #[error("Unsupported output sample format {0}")]
+    UnsupportedSampleFormat(SampleFormat),
+    /// The device could not open the configured output stream.
+    #[error("Could not open the output stream")]
+    Open(#[source] cpal::Error),
+    /// The opened stream could not start playing.
+    #[error("Could not start the output stream")]
+    Start(#[source] cpal::Error),
 }
 
 impl PlayheadHandle {
@@ -730,6 +636,100 @@ impl Drop for Player {
         if let Some(thread) = self.decode_thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl RendererAccess {
+    /// Keeps the renderer unavailable to any stream until an owner publishes its first epoch.
+    const fn new(renderer: OutputRenderer) -> Self {
+        Self {
+            renderer: CallbackAccess::new(renderer),
+            epoch: AtomicU64::new(0),
+        }
+    }
+
+    /// Settles the captured insert commands with retirement space available, without dropping inserts under exclusion.
+    /// The retire queue holds more entries than the entire command queue, so one application pass suffices.
+    fn flush_insert_changes(&self, insert: &mut InsertControl) -> Vec<Box<dyn PreviewInsert>> {
+        let mut retired = insert.take_retired();
+        self.renderer.with_control(OutputRenderer::apply_insert_changes);
+        retired.extend(insert.take_retired());
+        retired
+    }
+
+    /// Advances the stream identity only after every earlier admitted render callback has returned.
+    /// A delayed callback checks its epoch after admission and cannot consume replacement-stream audio.
+    fn advance_epoch(&self) -> u64 {
+        self.renderer
+            .with_control(|_| {
+                let epoch = self
+                    .epoch
+                    .load(Ordering::Relaxed)
+                    .checked_add(1)
+                    .expect("stream epoch exhausted");
+                self.epoch.store(epoch, Ordering::Release);
+                epoch
+            })
+            .expect("live player renderer")
+    }
+}
+
+impl StreamCapture {
+    /// Pins all callback captures on the control thread before native stream construction can retain them.
+    const fn new(renderer: Arc<RendererAccess>, epoch: u64, errors: StreamErrors) -> Self {
+        Self {
+            renderer,
+            epoch,
+            errors: CallbackAccess::new(errors),
+            render_released: AtomicBool::new(false),
+            error_released: AtomicBool::new(false),
+        }
+    }
+
+    /// Closes error publication and destroys its owned transport state on the player's thread.
+    fn close(&self) {
+        drop(self.errors.retire());
+    }
+
+    /// Forwards native errors only while this stream remains current.
+    /// Owned-error destruction on rejection is part of the separately diagnosed error callback boundary.
+    #[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
+    fn report(&self, error: cpal::Error) {
+        self.errors.try_with_if(
+            || self.renderer.epoch.load(Ordering::Acquire) == self.epoch,
+            |errors| errors.report(error),
+        );
+    }
+
+    /// Confirms backend ownership is completely gone before freeing the owner pin.
+    fn released(capture: &Arc<Self>) -> bool {
+        capture.render_released.load(Ordering::Acquire)
+            && capture.error_released.load(Ordering::Acquire)
+            && Arc::strong_count(capture) == 1
+    }
+}
+
+impl CallbackCapture {
+    /// Keeps the whole acknowledged capture in the backend closure rather than capturing only its Arc field.
+    fn render<T: SizedSample + FromSample<f32>>(&self, output: &mut [T]) {
+        render_typed_callback(&self.capture.renderer, self.capture.epoch, output);
+    }
+
+    /// Forwards through this stream's drained error-publication gate.
+    fn report(&self, error: cpal::Error) {
+        self.capture.report(error);
+    }
+}
+
+impl Drop for CallbackCapture {
+    fn drop(&mut self) {
+        let released = if self.is_error {
+            &self.capture.error_released
+        } else {
+            &self.capture.render_released
+        };
+        released.store(true, Ordering::Release);
+        // The owner also observes the strong count, so acknowledgement cannot race the field's Arc destruction.
     }
 }
 

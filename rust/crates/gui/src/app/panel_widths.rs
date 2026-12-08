@@ -50,15 +50,6 @@ const FAST_KEYBOARD_STEP: f32 = 16.0;
 /// Key context shared by the two separately focused preview dividers.
 const WIDTH_KEY_CONTEXT: &str = "PreviewPanelWidth";
 
-/// Which column a divider changes, without changing its sibling's preference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PreviewPanel {
-    /// The leading controls column, controlled by the first divider.
-    Controls,
-    /// The middle information column, controlled by the second divider.
-    Information,
-}
-
 /// One pending native gesture, kept out of persisted settings until release.
 #[derive(Clone, Copy)]
 pub(super) struct PanelWidthDrag {
@@ -114,6 +105,15 @@ struct WidenPreviewPanelFast;
 #[derive(Clone, Default, PartialEq, Eq, Debug, gpui_kit::Action)]
 #[action(namespace = audiobatch)]
 struct ResetPreviewPanelWidth;
+
+/// Which column a divider changes, without changing its sibling's preference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PreviewPanel {
+    /// The leading controls column, controlled by the first divider.
+    Controls,
+    /// The middle information column, controlled by the second divider.
+    Information,
+}
 
 impl Global for PanelWidthBindings {}
 
@@ -281,6 +281,13 @@ impl AppView {
         self.drag_panel_width_at(f32::from(event.event.position.x), content_width, cx);
     }
 
+    /// Commits one completed pointer gesture. Unchanged clicks do not create a settings write.
+    pub(super) fn finish_panel_width_drag(&mut self, cx: &mut Context<Self>) {
+        if let Some(drag) = self.panel_width_drag.take() {
+            self.commit_panel_width(drag.panel, drag.scale, cx);
+        }
+    }
+
     /// Resolves both native drag initiation and subsequent movement from the original pressed geometry.
     fn drag_panel_width_at(&mut self, pointer_x: f32, content_width: f32, cx: &mut Context<Self>) {
         let Some(drag) = self.panel_width_drag else { return };
@@ -290,13 +297,6 @@ impl AppView {
         {
             self.panel_width_drag = Some(PanelWidthDrag { scale, ..drag });
             cx.notify();
-        }
-    }
-
-    /// Commits one completed pointer gesture. Unchanged clicks do not create a settings write.
-    pub(super) fn finish_panel_width_drag(&mut self, cx: &mut Context<Self>) {
-        if let Some(drag) = self.panel_width_drag.take() {
-            self.commit_panel_width(drag.panel, drag.scale, cx);
         }
     }
 

@@ -42,14 +42,6 @@ const RECEIVE_DEADLINE: Duration = Duration::from_secs(2);
 /// Most bytes the running app reads from one launch.
 const MAXIMUM_RECEIVED_BYTES: u64 = 1024 * 1024;
 
-/// What the launch does after looking for a running app.
-pub enum Claim {
-    /// No app was running, so this launch is the app, and receives the paths of later launches here.
-    Primary(Receiver<Vec<PathBuf>>),
-    /// The running app took the paths, so this launch quits.
-    Forwarded,
-}
-
 /// Loopback endpoint and authentication token parsed from the running application's port file.
 struct InstanceEndpoint {
     port: u16,
@@ -61,6 +53,14 @@ struct InstanceEndpoint {
 struct DeadlineReader {
     stream: TcpStream,
     deadline: Instant,
+}
+
+/// What the launch does after looking for a running app.
+pub enum Claim {
+    /// No app was running, so this launch is the app, and receives the paths of later launches here.
+    Primary(Receiver<Vec<PathBuf>>),
+    /// The running app took the paths, so this launch quits.
+    Forwarded,
 }
 
 impl std::io::Read for DeadlineReader {

@@ -23,59 +23,6 @@ use clap_complete::Shell;
 /// Lowest upper limit for the worker count, used on machines with few cores.
 const MINIMUM_WORKER_LIMIT: usize = 64;
 
-/// Formats for the analysis results printed to stdout.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum OutputFormat {
-    /// Aligned columns for reading in a terminal.
-    #[default]
-    Table,
-    /// One header row and one row per file, for spreadsheets.
-    Csv,
-    /// An array with one object per file, for scripts.
-    Json,
-}
-
-/// How the plugin listing arranges the plugins.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum PluginGrouping {
-    /// One alphabetical table.
-    #[default]
-    Name,
-    /// One section per manufacturer.
-    Manufacturer,
-    /// One section per processing type, such as Dynamics or EQ.
-    Type,
-    /// One section per plugin format.
-    Format,
-}
-
-/// Subcommands that run instead of the analysis.
-#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
-pub enum CliCommand {
-    /// Render audio through a saved plugin chain as 16-bit AIFF
-    Process(ProcessArgs),
-
-    /// List the available VST3 and CLAP plugins
-    #[command(name = "list")]
-    List(PluginListing),
-
-    /// Generate shell completion script
-    #[command(name = "completion")]
-    Completion {
-        /// Shell to generate completion for
-        #[arg(value_enum, ignore_case = true)]
-        shell: Shell,
-
-        /// Install completion script to the shell's completion directory
-        #[arg(short = 'I', long)]
-        install: bool,
-
-        /// Print where the completion script was installed
-        #[arg(short = 'v', long)]
-        verbose: bool,
-    },
-}
-
 /// Analyze audio files for sample peak, true peak, and integrated loudness (EBU R128).
 #[derive(Parser, Debug, Clone)]
 #[command(
@@ -211,6 +158,59 @@ pub struct PluginListing {
         default_value_t
     )]
     pub grouping: PluginGrouping,
+}
+
+/// Formats for the analysis results printed to stdout.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum OutputFormat {
+    /// Aligned columns for reading in a terminal.
+    #[default]
+    Table,
+    /// One header row and one row per file, for spreadsheets.
+    Csv,
+    /// An array with one object per file, for scripts.
+    Json,
+}
+
+/// How the plugin listing arranges the plugins.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PluginGrouping {
+    /// One alphabetical table.
+    #[default]
+    Name,
+    /// One section per manufacturer.
+    Manufacturer,
+    /// One section per processing type, such as Dynamics or EQ.
+    Type,
+    /// One section per plugin format.
+    Format,
+}
+
+/// Subcommands that run instead of the analysis.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum CliCommand {
+    /// Render audio through a saved plugin chain as 16-bit AIFF
+    Process(ProcessArgs),
+
+    /// List the available VST3 and CLAP plugins
+    #[command(name = "list")]
+    List(PluginListing),
+
+    /// Generate shell completion script
+    #[command(name = "completion")]
+    Completion {
+        /// Shell to generate completion for
+        #[arg(value_enum, ignore_case = true)]
+        shell: Shell,
+
+        /// Install completion script to the shell's completion directory
+        #[arg(short = 'I', long)]
+        install: bool,
+
+        /// Print where the completion script was installed
+        #[arg(short = 'v', long)]
+        verbose: bool,
+    },
 }
 
 impl CliArgs {

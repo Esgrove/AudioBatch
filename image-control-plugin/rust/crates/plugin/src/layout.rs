@@ -73,9 +73,11 @@ pub struct Sections {
     pub strip_width: f32,
 }
 
-/// Constructs a rectangle without positional tuples at layout call sites.
-pub const fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
-    Rectangle::new(Point::new(x, y), Size::new(width, height))
+/// One measured decision keeps every band's frequency label on the same row.
+#[derive(Clone, Copy, Debug)]
+pub struct BandHeadings {
+    pub inline: bool,
+    pub link_width: f32,
 }
 
 impl Header {
@@ -160,38 +162,6 @@ impl Header {
     }
 }
 
-/// One measured decision keeps every band's frequency label on the same row.
-#[derive(Clone, Copy, Debug)]
-pub struct BandHeadings {
-    pub inline: bool,
-    pub link_width: f32,
-}
-
-impl BandHeadings {
-    /// Uses the rendered strings and faces, so crossover changes can affect fit without editing sound or drafts.
-    pub fn new(strip_width: f32, ranges: &[String; 4]) -> Self {
-        let link_width = super::theme::CHECKBOX_SIZE
-            + BAND_HEADING_GAP
-            + super::theme::text_width("Link", super::theme::TEXT, super::theme::BAND_LINK_SIZE);
-        let available = BAND_INSET.mul_add(-2.0, strip_width);
-        let inline = BAND_NAMES.iter().zip(ranges).all(|(name, range)| {
-            let title = super::theme::text_width(name, super::theme::SEMIBOLD, super::theme::BAND_TITLE_SIZE);
-            let frequency = super::theme::text_width(range, super::theme::TEXT, super::theme::LABEL_SIZE);
-            BAND_HEADING_GAP.mul_add(3.0, title + frequency + BAND_SOLO_SIZE + link_width) <= available
-        });
-        Self { inline, link_width }
-    }
-
-    /// A single-row heading returns its released row to the parameter controls.
-    pub const fn height(self) -> f32 {
-        if self.inline {
-            BAND_SOLO_SIZE
-        } else {
-            BAND_HEADER_HEIGHT * 2.0
-        }
-    }
-}
-
 impl Sections {
     /// Allocates complete slider rows from the actual synchronized heading height.
     pub fn with_band_headings(mut self, headings: BandHeadings) -> Self {
@@ -253,6 +223,36 @@ impl Sections {
             strip_width: (GAP.mul_add(-3.0, width) * 0.25).floor(),
         }
     }
+}
+
+impl BandHeadings {
+    /// Uses the rendered strings and faces, so crossover changes can affect fit without editing sound or drafts.
+    pub fn new(strip_width: f32, ranges: &[String; 4]) -> Self {
+        let link_width = super::theme::CHECKBOX_SIZE
+            + BAND_HEADING_GAP
+            + super::theme::text_width("Link", super::theme::TEXT, super::theme::BAND_LINK_SIZE);
+        let available = BAND_INSET.mul_add(-2.0, strip_width);
+        let inline = BAND_NAMES.iter().zip(ranges).all(|(name, range)| {
+            let title = super::theme::text_width(name, super::theme::SEMIBOLD, super::theme::BAND_TITLE_SIZE);
+            let frequency = super::theme::text_width(range, super::theme::TEXT, super::theme::LABEL_SIZE);
+            BAND_HEADING_GAP.mul_add(3.0, title + frequency + BAND_SOLO_SIZE + link_width) <= available
+        });
+        Self { inline, link_width }
+    }
+
+    /// A single-row heading returns its released row to the parameter controls.
+    pub const fn height(self) -> f32 {
+        if self.inline {
+            BAND_SOLO_SIZE
+        } else {
+            BAND_HEADER_HEIGHT * 2.0
+        }
+    }
+}
+
+/// Constructs a rectangle without positional tuples at layout call sites.
+pub const fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
+    Rectangle::new(Point::new(x, y), Size::new(width, height))
 }
 
 #[cfg(test)]

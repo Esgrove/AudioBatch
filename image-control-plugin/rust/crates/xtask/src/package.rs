@@ -36,6 +36,41 @@ pub fn require_file(path: &Path, description: &str) -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+/// Writes a clean temporary package then publishes it, keeping stale signatures and files out of new builds.
+pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path::PathBuf, Box<dyn Error>> {
+    let destination = context.bundle(format);
+    let parent = destination.parent().ok_or("bundle directory missing")?;
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".image-control-package-")
+        .tempdir_in(parent)?;
+    let staged = staging
+        .path()
+        .join(destination.file_name().ok_or("bundle filename missing")?);
+    if format == PluginFormat::AudioUnit {
+        copy_bundle(&context.au_bundle(), &staged)?;
+    } else {
+        let executable = context.executable(&staged, format)?;
+        std::fs::create_dir_all(executable.parent().ok_or("executable parent missing")?)?;
+        std::fs::copy(context.dynamic_library(), &executable)?;
+        if context.platform == Platform::MacOs {
+            std::fs::write(
+                staged.join("Contents/Info.plist"),
+                info_plist(format, &context.version)?,
+            )?;
+        }
+    }
+    if let Ok(metadata) = std::fs::symlink_metadata(&destination) {
+        if metadata.is_dir() && !metadata.file_type().is_symlink() {
+            std::fs::remove_dir_all(&destination)?;
+        } else {
+            std::fs::remove_file(&destination)?;
+        }
+    }
+    std::fs::rename(staged, &destination)?;
+    Ok(destination)
+}
+
 /// Confirms the sibling AU was configured for this exact archive, version, architecture, and profile.
 fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
     let archive = context.static_library();
@@ -85,41 +120,6 @@ fn cache_value<'a>(cache: &'a str, key: &str) -> Option<&'a str> {
         let (_, value) = entry.split_once('=')?;
         Some(value)
     })
-}
-
-/// Writes a clean temporary package then publishes it, keeping stale signatures and files out of new builds.
-pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path::PathBuf, Box<dyn Error>> {
-    let destination = context.bundle(format);
-    let parent = destination.parent().ok_or("bundle directory missing")?;
-    std::fs::create_dir_all(parent)?;
-    let staging = tempfile::Builder::new()
-        .prefix(".image-control-package-")
-        .tempdir_in(parent)?;
-    let staged = staging
-        .path()
-        .join(destination.file_name().ok_or("bundle filename missing")?);
-    if format == PluginFormat::AudioUnit {
-        copy_bundle(&context.au_bundle(), &staged)?;
-    } else {
-        let executable = context.executable(&staged, format)?;
-        std::fs::create_dir_all(executable.parent().ok_or("executable parent missing")?)?;
-        std::fs::copy(context.dynamic_library(), &executable)?;
-        if context.platform == Platform::MacOs {
-            std::fs::write(
-                staged.join("Contents/Info.plist"),
-                info_plist(format, &context.version)?,
-            )?;
-        }
-    }
-    if let Ok(metadata) = std::fs::symlink_metadata(&destination) {
-        if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            std::fs::remove_dir_all(&destination)?;
-        } else {
-            std::fs::remove_file(&destination)?;
-        }
-    }
-    std::fs::rename(staged, &destination)?;
-    Ok(destination)
 }
 
 /// Copies the native AU wrapper's metadata and resources without retaining obsolete bundle signatures.

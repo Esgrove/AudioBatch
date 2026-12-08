@@ -11,6 +11,107 @@ use super::controls::{analysis_status_text, control_input, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 
+/// Shortcut state with every claim enabled, for checking which key combinations the editor claims.
+const CLAIMING: ShortcutState = ShortcutState {
+    sound_shortcuts_enabled: true,
+    modal_shown: false,
+    band_hovered: true,
+};
+
+/// Records the real editor's host callbacks without creating a native host or GPU device.
+#[derive(Default)]
+struct RecordingBinding {
+    events: RefCell<Vec<(u32, Option<f64>, bool)>>,
+    resizes: RefCell<Vec<Size>>,
+    closed: std::cell::Cell<bool>,
+    close_on_begin: std::cell::Cell<bool>,
+    dirty_notifications: std::cell::Cell<usize>,
+    on_end: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+/// Rejects automation admission while retaining observable gesture edges and attempted writes.
+#[derive(Default)]
+struct RejectingBinding {
+    recorded: RecordingBinding,
+    attempts: RefCell<Vec<(u32, f64)>>,
+}
+
+/// Event-only renderer keeps real production widget tests available in Release as well as Debug.
+/// It is never selected by the editor, and does not rasterize or generate any image.
+struct EventRenderer;
+
+impl EditorBinding for RecordingBinding {
+    fn is_open(&self) -> bool {
+        !self.closed.get()
+    }
+    fn begin_edit(&self, id: u32) {
+        self.events.borrow_mut().push((id, None, true));
+        if self.close_on_begin.get() {
+            self.closed.set(true);
+        }
+    }
+    fn set_value(&self, id: u32, value: f64) {
+        self.events.borrow_mut().push((id, Some(value), false));
+    }
+    fn end_edit(&self, id: u32) {
+        self.events.borrow_mut().push((id, None, false));
+        let callback = self.on_end.borrow_mut().take();
+        if let Some(callback) = callback {
+            callback();
+        }
+    }
+    fn mark_dirty(&self) {
+        self.dirty_notifications.set(self.dirty_notifications.get() + 1);
+    }
+    fn request_resize(&self, width: u32, height: u32) -> bool {
+        self.resizes.borrow_mut().push(Size::new(width as f32, height as f32));
+        true
+    }
+}
+
+impl EditorBinding for RejectingBinding {
+    fn begin_edit(&self, id: u32) {
+        self.recorded.begin_edit(id);
+    }
+    fn set_value(&self, id: u32, value: f64) {
+        self.recorded.set_value(id, value);
+    }
+    fn publish_value(&self, _parameters: &Parameters, id: u32, value: f64) -> bool {
+        self.attempts.borrow_mut().push((id, value));
+        false
+    }
+    fn end_edit(&self, id: u32) {
+        self.recorded.end_edit(id);
+    }
+}
+
+impl iced_widget::graphics::geometry::Renderer for EventRenderer {
+    type Geometry = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Geometry;
+    type Frame = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Frame;
+
+    fn new_frame(&self, bounds: iced::Rectangle) -> Self::Frame {
+        iced_widget::renderer::wgpu::geometry::Frame::new(bounds)
+    }
+
+    fn draw_geometry(&mut self, _: Self::Geometry) {}
+}
+
+impl iced::advanced::Renderer for EventRenderer {
+    fn start_layer(&mut self, _: iced::Rectangle) {}
+    fn end_layer(&mut self) {}
+    fn start_transformation(&mut self, _: iced::Transformation) {}
+    fn end_transformation(&mut self) {}
+    fn fill_quad(&mut self, _: iced::advanced::renderer::Quad, _: impl Into<iced::Background>) {}
+    fn reset(&mut self, _: iced::Rectangle) {}
+    fn allocate_image(
+        &mut self,
+        _: &iced::core::image::Handle,
+        callback: impl FnOnce(Result<iced::core::image::Allocation, iced::core::image::Error>) + Send + 'static,
+    ) {
+        callback(Err(iced::core::image::Error::Unsupported));
+    }
+}
+
 /// Local history survives editor replacement, while automation alone remains outside it.
 #[test]
 fn local_history_replays_only_touched_values_and_survives_editor_replacement() {
@@ -84,69 +185,6 @@ fn repeated_history_replay_preserves_exact_accepted_grid_representation() {
             state.parameters.get(GAIN_PARAMETER).expect("undo").to_bits(),
             accepted.to_bits()
         );
-    }
-}
-
-/// Records the real editor's host callbacks without creating a native host or GPU device.
-#[derive(Default)]
-struct RecordingBinding {
-    events: RefCell<Vec<(u32, Option<f64>, bool)>>,
-    resizes: RefCell<Vec<Size>>,
-    closed: std::cell::Cell<bool>,
-    close_on_begin: std::cell::Cell<bool>,
-    dirty_notifications: std::cell::Cell<usize>,
-    on_end: RefCell<Option<Box<dyn FnOnce()>>>,
-}
-
-impl EditorBinding for RecordingBinding {
-    fn is_open(&self) -> bool {
-        !self.closed.get()
-    }
-    fn begin_edit(&self, id: u32) {
-        self.events.borrow_mut().push((id, None, true));
-        if self.close_on_begin.get() {
-            self.closed.set(true);
-        }
-    }
-    fn set_value(&self, id: u32, value: f64) {
-        self.events.borrow_mut().push((id, Some(value), false));
-    }
-    fn end_edit(&self, id: u32) {
-        self.events.borrow_mut().push((id, None, false));
-        let callback = self.on_end.borrow_mut().take();
-        if let Some(callback) = callback {
-            callback();
-        }
-    }
-    fn mark_dirty(&self) {
-        self.dirty_notifications.set(self.dirty_notifications.get() + 1);
-    }
-    fn request_resize(&self, width: u32, height: u32) -> bool {
-        self.resizes.borrow_mut().push(Size::new(width as f32, height as f32));
-        true
-    }
-}
-
-/// Rejects automation admission while retaining observable gesture edges and attempted writes.
-#[derive(Default)]
-struct RejectingBinding {
-    recorded: RecordingBinding,
-    attempts: RefCell<Vec<(u32, f64)>>,
-}
-
-impl EditorBinding for RejectingBinding {
-    fn begin_edit(&self, id: u32) {
-        self.recorded.begin_edit(id);
-    }
-    fn set_value(&self, id: u32, value: f64) {
-        self.recorded.set_value(id, value);
-    }
-    fn publish_value(&self, _parameters: &Parameters, id: u32, value: f64) -> bool {
-        self.attempts.borrow_mut().push((id, value));
-        false
-    }
-    fn end_edit(&self, id: u32) {
-        self.recorded.end_edit(id);
     }
 }
 
@@ -557,37 +595,6 @@ fn invalid_changes_and_automated_readback_do_not_create_host_gestures() {
     let _ = state.update(Message::Refresh);
     assert!(binding.events.borrow().is_empty());
     assert!((state.plain(GAIN_PARAMETER) + 20.4).abs() < 0.000_001);
-}
-
-/// Event-only renderer keeps real production widget tests available in Release as well as Debug.
-/// It is never selected by the editor, and does not rasterize or generate any image.
-struct EventRenderer;
-
-impl iced_widget::graphics::geometry::Renderer for EventRenderer {
-    type Geometry = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Geometry;
-    type Frame = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Frame;
-
-    fn new_frame(&self, bounds: iced::Rectangle) -> Self::Frame {
-        iced_widget::renderer::wgpu::geometry::Frame::new(bounds)
-    }
-
-    fn draw_geometry(&mut self, _: Self::Geometry) {}
-}
-
-impl iced::advanced::Renderer for EventRenderer {
-    fn start_layer(&mut self, _: iced::Rectangle) {}
-    fn end_layer(&mut self) {}
-    fn start_transformation(&mut self, _: iced::Transformation) {}
-    fn end_transformation(&mut self) {}
-    fn fill_quad(&mut self, _: iced::advanced::renderer::Quad, _: impl Into<iced::Background>) {}
-    fn reset(&mut self, _: iced::Rectangle) {}
-    fn allocate_image(
-        &mut self,
-        _: &iced::core::image::Handle,
-        callback: impl FnOnce(Result<iced::core::image::Allocation, iced::core::image::Error>) + Send + 'static,
-    ) {
-        callback(Err(iced::core::image::Error::Unsupported));
-    }
 }
 
 /// Routes actual events through retained production chrome, then the same raw-event subscription mapping.
@@ -1045,13 +1052,6 @@ fn marker_messages_use_registry_conversions_not_screen_units() {
     // The native float-skew round trip has float precision, not a double-precision frequency contract.
     assert!((spec.normalized_to_plain(normalized) - 2000.0).abs() <= 2000.0 * f64::from(f32::EPSILON) * 8.0);
 }
-
-/// Shortcut state with every claim enabled, for checking which key combinations the editor claims.
-const CLAIMING: ShortcutState = ShortcutState {
-    sound_shortcuts_enabled: true,
-    modal_shown: false,
-    band_hovered: true,
-};
 
 /// Builds a logical character key as baseview reports it.
 fn character_key(text: &str) -> Key {

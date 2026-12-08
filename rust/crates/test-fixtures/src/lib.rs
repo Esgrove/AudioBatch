@@ -170,20 +170,6 @@ pub struct PluginExpectation {
     pub expected: &'static str,
 }
 
-impl PluginExpectation {
-    /// Returns the absolute path of the source fixture.
-    #[must_use]
-    pub fn source_path(&self) -> PathBuf {
-        fixture(self.source)
-    }
-
-    /// Returns the absolute path of the expected output.
-    #[must_use]
-    pub fn expected_path(&self) -> PathBuf {
-        fixtures_directory().join("plugin_expected").join(self.expected)
-    }
-}
-
 /// Expected properties of one fixture tone.
 #[derive(Debug, Clone, Copy)]
 pub struct ToneFixture {
@@ -197,6 +183,20 @@ pub struct ToneFixture {
     pub bits_per_sample: u32,
     /// True for lossy formats, which get a wider level tolerance.
     pub lossy: bool,
+}
+
+impl PluginExpectation {
+    /// Returns the absolute path of the source fixture.
+    #[must_use]
+    pub fn source_path(&self) -> PathBuf {
+        fixture(self.source)
+    }
+
+    /// Returns the absolute path of the expected output.
+    #[must_use]
+    pub fn expected_path(&self) -> PathBuf {
+        fixtures_directory().join("plugin_expected").join(self.expected)
+    }
 }
 
 impl ToneFixture {
@@ -278,26 +278,6 @@ pub fn benchmark_file(name: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Returns true for a file extension of a supported audio format.
-fn is_audio_file(path: &Path) -> bool {
-    const EXTENSIONS: [&str; 8] = ["aif", "aifc", "aiff", "flac", "m4a", "mp3", "wav", "mp4"];
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
-}
-
-/// Returns true when the file is a Git LFS pointer instead of the audio it stands for.
-fn is_lfs_pointer(path: &Path) -> bool {
-    const POINTER_PREFIX: &[u8] = b"version https://git-lfs";
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut start = Vec::with_capacity(POINTER_PREFIX.len());
-    file.take(POINTER_PREFIX.len() as u64)
-        .read_to_end(&mut start)
-        .is_ok_and(|_| start == POINTER_PREFIX)
-}
-
 /// Returns the `AudioBatch Test MS` VST3 bundle that `test-plugin/build.sh` builds, or `None` when it is missing.
 ///
 /// The `AUDIOBATCH_TEST_VST3` variable overrides the default location in `test-plugin/cmake-build-release`.
@@ -360,6 +340,26 @@ pub fn write_nonfinite_wav(path: &Path, channel: usize, value: f32) {
     bytes.extend_from_slice(&size.to_le_bytes());
     bytes.extend_from_slice(&payload);
     std::fs::write(path, bytes).expect("temporary float WAV");
+}
+
+/// Returns true for a file extension of a supported audio format.
+fn is_audio_file(path: &Path) -> bool {
+    const EXTENSIONS: [&str; 8] = ["aif", "aifc", "aiff", "flac", "m4a", "mp3", "wav", "mp4"];
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+/// Returns true when the file is a Git LFS pointer instead of the audio it stands for.
+fn is_lfs_pointer(path: &Path) -> bool {
+    const POINTER_PREFIX: &[u8] = b"version https://git-lfs";
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut start = Vec::with_capacity(POINTER_PREFIX.len());
+    file.take(POINTER_PREFIX.len() as u64)
+        .read_to_end(&mut start)
+        .is_ok_and(|_| start == POINTER_PREFIX)
 }
 
 /// Builds a tone fixture entry for the constant table.

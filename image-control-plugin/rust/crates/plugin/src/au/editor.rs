@@ -19,6 +19,11 @@ use crate::editor_geometry::{EditorGeometry, MAX_EDITOR_SIZE, MIN_EDITOR_SIZE};
 use crate::iced_bridge::Editor;
 use crate::params::{EditorBinding, PARAMETER_COUNT, Parameters, parameter_spec};
 
+thread_local! {
+    /// Editors opened on this thread, which is the main thread for Cocoa views.
+    static EDITORS: RefCell<Vec<OpenEditor>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Reports editor gestures and values to the component while its instance is alive.
 struct Binding {
     /// Instance identity, checked before every host callback.
@@ -33,6 +38,20 @@ struct Binding {
     gestures: Cell<u32>,
     /// Cleared when the editor closes, so a retained Iced program cannot report edits.
     open: Cell<bool>,
+}
+
+/// One editor attached to a component view on this thread.
+struct OpenEditor {
+    /// Instance identity.
+    token: u64,
+    /// Attached native editor.
+    editor: Rc<Editor>,
+    /// Binding closed together with the editor.
+    binding: Rc<Binding>,
+    /// Latest container size, applied outside the current native callback.
+    pending_size: Rc<Cell<Option<(u32, u32)>>>,
+    /// Applies `pending_size` after the current callback and Iced update return.
+    deferred: Deferred,
 }
 
 impl Binding {
@@ -112,40 +131,6 @@ impl EditorBinding for Binding {
         }
         accepted
     }
-}
-
-/// One editor attached to a component view on this thread.
-struct OpenEditor {
-    /// Instance identity.
-    token: u64,
-    /// Attached native editor.
-    editor: Rc<Editor>,
-    /// Binding closed together with the editor.
-    binding: Rc<Binding>,
-    /// Latest container size, applied outside the current native callback.
-    pending_size: Rc<Cell<Option<(u32, u32)>>>,
-    /// Applies `pending_size` after the current callback and Iced update return.
-    deferred: Deferred,
-}
-
-thread_local! {
-    /// Editors opened on this thread, which is the main thread for Cocoa views.
-    static EDITORS: RefCell<Vec<OpenEditor>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Whether a size in points lies within the editor's bounds.
-fn valid_size(width: u32, height: u32) -> bool {
-    (MIN_EDITOR_SIZE.0..=MAX_EDITOR_SIZE.0).contains(&width)
-        && (MIN_EDITOR_SIZE.1..=MAX_EDITOR_SIZE.1).contains(&height)
-}
-
-/// Stores accepted container geometry for state saving. macOS sizes are logical points.
-fn publish_geometry(geometry: &EditorGeometry, width: u32, height: u32) {
-    geometry.publish(
-        geometry
-            .snapshot()
-            .acknowledged(width.cast_signed(), height.cast_signed(), 1.0),
-    );
 }
 
 /// Attaches a new editor to `parent`, replacing an earlier editor of the same instance.
@@ -244,4 +229,19 @@ pub(super) fn close(token: u64) {
         open.binding.close();
         let _ = open.editor.close();
     }
+}
+
+/// Whether a size in points lies within the editor's bounds.
+fn valid_size(width: u32, height: u32) -> bool {
+    (MIN_EDITOR_SIZE.0..=MAX_EDITOR_SIZE.0).contains(&width)
+        && (MIN_EDITOR_SIZE.1..=MAX_EDITOR_SIZE.1).contains(&height)
+}
+
+/// Stores accepted container geometry for state saving. macOS sizes are logical points.
+fn publish_geometry(geometry: &EditorGeometry, width: u32, height: u32) {
+    geometry.publish(
+        geometry
+            .snapshot()
+            .acknowledged(width.cast_signed(), height.cast_signed(), 1.0),
+    );
 }

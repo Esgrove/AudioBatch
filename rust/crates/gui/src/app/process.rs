@@ -347,21 +347,6 @@ impl AppView {
     }
 }
 
-/// Shows a warning about plugin processing in a dialog.
-fn show_warning(message: &str, window: &mut Window, cx: &mut Context<AppView>) {
-    let answer = window.prompt(
-        PromptLevel::Warning,
-        OperationKind::Process.dialog_title(),
-        Some(message),
-        &["OK"],
-        cx,
-    );
-    cx.spawn(async move |_, _| {
-        let _ = answer.await;
-    })
-    .detach();
-}
-
 /// Drains the processing events on a timer and applies them to the view in batches.
 /// It runs in the window, because the end of a run can show a dialog.
 pub(super) fn spawn_process_drain(
@@ -393,4 +378,19 @@ pub(super) fn spawn_process_drain(
             cx.background_executor().timer(ANALYSIS_POLL_INTERVAL).await;
         }
     })
+}
+
+/// Shows a warning about plugin processing in a dialog.
+fn show_warning(message: &str, window: &mut Window, cx: &mut Context<AppView>) {
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        OperationKind::Process.dialog_title(),
+        Some(message),
+        &["OK"],
+        cx,
+    );
+    cx.spawn(async move |_, _| {
+        let _ = answer.await;
+    })
+    .detach();
 }

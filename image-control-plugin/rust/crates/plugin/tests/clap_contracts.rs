@@ -29,6 +29,39 @@ struct ExpectedParameter {
     stepped: bool,
 }
 
+/// Host stream that deliberately accepts only a few bytes per read/write.
+struct PartialStream {
+    /// Independent payload buffer used for both saving and subsequent restore.
+    bytes: Vec<u8>,
+    /// Reader position, independent of write progress.
+    position: usize,
+    /// Largest accepted transfer per callback.
+    chunk: usize,
+}
+
+impl Read for PartialStream {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.bytes.get(self.position..).unwrap_or_default();
+        let count = remaining.len().min(output.len()).min(self.chunk);
+        if let (Some(output), Some(input)) = (output.get_mut(..count), remaining.get(..count)) {
+            output.copy_from_slice(input);
+        }
+        self.position += count;
+        Ok(count)
+    }
+}
+
+impl Write for PartialStream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = bytes.len().min(self.chunk);
+        self.bytes.extend_from_slice(bytes.get(..count).unwrap_or_default());
+        Ok(count)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Independent plain-unit ranges and neutral defaults, deliberately not derived from the plugin's registry.
 const fn expected_parameter(id: u32) -> ExpectedParameter {
     match id {
@@ -294,39 +327,6 @@ fn signal(frame: usize, channel: usize) -> f32 {
     }
     let value = ((frame * 37 + channel * 19) % 257) as f32 - 128.0;
     value * (1.0 / 512.0)
-}
-
-/// Host stream that deliberately accepts only a few bytes per read/write.
-struct PartialStream {
-    /// Independent payload buffer used for both saving and subsequent restore.
-    bytes: Vec<u8>,
-    /// Reader position, independent of write progress.
-    position: usize,
-    /// Largest accepted transfer per callback.
-    chunk: usize,
-}
-
-impl Read for PartialStream {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        let remaining = self.bytes.get(self.position..).unwrap_or_default();
-        let count = remaining.len().min(output.len()).min(self.chunk);
-        if let (Some(output), Some(input)) = (output.get_mut(..count), remaining.get(..count)) {
-            output.copy_from_slice(input);
-        }
-        self.position += count;
-        Ok(count)
-    }
-}
-
-impl Write for PartialStream {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let count = bytes.len().min(self.chunk);
-        self.bytes.extend_from_slice(bytes.get(..count).unwrap_or_default());
-        Ok(count)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 /// Saves actual native state without deriving expected state bytes from the implementation.

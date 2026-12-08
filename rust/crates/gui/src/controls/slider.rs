@@ -27,6 +27,18 @@ const THUMB_RING_WIDTH: f32 = 3.0;
 /// Opacity of the thumb's outward ring.
 const THUMB_RING_ALPHA: f32 = 0.5;
 
+/// A single-value slider whose semantic node owns focus and whose owner retains its value and focus handle.
+#[derive(IntoElement)]
+pub(super) struct FocusSlider {
+    state: Entity<SliderState>,
+    focus: FocusHandle,
+    label: SharedString,
+    enabled: bool,
+    control: SliderControl,
+    on_event: EventCallback,
+    content: Option<BaseSlider>,
+}
+
 /// Moves the focused slider down by the larger keyboard increment.
 #[derive(Clone, Default, PartialEq, Eq, Debug, gpui_kit::Action)]
 #[action(namespace = preview_slider)]
@@ -47,18 +59,6 @@ struct Reset;
 struct ThumbInteraction {
     hovered: bool,
     pressed: bool,
-}
-
-/// A single-value slider whose semantic node owns focus and whose owner retains its value and focus handle.
-#[derive(IntoElement)]
-pub(super) struct FocusSlider {
-    state: Entity<SliderState>,
-    focus: FocusHandle,
-    label: SharedString,
-    enabled: bool,
-    control: SliderControl,
-    on_event: EventCallback,
-    content: Option<BaseSlider>,
 }
 
 impl FocusSlider {

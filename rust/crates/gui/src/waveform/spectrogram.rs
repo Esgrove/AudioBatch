@@ -111,31 +111,6 @@ pub(super) fn paint_background(plot: Bounds<Pixels>, window: &mut Window) {
     window.paint_quad(fill(plot, color(rgb(0x0008_0b16))));
 }
 
-/// Projects the padded grid separately from the true decoded source extent.
-fn raster_bounds(source: &SpectrogramData, viewport: Viewport) -> RasterBounds {
-    let rate = f64::from(source.sample_rate());
-    let duration = source.length_in_frames() as f64 / rate;
-    let grid_duration = source.samples_per_column() as f64 * source.column_count() as f64 / rate;
-    let start = viewport.time_to_x(0.0);
-    let finish = viewport.time_to_x(duration);
-    let grid_finish = viewport.time_to_x(grid_duration);
-    let source_bounds = Bounds::new(
-        point(px(start), viewport.plot.origin.y),
-        size(px(finish - start), viewport.plot.size.height),
-    );
-    let nyquist = rate * 0.5;
-    let fraction = frequency_to_mel(nyquist) / frequency_to_mel(nyquist.max(FREQUENCIES[9].0));
-    let height = px(f32::from(viewport.plot.size.height) * fraction as f32);
-    let image_bounds = Bounds::new(
-        point(px(start), viewport.plot.bottom() - height),
-        size(px(grid_finish - start), height),
-    );
-    RasterBounds {
-        clip: viewport.plot.intersect(&source_bounds),
-        image: image_bounds,
-    }
-}
-
 /// Draws fixed reference ticks across a Mel range extending to at least 20 kHz.
 pub(super) fn paint_frequency_axis(
     plot: Bounds<Pixels>,
@@ -176,6 +151,31 @@ pub(super) fn paint_frequency_axis(
             Bounds::new(point(plot.origin.x, px(y.round())), size(plot.size.width, px(1.0))),
             white(0.1),
         ));
+    }
+}
+
+/// Projects the padded grid separately from the true decoded source extent.
+fn raster_bounds(source: &SpectrogramData, viewport: Viewport) -> RasterBounds {
+    let rate = f64::from(source.sample_rate());
+    let duration = source.length_in_frames() as f64 / rate;
+    let grid_duration = source.samples_per_column() as f64 * source.column_count() as f64 / rate;
+    let start = viewport.time_to_x(0.0);
+    let finish = viewport.time_to_x(duration);
+    let grid_finish = viewport.time_to_x(grid_duration);
+    let source_bounds = Bounds::new(
+        point(px(start), viewport.plot.origin.y),
+        size(px(finish - start), viewport.plot.size.height),
+    );
+    let nyquist = rate * 0.5;
+    let fraction = frequency_to_mel(nyquist) / frequency_to_mel(nyquist.max(FREQUENCIES[9].0));
+    let height = px(f32::from(viewport.plot.size.height) * fraction as f32);
+    let image_bounds = Bounds::new(
+        point(px(start), viewport.plot.bottom() - height),
+        size(px(grid_finish - start), height),
+    );
+    RasterBounds {
+        clip: viewport.plot.intersect(&source_bounds),
+        image: image_bounds,
     }
 }
 

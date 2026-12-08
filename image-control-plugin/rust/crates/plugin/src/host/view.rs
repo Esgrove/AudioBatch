@@ -32,53 +32,9 @@ use crate::params::{EditorBinding, Parameters, parameter_spec};
 mod deferred;
 use deferred::ViewUpdates;
 
-/// Native VST3 rectangles are macOS points or Windows physical pixels, not renderer backing pixels.
-/// Round both bounds identically to the editor's logical-to-native resize requests.
-fn native_bounds(scale: f64) -> ((i32, i32), (i32, i32)) {
-    let dimension = |value: u32| (f64::from(value) * scale).round() as i32;
-    (
-        (dimension(MIN_EDITOR_SIZE.0), dimension(MIN_EDITOR_SIZE.1)),
-        (dimension(MAX_EDITOR_SIZE.0), dimension(MAX_EDITOR_SIZE.1)),
-    )
-}
-
-/// Validates sizes from hosts and native child requests with the same current-DPI contract.
-fn valid_dimensions(width: i32, height: i32, scale: f64) -> bool {
-    let (minimum, maximum) = native_bounds(scale);
-    (minimum.0..=maximum.0).contains(&width) && (minimum.1..=maximum.1).contains(&height)
-}
-
-/// UI-thread frame slot shares its retained COM owner without invoking host reference-count code while borrowed.
-type FrameSlot = Rc<RefCell<Option<Rc<ComPtr<IPlugFrame>>>>>;
-
-/// Normally dropped UI ownership that can be deliberately leaked after an invalid foreign host teardown.
-/// The value remains present throughout the view's callable lifetime. Only final teardown may empty this owner.
-struct UiOwner<T>(Option<T>);
-
-impl<T> UiOwner<T> {
-    /// Retains a UI resource for ordinary automatic destruction on its owner thread.
-    const fn new(value: T) -> Self {
-        Self(Some(value))
-    }
-
-    /// Abandons ownership without touching the resource when host teardown cannot safely destroy it.
-    fn leak(&mut self) {
-        if let Some(value) = self.0.take() {
-            mem::forget(value);
-        }
-    }
-}
-
-impl<T> Deref for UiOwner<T> {
-    type Target = T;
-
-    /// Borrows the resource, which is present until the view's final teardown abandons ownership.
-    fn deref(&self) -> &Self::Target {
-        self.0
-            .as_ref()
-            .expect("UI ownership is present until final view teardown")
-    }
-}
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod host_tests;
 
 /// COM view whose native resources belong to the constructing UI thread.
 pub(super) struct PlugView {
@@ -107,6 +63,13 @@ pub(super) struct PlugView {
     /// UI-only host callback ownership.
     handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
 }
+
+/// UI-thread frame slot shares its retained COM owner without invoking host reference-count code while borrowed.
+type FrameSlot = Rc<RefCell<Option<Rc<ComPtr<IPlugFrame>>>>>;
+
+/// Normally dropped UI ownership that can be deliberately leaked after an invalid foreign host teardown.
+/// The value remains present throughout the view's callable lifetime. Only final teardown may empty this owner.
+struct UiOwner<T>(Option<T>);
 
 /// UI gesture routing without retaining the editor or holding locks across host calls.
 struct Binding {
@@ -403,6 +366,31 @@ impl IPlugViewTrait for PlugView {
     }
 }
 
+impl<T> UiOwner<T> {
+    /// Retains a UI resource for ordinary automatic destruction on its owner thread.
+    const fn new(value: T) -> Self {
+        Self(Some(value))
+    }
+
+    /// Abandons ownership without touching the resource when host teardown cannot safely destroy it.
+    fn leak(&mut self) {
+        if let Some(value) = self.0.take() {
+            mem::forget(value);
+        }
+    }
+}
+
+impl<T> Deref for UiOwner<T> {
+    type Target = T;
+
+    /// Borrows the resource, which is present until the view's final teardown abandons ownership.
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .as_ref()
+            .expect("UI ownership is present until final view teardown")
+    }
+}
+
 impl Binding {
     /// Shares an existing COM owner without calling host `AddRef` while the handler mutex is locked.
     /// The final UI callback releases its temporary owner after all plugin locks and borrows have ended.
@@ -524,6 +512,22 @@ impl EditorBinding for Binding {
     }
 }
 
+/// Native VST3 rectangles are macOS points or Windows physical pixels, not renderer backing pixels.
+/// Round both bounds identically to the editor's logical-to-native resize requests.
+fn native_bounds(scale: f64) -> ((i32, i32), (i32, i32)) {
+    let dimension = |value: u32| (f64::from(value) * scale).round() as i32;
+    (
+        (dimension(MIN_EDITOR_SIZE.0), dimension(MIN_EDITOR_SIZE.1)),
+        (dimension(MAX_EDITOR_SIZE.0), dimension(MAX_EDITOR_SIZE.1)),
+    )
+}
+
+/// Validates sizes from hosts and native child requests with the same current-DPI contract.
+fn valid_dimensions(width: i32, height: i32, scale: f64) -> bool {
+    let (minimum, maximum) = native_bounds(scale);
+    (minimum.0..=maximum.0).contains(&width) && (minimum.1..=maximum.1).contains(&height)
+}
+
 /// Queries the optional dirty-state interface only after releasing all plugin locks and borrows.
 /// This helper is called exclusively from UI-owned edits and geometry acknowledgements, never state restoration.
 fn notify_dirty(handler: &ComPtr<IComponentHandler>) {
@@ -532,10 +536,6 @@ fn notify_dirty(handler: &ComPtr<IComponentHandler>) {
         unsafe { handler.setDirty(1) };
     }
 }
-
-#[cfg(test)]
-#[path = "view_tests.rs"]
-mod host_tests;
 
 #[cfg(test)]
 mod tests {

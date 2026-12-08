@@ -37,6 +37,63 @@ thread_local! {
     static AUDIO_SCOPE: Cell<u32> = const { Cell::new(0) };
 }
 
+/// Deferred lifecycle work requested by a plugin, consumed only on the UI thread.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RestartFlags(pub u32);
+
+/// All callbacks callable from realtime threads only publish to fixed storage.
+pub struct Shared {
+    pub(crate) callback: AtomicBool,
+    pub(crate) process: AtomicBool,
+    pub(crate) flush: AtomicBool,
+    pub(crate) dirty: AtomicBool,
+    pub(crate) restart: AtomicU32,
+    pub(crate) tail: AtomicU32,
+    pub(crate) edits: ArrayQueue<QueuedEdit>,
+    pub(crate) accepted_edits: AtomicU64,
+    pub(crate) completed_edits: AtomicU64,
+    pub(crate) requires_process: AtomicBool,
+    pub(crate) gui_open: AtomicBool,
+    pub(crate) gui_closed: AtomicBool,
+    pub(crate) gui_visibility: AtomicU32,
+    pub(crate) gui_resize: AtomicU64,
+}
+
+/// One accepted edit, carrying the sequence acknowledged only after its native delivery returns.
+pub struct QueuedEdit {
+    pub(crate) event: ParamValueEvent,
+    pub(crate) sequence: u64,
+}
+
+/// Local wrapper allows implementing Clack traits for shared reference-counted state.
+pub struct SharedHandlerData(pub(crate) Arc<Shared>);
+
+/// Main-thread callbacks and timer registrations, never shared with the callback.
+pub struct MainThread {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) timers: RefCell<Vec<Timer>>,
+    next_timer: Cell<u32>,
+}
+
+/// One main-thread timer, with no native callback or worker wakeup.
+pub struct Timer {
+    pub(crate) id: TimerId,
+    pub(crate) period: Duration,
+    pub(crate) deadline: Instant,
+}
+
+/// Audio-thread host data retained by Clack through activation and deactivation.
+pub struct AudioHandler(pub(crate) Arc<Shared>);
+
+/// Ties all CLAP host extension implementations to their correct thread classes.
+pub struct Host;
+
+/// Guards the dynamic thread-check audio scope, including lifecycle calls on an idle UI thread.
+pub struct AudioScope;
+
+/// Consumes output automation without allocating or retaining arbitrary plugin-owned event data.
+pub struct OutputSink<'a>(pub(crate) &'a Shared);
+
 /// Strongest lifecycle operation needed after retiring audio processor handles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestartAction {
@@ -45,10 +102,6 @@ pub enum RestartAction {
     /// Destroy and recreate the plugin while preserving its saved state.
     Reload,
 }
-
-/// Deferred lifecycle work requested by a plugin, consumed only on the UI thread.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct RestartFlags(pub u32);
 
 impl RestartFlags {
     /// Stop, deactivate, configure and reactivate the instance after retiring its processor.
@@ -87,66 +140,6 @@ impl RestartFlags {
     }
 }
 
-/// All callbacks callable from realtime threads only publish to fixed storage.
-pub struct Shared {
-    pub(crate) callback: AtomicBool,
-    pub(crate) process: AtomicBool,
-    pub(crate) flush: AtomicBool,
-    pub(crate) dirty: AtomicBool,
-    pub(crate) restart: AtomicU32,
-    pub(crate) tail: AtomicU32,
-    pub(crate) edits: ArrayQueue<QueuedEdit>,
-    pub(crate) accepted_edits: AtomicU64,
-    pub(crate) completed_edits: AtomicU64,
-    pub(crate) requires_process: AtomicBool,
-    pub(crate) gui_open: AtomicBool,
-    pub(crate) gui_closed: AtomicBool,
-    pub(crate) gui_visibility: AtomicU32,
-    pub(crate) gui_resize: AtomicU64,
-}
-
-/// One accepted edit, carrying the sequence acknowledged only after its native delivery returns.
-pub struct QueuedEdit {
-    pub(crate) event: ParamValueEvent,
-    pub(crate) sequence: u64,
-}
-
-/// Local wrapper allows implementing Clack traits for shared reference-counted state.
-pub struct SharedHandlerData(pub(crate) Arc<Shared>);
-
-impl std::ops::Deref for SharedHandlerData {
-    type Target = Shared;
-    fn deref(&self) -> &Shared {
-        &self.0
-    }
-}
-
-/// Main-thread callbacks and timer registrations, never shared with the callback.
-pub struct MainThread {
-    pub(crate) shared: Arc<Shared>,
-    pub(crate) timers: RefCell<Vec<Timer>>,
-    next_timer: Cell<u32>,
-}
-
-/// One main-thread timer, with no native callback or worker wakeup.
-pub struct Timer {
-    pub(crate) id: TimerId,
-    pub(crate) period: Duration,
-    pub(crate) deadline: Instant,
-}
-
-/// Audio-thread host data retained by Clack through activation and deactivation.
-pub struct AudioHandler(pub(crate) Arc<Shared>);
-
-/// Ties all CLAP host extension implementations to their correct thread classes.
-pub struct Host;
-
-/// Guards the dynamic thread-check audio scope, including lifecycle calls on an idle UI thread.
-pub struct AudioScope;
-
-/// Consumes output automation without allocating or retaining arbitrary plugin-owned event data.
-pub struct OutputSink<'a>(pub(crate) &'a Shared);
-
 impl Shared {
     /// Allocates bounded request and edit storage before plugin creation.
     pub(crate) fn new() -> Self {
@@ -166,6 +159,13 @@ impl Shared {
             gui_visibility: AtomicU32::new(0),
             gui_resize: AtomicU64::new(0),
         }
+    }
+}
+
+impl std::ops::Deref for SharedHandlerData {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.0
     }
 }
 

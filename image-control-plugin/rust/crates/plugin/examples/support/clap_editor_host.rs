@@ -23,63 +23,21 @@ mod artifacts;
 /// Independent persisted identity, not obtained by querying an installed-plugin registry.
 const PLUGIN_ID: &std::ffi::CStr = c"com.esgrove.imagecontrol-rs-own";
 
-/// GUI-only host never activates an audio processor or opens physical audio devices.
-pub struct EditorHost;
-
-/// GUI-only parameter metadata notifications never trigger rescans or audio activation.
-pub struct MainThread;
-
-impl MainThreadHandler<'_> for MainThread {}
-
 #[cfg(windows)]
 thread_local! {
     /// Reentry is armed only on the owning native thread, never in the thread-safe host state.
     static FLUSH_CALLBACK: std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// GUI-only host never activates an audio processor or opens physical audio devices.
+pub struct EditorHost;
+
+/// GUI-only parameter metadata notifications never trigger rescans or audio activation.
+pub struct MainThread;
+
 /// Scoped hook is removed before the captured instance or its native parent can be dropped.
 #[cfg(windows)]
 pub struct FlushCallback;
-
-#[cfg(windows)]
-impl Drop for FlushCallback {
-    /// Clears the callback even if the native qualification returns an error.
-    fn drop(&mut self) {
-        FLUSH_CALLBACK.with(|slot| {
-            slot.borrow_mut().take();
-        });
-    }
-}
-
-/// Arms a main-thread-only adversarial callback without transferring native pointers across threads.
-#[cfg(windows)]
-pub fn on_flush(callback: std::rc::Rc<dyn Fn()>) -> FlushCallback {
-    FLUSH_CALLBACK.with(|slot| {
-        *slot.borrow_mut() = Some(callback);
-    });
-    FlushCallback
-}
-
-impl HostParamsImplMainThread for MainThread {
-    /// This inactive host does not cache parameter metadata.
-    fn rescan(&self, _flags: ParamRescanFlags) {}
-    /// There is no automation graph for this GUI-only lifecycle.
-    fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}
-}
-
-impl HostParamsImplShared for Shared {
-    /// Runs an optional owner-thread reentry case without calling parameter flush recursively.
-    fn request_flush(&self) {
-        self.process.store(true, Ordering::Release);
-        #[cfg(windows)]
-        FLUSH_CALLBACK.with(|slot| {
-            let callback = slot.borrow().clone();
-            if let Some(callback) = callback {
-                callback();
-            }
-        });
-    }
-}
 
 /// Thread-safe host notifications use atomics and never touch `AppKit` from arbitrary plugin threads.
 #[derive(Default)]
@@ -94,6 +52,9 @@ pub struct Shared {
     closed: AtomicBool,
 }
 
+/// Main-thread-owned plugin instance, with library lifetime managed by Clack.
+pub type Instance = PluginInstance<EditorHost>;
+
 impl HostHandlers for EditorHost {
     type Shared<'a> = Shared;
     type MainThread<'a> = MainThread;
@@ -103,6 +64,39 @@ impl HostHandlers for EditorHost {
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Self::Shared<'_>) {
         builder.register::<HostGui>();
         builder.register::<HostParams>();
+    }
+}
+
+impl MainThreadHandler<'_> for MainThread {}
+
+impl HostParamsImplMainThread for MainThread {
+    /// This inactive host does not cache parameter metadata.
+    fn rescan(&self, _flags: ParamRescanFlags) {}
+    /// There is no automation graph for this GUI-only lifecycle.
+    fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}
+}
+
+#[cfg(windows)]
+impl Drop for FlushCallback {
+    /// Clears the callback even if the native qualification returns an error.
+    fn drop(&mut self) {
+        FLUSH_CALLBACK.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+impl HostParamsImplShared for Shared {
+    /// Runs an optional owner-thread reentry case without calling parameter flush recursively.
+    fn request_flush(&self) {
+        self.process.store(true, Ordering::Release);
+        #[cfg(windows)]
+        FLUSH_CALLBACK.with(|slot| {
+            let callback = slot.borrow().clone();
+            if let Some(callback) = callback {
+                callback();
+            }
+        });
     }
 }
 
@@ -148,8 +142,14 @@ impl HostGuiImpl for Shared {
     }
 }
 
-/// Main-thread-owned plugin instance, with library lifetime managed by Clack.
-pub type Instance = PluginInstance<EditorHost>;
+/// Arms a main-thread-only adversarial callback without transferring native pointers across threads.
+#[cfg(windows)]
+pub fn on_flush(callback: std::rc::Rc<dyn Fn()>) -> FlushCallback {
+    FLUSH_CALLBACK.with(|slot| {
+        *slot.borrow_mut() = Some(callback);
+    });
+    FlushCallback
+}
 
 /// Requires an absolute authorized build-tree package and a canonical binary that cannot escape its bundle.
 pub fn checked_bundle(path: &Path) -> Result<PathBuf> {

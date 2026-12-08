@@ -68,28 +68,6 @@ const BAND_TITLES: [&str; 24] = [
     "Band 4 Solo",
 ];
 
-/// Plain-unit mapping shared by host metadata, numeric conversion, and editor controls.
-///
-/// Gains use 0.01 dB editing steps, Width uses 0.01, and Recover/Pan use whole percentage points.
-/// Crossovers are continuous and logarithmic. Midpoint step ties choose the upper plain value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ParameterKind {
-    /// Output trim in -24..12 dB.
-    OutputGain,
-    /// Independent band Side multiplier in 0..2.
-    Width,
-    /// Logarithmic frequency in 20..20000 Hz.
-    Crossover,
-    /// Source trim in -60..12 dB, with the lower endpoint muted.
-    BandGain,
-    /// Finite quadrature recovery in 0..200 percent.
-    Recovery,
-    /// Signed signal-transfer pan in -100..100 percent.
-    Pan,
-    /// Off/on switch changing at normalized one half.
-    Switch,
-}
-
 /// Plain-unit endpoints and editing precision for one parameter domain.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ParameterRange {
@@ -157,38 +135,6 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ParameterOffsets([u32; PARAMETER_COUNT]);
 
-impl ParameterOffsets {
-    /// Records the offset of a later event of a known parameter. Unknown ids are ignored.
-    pub fn record(&mut self, id: u32, offset: u32) {
-        if let Some(slot) = self.0.get_mut(id as usize) {
-            *slot = offset;
-        }
-    }
-
-    /// Returns the offset recorded for a parameter, zero without an event.
-    #[must_use]
-    pub fn get(&self, id: u32) -> u32 {
-        self.0.get(id as usize).copied().unwrap_or_default()
-    }
-
-    /// Maps parameter offsets to the DSP controls they drive.
-    /// Bypass switches every band and output control, so a later bypass event moves their start too.
-    /// Solo of any band changes every band's audibility, so the latest Solo event applies to all.
-    #[must_use]
-    pub fn control_offsets(&self) -> ControlOffsets {
-        let bypass = self.get(BYPASS_PARAMETER);
-        let band = |band: usize, field: usize| band_parameter_id(band, field).map_or(0, |id| self.get(id));
-        ControlOffsets {
-            bands: std::array::from_fn(|index| std::array::from_fn(|field| band(index, field).max(bypass))),
-            solo: (0..4).map(|index| band(index, 5)).max().unwrap_or_default().max(bypass),
-            gain: self.get(GAIN_PARAMETER).max(bypass),
-            width: bypass,
-            delta: self.get(DELTA_PARAMETER).max(bypass),
-            mono: self.get(MONO_PARAMETER),
-        }
-    }
-}
-
 /// Authoritative per-parameter atomics shared with host interfaces and the editor.
 /// No mutable DSP, host callback, GUI reference, or lock is retained here.
 pub struct Parameters {
@@ -209,66 +155,6 @@ pub struct Parameters {
 #[cfg(feature = "editor")]
 #[derive(Clone, Default)]
 pub struct EditorShutdown(std::sync::Arc<EditorWorker>);
-
-/// Admission and join ownership outlive a borrowed Iced program and cannot reopen after native removal.
-#[cfg(feature = "editor")]
-#[derive(Default)]
-struct EditorWorker {
-    /// Permanent retirement is independent of the lifetime of any particular worker operation.
-    closed: std::sync::atomic::AtomicBool,
-    /// Admission and installation share the same lock as retirement, preventing an unowned late spawn.
-    worker: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
-}
-
-#[cfg(feature = "editor")]
-impl EditorShutdown {
-    /// Rejects work after native removal, including callbacks that still retain the Iced program.
-    pub(crate) fn is_closed(&self) -> bool {
-        self.0.closed.load(Ordering::Acquire)
-    }
-
-    /// Starts and retains a worker atomically with admission, without invoking UI or host callbacks.
-    /// Returns false when retirement closed admission or an operation is still retained.
-    /// Errors retain no detached worker.
-    pub(crate) fn spawn(&self, operation: impl FnOnce() + Send + 'static) -> std::io::Result<bool> {
-        let mut worker = self.0.worker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.is_closed() || worker.is_some() {
-            return Ok(false);
-        }
-        *worker = Some(
-            std::thread::Builder::new()
-                .name("imagecontrol-presets".into())
-                .spawn(operation)?,
-        );
-        drop(worker);
-        Ok(true)
-    }
-
-    /// Joins one completed operation without closing admission for the next explicit command.
-    pub(crate) fn finish(&self) {
-        let worker = self
-            .0
-            .worker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(worker) = worker {
-            let _ = worker.join();
-        }
-    }
-
-    /// Permanently closes admission before joining outside the mutex. Repeated retirement is harmless.
-    pub(crate) fn shutdown(&self) {
-        let worker = {
-            let mut worker = self.0.worker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            self.0.closed.store(true, Ordering::Release);
-            worker.take()
-        };
-        if let Some(worker) = worker {
-            let _ = worker.join();
-        }
-    }
-}
 
 /// UI-only automation seam. Implementations release any host-handler lock before invoking host code.
 pub trait EditorBinding {
@@ -310,6 +196,38 @@ pub trait EditorBinding {
     }
 }
 
+/// Admission and join ownership outlive a borrowed Iced program and cannot reopen after native removal.
+#[cfg(feature = "editor")]
+#[derive(Default)]
+struct EditorWorker {
+    /// Permanent retirement is independent of the lifetime of any particular worker operation.
+    closed: std::sync::atomic::AtomicBool,
+    /// Admission and installation share the same lock as retirement, preventing an unowned late spawn.
+    worker: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+/// Plain-unit mapping shared by host metadata, numeric conversion, and editor controls.
+///
+/// Gains use 0.01 dB editing steps, Width uses 0.01, and Recover/Pan use whole percentage points.
+/// Crossovers are continuous and logarithmic. Midpoint step ties choose the upper plain value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ParameterKind {
+    /// Output trim in -24..12 dB.
+    OutputGain,
+    /// Independent band Side multiplier in 0..2.
+    Width,
+    /// Logarithmic frequency in 20..20000 Hz.
+    Crossover,
+    /// Source trim in -60..12 dB, with the lower endpoint muted.
+    BandGain,
+    /// Finite quadrature recovery in 0..200 percent.
+    Recovery,
+    /// Signed signal-transfer pan in -100..100 percent.
+    Pan,
+    /// Off/on switch changing at normalized one half.
+    Switch,
+}
+
 impl ParameterSpec {
     /// Returns the plain-unit endpoints and editing step. Crossovers are continuous.
     pub(crate) const fn range(self) -> ParameterRange {
@@ -349,26 +267,6 @@ impl ParameterSpec {
                 maximum: CROSSOVER_MAXIMUM,
                 step: 0.0,
             },
-        }
-    }
-
-    /// Snaps in double precision from the range minimum. Half-step ties choose the upper step.
-    /// Gain's zero-dB step is exactly zero rather than a residual from decimal-step multiplication.
-    fn snap_plain(self, plain: f64) -> f64 {
-        let range = self.range();
-        let plain = plain.clamp(range.minimum, range.maximum);
-        if plain <= range.minimum || plain >= range.maximum || range.step == 0.0 {
-            return plain;
-        }
-        let step = ((plain - range.minimum) / range.step).round();
-        let snapped = step
-            .mul_add(range.step, range.minimum)
-            .clamp(range.minimum, range.maximum);
-        if matches!(self.kind, ParameterKind::OutputGain | ParameterKind::BandGain) && snapped.abs() < range.step * 0.5
-        {
-            0.0
-        } else {
-            snapped
         }
     }
 
@@ -500,6 +398,26 @@ impl ParameterSpec {
         }
         scaled.is_finite().then(|| self.plain_to_normalized(scaled))
     }
+
+    /// Snaps in double precision from the range minimum. Half-step ties choose the upper step.
+    /// Gain's zero-dB step is exactly zero rather than a residual from decimal-step multiplication.
+    fn snap_plain(self, plain: f64) -> f64 {
+        let range = self.range();
+        let plain = plain.clamp(range.minimum, range.maximum);
+        if plain <= range.minimum || plain >= range.maximum || range.step == 0.0 {
+            return plain;
+        }
+        let step = ((plain - range.minimum) / range.step).round();
+        let snapped = step
+            .mul_add(range.step, range.minimum)
+            .clamp(range.minimum, range.maximum);
+        if matches!(self.kind, ParameterKind::OutputGain | ParameterKind::BandGain) && snapped.abs() < range.step * 0.5
+        {
+            0.0
+        } else {
+            snapped
+        }
+    }
 }
 
 impl BandSnapshot {
@@ -523,6 +441,14 @@ impl Default for BandSnapshot {
 }
 
 impl Snapshot {
+    /// Validates the entire state before any authoritative atomic is modified.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.values()
+            .into_iter()
+            .all(|value| value.is_finite() && (0.0..=1.0).contains(&value))
+    }
+
     /// Returns all normalized values in stable numeric id order.
     fn values(self) -> [f64; PARAMETER_COUNT] {
         let mut values = [0.0; PARAMETER_COUNT];
@@ -536,14 +462,6 @@ impl Snapshot {
         }
         values
     }
-
-    /// Validates the entire state before any authoritative atomic is modified.
-    #[must_use]
-    pub fn is_valid(self) -> bool {
-        self.values()
-            .into_iter()
-            .all(|value| value.is_finite() && (0.0..=1.0).contains(&value))
-    }
 }
 
 impl Default for Snapshot {
@@ -555,6 +473,38 @@ impl Default for Snapshot {
             bypass: 0.0,
             delta: 0.0,
             mono: 0.0,
+        }
+    }
+}
+
+impl ParameterOffsets {
+    /// Records the offset of a later event of a known parameter. Unknown ids are ignored.
+    pub fn record(&mut self, id: u32, offset: u32) {
+        if let Some(slot) = self.0.get_mut(id as usize) {
+            *slot = offset;
+        }
+    }
+
+    /// Returns the offset recorded for a parameter, zero without an event.
+    #[must_use]
+    pub fn get(&self, id: u32) -> u32 {
+        self.0.get(id as usize).copied().unwrap_or_default()
+    }
+
+    /// Maps parameter offsets to the DSP controls they drive.
+    /// Bypass switches every band and output control, so a later bypass event moves their start too.
+    /// Solo of any band changes every band's audibility, so the latest Solo event applies to all.
+    #[must_use]
+    pub fn control_offsets(&self) -> ControlOffsets {
+        let bypass = self.get(BYPASS_PARAMETER);
+        let band = |band: usize, field: usize| band_parameter_id(band, field).map_or(0, |id| self.get(id));
+        ControlOffsets {
+            bands: std::array::from_fn(|index| std::array::from_fn(|field| band(index, field).max(bypass))),
+            solo: (0..4).map(|index| band(index, 5)).max().unwrap_or_default().max(bypass),
+            gain: self.get(GAIN_PARAMETER).max(bypass),
+            width: bypass,
+            delta: self.get(DELTA_PARAMETER).max(bypass),
+            mono: self.get(MONO_PARAMETER),
         }
     }
 }
@@ -644,19 +594,6 @@ impl Parameters {
         self.restore_generation.fetch_add(1, Ordering::Release);
     }
 
-    /// Samples the atomics, or returns `None` when a restore overlapped the read.
-    /// Edits of single parameters stay independent. Only restores are applied as a whole.
-    /// Runs without allocation or locking.
-    fn coherent_snapshot(&self) -> Option<Snapshot> {
-        let before = self.restore_sequence.load(Ordering::Acquire);
-        if before & 1 != 0 {
-            return None;
-        }
-        let snapshot = self.snapshot();
-        fence(Ordering::Acquire);
-        (self.restore_sequence.load(Ordering::Relaxed) == before).then_some(snapshot)
-    }
-
     /// Reads successful recall publication, independent of automation and without entering DSP or GUI state.
     #[must_use]
     pub fn restore_generation(&self) -> u64 {
@@ -695,11 +632,74 @@ impl Parameters {
         shared.set_delta(snapshot.delta >= 0.5);
         shared.set_mono(snapshot.mono >= 0.5);
     }
+
+    /// Samples the atomics, or returns `None` when a restore overlapped the read.
+    /// Edits of single parameters stay independent. Only restores are applied as a whole.
+    /// Runs without allocation or locking.
+    fn coherent_snapshot(&self) -> Option<Snapshot> {
+        let before = self.restore_sequence.load(Ordering::Acquire);
+        if before & 1 != 0 {
+            return None;
+        }
+        let snapshot = self.snapshot();
+        fence(Ordering::Acquire);
+        (self.restore_sequence.load(Ordering::Relaxed) == before).then_some(snapshot)
+    }
 }
 
 impl Default for Parameters {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(feature = "editor")]
+impl EditorShutdown {
+    /// Rejects work after native removal, including callbacks that still retain the Iced program.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.closed.load(Ordering::Acquire)
+    }
+
+    /// Starts and retains a worker atomically with admission, without invoking UI or host callbacks.
+    /// Returns false when retirement closed admission or an operation is still retained.
+    /// Errors retain no detached worker.
+    pub(crate) fn spawn(&self, operation: impl FnOnce() + Send + 'static) -> std::io::Result<bool> {
+        let mut worker = self.0.worker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.is_closed() || worker.is_some() {
+            return Ok(false);
+        }
+        *worker = Some(
+            std::thread::Builder::new()
+                .name("imagecontrol-presets".into())
+                .spawn(operation)?,
+        );
+        drop(worker);
+        Ok(true)
+    }
+
+    /// Joins one completed operation without closing admission for the next explicit command.
+    pub(crate) fn finish(&self) {
+        let worker = self
+            .0
+            .worker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
+    }
+
+    /// Permanently closes admission before joining outside the mutex. Repeated retirement is harmless.
+    pub(crate) fn shutdown(&self) {
+        let worker = {
+            let mut worker = self.0.worker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.0.closed.store(true, Ordering::Release);
+            worker.take()
+        };
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
     }
 }
 

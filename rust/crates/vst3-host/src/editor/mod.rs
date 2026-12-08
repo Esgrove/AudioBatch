@@ -54,6 +54,38 @@ const FALLBACK_SIZE: ViewSize = ViewSize {
     height: 480,
 };
 
+/// A native window showing the editor of a plugin.
+/// It is not `Send`, so it stays on the UI thread that opened it and is destroyed there.
+pub struct EditorWindow {
+    /// The native window. Dropping it destroys the window.
+    window: Rc<NativeWindow>,
+    /// The frame the view reports its size requests to.
+    frame: ComWrapper<PlugFrame>,
+    /// The view and its flags.
+    shared: Rc<EditorShared>,
+    /// Keeps the controller that created the view alive until the view is released.
+    _core: Arc<InstanceCore>,
+}
+
+/// The state that the window, its event handlers, and the plug frame share.
+struct EditorShared {
+    /// The plugin's editor view.
+    view: ComPtr<IPlugView>,
+    /// Whether the view is attached to the window, so it may be told about size and scale changes.
+    attached: Cell<bool>,
+    /// Whether the view allows host/user resizing.
+    resizable: Cell<bool>,
+    /// Whether the user closed the window, which then only hides.
+    closed: Cell<bool>,
+    /// Whether the window is being resized because the plugin asked for it,
+    /// so the resize is not reported back to the plugin.
+    resizing_for_plugin: Cell<bool>,
+    /// Guards against unbounded `onSize -> resizeView -> onSize` recursion at an unchanged size.
+    in_on_size: Cell<bool>,
+    /// Most recent content size delivered to the window or view.
+    last_size: Cell<Option<ViewSize>>,
+}
+
 /// Why a plugin editor could not be opened.
 #[derive(Debug, Error)]
 pub enum EditorError {
@@ -95,49 +127,6 @@ pub enum EditorError {
     /// This platform has no native editor implementation.
     #[error("Plugin editors are only supported on macOS and Windows")]
     UnsupportedPlatform,
-}
-
-/// A native window showing the editor of a plugin.
-/// It is not `Send`, so it stays on the UI thread that opened it and is destroyed there.
-pub struct EditorWindow {
-    /// The native window. Dropping it destroys the window.
-    window: Rc<NativeWindow>,
-    /// The frame the view reports its size requests to.
-    frame: ComWrapper<PlugFrame>,
-    /// The view and its flags.
-    shared: Rc<EditorShared>,
-    /// Keeps the controller that created the view alive until the view is released.
-    _core: Arc<InstanceCore>,
-}
-
-/// The state that the window, its event handlers, and the plug frame share.
-struct EditorShared {
-    /// The plugin's editor view.
-    view: ComPtr<IPlugView>,
-    /// Whether the view is attached to the window, so it may be told about size and scale changes.
-    attached: Cell<bool>,
-    /// Whether the view allows host/user resizing.
-    resizable: Cell<bool>,
-    /// Whether the user closed the window, which then only hides.
-    closed: Cell<bool>,
-    /// Whether the window is being resized because the plugin asked for it,
-    /// so the resize is not reported back to the plugin.
-    resizing_for_plugin: Cell<bool>,
-    /// Guards against unbounded `onSize -> resizeView -> onSize` recursion at an unchanged size.
-    in_on_size: Cell<bool>,
-    /// Most recent content size delivered to the window or view.
-    last_size: Cell<Option<ViewSize>>,
-}
-
-impl From<WindowError> for EditorError {
-    fn from(error: WindowError) -> Self {
-        match error {
-            WindowError::MainThreadRequired => Self::MainThreadRequired,
-            WindowError::CreateWindow { source } => Self::CreateWindow { source },
-            WindowError::RegisterWindowClass { source } => Self::RegisterWindowClass { source },
-            WindowError::UnsupportedPlatform => Self::UnsupportedPlatform,
-        }
-    }
 }
 
 impl EditorWindow {
@@ -378,6 +367,17 @@ impl EditorCallbacks for EditorShared {
 
     fn close_requested(&self) {
         self.close_requested();
+    }
+}
+
+impl From<WindowError> for EditorError {
+    fn from(error: WindowError) -> Self {
+        match error {
+            WindowError::MainThreadRequired => Self::MainThreadRequired,
+            WindowError::CreateWindow { source } => Self::CreateWindow { source },
+            WindowError::RegisterWindowClass { source } => Self::RegisterWindowClass { source },
+            WindowError::UnsupportedPlatform => Self::UnsupportedPlatform,
+        }
     }
 }
 

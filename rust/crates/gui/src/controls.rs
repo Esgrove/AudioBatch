@@ -166,46 +166,6 @@ const SETTINGS_TOOLTIP: &str = "Open audio device and preview settings.";
 /// Tooltip of the Preview chain option.
 const PREVIEW_CHAIN_TOOLTIP: &str = "When enabled, the preview plays through the plugin chain.";
 
-/// A slider of the controls column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SliderControl {
-    /// The waveform zoom.
-    Zoom,
-    /// The input gain.
-    Gain,
-    /// The normalization target of the current mode.
-    NormalizeTarget,
-}
-
-/// Something the user did in the controls column or the compact row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ControlsEvent {
-    /// Play/Stop was clicked.
-    TogglePlayback,
-    /// The chevron was clicked to collapse or expand the preview.
-    TogglePreviewSection,
-    /// A slider was double-clicked to reset it.
-    ResetSlider(SliderControl),
-    /// The Audio Settings button was clicked.
-    OpenSettings,
-    /// A normalization mode was chosen.
-    SetNormalizeMode(NormalizeMode),
-    /// The overwrite option was switched on or off.
-    SetOverwrite(bool),
-    /// The Normalize button was clicked.
-    NormalizeSelected,
-    /// The option that normalizes before the plugins was switched on or off.
-    SetNormalizeFirst(bool),
-    /// The Process button was clicked.
-    ProcessSelected,
-    /// The Cancel button was clicked during an analysis, normalization, or processing run.
-    CancelRun,
-    /// The Plugin Chain button was clicked.
-    OpenPluginChain,
-    /// The Preview chain option was switched on or off.
-    SetPreviewChain(bool),
-}
-
 /// Values the Play/Stop and Process buttons show, in the controls column and in the compact row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaybackControls {
@@ -262,6 +222,46 @@ pub struct ControlsState<'a> {
 /// Callback that receives the events of the controls column.
 pub type EventCallback = Rc<dyn Fn(&ControlsEvent, &mut Window, &mut App)>;
 
+/// A slider of the controls column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliderControl {
+    /// The waveform zoom.
+    Zoom,
+    /// The input gain.
+    Gain,
+    /// The normalization target of the current mode.
+    NormalizeTarget,
+}
+
+/// Something the user did in the controls column or the compact row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlsEvent {
+    /// Play/Stop was clicked.
+    TogglePlayback,
+    /// The chevron was clicked to collapse or expand the preview.
+    TogglePreviewSection,
+    /// A slider was double-clicked to reset it.
+    ResetSlider(SliderControl),
+    /// The Audio Settings button was clicked.
+    OpenSettings,
+    /// A normalization mode was chosen.
+    SetNormalizeMode(NormalizeMode),
+    /// The overwrite option was switched on or off.
+    SetOverwrite(bool),
+    /// The Normalize button was clicked.
+    NormalizeSelected,
+    /// The option that normalizes before the plugins was switched on or off.
+    SetNormalizeFirst(bool),
+    /// The Process button was clicked.
+    ProcessSelected,
+    /// The Cancel button was clicked during an analysis, normalization, or processing run.
+    CancelRun,
+    /// The Plugin Chain button was clicked.
+    OpenPluginChain,
+    /// The Preview chain option was switched on or off.
+    SetPreviewChain(bool),
+}
+
 /// Registers the shared keyboard contract of the preview sliders.
 pub fn install_slider_bindings(cx: &mut App) {
     slider::install(cx);
@@ -281,28 +281,6 @@ pub const fn fit_height(wide: bool) -> f32 {
         2.0,
         VERTICAL_PADDING.mul_add(2.0, settings + GROUP_SPACING + PLAYBACK_BUTTON_HEIGHT),
     )
-}
-
-/// Returns the height of the zoom and input gain groups with the spacing between them.
-const fn slider_groups_height() -> f32 {
-    let group = CAPTION_ROW_HEIGHT + ITEM_SPACING + SLIDER_ROW_HEIGHT;
-    group.mul_add(2.0, GROUP_SPACING)
-}
-
-/// Returns the height of the scrolling controls of the one-column layout:
-/// the sliders, the options, the normalization target, and the two buttons, one group below the other.
-const fn narrow_settings_height() -> f32 {
-    let target = MODE_ROW_HEIGHT + ITEM_SPACING + BUTTON_HEIGHT;
-    GROUP_SPACING.mul_add(
-        4.0,
-        BUTTON_HEIGHT.mul_add(2.0, slider_groups_height() + OPTION_ROW_HEIGHT + target),
-    )
-}
-
-/// Returns the height of the scrolling controls of the wide layout:
-/// the sliders above two columns of three button-high rows.
-const fn wide_settings_height() -> f32 {
-    ITEM_SPACING.mul_add(2.0, BUTTON_HEIGHT.mul_add(3.0, slider_groups_height() + GROUP_SPACING))
 }
 
 /// Renders the controls column, sending what the user does to `on_event`.
@@ -416,6 +394,28 @@ pub fn render_section_toggle(compact: bool, on_event: &EventCallback) -> Button 
         .h(px(SECTION_TOGGLE_SIZE))
         .flex_none()
         .on_click(move |_, window, cx| on_event(&ControlsEvent::TogglePreviewSection, window, cx))
+}
+
+/// Returns the height of the zoom and input gain groups with the spacing between them.
+const fn slider_groups_height() -> f32 {
+    let group = CAPTION_ROW_HEIGHT + ITEM_SPACING + SLIDER_ROW_HEIGHT;
+    group.mul_add(2.0, GROUP_SPACING)
+}
+
+/// Returns the height of the scrolling controls of the one-column layout:
+/// the sliders, the options, the normalization target, and the two buttons, one group below the other.
+const fn narrow_settings_height() -> f32 {
+    let target = MODE_ROW_HEIGHT + ITEM_SPACING + BUTTON_HEIGHT;
+    GROUP_SPACING.mul_add(
+        4.0,
+        BUTTON_HEIGHT.mul_add(2.0, slider_groups_height() + OPTION_ROW_HEIGHT + target),
+    )
+}
+
+/// Returns the height of the scrolling controls of the wide layout:
+/// the sliders above two columns of three button-high rows.
+const fn wide_settings_height() -> f32 {
+    ITEM_SPACING.mul_add(2.0, BUTTON_HEIGHT.mul_add(3.0, slider_groups_height() + GROUP_SPACING))
 }
 
 /// Renders the zoom slider below its caption, with the chevron that collapses the preview before the caption.

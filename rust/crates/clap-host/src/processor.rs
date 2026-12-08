@@ -47,50 +47,12 @@ pub struct ProcessorStorage {
     steady_time: u64,
 }
 
-impl ProcessorStorage {
-    /// Returns undelivered events after a failed process call to exclusive UI flushing.
-    pub(crate) fn append_pending_edits(&mut self, edits: &mut Vec<ParamValueEvent>) -> Option<u64> {
-        if self.pending_edits == 0 {
-            return None;
-        }
-        edits.extend(self.edits.iter().take(self.pending_edits).copied());
-        self.pending_edits = 0;
-        Some(self.pending_sequence)
-    }
-}
-
 impl ProcessorHandle {
     /// Publishes exclusive access to buffers allocated during activation, preserving the steady clock.
     pub(crate) const fn new(core: Arc<InstanceCore>) -> Self {
         Self {
             core,
             not_sync: PhantomData,
-        }
-    }
-
-    /// Allocates complete processing storage before activation, never while a renderer holds a lease.
-    pub(crate) fn prepare_storage(layout: &BusLayout, setup: ProcessingSetup) -> ProcessorStorage {
-        ProcessorStorage {
-            inputs: layout
-                .inputs
-                .iter()
-                .map(|count| vec![vec![0.0; setup.max_block_frames]; *count])
-                .collect(),
-            outputs: layout
-                .outputs
-                .iter()
-                .map(|count| vec![vec![0.0; setup.max_block_frames]; *count])
-                .collect(),
-            input_ports: AudioPorts::with_capacity(layout.inputs.iter().sum(), layout.inputs.len()),
-            output_ports: AudioPorts::with_capacity(layout.outputs.iter().sum(), layout.outputs.len()),
-            edits: vec![ParamValueEvent::new(0, ClapId::new(0), Pckn::match_all(), 0.0); EDIT_CAPACITY]
-                .into_boxed_slice(),
-            pending_edits: 0,
-            pending_sequence: 0,
-            layout: layout.clone(),
-            setup,
-            position: 0,
-            steady_time: 0,
         }
     }
 
@@ -168,6 +130,85 @@ impl ProcessorHandle {
             }
         }
         self.process_block(self.max_block_frames(), false)
+    }
+
+    /// Adapts borrowed main-channel slices through preallocated disjoint CLAP buffers.
+    /// Copying avoids illegally aliasing ports for plugins that do not advertise in-place support.
+    ///
+    /// # Errors
+    /// Returns `-2` for mismatched/short channels, or the process failure.
+    pub fn process_in_place(&mut self, channels: &mut [&mut [f32]], frames: usize) -> Result<(), ProcessError> {
+        if frames > self.max_block_frames() {
+            return Err(ProcessError(-1));
+        }
+        if channels.len() < self.input_channels().max(self.output_channels())
+            || channels.iter().any(|channel| channel.len() < frames)
+        {
+            return Err(ProcessError(-2));
+        }
+        for (index, source) in channels.iter().enumerate().take(self.input_channels()) {
+            if let Some(destination) = self
+                .input_channel_mut(index)
+                .and_then(|channel| channel.get_mut(..frames))
+            {
+                destination.copy_from_slice(source.get(..frames).ok_or(ProcessError(-2))?);
+            }
+        }
+        self.process(frames)?;
+        for (index, destination) in channels.iter_mut().enumerate().take(self.output_channels()) {
+            let source = self
+                .output_channel(index)
+                .and_then(|channel| channel.get(..frames))
+                .ok_or(ProcessError(-2))?;
+            destination
+                .get_mut(..frames)
+                .ok_or(ProcessError(-2))?
+                .copy_from_slice(source);
+        }
+        Ok(())
+    }
+
+    /// Clears DSP history on its exclusive audio thread and sets the next transport position.
+    pub fn reset(&mut self, position: i64) {
+        let _audio = AudioScope::enter();
+        // SAFETY: The lease exclusively owns audio operations for this active instance.
+        if let Some(processor) = unsafe { &mut *self.core.processor.get() } {
+            processor.reset();
+        }
+        let storage = self.storage_mut();
+        storage.position = position;
+        storage.steady_time = 0;
+    }
+
+    /// Changes song position without resetting the monotonic CLAP steady-time clock or DSP history.
+    pub fn set_position(&mut self, position: i64) {
+        self.storage_mut().position = position;
+    }
+
+    /// Allocates complete processing storage before activation, never while a renderer holds a lease.
+    pub(crate) fn prepare_storage(layout: &BusLayout, setup: ProcessingSetup) -> ProcessorStorage {
+        ProcessorStorage {
+            inputs: layout
+                .inputs
+                .iter()
+                .map(|count| vec![vec![0.0; setup.max_block_frames]; *count])
+                .collect(),
+            outputs: layout
+                .outputs
+                .iter()
+                .map(|count| vec![vec![0.0; setup.max_block_frames]; *count])
+                .collect(),
+            input_ports: AudioPorts::with_capacity(layout.inputs.iter().sum(), layout.inputs.len()),
+            output_ports: AudioPorts::with_capacity(layout.outputs.iter().sum(), layout.outputs.len()),
+            edits: vec![ParamValueEvent::new(0, ClapId::new(0), Pckn::match_all(), 0.0); EDIT_CAPACITY]
+                .into_boxed_slice(),
+            pending_edits: 0,
+            pending_sequence: 0,
+            layout: layout.clone(),
+            setup,
+            position: 0,
+            steady_time: 0,
+        }
     }
 
     /// Processes preallocated buffers and acknowledges edits only after successful native delivery.
@@ -271,59 +312,6 @@ impl ProcessorHandle {
         result
     }
 
-    /// Adapts borrowed main-channel slices through preallocated disjoint CLAP buffers.
-    /// Copying avoids illegally aliasing ports for plugins that do not advertise in-place support.
-    ///
-    /// # Errors
-    /// Returns `-2` for mismatched/short channels, or the process failure.
-    pub fn process_in_place(&mut self, channels: &mut [&mut [f32]], frames: usize) -> Result<(), ProcessError> {
-        if frames > self.max_block_frames() {
-            return Err(ProcessError(-1));
-        }
-        if channels.len() < self.input_channels().max(self.output_channels())
-            || channels.iter().any(|channel| channel.len() < frames)
-        {
-            return Err(ProcessError(-2));
-        }
-        for (index, source) in channels.iter().enumerate().take(self.input_channels()) {
-            if let Some(destination) = self
-                .input_channel_mut(index)
-                .and_then(|channel| channel.get_mut(..frames))
-            {
-                destination.copy_from_slice(source.get(..frames).ok_or(ProcessError(-2))?);
-            }
-        }
-        self.process(frames)?;
-        for (index, destination) in channels.iter_mut().enumerate().take(self.output_channels()) {
-            let source = self
-                .output_channel(index)
-                .and_then(|channel| channel.get(..frames))
-                .ok_or(ProcessError(-2))?;
-            destination
-                .get_mut(..frames)
-                .ok_or(ProcessError(-2))?
-                .copy_from_slice(source);
-        }
-        Ok(())
-    }
-
-    /// Clears DSP history on its exclusive audio thread and sets the next transport position.
-    pub fn reset(&mut self, position: i64) {
-        let _audio = AudioScope::enter();
-        // SAFETY: The lease exclusively owns audio operations for this active instance.
-        if let Some(processor) = unsafe { &mut *self.core.processor.get() } {
-            processor.reset();
-        }
-        let storage = self.storage_mut();
-        storage.position = position;
-        storage.steady_time = 0;
-    }
-
-    /// Changes song position without resetting the monotonic CLAP steady-time clock or DSP history.
-    pub fn set_position(&mut self, position: i64) {
-        self.storage_mut().position = position;
-    }
-
     /// Borrows immutable prepared storage under this handle's exclusive lease.
     fn storage(&self) -> &ProcessorStorage {
         // SAFETY: The lease exists for the handle lifetime, excluding UI storage replacement.
@@ -342,6 +330,18 @@ impl Drop for ProcessorHandle {
         // No native calls, storage destruction, queue notification, or final Arc release occur here.
         // The UI registry keeps the complete instance and storage alive until its next service tick.
         self.core.leased.store(false, Ordering::Release);
+    }
+}
+
+impl ProcessorStorage {
+    /// Returns undelivered events after a failed process call to exclusive UI flushing.
+    pub(crate) fn append_pending_edits(&mut self, edits: &mut Vec<ParamValueEvent>) -> Option<u64> {
+        if self.pending_edits == 0 {
+            return None;
+        }
+        edits.extend(self.edits.iter().take(self.pending_edits).copied());
+        self.pending_edits = 0;
+        Some(self.pending_sequence)
     }
 }
 

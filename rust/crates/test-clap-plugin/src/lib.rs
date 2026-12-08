@@ -140,6 +140,8 @@ impl DefaultPluginFactory for MidSidePlugin {
     }
 }
 
+impl<'a> PluginShared<'a> for Shared<'a> {}
+
 impl ParameterState<'_> {
     /// Applies finite plain parameter values, requesting reactivation for a changed active latency.
     pub(crate) fn set(&self, id: ClapId, value: f64) {
@@ -198,7 +200,6 @@ impl ParameterState<'_> {
     }
 }
 
-impl<'a> PluginShared<'a> for Shared<'a> {}
 impl<'a> PluginMainThread<'a, Shared<'a>> for MainThread<'a> {}
 
 /// Loads the fixture in process using only Clack's safe host and plugin interfaces.

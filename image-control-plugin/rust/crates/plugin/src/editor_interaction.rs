@@ -6,148 +6,6 @@ use iced::widget::slider::{self, Slider};
 use iced::{Element, Event, Length, Pixels, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
-/// Keeps background layout and drawing while excluding every event,
-/// focus operation, and overlay during a modal callout.
-/// The callout, outside-click shield, and Settings opener belong above this element in the editor's stack.
-pub fn modal_background<'a, Message: 'a, Renderer: iced::advanced::Renderer + 'a>(
-    content: impl Into<Element<'a, Message, Theme, Renderer>>,
-    blocked: bool,
-) -> Element<'a, Message, Theme, Renderer> {
-    Element::new(ModalBackground {
-        content: content.into(),
-        blocked,
-    })
-}
-
-/// Retains the entire ordinary background without exposing its controls to modal input dispatch.
-struct ModalBackground<'a, Message, Renderer: iced::advanced::Renderer> {
-    content: Element<'a, Message, Theme, Renderer>,
-    blocked: bool,
-}
-
-impl<Message, Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer>
-    for ModalBackground<'_, Message, Renderer>
-{
-    /// Retains one normal background subtree regardless of the modal state.
-    fn children(&self) -> Vec<tree::Tree> {
-        vec![tree::Tree::new(&self.content)]
-    }
-
-    /// Reconciles the same subtree so opening Settings never replaces retained controls or GPU resources.
-    fn diff(&self, tree: &mut tree::Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    /// Preserves the background's ordinary size request.
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    /// Preserves native container sizing hints.
-    fn size_hint(&self) -> Size<Length> {
-        self.content.as_widget().size_hint()
-    }
-
-    /// Adds no inset or target, retaining the child's original coordinate system.
-    fn layout(&mut self, tree: &mut tree::Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        self.content.as_widget_mut().layout(child_tree(tree), renderer, limits)
-    }
-
-    /// Excludes background controls from every operation pass, including native Tab traversal and explicit focus.
-    fn operate(
-        &mut self,
-        tree: &mut tree::Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        if !self.blocked {
-            self.content
-                .as_widget_mut()
-                .operate(child_tree(tree), layout, renderer, operation);
-        }
-    }
-
-    /// Rejects background input while forwarding frame and lifecycle events so live monitoring never freezes.
-    fn update(
-        &mut self,
-        tree: &mut tree::Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        if self.blocked && !matches!(event, Event::Window(_)) {
-            return;
-        }
-        self.content.as_widget_mut().update(
-            child_tree(tree),
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
-    }
-
-    /// Draws the unchanged background beneath the modal content.
-    fn draw(
-        &self,
-        tree: &tree::Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.content
-            .as_widget()
-            .draw(child_tree_ref(tree), renderer, theme, style, layout, cursor, viewport);
-    }
-
-    /// Leaves the modal shield and foreground controls in sole charge of pointer affordances.
-    fn mouse_interaction(
-        &self,
-        tree: &tree::Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        if self.blocked {
-            mouse::Interaction::None
-        } else {
-            self.content
-                .as_widget()
-                .mouse_interaction(child_tree_ref(tree), layout, cursor, viewport, renderer)
-        }
-    }
-
-    /// Prevents background menus from escaping above the modal while retaining ordinary overlays when unblocked.
-    fn overlay<'a>(
-        &'a mut self,
-        tree: &'a mut tree::Tree,
-        layout: Layout<'a>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<iced::advanced::overlay::Element<'a, Message, Theme, Renderer>> {
-        if self.blocked {
-            None
-        } else {
-            self.content
-                .as_widget_mut()
-                .overlay(child_tree(tree), layout, renderer, viewport, translation)
-        }
-    }
-}
-
 /// Wraps the production native slider, releasing its private drag state when the embedded window loses focus.
 /// Native layout, pointer hit testing, keyboard increments, wheel steps, drawing, and operations remain authoritative.
 pub struct FocusSafeSlider<'a, Value, Message> {
@@ -155,6 +13,12 @@ pub struct FocusSafeSlider<'a, Value, Message> {
     id: Option<Id>,
     on_release: Option<Message>,
     on_numeric: Option<Message>,
+}
+
+/// Retains the entire ordinary background without exposing its controls to modal input dispatch.
+struct ModalBackground<'a, Message, Renderer: iced::advanced::Renderer> {
+    content: Element<'a, Message, Theme, Renderer>,
+    blocked: bool,
 }
 
 /// Retains only adapter input state. The native child remains authoritative for values, defaults, and dragging.
@@ -175,89 +39,6 @@ struct SliderDispatch {
     finish_reset: bool,
     interrupt: bool,
     numeric: bool,
-}
-
-impl SliderInteraction {
-    /// Tracks adapter-only input and chooses transient native modifiers for the current event.
-    fn prepare(
-        &mut self,
-        event: &Event,
-        cursor: mouse::Cursor,
-        bounds: Rectangle,
-        focusable: bool,
-        reset_enabled: bool,
-        numeric_enabled: bool,
-    ) -> SliderDispatch {
-        let mut dispatch = SliderDispatch::default();
-        let hovered = cursor.is_over(bounds);
-        match event {
-            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => self.modifiers = *modifiers,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if hovered => {
-                self.focused = focusable;
-                self.keyboard_focus = false;
-                if let Some(position) = cursor.position() {
-                    let click = iced::advanced::mouse::Click::new(position, mouse::Button::Left, self.last_click);
-                    self.last_click = Some(click);
-                    // Native defaults are private. Completion configuration marks reset-capable parameter sliders.
-                    let double = reset_enabled && matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
-                    self.reset_pending = double || self.modifiers.command();
-                    if double {
-                        dispatch.modifiers = Some(self.modifiers | keyboard::Modifiers::COMMAND);
-                    }
-                }
-            }
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if hovered && numeric_enabled => {
-                dispatch.numeric = true;
-            }
-            Event::Mouse(mouse::Event::ButtonPressed(_)) => self.unfocus(),
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
-            }
-            Event::Mouse(mouse::Event::WheelScrolled { .. }) if hovered => {
-                dispatch.modifiers = Some(self.modifiers | keyboard::Modifiers::CTRL);
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key, modifiers, repeat, ..
-            }) if self.focused
-                && !self.window_inactive
-                && numeric_enabled
-                && !modifiers
-                    .intersects(keyboard::Modifiers::CTRL | keyboard::Modifiers::ALT | keyboard::Modifiers::LOGO)
-                && matches!(
-                    key,
-                    keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space)
-                ) =>
-            {
-                dispatch.numeric = !repeat;
-            }
-            Event::Window(iced::window::Event::Unfocused) => {
-                dispatch.interrupt = true;
-                dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
-                self.modifiers = keyboard::Modifiers::NONE;
-                self.last_click = None;
-                self.window_inactive = true;
-            }
-            Event::Window(iced::window::Event::Focused) => self.window_inactive = false,
-            _ => {}
-        }
-        dispatch
-    }
-}
-
-impl Focusable for SliderInteraction {
-    fn is_focused(&self) -> bool {
-        self.focused
-    }
-
-    fn focus(&mut self) {
-        self.focused = true;
-        self.keyboard_focus = true;
-    }
-
-    fn unfocus(&mut self) {
-        self.focused = false;
-        self.keyboard_focus = false;
-    }
 }
 
 impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a, Value, Message> {
@@ -495,6 +276,212 @@ where
     }
 }
 
+impl<Message, Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer>
+    for ModalBackground<'_, Message, Renderer>
+{
+    /// Retains one normal background subtree regardless of the modal state.
+    fn children(&self) -> Vec<tree::Tree> {
+        vec![tree::Tree::new(&self.content)]
+    }
+
+    /// Reconciles the same subtree so opening Settings never replaces retained controls or GPU resources.
+    fn diff(&self, tree: &mut tree::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    /// Preserves the background's ordinary size request.
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    /// Preserves native container sizing hints.
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    /// Adds no inset or target, retaining the child's original coordinate system.
+    fn layout(&mut self, tree: &mut tree::Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.content.as_widget_mut().layout(child_tree(tree), renderer, limits)
+    }
+
+    /// Excludes background controls from every operation pass, including native Tab traversal and explicit focus.
+    fn operate(
+        &mut self,
+        tree: &mut tree::Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if !self.blocked {
+            self.content
+                .as_widget_mut()
+                .operate(child_tree(tree), layout, renderer, operation);
+        }
+    }
+
+    /// Rejects background input while forwarding frame and lifecycle events so live monitoring never freezes.
+    fn update(
+        &mut self,
+        tree: &mut tree::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if self.blocked && !matches!(event, Event::Window(_)) {
+            return;
+        }
+        self.content.as_widget_mut().update(
+            child_tree(tree),
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    /// Draws the unchanged background beneath the modal content.
+    fn draw(
+        &self,
+        tree: &tree::Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content
+            .as_widget()
+            .draw(child_tree_ref(tree), renderer, theme, style, layout, cursor, viewport);
+    }
+
+    /// Leaves the modal shield and foreground controls in sole charge of pointer affordances.
+    fn mouse_interaction(
+        &self,
+        tree: &tree::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if self.blocked {
+            mouse::Interaction::None
+        } else {
+            self.content
+                .as_widget()
+                .mouse_interaction(child_tree_ref(tree), layout, cursor, viewport, renderer)
+        }
+    }
+
+    /// Prevents background menus from escaping above the modal while retaining ordinary overlays when unblocked.
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut tree::Tree,
+        layout: Layout<'a>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<iced::advanced::overlay::Element<'a, Message, Theme, Renderer>> {
+        if self.blocked {
+            None
+        } else {
+            self.content
+                .as_widget_mut()
+                .overlay(child_tree(tree), layout, renderer, viewport, translation)
+        }
+    }
+}
+
+impl SliderInteraction {
+    /// Tracks adapter-only input and chooses transient native modifiers for the current event.
+    fn prepare(
+        &mut self,
+        event: &Event,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        focusable: bool,
+        reset_enabled: bool,
+        numeric_enabled: bool,
+    ) -> SliderDispatch {
+        let mut dispatch = SliderDispatch::default();
+        let hovered = cursor.is_over(bounds);
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => self.modifiers = *modifiers,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if hovered => {
+                self.focused = focusable;
+                self.keyboard_focus = false;
+                if let Some(position) = cursor.position() {
+                    let click = iced::advanced::mouse::Click::new(position, mouse::Button::Left, self.last_click);
+                    self.last_click = Some(click);
+                    // Native defaults are private. Completion configuration marks reset-capable parameter sliders.
+                    let double = reset_enabled && matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
+                    self.reset_pending = double || self.modifiers.command();
+                    if double {
+                        dispatch.modifiers = Some(self.modifiers | keyboard::Modifiers::COMMAND);
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if hovered && numeric_enabled => {
+                dispatch.numeric = true;
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => self.unfocus(),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { .. }) if hovered => {
+                dispatch.modifiers = Some(self.modifiers | keyboard::Modifiers::CTRL);
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key, modifiers, repeat, ..
+            }) if self.focused
+                && !self.window_inactive
+                && numeric_enabled
+                && !modifiers
+                    .intersects(keyboard::Modifiers::CTRL | keyboard::Modifiers::ALT | keyboard::Modifiers::LOGO)
+                && matches!(
+                    key,
+                    keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space)
+                ) =>
+            {
+                dispatch.numeric = !repeat;
+            }
+            Event::Window(iced::window::Event::Unfocused) => {
+                dispatch.interrupt = true;
+                dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
+                self.modifiers = keyboard::Modifiers::NONE;
+                self.last_click = None;
+                self.window_inactive = true;
+            }
+            Event::Window(iced::window::Event::Focused) => self.window_inactive = false,
+            _ => {}
+        }
+        dispatch
+    }
+}
+
+impl Focusable for SliderInteraction {
+    fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    fn focus(&mut self) {
+        self.focused = true;
+        self.keyboard_focus = true;
+    }
+
+    fn unfocus(&mut self) {
+        self.focused = false;
+        self.keyboard_focus = false;
+    }
+}
+
 impl<'a, Value: 'a, Message: Clone + 'a, Renderer: iced::advanced::Renderer + 'a>
     From<FocusSafeSlider<'a, Value, Message>> for Element<'a, Message, Theme, Renderer>
 where
@@ -504,6 +491,19 @@ where
     fn from(slider: FocusSafeSlider<'a, Value, Message>) -> Self {
         Self::new(slider)
     }
+}
+
+/// Keeps background layout and drawing while excluding every event,
+/// focus operation, and overlay during a modal callout.
+/// The callout, outside-click shield, and Settings opener belong above this element in the editor's stack.
+pub fn modal_background<'a, Message: 'a, Renderer: iced::advanced::Renderer + 'a>(
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    blocked: bool,
+) -> Element<'a, Message, Theme, Renderer> {
+    Element::new(ModalBackground {
+        content: content.into(),
+        blocked,
+    })
 }
 
 /// Borrows the retained native child without changing its coordinate system.

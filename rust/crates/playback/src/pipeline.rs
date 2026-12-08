@@ -17,40 +17,6 @@ use thiserror::Error;
 /// Input chunk size of the resampler in frames.
 const RESAMPLER_CHUNK_FRAMES: usize = 1024;
 
-/// Failures while decoding a file into stereo output frames on the decode thread.
-#[derive(Debug, Error)]
-pub enum PipelineError {
-    /// The shared decoder could not open, seek, or decode the source.
-    #[error(transparent)]
-    Decode(#[from] DecodeError),
-    /// Preview only supports mono and stereo input.
-    #[error("Audio preview requires a mono or stereo file")]
-    UnsupportedChannels {
-        /// Number of source channels.
-        channels: u32,
-    },
-    /// The requested rate conversion could not be initialized.
-    #[error("Could not create the resampler")]
-    CreateResampler(#[source] ResamplerConstructionError),
-    /// The resampler input adapter rejected the buffer dimensions.
-    #[error("Invalid resampler input buffer: {0:?}")]
-    InputBuffer(#[source] SizeError),
-    /// The resampler output adapter rejected the buffer dimensions.
-    #[error("Invalid resampler output buffer: {0:?}")]
-    OutputBuffer(#[source] SizeError),
-    /// Processing a resampler chunk failed.
-    #[error("Resampling failed")]
-    Resample(#[source] ResampleError),
-    /// The FFT geometry did not produce the required output within its finite drain budget.
-    #[error("Resampler drain produced {actual} frames instead of {expected}")]
-    IncompleteDrain {
-        /// Exact number of output frames required by the source length and rate ratio.
-        expected: u64,
-        /// Number of output frames actually emitted.
-        actual: u64,
-    },
-}
-
 /// One stereo output frame with the bookkeeping the audio callback needs.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Frame {
@@ -98,16 +64,38 @@ struct ResamplerStage {
     skip_output: usize,
 }
 
-impl PipelineError {
-    /// Formats the event text without repeating diagnostics already included in the display.
-    pub(crate) fn message(&self) -> String {
-        match self {
-            Self::InputBuffer(_)
-            | Self::OutputBuffer(_)
-            | Self::Decode(DecodeError::Decode { .. } | DecodeError::Seek(_)) => self.to_string(),
-            _ => crate::error_message(self),
-        }
-    }
+/// Failures while decoding a file into stereo output frames on the decode thread.
+#[derive(Debug, Error)]
+pub enum PipelineError {
+    /// The shared decoder could not open, seek, or decode the source.
+    #[error(transparent)]
+    Decode(#[from] DecodeError),
+    /// Preview only supports mono and stereo input.
+    #[error("Audio preview requires a mono or stereo file")]
+    UnsupportedChannels {
+        /// Number of source channels.
+        channels: u32,
+    },
+    /// The requested rate conversion could not be initialized.
+    #[error("Could not create the resampler")]
+    CreateResampler(#[source] ResamplerConstructionError),
+    /// The resampler input adapter rejected the buffer dimensions.
+    #[error("Invalid resampler input buffer: {0:?}")]
+    InputBuffer(#[source] SizeError),
+    /// The resampler output adapter rejected the buffer dimensions.
+    #[error("Invalid resampler output buffer: {0:?}")]
+    OutputBuffer(#[source] SizeError),
+    /// Processing a resampler chunk failed.
+    #[error("Resampling failed")]
+    Resample(#[source] ResampleError),
+    /// The FFT geometry did not produce the required output within its finite drain budget.
+    #[error("Resampler drain produced {actual} frames instead of {expected}")]
+    IncompleteDrain {
+        /// Exact number of output frames required by the source length and rate ratio.
+        expected: u64,
+        /// Number of output frames actually emitted.
+        actual: u64,
+    },
 }
 
 impl FramePipeline {
@@ -378,6 +366,18 @@ impl ResamplerStage {
         }
         self.filled = 0;
         Ok(())
+    }
+}
+
+impl PipelineError {
+    /// Formats the event text without repeating diagnostics already included in the display.
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::InputBuffer(_)
+            | Self::OutputBuffer(_)
+            | Self::Decode(DecodeError::Decode { .. } | DecodeError::Seek(_)) => self.to_string(),
+            _ => crate::error_message(self),
+        }
     }
 }
 

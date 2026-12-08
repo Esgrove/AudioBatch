@@ -73,8 +73,14 @@ struct AudioProcessor<'a> {
     tail: u32,
 }
 
-impl PluginShared<'_> for Shared {}
-impl<'a> PluginMainThread<'a, Shared> for MainThread<'a> {}
+/// Clack channel pairs of one validated CLAP block.
+/// Each frame's inputs are read before either output write, retaining legal in-place operation.
+struct ClapBlock<'pair, 'buffer> {
+    /// First channel pair.
+    left: &'pair mut ChannelPair<'buffer, f32>,
+    /// Second channel pair, absent for mono.
+    right: Option<&'pair mut ChannelPair<'buffer, f32>>,
+}
 
 impl Plugin for ImageControl {
     type AudioProcessor<'a> = AudioProcessor<'a>;
@@ -128,6 +134,91 @@ impl DefaultPluginFactory for ImageControl {
             #[cfg(feature = "editor")]
             gui: gui::Gui::new(host, shared),
         })
+    }
+}
+
+impl PluginShared<'_> for Shared {}
+impl<'a> PluginMainThread<'a, Shared> for MainThread<'a> {}
+
+impl PluginLatencyImpl for MainThread<'_> {
+    /// Queries a prepared atomic report without borrowing audio-owned history.
+    fn get(&self) -> u32 {
+        self.shared.latency.load(Ordering::Relaxed)
+    }
+}
+
+impl PluginRenderImpl for MainThread<'_> {
+    /// The DSP can run both asynchronously in realtime and synchronously for deterministic offline renders.
+    fn has_hard_realtime_requirement(&self) -> bool {
+        false
+    }
+
+    /// Applies potentially allocating render-mode transitions on the main thread under bounded DSP admission.
+    /// A concurrent callback rejects the change rather than deferring offline resource destruction to realtime audio.
+    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
+        let offline = mode == RenderMode::Offline;
+        if self.shared.offline.load(Ordering::Acquire) == offline {
+            return Ok(());
+        }
+        if self.shared.active.load(Ordering::Acquire) {
+            return Err(PluginError::Message("Deactivate before changing the CLAP render mode"));
+        }
+        self.shared
+            .instance
+            .audio
+            .try_with(|imager| {
+                imager.set_offline(offline);
+                self.shared.offline.store(offline, Ordering::Release);
+            })
+            .ok_or(PluginError::Message(
+                "Concurrent audio callback prevents render-mode change",
+            ))?;
+        Ok(())
+    }
+}
+
+impl PluginAudioPortsImpl for MainThread<'_> {
+    /// Exposes exactly one main port in either direction.
+    fn count(&self, _is_input: bool) -> u32 {
+        1
+    }
+
+    /// Uses stable per-direction ids and explicitly allows matching in-place pairs.
+    fn get(&self, index: u32, is_input: bool, writer: &mut AudioPortInfoWriter) {
+        if index != 0 {
+            return;
+        }
+        writer.set(&AudioPortInfo {
+            id: ClapId::new(0),
+            name: if is_input { b"Input" } else { b"Output" },
+            channel_count: self.channels.get(),
+            flags: AudioPortFlags::IS_MAIN,
+            port_type: Some(if self.channels.get() == 1 {
+                AudioPortType::MONO
+            } else {
+                AudioPortType::STEREO
+            }),
+            in_place_pair: Some(ClapId::new(0)),
+        });
+    }
+}
+
+impl PluginConfigurableAudioPortsImpl for MainThread<'_> {
+    /// Accepts only an atomic matching mono/mono or stereo/stereo arrangement while inactive.
+    fn can_apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
+        !self.shared.active.load(Ordering::Acquire) && requested_channels(self.channels.get(), list).is_some()
+    }
+
+    /// Publishes the validated pair together, with actual DSP configuration deferred to activation.
+    fn apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
+        if self.shared.active.load(Ordering::Acquire) {
+            return false;
+        }
+        let Some(channels) = requested_channels(self.channels.get(), list) else {
+            return false;
+        };
+        self.channels.set(channels);
+        true
     }
 }
 
@@ -257,13 +348,11 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
     }
 }
 
-/// Clack channel pairs of one validated CLAP block.
-/// Each frame's inputs are read before either output write, retaining legal in-place operation.
-struct ClapBlock<'pair, 'buffer> {
-    /// First channel pair.
-    left: &'pair mut ChannelPair<'buffer, f32>,
-    /// Second channel pair, absent for mono.
-    right: Option<&'pair mut ChannelPair<'buffer, f32>>,
+impl PluginTailImpl for AudioProcessor<'_> {
+    /// Reports the FIR ringing beyond latency compensation, independent of bypass.
+    fn get(&self) -> TailLength {
+        TailLength::Finite(self.tail)
+    }
 }
 
 impl BlockAudio for ClapBlock<'_, '_> {
@@ -313,76 +402,6 @@ const fn write_sample(channel: &mut ChannelPair<'_, f32>, index: usize, value: f
     }
 }
 
-impl PluginLatencyImpl for MainThread<'_> {
-    /// Queries a prepared atomic report without borrowing audio-owned history.
-    fn get(&self) -> u32 {
-        self.shared.latency.load(Ordering::Relaxed)
-    }
-}
-
-impl PluginTailImpl for AudioProcessor<'_> {
-    /// Reports the FIR ringing beyond latency compensation, independent of bypass.
-    fn get(&self) -> TailLength {
-        TailLength::Finite(self.tail)
-    }
-}
-
-impl PluginRenderImpl for MainThread<'_> {
-    /// The DSP can run both asynchronously in realtime and synchronously for deterministic offline renders.
-    fn has_hard_realtime_requirement(&self) -> bool {
-        false
-    }
-
-    /// Applies potentially allocating render-mode transitions on the main thread under bounded DSP admission.
-    /// A concurrent callback rejects the change rather than deferring offline resource destruction to realtime audio.
-    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
-        let offline = mode == RenderMode::Offline;
-        if self.shared.offline.load(Ordering::Acquire) == offline {
-            return Ok(());
-        }
-        if self.shared.active.load(Ordering::Acquire) {
-            return Err(PluginError::Message("Deactivate before changing the CLAP render mode"));
-        }
-        self.shared
-            .instance
-            .audio
-            .try_with(|imager| {
-                imager.set_offline(offline);
-                self.shared.offline.store(offline, Ordering::Release);
-            })
-            .ok_or(PluginError::Message(
-                "Concurrent audio callback prevents render-mode change",
-            ))?;
-        Ok(())
-    }
-}
-
-impl PluginAudioPortsImpl for MainThread<'_> {
-    /// Exposes exactly one main port in either direction.
-    fn count(&self, _is_input: bool) -> u32 {
-        1
-    }
-
-    /// Uses stable per-direction ids and explicitly allows matching in-place pairs.
-    fn get(&self, index: u32, is_input: bool, writer: &mut AudioPortInfoWriter) {
-        if index != 0 {
-            return;
-        }
-        writer.set(&AudioPortInfo {
-            id: ClapId::new(0),
-            name: if is_input { b"Input" } else { b"Output" },
-            channel_count: self.channels.get(),
-            flags: AudioPortFlags::IS_MAIN,
-            port_type: Some(if self.channels.get() == 1 {
-                AudioPortType::MONO
-            } else {
-                AudioPortType::STEREO
-            }),
-            in_place_pair: Some(ClapId::new(0)),
-        });
-    }
-}
-
 /// Validates a whole bounded configuration transaction before publishing either direction.
 fn requested_channels(current: u32, requests: &[AudioPortRequest<'_>]) -> Option<u32> {
     if requests.len() > 2 {
@@ -410,25 +429,6 @@ fn requested_channels(current: u32, requests: &[AudioPortRequest<'_>]) -> Option
         *channels.get_mut(direction)? = count;
     }
     (channels[0] == channels[1]).then_some(channels[0])
-}
-
-impl PluginConfigurableAudioPortsImpl for MainThread<'_> {
-    /// Accepts only an atomic matching mono/mono or stereo/stereo arrangement while inactive.
-    fn can_apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
-        !self.shared.active.load(Ordering::Acquire) && requested_channels(self.channels.get(), list).is_some()
-    }
-
-    /// Publishes the validated pair together, with actual DSP configuration deferred to activation.
-    fn apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
-        if self.shared.active.load(Ordering::Acquire) {
-            return false;
-        }
-        let Some(channels) = requested_channels(self.channels.get(), list) else {
-            return false;
-        };
-        self.channels.set(channels);
-        true
-    }
 }
 
 // The exported descriptor is present in both cdylib and staticlib builds.

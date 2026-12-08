@@ -27,21 +27,6 @@ const UNKNOWN_LABEL: &str = "Unknown";
 /// Indent of the rows under a group header.
 const GROUP_INDENT: &str = "  ";
 
-/// One column of the plugin listing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Column {
-    /// The plugin name.
-    Name,
-    /// The manufacturer, or "Unknown".
-    Manufacturer,
-    /// The processing type.
-    Type,
-    /// The plugin format.
-    Format,
-    /// The plugin version.
-    Version,
-}
-
 /// Where the listing reads and saves the known plugins, and how a rescan starts its worker.
 #[derive(Debug, Clone)]
 pub struct PluginListContext {
@@ -59,6 +44,21 @@ struct Group<'a> {
     label: String,
     /// The plugins in listing order.
     plugins: Vec<&'a PluginDescription>,
+}
+
+/// One column of the plugin listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Column {
+    /// The plugin name.
+    Name,
+    /// The manufacturer, or "Unknown".
+    Manufacturer,
+    /// The processing type.
+    Type,
+    /// The plugin format.
+    Format,
+    /// The plugin version.
+    Version,
 }
 
 impl Column {

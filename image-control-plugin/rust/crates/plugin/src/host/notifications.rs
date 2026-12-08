@@ -27,6 +27,9 @@ pub(super) struct LatencyNotifications {
     flushing: AtomicBool,
 }
 
+/// Releases notification admission on ordinary returns and Rust unwinding without touching host references.
+struct FlushGuard<'a>(&'a AtomicBool);
+
 impl LatencyNotifications {
     /// Starts without unpublished latency or an active host callback, independently of the construction thread.
     pub(super) const fn new() -> Self {
@@ -86,9 +89,6 @@ impl LatencyNotifications {
         }
     }
 }
-
-/// Releases notification admission on ordinary returns and Rust unwinding without touching host references.
-struct FlushGuard<'a>(&'a AtomicBool);
 
 impl Drop for FlushGuard<'_> {
     /// Allows the next UI lifecycle callback to flush any remaining pending notification.

@@ -58,64 +58,6 @@ const TRUNCATION_TOLERANCE_DIVISOR: u64 = 10;
 /// Guards against a corrupt packet duration turning into a huge allocation.
 const MAXIMUM_FAILED_PACKET_SECONDS: u64 = 1;
 
-/// A failure to open, decode, or seek an audio stream.
-#[derive(Debug, thiserror::Error)]
-pub enum DecodeError {
-    /// The source file could not be opened.
-    #[error("File could not be opened for reading")]
-    Open(#[source] std::io::Error),
-    /// The container could not be identified.
-    #[error("Unsupported or unreadable audio file")]
-    Probe(#[source] SymphoniaError),
-    /// The container has no supported audio track.
-    #[error("Unsupported or unreadable audio file")]
-    MissingTrack,
-    /// The stream has no usable channel count or sample rate.
-    #[error("Unsupported audio stream parameters")]
-    Parameters,
-    /// No decoder supports the audio codec.
-    #[error("Unsupported audio codec")]
-    Codec(#[source] SymphoniaError),
-    /// Too many consecutive packets failed to decode.
-    #[error("Audio decoding failed at sample {position}{}", total.map_or_else(String::new, |total| format!(" of {total}")))]
-    PacketLimit {
-        /// Frame position where decoding stopped.
-        position: u64,
-        /// Length stated by the container, if reliable.
-        total: Option<u64>,
-        /// The last packet or container failure.
-        #[source]
-        source: SymphoniaError,
-    },
-    /// The decoder returned a fatal error.
-    #[error("Audio decoding failed at sample {position}: {source}")]
-    Decode {
-        /// Frame position where decoding failed.
-        position: u64,
-        /// Underlying decoder failure.
-        #[source]
-        source: SymphoniaError,
-    },
-    /// Decoded source PCM contains NaN or infinity and cannot be measured or rendered.
-    #[error("Non-finite decoded sample")]
-    NonFinitePcm,
-    /// The native AAC decoder rejected the stream or a read.
-    #[cfg(target_os = "macos")]
-    #[error("Audio decoding failed at sample {position}: Core Audio status {status}")]
-    NativeAac {
-        /// Frame position where decoding failed.
-        position: u64,
-        /// Native `OSStatus` without losing the original failure code.
-        status: i32,
-    },
-    /// The requested seek time cannot be represented.
-    #[error("Invalid seek time {0}")]
-    InvalidSeek(f64),
-    /// The container rejected the seek.
-    #[error("Seek failed: {0}")]
-    Seek(#[source] SymphoniaError),
-}
-
 /// Stream properties of an opened audio file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamInfo {
@@ -175,21 +117,62 @@ pub struct AudioFileDecoder {
     ignore_packet_trim: bool,
 }
 
-impl DecodeError {
-    /// Returns the analysis classification used by the cache.
-    #[must_use]
-    pub const fn analysis_kind(&self) -> AnalysisError {
-        match self {
-            Self::Open(_) => AnalysisError::Unreadable,
-            Self::NonFinitePcm | Self::Probe(_) | Self::MissingTrack | Self::Parameters | Self::Codec(_) => {
-                AnalysisError::Unsupported
-            }
-            Self::PacketLimit { .. } => AnalysisError::DecodeFailed,
-            #[cfg(target_os = "macos")]
-            Self::NativeAac { .. } => AnalysisError::DecodeFailed,
-            Self::Decode { .. } | Self::InvalidSeek(_) | Self::Seek(_) => AnalysisError::MeasurementFailed,
-        }
-    }
+/// A failure to open, decode, or seek an audio stream.
+#[derive(Debug, thiserror::Error)]
+pub enum DecodeError {
+    /// The source file could not be opened.
+    #[error("File could not be opened for reading")]
+    Open(#[source] std::io::Error),
+    /// The container could not be identified.
+    #[error("Unsupported or unreadable audio file")]
+    Probe(#[source] SymphoniaError),
+    /// The container has no supported audio track.
+    #[error("Unsupported or unreadable audio file")]
+    MissingTrack,
+    /// The stream has no usable channel count or sample rate.
+    #[error("Unsupported audio stream parameters")]
+    Parameters,
+    /// No decoder supports the audio codec.
+    #[error("Unsupported audio codec")]
+    Codec(#[source] SymphoniaError),
+    /// Too many consecutive packets failed to decode.
+    #[error("Audio decoding failed at sample {position}{}", total.map_or_else(String::new, |total| format!(" of {total}")))]
+    PacketLimit {
+        /// Frame position where decoding stopped.
+        position: u64,
+        /// Length stated by the container, if reliable.
+        total: Option<u64>,
+        /// The last packet or container failure.
+        #[source]
+        source: SymphoniaError,
+    },
+    /// The decoder returned a fatal error.
+    #[error("Audio decoding failed at sample {position}: {source}")]
+    Decode {
+        /// Frame position where decoding failed.
+        position: u64,
+        /// Underlying decoder failure.
+        #[source]
+        source: SymphoniaError,
+    },
+    /// Decoded source PCM contains NaN or infinity and cannot be measured or rendered.
+    #[error("Non-finite decoded sample")]
+    NonFinitePcm,
+    /// The native AAC decoder rejected the stream or a read.
+    #[cfg(target_os = "macos")]
+    #[error("Audio decoding failed at sample {position}: Core Audio status {status}")]
+    NativeAac {
+        /// Frame position where decoding failed.
+        position: u64,
+        /// Native `OSStatus` without losing the original failure code.
+        status: i32,
+    },
+    /// The requested seek time cannot be represented.
+    #[error("Invalid seek time {0}")]
+    InvalidSeek(f64),
+    /// The container rejected the seek.
+    #[error("Seek failed: {0}")]
+    Seek(#[source] SymphoniaError),
 }
 
 impl DecodeFailureTracker {
@@ -448,6 +431,47 @@ impl AudioFileDecoder {
         self.next_symphonia_chunk()
     }
 
+    /// Seeks to the given time in seconds and returns the new frame position.
+    /// The decoder is reset, so the next chunk starts at or slightly before the requested time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the container cannot seek.
+    pub fn seek(&mut self, seconds: f64) -> Result<u64, DecodeError> {
+        let _span = self.log_span.clone().entered();
+        if !seconds.is_finite() {
+            return Err(DecodeError::InvalidSeek(seconds));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(native) = &mut self.native_aac {
+            let position = (seconds.max(0.0) * f64::from(self.info.sample_rate)).floor() as u64;
+            native.seek(position)?;
+            self.position = position.min(native.frames());
+            self.failures = DecodeFailureTracker::new(self.info.expected_frames);
+            return Ok(self.position);
+        }
+        let stream_seconds = seconds.max(0.0) + self.leading_frames as f64 / f64::from(self.info.sample_rate);
+        let time = Time::try_from_secs_f64(stream_seconds).ok_or(DecodeError::InvalidSeek(seconds))?;
+        let seeked = self
+            .format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time,
+                    track_id: Some(self.track_id),
+                },
+            )
+            .map_err(DecodeError::Seek)?;
+        if let Some(decoder) = self.decoder.as_mut() {
+            decoder.reset();
+        }
+        self.failures = DecodeFailureTracker::new(self.stated_frames());
+        let stream_position = self.frames_of(seeked.actual_ts.get());
+        self.frames_to_skip = self.leading_frames.saturating_sub(stream_position);
+        self.position = stream_position.saturating_sub(self.leading_frames);
+        Ok(self.position)
+    }
+
     /// Decodes packets through Symphonia, retaining its bounded error concealment and timeline trimming.
     fn next_symphonia_chunk(&mut self) -> Result<Option<&[Vec<f32>]>, DecodeError> {
         loop {
@@ -556,47 +580,6 @@ impl AudioFileDecoder {
         }
     }
 
-    /// Seeks to the given time in seconds and returns the new frame position.
-    /// The decoder is reset, so the next chunk starts at or slightly before the requested time.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the container cannot seek.
-    pub fn seek(&mut self, seconds: f64) -> Result<u64, DecodeError> {
-        let _span = self.log_span.clone().entered();
-        if !seconds.is_finite() {
-            return Err(DecodeError::InvalidSeek(seconds));
-        }
-        #[cfg(target_os = "macos")]
-        if let Some(native) = &mut self.native_aac {
-            let position = (seconds.max(0.0) * f64::from(self.info.sample_rate)).floor() as u64;
-            native.seek(position)?;
-            self.position = position.min(native.frames());
-            self.failures = DecodeFailureTracker::new(self.info.expected_frames);
-            return Ok(self.position);
-        }
-        let stream_seconds = seconds.max(0.0) + self.leading_frames as f64 / f64::from(self.info.sample_rate);
-        let time = Time::try_from_secs_f64(stream_seconds).ok_or(DecodeError::InvalidSeek(seconds))?;
-        let seeked = self
-            .format
-            .seek(
-                SeekMode::Accurate,
-                SeekTo::Time {
-                    time,
-                    track_id: Some(self.track_id),
-                },
-            )
-            .map_err(DecodeError::Seek)?;
-        if let Some(decoder) = self.decoder.as_mut() {
-            decoder.reset();
-        }
-        self.failures = DecodeFailureTracker::new(self.stated_frames());
-        let stream_position = self.frames_of(seeked.actual_ts.get());
-        self.frames_to_skip = self.leading_frames.saturating_sub(stream_position);
-        self.position = stream_position.saturating_sub(self.leading_frames);
-        Ok(self.position)
-    }
-
     /// Returns the length the container states, when the failure rules and the truncation check may rely on it.
     /// The stated length of an MP3 file without a LAME delay may be symphonia's guess from the file size,
     /// so it is not used for them.
@@ -660,6 +643,23 @@ impl AudioFileDecoder {
         }
         self.frames_to_skip -= skipped;
         kept
+    }
+}
+
+impl DecodeError {
+    /// Returns the analysis classification used by the cache.
+    #[must_use]
+    pub const fn analysis_kind(&self) -> AnalysisError {
+        match self {
+            Self::Open(_) => AnalysisError::Unreadable,
+            Self::NonFinitePcm | Self::Probe(_) | Self::MissingTrack | Self::Parameters | Self::Codec(_) => {
+                AnalysisError::Unsupported
+            }
+            Self::PacketLimit { .. } => AnalysisError::DecodeFailed,
+            #[cfg(target_os = "macos")]
+            Self::NativeAac { .. } => AnalysisError::DecodeFailed,
+            Self::Decode { .. } | Self::InvalidSeek(_) | Self::Seek(_) => AnalysisError::MeasurementFailed,
+        }
     }
 }
 

@@ -5,12 +5,6 @@ use std::sync::atomic::Ordering;
 
 use super::*;
 
-/// Calls the exported table, as the component does after loading the bundle.
-fn table() -> &'static AuTable {
-    // SAFETY: the export returns a pointer to a static table.
-    unsafe { &*image_control_au_table() }
-}
-
 /// Owns one table instance for a test and destroys it on drop.
 struct TestInstance(*const AuInstance);
 
@@ -86,6 +80,12 @@ impl Drop for TestInstance {
         // SAFETY: the handle is destroyed once, after every other call.
         unsafe { (table().destroy)(self.0) };
     }
+}
+
+/// Calls the exported table, as the component does after loading the bundle.
+fn table() -> &'static AuTable {
+    // SAFETY: the export returns a pointer to a static table.
+    unsafe { &*image_control_au_table() }
 }
 
 /// The component checks these exact sizes and offsets with `static_assert` in `ImageControlAUTable.h`.

@@ -30,11 +30,193 @@ use crate::factory::{ClassId, ClassInfo, FactoryInfo, read_classes, read_factory
 use crate::host_objects::HostApplication;
 use crate::thread::UiThread;
 
-/// Signature of `GetPluginFactory`.
-type GetFactoryFunction = unsafe extern "system" fn() -> *mut IPluginFactory;
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::ffi::c_void;
+    use std::path::Path;
+
+    use objc2_core_foundation::{CFBundle, CFRetained, CFString, CFURL};
+
+    use super::{GetFactoryFunction, LoadedFactory, ModuleError, take_factory};
+
+    /// A loaded bundle, kept only so the code stays mapped.
+    pub(super) struct Library {
+        /// The bundle, retained until the process exits.
+        _bundle: CFRetained<CFBundle>,
+    }
+
+    /// Signature of `bundleEntry`.
+    type BundleEntryFunction = unsafe extern "system" fn(*mut c_void) -> bool;
+
+    // SAFETY: the bundle is never used after loading, it is only retained so the library stays loaded,
+    // and retaining and releasing a CFBundle is thread safe.
+    unsafe impl Send for Library {}
+
+    // SAFETY: no method is ever called through a shared reference to the library.
+    unsafe impl Sync for Library {}
+
+    /// Loads a bundle and returns it with its factory.
+    pub(super) fn load(path: &Path) -> Result<LoadedFactory, ModuleError> {
+        let Some(url) = CFURL::from_directory_path(path) else {
+            return Err(ModuleError::InvalidDirectoryPath {
+                path: path.to_path_buf(),
+            });
+        };
+        let Some(bundle) = CFBundle::new(None, Some(&url)) else {
+            return Err(ModuleError::OpenBundle {
+                path: path.to_path_buf(),
+            });
+        };
+        // SAFETY: loading the executable of a valid bundle has no preconditions besides a valid bundle.
+        if !unsafe { bundle.load_executable_and_return_error(std::ptr::null_mut()) } {
+            return Err(ModuleError::LoadBundle {
+                path: path.to_path_buf(),
+            });
+        }
+        let entry = function(&bundle, "bundleEntry").or_else(|| function(&bundle, "BundleEntry"));
+        let Some(entry) = entry else {
+            return Err(ModuleError::MissingBundleEntry);
+        };
+        let Some(get_factory) = function(&bundle, "GetPluginFactory") else {
+            return Err(ModuleError::MissingFactoryExport);
+        };
+        // SAFETY: `bundleEntry` has the documented signature and takes the bundle reference it was loaded from.
+        let entry = unsafe { std::mem::transmute::<*mut c_void, BundleEntryFunction>(entry) };
+        let bundle_reference = CFRetained::as_ptr(&bundle).as_ptr().cast::<c_void>();
+        // SAFETY: the bundle is loaded and retained, as `bundleEntry` expects.
+        if !unsafe { entry(bundle_reference) } {
+            return Err(ModuleError::BundleEntry);
+        }
+        // SAFETY: `GetPluginFactory` has the documented signature.
+        let get_factory = unsafe { std::mem::transmute::<*mut c_void, GetFactoryFunction>(get_factory) };
+        // SAFETY: the function is the factory export of the loaded bundle.
+        let factory = unsafe { take_factory(get_factory) }?;
+        Ok(LoadedFactory {
+            library: Library { _bundle: bundle },
+            factory,
+        })
+    }
+
+    /// Returns an exported function of a loaded bundle.
+    fn function(bundle: &CFBundle, name: &str) -> Option<*mut c_void> {
+        let name = CFString::from_str(name);
+        let pointer = bundle.function_pointer_for_name(Some(&name));
+        (!pointer.is_null()).then_some(pointer)
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::path::{Path, PathBuf};
+
+    use super::{GetFactoryFunction, LoadedFactory, ModuleError, take_factory};
+
+    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
+    #[cfg(target_arch = "x86_64")]
+    const ARCHITECTURE_FOLDERS: &[&str] = &["x86_64-win"];
+
+    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
+    #[cfg(target_arch = "aarch64")]
+    const ARCHITECTURE_FOLDERS: &[&str] = &["arm64-win", "arm64x-win"];
+
+    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    const ARCHITECTURE_FOLDERS: &[&str] = &[];
+
+    /// A loaded library.
+    pub(super) struct Library {
+        /// The library, kept loaded until the process exits.
+        _library: libloading::Library,
+    }
+
+    /// Signature of `InitDll`.
+    type InitFunction = unsafe extern "system" fn() -> bool;
+
+    /// Loads the library of a bundle and returns it with its factory.
+    pub(super) fn load(path: &Path) -> Result<LoadedFactory, ModuleError> {
+        let library_path = library_path(path)?;
+        // SAFETY: loading a plugin library runs its initializers, which is what hosting a plugin means.
+        let library =
+            unsafe { libloading::Library::new(&library_path) }.map_err(|source| ModuleError::LoadLibrary {
+                path: library_path,
+                source,
+            })?;
+        // SAFETY: `InitDll` has the documented signature when present.
+        if let Ok(init) = unsafe { library.get::<InitFunction>(b"InitDll\0") } {
+            // SAFETY: the library is loaded, and `InitDll` takes no arguments.
+            if !unsafe { init() } {
+                return Err(ModuleError::InitDll);
+            }
+        }
+        // SAFETY: `GetPluginFactory` has the documented signature.
+        let get_factory = unsafe { library.get::<GetFactoryFunction>(b"GetPluginFactory\0") }
+            .map_err(|source| ModuleError::FactoryExport { source })?;
+        // SAFETY: the function is the factory export of the loaded library.
+        let factory = unsafe { take_factory(*get_factory) }?;
+        Ok(LoadedFactory {
+            library: Library { _library: library },
+            factory,
+        })
+    }
+
+    /// Returns the library inside a bundle folder, or the path itself for a single-file plugin.
+    fn library_path(path: &Path) -> Result<PathBuf, ModuleError> {
+        if path.is_file() {
+            return Ok(path.to_path_buf());
+        }
+        let name = path.file_name().ok_or(ModuleError::InvalidBundlePath)?;
+        for folder in ARCHITECTURE_FOLDERS {
+            let candidate = path.join("Contents").join(folder).join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+        Err(ModuleError::MissingLibrary {
+            path: path.to_path_buf(),
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+mod platform {
+    use std::path::Path;
+
+    use super::{LoadedFactory, ModuleError};
+
+    /// Placeholder for platforms without plugin loading.
+    pub(super) struct Library;
+
+    /// Plugin loading is only supported on macOS and Windows.
+    pub(super) fn load(_path: &Path) -> Result<LoadedFactory, ModuleError> {
+        Err(ModuleError::UnsupportedPlatform)
+    }
+}
 
 /// Every module loaded from disk, by bundle path, kept loaded until the process exits.
 static LOADED_MODULES: OnceLock<Mutex<HashMap<PathBuf, Arc<Module>>>> = OnceLock::new();
+
+/// A loaded VST3 module and its plugin factory.
+pub struct Module {
+    /// Bundle path, or a descriptive name for a factory created in process.
+    path: PathBuf,
+    /// The module's plugin factory.
+    factory: ComPtr<IPluginFactory>,
+    /// What the factory reports about itself.
+    factory_info: FactoryInfo,
+    /// The classes the factory lists.
+    classes: Vec<ClassInfo>,
+    /// Keeps the library loaded, `None` for a factory created in process.
+    _library: Option<platform::Library>,
+}
+
+/// Signature of `GetPluginFactory`.
+type GetFactoryFunction = unsafe extern "system" fn() -> *mut IPluginFactory;
+
+/// Factory returned by a platform loader with the library that keeps its code mapped.
+struct LoadedFactory {
+    library: platform::Library,
+    factory: ComPtr<IPluginFactory>,
+}
 
 /// Why a plugin module could not be loaded.
 #[derive(Debug, Error)]
@@ -118,26 +300,6 @@ pub enum FactoryError {
     /// The factory returned no usable object.
     #[error("The plugin returned no object")]
     MissingObject,
-}
-
-/// A loaded VST3 module and its plugin factory.
-pub struct Module {
-    /// Bundle path, or a descriptive name for a factory created in process.
-    path: PathBuf,
-    /// The module's plugin factory.
-    factory: ComPtr<IPluginFactory>,
-    /// What the factory reports about itself.
-    factory_info: FactoryInfo,
-    /// The classes the factory lists.
-    classes: Vec<ClassInfo>,
-    /// Keeps the library loaded, `None` for a factory created in process.
-    _library: Option<platform::Library>,
-}
-
-/// Factory returned by a platform loader with the library that keeps its code mapped.
-struct LoadedFactory {
-    library: platform::Library,
-    factory: ComPtr<IPluginFactory>,
 }
 
 impl Module {
@@ -259,168 +421,6 @@ unsafe fn take_factory(function: GetFactoryFunction) -> Result<ComPtr<IPluginFac
     let pointer = unsafe { function() };
     // SAFETY: a non-null result is a valid IPluginFactory whose reference the caller now owns.
     unsafe { ComPtr::from_raw(pointer) }.ok_or(ModuleError::MissingFactory)
-}
-
-#[cfg(target_os = "macos")]
-mod platform {
-    use std::ffi::c_void;
-    use std::path::Path;
-
-    use objc2_core_foundation::{CFBundle, CFRetained, CFString, CFURL};
-
-    use super::{GetFactoryFunction, LoadedFactory, ModuleError, take_factory};
-
-    /// Signature of `bundleEntry`.
-    type BundleEntryFunction = unsafe extern "system" fn(*mut c_void) -> bool;
-
-    /// A loaded bundle, kept only so the code stays mapped.
-    pub(super) struct Library {
-        /// The bundle, retained until the process exits.
-        _bundle: CFRetained<CFBundle>,
-    }
-
-    // SAFETY: the bundle is never used after loading, it is only retained so the library stays loaded,
-    // and retaining and releasing a CFBundle is thread safe.
-    unsafe impl Send for Library {}
-
-    // SAFETY: no method is ever called through a shared reference to the library.
-    unsafe impl Sync for Library {}
-
-    /// Loads a bundle and returns it with its factory.
-    pub(super) fn load(path: &Path) -> Result<LoadedFactory, ModuleError> {
-        let Some(url) = CFURL::from_directory_path(path) else {
-            return Err(ModuleError::InvalidDirectoryPath {
-                path: path.to_path_buf(),
-            });
-        };
-        let Some(bundle) = CFBundle::new(None, Some(&url)) else {
-            return Err(ModuleError::OpenBundle {
-                path: path.to_path_buf(),
-            });
-        };
-        // SAFETY: loading the executable of a valid bundle has no preconditions besides a valid bundle.
-        if !unsafe { bundle.load_executable_and_return_error(std::ptr::null_mut()) } {
-            return Err(ModuleError::LoadBundle {
-                path: path.to_path_buf(),
-            });
-        }
-        let entry = function(&bundle, "bundleEntry").or_else(|| function(&bundle, "BundleEntry"));
-        let Some(entry) = entry else {
-            return Err(ModuleError::MissingBundleEntry);
-        };
-        let Some(get_factory) = function(&bundle, "GetPluginFactory") else {
-            return Err(ModuleError::MissingFactoryExport);
-        };
-        // SAFETY: `bundleEntry` has the documented signature and takes the bundle reference it was loaded from.
-        let entry = unsafe { std::mem::transmute::<*mut c_void, BundleEntryFunction>(entry) };
-        let bundle_reference = CFRetained::as_ptr(&bundle).as_ptr().cast::<c_void>();
-        // SAFETY: the bundle is loaded and retained, as `bundleEntry` expects.
-        if !unsafe { entry(bundle_reference) } {
-            return Err(ModuleError::BundleEntry);
-        }
-        // SAFETY: `GetPluginFactory` has the documented signature.
-        let get_factory = unsafe { std::mem::transmute::<*mut c_void, GetFactoryFunction>(get_factory) };
-        // SAFETY: the function is the factory export of the loaded bundle.
-        let factory = unsafe { take_factory(get_factory) }?;
-        Ok(LoadedFactory {
-            library: Library { _bundle: bundle },
-            factory,
-        })
-    }
-
-    /// Returns an exported function of a loaded bundle.
-    fn function(bundle: &CFBundle, name: &str) -> Option<*mut c_void> {
-        let name = CFString::from_str(name);
-        let pointer = bundle.function_pointer_for_name(Some(&name));
-        (!pointer.is_null()).then_some(pointer)
-    }
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::path::{Path, PathBuf};
-
-    use super::{GetFactoryFunction, LoadedFactory, ModuleError, take_factory};
-
-    /// Signature of `InitDll`.
-    type InitFunction = unsafe extern "system" fn() -> bool;
-
-    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
-    #[cfg(target_arch = "x86_64")]
-    const ARCHITECTURE_FOLDERS: &[&str] = &["x86_64-win"];
-
-    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
-    #[cfg(target_arch = "aarch64")]
-    const ARCHITECTURE_FOLDERS: &[&str] = &["arm64-win", "arm64x-win"];
-
-    /// Architecture folders inside a bundle that hold a library this process can load, in order of preference.
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    const ARCHITECTURE_FOLDERS: &[&str] = &[];
-
-    /// A loaded library.
-    pub(super) struct Library {
-        /// The library, kept loaded until the process exits.
-        _library: libloading::Library,
-    }
-
-    /// Loads the library of a bundle and returns it with its factory.
-    pub(super) fn load(path: &Path) -> Result<LoadedFactory, ModuleError> {
-        let library_path = library_path(path)?;
-        // SAFETY: loading a plugin library runs its initializers, which is what hosting a plugin means.
-        let library =
-            unsafe { libloading::Library::new(&library_path) }.map_err(|source| ModuleError::LoadLibrary {
-                path: library_path,
-                source,
-            })?;
-        // SAFETY: `InitDll` has the documented signature when present.
-        if let Ok(init) = unsafe { library.get::<InitFunction>(b"InitDll\0") } {
-            // SAFETY: the library is loaded, and `InitDll` takes no arguments.
-            if !unsafe { init() } {
-                return Err(ModuleError::InitDll);
-            }
-        }
-        // SAFETY: `GetPluginFactory` has the documented signature.
-        let get_factory = unsafe { library.get::<GetFactoryFunction>(b"GetPluginFactory\0") }
-            .map_err(|source| ModuleError::FactoryExport { source })?;
-        // SAFETY: the function is the factory export of the loaded library.
-        let factory = unsafe { take_factory(*get_factory) }?;
-        Ok(LoadedFactory {
-            library: Library { _library: library },
-            factory,
-        })
-    }
-
-    /// Returns the library inside a bundle folder, or the path itself for a single-file plugin.
-    fn library_path(path: &Path) -> Result<PathBuf, ModuleError> {
-        if path.is_file() {
-            return Ok(path.to_path_buf());
-        }
-        let name = path.file_name().ok_or(ModuleError::InvalidBundlePath)?;
-        for folder in ARCHITECTURE_FOLDERS {
-            let candidate = path.join("Contents").join(folder).join(name);
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
-        Err(ModuleError::MissingLibrary {
-            path: path.to_path_buf(),
-        })
-    }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-mod platform {
-    use std::path::Path;
-
-    use super::{LoadedFactory, ModuleError};
-
-    /// Placeholder for platforms without plugin loading.
-    pub(super) struct Library;
-
-    /// Plugin loading is only supported on macOS and Windows.
-    pub(super) fn load(_path: &Path) -> Result<LoadedFactory, ModuleError> {
-        Err(ModuleError::UnsupportedPlatform)
-    }
 }
 
 #[cfg(test)]

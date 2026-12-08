@@ -17,6 +17,23 @@ const LIMITER_CEILING_OFFSET: f64 = -0.3;
 /// Largest input gain in the calibration sweep, above which hard clipping remains the fallback.
 const LIMITER_MAXIMUM_GAIN_DB: f32 = 6.0;
 
+/// Loudness of decoded samples multiplied by custom gain and hard clipped at ±1.
+/// This is not a prediction of any downstream limiter or plugin chain.
+#[derive(Debug, Clone, Copy)]
+pub struct GainLoudness {
+    integrated: f64,
+    max_short_term: f64,
+}
+
+/// Buffers only one aligned 100 ms block, keeping the normal loudness window and gate semantics.
+struct GainedMeter {
+    meter: LoudnessMeter,
+    block: Vec<Vec<f32>>,
+    block_size: usize,
+    gain: f64,
+    max_short_term: f64,
+}
+
 /// A failed prediction never establishes source measurement or cache authority.
 #[derive(Debug, thiserror::Error)]
 pub enum GainLoudnessError {
@@ -41,23 +58,6 @@ pub enum GainLoudnessError {
     /// Source bytes changed during the read.
     #[error("Loudness prediction source changed")]
     SourceChanged,
-}
-
-/// Loudness of decoded samples multiplied by custom gain and hard clipped at ±1.
-/// This is not a prediction of any downstream limiter or plugin chain.
-#[derive(Debug, Clone, Copy)]
-pub struct GainLoudness {
-    integrated: f64,
-    max_short_term: f64,
-}
-
-/// Buffers only one aligned 100 ms block, keeping the normal loudness window and gate semantics.
-struct GainedMeter {
-    meter: LoudnessMeter,
-    block: Vec<Vec<f32>>,
-    block_size: usize,
-    gain: f64,
-    max_short_term: f64,
 }
 
 impl GainLoudness {

@@ -29,6 +29,39 @@ pub(crate) const MAXIMUM_TAIL_SECONDS: f64 = 20.0;
 /// User-facing message of a cancelled processing call.
 pub const CANCELLED_MESSAGE: &str = "Processing was cancelled";
 
+/// One plugin of a processing chain, with the settings it is restored to for every file.
+pub struct ChainPlugin {
+    /// Display name, for error messages.
+    name: String,
+    /// The instance.
+    instance: PluginInstance,
+    /// The settings restored before each file, so every file starts from the same state.
+    state: PluginState,
+}
+
+/// The plugin instances one worker processes files with, in processing order.
+#[derive(Clone)]
+pub struct ProcessingChain {
+    /// The plugins, reached only on the UI thread.
+    plugins: Arc<UiBound<RefCell<Vec<ChainPlugin>>>>,
+    /// Number of plugins, readable on any thread.
+    plugin_count: usize,
+}
+
+/// A chain prepared for one file.
+pub(crate) struct PreparedChain {
+    /// One processor handle per plugin, in processing order.
+    pub(crate) processors: Vec<ProcessorHandle>,
+    /// Sum of the plugins' latencies, in samples.
+    pub(crate) latency_samples: u64,
+    /// Sum of the plugins' tails, each limited to `MAXIMUM_TAIL_SECONDS`, in samples.
+    pub(crate) tail_samples: u64,
+    /// Display names of the plugins, in processing order, for a failure message.
+    pub(crate) names: Vec<String>,
+    /// Display names of the plugins that refused their saved settings and process with their current ones.
+    pub(crate) refused_settings: Vec<String>,
+}
+
 /// Failures while loading or preparing a worker's plugin chain.
 #[derive(Debug, thiserror::Error)]
 pub enum ProcessingChainError {
@@ -97,39 +130,6 @@ pub enum ProcessingChainError {
     /// The UI dispatcher is no longer available.
     #[error("The application is shutting down")]
     Closed(#[source] CallError),
-}
-
-/// One plugin of a processing chain, with the settings it is restored to for every file.
-pub struct ChainPlugin {
-    /// Display name, for error messages.
-    name: String,
-    /// The instance.
-    instance: PluginInstance,
-    /// The settings restored before each file, so every file starts from the same state.
-    state: PluginState,
-}
-
-/// The plugin instances one worker processes files with, in processing order.
-#[derive(Clone)]
-pub struct ProcessingChain {
-    /// The plugins, reached only on the UI thread.
-    plugins: Arc<UiBound<RefCell<Vec<ChainPlugin>>>>,
-    /// Number of plugins, readable on any thread.
-    plugin_count: usize,
-}
-
-/// A chain prepared for one file.
-pub(crate) struct PreparedChain {
-    /// One processor handle per plugin, in processing order.
-    pub(crate) processors: Vec<ProcessorHandle>,
-    /// Sum of the plugins' latencies, in samples.
-    pub(crate) latency_samples: u64,
-    /// Sum of the plugins' tails, each limited to `MAXIMUM_TAIL_SECONDS`, in samples.
-    pub(crate) tail_samples: u64,
-    /// Display names of the plugins, in processing order, for a failure message.
-    pub(crate) names: Vec<String>,
-    /// Display names of the plugins that refused their saved settings and process with their current ones.
-    pub(crate) refused_settings: Vec<String>,
 }
 
 impl ChainPlugin {
@@ -316,6 +316,12 @@ impl ProcessingChain {
     }
 }
 
+/// Limits a plugin's reported tail to `MAXIMUM_TAIL_SECONDS`, which also bounds the infinite tail `u32::MAX`.
+pub(crate) fn limited_tail(tail_samples: u32, sample_rate: f64) -> u64 {
+    let maximum = (MAXIMUM_TAIL_SECONDS * sample_rate.max(0.0)).ceil() as u64;
+    u64::from(tail_samples).min(maximum)
+}
+
 /// Prepares the plugins in order and collects their processor handles, latency, and tail.
 fn prepare_plugins(
     ui: &UiThread,
@@ -368,12 +374,6 @@ fn release_plugins(ui: &UiThread, plugins: &mut [ChainPlugin]) {
     for plugin in plugins {
         let _ = plugin.instance.deactivate(ui);
     }
-}
-
-/// Limits a plugin's reported tail to `MAXIMUM_TAIL_SECONDS`, which also bounds the infinite tail `u32::MAX`.
-pub(crate) fn limited_tail(tail_samples: u32, sample_rate: f64) -> u64 {
-    let maximum = (MAXIMUM_TAIL_SECONDS * sample_rate.max(0.0)).ceil() as u64;
-    u64::from(tail_samples).min(maximum)
 }
 
 #[cfg(test)]

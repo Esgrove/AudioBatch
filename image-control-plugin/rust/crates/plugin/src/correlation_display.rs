@@ -31,6 +31,36 @@ pub struct MeterReading {
     pub range_intensity: [f32; RANGE_INTENSITY_SAMPLES],
 }
 
+/// Bounded, nonserialized history owned and updated by the UI thread, independently of numeric display mode.
+#[derive(Debug)]
+pub struct MeterHistory {
+    /// Maximum-duration ring, retained even when the selected Persistence is shorter.
+    history: [HistoryBucket; HISTORY_CAPACITY],
+    /// Cached immediate and historical presentation values.
+    reading: MeterReading,
+    /// Relative elapsed time since the last unavailable reading or invalid timing boundary.
+    history_seconds: f64,
+    /// Index of the oldest occupied bucket.
+    history_begin: usize,
+    /// Occupied bucket count, bounded by `HISTORY_CAPACITY`.
+    history_count: usize,
+}
+
+/// Display-observed extrema of a fixed time bucket, with actual times for continuous visual fading.
+#[derive(Clone, Copy, Debug, Default)]
+struct HistoryBucket {
+    /// Bucket start on the meter's relative clock, in seconds.
+    start_seconds: f64,
+    /// Lowest value observed in the bucket.
+    minimum: f32,
+    /// Highest value observed in the bucket.
+    maximum: f32,
+    /// Most recent observation of the minimum.
+    minimum_seconds: f64,
+    /// Most recent observation of the maximum.
+    maximum_seconds: f64,
+}
+
 impl MeterReading {
     /// Selects only the numerical presentation, leaving the live marker, trend, and range untouched.
     #[must_use]
@@ -49,36 +79,6 @@ impl Default for MeterReading {
             range_intensity: [0.0; RANGE_INTENSITY_SAMPLES],
         }
     }
-}
-
-/// Display-observed extrema of a fixed time bucket, with actual times for continuous visual fading.
-#[derive(Clone, Copy, Debug, Default)]
-struct HistoryBucket {
-    /// Bucket start on the meter's relative clock, in seconds.
-    start_seconds: f64,
-    /// Lowest value observed in the bucket.
-    minimum: f32,
-    /// Highest value observed in the bucket.
-    maximum: f32,
-    /// Most recent observation of the minimum.
-    minimum_seconds: f64,
-    /// Most recent observation of the maximum.
-    maximum_seconds: f64,
-}
-
-/// Bounded, nonserialized history owned and updated by the UI thread, independently of numeric display mode.
-#[derive(Debug)]
-pub struct MeterHistory {
-    /// Maximum-duration ring, retained even when the selected Persistence is shorter.
-    history: [HistoryBucket; HISTORY_CAPACITY],
-    /// Cached immediate and historical presentation values.
-    reading: MeterReading,
-    /// Relative elapsed time since the last unavailable reading or invalid timing boundary.
-    history_seconds: f64,
-    /// Index of the oldest occupied bucket.
-    history_begin: usize,
-    /// Occupied bucket count, bounded by `HISTORY_CAPACITY`.
-    history_count: usize,
 }
 
 impl Default for MeterHistory {

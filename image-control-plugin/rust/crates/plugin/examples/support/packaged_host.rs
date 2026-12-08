@@ -43,18 +43,6 @@ const STAGE_DURATION: Duration = Duration::from_millis(120);
 /// Required observed callbacks per processing instance.
 const MINIMUM_CALLBACKS: usize = 8;
 
-/// One isolated detector control or actual packaged-plugin callback workload.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Case {
-    CleanControl,
-    AllocationControl,
-    MutexControl,
-    NativeColdAutomation,
-    NativeReset,
-    NativeStateInteraction,
-    NativeEditorLifecycle,
-}
-
 /// Parsed explicit build-tree arguments. There is no installed-plugin discovery fallback.
 pub struct Options {
     /// The isolated scenario selected by the caller.
@@ -109,33 +97,16 @@ struct CallbackWorker {
     worker: Option<JoinHandle<CallbackOutcome>>,
 }
 
-impl Case {
-    /// Returns the stable scenario name used by the sanitizer runner and completion protocol.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::CleanControl => "clean-control",
-            Self::AllocationControl => "allocation-control",
-            Self::MutexControl => "mutex-control",
-            Self::NativeColdAutomation => "native-cold-automation",
-            Self::NativeReset => "native-reset",
-            Self::NativeStateInteraction => "native-state-interaction",
-            Self::NativeEditorLifecycle => "native-editor-lifecycle",
-        }
-    }
-
-    /// Parses one exact case name rather than accepting partial or unknown workloads.
-    fn parse(name: &str) -> Result<Self> {
-        match name {
-            "clean-control" => Ok(Self::CleanControl),
-            "allocation-control" => Ok(Self::AllocationControl),
-            "mutex-control" => Ok(Self::MutexControl),
-            "native-cold-automation" => Ok(Self::NativeColdAutomation),
-            "native-reset" => Ok(Self::NativeReset),
-            "native-state-interaction" => Ok(Self::NativeStateInteraction),
-            "native-editor-lifecycle" => Ok(Self::NativeEditorLifecycle),
-            _ => bail!("unknown case: {name}"),
-        }
-    }
+/// One isolated detector control or actual packaged-plugin callback workload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Case {
+    CleanControl,
+    AllocationControl,
+    MutexControl,
+    NativeColdAutomation,
+    NativeReset,
+    NativeStateInteraction,
+    NativeEditorLifecycle,
 }
 
 impl Watchdog {
@@ -279,6 +250,35 @@ impl Drop for CallbackWorker {
             // Instance owners remain on the UI thread until this guard has retired callback work.
             // The watchdog still bounds a plugin that fails to return from process.
             let _ = worker.join();
+        }
+    }
+}
+
+impl Case {
+    /// Parses one exact case name rather than accepting partial or unknown workloads.
+    fn parse(name: &str) -> Result<Self> {
+        match name {
+            "clean-control" => Ok(Self::CleanControl),
+            "allocation-control" => Ok(Self::AllocationControl),
+            "mutex-control" => Ok(Self::MutexControl),
+            "native-cold-automation" => Ok(Self::NativeColdAutomation),
+            "native-reset" => Ok(Self::NativeReset),
+            "native-state-interaction" => Ok(Self::NativeStateInteraction),
+            "native-editor-lifecycle" => Ok(Self::NativeEditorLifecycle),
+            _ => bail!("unknown case: {name}"),
+        }
+    }
+
+    /// Returns the stable scenario name used by the sanitizer runner and completion protocol.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::CleanControl => "clean-control",
+            Self::AllocationControl => "allocation-control",
+            Self::MutexControl => "mutex-control",
+            Self::NativeColdAutomation => "native-cold-automation",
+            Self::NativeReset => "native-reset",
+            Self::NativeStateInteraction => "native-state-interaction",
+            Self::NativeEditorLifecycle => "native-editor-lifecycle",
         }
     }
 }

@@ -96,31 +96,10 @@ const FINE_GAIN_WHEEL_EVENTS_PER_STEP: i32 = 10;
 /// Zoom factor of one wheel step.
 const WHEEL_ZOOM_FACTOR: f64 = 1.2;
 
-/// Events the waveform sends to the app view.
-#[derive(Debug, Clone)]
-pub enum WaveformEvent {
-    /// The user committed a pending target on release, requesting one seek followed by playback.
-    SeekAndPlayRequested(f64),
-    /// The user double-clicked, which plays from the start.
-    RestartRequested,
-    /// The user zoomed with the wheel by a factor.
-    ZoomBy(f64),
-    /// The user changed the gain with the wheel by an amount in decibels.
-    GainBy(f32),
-}
-
-/// Where the playhead position comes from.
-#[derive(Debug, Clone)]
-pub enum PlayheadSource {
-    /// The preview player.
-    Player(PlayheadHandle),
-    /// A simulated clock looping over the duration, for the synthetic stress test.
-    Simulated {
-        /// When the simulated playback started.
-        started: Instant,
-        /// Length of the loop in seconds.
-        duration: f64,
-    },
+thread_local! {
+    /// Retains the most recent projected waveform columns across animation ticks on the UI thread.
+    static CACHED_PROJECTION: std::cell::RefCell<Option<CachedWaveformProjection>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// A cue point drawn on the waveform, for example from the Serato markers.
@@ -132,47 +111,6 @@ pub struct CueMarker {
     pub color: u32,
     /// Zero-based hot cue slot, which the keys 1 to 8 jump to.
     pub slot: u8,
-}
-
-/// Captured source identity of the displayed waveform record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct WaveformSource {
-    path: std::path::PathBuf,
-    file_size: u64,
-    modified_time_ms: i64,
-}
-
-/// Cached waveform projection reused across 60 FPS playhead-only redraws.
-#[derive(Clone, PartialEq)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "Keys deliberately compare floating-point bit patterns"
-)]
-struct CachedWaveformKey {
-    duration_bits: u64,
-    origin_x_bits: u32,
-    origin_y_bits: u32,
-    width_bits: u32,
-    height_bits: u32,
-    start_bits: u64,
-    length_bits: u64,
-    gain_bits: u32,
-}
-
-/// Cached projected channel extents and optional Serato column colours.
-struct CachedWaveformProjection {
-    // Weak owners retain allocation identity without retaining the potentially large artifacts.
-    overview: Weak<WaveformOverview>,
-    serato: Option<Weak<Overview>>,
-    key: CachedWaveformKey,
-    channels: Vec<Vec<(f32, f32)>>,
-    colours: Vec<Option<OverviewColour>>,
-}
-
-thread_local! {
-    /// Retains the most recent projected waveform columns across animation ticks on the UI thread.
-    static CACHED_PROJECTION: std::cell::RefCell<Option<CachedWaveformProjection>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 /// Paints the overview of one file.
@@ -233,6 +171,41 @@ pub struct WaveformView {
     frame_counter: Option<FrameCounter>,
 }
 
+/// Captured source identity of the displayed waveform record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WaveformSource {
+    path: std::path::PathBuf,
+    file_size: u64,
+    modified_time_ms: i64,
+}
+
+/// Cached waveform projection reused across 60 FPS playhead-only redraws.
+#[derive(Clone, PartialEq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "Keys deliberately compare floating-point bit patterns"
+)]
+struct CachedWaveformKey {
+    duration_bits: u64,
+    origin_x_bits: u32,
+    origin_y_bits: u32,
+    width_bits: u32,
+    height_bits: u32,
+    start_bits: u64,
+    length_bits: u64,
+    gain_bits: u32,
+}
+
+/// Cached projected channel extents and optional Serato column colours.
+struct CachedWaveformProjection {
+    // Weak owners retain allocation identity without retaining the potentially large artifacts.
+    overview: Weak<WaveformOverview>,
+    serato: Option<Weak<Overview>>,
+    key: CachedWaveformKey,
+    channels: Vec<Vec<(f32, f32)>>,
+    colours: Vec<Option<OverviewColour>>,
+}
+
 /// Prints the number of redraws per second to stderr.
 struct FrameCounter {
     window_start: Instant,
@@ -271,30 +244,31 @@ struct PaintData {
     playhead: Option<(f64, f32)>,
 }
 
-impl PlayheadSource {
-    /// Returns the playhead time in seconds.
-    #[must_use]
-    pub fn position_seconds(&self) -> f64 {
-        match self {
-            Self::Player(handle) => handle.position_seconds(),
-            Self::Simulated { started, duration } => {
-                if *duration > 0.0 {
-                    started.elapsed().as_secs_f64() % duration
-                } else {
-                    0.0
-                }
-            }
-        }
-    }
+/// Events the waveform sends to the app view.
+#[derive(Debug, Clone)]
+pub enum WaveformEvent {
+    /// The user committed a pending target on release, requesting one seek followed by playback.
+    SeekAndPlayRequested(f64),
+    /// The user double-clicked, which plays from the start.
+    RestartRequested,
+    /// The user zoomed with the wheel by a factor.
+    ZoomBy(f64),
+    /// The user changed the gain with the wheel by an amount in decibels.
+    GainBy(f32),
+}
 
-    /// Returns true while the playhead moves.
-    #[must_use]
-    pub fn is_playing(&self) -> bool {
-        match self {
-            Self::Player(handle) => handle.is_playing(),
-            Self::Simulated { .. } => true,
-        }
-    }
+/// Where the playhead position comes from.
+#[derive(Debug, Clone)]
+pub enum PlayheadSource {
+    /// The preview player.
+    Player(PlayheadHandle),
+    /// A simulated clock looping over the duration, for the synthetic stress test.
+    Simulated {
+        /// When the simulated playback started.
+        started: Instant,
+        /// Length of the loop in seconds.
+        duration: f64,
+    },
 }
 
 impl WaveformView {
@@ -814,6 +788,32 @@ impl FrameCounter {
             );
             self.frames = 0;
             self.window_start = Instant::now();
+        }
+    }
+}
+
+impl PlayheadSource {
+    /// Returns the playhead time in seconds.
+    #[must_use]
+    pub fn position_seconds(&self) -> f64 {
+        match self {
+            Self::Player(handle) => handle.position_seconds(),
+            Self::Simulated { started, duration } => {
+                if *duration > 0.0 {
+                    started.elapsed().as_secs_f64() % duration
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
+    /// Returns true while the playhead moves.
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        match self {
+            Self::Player(handle) => handle.is_playing(),
+            Self::Simulated { .. } => true,
         }
     }
 }

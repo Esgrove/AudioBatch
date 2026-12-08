@@ -10,6 +10,9 @@ mod package;
 
 use arguments::Options;
 
+#[cfg(test)]
+mod tests;
+
 /// Distinct product identity, independent of the C++ plugin.
 const PLUGIN_NAME: &str = "ImageControl RS";
 /// Stable Rust plugin package selected by the bundler.
@@ -20,98 +23,6 @@ const BUNDLE_ID: &str = "com.esgrove.imagecontrol-rs-own";
 const MINIMUM_MACOS_VERSION: &str = "15.0";
 /// The sibling `CMake` project exposes one native, single-configuration AU target.
 const AU_TARGET: &str = "ImageControlRSAUFinalize";
-
-/// Supported native packaging platforms, also explicit in path and command tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Platform {
-    MacOs,
-    Windows,
-}
-
-impl Platform {
-    /// Rejects unsupported hosts before creating or replacing any packages.
-    fn native() -> Result<Self, Box<dyn Error>> {
-        if cfg!(target_os = "macos") {
-            Ok(Self::MacOs)
-        } else if cfg!(windows) {
-            Ok(Self::Windows)
-        } else {
-            Err("ImageControl RS packaging supports macOS and Windows".into())
-        }
-    }
-}
-
-/// Native architectures shared by the Rust library and format wrappers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Architecture {
-    Arm64,
-    X86_64,
-}
-
-impl Architecture {
-    /// Selects the running bundler's architecture rather than an unrelated `CMake` default.
-    fn native() -> Result<Self, Box<dyn Error>> {
-        if cfg!(target_arch = "aarch64") {
-            Ok(Self::Arm64)
-        } else if cfg!(target_arch = "x86_64") {
-            Ok(Self::X86_64)
-        } else {
-            Err("ImageControl RS packaging requires arm64 or x86_64".into())
-        }
-    }
-
-    /// Maps Rust's architecture to `CMake`'s macOS architecture spelling.
-    const fn cmake_name(self) -> &'static str {
-        match self {
-            Self::Arm64 => "arm64",
-            Self::X86_64 => "x86_64",
-        }
-    }
-}
-
-/// Cargo and `CMake` profiles must select the same Rust archive and native AU wrapper.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Profile {
-    Debug,
-    Release,
-}
-
-impl Profile {
-    /// Returns Cargo's on-disk profile directory.
-    const fn cargo_name(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Release => "release",
-        }
-    }
-
-    /// Returns the matching single-configuration `CMake` build type.
-    const fn cmake_name(self) -> &'static str {
-        match self {
-            Self::Debug => "Debug",
-            Self::Release => "Release",
-        }
-    }
-}
-
-/// Independently selectable packages sharing the same Rust implementation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PluginFormat {
-    Vst3,
-    Clap,
-    AudioUnit,
-}
-
-impl PluginFormat {
-    /// Returns the conventional artifact extension without a leading dot.
-    const fn extension(self) -> &'static str {
-        match self {
-            Self::Vst3 => "vst3",
-            Self::Clap => "clap",
-            Self::AudioUnit => "component",
-        }
-    }
-}
 
 /// Authoritative workspace paths and native configuration for one bundling operation.
 struct BuildContext {
@@ -127,6 +38,35 @@ struct BuildContext {
     architecture: Architecture,
     /// Matching Rust and native wrapper configuration.
     profile: Profile,
+}
+
+/// Supported native packaging platforms, also explicit in path and command tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Platform {
+    MacOs,
+    Windows,
+}
+
+/// Native architectures shared by the Rust library and format wrappers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Architecture {
+    Arm64,
+    X86_64,
+}
+
+/// Cargo and `CMake` profiles must select the same Rust archive and native AU wrapper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Profile {
+    Debug,
+    Release,
+}
+
+/// Independently selectable packages sharing the same Rust implementation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PluginFormat {
+    Vst3,
+    Clap,
+    AudioUnit,
 }
 
 impl BuildContext {
@@ -187,6 +127,69 @@ impl BuildContext {
                     .join(format!("{PLUGIN_NAME}.vst3")))
             }
             (Platform::Windows, PluginFormat::AudioUnit) => Err("Audio Unit packaging requires macOS".into()),
+        }
+    }
+}
+
+impl Platform {
+    /// Rejects unsupported hosts before creating or replacing any packages.
+    fn native() -> Result<Self, Box<dyn Error>> {
+        if cfg!(target_os = "macos") {
+            Ok(Self::MacOs)
+        } else if cfg!(windows) {
+            Ok(Self::Windows)
+        } else {
+            Err("ImageControl RS packaging supports macOS and Windows".into())
+        }
+    }
+}
+
+impl Architecture {
+    /// Selects the running bundler's architecture rather than an unrelated `CMake` default.
+    fn native() -> Result<Self, Box<dyn Error>> {
+        if cfg!(target_arch = "aarch64") {
+            Ok(Self::Arm64)
+        } else if cfg!(target_arch = "x86_64") {
+            Ok(Self::X86_64)
+        } else {
+            Err("ImageControl RS packaging requires arm64 or x86_64".into())
+        }
+    }
+
+    /// Maps Rust's architecture to `CMake`'s macOS architecture spelling.
+    const fn cmake_name(self) -> &'static str {
+        match self {
+            Self::Arm64 => "arm64",
+            Self::X86_64 => "x86_64",
+        }
+    }
+}
+
+impl Profile {
+    /// Returns Cargo's on-disk profile directory.
+    const fn cargo_name(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+        }
+    }
+
+    /// Returns the matching single-configuration `CMake` build type.
+    const fn cmake_name(self) -> &'static str {
+        match self {
+            Self::Debug => "Debug",
+            Self::Release => "Release",
+        }
+    }
+}
+
+impl PluginFormat {
+    /// Returns the conventional artifact extension without a leading dot.
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Vst3 => "vst3",
+            Self::Clap => "clap",
+            Self::AudioUnit => "component",
         }
     }
 }
@@ -342,6 +345,3 @@ fn absolute_target_directory(target: &Path, invocation_directory: &Path) -> Path
         invocation_directory.join(target)
     }
 }
-
-#[cfg(test)]
-mod tests;

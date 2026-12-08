@@ -130,18 +130,18 @@ impl ViewUpdates {
     }
 }
 
-impl Drop for HostCall {
-    /// Scheduling remains deferred after the final host return, rather than flushing inside the Iced update.
-    fn drop(&mut self) {
-        self.0.callback_depth.set(self.0.callback_depth.get() - 1);
-    }
-}
-
 impl Drop for ViewUpdates {
     /// Final COM release cancels all native timers before dropping editor resources.
     fn drop(&mut self) {
         self.active.set(false);
         self.deferred.cancel();
+    }
+}
+
+impl Drop for HostCall {
+    /// Scheduling remains deferred after the final host return, rather than flushing inside the Iced update.
+    fn drop(&mut self) {
+        self.0.callback_depth.set(self.0.callback_depth.get() - 1);
     }
 }
 

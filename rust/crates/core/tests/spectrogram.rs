@@ -13,117 +13,6 @@ use audiobatch_core::spectrogram::{
 use serde_json::Value;
 use test_fixtures::fixture;
 
-const SAMPLE_RATE: u32 = 48_000;
-const HEADER_BYTES: usize = 72;
-const DECIBEL_TOLERANCE: f64 = 0.29;
-
-/// Generates a bin-centered analytic sinusoid without another analysis implementation.
-fn tone(frames: usize, bin: usize, amplitude: f64) -> Vec<f32> {
-    (0..frames)
-        .map(|frame| (amplitude * (2.0 * PI * bin as f64 * frame as f64 / FFT_SIZE as f64).sin()) as f32)
-        .collect()
-}
-
-/// Builds consecutive PCM with arbitrary chunk boundaries and harmless empty pushes.
-fn build(planes: &[Vec<f32>], chunk_size: usize) -> Option<Arc<SpectrogramData>> {
-    let mut builder = SpectrogramBuilder::new(planes.len(), SAMPLE_RATE);
-    let frames = planes.first()?.len();
-    let empty = vec![&[][..]; planes.len()];
-    for first in (0..frames).step_by(chunk_size) {
-        builder.push(&empty);
-        let end = (first + chunk_size).min(frames);
-        let chunk: Vec<_> = planes
-            .iter()
-            .map(|plane| plane.get(first..end).expect("input chunk"))
-            .collect();
-        builder.push(&chunk);
-    }
-    builder.finish()
-}
-
-/// Locates a frequency independently through the published HTK logarithmic coordinate.
-fn reference_row(frequency: f64, sample_rate: u32) -> usize {
-    (FREQUENCY_ROWS as f64 * (frequency / 700.0).ln_1p() / (f64::from(sample_rate) * 0.5 / 700.0).ln_1p())
-        .floor()
-        .clamp(0.0, (FREQUENCY_ROWS - 1) as f64) as usize
-}
-
-/// Reads a byte after the test has established its source geometry.
-fn intensity(data: &SpectrogramData, column: usize, row: usize) -> u8 {
-    *data
-        .intensities()
-        .get(column * FREQUENCY_ROWS + row)
-        .expect("spectrogram row")
-}
-
-/// Quantizes an independent linear-power expectation using the documented physical range.
-fn reference_byte(power: f64) -> u8 {
-    let decibels = (10.0 * power.max(1.0e-12).log10()).clamp(-120.0, 24.0);
-    ((decibels + 120.0) * 255.0 / 144.0 + 0.5).floor() as u8
-}
-
-/// Fails with source context when a physical scalar leaves its independently specified bound.
-fn close(actual: f64, expected: f64, tolerance: f64) {
-    assert!(
-        (actual - expected).abs() <= tolerance,
-        "actual {actual}, expected {expected}, tolerance {tolerance}"
-    );
-}
-
-/// Supplies a two-column artifact with recognizable, unchanged payload bytes.
-fn codec_data() -> SpectrogramData {
-    SpectrogramData::new(
-        SAMPLE_RATE,
-        2,
-        HOP_SIZE as u64 + 1,
-        HOP_SIZE as u64,
-        (0..2 * FREQUENCY_ROWS).map(|index| (index % 256) as u8).collect(),
-    )
-    .expect("canonical two-column data")
-}
-
-/// Replaces a checked blob field without depending on native struct layout or alignment.
-fn replace(bytes: &[u8], offset: usize, field: &[u8]) -> Vec<u8> {
-    let mut changed = bytes.to_vec();
-    changed
-        .get_mut(offset..offset + field.len())
-        .expect("header field")
-        .copy_from_slice(field);
-    changed
-}
-
-/// Decodes a committed source through the production decoder while retaining only the artifact.
-fn build_fixture(name: &str) -> SpectrogramData {
-    let mut decoder = AudioFileDecoder::open(&fixture(&format!("spectrogram_expected/{name}"))).expect("open fixture");
-    let mut builder = SpectrogramBuilder::new(decoder.info().channels as usize, decoder.info().sample_rate);
-    while let Some(planes) = decoder.next_chunk().expect("decode fixture") {
-        builder.push(planes);
-    }
-    let data = builder.finish().expect("valid fixture spectrogram");
-    Arc::try_unwrap(data).expect("unshared artifact")
-}
-
-/// Requires a numeric oracle field instead of silently defaulting malformed expectations.
-fn number(value: &Value, name: &str) -> f64 {
-    value.get(name).and_then(Value::as_f64).expect("numeric oracle field")
-}
-
-/// Requires an integer oracle field without accepting strings or fractional values.
-fn integer(value: &Value, name: &str) -> u64 {
-    value.get(name).and_then(Value::as_u64).expect("integer oracle field")
-}
-
-/// Requires an array oracle field before its positions are used.
-fn array<'a>(value: &'a Value, name: &str) -> &'a [Value] {
-    value.get(name).and_then(Value::as_array).expect("array oracle field")
-}
-
-/// Loads the required independently generated dataset through the shared fixture locator.
-fn oracle() -> Value {
-    let bytes = std::fs::read(fixture("spectrogram_expected/expected.json")).expect("shared NumPy oracle");
-    serde_json::from_slice(&bytes).expect("valid oracle JSON")
-}
-
 mod test_calibration {
     use super::*;
 
@@ -582,4 +471,115 @@ mod test_shared_fixtures {
             }
         }
     }
+}
+
+const SAMPLE_RATE: u32 = 48_000;
+const HEADER_BYTES: usize = 72;
+const DECIBEL_TOLERANCE: f64 = 0.29;
+
+/// Generates a bin-centered analytic sinusoid without another analysis implementation.
+fn tone(frames: usize, bin: usize, amplitude: f64) -> Vec<f32> {
+    (0..frames)
+        .map(|frame| (amplitude * (2.0 * PI * bin as f64 * frame as f64 / FFT_SIZE as f64).sin()) as f32)
+        .collect()
+}
+
+/// Builds consecutive PCM with arbitrary chunk boundaries and harmless empty pushes.
+fn build(planes: &[Vec<f32>], chunk_size: usize) -> Option<Arc<SpectrogramData>> {
+    let mut builder = SpectrogramBuilder::new(planes.len(), SAMPLE_RATE);
+    let frames = planes.first()?.len();
+    let empty = vec![&[][..]; planes.len()];
+    for first in (0..frames).step_by(chunk_size) {
+        builder.push(&empty);
+        let end = (first + chunk_size).min(frames);
+        let chunk: Vec<_> = planes
+            .iter()
+            .map(|plane| plane.get(first..end).expect("input chunk"))
+            .collect();
+        builder.push(&chunk);
+    }
+    builder.finish()
+}
+
+/// Locates a frequency independently through the published HTK logarithmic coordinate.
+fn reference_row(frequency: f64, sample_rate: u32) -> usize {
+    (FREQUENCY_ROWS as f64 * (frequency / 700.0).ln_1p() / (f64::from(sample_rate) * 0.5 / 700.0).ln_1p())
+        .floor()
+        .clamp(0.0, (FREQUENCY_ROWS - 1) as f64) as usize
+}
+
+/// Reads a byte after the test has established its source geometry.
+fn intensity(data: &SpectrogramData, column: usize, row: usize) -> u8 {
+    *data
+        .intensities()
+        .get(column * FREQUENCY_ROWS + row)
+        .expect("spectrogram row")
+}
+
+/// Quantizes an independent linear-power expectation using the documented physical range.
+fn reference_byte(power: f64) -> u8 {
+    let decibels = (10.0 * power.max(1.0e-12).log10()).clamp(-120.0, 24.0);
+    ((decibels + 120.0) * 255.0 / 144.0 + 0.5).floor() as u8
+}
+
+/// Fails with source context when a physical scalar leaves its independently specified bound.
+fn close(actual: f64, expected: f64, tolerance: f64) {
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "actual {actual}, expected {expected}, tolerance {tolerance}"
+    );
+}
+
+/// Supplies a two-column artifact with recognizable, unchanged payload bytes.
+fn codec_data() -> SpectrogramData {
+    SpectrogramData::new(
+        SAMPLE_RATE,
+        2,
+        HOP_SIZE as u64 + 1,
+        HOP_SIZE as u64,
+        (0..2 * FREQUENCY_ROWS).map(|index| (index % 256) as u8).collect(),
+    )
+    .expect("canonical two-column data")
+}
+
+/// Replaces a checked blob field without depending on native struct layout or alignment.
+fn replace(bytes: &[u8], offset: usize, field: &[u8]) -> Vec<u8> {
+    let mut changed = bytes.to_vec();
+    changed
+        .get_mut(offset..offset + field.len())
+        .expect("header field")
+        .copy_from_slice(field);
+    changed
+}
+
+/// Decodes a committed source through the production decoder while retaining only the artifact.
+fn build_fixture(name: &str) -> SpectrogramData {
+    let mut decoder = AudioFileDecoder::open(&fixture(&format!("spectrogram_expected/{name}"))).expect("open fixture");
+    let mut builder = SpectrogramBuilder::new(decoder.info().channels as usize, decoder.info().sample_rate);
+    while let Some(planes) = decoder.next_chunk().expect("decode fixture") {
+        builder.push(planes);
+    }
+    let data = builder.finish().expect("valid fixture spectrogram");
+    Arc::try_unwrap(data).expect("unshared artifact")
+}
+
+/// Requires a numeric oracle field instead of silently defaulting malformed expectations.
+fn number(value: &Value, name: &str) -> f64 {
+    value.get(name).and_then(Value::as_f64).expect("numeric oracle field")
+}
+
+/// Requires an integer oracle field without accepting strings or fractional values.
+fn integer(value: &Value, name: &str) -> u64 {
+    value.get(name).and_then(Value::as_u64).expect("integer oracle field")
+}
+
+/// Requires an array oracle field before its positions are used.
+fn array<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+    value.get(name).and_then(Value::as_array).expect("array oracle field")
+}
+
+/// Loads the required independently generated dataset through the shared fixture locator.
+fn oracle() -> Value {
+    let bytes = std::fs::read(fixture("spectrogram_expected/expected.json")).expect("shared NumPy oracle");
+    serde_json::from_slice(&bytes).expect("valid oracle JSON")
 }

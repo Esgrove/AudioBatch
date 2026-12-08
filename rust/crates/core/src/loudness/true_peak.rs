@@ -40,34 +40,6 @@ const ALMOST_ZERO: f64 = 0.000_001;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 const MINIMUM_PRODUCT: f64 = f32::MIN_POSITIVE as f64 * (1_u32 << f32::MANTISSA_DIGITS) as f64;
 
-/// Returns the smaller of `minimum` and the magnitude of `value`, ignoring zeros.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-const fn smallest_nonzero_magnitude(minimum: f32, value: f32) -> f32 {
-    let magnitude = value.abs();
-    if magnitude > 0.0 {
-        minimum.min(magnitude)
-    } else {
-        minimum
-    }
-}
-
-/// Interpolation factor and its fixed size channel histories.
-#[derive(Debug, Clone)]
-enum Interpolation {
-    /// Four phases below 96 kHz, with one phase per SIMD lane.
-    Four {
-        filter: &'static Filter<12>,
-        histories: Vec<History<12>>,
-    },
-    /// Two phases below 192 kHz, duplicated into the upper two SIMD lanes.
-    Two {
-        filter: &'static Filter<24>,
-        histories: Vec<History<24>>,
-    },
-    /// At 192 kHz and above only decoded sample peaks are needed.
-    Samples,
-}
-
 /// Streaming per-channel true peaks in linear amplitude units.
 ///
 /// Input is planar, with equally sized planes in the channel order passed to [`Self::new`].
@@ -105,6 +77,23 @@ struct History<const TAPS: usize> {
 struct HistoryView<'a, const TAPS: usize> {
     samples: &'a [f32; TAPS],
     underflow_possible: bool,
+}
+
+/// Interpolation factor and its fixed size channel histories.
+#[derive(Debug, Clone)]
+enum Interpolation {
+    /// Four phases below 96 kHz, with one phase per SIMD lane.
+    Four {
+        filter: &'static Filter<12>,
+        histories: Vec<History<12>>,
+    },
+    /// Two phases below 192 kHz, duplicated into the upper two SIMD lanes.
+    Two {
+        filter: &'static Filter<24>,
+        histories: Vec<History<24>>,
+    },
+    /// At 192 kHz and above only decoded sample peaks are needed.
+    Samples,
 }
 
 impl TruePeak {
@@ -300,6 +289,17 @@ impl<const TAPS: usize> History<TAPS> {
                 .expect("the doubled buffer always contains a complete history"),
             underflow_possible: self.small_samples != 0,
         }
+    }
+}
+
+/// Returns the smaller of `minimum` and the magnitude of `value`, ignoring zeros.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+const fn smallest_nonzero_magnitude(minimum: f32, value: f32) -> f32 {
+    let magnitude = value.abs();
+    if magnitude > 0.0 {
+        minimum.min(magnitude)
+    } else {
+        minimum
     }
 }
 

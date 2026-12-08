@@ -61,6 +61,29 @@ pub(super) struct Component {
     active: AtomicBool,
 }
 
+/// Raw channel pointers of one validated VST3 block, holding no Rust references into host buffers.
+///
+/// Only `process` constructs it, after checking these invariants for the block's frame count:
+/// every output pointer of an active channel is non-null and writable,
+/// and every input pointer of an active, non-silent channel is non-null and readable.
+/// Inputs and outputs may alias, which the frame-at-a-time read-then-write order supports.
+struct RawBlock {
+    /// First input channel, unread when `left_silent` is set.
+    left_input: *mut f32,
+    /// Second input channel, unread for mono or when `right_silent` is set.
+    right_input: *mut f32,
+    /// First output channel.
+    left_output: *mut f32,
+    /// Second output channel, unused for mono.
+    right_output: *mut f32,
+    /// The host marked the first input channel silent.
+    left_silent: bool,
+    /// The host marked the second input channel silent.
+    right_silent: bool,
+    /// Whether the activated arrangement has two channels.
+    stereo: bool,
+}
+
 impl std::ops::Deref for Component {
     type Target = Instance;
 
@@ -442,29 +465,6 @@ impl IAudioProcessorTrait for Component {
     unsafe fn getTailSamples(&self) -> u32 {
         self.tail_samples.load(Ordering::Relaxed)
     }
-}
-
-/// Raw channel pointers of one validated VST3 block, holding no Rust references into host buffers.
-///
-/// Only `process` constructs it, after checking these invariants for the block's frame count:
-/// every output pointer of an active channel is non-null and writable,
-/// and every input pointer of an active, non-silent channel is non-null and readable.
-/// Inputs and outputs may alias, which the frame-at-a-time read-then-write order supports.
-struct RawBlock {
-    /// First input channel, unread when `left_silent` is set.
-    left_input: *mut f32,
-    /// Second input channel, unread for mono or when `right_silent` is set.
-    right_input: *mut f32,
-    /// First output channel.
-    left_output: *mut f32,
-    /// Second output channel, unused for mono.
-    right_output: *mut f32,
-    /// The host marked the first input channel silent.
-    left_silent: bool,
-    /// The host marked the second input channel silent.
-    right_silent: bool,
-    /// Whether the activated arrangement has two channels.
-    stereo: bool,
 }
 
 impl BlockAudio for RawBlock {

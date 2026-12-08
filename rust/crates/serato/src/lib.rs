@@ -33,21 +33,6 @@ pub const MAXIMUM_RECORDS: usize = 4096;
 /// Largest raw Serato tag payload accepted in bytes, matching the C++ parser contract.
 pub const MAXIMUM_PAYLOAD_BYTES: usize = 2 + MAXIMUM_SLICES * BAND_COUNT;
 
-/// Serato tag types, identified by the GEOB frame description.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum SeratoTag {
-    /// Serato analysis version number.
-    Analysis,
-    /// BPM, auto gain, and manual gain values.
-    Autotags,
-    /// Beatgrid markers.
-    BeatGrid,
-    /// Cue points, loops, track color, and BPM lock status.
-    Markers,
-    /// Waveform overview data.
-    Overview,
-}
-
 /// An unrecognized GEOB frame description.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("Unknown tag description: {description}")]
@@ -73,51 +58,19 @@ pub struct SeratoData {
     pub errors: Vec<String>,
 }
 
-impl SeratoTag {
-    /// Returns the GEOB frame description of the tag.
-    #[must_use]
-    pub const fn description(self) -> &'static str {
-        match self {
-            Self::Analysis => "Serato Analysis",
-            Self::Autotags => "Serato Autotags",
-            Self::BeatGrid => "Serato BeatGrid",
-            Self::Markers => "Serato Markers2",
-            Self::Overview => "Serato Overview",
-        }
-    }
-}
-
-impl FromStr for SeratoTag {
-    type Err = UnknownTagError;
-
-    fn from_str(description: &str) -> Result<Self, Self::Err> {
-        match description {
-            "Serato Analysis" => Ok(Self::Analysis),
-            "Serato Autotags" => Ok(Self::Autotags),
-            "Serato BeatGrid" => Ok(Self::BeatGrid),
-            "Serato Markers2" | "Serato Markers_" => Ok(Self::Markers),
-            "Serato Overview" => Ok(Self::Overview),
-            _ => Err(UnknownTagError {
-                description: description.to_owned(),
-            }),
-        }
-    }
-}
-
-impl Display for SeratoTag {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}",
-            match self {
-                Self::Analysis => "SeratoAnalysis",
-                Self::Autotags => "SeratoAutotags",
-                Self::BeatGrid => "SeratoBeatGrid",
-                Self::Markers => "SeratoMarkers",
-                Self::Overview => "SeratoOverview",
-            }
-        )
-    }
+/// Serato tag types, identified by the GEOB frame description.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum SeratoTag {
+    /// Serato analysis version number.
+    Analysis,
+    /// BPM, auto gain, and manual gain values.
+    Autotags,
+    /// Beatgrid markers.
+    BeatGrid,
+    /// Cue points, loops, track color, and BPM lock status.
+    Markers,
+    /// Waveform overview data.
+    Overview,
 }
 
 impl SeratoData {
@@ -259,6 +212,53 @@ impl Display for SeratoData {
             writeln!(formatter, "Error: {error}")?;
         }
         Ok(())
+    }
+}
+
+impl SeratoTag {
+    /// Returns the GEOB frame description of the tag.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Analysis => "Serato Analysis",
+            Self::Autotags => "Serato Autotags",
+            Self::BeatGrid => "Serato BeatGrid",
+            Self::Markers => "Serato Markers2",
+            Self::Overview => "Serato Overview",
+        }
+    }
+}
+
+impl FromStr for SeratoTag {
+    type Err = UnknownTagError;
+
+    fn from_str(description: &str) -> Result<Self, Self::Err> {
+        match description {
+            "Serato Analysis" => Ok(Self::Analysis),
+            "Serato Autotags" => Ok(Self::Autotags),
+            "Serato BeatGrid" => Ok(Self::BeatGrid),
+            "Serato Markers2" | "Serato Markers_" => Ok(Self::Markers),
+            "Serato Overview" => Ok(Self::Overview),
+            _ => Err(UnknownTagError {
+                description: description.to_owned(),
+            }),
+        }
+    }
+}
+
+impl Display for SeratoTag {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}",
+            match self {
+                Self::Analysis => "SeratoAnalysis",
+                Self::Autotags => "SeratoAutotags",
+                Self::BeatGrid => "SeratoBeatGrid",
+                Self::Markers => "SeratoMarkers",
+                Self::Overview => "SeratoOverview",
+            }
+        )
     }
 }
 

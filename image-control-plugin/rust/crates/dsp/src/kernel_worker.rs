@@ -19,20 +19,6 @@ const QUEUE_CAPACITY: usize = 2;
 /// Longest park between passes. Every queue change unparks the worker, so this only bounds a missed wake-up.
 const SAFETY_INTERVAL: Duration = Duration::from_millis(250);
 
-/// Shared atomic request, with one processing-thread writer and one design-thread reader.
-struct Request {
-    values: [AtomicU32; 3],
-    sequence: AtomicU32,
-    mode_generation: AtomicU32,
-    offline: AtomicBool,
-    stopping: AtomicBool,
-    failed: AtomicBool,
-    design_barrier: Mutex<()>,
-    /// Completed worker loop passes, observed by tests of idle wake-ups.
-    #[cfg(test)]
-    passes: AtomicU32,
-}
-
 /// Processing-thread queue endpoints and a designer joined only during stopped destruction.
 pub struct KernelWorker {
     request: Arc<Request>,
@@ -46,19 +32,18 @@ pub struct KernelWorker {
     half_length: usize,
 }
 
-impl Request {
-    /// Reads a coherent request in one bounded attempt. A torn read retries after the writer's unpark.
-    fn read(&self) -> Option<[f32; 3]> {
-        let before = self.sequence.load(Ordering::SeqCst);
-        if before & 1 != 0 {
-            return None;
-        }
-        let values = self
-            .values
-            .each_ref()
-            .map(|value| f32::from_bits(value.load(Ordering::SeqCst)));
-        (self.sequence.load(Ordering::SeqCst) == before).then_some(values)
-    }
+/// Shared atomic request, with one processing-thread writer and one design-thread reader.
+struct Request {
+    values: [AtomicU32; 3],
+    sequence: AtomicU32,
+    mode_generation: AtomicU32,
+    offline: AtomicBool,
+    stopping: AtomicBool,
+    failed: AtomicBool,
+    design_barrier: Mutex<()>,
+    /// Completed worker loop passes, observed by tests of idle wake-ups.
+    #[cfg(test)]
+    passes: AtomicU32,
 }
 
 impl KernelWorker {
@@ -178,6 +163,21 @@ impl Drop for KernelWorker {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Request {
+    /// Reads a coherent request in one bounded attempt. A torn read retries after the writer's unpark.
+    fn read(&self) -> Option<[f32; 3]> {
+        let before = self.sequence.load(Ordering::SeqCst);
+        if before & 1 != 0 {
+            return None;
+        }
+        let values = self
+            .values
+            .each_ref()
+            .map(|value| f32::from_bits(value.load(Ordering::SeqCst)));
+        (self.sequence.load(Ordering::SeqCst) == before).then_some(values)
     }
 }
 

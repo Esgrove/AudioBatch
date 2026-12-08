@@ -23,15 +23,6 @@ pub(crate) const MAX_CHANNELS: usize = 64;
 /// Upper bound on upfront short-term history reservations from untrusted container frame counts.
 const MAXIMUM_RESERVED_HISTORY_POINTS: usize = 65_536;
 
-/// A loudness measurement failure.
-#[doc(hidden)]
-#[derive(Debug, thiserror::Error)]
-pub enum MeterError {
-    /// The stream is outside the supported one to 64 channels or 16 to 2822400 Hz range.
-    #[error("Could not initialize loudness analyzer")]
-    UnsupportedStream,
-}
-
 /// Accumulates decoded audio into fixed-size analysis blocks and measures each completed block.
 #[doc(hidden)]
 pub struct BlockMeter {
@@ -78,6 +69,15 @@ pub struct MeterOutput {
     pub overloads: Arc<OverloadHistory>,
     /// Source-only whole-file statistics from the same PCM.
     pub signal_metrics: crate::signal_metrics::SignalMetrics,
+}
+
+/// A loudness measurement failure.
+#[doc(hidden)]
+#[derive(Debug, thiserror::Error)]
+pub enum MeterError {
+    /// The stream is outside the supported one to 64 channels or 16 to 2822400 Hz range.
+    #[error("Could not initialize loudness analyzer")]
+    UnsupportedStream,
 }
 
 impl BlockMeter {

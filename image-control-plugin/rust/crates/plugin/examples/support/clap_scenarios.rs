@@ -44,6 +44,17 @@ struct ProgressReader<'a> {
     overlap_reads: usize,
 }
 
+/// One explicitly named detector or native callback case.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Case {
+    CleanControl,
+    AllocationControl,
+    MutexControl,
+    ColdAutomation,
+    Reset,
+    StateInteraction,
+}
+
 impl Read for ProgressReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         if output.is_empty() || self.bytes.is_empty() {
@@ -55,6 +66,70 @@ impl Read for ProgressReader<'_> {
         self.overlap_reads += 1;
         self.bytes.read(output)
     }
+}
+
+impl Case {
+    /// Selects exactly one supported workload, rejecting unknown names before module loading.
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "clean-control" => Ok(Self::CleanControl),
+            "allocation-control" => Ok(Self::AllocationControl),
+            "mutex-control" => Ok(Self::MutexControl),
+            "clap-cold-automation" => Ok(Self::ColdAutomation),
+            "clap-reset" => Ok(Self::Reset),
+            "clap-state-interaction" => Ok(Self::StateInteraction),
+            _ => bail!("unknown CLAP case: {value}"),
+        }
+    }
+
+    /// Stable runner completion marker, not emitted until teardown has completed.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::CleanControl => "clean-control",
+            Self::AllocationControl => "allocation-control",
+            Self::MutexControl => "mutex-control",
+            Self::ColdAutomation => "clap-cold-automation",
+            Self::Reset => "clap-reset",
+            Self::StateInteraction => "clap-state-interaction",
+        }
+    }
+}
+
+/// Reads help without touching artifacts, then runs one process-isolated case.
+pub fn run() -> Result<()> {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    if arguments
+        .iter()
+        .any(|argument| argument == "-h" || argument == "--help")
+    {
+        println!(
+            "Usage: clap_host --case <name> [-b|--bundle <absolute .clap path>]\n\nCases: clean-control, allocation-control, mutex-control, clap-cold-automation, clap-reset, clap-state-interaction\n\nNative cases require --bundle or IMAGE_CONTROL_CLAP_BUNDLE. No installed-plugin fallback.\nRTSan: compile host and package with the same realtime-instrumented configuration."
+        );
+        return Ok(());
+    }
+    let mut arguments = arguments.into_iter();
+    let mut case = None;
+    let mut bundle = None;
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--case" => case = Some(Case::parse(&arguments.next().context("--case requires a name")?)?),
+            "-b" | "--bundle" => bundle = Some(PathBuf::from(arguments.next().context("--bundle requires a path")?)),
+            _ => bail!("unknown argument: {argument}"),
+        }
+    }
+    let case = case.context("--case is required")?;
+    let _deadline = host::Deadline::start()?;
+    match case {
+        Case::CleanControl | Case::AllocationControl | Case::MutexControl => control(case)?,
+        _ => {
+            let bundle = bundle
+                .or_else(|| std::env::var_os("IMAGE_CONTROL_CLAP_BUNDLE").map(PathBuf::from))
+                .context("native cases require --bundle or IMAGE_CONTROL_CLAP_BUNDLE")?;
+            native(case, &host::checked_bundle(&bundle)?)?;
+        }
+    }
+    println!("CASE_OK {}", case.name());
+    Ok(())
 }
 
 /// Requires observable completed callbacks without extending the timeout when progress is slow.
@@ -191,81 +266,6 @@ fn exercise_recalls(
         verify_recall(instance, recall)?;
         host::service_callbacks(instance);
     }
-    Ok(())
-}
-
-/// One explicitly named detector or native callback case.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Case {
-    CleanControl,
-    AllocationControl,
-    MutexControl,
-    ColdAutomation,
-    Reset,
-    StateInteraction,
-}
-
-impl Case {
-    /// Selects exactly one supported workload, rejecting unknown names before module loading.
-    fn parse(value: &str) -> Result<Self> {
-        match value {
-            "clean-control" => Ok(Self::CleanControl),
-            "allocation-control" => Ok(Self::AllocationControl),
-            "mutex-control" => Ok(Self::MutexControl),
-            "clap-cold-automation" => Ok(Self::ColdAutomation),
-            "clap-reset" => Ok(Self::Reset),
-            "clap-state-interaction" => Ok(Self::StateInteraction),
-            _ => bail!("unknown CLAP case: {value}"),
-        }
-    }
-
-    /// Stable runner completion marker, not emitted until teardown has completed.
-    const fn name(self) -> &'static str {
-        match self {
-            Self::CleanControl => "clean-control",
-            Self::AllocationControl => "allocation-control",
-            Self::MutexControl => "mutex-control",
-            Self::ColdAutomation => "clap-cold-automation",
-            Self::Reset => "clap-reset",
-            Self::StateInteraction => "clap-state-interaction",
-        }
-    }
-}
-
-/// Reads help without touching artifacts, then runs one process-isolated case.
-pub fn run() -> Result<()> {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    if arguments
-        .iter()
-        .any(|argument| argument == "-h" || argument == "--help")
-    {
-        println!(
-            "Usage: clap_host --case <name> [-b|--bundle <absolute .clap path>]\n\nCases: clean-control, allocation-control, mutex-control, clap-cold-automation, clap-reset, clap-state-interaction\n\nNative cases require --bundle or IMAGE_CONTROL_CLAP_BUNDLE. No installed-plugin fallback.\nRTSan: compile host and package with the same realtime-instrumented configuration."
-        );
-        return Ok(());
-    }
-    let mut arguments = arguments.into_iter();
-    let mut case = None;
-    let mut bundle = None;
-    while let Some(argument) = arguments.next() {
-        match argument.as_str() {
-            "--case" => case = Some(Case::parse(&arguments.next().context("--case requires a name")?)?),
-            "-b" | "--bundle" => bundle = Some(PathBuf::from(arguments.next().context("--bundle requires a path")?)),
-            _ => bail!("unknown argument: {argument}"),
-        }
-    }
-    let case = case.context("--case is required")?;
-    let _deadline = host::Deadline::start()?;
-    match case {
-        Case::CleanControl | Case::AllocationControl | Case::MutexControl => control(case)?,
-        _ => {
-            let bundle = bundle
-                .or_else(|| std::env::var_os("IMAGE_CONTROL_CLAP_BUNDLE").map(PathBuf::from))
-                .context("native cases require --bundle or IMAGE_CONTROL_CLAP_BUNDLE")?;
-            native(case, &host::checked_bundle(&bundle)?)?;
-        }
-    }
-    println!("CASE_OK {}", case.name());
     Ok(())
 }
 

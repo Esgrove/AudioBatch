@@ -219,48 +219,6 @@ const COLUMNS: [ColumnSpec; 22] = [
     column_spec(ColumnKey::Status, "Status", "Analysis status", 180.0, false),
 ];
 
-/// Analysis progress of one row.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum RowState {
-    /// Waiting for a worker.
-    Pending,
-    /// Being decoded, with the decoded fraction.
-    Analyzing(f32),
-    /// Being normalized, with the normalized fraction.
-    Normalizing(f32),
-    /// Being processed with the plugin chain, with the processed fraction.
-    Processing(f32),
-    /// Has a cached or fresh record, which may be a failure.
-    Done,
-}
-
-/// Columns of the results table, in their default order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ColumnKey {
-    Name,
-    Folder,
-    Path,
-    Type,
-    Length,
-    BitDepth,
-    Bitrate,
-    SampleRate,
-    Peak,
-    PeakLeft,
-    PeakRight,
-    TruePeak,
-    ShortTerm,
-    Integrated,
-    Plr,
-    Psr,
-    Crest,
-    Dc,
-    Clips,
-    Correlation,
-    Gain,
-    Status,
-}
-
 /// One file in the table.
 #[derive(Debug, Clone)]
 pub struct ResultRow {
@@ -374,6 +332,48 @@ struct ColumnSpec {
     width: f32,
     /// True for numbers, which line up on the right.
     right_aligned: bool,
+}
+
+/// Analysis progress of one row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RowState {
+    /// Waiting for a worker.
+    Pending,
+    /// Being decoded, with the decoded fraction.
+    Analyzing(f32),
+    /// Being normalized, with the normalized fraction.
+    Normalizing(f32),
+    /// Being processed with the plugin chain, with the processed fraction.
+    Processing(f32),
+    /// Has a cached or fresh record, which may be a failure.
+    Done,
+}
+
+/// Columns of the results table, in their default order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ColumnKey {
+    Name,
+    Folder,
+    Path,
+    Type,
+    Length,
+    BitDepth,
+    Bitrate,
+    SampleRate,
+    Peak,
+    PeakLeft,
+    PeakRight,
+    TruePeak,
+    ShortTerm,
+    Integrated,
+    Plr,
+    Psr,
+    Crest,
+    Dc,
+    Clips,
+    Correlation,
+    Gain,
+    Status,
 }
 
 impl ResultRow {
@@ -1074,6 +1074,53 @@ impl ResultsDelegate {
         }
     }
 
+    /// Sets, flips, or clears the secondary sort for a Command or Control click on a header.
+    /// The primary column clears it, the current secondary column flips its direction,
+    /// and any other column becomes the ascending secondary sort.
+    pub fn toggle_secondary_sort(&mut self, column_index: usize) {
+        let Some(&key) = self.order.get(column_index) else {
+            return;
+        };
+        let primary = self
+            .sort
+            .filter(|(_, sort)| *sort != ColumnSort::Default)
+            .map(|(key, _)| key);
+        self.secondary_sort = match self.secondary_sort {
+            _ if primary == Some(key) => None,
+            Some((current, ascending)) if current == key => Some((current, !ascending)),
+            _ => Some((key, true)),
+        };
+        self.sort_rows();
+    }
+
+    /// Returns the columns the user can show or hide, with their titles, following any header reordering.
+    /// The Name column always shows.
+    pub fn ordered_column_choices(&self) -> impl Iterator<Item = (ColumnKey, &'static str)> + '_ {
+        let visible = self.order.iter().copied().filter(|&key| key != ColumnKey::Name);
+        let hidden = COLUMNS
+            .iter()
+            .map(|spec| spec.key)
+            .filter(|&key| key != ColumnKey::Name && !self.order.contains(&key));
+        visible.chain(hidden).filter_map(|key| {
+            COLUMNS
+                .iter()
+                .find(|spec| spec.key == key)
+                .map(|spec| (spec.key, spec.title))
+        })
+    }
+
+    /// Returns the column with the identifier the settings store, if there is one.
+    #[must_use]
+    pub fn column_from_id(id: &str) -> Option<ColumnKey> {
+        COLUMNS.iter().map(|spec| spec.key).find(|&key| column_id(key) == id)
+    }
+
+    /// Returns the identifier of a column, which the settings store.
+    #[must_use]
+    pub const fn column_identifier(key: ColumnKey) -> &'static str {
+        column_id(key)
+    }
+
     /// Allocates widths from preferred sizes and bounds in physical pixels.
     fn fitted_widths(&self, table_width: f32, scale: f32) -> Vec<Pixels> {
         let columns: Vec<_> = self
@@ -1138,53 +1185,6 @@ impl ResultsDelegate {
                 result
             })
             .collect()
-    }
-
-    /// Sets, flips, or clears the secondary sort for a Command or Control click on a header.
-    /// The primary column clears it, the current secondary column flips its direction,
-    /// and any other column becomes the ascending secondary sort.
-    pub fn toggle_secondary_sort(&mut self, column_index: usize) {
-        let Some(&key) = self.order.get(column_index) else {
-            return;
-        };
-        let primary = self
-            .sort
-            .filter(|(_, sort)| *sort != ColumnSort::Default)
-            .map(|(key, _)| key);
-        self.secondary_sort = match self.secondary_sort {
-            _ if primary == Some(key) => None,
-            Some((current, ascending)) if current == key => Some((current, !ascending)),
-            _ => Some((key, true)),
-        };
-        self.sort_rows();
-    }
-
-    /// Returns the columns the user can show or hide, with their titles, following any header reordering.
-    /// The Name column always shows.
-    pub fn ordered_column_choices(&self) -> impl Iterator<Item = (ColumnKey, &'static str)> + '_ {
-        let visible = self.order.iter().copied().filter(|&key| key != ColumnKey::Name);
-        let hidden = COLUMNS
-            .iter()
-            .map(|spec| spec.key)
-            .filter(|&key| key != ColumnKey::Name && !self.order.contains(&key));
-        visible.chain(hidden).filter_map(|key| {
-            COLUMNS
-                .iter()
-                .find(|spec| spec.key == key)
-                .map(|spec| (spec.key, spec.title))
-        })
-    }
-
-    /// Returns the column with the identifier the settings store, if there is one.
-    #[must_use]
-    pub fn column_from_id(id: &str) -> Option<ColumnKey> {
-        COLUMNS.iter().map(|spec| spec.key).find(|&key| column_id(key) == id)
-    }
-
-    /// Returns the identifier of a column, which the settings store.
-    #[must_use]
-    pub const fn column_identifier(key: ColumnKey) -> &'static str {
-        column_id(key)
     }
 
     /// Rebuilds the cached active-worker progress map from the current row states.

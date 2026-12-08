@@ -22,51 +22,6 @@ pub const NEGATIVE_INFINITY_LOUDNESS: f64 = -1000.0;
 /// well below the 0.1 dB step of the gain slider.
 const CUSTOM_GAIN_EPSILON_DB: f32 = 1e-4;
 
-/// Application that measured the audio, unaffected by later gain or preview edits.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MeasurementProducer {
-    /// Measurements made by the C++ application.
-    Cpp,
-    /// Measurements made by the Rust application.
-    #[default]
-    Rust,
-}
-
-/// Lifecycle states of a file analysis record.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AnalysisStatus {
-    /// Waiting to be analyzed.
-    #[default]
-    Pending,
-    /// Loaded from the result cache without decoding.
-    Cached,
-    /// Decoded and measured in this run.
-    Analyzed,
-    /// Decoding or measuring failed, see the error message.
-    Failed,
-}
-
-/// Why an analysis failed, which decides whether the cache keeps the failed record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AnalysisError {
-    /// The file does not exist.
-    MissingFile,
-    /// The file exists but could not be opened for reading,
-    /// for example because of its permissions or a network drive that went away, so a later run may succeed.
-    Unreadable,
-    /// No decoder reads the file, or its stream parameters are unusable.
-    /// Reading the same bytes again fails the same way.
-    Unsupported,
-    /// Too many audio packets failed to decode, which a transient read error, such as on a network drive, can cause.
-    DecodeFailed,
-    /// The loudness measurement failed.
-    MeasurementFailed,
-    /// The analysis was cancelled before it finished.
-    Cancelled,
-    /// The analysis panicked.
-    Panicked,
-}
-
 /// Input parameters shared by the GUI and CLI analysis flows.
 #[derive(Debug, Default, Clone)]
 pub struct AnalysisOptions {
@@ -180,23 +135,54 @@ pub(crate) struct AnalysisFailure {
     pub message: String,
 }
 
-impl AnalysisError {
-    /// Returns true for an error that reading the same bytes again would repeat, so a cached failure stays valid.
-    #[must_use]
-    pub(crate) const fn is_repeatable(self) -> bool {
-        matches!(self, Self::Unsupported)
-    }
+/// Application that measured the audio, unaffected by later gain or preview edits.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MeasurementProducer {
+    /// Measurements made by the C++ application.
+    Cpp,
+    /// Measurements made by the Rust application.
+    #[default]
+    Rust,
+}
+
+/// Lifecycle states of a file analysis record.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnalysisStatus {
+    /// Waiting to be analyzed.
+    #[default]
+    Pending,
+    /// Loaded from the result cache without decoding.
+    Cached,
+    /// Decoded and measured in this run.
+    Analyzed,
+    /// Decoding or measuring failed, see the error message.
+    Failed,
+}
+
+/// Why an analysis failed, which decides whether the cache keeps the failed record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnalysisError {
+    /// The file does not exist.
+    MissingFile,
+    /// The file exists but could not be opened for reading,
+    /// for example because of its permissions or a network drive that went away, so a later run may succeed.
+    Unreadable,
+    /// No decoder reads the file, or its stream parameters are unusable.
+    /// Reading the same bytes again fails the same way.
+    Unsupported,
+    /// Too many audio packets failed to decode, which a transient read error, such as on a network drive, can cause.
+    DecodeFailed,
+    /// The loudness measurement failed.
+    MeasurementFailed,
+    /// The analysis was cancelled before it finished.
+    Cancelled,
+    /// The analysis panicked.
+    Panicked,
 }
 
 impl ShortTermLoudnessHistory {
     /// EBU-mode meter update rate in hertz, independent of the three-second measurement window.
     pub(crate) const UPDATE_RATE_HZ: f64 = 10.0;
-
-    /// Returns the number of frames per reading for a sample rate, one reading per meter update.
-    #[must_use]
-    pub(crate) fn samples_per_point_for_rate(sample_rate: u32) -> u32 {
-        (f64::from(sample_rate) / Self::UPDATE_RATE_HZ).round().max(1.0) as u32
-    }
 
     /// Returns the exact time of a reading in seconds, including a final block shorter than the normal interval.
     #[must_use]
@@ -209,6 +195,12 @@ impl ShortTermLoudnessHistory {
         }
         let position = ((index as u64 + 1) * u64::from(self.samples_per_point)).min(self.length_in_samples);
         position as f64 / self.sample_rate
+    }
+
+    /// Returns the number of frames per reading for a sample rate, one reading per meter update.
+    #[must_use]
+    pub(crate) fn samples_per_point_for_rate(sample_rate: u32) -> u32 {
+        (f64::from(sample_rate) / Self::UPDATE_RATE_HZ).round().max(1.0) as u32
     }
 }
 
@@ -296,6 +288,14 @@ impl AnalysisFailure {
             kind,
             message: message.into(),
         }
+    }
+}
+
+impl AnalysisError {
+    /// Returns true for an error that reading the same bytes again would repeat, so a cached failure stays valid.
+    #[must_use]
+    pub(crate) const fn is_repeatable(self) -> bool {
+        matches!(self, Self::Unsupported)
     }
 }
 

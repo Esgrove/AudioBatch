@@ -17,61 +17,6 @@ use crate::params::{
 use crate::spectrogram;
 
 impl EditorState {
-    /// Composes the shader and plot guides without creating a second analysis image.
-    /// Opening settings leaves the spectrum geometry unchanged.
-    fn plot(&self) -> Element<'_, Message> {
-        let plot_content = self.spectrogram.as_ref().map_or_else(
-            |_| {
-                container(
-                    text("Spatial analysis unavailable")
-                        .size(theme::LABEL_SIZE)
-                        .line_height(theme::LINE_HEIGHT)
-                        .color(theme::GREY_MIDDLE_LIGHT),
-                )
-                .center(Length::Fill)
-                .into()
-            },
-            spectrogram::Spectrogram::view::<Message>,
-        );
-        let mut plot = stack![
-            container(plot_content)
-                .padding(plot_overlay::plot_padding(self.maximize_spectrogram))
-                .width(Length::Fill)
-                .height(Length::Fill),
-            plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
-                .maximized(self.maximize_spectrogram)
-                .display(self.shared.display_preferences().mel_scale, self.parameters.snapshot())
-                .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
-                .enabled(!self.settings_shown && !self.presets.shown)
-                .position_curve(
-                    f64::from(self.shared.display_preferences().pan_midpoint_db),
-                    f64::from(self.shared.display_preferences().pan_edge_db)
-                ),
-        ];
-        if let Ok(spectrogram) = &self.spectrogram
-            && let Some(status) = analysis_status_text(spectrogram.status())
-        {
-            plot = plot.push(container(text(status).size(13).color(theme::GREY_MIDDLE_LIGHT)).center(Length::Fill));
-        }
-        if self.shared.display_preferences().show_fps {
-            plot = plot.push(
-                container(
-                    text(format!("{:.0} FPS", self.refresh_rate))
-                        .font(theme::MONO)
-                        .size(11)
-                        .color(theme::GREY_MIDDLE_LIGHT),
-                )
-                .align_right(Length::Fill)
-                .padding(8.0),
-            );
-        }
-        container(plot)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(theme::panel)
-            .into()
-    }
-
     /// Positions retained controls with the reference section bounds.
     /// The settings callout is modal and never reallocates the plot.
     pub fn view(&self) -> Element<'_, Message> {
@@ -125,6 +70,61 @@ impl EditorState {
             ));
         }
         self.with_settings(self.with_disclosures(content, size, sections).into(), size)
+    }
+
+    /// Composes the shader and plot guides without creating a second analysis image.
+    /// Opening settings leaves the spectrum geometry unchanged.
+    fn plot(&self) -> Element<'_, Message> {
+        let plot_content = self.spectrogram.as_ref().map_or_else(
+            |_| {
+                container(
+                    text("Spatial analysis unavailable")
+                        .size(theme::LABEL_SIZE)
+                        .line_height(theme::LINE_HEIGHT)
+                        .color(theme::GREY_MIDDLE_LIGHT),
+                )
+                .center(Length::Fill)
+                .into()
+            },
+            spectrogram::Spectrogram::view::<Message>,
+        );
+        let mut plot = stack![
+            container(plot_content)
+                .padding(plot_overlay::plot_padding(self.maximize_spectrogram))
+                .width(Length::Fill)
+                .height(Length::Fill),
+            plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
+                .maximized(self.maximize_spectrogram)
+                .display(self.shared.display_preferences().mel_scale, self.parameters.snapshot())
+                .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
+                .enabled(!self.settings_shown && !self.presets.shown)
+                .position_curve(
+                    f64::from(self.shared.display_preferences().pan_midpoint_db),
+                    f64::from(self.shared.display_preferences().pan_edge_db)
+                ),
+        ];
+        if let Ok(spectrogram) = &self.spectrogram
+            && let Some(status) = analysis_status_text(spectrogram.status())
+        {
+            plot = plot.push(container(text(status).size(13).color(theme::GREY_MIDDLE_LIGHT)).center(Length::Fill));
+        }
+        if self.shared.display_preferences().show_fps {
+            plot = plot.push(
+                container(
+                    text(format!("{:.0} FPS", self.refresh_rate))
+                        .font(theme::MONO)
+                        .size(11)
+                        .color(theme::GREY_MIDDLE_LIGHT),
+                )
+                .align_right(Length::Fill)
+                .padding(8.0),
+            );
+        }
+        container(plot)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::panel)
+            .into()
     }
 
     /// Retains the spectrogram's available, hidden, and stopped presentations in one layout slot.

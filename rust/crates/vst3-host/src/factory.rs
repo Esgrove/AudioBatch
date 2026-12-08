@@ -29,26 +29,6 @@ pub const AUDIO_EFFECT_CATEGORY: &str = "Audio Module Class";
 /// Category of edit controller classes.
 pub const CONTROLLER_CATEGORY: &str = "Component Controller Class";
 
-/// Why a class identifier could not be parsed.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum ClassIdError {
-    /// The identifier does not contain exactly 32 ASCII digits.
-    #[error("Invalid class id: \"{text}\"")]
-    InvalidFormat {
-        /// The unmodified input.
-        text: String,
-    },
-    /// A pair of digits is not hexadecimal.
-    #[error("Invalid class id: \"{text}\"")]
-    InvalidHex {
-        /// The unmodified input.
-        text: String,
-        /// The hexadecimal parsing failure.
-        #[source]
-        source: std::num::ParseIntError,
-    },
-}
-
 /// Identifier of a plugin class, a 16-byte VST3 TUID.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
@@ -80,6 +60,26 @@ pub struct FactoryInfo {
     pub vendor: String,
     /// Vendor website.
     pub url: String,
+}
+
+/// Why a class identifier could not be parsed.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ClassIdError {
+    /// The identifier does not contain exactly 32 ASCII digits.
+    #[error("Invalid class id: \"{text}\"")]
+    InvalidFormat {
+        /// The unmodified input.
+        text: String,
+    },
+    /// A pair of digits is not hexadecimal.
+    #[error("Invalid class id: \"{text}\"")]
+    InvalidHex {
+        /// The unmodified input.
+        text: String,
+        /// The hexadecimal parsing failure.
+        #[source]
+        source: std::num::ParseIntError,
+    },
 }
 
 impl ClassId {
@@ -150,12 +150,6 @@ impl FromStr for ClassId {
     }
 }
 
-impl From<ClassId> for String {
-    fn from(id: ClassId) -> Self {
-        id.to_string()
-    }
-}
-
 impl TryFrom<String> for ClassId {
     type Error = ClassIdError;
 
@@ -175,6 +169,12 @@ impl ClassInfo {
     #[must_use]
     pub fn is_instrument(&self) -> bool {
         self.subcategories.split('|').any(|token| token == "Instrument")
+    }
+}
+
+impl From<ClassId> for String {
+    fn from(id: ClassId) -> Self {
+        id.to_string()
     }
 }
 

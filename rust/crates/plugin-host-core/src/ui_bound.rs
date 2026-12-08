@@ -32,13 +32,6 @@ unsafe impl<T: 'static> Send for UiBound<T> {}
 // so every access happens on the UI thread.
 unsafe impl<T: 'static> Sync for UiBound<T> {}
 
-#[expect(
-    clippy::non_send_fields_in_send_ty,
-    reason = "the value is only moved to the UI thread to be dropped there"
-)]
-// SAFETY: the value is only moved, never used, until it is dropped on the UI thread or leaked.
-unsafe impl<T: 'static> Send for DropOnUiThread<T> {}
-
 impl<T: 'static> UiBound<T> {
     /// Wraps a value created on the UI thread.
     #[must_use]
@@ -85,6 +78,13 @@ impl<T: 'static> std::fmt::Debug for UiBound<T> {
         formatter.debug_struct("UiBound").finish_non_exhaustive()
     }
 }
+
+#[expect(
+    clippy::non_send_fields_in_send_ty,
+    reason = "the value is only moved to the UI thread to be dropped there"
+)]
+// SAFETY: the value is only moved, never used, until it is dropped on the UI thread or leaked.
+unsafe impl<T: 'static> Send for DropOnUiThread<T> {}
 
 impl<T: 'static> Drop for DropOnUiThread<T> {
     /// Drops on the UI thread, or leaks when that thread no longer runs jobs.

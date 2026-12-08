@@ -58,16 +58,78 @@ pub struct NativeFixture {
     binary_checksum: String,
 }
 
-/// The production preview chain presented through the plugin-independent playback trait.
-struct NativeInsert(PreviewChain);
-
 /// Native fixture lifetime owner and the insert transferred to the audio callback.
 pub struct PreparedNativeFixture {
     pub fixture: NativeFixture,
     pub insert: Box<dyn PreviewInsert>,
 }
 
+/// The production preview chain presented through the plugin-independent playback trait.
+struct NativeInsert(PreviewChain);
+
 impl NativeFixture {
+    /// Returns the canonical first-party bundle path for serialization outside callback timing.
+    pub fn bundle(&self) -> &Path {
+        &self.bundle
+    }
+
+    /// Returns the native executable byte identity, explicitly labeled with its noncryptographic hash algorithm.
+    pub fn binary_checksum(&self) -> &str {
+        &self.binary_checksum
+    }
+
+    /// Rejects any native process failure, including failures that made the preview chain emit finite silence.
+    /// Call after processing, never from the audio callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns the chain's first recorded native processing failure.
+    pub fn validate(&self) -> Result<()> {
+        if let Some(message) = self.failure.message() {
+            bail!("Native callback fixture failed: {message}");
+        }
+        Ok(())
+    }
+
+    /// Destroys retired inserts and their processor handles on the UI thread, outside callback timing.
+    /// Only pass inserts returned after callback retirement or removed while the renderer is quiescent.
+    /// This can be called between batches as well as during final teardown.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the UI job cannot complete.
+    pub fn dispose_inserts(&self, inserts: Vec<Box<dyn PreviewInsert>>) -> Result<()> {
+        self.dispatcher
+            .call(move |_| drop(inserts), &|| false)
+            .context("Native callback insert disposal UI job failed")
+    }
+
+    /// Deactivates and drops the live instance on the UI thread after every insert has been disposed.
+    /// Call even when output validation failed, so a failed benchmark still completes native teardown.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any processor remains alive, deactivation fails, or the UI job cannot complete.
+    pub fn finish(self) -> Result<()> {
+        let Self {
+            dispatcher,
+            mut instance,
+            failure: _,
+            bundle: _,
+            binary_checksum: _,
+        } = self;
+        dispatcher
+            .call(
+                move |ui| {
+                    instance.get_mut(ui).deactivate(ui)?;
+                    drop(instance);
+                    Ok::<_, anyhow::Error>(())
+                },
+                &|| false,
+            )
+            .context("Native callback teardown UI job failed")?
+    }
+
     /// Creates an explicitly requested native wet fixture and its callback-owned insert without timing setup.
     /// The returned insert must be retired and disposed before `finish` is called.
     ///
@@ -134,68 +196,6 @@ impl NativeFixture {
             },
             insert: Box::new(NativeInsert(chain)),
         })
-    }
-
-    /// Returns the canonical first-party bundle path for serialization outside callback timing.
-    pub fn bundle(&self) -> &Path {
-        &self.bundle
-    }
-
-    /// Returns the native executable byte identity, explicitly labeled with its noncryptographic hash algorithm.
-    pub fn binary_checksum(&self) -> &str {
-        &self.binary_checksum
-    }
-
-    /// Rejects any native process failure, including failures that made the preview chain emit finite silence.
-    /// Call after processing, never from the audio callback.
-    ///
-    /// # Errors
-    ///
-    /// Returns the chain's first recorded native processing failure.
-    pub fn validate(&self) -> Result<()> {
-        if let Some(message) = self.failure.message() {
-            bail!("Native callback fixture failed: {message}");
-        }
-        Ok(())
-    }
-
-    /// Destroys retired inserts and their processor handles on the UI thread, outside callback timing.
-    /// Only pass inserts returned after callback retirement or removed while the renderer is quiescent.
-    /// This can be called between batches as well as during final teardown.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the UI job cannot complete.
-    pub fn dispose_inserts(&self, inserts: Vec<Box<dyn PreviewInsert>>) -> Result<()> {
-        self.dispatcher
-            .call(move |_| drop(inserts), &|| false)
-            .context("Native callback insert disposal UI job failed")
-    }
-
-    /// Deactivates and drops the live instance on the UI thread after every insert has been disposed.
-    /// Call even when output validation failed, so a failed benchmark still completes native teardown.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any processor remains alive, deactivation fails, or the UI job cannot complete.
-    pub fn finish(self) -> Result<()> {
-        let Self {
-            dispatcher,
-            mut instance,
-            failure: _,
-            bundle: _,
-            binary_checksum: _,
-        } = self;
-        dispatcher
-            .call(
-                move |ui| {
-                    instance.get_mut(ui).deactivate(ui)?;
-                    drop(instance);
-                    Ok::<_, anyhow::Error>(())
-                },
-                &|| false,
-            )
-            .context("Native callback teardown UI job failed")?
     }
 }
 

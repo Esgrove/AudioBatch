@@ -10,20 +10,6 @@ use crate::user_presets::{PresetLibrary, UserPreset};
 #[path = "preset_editor_tests.rs"]
 mod tests;
 
-/// Explicit local actions never run from a host state callback or audio processing.
-#[derive(Clone, Copy, Debug)]
-pub enum Action {
-    Refresh,
-    Load,
-    Save,
-    SaveAs,
-    Rename,
-    Delete,
-    Import,
-    Export,
-    Reconnect,
-}
-
 /// One filesystem completion carries the editor and sound selection identities checked before applying it.
 pub(super) struct Completion {
     pub(super) generation: u64,
@@ -31,18 +17,6 @@ pub(super) struct Completion {
     pub(super) slot: usize,
     pub(super) before: SoundSnapshot,
     pub(super) result: Result<Outcome, String>,
-}
-
-/// Metadata-only results do not accidentally recall sound or replace a project baseline on reconnect.
-pub(super) enum Outcome {
-    Listed(Vec<UserPreset>),
-    Loaded(UserPreset),
-    Saved(UserPreset),
-    Renamed(UserPreset),
-    Reconnected(UserPreset),
-    Imported,
-    Deleted,
-    Exported,
 }
 
 /// UI-owned transient library bindings never enter saved projects.
@@ -59,6 +33,32 @@ pub(super) struct PresetEditor {
     pub(super) epoch: u64,
     receiver: Option<Receiver<Completion>>,
     worker: crate::params::EditorShutdown,
+}
+
+/// Explicit local actions never run from a host state callback or audio processing.
+#[derive(Clone, Copy, Debug)]
+pub enum Action {
+    Refresh,
+    Load,
+    Save,
+    SaveAs,
+    Rename,
+    Delete,
+    Import,
+    Export,
+    Reconnect,
+}
+
+/// Metadata-only results do not accidentally recall sound or replace a project baseline on reconnect.
+pub(super) enum Outcome {
+    Listed(Vec<UserPreset>),
+    Loaded(UserPreset),
+    Saved(UserPreset),
+    Renamed(UserPreset),
+    Reconnected(UserPreset),
+    Imported,
+    Deleted,
+    Exported,
 }
 
 impl Drop for PresetEditor {

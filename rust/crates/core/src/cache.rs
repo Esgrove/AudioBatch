@@ -22,6 +22,19 @@ mod serato;
 mod spectrogram;
 mod waveform_cache;
 
+#[cfg(test)]
+mod test_migration;
+#[cfg(test)]
+mod test_overload;
+#[cfg(test)]
+mod test_publication;
+#[cfg(test)]
+mod test_shared;
+#[cfg(test)]
+mod test_spectrogram;
+#[cfg(test)]
+mod test_spectrogram_cleanup;
+
 /// Version of the analysis rules. Rows written with another version are re-analyzed.
 const ANALYSIS_VERSION: i64 = 16;
 
@@ -42,6 +55,37 @@ const HISTORY_HEADER_BYTES: usize = 32;
 
 /// Highest plausible short-term loudness, deliberately above what finite float PCM can reach.
 const MAXIMUM_LOUDNESS: f32 = 1000.0;
+
+/// Persistent SQLite cache of analysis results.
+///
+/// The connection is opened lazily and shared behind a mutex, so the cache can be used from worker threads.
+pub struct AnalysisCache {
+    database_path: PathBuf,
+    connection: Mutex<Option<Connection>>,
+}
+
+/// Result of a cache operation, retaining its database or filesystem cause.
+type Result<T> = std::result::Result<T, CacheError>;
+
+/// Stored source version retained while pruning without holding the database connection lock.
+struct CachedFileVersion {
+    path: PathBuf,
+    file_size: i64,
+    modified_time_ms: i64,
+}
+
+/// Required measurement histories and signal-metric blobs serialized before taking the cache write lock.
+struct MeasurementPayloads {
+    loudness: Option<Vec<u8>>,
+    overloads: Option<Vec<u8>>,
+    dc_offsets: Vec<u8>,
+    clip_counts: Vec<u8>,
+}
+
+/// The custom gain column of a cached row, which is empty when the user has not set a gain for the file.
+struct StoredGain {
+    custom_gain_db: Option<f32>,
+}
 
 /// Cache validation, filesystem, or database failures.
 #[derive(Debug, thiserror::Error)]
@@ -108,37 +152,6 @@ pub enum CacheError {
     /// No connection is available after opening the cache.
     #[error("Analysis cache is not open")]
     NotOpen,
-}
-
-/// Result of a cache operation, retaining its database or filesystem cause.
-type Result<T> = std::result::Result<T, CacheError>;
-
-/// Persistent SQLite cache of analysis results.
-///
-/// The connection is opened lazily and shared behind a mutex, so the cache can be used from worker threads.
-pub struct AnalysisCache {
-    database_path: PathBuf,
-    connection: Mutex<Option<Connection>>,
-}
-
-/// Stored source version retained while pruning without holding the database connection lock.
-struct CachedFileVersion {
-    path: PathBuf,
-    file_size: i64,
-    modified_time_ms: i64,
-}
-
-/// Required measurement histories and signal-metric blobs serialized before taking the cache write lock.
-struct MeasurementPayloads {
-    loudness: Option<Vec<u8>>,
-    overloads: Option<Vec<u8>>,
-    dc_offsets: Vec<u8>,
-    clip_counts: Vec<u8>,
-}
-
-/// The custom gain column of a cached row, which is empty when the user has not set a gain for the file.
-struct StoredGain {
-    custom_gain_db: Option<f32>,
 }
 
 impl AnalysisCache {
@@ -1084,19 +1097,6 @@ fn deserialize_history(bytes: &[u8], record: &AnalysisRecord) -> Option<ShortTer
         .all(valid_history_value)
         .then_some(history)
 }
-
-#[cfg(test)]
-mod test_migration;
-#[cfg(test)]
-mod test_overload;
-#[cfg(test)]
-mod test_publication;
-#[cfg(test)]
-mod test_shared;
-#[cfg(test)]
-mod test_spectrogram;
-#[cfg(test)]
-mod test_spectrogram_cleanup;
 
 #[cfg(test)]
 mod test_analysis_cache {

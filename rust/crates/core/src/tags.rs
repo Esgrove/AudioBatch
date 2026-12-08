@@ -41,19 +41,6 @@ const ID3_EXTENDED_HEADER_FLAG: u8 = 0x40;
 /// so a damaged frame is skipped rather than read with an altered descriptor.
 pub(crate) const GEOB_PARSING_MODE: ParsingMode = ParsingMode::Strict;
 
-/// What reading the Serato Overview tag of a file found, the read results the tag cache keeps.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SeratoOverviewState {
-    /// The file has a valid overview.
-    Present(Arc<Overview>),
-    /// The file can hold Serato tags but has no overview.
-    Absent,
-    /// Serato tags are not read from this file format.
-    Unsupported,
-    /// The file has an overview that could not be parsed.
-    Invalid,
-}
-
 /// A failure to open or parse the display tags of an audio file.
 #[derive(Debug, thiserror::Error)]
 #[error("Failed to read tags of {}", path.display())]
@@ -91,6 +78,27 @@ pub struct FileTags {
     pub serato: Option<SeratoData>,
 }
 
+/// What reading the Serato Overview tag of a file found, the read results the tag cache keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeratoOverviewState {
+    /// The file has a valid overview.
+    Present(Arc<Overview>),
+    /// The file can hold Serato tags but has no overview.
+    Absent,
+    /// Serato tags are not read from this file format.
+    Unsupported,
+    /// The file has an overview that could not be parsed.
+    Invalid,
+}
+
+impl FileTags {
+    /// Returns true when no field is set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl SeratoOverviewState {
     /// Returns the overview state of a file from the tags read from it.
     /// A valid duplicate wins over an invalid one.
@@ -116,14 +124,6 @@ impl SeratoOverviewState {
             Self::Present(overview) => Some(overview),
             Self::Absent | Self::Unsupported | Self::Invalid => None,
         }
-    }
-}
-
-impl FileTags {
-    /// Returns true when no field is set.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
     }
 }
 

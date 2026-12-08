@@ -43,54 +43,6 @@ impl CorrelationMeter {
     }
 }
 
-impl MeterState {
-    /// Starts unavailable so a new or reinserted meter must observe actual publication progress.
-    fn new(meter: &CorrelationMeter) -> Self {
-        Self {
-            shared: Arc::clone(&meter.shared),
-            band: meter.band,
-            observation: CorrelationObservation::default(),
-            history: MeterHistory::default(),
-            updated: None,
-            generation: None,
-        }
-    }
-
-    /// Drops transient display data when clipped out, without changing optional audio measurement enablement.
-    fn hide(&mut self) {
-        self.observation = CorrelationObservation::default();
-        self.history.clear();
-        self.updated = None;
-        self.generation = None;
-    }
-
-    /// Samples partition-rate atomics on a native frame and advances display history using its actual timestamp.
-    fn redraw(&mut self, now: Instant) {
-        let snapshot = self.shared.correlation_snapshot();
-        if self.generation != Some(snapshot.generation) {
-            self.history.clear();
-            self.updated = None;
-            self.generation = Some(snapshot.generation);
-        }
-        self.observation.observe(snapshot, now);
-        let reading = self
-            .observation
-            .readings(now, Duration::from_secs_f32(self.shared.correlation_expiry_seconds()))
-            .get(self.band)
-            .copied()
-            .flatten();
-        let elapsed = self
-            .updated
-            .map_or(0.0, |updated| now.saturating_duration_since(updated).as_secs_f64());
-        self.updated = Some(now);
-        self.history.update(
-            reading,
-            elapsed,
-            f64::from(self.shared.display_preferences().persistence_seconds),
-        );
-    }
-}
-
 impl<Message, Renderer> Widget<Message, Theme, Renderer> for CorrelationMeter
 where
     Renderer: text::Renderer<Font = iced::Font>,
@@ -227,6 +179,54 @@ where
         ] {
             label_at(renderer, label.into(), scale, theme::TEXT, alignment, &clip);
         }
+    }
+}
+
+impl MeterState {
+    /// Starts unavailable so a new or reinserted meter must observe actual publication progress.
+    fn new(meter: &CorrelationMeter) -> Self {
+        Self {
+            shared: Arc::clone(&meter.shared),
+            band: meter.band,
+            observation: CorrelationObservation::default(),
+            history: MeterHistory::default(),
+            updated: None,
+            generation: None,
+        }
+    }
+
+    /// Drops transient display data when clipped out, without changing optional audio measurement enablement.
+    fn hide(&mut self) {
+        self.observation = CorrelationObservation::default();
+        self.history.clear();
+        self.updated = None;
+        self.generation = None;
+    }
+
+    /// Samples partition-rate atomics on a native frame and advances display history using its actual timestamp.
+    fn redraw(&mut self, now: Instant) {
+        let snapshot = self.shared.correlation_snapshot();
+        if self.generation != Some(snapshot.generation) {
+            self.history.clear();
+            self.updated = None;
+            self.generation = Some(snapshot.generation);
+        }
+        self.observation.observe(snapshot, now);
+        let reading = self
+            .observation
+            .readings(now, Duration::from_secs_f32(self.shared.correlation_expiry_seconds()))
+            .get(self.band)
+            .copied()
+            .flatten();
+        let elapsed = self
+            .updated
+            .map_or(0.0, |updated| now.saturating_duration_since(updated).as_secs_f64());
+        self.updated = Some(now);
+        self.history.update(
+            reading,
+            elapsed,
+            f64::from(self.shared.display_preferences().persistence_seconds),
+        );
     }
 }
 

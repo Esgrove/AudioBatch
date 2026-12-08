@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::params::{BYPASS_PARAMETER, DELTA_PARAMETER, PARAMETER_COUNT, Parameters, Snapshot};
 
+#[cfg(test)]
+#[path = "editing_replay_tests.rs"]
+mod replay_tests;
+
 /// Sound controls exclude four Solo switches and the global Bypass and Delta audition switches.
 pub const SOUND_PARAMETER_COUNT: usize = 25;
 /// Bounded local history is transient and never included in saved projects.
@@ -57,25 +61,6 @@ pub struct Command {
     metadata: Option<(ComparisonState, ComparisonState)>,
 }
 
-/// One in-flight replay retains its rollback metadata until all host callbacks have returned.
-#[cfg(any(feature = "editor", test))]
-struct ReplayTicket {
-    /// Direction identifies the command until its host writes have completed.
-    undo: bool,
-    /// Retained command index, independent of the speculative cursor position.
-    index: usize,
-    /// Cursor to restore when any host write is rejected.
-    previous_position: usize,
-    /// Authoritative outgoing sound and metadata to restore on rejection.
-    previous_comparison: ComparisonState,
-    /// Exact requested ids remain separate from their accepted readback.
-    command: Command,
-    /// Speculative metadata is reused unchanged when a rejected command is retried.
-    target_comparison: ComparisonState,
-    /// A matching preset reference is adjusted only for replayed ids.
-    effective_source: Option<SoundSnapshot>,
-}
-
 /// Non-audio owner is protected by the parameter allocation's short editing mutex.
 pub struct EditingState {
     /// Last synchronized host-restore identity.
@@ -107,6 +92,25 @@ pub struct EditingState {
     rejected_replay: Option<ReplayTicket>,
 }
 
+/// One in-flight replay retains its rollback metadata until all host callbacks have returned.
+#[cfg(any(feature = "editor", test))]
+struct ReplayTicket {
+    /// Direction identifies the command until its host writes have completed.
+    undo: bool,
+    /// Retained command index, independent of the speculative cursor position.
+    index: usize,
+    /// Cursor to restore when any host write is rejected.
+    previous_position: usize,
+    /// Authoritative outgoing sound and metadata to restore on rejection.
+    previous_comparison: ComparisonState,
+    /// Exact requested ids remain separate from their accepted readback.
+    command: Command,
+    /// Speculative metadata is reused unchanged when a rejected command is retried.
+    target_comparison: ComparisonState,
+    /// A matching preset reference is adjusted only for replayed ids.
+    effective_source: Option<SoundSnapshot>,
+}
+
 impl SoundSnapshot {
     /// Captures all sound values, leaving live audition settings outside the detached sound.
     pub fn capture(snapshot: Snapshot) -> Self {
@@ -122,6 +126,12 @@ impl SoundSnapshot {
         self.values
             .iter()
             .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+    }
+
+    /// Lists exact target values without including Solo, Delta, Bypass, or editor choices.
+    #[cfg(feature = "editor")]
+    pub fn parameters(self) -> impl Iterator<Item = (u32, f64)> {
+        sound_ids().zip(self.values)
     }
 
     /// Applies only replay-owned sound ids, preserving unrelated automation and preset reference values.
@@ -142,12 +152,6 @@ impl SoundSnapshot {
                 *value = snapshot_value(snapshot, id);
             }
         }
-    }
-
-    /// Lists exact target values without including Solo, Delta, Bypass, or editor choices.
-    #[cfg(feature = "editor")]
-    pub fn parameters(self) -> impl Iterator<Item = (u32, f64)> {
-        sound_ids().zip(self.values)
     }
 }
 
@@ -522,6 +526,34 @@ impl Parameters {
     }
 }
 
+/// Accepts only nonzero lowercase 128-bit identities, never filesystem paths.
+pub fn valid_identity(identity: &str) -> bool {
+    identity.len() == 32
+        && identity
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        && identity.bytes().any(|byte| byte != b'0')
+}
+
+/// Portable display names reject control characters and filesystem syntax on both supported platforms.
+pub fn valid_name(name: &str) -> bool {
+    let basename = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&basename.as_str())
+        || basename
+            .strip_prefix("COM")
+            .or_else(|| basename.strip_prefix("LPT"))
+            .is_some_and(|number| number.len() == 1 && matches!(number.as_bytes().first(), Some(b'1'..=b'9')));
+    !reserved
+        && !name.is_empty()
+        && name.len() <= 120
+        && name.trim() == name
+        && !name
+            .chars()
+            .any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
+        && !name.ends_with('.')
+        && ![".", ".."].contains(&name)
+}
+
 /// Reads a validated id from a detached snapshot without constructing a temporary live parameter allocation.
 fn snapshot_value(snapshot: Snapshot, id: u32) -> f64 {
     match id {
@@ -552,38 +584,6 @@ fn sound_ids() -> impl Iterator<Item = u32> {
         *id != BYPASS_PARAMETER && *id != DELTA_PARAMETER && !(*id >= 4 && *id <= 27 && (*id - 4) % 6 == 5)
     })
 }
-
-/// Accepts only nonzero lowercase 128-bit identities, never filesystem paths.
-pub fn valid_identity(identity: &str) -> bool {
-    identity.len() == 32
-        && identity
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        && identity.bytes().any(|byte| byte != b'0')
-}
-
-/// Portable display names reject control characters and filesystem syntax on both supported platforms.
-pub fn valid_name(name: &str) -> bool {
-    let basename = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&basename.as_str())
-        || basename
-            .strip_prefix("COM")
-            .or_else(|| basename.strip_prefix("LPT"))
-            .is_some_and(|number| number.len() == 1 && matches!(number.as_bytes().first(), Some(b'1'..=b'9')));
-    !reserved
-        && !name.is_empty()
-        && name.len() <= 120
-        && name.trim() == name
-        && !name
-            .chars()
-            .any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
-        && !name.ends_with('.')
-        && ![".", ".."].contains(&name)
-}
-
-#[cfg(test)]
-#[path = "editing_replay_tests.rs"]
-mod replay_tests;
 
 #[cfg(test)]
 mod tests {

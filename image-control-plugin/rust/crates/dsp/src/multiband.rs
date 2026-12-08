@@ -13,11 +13,6 @@ pub use crate::crossover::MultibandError;
 /// Linear smoothing time shared by all band controls, in seconds.
 const RAMP_SECONDS: f64 = 0.02;
 
-/// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
-pub fn ramp_samples(sample_rate: f32) -> u32 {
-    (f64::from(sample_rate) * RAMP_SECONDS).floor() as u32
-}
-
 /// Validated finite plain-unit controls for one band, independent of global output gain and Width.
 #[derive(Clone, Copy, Debug)]
 pub struct BandControls {
@@ -888,6 +883,11 @@ impl ControlRamp {
         };
         self.remaining == 0 && pending_starts_later && self.current.to_bits() == value.to_bits()
     }
+}
+
+/// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
+pub fn ramp_samples(sample_rate: f32) -> u32 {
+    (f64::from(sample_rate) * RAMP_SECONDS).floor() as u32
 }
 
 /// Returns one amplitude-complementary band from the common-delay lowpass outputs.

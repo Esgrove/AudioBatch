@@ -44,6 +44,8 @@ use crate::spectrogram;
 use controls::CorrelationObservation;
 use controls::{format_frequency, format_value};
 
+pub use crate::params::EditorBinding;
+
 /// Initial window size, shared with the native bridge.
 pub const EDITOR_SIZE: (f32, f32) = layout::DEFAULT_SIZE;
 /// Minimum dimensions shared with the host's resize constraints.
@@ -53,7 +55,12 @@ const GESTURE_IDLE: Duration = Duration::from_millis(200);
 /// Encoded spectrum composites are sampled over a stable window, independently of GUI timer frequency.
 const FRAME_RATE_WINDOW: Duration = Duration::from_millis(500);
 
-pub use crate::params::EditorBinding;
+/// Bit of [`ShortcutState::sound_shortcuts_enabled`] in [`SharedShortcutState`].
+const SOUND_SHORTCUTS_BIT: u8 = 1;
+/// Bit of [`ShortcutState::modal_shown`] in [`SharedShortcutState`].
+const MODAL_SHOWN_BIT: u8 = 2;
+/// Bit of [`ShortcutState::band_hovered`] in [`SharedShortcutState`].
+const BAND_HOVERED_BIT: u8 = 4;
 
 /// Editor state that decides which keys the editor claims from the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,24 +73,6 @@ pub struct ShortcutState {
     pub band_hovered: bool,
 }
 
-impl Default for ShortcutState {
-    /// Matches a freshly opened editor, before its first update publishes the real state.
-    fn default() -> Self {
-        Self {
-            sound_shortcuts_enabled: true,
-            modal_shown: false,
-            band_hovered: false,
-        }
-    }
-}
-
-/// Bit of [`ShortcutState::sound_shortcuts_enabled`] in [`SharedShortcutState`].
-const SOUND_SHORTCUTS_BIT: u8 = 1;
-/// Bit of [`ShortcutState::modal_shown`] in [`SharedShortcutState`].
-const MODAL_SHOWN_BIT: u8 = 2;
-/// Bit of [`ShortcutState::band_hovered`] in [`SharedShortcutState`].
-const BAND_HOVERED_BIT: u8 = 4;
-
 /// Publishes the editor's latest [`ShortcutState`] to the window's key claim,
 /// which baseview evaluates outside the Iced program.
 ///
@@ -92,33 +81,80 @@ const BAND_HOVERED_BIT: u8 = 4;
 #[derive(Debug)]
 pub struct SharedShortcutState(std::sync::atomic::AtomicU8);
 
-impl Default for SharedShortcutState {
-    /// Starts from the state of a freshly opened editor.
-    fn default() -> Self {
-        let shared = Self(std::sync::atomic::AtomicU8::new(0));
-        shared.store(ShortcutState::default());
-        shared
-    }
+/// Window-owned state keeps parameter atomics authoritative and never holds mutable audio-processing state.
+pub struct EditorState {
+    restore_generation: u64,
+    parameters: Arc<Parameters>,
+    shared: Arc<SharedState>,
+    settings_shown: bool,
+    binding: Rc<dyn EditorBinding>,
+    spectrogram: Result<spectrogram::Spectrogram, std::io::Error>,
+    window_size: Option<iced::shell::SharedWindowSize>,
+    notifier: Option<iced::PollSubNotifier>,
+    gesture: Option<Gesture>,
+    numeric_draft: Option<NumericDraft>,
+    presets: presets::PresetEditor,
+    linked: [bool; 4],
+    toolbar_shown: bool,
+    correlation_shown: bool,
+    input_held: bool,
+    input_cancelled: bool,
+    band_height: f32,
+    divider_drag: Option<GeometryDrag>,
+    resize_drag: Option<GeometryDrag>,
+    compact_bands: bool,
+    spectrogram_hidden: bool,
+    maximize_spectrogram: bool,
+    analysis_stopped: bool,
+    shortcuts_shown: bool,
+    plot_band: Option<usize>,
+    plot_gesture: Option<PlotGesture>,
+    refresh_rate: f32,
+    frame_rate_started: Instant,
+    measured_frames: u64,
+    editor_render_telemetry: Option<editor_render_telemetry::Recorder>,
 }
 
-impl SharedShortcutState {
-    /// Returns the most recently published state.
-    pub fn load(&self) -> ShortcutState {
-        let bits = self.0.load(std::sync::atomic::Ordering::Relaxed);
-        ShortcutState {
-            sound_shortcuts_enabled: bits & SOUND_SHORTCUTS_BIT != 0,
-            modal_shown: bits & MODAL_SHOWN_BIT != 0,
-            band_hovered: bits & BAND_HOVERED_BIT != 0,
-        }
-    }
+/// Uncommitted text is GUI-owned and never published by refreshes or incoming automation.
+struct NumericDraft {
+    generation: u64,
+    id: u32,
+    text: String,
+    baseline: String,
+    invalid: bool,
+    dirty: bool,
+}
 
-    /// Publishes the state after an editor update.
-    pub fn store(&self, state: ShortcutState) {
-        let bits = (u8::from(state.sound_shortcuts_enabled) * SOUND_SHORTCUTS_BIT)
-            | (u8::from(state.modal_shown) * MODAL_SHOWN_BIT)
-            | (u8::from(state.band_hovered) * BAND_HOVERED_BIT);
-        self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
-    }
+/// Captured drag origin is independent of host-accepted resize updates during raw pointer motion.
+struct GeometryDrag {
+    pointer: Point,
+    size: Size,
+}
+
+/// Captured linked values preserve source-trim offsets and balanced automation when Link changes mid-edit.
+struct Gesture {
+    generation: u64,
+    id: u32,
+    linked: Option<(u32, f64, f64)>,
+    last_change: Instant,
+}
+
+/// Multi-parameter plot gestures retain exact participants independently of the ordinary single-slider gesture.
+struct PlotGesture {
+    generation: u64,
+    ids: Vec<u32>,
+    gains: Option<(usize, bool, f64)>,
+}
+
+/// Native window construction retains immutable inputs, with all interactive state created at boot.
+struct EditorProgram {
+    parameters: Arc<Parameters>,
+    shared: Arc<SharedState>,
+    binding: Rc<dyn EditorBinding>,
+    window_size: iced::shell::SharedWindowSize,
+    notifier: Option<iced::PollSubNotifier>,
+    analysis: Rc<std::cell::RefCell<Option<image_control_dsp::AnalysisShutdown>>>,
+    shortcuts: Arc<SharedShortcutState>,
 }
 
 /// Messages carry stable parameter ids instead of borrowed widget or host objects.
@@ -179,193 +215,43 @@ pub enum Message {
     Ignore,
 }
 
-/// Uncommitted text is GUI-owned and never published by refreshes or incoming automation.
-struct NumericDraft {
-    generation: u64,
-    id: u32,
-    text: String,
-    baseline: String,
-    invalid: bool,
-    dirty: bool,
-}
-
-/// Captured drag origin is independent of host-accepted resize updates during raw pointer motion.
-struct GeometryDrag {
-    pointer: Point,
-    size: Size,
-}
-
-/// Captured linked values preserve source-trim offsets and balanced automation when Link changes mid-edit.
-struct Gesture {
-    generation: u64,
-    id: u32,
-    linked: Option<(u32, f64, f64)>,
-    last_change: Instant,
-}
-
-/// Multi-parameter plot gestures retain exact participants independently of the ordinary single-slider gesture.
-struct PlotGesture {
-    generation: u64,
-    ids: Vec<u32>,
-    gains: Option<(usize, bool, f64)>,
-}
-
-/// Native window construction retains immutable inputs, with all interactive state created at boot.
-struct EditorProgram {
-    parameters: Arc<Parameters>,
-    shared: Arc<SharedState>,
-    binding: Rc<dyn EditorBinding>,
-    window_size: iced::shell::SharedWindowSize,
-    notifier: Option<iced::PollSubNotifier>,
-    analysis: Rc<std::cell::RefCell<Option<image_control_dsp::AnalysisShutdown>>>,
-    shortcuts: Arc<SharedShortcutState>,
-}
-
-/// Window-owned state keeps parameter atomics authoritative and never holds mutable audio-processing state.
-pub struct EditorState {
-    restore_generation: u64,
-    parameters: Arc<Parameters>,
-    shared: Arc<SharedState>,
-    settings_shown: bool,
-    binding: Rc<dyn EditorBinding>,
-    spectrogram: Result<spectrogram::Spectrogram, std::io::Error>,
-    window_size: Option<iced::shell::SharedWindowSize>,
-    notifier: Option<iced::PollSubNotifier>,
-    gesture: Option<Gesture>,
-    numeric_draft: Option<NumericDraft>,
-    presets: presets::PresetEditor,
-    linked: [bool; 4],
-    toolbar_shown: bool,
-    correlation_shown: bool,
-    input_held: bool,
-    input_cancelled: bool,
-    band_height: f32,
-    divider_drag: Option<GeometryDrag>,
-    resize_drag: Option<GeometryDrag>,
-    compact_bands: bool,
-    spectrogram_hidden: bool,
-    maximize_spectrogram: bool,
-    analysis_stopped: bool,
-    shortcuts_shown: bool,
-    plot_band: Option<usize>,
-    plot_gesture: Option<PlotGesture>,
-    refresh_rate: f32,
-    frame_rate_started: Instant,
-    measured_frames: u64,
-    editor_render_telemetry: Option<editor_render_telemetry::Recorder>,
-}
-
-impl iced_program::Program for EditorProgram {
-    type State = EditorState;
-    type Message = Message;
-    type Theme = Theme;
-    type Renderer = iced::Renderer;
-    type Executor = crate::iced_executor::Executor;
-
-    fn name() -> &'static str {
-        "image_control"
+impl Default for ShortcutState {
+    /// Matches a freshly opened editor, before its first update publishes the real state.
+    fn default() -> Self {
+        Self {
+            sound_shortcuts_enabled: true,
+            modal_shown: false,
+            band_hovered: false,
+        }
     }
+}
 
-    fn settings(&self) -> iced::Settings {
-        iced::Settings {
-            fonts: vec![
-                theme::ROBOTO.into(),
-                theme::ROBOTO_SEMIBOLD.into(),
-                theme::ROBOTO_BOLD.into(),
-                theme::ROBOTO_MONO.into(),
-            ],
-            default_font: theme::TEXT,
-            default_text_size: theme::LABEL_SIZE.into(),
-            vsync: false,
-            ..iced::Settings::default()
+impl Default for SharedShortcutState {
+    /// Starts from the state of a freshly opened editor.
+    fn default() -> Self {
+        let shared = Self(std::sync::atomic::AtomicU8::new(0));
+        shared.store(ShortcutState::default());
+        shared
+    }
+}
+
+impl SharedShortcutState {
+    /// Returns the most recently published state.
+    pub fn load(&self) -> ShortcutState {
+        let bits = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        ShortcutState {
+            sound_shortcuts_enabled: bits & SOUND_SHORTCUTS_BIT != 0,
+            modal_shown: bits & MODAL_SHOWN_BIT != 0,
+            band_hovered: bits & BAND_HOVERED_BIT != 0,
         }
     }
 
-    fn window(&self) -> Option<iced::window::Settings> {
-        Some(iced::window::Settings {
-            size: Size::new(EDITOR_SIZE.0, EDITOR_SIZE.1),
-            min_size: Some(Size::new(MIN_EDITOR_SIZE.0, MIN_EDITOR_SIZE.1)),
-            ..iced::window::Settings::default()
-        })
-    }
-
-    fn boot(&self) -> (EditorState, Task<Message>) {
-        if let Some(notifier) = &self.notifier {
-            notifier.notify();
-        }
-        let preferences = self.parameters.layout.preferences();
-        self.shared.set_correlation_enabled(preferences.correlation_shown);
-        let editor_render_telemetry = editor_render_telemetry::Recorder::from_environment();
-        let mut spectrogram = spectrogram::Spectrogram::new(Arc::clone(&self.shared));
-        if let (Some(recorder), Ok(spectrogram)) = (&editor_render_telemetry, &mut spectrogram) {
-            spectrogram.set_frame_telemetry(recorder.frame_samples());
-        }
-        if let Ok(spectrogram) = &spectrogram {
-            *self.analysis.borrow_mut() = Some(spectrogram.shutdown_handle());
-        }
-        self.shared
-            .set_analysis_enabled(!preferences.analysis_stopped && !preferences.spectrogram_hidden);
-        (
-            EditorState {
-                restore_generation: self.parameters.restore_generation(),
-                parameters: Arc::clone(&self.parameters),
-                shared: Arc::clone(&self.shared),
-                settings_shown: false,
-                binding: Rc::clone(&self.binding),
-                spectrogram,
-                window_size: Some(self.window_size.clone()),
-                notifier: self.notifier.clone(),
-                gesture: None,
-                numeric_draft: None,
-                presets: presets::PresetEditor::with_binding(Rc::clone(&self.binding)),
-                linked: preferences.linked,
-                toolbar_shown: preferences.toolbar_shown,
-                correlation_shown: preferences.correlation_shown,
-                input_held: false,
-                input_cancelled: false,
-                band_height: preferences.band_height,
-                divider_drag: None,
-                resize_drag: None,
-                compact_bands: preferences.compact_bands,
-                spectrogram_hidden: preferences.spectrogram_hidden,
-                maximize_spectrogram: preferences.maximize_spectrogram,
-                analysis_stopped: preferences.analysis_stopped,
-                shortcuts_shown: false,
-                plot_band: None,
-                plot_gesture: None,
-                refresh_rate: 0.0,
-                frame_rate_started: Instant::now(),
-                measured_frames: 0,
-                editor_render_telemetry,
-            },
-            Task::none(),
-        )
-    }
-
-    fn update(&self, state: &mut EditorState, message: Message) -> Task<Message> {
-        let task = state.update(message);
-        self.shortcuts.store(state.shortcut_state());
-        task
-    }
-    fn view<'a>(&self, state: &'a EditorState, _: iced::window::Id) -> Element<'a, Message> {
-        state.view()
-    }
-    fn subscription(&self, state: &EditorState) -> Subscription<Message> {
-        Subscription::batch([
-            refresh::subscription(
-                Arc::clone(&state.parameters),
-                Arc::clone(&state.shared),
-                state.presets.busy() || state.gesture.is_some(),
-                state.notifier.clone(),
-            ),
-            EditorState::subscription(),
-        ])
-    }
-    fn theme(&self, _: &EditorState, _: iced::window::Id) -> Option<Theme> {
-        Some(Theme::Dark)
-    }
-    fn title(&self, _: &EditorState, _: iced::window::Id) -> String {
-        "ImageControl".into()
+    /// Publishes the state after an editor update.
+    pub fn store(&self, state: ShortcutState) {
+        let bits = (u8::from(state.sound_shortcuts_enabled) * SOUND_SHORTCUTS_BIT)
+            | (u8::from(state.modal_shown) * MODAL_SHOWN_BIT)
+            | (u8::from(state.band_hovered) * BAND_HOVERED_BIT);
+        self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -508,6 +394,29 @@ impl EditorState {
         }
         self.synchronize_restore();
         Task::none()
+    }
+
+    /// Subscribes to the bridge's timer and raw releases, including events already handled by a child widget.
+    pub fn subscription() -> Subscription<Message> {
+        Subscription::batch([
+            iced::window_resized().map(|()| Message::Resize),
+            iced::event::listen_raw(|event, status, _| {
+                if status == iced::event::Status::Ignored
+                    && let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
+                        modifiers,
+                        ..
+                    }) = &event
+                {
+                    Some(Message::FocusNext(modifiers.shift()))
+                } else {
+                    shortcut_event_message(&event)
+                        .map(|message| Message::Shortcut(Box::new(message)))
+                        .filter(|_| status == iced::event::Status::Ignored)
+                        .or_else(|| release_message(&event))
+                }
+            }),
+        ])
     }
 
     /// Keeps global sound shortcuts out of modal dialogs and uncommitted text fields.
@@ -672,29 +581,6 @@ impl EditorState {
             self.measured_frames = rendered;
             self.frame_rate_started = now;
         }
-    }
-
-    /// Subscribes to the bridge's timer and raw releases, including events already handled by a child widget.
-    pub fn subscription() -> Subscription<Message> {
-        Subscription::batch([
-            iced::window_resized().map(|()| Message::Resize),
-            iced::event::listen_raw(|event, status, _| {
-                if status == iced::event::Status::Ignored
-                    && let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
-                        modifiers,
-                        ..
-                    }) = &event
-                {
-                    Some(Message::FocusNext(modifiers.shift()))
-                } else {
-                    shortcut_event_message(&event)
-                        .map(|message| Message::Shortcut(Box::new(message)))
-                        .filter(|_| status == iced::event::Status::Ignored)
-                        .or_else(|| release_message(&event))
-                }
-            }),
-        ])
     }
 
     /// Captures section geometry for a view-only drag after resolving any numeric entry.
@@ -996,6 +882,120 @@ impl Drop for EditorState {
     }
 }
 
+impl iced_program::Program for EditorProgram {
+    type State = EditorState;
+    type Message = Message;
+    type Theme = Theme;
+    type Renderer = iced::Renderer;
+    type Executor = crate::iced_executor::Executor;
+
+    fn name() -> &'static str {
+        "image_control"
+    }
+
+    fn settings(&self) -> iced::Settings {
+        iced::Settings {
+            fonts: vec![
+                theme::ROBOTO.into(),
+                theme::ROBOTO_SEMIBOLD.into(),
+                theme::ROBOTO_BOLD.into(),
+                theme::ROBOTO_MONO.into(),
+            ],
+            default_font: theme::TEXT,
+            default_text_size: theme::LABEL_SIZE.into(),
+            vsync: false,
+            ..iced::Settings::default()
+        }
+    }
+
+    fn window(&self) -> Option<iced::window::Settings> {
+        Some(iced::window::Settings {
+            size: Size::new(EDITOR_SIZE.0, EDITOR_SIZE.1),
+            min_size: Some(Size::new(MIN_EDITOR_SIZE.0, MIN_EDITOR_SIZE.1)),
+            ..iced::window::Settings::default()
+        })
+    }
+
+    fn boot(&self) -> (EditorState, Task<Message>) {
+        if let Some(notifier) = &self.notifier {
+            notifier.notify();
+        }
+        let preferences = self.parameters.layout.preferences();
+        self.shared.set_correlation_enabled(preferences.correlation_shown);
+        let editor_render_telemetry = editor_render_telemetry::Recorder::from_environment();
+        let mut spectrogram = spectrogram::Spectrogram::new(Arc::clone(&self.shared));
+        if let (Some(recorder), Ok(spectrogram)) = (&editor_render_telemetry, &mut spectrogram) {
+            spectrogram.set_frame_telemetry(recorder.frame_samples());
+        }
+        if let Ok(spectrogram) = &spectrogram {
+            *self.analysis.borrow_mut() = Some(spectrogram.shutdown_handle());
+        }
+        self.shared
+            .set_analysis_enabled(!preferences.analysis_stopped && !preferences.spectrogram_hidden);
+        (
+            EditorState {
+                restore_generation: self.parameters.restore_generation(),
+                parameters: Arc::clone(&self.parameters),
+                shared: Arc::clone(&self.shared),
+                settings_shown: false,
+                binding: Rc::clone(&self.binding),
+                spectrogram,
+                window_size: Some(self.window_size.clone()),
+                notifier: self.notifier.clone(),
+                gesture: None,
+                numeric_draft: None,
+                presets: presets::PresetEditor::with_binding(Rc::clone(&self.binding)),
+                linked: preferences.linked,
+                toolbar_shown: preferences.toolbar_shown,
+                correlation_shown: preferences.correlation_shown,
+                input_held: false,
+                input_cancelled: false,
+                band_height: preferences.band_height,
+                divider_drag: None,
+                resize_drag: None,
+                compact_bands: preferences.compact_bands,
+                spectrogram_hidden: preferences.spectrogram_hidden,
+                maximize_spectrogram: preferences.maximize_spectrogram,
+                analysis_stopped: preferences.analysis_stopped,
+                shortcuts_shown: false,
+                plot_band: None,
+                plot_gesture: None,
+                refresh_rate: 0.0,
+                frame_rate_started: Instant::now(),
+                measured_frames: 0,
+                editor_render_telemetry,
+            },
+            Task::none(),
+        )
+    }
+
+    fn update(&self, state: &mut EditorState, message: Message) -> Task<Message> {
+        let task = state.update(message);
+        self.shortcuts.store(state.shortcut_state());
+        task
+    }
+    fn view<'a>(&self, state: &'a EditorState, _: iced::window::Id) -> Element<'a, Message> {
+        state.view()
+    }
+    fn subscription(&self, state: &EditorState) -> Subscription<Message> {
+        Subscription::batch([
+            refresh::subscription(
+                Arc::clone(&state.parameters),
+                Arc::clone(&state.shared),
+                state.presets.busy() || state.gesture.is_some(),
+                state.notifier.clone(),
+            ),
+            EditorState::subscription(),
+        ])
+    }
+    fn theme(&self, _: &EditorState, _: iced::window::Id) -> Option<Theme> {
+        Some(Theme::Dark)
+    }
+    fn title(&self, _: &EditorState, _: iced::window::Id) -> String {
+        "ImageControl".into()
+    }
+}
+
 /// Shares the window's poll notifier so each bounded timer callback rearms the next analyzer refresh.
 /// Publishes the shortcut state to `shortcuts` after each update, for the window's key claim.
 pub fn create_program_with_notifier(
@@ -1015,6 +1015,23 @@ pub fn create_program_with_notifier(
         notifier: Some(notifier),
         analysis,
         shortcuts,
+    }
+}
+
+/// Returns whether the editor handles this key press, so the window keeps it from the host.
+///
+/// It reads the same table as the shortcut subscription,
+/// with Tab for focus navigation and Escape while a dialog or overlay can close.
+/// Solo needs a hovered band, and sound commands follow their dialog and draft suppression.
+/// Keys that a focused widget captures, such as digits in a numeric field, stay in the editor without a claim.
+pub fn claims_key(key: &Key, modifiers: iced::keyboard::Modifiers, state: ShortcutState) -> bool {
+    match key {
+        Key::Named(Named::Tab) => true,
+        Key::Named(Named::Escape) => state.modal_shown,
+        _ => shortcut_message(key, modifiers).is_some_and(|message| match message {
+            Message::SoloHovered => state.band_hovered && state.sound_shortcuts_enabled,
+            message => !is_sound_shortcut(&message) || state.sound_shortcuts_enabled,
+        }),
     }
 }
 
@@ -1040,23 +1057,6 @@ const fn is_sound_shortcut(message: &Message) -> bool {
         message,
         Message::Undo | Message::Redo | Message::SoloHovered | Message::Toggle(_)
     )
-}
-
-/// Returns whether the editor handles this key press, so the window keeps it from the host.
-///
-/// It reads the same table as the shortcut subscription,
-/// with Tab for focus navigation and Escape while a dialog or overlay can close.
-/// Solo needs a hovered band, and sound commands follow their dialog and draft suppression.
-/// Keys that a focused widget captures, such as digits in a numeric field, stay in the editor without a claim.
-pub fn claims_key(key: &Key, modifiers: iced::keyboard::Modifiers, state: ShortcutState) -> bool {
-    match key {
-        Key::Named(Named::Tab) => true,
-        Key::Named(Named::Escape) => state.modal_shown,
-        _ => shortcut_message(key, modifiers).is_some_and(|message| match message {
-            Message::SoloHovered => state.band_hovered && state.sound_shortcuts_enabled,
-            message => !is_sound_shortcut(&message) || state.sound_shortcuts_enabled,
-        }),
-    }
 }
 
 /// Routes uncaptured plugin commands, leaving ordinary text-input shortcuts with their focused field.

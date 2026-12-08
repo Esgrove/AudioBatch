@@ -15,19 +15,6 @@ use vst3::Steinberg::Vst::{
 use vst3::Steinberg::{FIDString, kInvalidArgument, kResultFalse, kResultOk, tresult};
 use vst3::{Class, ComWrapper};
 
-/// One stored attribute value.
-#[derive(Debug, Clone)]
-enum AttributeValue {
-    /// A whole number.
-    Integer(i64),
-    /// A floating point number.
-    Float(f64),
-    /// UTF-16 text, with its terminating null.
-    Text(Vec<TChar>),
-    /// Raw bytes kept behind shared non-unique storage so map rehashing never invalidates borrowed pointers.
-    Binary(Arc<[u8]>),
-}
-
 /// An attribute list.
 #[derive(Default)]
 pub struct HostAttributeList {
@@ -49,6 +36,19 @@ pub struct HostMessage {
 struct MessageIdState {
     current: Arc<CStr>,
     retired: Vec<Arc<CStr>>,
+}
+
+/// One stored attribute value.
+#[derive(Debug, Clone)]
+enum AttributeValue {
+    /// A whole number.
+    Integer(i64),
+    /// A floating point number.
+    Float(f64),
+    /// UTF-16 text, with its terminating null.
+    Text(Vec<TChar>),
+    /// Raw bytes kept behind shared non-unique storage so map rehashing never invalidates borrowed pointers.
+    Binary(Arc<[u8]>),
 }
 
 impl HostAttributeList {

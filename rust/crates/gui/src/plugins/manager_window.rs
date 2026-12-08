@@ -40,25 +40,6 @@ pub const MANAGER_HEIGHT: f32 = 640.0;
 const SCAN_TOOLTIP: &str = "Search the folders for new and changed VST3 and CLAP plugins. \
      Each plugin is loaded in a separate process, so a plugin that crashes cannot take down AudioBatchRs.";
 
-/// Something the user did in the plugin manager.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ManagerEvent {
-    /// Scan was clicked.
-    Scan,
-    /// Cancel was clicked during a scan.
-    CancelScan,
-    /// Add Folder was clicked.
-    AddFolder,
-    /// A folder was removed from the scan folders.
-    RemoveFolder(PathBuf),
-    /// The default folders were chosen again.
-    UseDefaultFolders,
-    /// A bundle was removed from the blacklist.
-    RemoveFromBlacklist(PathBuf),
-    /// An effect was added to the chain.
-    AddToChain(PluginDescription),
-}
-
 /// Bundle skipped during a plugin scan with its diagnostic reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedBundle {
@@ -103,6 +84,25 @@ pub struct ManagerView {
     focus_handle: FocusHandle,
     snapshot: ManagerSnapshot,
     _motion_subscription: Subscription,
+}
+
+/// Something the user did in the plugin manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManagerEvent {
+    /// Scan was clicked.
+    Scan,
+    /// Cancel was clicked during a scan.
+    CancelScan,
+    /// Add Folder was clicked.
+    AddFolder,
+    /// A folder was removed from the scan folders.
+    RemoveFolder(PathBuf),
+    /// The default folders were chosen again.
+    UseDefaultFolders,
+    /// A bundle was removed from the blacklist.
+    RemoveFromBlacklist(PathBuf),
+    /// An effect was added to the chain.
+    AddToChain(PluginDescription),
 }
 
 impl ManagerView {

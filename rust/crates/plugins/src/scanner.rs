@@ -38,6 +38,82 @@ pub const SCAN_BUSY_MESSAGE: &str =
 /// How often a scan checks for cancellation while it waits for the worker.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
+/// The lock that only one scan at a time can hold, across processes.
+/// It is released when dropped.
+#[derive(Debug)]
+pub struct ScanLock {
+    /// The locked file.
+    _file: File,
+}
+
+/// How to start the worker process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerCommand {
+    /// The executable.
+    pub program: PathBuf,
+    /// Its arguments.
+    pub arguments: Vec<OsString>,
+    /// Extra environment variables.
+    pub environment: Vec<(OsString, OsString)>,
+}
+
+/// The settings of a scan.
+#[derive(Debug, Clone)]
+pub struct ScanOptions {
+    /// Folders to search for bundles.
+    pub folders: Vec<PathBuf>,
+    /// How to start the worker.
+    pub worker: WorkerCommand,
+    /// File that receives the worker's stderr, replaced at the start of each scan.
+    pub worker_log: Option<PathBuf>,
+    /// Longest time the worker may take for one bundle.
+    pub timeout: Duration,
+}
+
+/// What a scan changed and which bundles it could not scan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScanReport {
+    /// Plugins found for the first time.
+    pub added: Vec<PluginDescription>,
+    /// Plugins found again in a changed bundle.
+    pub updated: Vec<PluginDescription>,
+    /// Plugins removed because their bundle is gone or no longer contains them.
+    pub removed: Vec<PluginDescription>,
+    /// Bundles that crashed the worker and were blacklisted.
+    pub crashed: Vec<PathBuf>,
+    /// Bundles that took too long and were skipped.
+    pub timed_out: Vec<PathBuf>,
+    /// Bundles that contain no audio effects.
+    pub no_plugins: Vec<PathBuf>,
+    /// Bundles the worker could not load, with the reason it gave.
+    pub failed: Vec<(PathBuf, String)>,
+    /// Whether the scan was cancelled before it finished.
+    pub cancelled: bool,
+}
+
+/// Progress of a scan.
+#[derive(Debug, Clone, Copy)]
+pub struct ScanProgress<'a> {
+    /// Share of the bundles handled so far, between 0 and 1.
+    pub fraction: f32,
+    /// Position of the bundle being scanned among all bundles, starting from zero.
+    pub index: usize,
+    /// Number of bundles the scan goes through.
+    pub total: usize,
+    /// The bundle being scanned.
+    pub bundle: &'a Path,
+}
+
+/// A running worker process.
+struct WorkerProcess {
+    /// The process.
+    child: Child,
+    /// Its stdin, for requests.
+    stdin: ChildStdin,
+    /// Replies read from its stdout.
+    events: Receiver<WorkerEvent>,
+}
+
 /// Failures while acquiring the scan lock or starting its worker process.
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
@@ -118,82 +194,6 @@ enum WorkerEvent {
     Reply(ScanReply),
     /// The worker's stdout closed.
     Exited,
-}
-
-/// The lock that only one scan at a time can hold, across processes.
-/// It is released when dropped.
-#[derive(Debug)]
-pub struct ScanLock {
-    /// The locked file.
-    _file: File,
-}
-
-/// How to start the worker process.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerCommand {
-    /// The executable.
-    pub program: PathBuf,
-    /// Its arguments.
-    pub arguments: Vec<OsString>,
-    /// Extra environment variables.
-    pub environment: Vec<(OsString, OsString)>,
-}
-
-/// The settings of a scan.
-#[derive(Debug, Clone)]
-pub struct ScanOptions {
-    /// Folders to search for bundles.
-    pub folders: Vec<PathBuf>,
-    /// How to start the worker.
-    pub worker: WorkerCommand,
-    /// File that receives the worker's stderr, replaced at the start of each scan.
-    pub worker_log: Option<PathBuf>,
-    /// Longest time the worker may take for one bundle.
-    pub timeout: Duration,
-}
-
-/// What a scan changed and which bundles it could not scan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ScanReport {
-    /// Plugins found for the first time.
-    pub added: Vec<PluginDescription>,
-    /// Plugins found again in a changed bundle.
-    pub updated: Vec<PluginDescription>,
-    /// Plugins removed because their bundle is gone or no longer contains them.
-    pub removed: Vec<PluginDescription>,
-    /// Bundles that crashed the worker and were blacklisted.
-    pub crashed: Vec<PathBuf>,
-    /// Bundles that took too long and were skipped.
-    pub timed_out: Vec<PathBuf>,
-    /// Bundles that contain no audio effects.
-    pub no_plugins: Vec<PathBuf>,
-    /// Bundles the worker could not load, with the reason it gave.
-    pub failed: Vec<(PathBuf, String)>,
-    /// Whether the scan was cancelled before it finished.
-    pub cancelled: bool,
-}
-
-/// Progress of a scan.
-#[derive(Debug, Clone, Copy)]
-pub struct ScanProgress<'a> {
-    /// Share of the bundles handled so far, between 0 and 1.
-    pub fraction: f32,
-    /// Position of the bundle being scanned among all bundles, starting from zero.
-    pub index: usize,
-    /// Number of bundles the scan goes through.
-    pub total: usize,
-    /// The bundle being scanned.
-    pub bundle: &'a Path,
-}
-
-/// A running worker process.
-struct WorkerProcess {
-    /// The process.
-    child: Child,
-    /// Its stdin, for requests.
-    stdin: ChildStdin,
-    /// Replies read from its stdout.
-    events: Receiver<WorkerEvent>,
 }
 
 impl ScanLock {

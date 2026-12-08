@@ -13,20 +13,6 @@ pub const MAXIMUM_STATE_BYTES: usize = 16_384;
 /// First supported parameter and project-state schema. Unsupported generations are not reinterpreted.
 pub const STATE_VERSION: u32 = 1;
 
-/// Failure to decode or transfer bounded state, always outside the audio callback.
-#[derive(Debug, Error)]
-pub enum StateError {
-    /// A stream is missing, failed, or made no progress.
-    #[error("The state stream could not transfer the requested bytes")]
-    Stream,
-    /// A length, version, or normalized value violates the state contract.
-    #[error("The state does not satisfy the ImageControl RS format")]
-    Invalid,
-    /// The JSON payload is malformed.
-    #[error("The state JSON is invalid")]
-    Json(#[from] serde_json::Error),
-}
-
 /// Detached envelope that never retains a live editor or DSP reference.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +36,20 @@ struct State {
     /// Non-sound layout fields use fixed defaults, not the current instance's choices.
     #[serde(default)]
     layout: crate::editor_preferences::LayoutPreferences,
+}
+
+/// Failure to decode or transfer bounded state, always outside the audio callback.
+#[derive(Debug, Error)]
+pub enum StateError {
+    /// A stream is missing, failed, or made no progress.
+    #[error("The state stream could not transfer the requested bytes")]
+    Stream,
+    /// A length, version, or normalized value violates the state contract.
+    #[error("The state does not satisfy the ImageControl RS format")]
+    Invalid,
+    /// The JSON payload is malformed.
+    #[error("The state JSON is invalid")]
+    Json(#[from] serde_json::Error),
 }
 
 /// Validates the entire detached document before publishing any live values.

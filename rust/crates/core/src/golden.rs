@@ -194,67 +194,6 @@ pub fn hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// Selects an existing platform override, otherwise the shared snapshot.
-fn golden_path(directory: &Path, name: &str, platform: Option<&str>) -> PathBuf {
-    if let Some(platform) = platform {
-        let path = directory.join(platform).join(format!("{name}.txt"));
-        if path.try_exists().expect("checks for a platform golden file") {
-            return path;
-        }
-    }
-    directory.join(format!("{name}.txt"))
-}
-
-/// Reads a snapshot, treating only a missing file as an absent baseline.
-fn read_golden(path: &Path) -> Option<String> {
-    match fs::read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == ErrorKind::NotFound => None,
-        Err(error) => panic!("cannot read golden file {}: {error}", path.display()),
-    }
-}
-
-/// Updates only the current platform, omitting or removing overrides identical to the shared snapshot.
-fn write_golden(directory: &Path, name: &str, platform: Option<&str>, text: &str) {
-    let shared = directory.join(format!("{name}.txt"));
-    let path = if let Some(platform) = platform {
-        let path = directory.join(platform).join(format!("{name}.txt"));
-        if read_golden(&shared).is_some_and(|expected| expected == text) {
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => panic!("cannot remove redundant golden file {}: {error}", path.display()),
-            }
-            return;
-        }
-        path
-    } else {
-        shared
-    };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("creates the golden directory");
-    }
-    fs::write(&path, text).expect("writes the golden file");
-}
-
-/// Describes the lines that differ between the expected and the actual text, or returns `None` when they match.
-fn difference(name: &str, expected: &str, actual: &str) -> Option<String> {
-    if expected == actual {
-        return None;
-    }
-    let expected_lines: Vec<&str> = expected.lines().collect();
-    let actual_lines: Vec<&str> = actual.lines().collect();
-    let mut report = format!("{name}: output differs from the golden file\n");
-    for index in 0..expected_lines.len().max(actual_lines.len()) {
-        let old = expected_lines.get(index).copied().unwrap_or("<missing>");
-        let new = actual_lines.get(index).copied().unwrap_or("<missing>");
-        if old != new {
-            let _ = writeln!(report, "  old: {old}\n  new: {new}");
-        }
-    }
-    Some(report)
-}
-
 /// Measures planar samples with the block meter in chunks of `chunk_frames`, failing the test on a meter error.
 pub fn measure_signal(planes: &[Vec<f32>], sample_rate: u32, chunk_frames: usize) -> MeterOutput {
     let frames = planes.first().map_or(0, Vec::len);
@@ -328,6 +267,67 @@ pub fn diagnostic_signals() -> impl Iterator<Item = DiagnosticSignal> {
             channels,
             seconds: 0.45,
         }))
+}
+
+/// Selects an existing platform override, otherwise the shared snapshot.
+fn golden_path(directory: &Path, name: &str, platform: Option<&str>) -> PathBuf {
+    if let Some(platform) = platform {
+        let path = directory.join(platform).join(format!("{name}.txt"));
+        if path.try_exists().expect("checks for a platform golden file") {
+            return path;
+        }
+    }
+    directory.join(format!("{name}.txt"))
+}
+
+/// Reads a snapshot, treating only a missing file as an absent baseline.
+fn read_golden(path: &Path) -> Option<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => panic!("cannot read golden file {}: {error}", path.display()),
+    }
+}
+
+/// Updates only the current platform, omitting or removing overrides identical to the shared snapshot.
+fn write_golden(directory: &Path, name: &str, platform: Option<&str>, text: &str) {
+    let shared = directory.join(format!("{name}.txt"));
+    let path = if let Some(platform) = platform {
+        let path = directory.join(platform).join(format!("{name}.txt"));
+        if read_golden(&shared).is_some_and(|expected| expected == text) {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => panic!("cannot remove redundant golden file {}: {error}", path.display()),
+            }
+            return;
+        }
+        path
+    } else {
+        shared
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("creates the golden directory");
+    }
+    fs::write(&path, text).expect("writes the golden file");
+}
+
+/// Describes the lines that differ between the expected and the actual text, or returns `None` when they match.
+fn difference(name: &str, expected: &str, actual: &str) -> Option<String> {
+    if expected == actual {
+        return None;
+    }
+    let expected_lines: Vec<&str> = expected.lines().collect();
+    let actual_lines: Vec<&str> = actual.lines().collect();
+    let mut report = format!("{name}: output differs from the golden file\n");
+    for index in 0..expected_lines.len().max(actual_lines.len()) {
+        let old = expected_lines.get(index).copied().unwrap_or("<missing>");
+        let new = actual_lines.get(index).copied().unwrap_or("<missing>");
+        if old != new {
+            let _ = writeln!(report, "  old: {old}\n  new: {new}");
+        }
+    }
+    Some(report)
 }
 
 #[cfg(test)]

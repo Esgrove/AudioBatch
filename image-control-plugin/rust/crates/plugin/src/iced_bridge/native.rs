@@ -24,20 +24,6 @@ pub(super) struct NativeParent {
 }
 
 impl NativeParent {
-    /// Resolves initial logical geometry against the live parent rather than a guessed creation-time DPI.
-    #[cfg(target_os = "windows")]
-    #[expect(unsafe_code, reason = "the validated native parent remains live on its UI thread")]
-    pub(super) fn initial_size(&self, size: baseview::dpi::Size, fallback_scale: f64) -> baseview::dpi::Size {
-        // SAFETY: NativeParent validates the caller-owned HWND and its owner thread before this query.
-        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(self.pointer.as_ptr()) };
-        let scale = if dpi == 0 {
-            fallback_scale
-        } else {
-            f64::from(dpi) / BASE_DPI
-        };
-        baseview::dpi::NativeSize::<u32>::from_size(size, scale).into()
-    }
-
     /// Rejects null parents and off-thread attachment before baseview can touch native object APIs.
     ///
     /// # Safety
@@ -66,6 +52,20 @@ impl NativeParent {
             }
         }
         Ok(Self { pointer })
+    }
+
+    /// Resolves initial logical geometry against the live parent rather than a guessed creation-time DPI.
+    #[cfg(target_os = "windows")]
+    #[expect(unsafe_code, reason = "the validated native parent remains live on its UI thread")]
+    pub(super) fn initial_size(&self, size: baseview::dpi::Size, fallback_scale: f64) -> baseview::dpi::Size {
+        // SAFETY: NativeParent validates the caller-owned HWND and its owner thread before this query.
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(self.pointer.as_ptr()) };
+        let scale = if dpi == 0 {
+            fallback_scale
+        } else {
+            f64::from(dpi) / BASE_DPI
+        };
+        baseview::dpi::NativeSize::<u32>::from_size(size, scale).into()
     }
 }
 

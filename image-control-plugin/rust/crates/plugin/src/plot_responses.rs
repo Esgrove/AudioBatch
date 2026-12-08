@@ -25,16 +25,6 @@ const HOVER_SECONDS: f64 = 0.08;
 const HOVER_SNAP: f32 = 0.002;
 const MAX_HOVER_STEP: Duration = Duration::from_millis(100);
 
-/// Plot renderers share vector geometry and text capabilities, including the CPU-only semantic test renderer.
-pub(super) trait PlotRenderer:
-    text::Renderer<Font = iced::Font> + iced_widget::graphics::geometry::Renderer
-{
-}
-
-impl<Renderer> PlotRenderer for Renderer where
-    Renderer: text::Renderer<Font = iced::Font> + iced_widget::graphics::geometry::Renderer
-{
-}
 const CURVE_HOLD: Duration = Duration::from_millis(2500);
 const CURVE_FADE_SECONDS: f32 = 0.5;
 const GUIDE_DIFFERENCES: [f64; 7] = [3.0, 6.0, 12.0, 18.0, 24.0, 36.0, 48.0];
@@ -52,6 +42,40 @@ const PALETTE: [(f64, [f32; 3]); 11] = [
     (13_000.0, [0.6, 0.3, 1.0]),
     (20_000.0, [0.95, 0.3, 1.0]),
 ];
+
+/// Plot renderers share vector geometry and text capabilities, including the CPU-only semantic test renderer.
+pub(super) trait PlotRenderer:
+    text::Renderer<Font = iced::Font> + iced_widget::graphics::geometry::Renderer
+{
+}
+
+/// Reuses response evaluation and paths across hover, Width, Solo, and redraw changes.
+/// Settled hover choices retain tessellation, while one transient cache recolors the same paths during easing.
+pub(super) struct ResponseCache<Renderer: PlotRenderer = iced::Renderer> {
+    key: Option<ResponseKey>,
+    samples: Vec<ResponseSample>,
+    paths: Vec<ResponsePaths>,
+    colours: [Color; 4],
+    geometry: [canvas::Cache<Renderer>; 4],
+    transient_geometry: canvas::Cache<Renderer>,
+    rendered_highlights: Option<[f32; 4]>,
+    hover: HoverAnimation,
+    #[cfg(test)]
+    pub(super) builds: usize,
+}
+
+/// UI-only age tracking and retained mapping geometry. Initial settings do not show an unsolicited overlay.
+pub(super) struct PositionOverlay<Renderer: PlotRenderer = iced::Renderer> {
+    settings: Option<(f64, f64)>,
+    curve: Option<PositionCurve>,
+    changed: Option<Instant>,
+    bounds: Option<Rectangle>,
+    paths: Vec<Path>,
+    geometry: canvas::Cache<Renderer>,
+    rendered_opacity: Option<f32>,
+    #[cfg(test)]
+    builds: usize,
+}
 
 /// One sample holds all four amplitude-complementary target magnitudes at a projected x coordinate.
 #[derive(Clone, Copy)]
@@ -82,57 +106,13 @@ struct HoverAnimation {
     last_frame: Option<Instant>,
 }
 
-impl HoverAnimation {
-    /// Starts a target transition without changing what is shown or counting time before pointer arrival.
-    fn observe(&mut self, hovered: Option<usize>, now: Instant) -> bool {
-        let hovered = hovered.filter(|band| *band < self.highlights.len());
-        if self.target != hovered {
-            self.target = hovered;
-            self.last_frame = Some(self.last_frame.map_or(now, |last| last.max(now)));
-        }
-        self.animating()
-    }
-
-    /// Applies the reference exponential approach, capped after refresh gaps and snapped when visually settled.
-    fn advance(&mut self, hovered: Option<usize>, now: Instant) -> bool {
-        self.observe(hovered, now);
-        let previous = self.last_frame.unwrap_or(now);
-        self.last_frame = Some(previous.max(now));
-        let elapsed = now.saturating_duration_since(previous).min(MAX_HOVER_STEP);
-        let share = (1.0 - (-elapsed.as_secs_f64() / HOVER_SECONDS).exp()) as f32;
-        for (band, highlight) in self.highlights.iter_mut().enumerate() {
-            let target = if self.target == Some(band) { 1.0 } else { 0.0 };
-            let next = (target - *highlight).mul_add(share, *highlight);
-            *highlight = if (target - next).abs() < HOVER_SNAP {
-                target
-            } else {
-                next
-            };
-        }
-        self.animating()
-    }
-
-    /// Exact snapped endpoints stop requesting frames without a permanently running hover animation.
-    fn animating(&self) -> bool {
-        self.highlights.iter().enumerate().any(|(band, highlight)| {
-            highlight.to_bits() != if self.target == Some(band) { 1.0_f32 } else { 0.0_f32 }.to_bits()
-        })
-    }
-}
-
-/// Reuses response evaluation and paths across hover, Width, Solo, and redraw changes.
-/// Settled hover choices retain tessellation, while one transient cache recolors the same paths during easing.
-pub(super) struct ResponseCache<Renderer: PlotRenderer = iced::Renderer> {
-    key: Option<ResponseKey>,
-    samples: Vec<ResponseSample>,
-    paths: Vec<ResponsePaths>,
-    colours: [Color; 4],
-    geometry: [canvas::Cache<Renderer>; 4],
-    transient_geometry: canvas::Cache<Renderer>,
-    rendered_highlights: Option<[f32; 4]>,
-    hover: HoverAnimation,
-    #[cfg(test)]
-    pub(super) builds: usize,
+/// Immutable rounded mapping coefficients are recomputed only when the curve settings change.
+#[derive(Clone, Copy)]
+struct PositionCurve {
+    midpoint: f64,
+    edge: f64,
+    exponent: f32,
+    scale: f32,
 }
 
 impl<Renderer: PlotRenderer> Default for ResponseCache<Renderer> {
@@ -149,66 +129,6 @@ impl<Renderer: PlotRenderer> Default for ResponseCache<Renderer> {
             #[cfg(test)]
             builds: 0,
         }
-    }
-}
-
-/// UI-only age tracking and retained mapping geometry. Initial settings do not show an unsolicited overlay.
-pub(super) struct PositionOverlay<Renderer: PlotRenderer = iced::Renderer> {
-    settings: Option<(f64, f64)>,
-    curve: Option<PositionCurve>,
-    changed: Option<Instant>,
-    bounds: Option<Rectangle>,
-    paths: Vec<Path>,
-    geometry: canvas::Cache<Renderer>,
-    rendered_opacity: Option<f32>,
-    #[cfg(test)]
-    builds: usize,
-}
-
-impl<Renderer: PlotRenderer> Default for PositionOverlay<Renderer> {
-    fn default() -> Self {
-        Self {
-            settings: None,
-            curve: None,
-            changed: None,
-            bounds: None,
-            paths: Vec::new(),
-            geometry: canvas::Cache::default(),
-            rendered_opacity: None,
-            #[cfg(test)]
-            builds: 0,
-        }
-    }
-}
-
-/// Immutable rounded mapping coefficients are recomputed only when the curve settings change.
-#[derive(Clone, Copy)]
-struct PositionCurve {
-    midpoint: f64,
-    edge: f64,
-    exponent: f32,
-    scale: f32,
-}
-
-impl PositionCurve {
-    /// Uses the analyzer's double derivation followed by the same float coefficient rounding.
-    fn new(midpoint: f64, edge: f64) -> Self {
-        let argument = 0.5_f64.atanh();
-        let exponent = (0.99_f64.atanh() / argument).log(edge / midpoint);
-        Self {
-            midpoint,
-            edge,
-            exponent: exponent as f32,
-            scale: (midpoint / argument.powf(1.0 / exponent)) as f32,
-        }
-    }
-
-    /// Maps a signed dB difference to signed center-to-edge position without re-deriving coefficients.
-    fn position(self, difference: f64) -> f32 {
-        (difference.abs() as f32 / self.scale)
-            .powf(self.exponent)
-            .tanh()
-            .copysign(difference as f32)
     }
 }
 
@@ -331,12 +251,20 @@ impl<Renderer: PlotRenderer> ResponseCache<Renderer> {
     }
 }
 
-/// Uses true path strokes with rounded joins and consistent logical-unit weight under renderer antialiasing.
-fn curve_stroke(colour: Color) -> Stroke<'static> {
-    Stroke::default()
-        .with_width(CURVE_LINE_WIDTH)
-        .with_color(colour)
-        .with_line_join(canvas::LineJoin::Round)
+impl<Renderer: PlotRenderer> Default for PositionOverlay<Renderer> {
+    fn default() -> Self {
+        Self {
+            settings: None,
+            curve: None,
+            changed: None,
+            bounds: None,
+            paths: Vec::new(),
+            geometry: canvas::Cache::default(),
+            rendered_opacity: None,
+            #[cfg(test)]
+            builds: 0,
+        }
+    }
 }
 
 impl<Renderer: PlotRenderer> PositionOverlay<Renderer> {
@@ -415,6 +343,71 @@ impl<Renderer: PlotRenderer> PositionOverlay<Renderer> {
     }
 }
 
+impl HoverAnimation {
+    /// Starts a target transition without changing what is shown or counting time before pointer arrival.
+    fn observe(&mut self, hovered: Option<usize>, now: Instant) -> bool {
+        let hovered = hovered.filter(|band| *band < self.highlights.len());
+        if self.target != hovered {
+            self.target = hovered;
+            self.last_frame = Some(self.last_frame.map_or(now, |last| last.max(now)));
+        }
+        self.animating()
+    }
+
+    /// Applies the reference exponential approach, capped after refresh gaps and snapped when visually settled.
+    fn advance(&mut self, hovered: Option<usize>, now: Instant) -> bool {
+        self.observe(hovered, now);
+        let previous = self.last_frame.unwrap_or(now);
+        self.last_frame = Some(previous.max(now));
+        let elapsed = now.saturating_duration_since(previous).min(MAX_HOVER_STEP);
+        let share = (1.0 - (-elapsed.as_secs_f64() / HOVER_SECONDS).exp()) as f32;
+        for (band, highlight) in self.highlights.iter_mut().enumerate() {
+            let target = if self.target == Some(band) { 1.0 } else { 0.0 };
+            let next = (target - *highlight).mul_add(share, *highlight);
+            *highlight = if (target - next).abs() < HOVER_SNAP {
+                target
+            } else {
+                next
+            };
+        }
+        self.animating()
+    }
+
+    /// Exact snapped endpoints stop requesting frames without a permanently running hover animation.
+    fn animating(&self) -> bool {
+        self.highlights.iter().enumerate().any(|(band, highlight)| {
+            highlight.to_bits() != if self.target == Some(band) { 1.0_f32 } else { 0.0_f32 }.to_bits()
+        })
+    }
+}
+
+impl PositionCurve {
+    /// Uses the analyzer's double derivation followed by the same float coefficient rounding.
+    fn new(midpoint: f64, edge: f64) -> Self {
+        let argument = 0.5_f64.atanh();
+        let exponent = (0.99_f64.atanh() / argument).log(edge / midpoint);
+        Self {
+            midpoint,
+            edge,
+            exponent: exponent as f32,
+            scale: (midpoint / argument.powf(1.0 / exponent)) as f32,
+        }
+    }
+
+    /// Maps a signed dB difference to signed center-to-edge position without re-deriving coefficients.
+    fn position(self, difference: f64) -> f32 {
+        (difference.abs() as f32 / self.scale)
+            .powf(self.exponent)
+            .tanh()
+            .copysign(difference as f32)
+    }
+}
+
+impl<Renderer> PlotRenderer for Renderer where
+    Renderer: text::Renderer<Font = iced::Font> + iced_widget::graphics::geometry::Renderer
+{
+}
+
 /// Draws solo veils first, then the hovered region and cached analytical responses without a CPU pixel buffer.
 pub(super) fn draw_bands<Renderer: PlotRenderer>(
     renderer: &mut Renderer,
@@ -456,6 +449,102 @@ pub(super) fn draw_bands<Renderer: PlotRenderer>(
     }
     cache.prepare(bounds, crossovers, scale);
     cache.draw(renderer, bounds);
+}
+
+/// Uses the same validated setting ranges as the analyzer, without changing any shared processing state.
+pub(super) fn valid_position_curve(midpoint: f64, edge: f64) -> bool {
+    midpoint.is_finite()
+        && edge.is_finite()
+        && (3.0..=24.0).contains(&midpoint)
+        && (12.0..=60.0).contains(&edge)
+        && edge >= midpoint + 3.0
+}
+
+/// Paints right-anchored stereo mapping guides, settings-first collision-aware pills, and center-line dB ticks.
+pub(super) fn draw_position_curve<Renderer: PlotRenderer>(
+    renderer: &mut Renderer,
+    overlay: &RefCell<PositionOverlay<Renderer>>,
+    settings: Option<(f64, f64)>,
+    bounds: Rectangle,
+    viewport: &Rectangle,
+    now: Instant,
+) {
+    let mut overlay = overlay.borrow_mut();
+    overlay.observe(settings, now);
+    let opacity = overlay.opacity(now);
+    let Some(curve) = overlay.curve.filter(|_| opacity > 0.0) else {
+        return;
+    };
+    let mut occupied = Vec::new();
+    for (difference, setting) in [curve.midpoint, curve.edge]
+        .into_iter()
+        .map(|value| (value, true))
+        .chain(
+            GUIDE_DIFFERENCES
+                .into_iter()
+                .filter(|value| value.to_bits() != curve.midpoint.to_bits() && value.to_bits() != curve.edge.to_bits())
+                .map(|value| (value, false)),
+        )
+    {
+        let colour = if setting { theme::YELLOW } else { theme::GREY_LIGHT };
+        for left in [true, false] {
+            let point = curve_point(difference, left, curve, bounds);
+            line(
+                renderer,
+                Rectangle::new(Point::new(bounds.x, point.y), Size::new(bounds.width, 1.0)),
+                bounds,
+                colour.scale_alpha(opacity * if setting { 0.8 } else { 0.3 }),
+            );
+            let label = format!("{difference:.0} dB");
+            let size = label_size(&label);
+            let area = Rectangle::new(
+                Point::new(bounds.x + LABEL_GAP, bounds.y + LABEL_GAP),
+                Size::new(
+                    LABEL_GAP.mul_add(-2.0, bounds.width).max(0.0),
+                    LABEL_GAP.mul_add(-2.0, bounds.height).max(0.0),
+                ),
+            );
+            if let Some(pill) = contained_label(
+                Point::new(size.width.mul_add(-0.5, area.x + area.width) - LABEL_GAP, point.y),
+                Size::new(LABEL_GAP.mul_add(2.0, size.width), size.height + LABEL_GAP),
+                area,
+            )
+            .filter(|candidate| !overlaps_labels(*candidate, &occupied))
+            {
+                draw_pill(renderer, label, pill, colour, opacity, viewport);
+                occupied.push(pill);
+            }
+        }
+    }
+    overlay.prepare(bounds, curve);
+    overlay.draw(renderer, bounds, opacity);
+    let range = curve.edge * 1.5;
+    let tick = 6.0 * (range / 60.0).ceil().max(1.0);
+    let ticks = (range / tick).ceil() as usize;
+    for index in 1..ticks {
+        let difference = index as f64 * tick;
+        let point = curve_point(difference, true, curve, bounds);
+        let label = format!("{difference:.0}");
+        let size = label_size(&label);
+        if let Some(pill) = contained_label(
+            Point::new(point.x, bounds.center_y()),
+            Size::new(LABEL_GAP.mul_add(2.0, size.width), size.height + LABEL_GAP),
+            bounds,
+        )
+        .filter(|candidate| !overlaps_labels(*candidate, &occupied))
+        {
+            draw_pill(renderer, label, pill, theme::GREY_LIGHT, opacity, viewport);
+            occupied.push(pill);
+        }
+    }
+}
+
+/// Uses true path strokes with rounded joins and consistent logical-unit weight under renderer antialiasing.
+fn curve_stroke(colour: Color) -> Stroke<'static> {
+    Stroke::default()
+        .with_width(CURVE_LINE_WIDTH)
+        .with_color(colour)
+        .with_line_join(canvas::LineJoin::Round)
 }
 
 /// Emits a vertical alpha gradient over geometric quads, never a generated image.
@@ -542,15 +631,6 @@ fn encode_srgb(value: f32) -> f32 {
     }
 }
 
-/// Uses the same validated setting ranges as the analyzer, without changing any shared processing state.
-pub(super) fn valid_position_curve(midpoint: f64, edge: f64) -> bool {
-    midpoint.is_finite()
-        && edge.is_finite()
-        && (3.0..=24.0).contains(&midpoint)
-        && (12.0..=60.0).contains(&edge)
-        && edge >= midpoint + 3.0
-}
-
 /// Zero dB is at the right edge. Increasing differences move left and mirror about the stereo center.
 fn curve_point(difference: f64, left: bool, curve: PositionCurve, bounds: Rectangle) -> Point {
     let share = (difference / (curve.edge * 1.5)).clamp(0.0, 1.0) as f32;
@@ -559,85 +639,6 @@ fn curve_point(difference: f64, left: bool, curve: PositionCurve, bounds: Rectan
         bounds.width.mul_add(1.0 - share, bounds.x),
         (bounds.height * (1.0 - position)).mul_add(0.5, bounds.y),
     )
-}
-
-/// Paints right-anchored stereo mapping guides, settings-first collision-aware pills, and center-line dB ticks.
-pub(super) fn draw_position_curve<Renderer: PlotRenderer>(
-    renderer: &mut Renderer,
-    overlay: &RefCell<PositionOverlay<Renderer>>,
-    settings: Option<(f64, f64)>,
-    bounds: Rectangle,
-    viewport: &Rectangle,
-    now: Instant,
-) {
-    let mut overlay = overlay.borrow_mut();
-    overlay.observe(settings, now);
-    let opacity = overlay.opacity(now);
-    let Some(curve) = overlay.curve.filter(|_| opacity > 0.0) else {
-        return;
-    };
-    let mut occupied = Vec::new();
-    for (difference, setting) in [curve.midpoint, curve.edge]
-        .into_iter()
-        .map(|value| (value, true))
-        .chain(
-            GUIDE_DIFFERENCES
-                .into_iter()
-                .filter(|value| value.to_bits() != curve.midpoint.to_bits() && value.to_bits() != curve.edge.to_bits())
-                .map(|value| (value, false)),
-        )
-    {
-        let colour = if setting { theme::YELLOW } else { theme::GREY_LIGHT };
-        for left in [true, false] {
-            let point = curve_point(difference, left, curve, bounds);
-            line(
-                renderer,
-                Rectangle::new(Point::new(bounds.x, point.y), Size::new(bounds.width, 1.0)),
-                bounds,
-                colour.scale_alpha(opacity * if setting { 0.8 } else { 0.3 }),
-            );
-            let label = format!("{difference:.0} dB");
-            let size = label_size(&label);
-            let area = Rectangle::new(
-                Point::new(bounds.x + LABEL_GAP, bounds.y + LABEL_GAP),
-                Size::new(
-                    LABEL_GAP.mul_add(-2.0, bounds.width).max(0.0),
-                    LABEL_GAP.mul_add(-2.0, bounds.height).max(0.0),
-                ),
-            );
-            if let Some(pill) = contained_label(
-                Point::new(size.width.mul_add(-0.5, area.x + area.width) - LABEL_GAP, point.y),
-                Size::new(LABEL_GAP.mul_add(2.0, size.width), size.height + LABEL_GAP),
-                area,
-            )
-            .filter(|candidate| !overlaps_labels(*candidate, &occupied))
-            {
-                draw_pill(renderer, label, pill, colour, opacity, viewport);
-                occupied.push(pill);
-            }
-        }
-    }
-    overlay.prepare(bounds, curve);
-    overlay.draw(renderer, bounds, opacity);
-    let range = curve.edge * 1.5;
-    let tick = 6.0 * (range / 60.0).ceil().max(1.0);
-    let ticks = (range / tick).ceil() as usize;
-    for index in 1..ticks {
-        let difference = index as f64 * tick;
-        let point = curve_point(difference, true, curve, bounds);
-        let label = format!("{difference:.0}");
-        let size = label_size(&label);
-        if let Some(pill) = contained_label(
-            Point::new(point.x, bounds.center_y()),
-            Size::new(LABEL_GAP.mul_add(2.0, size.width), size.height + LABEL_GAP),
-            bounds,
-        )
-        .filter(|candidate| !overlaps_labels(*candidate, &occupied))
-        {
-            draw_pill(renderer, label, pill, theme::GREY_LIGHT, opacity, viewport);
-            occupied.push(pill);
-        }
-    }
 }
 
 /// Uses contained measured text, matching the main plot labels without truncation or an extra image layer.

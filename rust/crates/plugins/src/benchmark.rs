@@ -20,48 +20,6 @@ pub const BENCHMARK_GAIN: f32 = 0.5;
 /// Mid/side width used by every instance.
 pub const BENCHMARK_WIDTH: f32 = 0.5;
 
-/// Host call with transfers, or the complete production chain with transfers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BenchmarkMode {
-    /// One host processor, without the chain's channel adapter.
-    Host,
-    /// The production chain's channel adapter and processors.
-    Chain,
-}
-
-/// A malformed request or failure of the real plugin, never a successful skipped benchmark.
-#[derive(Debug, thiserror::Error)]
-pub enum BenchmarkError {
-    /// The request cannot describe a bounded mono/stereo benchmark.
-    #[error("Invalid benchmark request: {0}")]
-    Invalid(&'static str),
-    /// The bundle could not be loaded.
-    #[error(transparent)]
-    Module(#[from] ModuleError),
-    /// The test plugin could not be configured.
-    #[error(transparent)]
-    Instance(#[from] InstanceError),
-    /// A saved slot received state from the wrong plugin API.
-    #[error(transparent)]
-    State(#[from] crate::chain::StateFormatError),
-    /// The production chain could not be prepared.
-    #[error(transparent)]
-    Chain(#[from] ProcessingChainError),
-    /// A UI thread operation could not be completed.
-    #[error(transparent)]
-    Dispatch(#[from] vst3_host::CallError),
-    /// An audio processor failed.
-    #[error("Plugin {stage} failed: {source}")]
-    Process {
-        /// Zero-based chain stage.
-        stage: usize,
-        /// VST3 result.
-        #[source]
-        source: ProcessError,
-    },
-}
-
 /// Explicit workload settings, identical in both native hosts.
 #[derive(Debug, Clone, Copy)]
 pub struct BenchmarkOptions {
@@ -110,6 +68,48 @@ pub struct BenchmarkOutput {
     pub report: BenchmarkReport,
     /// Latency-compensated planar output, with the original frame count.
     pub samples: Vec<Vec<f32>>,
+}
+
+/// Host call with transfers, or the complete production chain with transfers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BenchmarkMode {
+    /// One host processor, without the chain's channel adapter.
+    Host,
+    /// The production chain's channel adapter and processors.
+    Chain,
+}
+
+/// A malformed request or failure of the real plugin, never a successful skipped benchmark.
+#[derive(Debug, thiserror::Error)]
+pub enum BenchmarkError {
+    /// The request cannot describe a bounded mono/stereo benchmark.
+    #[error("Invalid benchmark request: {0}")]
+    Invalid(&'static str),
+    /// The bundle could not be loaded.
+    #[error(transparent)]
+    Module(#[from] ModuleError),
+    /// The test plugin could not be configured.
+    #[error(transparent)]
+    Instance(#[from] InstanceError),
+    /// A saved slot received state from the wrong plugin API.
+    #[error(transparent)]
+    State(#[from] crate::chain::StateFormatError),
+    /// The production chain could not be prepared.
+    #[error(transparent)]
+    Chain(#[from] ProcessingChainError),
+    /// A UI thread operation could not be completed.
+    #[error(transparent)]
+    Dispatch(#[from] vst3_host::CallError),
+    /// An audio processor failed.
+    #[error("Plugin {stage} failed: {source}")]
+    Process {
+        /// Zero-based chain stage.
+        stage: usize,
+        /// VST3 result.
+        #[source]
+        source: ProcessError,
+    },
 }
 
 /// Runs already decoded planes through the real test bundle without file I/O in the timed region.

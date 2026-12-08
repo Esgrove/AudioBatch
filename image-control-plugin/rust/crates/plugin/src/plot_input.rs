@@ -17,23 +17,6 @@ const FINE_WHEEL_SHARE: f64 = 0.1;
 /// Iced exposes pixels directly, so 25.6 logical pixels are one step. Line deltas already count native notches.
 const WHEEL_PIXELS_PER_STEP: f64 = 25.6;
 
-/// Captures the operation at pointer-down, independently of later modifier or Link changes.
-#[derive(Clone, Copy, Debug)]
-enum DragKind {
-    Crossover(usize),
-    Band(usize),
-    Gain(usize, bool),
-}
-
-/// Original values make repeated pointer events idempotent and preserve proportional band width.
-#[derive(Clone, Copy, Debug)]
-struct Drag {
-    kind: DragKind,
-    origin: Point,
-    crossovers: [f64; 3],
-    scale: FrequencyScale,
-}
-
 /// UI-owned retained state. Epoch changes invalidate origins even if recalled values are unchanged.
 #[derive(Default)]
 pub(super) struct Interaction {
@@ -58,6 +41,23 @@ pub(super) struct Outcome {
     pub(super) events: Vec<PlotEvent>,
     pub(super) capture: bool,
     pub(super) redraw: bool,
+}
+
+/// Original values make repeated pointer events idempotent and preserve proportional band width.
+#[derive(Clone, Copy, Debug)]
+struct Drag {
+    kind: DragKind,
+    origin: Point,
+    crossovers: [f64; 3],
+    scale: FrequencyScale,
+}
+
+/// Captures the operation at pointer-down, independently of later modifier or Link changes.
+#[derive(Clone, Copy, Debug)]
+enum DragKind {
+    Crossover(usize),
+    Band(usize),
+    Gain(usize, bool),
 }
 
 impl Interaction {
@@ -138,6 +138,78 @@ impl Interaction {
         let hovered = self.hover(hover_cursor, bounds, crossovers, scale, epoch);
         self.publish_hover(hovered.band, &mut result);
         result
+    }
+
+    /// Retains hovered ownership during a captured drag, including motion beyond all plot edges.
+    pub(super) fn hover(
+        &self,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        crossovers: [f64; 3],
+        scale: FrequencyScale,
+        epoch: u64,
+    ) -> HoverTarget {
+        if self.epoch == epoch
+            && let Some(drag) = self.drag
+        {
+            return match drag.kind {
+                DragKind::Crossover(index) => HoverTarget {
+                    marker: Some(index),
+                    band: None,
+                },
+                DragKind::Band(band) | DragKind::Gain(band, _) => HoverTarget {
+                    marker: None,
+                    band: Some(band),
+                },
+            };
+        }
+        let crossover = hit_test(cursor, bounds, crossovers, scale);
+        let band = if crossover.is_none() {
+            cursor
+                .position()
+                .and_then(|point| band_at(point, bounds, crossovers, scale))
+        } else {
+            None
+        };
+        HoverTarget {
+            marker: crossover,
+            band,
+        }
+    }
+
+    /// Mirrors reference cursor priority: marker resize, gain resize, then whole-band hand.
+    pub(super) fn cursor(
+        &self,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        crossovers: [f64; 3],
+        scale: FrequencyScale,
+        epoch: u64,
+    ) -> mouse::Interaction {
+        let hovered = self.hover(cursor, bounds, crossovers, scale, epoch);
+        if hovered.marker.is_some() {
+            mouse::Interaction::ResizingHorizontally
+        } else if self.epoch == epoch && self.drag.is_some_and(|drag| matches!(drag.kind, DragKind::Gain(..)))
+            || (hovered.band.is_some() && (mid_modifier(self.modifiers) || self.modifiers.alt()))
+        {
+            mouse::Interaction::ResizingVertically
+        } else if hovered.band.is_some() {
+            if self.drag.is_some() {
+                mouse::Interaction::Grabbing
+            } else {
+                mouse::Interaction::Grab
+            }
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    /// Highlights both moved boundaries for a whole-band drag, but not for gain drags.
+    pub(super) fn band_edge_active(&self, edge: usize, epoch: u64) -> bool {
+        self.epoch == epoch
+            && self
+                .drag
+                .is_some_and(|drag| matches!(drag.kind, DragKind::Band(band) if edge == band || band == edge + 1))
     }
 
     /// Captures one pointer operation, giving marker reset and marker movement precedence over band gains.
@@ -314,78 +386,6 @@ impl Interaction {
                     .extend([PlotEvent::BeginBand(band), PlotEvent::ChangeBand(after), PlotEvent::End]);
             }
         }
-    }
-
-    /// Retains hovered ownership during a captured drag, including motion beyond all plot edges.
-    pub(super) fn hover(
-        &self,
-        cursor: mouse::Cursor,
-        bounds: Rectangle,
-        crossovers: [f64; 3],
-        scale: FrequencyScale,
-        epoch: u64,
-    ) -> HoverTarget {
-        if self.epoch == epoch
-            && let Some(drag) = self.drag
-        {
-            return match drag.kind {
-                DragKind::Crossover(index) => HoverTarget {
-                    marker: Some(index),
-                    band: None,
-                },
-                DragKind::Band(band) | DragKind::Gain(band, _) => HoverTarget {
-                    marker: None,
-                    band: Some(band),
-                },
-            };
-        }
-        let crossover = hit_test(cursor, bounds, crossovers, scale);
-        let band = if crossover.is_none() {
-            cursor
-                .position()
-                .and_then(|point| band_at(point, bounds, crossovers, scale))
-        } else {
-            None
-        };
-        HoverTarget {
-            marker: crossover,
-            band,
-        }
-    }
-
-    /// Mirrors reference cursor priority: marker resize, gain resize, then whole-band hand.
-    pub(super) fn cursor(
-        &self,
-        cursor: mouse::Cursor,
-        bounds: Rectangle,
-        crossovers: [f64; 3],
-        scale: FrequencyScale,
-        epoch: u64,
-    ) -> mouse::Interaction {
-        let hovered = self.hover(cursor, bounds, crossovers, scale, epoch);
-        if hovered.marker.is_some() {
-            mouse::Interaction::ResizingHorizontally
-        } else if self.epoch == epoch && self.drag.is_some_and(|drag| matches!(drag.kind, DragKind::Gain(..)))
-            || (hovered.band.is_some() && (mid_modifier(self.modifiers) || self.modifiers.alt()))
-        {
-            mouse::Interaction::ResizingVertically
-        } else if hovered.band.is_some() {
-            if self.drag.is_some() {
-                mouse::Interaction::Grabbing
-            } else {
-                mouse::Interaction::Grab
-            }
-        } else {
-            mouse::Interaction::None
-        }
-    }
-
-    /// Highlights both moved boundaries for a whole-band drag, but not for gain drags.
-    pub(super) fn band_edge_active(&self, edge: usize, epoch: u64) -> bool {
-        self.epoch == epoch
-            && self
-                .drag
-                .is_some_and(|drag| matches!(drag.kind, DragKind::Band(band) if edge == band || band == edge + 1))
     }
 
     /// Sends only transitions, without capturing passive pointer movement.

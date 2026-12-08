@@ -19,6 +19,15 @@ const DISCLOSURE_PRESSED_ALPHA: f32 = 0.3;
 const DISCLOSURE_FADE_IN_SECONDS: f32 = 0.14;
 const DISCLOSURE_FADE_OUT_SECONDS: f32 = 0.1;
 
+/// One production widget supports both click-driven icons and raw-motion drag acquisition.
+pub(super) struct Chrome {
+    symbol: Symbol,
+    size: Size,
+    message: Option<Message>,
+    active: bool,
+    id: Id,
+}
+
 /// Retained display-only fade advances on Iced redraws without timers or application messages.
 #[derive(Default)]
 struct DisclosureReveal {
@@ -27,49 +36,14 @@ struct DisclosureReveal {
     last_frame: Option<Instant>,
 }
 
-impl DisclosureReveal {
-    /// Immediately changes the proximity target while preserving a partially completed fade.
-    const fn retarget(&mut self, revealed: bool, now: Instant) {
-        if self.revealed != revealed {
-            self.revealed = revealed;
-            self.last_frame = Some(now);
-        }
-    }
-
-    /// Advances the bounded linear progress using elapsed time, including the full exit duration.
-    fn advance(&mut self, now: Instant) {
-        if let Some(previous) = self.last_frame {
-            let elapsed = now.saturating_duration_since(previous).as_secs_f32();
-            let step = elapsed
-                / if self.revealed {
-                    DISCLOSURE_FADE_IN_SECONDS
-                } else {
-                    DISCLOSURE_FADE_OUT_SECONDS
-                };
-            self.progress = (self.progress + if self.revealed { step } else { -step }).clamp(0.0, 1.0);
-        }
-        self.last_frame = Some(now);
-    }
-
-    /// Requests frames only while the finite transition has not reached its current endpoint.
-    fn animating(&self) -> bool {
-        if self.revealed {
-            self.progress < 1.0
-        } else {
-            self.progress > 0.0
-        }
-    }
-
-    /// Applies the native smoothstep easing independently of pointer-acquired or keyboard focus.
-    fn opacity(&self, pressed: bool) -> f32 {
-        let eased = self.progress * self.progress * 2.0_f32.mul_add(-self.progress, 3.0);
-        eased
-            * if pressed {
-                DISCLOSURE_PRESSED_ALPHA
-            } else {
-                DISCLOSURE_ALPHA
-            }
-    }
+/// Focus operations own keyboard focus, while pointer acquisition keeps its outline quiet.
+#[derive(Default)]
+struct Interaction {
+    pressed: bool,
+    focused: bool,
+    keyboard_focus: bool,
+    window_inactive: bool,
+    disclosure: DisclosureReveal,
 }
 
 /// Vector glyphs use the same small paths and logical targets as the C++ editor.
@@ -83,57 +57,6 @@ pub(super) enum Symbol {
     Disclosure(bool),
     Divider,
     Resize,
-}
-
-/// One production widget supports both click-driven icons and raw-motion drag acquisition.
-pub(super) struct Chrome {
-    symbol: Symbol,
-    size: Size,
-    message: Option<Message>,
-    active: bool,
-    id: Id,
-}
-
-/// Focus operations own keyboard focus, while pointer acquisition keeps its outline quiet.
-#[derive(Default)]
-struct Interaction {
-    pressed: bool,
-    focused: bool,
-    keyboard_focus: bool,
-    window_inactive: bool,
-    disclosure: DisclosureReveal,
-}
-
-impl Focusable for Interaction {
-    fn is_focused(&self) -> bool {
-        self.focused
-    }
-
-    fn focus(&mut self) {
-        self.focused = true;
-        self.keyboard_focus = true;
-    }
-
-    fn unfocus(&mut self) {
-        self.focused = false;
-        self.keyboard_focus = false;
-    }
-}
-
-impl Symbol {
-    /// Symbol identity does not depend on the current expanded or selected presentation.
-    const fn default_id(self) -> &'static str {
-        match self {
-            Self::Settings => "settings",
-            Self::Undo => "undo",
-            Self::Redo => "redo",
-            Self::Chevron(_) => "processing-toolbar-disclosure",
-            Self::Headphones => "solo",
-            Self::Disclosure(_) => "section-disclosure",
-            Self::Divider => "split-divider",
-            Self::Resize => "resize-grip",
-        }
-    }
 }
 
 impl Chrome {
@@ -372,6 +295,89 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
     }
 }
 
+impl DisclosureReveal {
+    /// Immediately changes the proximity target while preserving a partially completed fade.
+    const fn retarget(&mut self, revealed: bool, now: Instant) {
+        if self.revealed != revealed {
+            self.revealed = revealed;
+            self.last_frame = Some(now);
+        }
+    }
+
+    /// Advances the bounded linear progress using elapsed time, including the full exit duration.
+    fn advance(&mut self, now: Instant) {
+        if let Some(previous) = self.last_frame {
+            let elapsed = now.saturating_duration_since(previous).as_secs_f32();
+            let step = elapsed
+                / if self.revealed {
+                    DISCLOSURE_FADE_IN_SECONDS
+                } else {
+                    DISCLOSURE_FADE_OUT_SECONDS
+                };
+            self.progress = (self.progress + if self.revealed { step } else { -step }).clamp(0.0, 1.0);
+        }
+        self.last_frame = Some(now);
+    }
+
+    /// Requests frames only while the finite transition has not reached its current endpoint.
+    fn animating(&self) -> bool {
+        if self.revealed {
+            self.progress < 1.0
+        } else {
+            self.progress > 0.0
+        }
+    }
+
+    /// Applies the native smoothstep easing independently of pointer-acquired or keyboard focus.
+    fn opacity(&self, pressed: bool) -> f32 {
+        let eased = self.progress * self.progress * 2.0_f32.mul_add(-self.progress, 3.0);
+        eased
+            * if pressed {
+                DISCLOSURE_PRESSED_ALPHA
+            } else {
+                DISCLOSURE_ALPHA
+            }
+    }
+}
+
+impl Focusable for Interaction {
+    fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    fn focus(&mut self) {
+        self.focused = true;
+        self.keyboard_focus = true;
+    }
+
+    fn unfocus(&mut self) {
+        self.focused = false;
+        self.keyboard_focus = false;
+    }
+}
+
+impl Symbol {
+    /// Symbol identity does not depend on the current expanded or selected presentation.
+    const fn default_id(self) -> &'static str {
+        match self {
+            Self::Settings => "settings",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::Chevron(_) => "processing-toolbar-disclosure",
+            Self::Headphones => "solo",
+            Self::Disclosure(_) => "section-disclosure",
+            Self::Divider => "split-divider",
+            Self::Resize => "resize-grip",
+        }
+    }
+}
+
+impl<'a, Renderer: geometry::Renderer + 'a> From<Chrome> for Element<'a, Message, Theme, Renderer> {
+    fn from(chrome: Chrome) -> Self {
+        Self::new(chrome)
+    }
+}
+
 /// Draws smooth local canvas paths while leaving focus and hit geometry in the retained widget.
 fn draw_symbol<Renderer: geometry::Renderer>(
     renderer: &mut Renderer,
@@ -458,12 +464,6 @@ fn draw_symbol<Renderer: geometry::Renderer>(
     renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
         renderer.draw_geometry(geometry);
     });
-}
-
-impl<'a, Renderer: geometry::Renderer + 'a> From<Chrome> for Element<'a, Message, Theme, Renderer> {
-    fn from(chrome: Chrome) -> Self {
-        Self::new(chrome)
-    }
 }
 
 /// Keeps a disclosure's narrow reveal neighbourhood independent of its unchanged pointer hit target.

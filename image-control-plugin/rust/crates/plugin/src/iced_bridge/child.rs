@@ -18,14 +18,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::EditorError;
 
-/// A retained `NSView` on macOS, or a borrowed child `HWND` on Windows.
-#[cfg(target_os = "macos")]
-type NativeChild = Retained<AnyObject>;
-
-/// A window handle whose baseview owner must remain alive through the last detach call.
-#[cfg(target_os = "windows")]
-type NativeChild = windows_sys::Win32::Foundation::HWND;
-
 /// Direct children present before the synchronous Iced/baseview window creation.
 /// Existing macOS children are retained until comparison so their identities cannot be recycled.
 pub(super) struct ChildrenBefore {
@@ -49,6 +41,14 @@ pub(super) struct ChildLease {
     /// Set before native calls because removing or hiding a child may reenter editor close.
     detached: Cell<bool>,
 }
+
+/// A retained `NSView` on macOS, or a borrowed child `HWND` on Windows.
+#[cfg(target_os = "macos")]
+type NativeChild = Retained<AnyObject>;
+
+/// A window handle whose baseview owner must remain alive through the last detach call.
+#[cfg(target_os = "windows")]
+type NativeChild = windows_sys::Win32::Foundation::HWND;
 
 impl ChildrenBefore {
     /// Snapshots direct children on the parent's native UI thread immediately before window creation.

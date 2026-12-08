@@ -14,6 +14,13 @@
 
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
+/// Seeded xorshift generator for reproducible noise.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct Xorshift {
+    state: u64,
+}
+
 /// Kinds of generated signal, each exercising another part of the measurement.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,42 +41,6 @@ pub enum SignalKind {
     Square,
     /// A few amplitude modulated partials, closer to music than a single tone.
     MusicLike,
-}
-
-/// Seeded xorshift generator for reproducible noise.
-#[doc(hidden)]
-#[derive(Debug, Clone)]
-pub struct Xorshift {
-    state: u64,
-}
-
-impl SignalKind {
-    /// All signal kinds, in a stable order.
-    pub const ALL: [Self; 8] = [
-        Self::Sine,
-        Self::Noise,
-        Self::Intersample,
-        Self::FadeToSubnormal,
-        Self::Dc,
-        Self::Silence,
-        Self::Square,
-        Self::MusicLike,
-    ];
-
-    /// Returns a short name for golden files and benchmark labels.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Sine => "sine",
-            Self::Noise => "noise",
-            Self::Intersample => "intersample",
-            Self::FadeToSubnormal => "fade",
-            Self::Dc => "dc",
-            Self::Silence => "silence",
-            Self::Square => "square",
-            Self::MusicLike => "music",
-        }
-    }
 }
 
 impl Xorshift {
@@ -104,6 +75,35 @@ impl Xorshift {
     /// Returns a value below `limit`, which must be above zero.
     pub const fn next_below(&mut self, limit: u64) -> u64 {
         self.next_u64() % limit
+    }
+}
+
+impl SignalKind {
+    /// All signal kinds, in a stable order.
+    pub const ALL: [Self; 8] = [
+        Self::Sine,
+        Self::Noise,
+        Self::Intersample,
+        Self::FadeToSubnormal,
+        Self::Dc,
+        Self::Silence,
+        Self::Square,
+        Self::MusicLike,
+    ];
+
+    /// Returns a short name for golden files and benchmark labels.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sine => "sine",
+            Self::Noise => "noise",
+            Self::Intersample => "intersample",
+            Self::FadeToSubnormal => "fade",
+            Self::Dc => "dc",
+            Self::Silence => "silence",
+            Self::Square => "square",
+            Self::MusicLike => "music",
+        }
     }
 }
 

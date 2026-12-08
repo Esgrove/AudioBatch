@@ -539,13 +539,6 @@ impl AppView {
         )
     }
 
-    /// Returns the callback that hands the events of the controls to the view.
-    fn controls_listener(cx: &Context<Self>) -> EventCallback {
-        Rc::new(cx.listener(|view, event: &ControlsEvent, window, cx| {
-            view.handle_controls_event(*event, window, cx);
-        }))
-    }
-
     /// Synchronizes table sizing and pending controls before composing the main frame.
     fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> PreparedFrame {
         // A removed or disabled slider must not strand the window's contextual action path.
@@ -578,6 +571,13 @@ impl AppView {
             content_width,
             workspace_height,
         }
+    }
+
+    /// Returns the callback that hands the events of the controls to the view.
+    fn controls_listener(cx: &Context<Self>) -> EventCallback {
+        Rc::new(cx.listener(|view, event: &ControlsEvent, window, cx| {
+            view.handle_controls_event(*event, window, cx);
+        }))
     }
 
     /// Handles the Options menu actions that change the preview and the preferences.
@@ -701,6 +701,16 @@ impl Render for AppView {
     }
 }
 
+/// Returns the height the expanded preview starts at in a content area of the given size:
+/// the height that shows all controls of the layout the width picks without scrolling,
+/// with the space below the divider.
+/// It stays within the range the divider allows, so a short window keeps the table usable
+/// and the controls scroll instead.
+pub(super) fn preview_fit_height(content_width: f32, workspace_height: f32) -> f32 {
+    (DIVIDER_SPACING + controls_fit_height(baseline_widths(content_width).wide))
+        .clamp(PREVIEW_MINIMUM_HEIGHT, preview_maximum_height(workspace_height))
+}
+
 /// Draws the divider between the table and the preview.
 /// It is invisible at rest, so the gap between the two stays clean,
 /// grey while the pointer is over it, and blue while it is pressed or dragged.
@@ -719,16 +729,6 @@ fn divider_appearance() -> ResizeHandleRenderer {
         };
         Some(line.into_any_element())
     })
-}
-
-/// Returns the height the expanded preview starts at in a content area of the given size:
-/// the height that shows all controls of the layout the width picks without scrolling,
-/// with the space below the divider.
-/// It stays within the range the divider allows, so a short window keeps the table usable
-/// and the controls scroll instead.
-pub(super) fn preview_fit_height(content_width: f32, workspace_height: f32) -> f32 {
-    (DIVIDER_SPACING + controls_fit_height(baseline_widths(content_width).wide))
-        .clamp(PREVIEW_MINIMUM_HEIGHT, preview_maximum_height(workspace_height))
 }
 
 /// Returns the tallest height the divider allows the expanded preview in a workspace of the given height.

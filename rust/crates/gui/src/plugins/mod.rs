@@ -103,6 +103,46 @@ pub struct OpenedPluginHost {
 }
 
 impl PluginHost {
+    /// Returns true while a scan runs.
+    #[must_use]
+    pub const fn is_scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
+    /// Returns the progress the scan in progress last reported.
+    #[must_use]
+    pub fn scan_progress(&self) -> Option<ScanStatus> {
+        let scan = self.scan.as_ref()?;
+        scan.progress.lock().map(|progress| progress.clone()).ok()
+    }
+
+    /// Returns the status bar text of the scan in progress, or none when no scan runs or it is being cancelled,
+    /// so the cancel message stays until the scan stops.
+    #[must_use]
+    pub fn scan_status_text(&self) -> Option<String> {
+        let scan = self.scan.as_ref()?;
+        if scan.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.scan_progress().map(|status| status.status_text())
+    }
+
+    /// Returns the names of the saved presets in the order they are listed,
+    /// or none when the preset folder cannot be read.
+    #[must_use]
+    pub fn preset_names(&self) -> Vec<String> {
+        self.presets
+            .list()
+            .map_or_default(|presets| presets.into_iter().map(|preset| preset.name).collect())
+    }
+
+    /// Asks the scan in progress to stop at the next bundle.
+    pub fn cancel_scan(&self) {
+        if let Some(scan) = &self.scan {
+            scan.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Loads plugin state from explicit application-private paths, without consulting the environment.
     #[must_use]
     pub fn open_with_paths(
@@ -143,46 +183,6 @@ impl PluginHost {
             pending_editor_capture: None,
         };
         OpenedPluginHost { host, problems }
-    }
-
-    /// Returns true while a scan runs.
-    #[must_use]
-    pub const fn is_scanning(&self) -> bool {
-        self.scan.is_some()
-    }
-
-    /// Returns the progress the scan in progress last reported.
-    #[must_use]
-    pub fn scan_progress(&self) -> Option<ScanStatus> {
-        let scan = self.scan.as_ref()?;
-        scan.progress.lock().map(|progress| progress.clone()).ok()
-    }
-
-    /// Returns the status bar text of the scan in progress, or none when no scan runs or it is being cancelled,
-    /// so the cancel message stays until the scan stops.
-    #[must_use]
-    pub fn scan_status_text(&self) -> Option<String> {
-        let scan = self.scan.as_ref()?;
-        if scan.cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        self.scan_progress().map(|status| status.status_text())
-    }
-
-    /// Returns the names of the saved presets in the order they are listed,
-    /// or none when the preset folder cannot be read.
-    #[must_use]
-    pub fn preset_names(&self) -> Vec<String> {
-        self.presets
-            .list()
-            .map_or_default(|presets| presets.into_iter().map(|preset| preset.name).collect())
-    }
-
-    /// Asks the scan in progress to stop at the next bundle.
-    pub fn cancel_scan(&self) {
-        if let Some(scan) = &self.scan {
-            scan.cancel.store(true, Ordering::Relaxed);
-        }
     }
 }
 

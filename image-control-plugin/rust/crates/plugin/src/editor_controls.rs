@@ -287,77 +287,6 @@ pub(super) fn settings(
     .into()
 }
 
-/// Groups appearance choices without changing their order or retained widget geometry.
-fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message> {
-    let colour = if display.color_mode == ColourMode::Frequency {
-        "Frequency"
-    } else {
-        "Phase coherence"
-    };
-    Column::new()
-        .push(settings_heading("Appearance"))
-        .push(colour_choice(colour))
-        .push(preference_choice(
-            "Frequency scale",
-            ["Logarithmic", "Mel"],
-            display.mel_scale,
-            Message::MelScale,
-        ))
-        .push(preference_choice(
-            "Rendering",
-            ["Particles", "Solid layers"],
-            display.solid_rendering,
-            Message::SolidRendering,
-        ))
-        .push(
-            text("Contrast")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.contrast,
-            0.0..=1.0,
-            0.01,
-            Message::Contrast,
-            format!("{:.0}%", display.contrast * 100.0),
-        ))
-        .into()
-}
-
-/// Keeps the two dependent stereo position controls together within the settings callout.
-fn stereo_position_settings(display: DisplayPreferences) -> Element<'static, Message> {
-    Column::new()
-        .push(settings_heading("Stereo position"))
-        .push(
-            text("Midpoint (50%)")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.pan_midpoint_db,
-            3.0..=24.0,
-            1.0,
-            Message::PanMidpoint,
-            format!("{:.0} dB", display.pan_midpoint_db),
-        ))
-        .push(
-            text("Edge (99%)")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.pan_edge_db,
-            12.0..=60.0,
-            1.0,
-            Message::PanEdge,
-            format!("{:.0} dB", display.pan_edge_db),
-        ))
-        .into()
-}
-
 /// Exposes the independent preset library, explicit destructive confirmation, and portable file paths.
 pub(super) fn preset_panel(presets: &super::presets::PresetEditor) -> Element<'_, Message> {
     let available = !presets.busy();
@@ -489,6 +418,142 @@ pub(super) fn shortcuts() -> Element<'static, Message> {
     .into()
 }
 
+/// Measures worst-case numeric glyphs once per view so compact full names never depend on the current value.
+pub(super) fn compact_text_width(content: &str) -> f32 {
+    let paragraph =
+        <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::text::Text {
+            content,
+            bounds: Size::new(f32::INFINITY, 11.0),
+            size: 11.0.into(),
+            line_height: iced::advanced::text::LineHeight::Relative(1.0),
+            font: theme::MONO,
+            align_x: iced::advanced::text::Alignment::Center,
+            align_y: iced::alignment::Vertical::Center,
+            shaping: iced::advanced::text::Shaping::Basic,
+            wrapping: iced::advanced::text::Wrapping::None,
+        });
+    paragraph.min_width().ceil() + 4.0
+}
+
+/// Keeps compact values in their parameter domains while appending the chosen field identity.
+pub(super) fn format_compact_value(spec: ParameterSpec, normalized: f64, suffix: &str) -> String {
+    let value = spec.normalized_to_plain(normalized);
+    match spec.kind {
+        ParameterKind::BandGain if value <= -60.0 => format!("-inf{suffix}"),
+        ParameterKind::BandGain => format!("{value:+.1}{suffix}"),
+        ParameterKind::Width => format!("{value:.2}{suffix}"),
+        ParameterKind::Pan if value.round().abs() < 0.5 => format!("C{suffix}"),
+        ParameterKind::Pan => format!("{:.0}{}{suffix}", value.abs(), if value < 0.0 { "L" } else { "R" }),
+        _ => format_value(spec, normalized),
+    }
+}
+
+/// Formats band and header values using the same domains as their host metadata.
+pub(super) fn format_value(spec: ParameterSpec, normalized: f64) -> String {
+    let value = spec.normalized_to_plain(normalized);
+    match spec.kind {
+        ParameterKind::BandGain if value <= -60.0 => "-inf dB".into(),
+        ParameterKind::BandGain | ParameterKind::OutputGain => {
+            let value = if value.abs() < 0.05 { 0.0 } else { value };
+            format!("{value:.1} dB")
+        }
+        ParameterKind::Width => format!("{value:.2}"),
+        ParameterKind::Recovery => format!("{value:.0}%"),
+        ParameterKind::Pan if value.round().abs() < 0.5 => "C".into(),
+        ParameterKind::Pan => format!("{:.0}{}", value.abs(), if value < 0.0 { "L" } else { "R" }),
+        ParameterKind::Crossover => format_frequency(value),
+        ParameterKind::Switch => {
+            if value >= 0.5 {
+                "On".into()
+            } else {
+                "Off".into()
+            }
+        }
+    }
+}
+
+/// Formats the visible frequency ranges and marker labels without redundant trailing precision.
+pub(super) fn format_frequency(frequency: f64) -> String {
+    if frequency.round() < 1000.0 {
+        format!("{frequency:.0} Hz")
+    } else if frequency < 10_000.0 {
+        format!("{:.2} kHz", frequency * 0.001)
+    } else {
+        format!("{:.1} kHz", frequency * 0.001)
+    }
+}
+
+/// Groups appearance choices without changing their order or retained widget geometry.
+fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message> {
+    let colour = if display.color_mode == ColourMode::Frequency {
+        "Frequency"
+    } else {
+        "Phase coherence"
+    };
+    Column::new()
+        .push(settings_heading("Appearance"))
+        .push(colour_choice(colour))
+        .push(preference_choice(
+            "Frequency scale",
+            ["Logarithmic", "Mel"],
+            display.mel_scale,
+            Message::MelScale,
+        ))
+        .push(preference_choice(
+            "Rendering",
+            ["Particles", "Solid layers"],
+            display.solid_rendering,
+            Message::SolidRendering,
+        ))
+        .push(
+            text("Contrast")
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT)
+                .height(18.0),
+        )
+        .push(setting_slider(
+            display.contrast,
+            0.0..=1.0,
+            0.01,
+            Message::Contrast,
+            format!("{:.0}%", display.contrast * 100.0),
+        ))
+        .into()
+}
+
+/// Keeps the two dependent stereo position controls together within the settings callout.
+fn stereo_position_settings(display: DisplayPreferences) -> Element<'static, Message> {
+    Column::new()
+        .push(settings_heading("Stereo position"))
+        .push(
+            text("Midpoint (50%)")
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT)
+                .height(18.0),
+        )
+        .push(setting_slider(
+            display.pan_midpoint_db,
+            3.0..=24.0,
+            1.0,
+            Message::PanMidpoint,
+            format!("{:.0} dB", display.pan_midpoint_db),
+        ))
+        .push(
+            text("Edge (99%)")
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT)
+                .height(18.0),
+        )
+        .push(setting_slider(
+            display.pan_edge_db,
+            12.0..=60.0,
+            1.0,
+            Message::PanEdge,
+            format!("{:.0} dB", display.pan_edge_db),
+        ))
+        .into()
+}
+
 /// Builds a display preference toggle without creating a sound-parameter gesture.
 fn settings_check(label: &str, checked: bool, message: Option<Message>) -> Element<'_, Message> {
     container(
@@ -608,69 +673,4 @@ fn setting_slider(
         .height(28.0)
         .align_y(Alignment::Center)
         .into()
-}
-
-/// Measures worst-case numeric glyphs once per view so compact full names never depend on the current value.
-pub(super) fn compact_text_width(content: &str) -> f32 {
-    let paragraph =
-        <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::text::Text {
-            content,
-            bounds: Size::new(f32::INFINITY, 11.0),
-            size: 11.0.into(),
-            line_height: iced::advanced::text::LineHeight::Relative(1.0),
-            font: theme::MONO,
-            align_x: iced::advanced::text::Alignment::Center,
-            align_y: iced::alignment::Vertical::Center,
-            shaping: iced::advanced::text::Shaping::Basic,
-            wrapping: iced::advanced::text::Wrapping::None,
-        });
-    paragraph.min_width().ceil() + 4.0
-}
-
-/// Keeps compact values in their parameter domains while appending the chosen field identity.
-pub(super) fn format_compact_value(spec: ParameterSpec, normalized: f64, suffix: &str) -> String {
-    let value = spec.normalized_to_plain(normalized);
-    match spec.kind {
-        ParameterKind::BandGain if value <= -60.0 => format!("-inf{suffix}"),
-        ParameterKind::BandGain => format!("{value:+.1}{suffix}"),
-        ParameterKind::Width => format!("{value:.2}{suffix}"),
-        ParameterKind::Pan if value.round().abs() < 0.5 => format!("C{suffix}"),
-        ParameterKind::Pan => format!("{:.0}{}{suffix}", value.abs(), if value < 0.0 { "L" } else { "R" }),
-        _ => format_value(spec, normalized),
-    }
-}
-
-/// Formats band and header values using the same domains as their host metadata.
-pub(super) fn format_value(spec: ParameterSpec, normalized: f64) -> String {
-    let value = spec.normalized_to_plain(normalized);
-    match spec.kind {
-        ParameterKind::BandGain if value <= -60.0 => "-inf dB".into(),
-        ParameterKind::BandGain | ParameterKind::OutputGain => {
-            let value = if value.abs() < 0.05 { 0.0 } else { value };
-            format!("{value:.1} dB")
-        }
-        ParameterKind::Width => format!("{value:.2}"),
-        ParameterKind::Recovery => format!("{value:.0}%"),
-        ParameterKind::Pan if value.round().abs() < 0.5 => "C".into(),
-        ParameterKind::Pan => format!("{:.0}{}", value.abs(), if value < 0.0 { "L" } else { "R" }),
-        ParameterKind::Crossover => format_frequency(value),
-        ParameterKind::Switch => {
-            if value >= 0.5 {
-                "On".into()
-            } else {
-                "Off".into()
-            }
-        }
-    }
-}
-
-/// Formats the visible frequency ranges and marker labels without redundant trailing precision.
-pub(super) fn format_frequency(frequency: f64) -> String {
-    if frequency.round() < 1000.0 {
-        format!("{frequency:.0} Hz")
-    } else if frequency < 10_000.0 {
-        format!("{:.2} kHz", frequency * 0.001)
-    } else {
-        format!("{:.1} kHz", frequency * 0.001)
-    }
 }

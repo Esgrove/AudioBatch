@@ -68,14 +68,6 @@ mod native {
     /// Maximum component payload and its four-byte length prefix.
     const MAXIMUM_STATE_STREAM_BYTES: usize = 16_388;
 
-    /// Selects which real native callback removes the child, if any.
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    enum Mode {
-        Resize,
-        RemoveDuringEdit,
-        RemoveDuringResize,
-    }
-
     /// The application belongs to this executable, not to the packaged plugin.
     struct Application {
         /// All native operations use this actual main-thread application.
@@ -187,6 +179,14 @@ mod native {
         controller: ComPtr<IEditController>,
         /// Allows explicit close and Drop to share the same idempotent lifecycle.
         attached: bool,
+    }
+
+    /// Selects which real native callback removes the child, if any.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Mode {
+        Resize,
+        RemoveDuringEdit,
+        RemoveDuringResize,
     }
 
     impl Application {

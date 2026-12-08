@@ -24,6 +24,16 @@ pub struct LogicalSize {
     pub height: f64,
 }
 
+/// Component-lifetime editor choices shared only by UI and non-audio state callbacks.
+/// Size and layout snapshots are individually coherent and never require GUI ownership or dispatch.
+#[derive(Default)]
+pub struct EditorGeometry {
+    /// Last host-accepted logical dimensions, independent of section layout choices.
+    size: ArcSwap<LogicalSize>,
+    /// Last validated section layout and interaction choices, independent of native view lifetime.
+    preferences: ArcSwap<LayoutPreferences>,
+}
+
 impl LogicalSize {
     /// Checks the entire detached pair before state publication or native conversion.
     pub fn is_valid(self) -> bool {
@@ -63,16 +73,6 @@ impl Default for LogicalSize {
             height: f64::from(DEFAULT_EDITOR_SIZE.1),
         }
     }
-}
-
-/// Component-lifetime editor choices shared only by UI and non-audio state callbacks.
-/// Size and layout snapshots are individually coherent and never require GUI ownership or dispatch.
-#[derive(Default)]
-pub struct EditorGeometry {
-    /// Last host-accepted logical dimensions, independent of section layout choices.
-    size: ArcSwap<LogicalSize>,
-    /// Last validated section layout and interaction choices, independent of native view lifetime.
-    preferences: ArcSwap<LayoutPreferences>,
 }
 
 impl EditorGeometry {

@@ -27,6 +27,37 @@ use crate::record::AnalysisRecord;
 /// Smallest progress step that is published, so the receiver is not flooded with events.
 const PROGRESS_STEP: f32 = 0.02;
 
+/// A failure to create the normalization worker threads.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to create the normalization worker pool")]
+pub struct NormalizeCoordinatorError(#[source] pub rayon::ThreadPoolBuildError);
+
+/// Runs normalization in the background on a fixed-size worker pool.
+pub struct NormalizeCoordinator {
+    cache: Arc<AnalysisCache>,
+    pool: ThreadPool,
+    current_run: Arc<AtomicU64>,
+}
+
+/// Started normalization run and the event stream that belongs to it.
+pub struct NormalizeRun {
+    /// Generation used to reject events from superseded runs.
+    pub run_id: u64,
+    /// Events until all jobs finish or the caller stops listening.
+    pub receiver: Receiver<NormalizeEvent>,
+}
+
+/// State shared by the jobs of one run.
+struct RunContext {
+    run_id: u64,
+    current_run: Arc<AtomicU64>,
+    cache: Arc<AnalysisCache>,
+    options: NormalizationOptions,
+    sender: Sender<NormalizeEvent>,
+    pending: AtomicUsize,
+    total_files: usize,
+}
+
 /// Events of one normalization run, in the order they are published for each file.
 #[derive(Debug, Clone)]
 pub enum NormalizeEvent {
@@ -60,50 +91,6 @@ pub enum NormalizeEvent {
         /// Number of files in the run.
         total_files: usize,
     },
-}
-
-/// A failure to create the normalization worker threads.
-#[derive(Debug, thiserror::Error)]
-#[error("Failed to create the normalization worker pool")]
-pub struct NormalizeCoordinatorError(#[source] pub rayon::ThreadPoolBuildError);
-
-/// Runs normalization in the background on a fixed-size worker pool.
-pub struct NormalizeCoordinator {
-    cache: Arc<AnalysisCache>,
-    pool: ThreadPool,
-    current_run: Arc<AtomicU64>,
-}
-
-/// State shared by the jobs of one run.
-struct RunContext {
-    run_id: u64,
-    current_run: Arc<AtomicU64>,
-    cache: Arc<AnalysisCache>,
-    options: NormalizationOptions,
-    sender: Sender<NormalizeEvent>,
-    pending: AtomicUsize,
-    total_files: usize,
-}
-
-/// Started normalization run and the event stream that belongs to it.
-pub struct NormalizeRun {
-    /// Generation used to reject events from superseded runs.
-    pub run_id: u64,
-    /// Events until all jobs finish or the caller stops listening.
-    pub receiver: Receiver<NormalizeEvent>,
-}
-
-impl NormalizeEvent {
-    /// Returns the run the event belongs to.
-    #[must_use]
-    pub const fn run_id(&self) -> u64 {
-        match self {
-            Self::Started { run_id, .. }
-            | Self::Progress { run_id, .. }
-            | Self::Finished { run_id, .. }
-            | Self::Completed { run_id, .. } => *run_id,
-        }
-    }
 }
 
 impl NormalizeCoordinator {
@@ -190,6 +177,19 @@ impl RunContext {
                 run_id: self.run_id,
                 total_files: self.total_files,
             });
+        }
+    }
+}
+
+impl NormalizeEvent {
+    /// Returns the run the event belongs to.
+    #[must_use]
+    pub const fn run_id(&self) -> u64 {
+        match self {
+            Self::Started { run_id, .. }
+            | Self::Progress { run_id, .. }
+            | Self::Finished { run_id, .. }
+            | Self::Completed { run_id, .. } => *run_id,
         }
     }
 }

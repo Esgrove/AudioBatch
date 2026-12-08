@@ -78,28 +78,6 @@ define_class!(
     }
 );
 
-impl RecordingView {
-    /// Creates an empty recording view with the given frame on the main thread.
-    fn create(marker: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let view = Self::alloc(marker).set_ivars(RefCell::new(Vec::new()));
-        // SAFETY: `initWithFrame:` is the designated `NSView` initializer, and the ivars are set above.
-        unsafe { msg_send![super(view), initWithFrame: frame] }
-    }
-
-    /// Records one key message instead of passing it further up to the window.
-    fn record(&self, event: &NSEvent, pressed: bool) {
-        self.ivars().borrow_mut().push(ReceivedKey {
-            key_code: event.keyCode(),
-            pressed,
-        });
-    }
-
-    /// Returns and clears the keys received since the previous call.
-    fn take(&self) -> Vec<ReceivedKey> {
-        std::mem::take(&mut *self.ivars().borrow_mut())
-    }
-}
-
 /// Private application belongs to this executable and stays on `AppKit`'s real main thread.
 struct Application(Retained<NSApplication>);
 
@@ -133,32 +111,25 @@ struct Editor<'a> {
     created: bool,
 }
 
-impl Watchdog {
-    /// Starts before native loading so even a blocked ABI call fails instead of hanging indefinitely.
-    fn start() -> Result<Self> {
-        let (finished, receiver) = mpsc::channel();
-        let worker = thread::Builder::new()
-            .name("clap-editor-watchdog".into())
-            .spawn(move || {
-                if receiver.recv_timeout(PROCESS_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
-                    eprintln!("CASE_FAILED native-clap-editor exceeded its internal 30-second deadline");
-                    std::process::abort();
-                }
-            })?;
-        Ok(Self {
-            finished,
-            worker: Some(worker),
-        })
+impl RecordingView {
+    /// Creates an empty recording view with the given frame on the main thread.
+    fn create(marker: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+        let view = Self::alloc(marker).set_ivars(RefCell::new(Vec::new()));
+        // SAFETY: `initWithFrame:` is the designated `NSView` initializer, and the ivars are set above.
+        unsafe { msg_send![super(view), initWithFrame: frame] }
     }
-}
 
-impl Drop for Watchdog {
-    /// Cancels and joins after the main thread has completed native teardown or returned an ordinary error.
-    fn drop(&mut self) {
-        let _ = self.finished.send(());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+    /// Records one key message instead of passing it further up to the window.
+    fn record(&self, event: &NSEvent, pressed: bool) {
+        self.ivars().borrow_mut().push(ReceivedKey {
+            key_code: event.keyCode(),
+            pressed,
+        });
+    }
+
+    /// Returns and clears the keys received since the previous call.
+    fn take(&self) -> Vec<ReceivedKey> {
+        std::mem::take(&mut *self.ivars().borrow_mut())
     }
 }
 
@@ -210,6 +181,35 @@ impl Application {
         }
         ensure!(ready(), "timed out waiting for {description}");
         Ok(())
+    }
+}
+
+impl Watchdog {
+    /// Starts before native loading so even a blocked ABI call fails instead of hanging indefinitely.
+    fn start() -> Result<Self> {
+        let (finished, receiver) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("clap-editor-watchdog".into())
+            .spawn(move || {
+                if receiver.recv_timeout(PROCESS_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    eprintln!("CASE_FAILED native-clap-editor exceeded its internal 30-second deadline");
+                    std::process::abort();
+                }
+            })?;
+        Ok(Self {
+            finished,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for Watchdog {
+    /// Cancels and joins after the main thread has completed native teardown or returned an ordinary error.
+    fn drop(&mut self) {
+        let _ = self.finished.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -339,6 +339,79 @@ impl Drop for Editor<'_> {
     fn drop(&mut self) {
         self.destroy();
     }
+}
+
+/// Runs an initial open and two independent reopen lifetimes on the same real packaged CLAP instance.
+pub fn run(bundle: &Path) -> Result<()> {
+    let watchdog = Watchdog::start()?;
+    let bundle = host::checked_bundle(bundle)?;
+    let marker = MainThreadMarker::new().context("clap_editor requires `AppKit`'s real main thread")?;
+    let application = Application::start(marker);
+    let delegate = application.0.delegate();
+    let parent = Parent::create(marker);
+    let mut instance = host::load(&bundle)?;
+    println!("CASE_BEGIN native-clap-editor bundle={}", bundle.display());
+    for iteration in 0..3 {
+        let size = GuiSize {
+            width: 1000 + iteration * 64,
+            height: 764 + iteration * 32,
+        };
+        let resized = GuiSize {
+            width: size.width + 48,
+            height: size.height + 24,
+        };
+        ensure!(
+            parent.view.subviews().count() == 0,
+            "previous lifetime left a native child"
+        );
+        let mut editor = Editor::open(&mut instance, &parent, size)?;
+        let child = parent.child()?;
+        application.settle(editor.instance)?;
+        let initially_hidden = child.isHidden();
+        println!("native-clap-editor iteration={iteration} attached_hidden={initially_hidden}");
+        ensure!(matches_size(&child, size), "native attachment ignored pre-parent size");
+        visibility(&application, &mut editor, &child, true)?;
+        visibility(&application, &mut editor, &child, false)?;
+        visibility(&application, &mut editor, &child, true)?;
+        parent.resize(resized);
+        editor
+            .gui
+            .set_size(&editor.instance.plugin_handle(), resized)
+            .context("visible gui.set_size")?;
+        editor.verify_size(resized)?;
+        application.until(
+            editor.instance,
+            || matches_size(&child, resized),
+            "native child resized",
+        )?;
+        ensure!(!child.isHidden(), "resizing hid the native child");
+        editor.destroy();
+        ensure!(
+            parent.detached(&child),
+            "gui.destroy returned before native child detachment"
+        );
+        application.settle(editor.instance)?;
+        ensure!(
+            parent.detached(&child),
+            "deferred native work reattached a destroyed child"
+        );
+        ensure!(
+            application.0.delegate() == delegate,
+            "plugin replaced the host application delegate"
+        );
+        println!(
+            "native-clap-editor iteration={iteration} show=visible hide=hidden reshow=visible size={}x{} resize={}x{} destroy=detached",
+            size.width, size.height, resized.width, resized.height
+        );
+    }
+    key_ownership(&application, &mut instance, &parent)?;
+    drop(instance);
+    drop(parent);
+    application.pump();
+    drop(application);
+    drop(watchdog);
+    println!("CASE_OK native-clap-editor opens=3 reopens=2");
+    Ok(())
 }
 
 /// Checks real native point geometry with only the existing half-point rounding allowance, never pixels.
@@ -498,78 +571,5 @@ fn key_ownership(application: &Application, instance: &mut host::Instance, paren
     editor.destroy();
     application.settle(editor.instance)?;
     println!("native-clap-editor keys space=host cmd-z=editor tab=editor numeric-digit=editor");
-    Ok(())
-}
-
-/// Runs an initial open and two independent reopen lifetimes on the same real packaged CLAP instance.
-pub fn run(bundle: &Path) -> Result<()> {
-    let watchdog = Watchdog::start()?;
-    let bundle = host::checked_bundle(bundle)?;
-    let marker = MainThreadMarker::new().context("clap_editor requires `AppKit`'s real main thread")?;
-    let application = Application::start(marker);
-    let delegate = application.0.delegate();
-    let parent = Parent::create(marker);
-    let mut instance = host::load(&bundle)?;
-    println!("CASE_BEGIN native-clap-editor bundle={}", bundle.display());
-    for iteration in 0..3 {
-        let size = GuiSize {
-            width: 1000 + iteration * 64,
-            height: 764 + iteration * 32,
-        };
-        let resized = GuiSize {
-            width: size.width + 48,
-            height: size.height + 24,
-        };
-        ensure!(
-            parent.view.subviews().count() == 0,
-            "previous lifetime left a native child"
-        );
-        let mut editor = Editor::open(&mut instance, &parent, size)?;
-        let child = parent.child()?;
-        application.settle(editor.instance)?;
-        let initially_hidden = child.isHidden();
-        println!("native-clap-editor iteration={iteration} attached_hidden={initially_hidden}");
-        ensure!(matches_size(&child, size), "native attachment ignored pre-parent size");
-        visibility(&application, &mut editor, &child, true)?;
-        visibility(&application, &mut editor, &child, false)?;
-        visibility(&application, &mut editor, &child, true)?;
-        parent.resize(resized);
-        editor
-            .gui
-            .set_size(&editor.instance.plugin_handle(), resized)
-            .context("visible gui.set_size")?;
-        editor.verify_size(resized)?;
-        application.until(
-            editor.instance,
-            || matches_size(&child, resized),
-            "native child resized",
-        )?;
-        ensure!(!child.isHidden(), "resizing hid the native child");
-        editor.destroy();
-        ensure!(
-            parent.detached(&child),
-            "gui.destroy returned before native child detachment"
-        );
-        application.settle(editor.instance)?;
-        ensure!(
-            parent.detached(&child),
-            "deferred native work reattached a destroyed child"
-        );
-        ensure!(
-            application.0.delegate() == delegate,
-            "plugin replaced the host application delegate"
-        );
-        println!(
-            "native-clap-editor iteration={iteration} show=visible hide=hidden reshow=visible size={}x{} resize={}x{} destroy=detached",
-            size.width, size.height, resized.width, resized.height
-        );
-    }
-    key_ownership(&application, &mut instance, &parent)?;
-    drop(instance);
-    drop(parent);
-    application.pump();
-    drop(application);
-    drop(watchdog);
-    println!("CASE_OK native-clap-editor opens=3 reopens=2");
     Ok(())
 }

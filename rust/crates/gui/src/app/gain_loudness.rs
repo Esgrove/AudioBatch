@@ -16,6 +16,16 @@ use super::AppView;
 /// Waits for a gain gesture to settle before starting another full-file read.
 const DEBOUNCE: Duration = Duration::from_millis(350);
 
+/// Owns a single admitted reader, its latest desired replacement, and one completed result or failure.
+#[derive(Default)]
+pub(super) struct GainPrediction {
+    desired: Option<PredictionKey>,
+    changed_at: Option<Instant>,
+    active: Option<Arc<AtomicBool>>,
+    completed: Option<(PredictionKey, Option<GainLoudness>)>,
+    pub(super) stopped: bool,
+}
+
 /// Captures source and gain authority without cloning waveform or spectral data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PredictionKey {
@@ -25,16 +35,6 @@ struct PredictionKey {
     source: Option<SourceIdentity>,
     generation: u64,
     gain_bits: u32,
-}
-
-/// Owns a single admitted reader, its latest desired replacement, and one completed result or failure.
-#[derive(Default)]
-pub(super) struct GainPrediction {
-    desired: Option<PredictionKey>,
-    changed_at: Option<Instant>,
-    active: Option<Arc<AtomicBool>>,
-    completed: Option<(PredictionKey, Option<GainLoudness>)>,
-    pub(super) stopped: bool,
 }
 
 impl GainPrediction {

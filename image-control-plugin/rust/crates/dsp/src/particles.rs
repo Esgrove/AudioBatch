@@ -31,41 +31,6 @@ const FREQUENCY_STOPS: [(f64, [f32; 3]); 11] = [
     (20_000.0, [0.95, 0.3, 1.0]),
 ];
 
-/// Frequency-palette or phase-coherence coloring, both expressed in linear light.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ColorMode {
-    /// Reference bass-red to treble-violet palette.
-    #[default]
-    Frequency,
-    /// In-phase blue through opposite-polarity red.
-    Phase,
-}
-
-/// Horizontal projection shared with frequency-axis overlays.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum FrequencyScale {
-    /// Equal horizontal width for each octave.
-    #[default]
-    Logarithmic,
-    /// HTK mel projection with reduced low-frequency width.
-    Mel,
-}
-
-impl FrequencyScale {
-    /// Projects a finite positive frequency onto the 20 Hz through 20 kHz axis without clamping.
-    /// This pure helper is shared by worker particles, editor overlays, and input geometry.
-    #[must_use]
-    pub fn normalized(self, frequency: f64) -> f64 {
-        frequency_to_share(frequency, self)
-    }
-
-    /// Inverts the axis share without clamping, so overlays and hit testing share particle geometry.
-    #[must_use]
-    pub fn frequency(self, normalized: f64) -> f64 {
-        share_to_frequency(normalized, self)
-    }
-}
-
 /// Finite, range-validated settings applied only to worker-side display construction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplaySettings {
@@ -85,12 +50,6 @@ pub struct SpatialParticle {
     size: f32,
 }
 
-/// Reusable observations retained until every tier due at the shared deadline is known.
-struct PendingFrame {
-    points: Vec<(SpectralPoint, f32)>,
-    frame_seconds: f64,
-}
-
 /// Worker-owned particle builder. No graphics context, locks, or host/plugin interfaces are involved.
 pub struct ParticleBuilder {
     settings: DisplaySettings,
@@ -103,6 +62,32 @@ pub struct ParticleBuilder {
     reference_decibels: f32,
     last_end_seconds: f64,
     pending_end_seconds: f64,
+}
+
+/// Reusable observations retained until every tier due at the shared deadline is known.
+struct PendingFrame {
+    points: Vec<(SpectralPoint, f32)>,
+    frame_seconds: f64,
+}
+
+/// Frequency-palette or phase-coherence coloring, both expressed in linear light.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ColorMode {
+    /// Reference bass-red to treble-violet palette.
+    #[default]
+    Frequency,
+    /// In-phase blue through opposite-polarity red.
+    Phase,
+}
+
+/// Horizontal projection shared with frequency-axis overlays.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum FrequencyScale {
+    /// Equal horizontal width for each octave.
+    #[default]
+    Logarithmic,
+    /// HTK mel projection with reduced low-frequency width.
+    Mel,
 }
 
 impl Default for DisplaySettings {
@@ -386,6 +371,21 @@ impl ParticleBuilder {
             self.collected.extend_from_slice(&self.projected);
         }
         self.pending_order.clear();
+    }
+}
+
+impl FrequencyScale {
+    /// Projects a finite positive frequency onto the 20 Hz through 20 kHz axis without clamping.
+    /// This pure helper is shared by worker particles, editor overlays, and input geometry.
+    #[must_use]
+    pub fn normalized(self, frequency: f64) -> f64 {
+        frequency_to_share(frequency, self)
+    }
+
+    /// Inverts the axis share without clamping, so overlays and hit testing share particle geometry.
+    #[must_use]
+    pub fn frequency(self, normalized: f64) -> f64 {
+        share_to_frequency(normalized, self)
     }
 }
 

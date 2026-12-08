@@ -50,13 +50,6 @@ unsafe impl Send for PlugFrame {}
 // SAFETY: Shared references only read `targets` on the UI thread after `UiThread::current()` succeeds.
 unsafe impl Sync for PlugFrame {}
 
-#[expect(
-    clippy::non_send_fields_in_send_ty,
-    reason = "the carrier only moves the weak handles to the UI thread to drop them there"
-)]
-// SAFETY: `FrameTargets` is never dereferenced off the UI thread and is dropped only when `UiThread::is_current()`.
-unsafe impl Send for DropTargetsOnUi {}
-
 impl PlugFrame {
     /// Creates the frame of a view shown in a window.
     pub(super) const fn new(
@@ -116,6 +109,13 @@ impl Drop for PlugFrame {
         }
     }
 }
+
+#[expect(
+    clippy::non_send_fields_in_send_ty,
+    reason = "the carrier only moves the weak handles to the UI thread to drop them there"
+)]
+// SAFETY: `FrameTargets` is never dereferenced off the UI thread and is dropped only when `UiThread::is_current()`.
+unsafe impl Send for DropTargetsOnUi {}
 
 impl Drop for DropTargetsOnUi {
     fn drop(&mut self) {

@@ -34,6 +34,56 @@ const MARKERS_BASE64: GeneralPurpose = GeneralPurpose::new(
     GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
 );
 
+/// BPM lock status. True means the beatgrid is locked.
+///
+/// <https://support.serato.com/hc/en-us/articles/235214887-Lock-Beatgrids>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BpmLock {
+    /// True when the lock is enabled.
+    pub enabled: bool,
+}
+
+/// RGB color of the track, a cue point, or a loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    /// Red component.
+    pub red: u8,
+    /// Green component.
+    pub green: u8,
+    /// Blue component.
+    pub blue: u8,
+}
+
+/// A cue point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cue {
+    /// Zero-based cue number.
+    pub index: u8,
+    /// Position in milliseconds.
+    pub position: u32,
+    /// Display color.
+    pub color: Color,
+    /// Exact source label, possibly empty or whitespace.
+    pub name: String,
+}
+
+/// A saved loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loop {
+    /// Zero-based loop number.
+    pub index: u8,
+    /// Signed start position in milliseconds, including loops that begin before the audio.
+    pub start_position: i32,
+    /// Signed end position in milliseconds.
+    pub end_position: i32,
+    /// Display color.
+    pub color: Color,
+    /// True when the loop is locked.
+    pub locked: bool,
+    /// Name, possibly empty.
+    pub name: String,
+}
+
 /// A malformed Markers2 wrapper, payload, or known entry.
 #[derive(Debug, thiserror::Error)]
 pub enum MarkersError {
@@ -143,54 +193,176 @@ pub enum Markers {
     Loop(Loop),
 }
 
-/// BPM lock status. True means the beatgrid is locked.
-///
-/// <https://support.serato.com/hc/en-us/articles/235214887-Lock-Beatgrids>
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BpmLock {
-    /// True when the lock is enabled.
-    pub enabled: bool,
+impl BpmLock {
+    /// Parses a BPM lock entry, a single boolean byte.
+    const fn load(data: &[u8]) -> Result<Self, MarkersError> {
+        match data {
+            [value @ 0..=1] => Ok(Self { enabled: *value != 0 }),
+            [value] => Err(MarkersError::InvalidLock { value: *value }),
+            _ => Err(MarkersError::BpmLockLength { length: data.len() }),
+        }
+    }
 }
 
-/// RGB color of the track, a cue point, or a loop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Color {
-    /// Red component.
-    pub red: u8,
-    /// Green component.
-    pub green: u8,
-    /// Blue component.
-    pub blue: u8,
+impl Display for BpmLock {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        write!(formatter, "BPM Lock: {}", self.enabled)
+    }
 }
 
-/// A cue point.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cue {
-    /// Zero-based cue number.
-    pub index: u8,
-    /// Position in milliseconds.
-    pub position: u32,
-    /// Display color.
-    pub color: Color,
-    /// Exact source label, possibly empty or whitespace.
-    pub name: String,
+impl Color {
+    /// Creates a color from RGB bytes.
+    #[must_use]
+    pub const fn new(bytes: [u8; 3]) -> Self {
+        let [red, green, blue] = bytes;
+        Self { red, green, blue }
+    }
+
+    /// Creates a color from ARGB bytes, ignoring the alpha channel.
+    #[must_use]
+    pub const fn new_argb(bytes: [u8; 4]) -> Self {
+        let [_, red, green, blue] = bytes;
+        Self { red, green, blue }
+    }
+
+    /// Parses a track color entry of four bytes, where the first byte is ignored.
+    fn load(data: &[u8]) -> Result<Self, MarkersError> {
+        let bytes: [u8; 4] = data.try_into().map_err(|source| MarkersError::ColorLength {
+            length: data.len(),
+            source,
+        })?;
+        Ok(Self::new_argb(bytes))
+    }
+
+    /// Returns the color as a `0xRRGGBB` value.
+    #[must_use]
+    pub const fn to_rgb_u32(self) -> u32 {
+        ((self.red as u32) << 16) | ((self.green as u32) << 8) | self.blue as u32
+    }
 }
 
-/// A saved loop.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Loop {
-    /// Zero-based loop number.
-    pub index: u8,
-    /// Signed start position in milliseconds, including loops that begin before the audio.
-    pub start_position: i32,
-    /// Signed end position in milliseconds.
-    pub end_position: i32,
-    /// Display color.
-    pub color: Color,
-    /// True when the loop is locked.
-    pub locked: bool,
-    /// Name, possibly empty.
-    pub name: String,
+impl Display for Color {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        write!(formatter, "[{},{},{}]", self.red, self.green, self.blue)
+    }
+}
+
+impl Cue {
+    /// Parses a cue point entry.
+    ///
+    /// | Offset |            Length | Raw Value     | Decoded   | Type                    | Description
+    /// | ------ | ----------------- | ------------- | --------- | ----------------------- | -----------
+    /// | `00`   |              `01` | `00`          |           |                         |
+    /// | `01`   |              `01` | `00`          | 0         | `uint8_t`               | Index
+    /// | `02`   |              `04` | `00 00 00 00` | 0         | `uint32_t`              | Position in ms
+    /// | `06`   |              `01` | `00`          |           |                         |
+    /// | `07`   |              `03` | `cc 00 00`    | `#CC0000` | 3-byte RGB value        | Color
+    /// | `0a`   |              `02` | `00 00`       |           |                         |
+    /// | `0c`   | `01` <= X <= `33` | `00`          | ``        | UTF-8 (null-terminated) | Name
+    ///
+    fn load(data: &[u8]) -> Result<Self, MarkersError> {
+        if data.len() < 13 {
+            return Err(MarkersError::CueLength { length: data.len() });
+        }
+        let mut cursor = Cursor::new(data);
+        cursor.set_position(1);
+        let index = cursor.read_u8()?;
+        let position = cursor.read_u32::<BigEndian>()?;
+        cursor.set_position(cursor.position() + 1);
+        let mut color = [0; 3];
+        cursor.read_exact(&mut color)?;
+        cursor.set_position(cursor.position() + 2);
+        let name = marker_name(data.get(12..).ok_or(MarkersError::CueLength { length: data.len() })?)?;
+        Ok(Self {
+            index,
+            position,
+            color: Color::new(color),
+            name,
+        })
+    }
+}
+
+impl Display for Cue {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        let seconds = f64::from(self.position) / 1000.0;
+        let name = if self.name.is_empty() {
+            format_position_timestamp(self.position)
+        } else {
+            self.name.clone()
+        };
+        write!(
+            formatter,
+            "Cue {}: {:<12} {seconds:>7.3}s",
+            u16::from(self.index) + 1,
+            name
+        )
+    }
+}
+
+impl Loop {
+    /// Parses a saved loop entry.
+    ///
+    /// | Offset   |              Length | Raw Value     | Decoded   | Type                    | Description
+    /// | -------- | ------------------- | ------------- | --------- | ----------------------- | -----------
+    /// | `00`     |                `01` | `00`          |           |                         |
+    /// | `01`     |                `01` | `00`          | 0         | `uint8_t`               | Index
+    /// | `02`     |                `04` | `00 00 00 00` | 0         | `int32_t`               | Start Position in milliseconds
+    /// | `06`     |                `04` | `00 00 08 26` | 2086      | `int32_t`               | End Position in milliseconds
+    /// | `0a`     |                `04` | `ff ff ff ff` |           |                         |
+    /// | `0e`     |                `04` | `00 27 aa e1` | `#27aae1` | 4-byte ARGB value       | Color
+    /// | `12`     |                `01` | `00`          |           |                         |
+    /// | `13`     |                `01` | `00`          | False     | `uint8_t` (boolean)     | Locked
+    /// | `14`     | `01` <= X <= `7fec` | `00`          | ``        | UTF-8 (null-terminated) | Name
+    ///
+    fn load(data: &[u8]) -> Result<Self, MarkersError> {
+        if data.len() < 21 {
+            return Err(MarkersError::LoopLength { length: data.len() });
+        }
+        let mut cursor = Cursor::new(data);
+        cursor.set_position(1);
+        let index = cursor.read_u8()?;
+        let start_position = cursor.read_i32::<BigEndian>()?;
+        let end_position = cursor.read_i32::<BigEndian>()?;
+        if end_position < start_position {
+            return Err(MarkersError::ReversedLoop);
+        }
+        cursor.set_position(cursor.position() + 4);
+        let mut color = [0; 4];
+        cursor.read_exact(&mut color)?;
+        cursor.set_position(cursor.position() + 1);
+        let locked = BpmLock::load(&[cursor.read_u8()?])?.enabled;
+        let name = marker_name(data.get(20..).ok_or(MarkersError::LoopLength { length: data.len() })?)?;
+        Ok(Self {
+            index,
+            start_position,
+            end_position,
+            color: Color::new_argb(color),
+            locked,
+            name,
+        })
+    }
+}
+
+impl Display for Loop {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        let name = if self.name.is_empty() {
+            format!(
+                "{}{}",
+                if self.start_position < 0 { "-" } else { "" },
+                format_position_timestamp(self.start_position.unsigned_abs())
+            )
+        } else {
+            self.name.clone()
+        };
+        write!(
+            formatter,
+            "Loop {}: {name} [{:.2}s - {:.2}s] {}",
+            u16::from(self.index) + 1,
+            f64::from(self.start_position) / 1000.0,
+            f64::from(self.end_position) / 1000.0,
+            if self.locked { "locked" } else { "unlocked" }
+        )
+    }
 }
 
 impl Markers {
@@ -409,178 +581,6 @@ impl Display for Markers {
             Self::Cue(cue) => write!(formatter, "{cue}"),
             Self::Loop(saved_loop) => write!(formatter, "{saved_loop}"),
         }
-    }
-}
-
-impl BpmLock {
-    /// Parses a BPM lock entry, a single boolean byte.
-    const fn load(data: &[u8]) -> Result<Self, MarkersError> {
-        match data {
-            [value @ 0..=1] => Ok(Self { enabled: *value != 0 }),
-            [value] => Err(MarkersError::InvalidLock { value: *value }),
-            _ => Err(MarkersError::BpmLockLength { length: data.len() }),
-        }
-    }
-}
-
-impl Display for BpmLock {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        write!(formatter, "BPM Lock: {}", self.enabled)
-    }
-}
-
-impl Color {
-    /// Creates a color from RGB bytes.
-    #[must_use]
-    pub const fn new(bytes: [u8; 3]) -> Self {
-        let [red, green, blue] = bytes;
-        Self { red, green, blue }
-    }
-
-    /// Creates a color from ARGB bytes, ignoring the alpha channel.
-    #[must_use]
-    pub const fn new_argb(bytes: [u8; 4]) -> Self {
-        let [_, red, green, blue] = bytes;
-        Self { red, green, blue }
-    }
-
-    /// Parses a track color entry of four bytes, where the first byte is ignored.
-    fn load(data: &[u8]) -> Result<Self, MarkersError> {
-        let bytes: [u8; 4] = data.try_into().map_err(|source| MarkersError::ColorLength {
-            length: data.len(),
-            source,
-        })?;
-        Ok(Self::new_argb(bytes))
-    }
-
-    /// Returns the color as a `0xRRGGBB` value.
-    #[must_use]
-    pub const fn to_rgb_u32(self) -> u32 {
-        ((self.red as u32) << 16) | ((self.green as u32) << 8) | self.blue as u32
-    }
-}
-
-impl Display for Color {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        write!(formatter, "[{},{},{}]", self.red, self.green, self.blue)
-    }
-}
-
-impl Cue {
-    /// Parses a cue point entry.
-    ///
-    /// | Offset |            Length | Raw Value     | Decoded   | Type                    | Description
-    /// | ------ | ----------------- | ------------- | --------- | ----------------------- | -----------
-    /// | `00`   |              `01` | `00`          |           |                         |
-    /// | `01`   |              `01` | `00`          | 0         | `uint8_t`               | Index
-    /// | `02`   |              `04` | `00 00 00 00` | 0         | `uint32_t`              | Position in ms
-    /// | `06`   |              `01` | `00`          |           |                         |
-    /// | `07`   |              `03` | `cc 00 00`    | `#CC0000` | 3-byte RGB value        | Color
-    /// | `0a`   |              `02` | `00 00`       |           |                         |
-    /// | `0c`   | `01` <= X <= `33` | `00`          | ``        | UTF-8 (null-terminated) | Name
-    ///
-    fn load(data: &[u8]) -> Result<Self, MarkersError> {
-        if data.len() < 13 {
-            return Err(MarkersError::CueLength { length: data.len() });
-        }
-        let mut cursor = Cursor::new(data);
-        cursor.set_position(1);
-        let index = cursor.read_u8()?;
-        let position = cursor.read_u32::<BigEndian>()?;
-        cursor.set_position(cursor.position() + 1);
-        let mut color = [0; 3];
-        cursor.read_exact(&mut color)?;
-        cursor.set_position(cursor.position() + 2);
-        let name = marker_name(data.get(12..).ok_or(MarkersError::CueLength { length: data.len() })?)?;
-        Ok(Self {
-            index,
-            position,
-            color: Color::new(color),
-            name,
-        })
-    }
-}
-
-impl Display for Cue {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        let seconds = f64::from(self.position) / 1000.0;
-        let name = if self.name.is_empty() {
-            format_position_timestamp(self.position)
-        } else {
-            self.name.clone()
-        };
-        write!(
-            formatter,
-            "Cue {}: {:<12} {seconds:>7.3}s",
-            u16::from(self.index) + 1,
-            name
-        )
-    }
-}
-
-impl Loop {
-    /// Parses a saved loop entry.
-    ///
-    /// | Offset   |              Length | Raw Value     | Decoded   | Type                    | Description
-    /// | -------- | ------------------- | ------------- | --------- | ----------------------- | -----------
-    /// | `00`     |                `01` | `00`          |           |                         |
-    /// | `01`     |                `01` | `00`          | 0         | `uint8_t`               | Index
-    /// | `02`     |                `04` | `00 00 00 00` | 0         | `int32_t`               | Start Position in milliseconds
-    /// | `06`     |                `04` | `00 00 08 26` | 2086      | `int32_t`               | End Position in milliseconds
-    /// | `0a`     |                `04` | `ff ff ff ff` |           |                         |
-    /// | `0e`     |                `04` | `00 27 aa e1` | `#27aae1` | 4-byte ARGB value       | Color
-    /// | `12`     |                `01` | `00`          |           |                         |
-    /// | `13`     |                `01` | `00`          | False     | `uint8_t` (boolean)     | Locked
-    /// | `14`     | `01` <= X <= `7fec` | `00`          | ``        | UTF-8 (null-terminated) | Name
-    ///
-    fn load(data: &[u8]) -> Result<Self, MarkersError> {
-        if data.len() < 21 {
-            return Err(MarkersError::LoopLength { length: data.len() });
-        }
-        let mut cursor = Cursor::new(data);
-        cursor.set_position(1);
-        let index = cursor.read_u8()?;
-        let start_position = cursor.read_i32::<BigEndian>()?;
-        let end_position = cursor.read_i32::<BigEndian>()?;
-        if end_position < start_position {
-            return Err(MarkersError::ReversedLoop);
-        }
-        cursor.set_position(cursor.position() + 4);
-        let mut color = [0; 4];
-        cursor.read_exact(&mut color)?;
-        cursor.set_position(cursor.position() + 1);
-        let locked = BpmLock::load(&[cursor.read_u8()?])?.enabled;
-        let name = marker_name(data.get(20..).ok_or(MarkersError::LoopLength { length: data.len() })?)?;
-        Ok(Self {
-            index,
-            start_position,
-            end_position,
-            color: Color::new_argb(color),
-            locked,
-            name,
-        })
-    }
-}
-
-impl Display for Loop {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        let name = if self.name.is_empty() {
-            format!(
-                "{}{}",
-                if self.start_position < 0 { "-" } else { "" },
-                format_position_timestamp(self.start_position.unsigned_abs())
-            )
-        } else {
-            self.name.clone()
-        };
-        write!(
-            formatter,
-            "Loop {}: {name} [{:.2}s - {:.2}s] {}",
-            u16::from(self.index) + 1,
-            f64::from(self.start_position) / 1000.0,
-            f64::from(self.end_position) / 1000.0,
-            if self.locked { "locked" } else { "unlocked" }
-        )
     }
 }
 

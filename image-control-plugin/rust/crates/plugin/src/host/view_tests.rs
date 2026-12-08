@@ -17,6 +17,174 @@ use crate::editor::{EditorState, Message};
 use crate::host::component::Component;
 use crate::params::{GAIN_PARAMETER, Snapshot, band_parameter_id};
 
+const REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl {
+    base: FUnknownVtbl {
+        queryInterface: reference_query,
+        addRef: reference_add,
+        release: reference_release,
+    },
+    beginEdit: reference_edit,
+    performEdit: reference_perform,
+    endEdit: reference_edit,
+    restartComponent: reference_restart,
+};
+
+/// A real frame synchronously reenters view removal while the binding's host callback guard is active.
+struct RemovalFrame(Rc<Cell<Option<tresult>>>);
+
+/// A bounded read-only host stream supplies independently authored state through the production component ABI.
+struct StateStream(RefCell<Cursor<Vec<u8>>>);
+
+/// Host observations remain accessible after every temporary COM owner has been released.
+#[derive(Default)]
+struct Evidence {
+    events: RefCell<Vec<(u32, Option<f64>, bool)>>,
+    dirty: Cell<usize>,
+    dirty_threads: RefCell<Vec<ThreadId>>,
+    restore_at: Cell<Option<RestoreAt>>,
+}
+
+/// A real COM host supports dirty notifications separately from sound gestures.
+struct Handler {
+    component: std::rc::Weak<Component>,
+    evidence: Rc<Evidence>,
+}
+
+/// Keeps the host editor state and its native update owner alive without a child window or GPU.
+struct EditorFixture {
+    /// Editor state exercised by the host callback tests.
+    editor: EditorState,
+    /// Update state retained by the weak host binding.
+    updates: Rc<ViewUpdates>,
+}
+
+/// A live raw ABI fixture owns its storage in the test, so callbacks can observe locks without blocking or panicking.
+#[repr(C)]
+struct ReferenceHandler {
+    interface: IComponentHandler,
+    component: Rc<Component>,
+    references: Cell<u32>,
+    added: Cell<usize>,
+    blocked: Cell<bool>,
+}
+
+/// Selects one synchronous host callback for a single valid component recall.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RestoreAt {
+    Begin(u32),
+    Perform(u32),
+    End(u32),
+}
+
+impl Class for RemovalFrame {
+    type Interfaces = (IPlugFrame,);
+}
+
+impl vst3::Steinberg::IPlugFrameTrait for RemovalFrame {
+    unsafe fn resizeView(&self, view: *mut IPlugView, _: *mut ViewRect) -> tresult {
+        // SAFETY: the binding passes the live owner-thread view retained by the test throughout this callback.
+        let view = unsafe { ComRef::from_raw(view) }.expect("live reentrant view");
+        // SAFETY: reentrant removal uses the same live interface and lets its platform admission rule decide.
+        self.0.set(Some(unsafe { view.removed() }));
+        kResultOk
+    }
+}
+
+impl Class for StateStream {
+    type Interfaces = (IBStream,);
+}
+
+impl IBStreamTrait for StateStream {
+    unsafe fn read(&self, buffer: *mut c_void, count: i32, read: *mut i32) -> tresult {
+        let Ok(count) = usize::try_from(count) else {
+            return kInvalidArgument;
+        };
+        if buffer.is_null() || count > 4096 || read.is_null() {
+            return kInvalidArgument;
+        }
+        // SAFETY: the component supplies count writable bytes and a writable transfer count for this call.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(buffer.cast::<u8>(), count) };
+        let count = self.0.borrow_mut().read(bytes).expect("in-memory stream read");
+        // SAFETY: the validated transfer slot remains writable and count is bounded above.
+        unsafe { read.write(i32::try_from(count).expect("bounded state transfer")) };
+        kResultOk
+    }
+    unsafe fn write(&self, _: *mut c_void, _: i32, _: *mut i32) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn seek(&self, _: i64, _: i32, _: *mut i64) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn tell(&self, _: *mut i64) -> tresult {
+        kNotImplemented
+    }
+}
+
+impl Handler {
+    /// Consumes the scripted recall before entering production state code, allowing recursive host callbacks.
+    fn restore_at(&self, phase: RestoreAt) {
+        if self.evidence.restore_at.get() == Some(phase) {
+            self.evidence.restore_at.set(None);
+            restore(&self.component.upgrade().expect("live component"));
+        }
+    }
+}
+
+impl Class for Handler {
+    type Interfaces = (IComponentHandler, IComponentHandler2);
+}
+
+impl IComponentHandlerTrait for Handler {
+    unsafe fn beginEdit(&self, id: u32) -> tresult {
+        self.evidence.events.borrow_mut().push((id, None, true));
+        self.restore_at(RestoreAt::Begin(id));
+        kResultOk
+    }
+    unsafe fn performEdit(&self, id: u32, value: f64) -> tresult {
+        self.evidence.events.borrow_mut().push((id, Some(value), false));
+        self.restore_at(RestoreAt::Perform(id));
+        kResultOk
+    }
+    unsafe fn endEdit(&self, id: u32) -> tresult {
+        self.evidence.events.borrow_mut().push((id, None, false));
+        self.restore_at(RestoreAt::End(id));
+        kResultOk
+    }
+    unsafe fn restartComponent(&self, _: i32) -> tresult {
+        kResultOk
+    }
+}
+
+impl IComponentHandler2Trait for Handler {
+    unsafe fn setDirty(&self, state: TBool) -> tresult {
+        assert_eq!(state, 1);
+        self.evidence.dirty.set(self.evidence.dirty.get() + 1);
+        self.evidence.dirty_threads.borrow_mut().push(thread::current().id());
+        kResultOk
+    }
+    unsafe fn requestOpenEditor(&self, _: FIDString) -> tresult {
+        kResultFalse
+    }
+    unsafe fn startGroupEdit(&self) -> tresult {
+        kResultOk
+    }
+    unsafe fn finishGroupEdit(&self) -> tresult {
+        kResultOk
+    }
+}
+
+impl ReferenceHandler {
+    /// Tests reentry only after a nonblocking lock probe, making even the regressed implementation timeout-proof.
+    fn reenter(&self) {
+        if self.component.handler.try_lock().is_err() {
+            self.blocked.set(true);
+            return;
+        }
+        // SAFETY: this live component accepts a null handler and the lock probe above retained no guard.
+        unsafe { self.component.setComponentHandler(std::ptr::null_mut()) };
+    }
+}
+
 /// Builds production view ownership without a native child, GPU, or running application event loop.
 fn unattached_view() -> PlugView {
     let imager = image_control_dsp::Imager::new();
@@ -108,23 +276,6 @@ fn final_release_during_host_callback_drops_removed_ui_ownership() {
     assert!(updates.upgrade().is_none());
 }
 
-/// A real frame synchronously reenters view removal while the binding's host callback guard is active.
-struct RemovalFrame(Rc<Cell<Option<tresult>>>);
-
-impl Class for RemovalFrame {
-    type Interfaces = (IPlugFrame,);
-}
-
-impl vst3::Steinberg::IPlugFrameTrait for RemovalFrame {
-    unsafe fn resizeView(&self, view: *mut IPlugView, _: *mut ViewRect) -> tresult {
-        // SAFETY: the binding passes the live owner-thread view retained by the test throughout this callback.
-        let view = unsafe { ComRef::from_raw(view) }.expect("live reentrant view");
-        // SAFETY: reentrant removal uses the same live interface and lets its platform admission rule decide.
-        self.0.set(Some(unsafe { view.removed() }));
-        kResultOk
-    }
-}
-
 #[test]
 fn reentrant_removal_keeps_ui_owners_live_until_the_host_callback_returns() {
     let wrapper = ComWrapper::new(unattached_view());
@@ -161,39 +312,6 @@ fn reentrant_removal_keeps_ui_owners_live_until_the_host_callback_returns() {
     assert!(interface.upgrade().is_none());
 }
 
-/// A bounded read-only host stream supplies independently authored state through the production component ABI.
-struct StateStream(RefCell<Cursor<Vec<u8>>>);
-
-impl Class for StateStream {
-    type Interfaces = (IBStream,);
-}
-
-impl IBStreamTrait for StateStream {
-    unsafe fn read(&self, buffer: *mut c_void, count: i32, read: *mut i32) -> tresult {
-        let Ok(count) = usize::try_from(count) else {
-            return kInvalidArgument;
-        };
-        if buffer.is_null() || count > 4096 || read.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the component supplies count writable bytes and a writable transfer count for this call.
-        let bytes = unsafe { std::slice::from_raw_parts_mut(buffer.cast::<u8>(), count) };
-        let count = self.0.borrow_mut().read(bytes).expect("in-memory stream read");
-        // SAFETY: the validated transfer slot remains writable and count is bounded above.
-        unsafe { read.write(i32::try_from(count).expect("bounded state transfer")) };
-        kResultOk
-    }
-    unsafe fn write(&self, _: *mut c_void, _: i32, _: *mut i32) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn seek(&self, _: i64, _: i32, _: *mut i64) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn tell(&self, _: *mut i64) -> tresult {
-        kNotImplemented
-    }
-}
-
 /// Restores a valid independently authored state without closing the editor or calling a test-only parameter model.
 fn restore(component: &Component) {
     let json = br#"{"version":1,"parameters":{"gain":0.25,"bands":[{"mid":0.5,"side":0.25},{},{},{}]}}"#;
@@ -204,90 +322,6 @@ fn restore(component: &Component) {
     // SAFETY: the component and readable stream remain live on this non-audio UI test thread.
     let result = unsafe { IComponentTrait::setState(component, stream.as_ptr()) };
     assert_eq!(result, kResultOk);
-}
-
-/// Selects one synchronous host callback for a single valid component recall.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum RestoreAt {
-    Begin(u32),
-    Perform(u32),
-    End(u32),
-}
-
-/// Host observations remain accessible after every temporary COM owner has been released.
-#[derive(Default)]
-struct Evidence {
-    events: RefCell<Vec<(u32, Option<f64>, bool)>>,
-    dirty: Cell<usize>,
-    dirty_threads: RefCell<Vec<ThreadId>>,
-    restore_at: Cell<Option<RestoreAt>>,
-}
-
-/// A real COM host supports dirty notifications separately from sound gestures.
-struct Handler {
-    component: std::rc::Weak<Component>,
-    evidence: Rc<Evidence>,
-}
-
-impl Handler {
-    /// Consumes the scripted recall before entering production state code, allowing recursive host callbacks.
-    fn restore_at(&self, phase: RestoreAt) {
-        if self.evidence.restore_at.get() == Some(phase) {
-            self.evidence.restore_at.set(None);
-            restore(&self.component.upgrade().expect("live component"));
-        }
-    }
-}
-
-impl Class for Handler {
-    type Interfaces = (IComponentHandler, IComponentHandler2);
-}
-
-impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, id: u32) -> tresult {
-        self.evidence.events.borrow_mut().push((id, None, true));
-        self.restore_at(RestoreAt::Begin(id));
-        kResultOk
-    }
-    unsafe fn performEdit(&self, id: u32, value: f64) -> tresult {
-        self.evidence.events.borrow_mut().push((id, Some(value), false));
-        self.restore_at(RestoreAt::Perform(id));
-        kResultOk
-    }
-    unsafe fn endEdit(&self, id: u32) -> tresult {
-        self.evidence.events.borrow_mut().push((id, None, false));
-        self.restore_at(RestoreAt::End(id));
-        kResultOk
-    }
-    unsafe fn restartComponent(&self, _: i32) -> tresult {
-        kResultOk
-    }
-}
-
-impl IComponentHandler2Trait for Handler {
-    unsafe fn setDirty(&self, state: TBool) -> tresult {
-        assert_eq!(state, 1);
-        self.evidence.dirty.set(self.evidence.dirty.get() + 1);
-        self.evidence.dirty_threads.borrow_mut().push(thread::current().id());
-        kResultOk
-    }
-    unsafe fn requestOpenEditor(&self, _: FIDString) -> tresult {
-        kResultFalse
-    }
-    unsafe fn startGroupEdit(&self) -> tresult {
-        kResultOk
-    }
-    unsafe fn finishGroupEdit(&self) -> tresult {
-        kResultOk
-    }
-}
-
-/// Keeps the host editor state and its native update owner alive without a child window or GPU.
-struct EditorFixture {
-    /// Editor state exercised by the host callback tests.
-    editor: EditorState,
-    /// Update state retained by the weak host binding.
-    updates: Rc<ViewUpdates>,
 }
 
 /// Builds the actual host binding and editor update state without requiring a native child or GPU.
@@ -509,28 +543,6 @@ fn accepted_changed_geometry_dirties_once_and_invalid_or_echoed_geometry_does_no
     assert_eq!(evidence.dirty.get(), 1);
 }
 
-/// A live raw ABI fixture owns its storage in the test, so callbacks can observe locks without blocking or panicking.
-#[repr(C)]
-struct ReferenceHandler {
-    interface: IComponentHandler,
-    component: Rc<Component>,
-    references: Cell<u32>,
-    added: Cell<usize>,
-    blocked: Cell<bool>,
-}
-
-impl ReferenceHandler {
-    /// Tests reentry only after a nonblocking lock probe, making even the regressed implementation timeout-proof.
-    fn reenter(&self) {
-        if self.component.handler.try_lock().is_err() {
-            self.blocked.set(true);
-            return;
-        }
-        // SAFETY: this live component accepts a null handler and the lock probe above retained no guard.
-        unsafe { self.component.setComponentHandler(std::ptr::null_mut()) };
-    }
-}
-
 /// Borrows the fixture whose ABI interface is its first repr(C) field, valid for the entire test.
 unsafe fn reference_handler<'a>(this: *mut FUnknown) -> &'a ReferenceHandler {
     // SAFETY: only the statically installed fixture vtable calls this with its first interface address.
@@ -574,18 +586,6 @@ unsafe extern "system" fn reference_perform(_: *mut IComponentHandler, _: u32, _
 unsafe extern "system" fn reference_restart(_: *mut IComponentHandler, _: i32) -> tresult {
     kResultOk
 }
-
-const REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl {
-    base: FUnknownVtbl {
-        queryInterface: reference_query,
-        addRef: reference_add,
-        release: reference_release,
-    },
-    beginEdit: reference_edit,
-    performEdit: reference_perform,
-    endEdit: reference_edit,
-    restartComponent: reference_restart,
-};
 
 #[test]
 fn handler_addref_and_release_reentry_never_execute_under_the_handler_mutex() {

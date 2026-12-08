@@ -117,26 +117,6 @@ impl AppView {
         }
     }
 
-    /// Makes a right-clicked row part of the selection before its menu opens:
-    /// an unselected row becomes the only selection, and a selected row keeps the whole selection,
-    /// so the menu always acts on the highlighted rows.
-    fn select_right_clicked_row(&mut self, index: usize, cx: &mut Context<Self>) {
-        let delegate = self.table.read(cx).delegate();
-        let Some(path) = delegate.row(index).map(|row| row.path.clone()) else {
-            return;
-        };
-        if delegate.is_path_selected(&path) {
-            return;
-        }
-        self.table.update(cx, |state, cx| {
-            state.delegate_mut().select_only(Some(path.clone()));
-            state.set_selected_row(index, cx);
-            // Moving the cursor clears the right-clicked row, which the table's menu builder still needs.
-            state.set_right_clicked_row(Some(index), cx);
-        });
-        self.select_path(&path, false, cx);
-    }
-
     /// Starts the next listed file when the selected one has played to its end and playback continuation is on.
     /// Rows whose analysis failed are skipped, and playback stops after the last row.
     pub(super) fn continue_after_end(&mut self, cx: &mut Context<Self>) {
@@ -351,6 +331,52 @@ impl AppView {
             }
         });
     }
+
+    /// Makes a right-clicked row part of the selection before its menu opens:
+    /// an unselected row becomes the only selection, and a selected row keeps the whole selection,
+    /// so the menu always acts on the highlighted rows.
+    fn select_right_clicked_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        let delegate = self.table.read(cx).delegate();
+        let Some(path) = delegate.row(index).map(|row| row.path.clone()) else {
+            return;
+        };
+        if delegate.is_path_selected(&path) {
+            return;
+        }
+        self.table.update(cx, |state, cx| {
+            state.delegate_mut().select_only(Some(path.clone()));
+            state.set_selected_row(index, cx);
+            // Moving the cursor clears the right-clicked row, which the table's menu builder still needs.
+            state.set_right_clicked_row(Some(index), cx);
+        });
+        self.select_path(&path, false, cx);
+    }
+}
+
+/// Allows static analysis without a decoder, but binds a loaded decoder's waveform and warnings to its capture.
+/// Checking disk identity also rejects a result that became stale before any replacement analysis arrived.
+pub(super) fn presentation_matches_source(
+    source: &PreviewSource,
+    loaded_path: Option<&Path>,
+    record: &AnalysisRecord,
+) -> bool {
+    record.is_ready()
+        && loaded_path.map_or_else(
+            || record.matches_file_on_disk(),
+            |path| path == record.path && source.matches_record(record),
+        )
+}
+
+/// Returns the columns of the Columns submenu, checked while they show.
+pub(super) fn column_choices(delegate: &ResultsDelegate) -> Vec<ColumnChoice> {
+    delegate
+        .ordered_column_choices()
+        .map(|(key, title)| ColumnChoice {
+            id: ResultsDelegate::column_identifier(key).into(),
+            title,
+            visible: delegate.is_column_visible(key),
+        })
+        .collect()
 }
 
 /// Returns the display index and path of the first row after a file that did not fail analysis.
@@ -398,32 +424,6 @@ fn table_selection_request(
         path: path.clone(),
         play,
     })
-}
-
-/// Allows static analysis without a decoder, but binds a loaded decoder's waveform and warnings to its capture.
-/// Checking disk identity also rejects a result that became stale before any replacement analysis arrived.
-pub(super) fn presentation_matches_source(
-    source: &PreviewSource,
-    loaded_path: Option<&Path>,
-    record: &AnalysisRecord,
-) -> bool {
-    record.is_ready()
-        && loaded_path.map_or_else(
-            || record.matches_file_on_disk(),
-            |path| path == record.path && source.matches_record(record),
-        )
-}
-
-/// Returns the columns of the Columns submenu, checked while they show.
-pub(super) fn column_choices(delegate: &ResultsDelegate) -> Vec<ColumnChoice> {
-    delegate
-        .ordered_column_choices()
-        .map(|(key, title)| ColumnChoice {
-            id: ResultsDelegate::column_identifier(key).into(),
-            title,
-            visible: delegate.is_column_visible(key),
-        })
-        .collect()
 }
 
 /// Returns the waveform placeholder for a file without a usable result.

@@ -370,75 +370,6 @@ impl Imager {
         self.begin(Some(offsets));
     }
 
-    /// Applies the block's targets, with event offsets when the host supplied them.
-    fn begin(&mut self, offsets: Option<&ControlOffsets>) {
-        let parameters = self.shared.parameters();
-        let bypass = self.shared.bypass.load(Ordering::Relaxed);
-        self.gain
-            .set_target(if bypass { 1.0 } else { parameters.gain }, self.ramp_samples);
-        self.width
-            .set_target(if bypass { 1.0 } else { parameters.width }, self.ramp_samples);
-        self.delta_blend.set_target(
-            f32::from(!bypass && self.shared.delta.load(Ordering::Relaxed)),
-            self.ramp_samples,
-        );
-        self.mono_blend.set_target_after(
-            f32::from(self.shared.mono.load(Ordering::Relaxed)),
-            self.ramp_samples,
-            offsets.map_or(0, |offsets| offsets.mono),
-        );
-        if let Some(multiband) = &mut self.multiband {
-            let gain = if bypass { 1.0 } else { parameters.gain };
-            let width = if bypass { 1.0 } else { parameters.width };
-            let delta = !bypass && self.shared.delta.load(Ordering::Relaxed);
-            let _ = match offsets {
-                Some(offsets) => multiband.set_output_controls_at(gain, width, delta, offsets),
-                None => multiband.set_output_controls(gain, width, delta),
-            };
-            let generation = self.shared.monitoring.correlation_generation.load(Ordering::Acquire);
-            if generation != self.correlation_generation {
-                multiband.set_correlation_enabled(false);
-                self.correlation_generation = generation;
-            }
-            multiband.set_correlation_enabled(
-                !self.offline && self.shared.monitoring.correlation_enabled.load(Ordering::Acquire),
-            );
-            let controls = std::array::from_fn(|band| {
-                if bypass {
-                    return BandControls::default();
-                }
-                let fields =
-                    self.shared
-                        .band_parameters(band)
-                        .unwrap_or([60.0 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0]);
-                let [mid, side, width, recover, pan, solo] = fields;
-                let gain = |value: f32| {
-                    if value <= 0.0 {
-                        0.0
-                    } else if value.to_bits() == (60.0_f32 / 72.0).to_bits() {
-                        1.0
-                    } else {
-                        10.0_f32.powf(72.0_f32.mul_add(value, -60.0) / 20.0)
-                    }
-                };
-                BandControls::new(
-                    gain(mid),
-                    gain(side),
-                    width * 2.0,
-                    recover * 2.0,
-                    pan.mul_add(2.0, -1.0),
-                    solo >= 0.5,
-                )
-                .unwrap_or_default()
-            });
-            match offsets {
-                Some(offsets) => multiband.set_controls_at(controls, offsets),
-                None => multiband.set_controls(controls),
-            }
-            let _ = multiband.set_crossovers(self.shared.crossovers());
-        }
-    }
-
     /// Processes one stereo frame without allocation, locking, logging, or unbounded retries.
     /// Neutral frames bypass arithmetic to preserve every input bit, including signed zero.
     #[must_use]
@@ -519,6 +450,75 @@ impl Imager {
             }
         }
         output
+    }
+
+    /// Applies the block's targets, with event offsets when the host supplied them.
+    fn begin(&mut self, offsets: Option<&ControlOffsets>) {
+        let parameters = self.shared.parameters();
+        let bypass = self.shared.bypass.load(Ordering::Relaxed);
+        self.gain
+            .set_target(if bypass { 1.0 } else { parameters.gain }, self.ramp_samples);
+        self.width
+            .set_target(if bypass { 1.0 } else { parameters.width }, self.ramp_samples);
+        self.delta_blend.set_target(
+            f32::from(!bypass && self.shared.delta.load(Ordering::Relaxed)),
+            self.ramp_samples,
+        );
+        self.mono_blend.set_target_after(
+            f32::from(self.shared.mono.load(Ordering::Relaxed)),
+            self.ramp_samples,
+            offsets.map_or(0, |offsets| offsets.mono),
+        );
+        if let Some(multiband) = &mut self.multiband {
+            let gain = if bypass { 1.0 } else { parameters.gain };
+            let width = if bypass { 1.0 } else { parameters.width };
+            let delta = !bypass && self.shared.delta.load(Ordering::Relaxed);
+            let _ = match offsets {
+                Some(offsets) => multiband.set_output_controls_at(gain, width, delta, offsets),
+                None => multiband.set_output_controls(gain, width, delta),
+            };
+            let generation = self.shared.monitoring.correlation_generation.load(Ordering::Acquire);
+            if generation != self.correlation_generation {
+                multiband.set_correlation_enabled(false);
+                self.correlation_generation = generation;
+            }
+            multiband.set_correlation_enabled(
+                !self.offline && self.shared.monitoring.correlation_enabled.load(Ordering::Acquire),
+            );
+            let controls = std::array::from_fn(|band| {
+                if bypass {
+                    return BandControls::default();
+                }
+                let fields =
+                    self.shared
+                        .band_parameters(band)
+                        .unwrap_or([60.0 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0]);
+                let [mid, side, width, recover, pan, solo] = fields;
+                let gain = |value: f32| {
+                    if value <= 0.0 {
+                        0.0
+                    } else if value.to_bits() == (60.0_f32 / 72.0).to_bits() {
+                        1.0
+                    } else {
+                        10.0_f32.powf(72.0_f32.mul_add(value, -60.0) / 20.0)
+                    }
+                };
+                BandControls::new(
+                    gain(mid),
+                    gain(side),
+                    width * 2.0,
+                    recover * 2.0,
+                    pan.mul_add(2.0, -1.0),
+                    solo >= 0.5,
+                )
+                .unwrap_or_default()
+            });
+            match offsets {
+                Some(offsets) => multiband.set_controls_at(controls, offsets),
+                None => multiband.set_controls(controls),
+            }
+            let _ = multiband.set_crossovers(self.shared.crossovers());
+        }
     }
 }
 

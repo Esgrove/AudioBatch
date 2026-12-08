@@ -19,6 +19,17 @@ const HEADER_BYTES: u64 = 54;
 /// Size of the `COMM` chunk body.
 const COMM_BYTES: u32 = 18;
 
+/// Streams planar float samples into an AIFF file.
+pub struct AiffWriter<W: Write + Seek> {
+    writer: W,
+    channels: u16,
+    sample_rate: u32,
+    bits_per_sample: u16,
+    frames_written: u64,
+    /// Interleaved bytes of the block being written, kept to avoid an allocation per block.
+    scratch: Vec<u8>,
+}
+
 /// Invalid audio layout, AIFF size limits, or an output stream failure.
 #[derive(Debug, thiserror::Error)]
 pub enum AiffError {
@@ -57,17 +68,6 @@ pub enum AiffError {
     /// The initial or updated header could not be written.
     #[error("Failed to write the AIFF header")]
     WriteHeader(#[source] std::io::Error),
-}
-
-/// Streams planar float samples into an AIFF file.
-pub struct AiffWriter<W: Write + Seek> {
-    writer: W,
-    channels: u16,
-    sample_rate: u32,
-    bits_per_sample: u16,
-    frames_written: u64,
-    /// Interleaved bytes of the block being written, kept to avoid an allocation per block.
-    scratch: Vec<u8>,
 }
 
 impl<W: Write + Seek> AiffWriter<W> {

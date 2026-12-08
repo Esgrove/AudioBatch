@@ -63,14 +63,6 @@ struct PresetLock {
     file: File,
 }
 
-impl Drop for PresetLock {
-    /// Releases the operating-system lock even if an unrelated child still retains an inherited descriptor.
-    /// Destructors cannot report unlock errors. Closing the owned file remains the fallback release mechanism.
-    fn drop(&mut self) {
-        let _ = self.file.unlock();
-    }
-}
-
 /// Strict standalone JSON envelope, deliberately not a serialized host-state blob.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -93,18 +85,6 @@ impl PresetLibrary {
     /// Retains an injected directory without creating it or reading normal application storage.
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { directory: path.into() }
-    }
-
-    /// Chooses storage shared by Rust plugin formats, separate from the C++ `ImageControl` library.
-    pub fn default_path() -> io::Result<PathBuf> {
-        dirs::data_dir()
-            .map(|directory| directory.join("esgrove").join("ImageControl RS").join("Presets"))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "The user application-data directory is unavailable",
-                )
-            })
     }
 
     /// Returns validated presets sorted by case-insensitive name. An absent library remains absent.
@@ -179,6 +159,18 @@ impl PresetLibrary {
         atomic_write(path.as_ref(), &saved.fingerprint, false, || {
             self.accepted(selection).map(|_| ())
         })
+    }
+
+    /// Chooses storage shared by Rust plugin formats, separate from the C++ `ImageControl` library.
+    pub fn default_path() -> io::Result<PathBuf> {
+        dirs::data_dir()
+            .map(|directory| directory.join("esgrove").join("ImageControl RS").join("Presets"))
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "The user application-data directory is unavailable",
+                )
+            })
     }
 
     /// Reports a missing library without creating directories during update, delete, or export.
@@ -285,6 +277,14 @@ impl PresetLibrary {
             ));
         }
         Ok(current)
+    }
+}
+
+impl Drop for PresetLock {
+    /// Releases the operating-system lock even if an unrelated child still retains an inherited descriptor.
+    /// Destructors cannot report unlock errors. Closing the owned file remains the fallback release mechanism.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
     }
 }
 

@@ -22,14 +22,6 @@ pub(super) struct ArtworkIdentity {
     modified_time_ms: i64,
 }
 
-/// A background request whose generation can be invalidated without waiting for its reader.
-#[derive(Clone)]
-struct ArtworkRequest {
-    identity: ArtworkIdentity,
-    generation: u64,
-    current_generation: Arc<AtomicU64>,
-}
-
 /// The active read, latest desired read, and completed identity, including a completed no-art result.
 #[derive(Default)]
 pub(super) struct ArtworkRequests {
@@ -38,6 +30,14 @@ pub(super) struct ArtworkRequests {
     active: Option<ArtworkRequest>,
     pending: Option<ArtworkRequest>,
     completed: Option<ArtworkIdentity>,
+}
+
+/// A background request whose generation can be invalidated without waiting for its reader.
+#[derive(Clone)]
+struct ArtworkRequest {
+    identity: ArtworkIdentity,
+    generation: u64,
+    current_generation: Arc<AtomicU64>,
 }
 
 impl ArtworkIdentity {
@@ -64,14 +64,15 @@ impl ArtworkIdentity {
     }
 }
 
-impl ArtworkRequest {
-    /// Rejects a replaced generation or changed source before a costly background stage.
-    fn is_current(&self) -> bool {
-        self.current_generation.load(Ordering::Acquire) == self.generation && self.identity.matches_disk()
-    }
-}
-
 impl ArtworkRequests {
+    /// Invalidates active stages and forgets completed no-art results for a forced refresh or release.
+    pub(super) fn invalidate(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.desired = None;
+        self.pending = None;
+        self.completed = None;
+    }
+
     /// Changes the desired identity without interrupting the active reader or queueing intermediate selections.
     /// Returns false for a repeated request, including an identity already known to have no artwork.
     fn select(&mut self, identity: Option<ArtworkIdentity>) -> bool {
@@ -117,19 +118,18 @@ impl ArtworkRequests {
         }
         current
     }
-
-    /// Invalidates active stages and forgets completed no-art results for a forced refresh or release.
-    pub(super) fn invalidate(&mut self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        self.desired = None;
-        self.pending = None;
-        self.completed = None;
-    }
 }
 
 impl Drop for ArtworkRequests {
     fn drop(&mut self) {
         self.invalidate();
+    }
+}
+
+impl ArtworkRequest {
+    /// Rejects a replaced generation or changed source before a costly background stage.
+    fn is_current(&self) -> bool {
+        self.current_generation.load(Ordering::Acquire) == self.generation && self.identity.matches_disk()
     }
 }
 

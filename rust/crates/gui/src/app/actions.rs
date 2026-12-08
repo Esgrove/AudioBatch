@@ -129,18 +129,6 @@ impl AppView {
         self.report_folder_action(result, "open", cx);
     }
 
-    /// Shows in the status when the file manager could not start, or when the folder limit left folders out.
-    fn report_folder_action(&mut self, result: std::io::Result<usize>, verb: &str, cx: &mut Context<Self>) {
-        let status = match result {
-            Err(error) => format!("Could not {verb} the selected files: {error}"),
-            Ok(0) => return,
-            Ok(skipped) => folder_limit_status(skipped),
-        };
-        self.status = status.into();
-        self.status_sticky = true;
-        cx.notify();
-    }
-
     /// Removes every file and folder and stops any run and playback.
     /// Files being normalized or processed finish their current block and keep their originals.
     pub(super) fn clear_list(&mut self, cx: &mut Context<Self>) {
@@ -434,6 +422,18 @@ impl AppView {
                 }
             }
         })
+    }
+
+    /// Shows in the status when the file manager could not start, or when the folder limit left folders out.
+    fn report_folder_action(&mut self, result: std::io::Result<usize>, verb: &str, cx: &mut Context<Self>) {
+        let status = match result {
+            Err(error) => format!("Could not {verb} the selected files: {error}"),
+            Ok(0) => return,
+            Ok(skipped) => folder_limit_status(skipped),
+        };
+        self.status = status.into();
+        self.status_sticky = true;
+        cx.notify();
     }
 
     /// Removes the rows of files from the list, keeps them out of later scans,

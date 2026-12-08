@@ -98,31 +98,6 @@ const REMOVE_TOOLTIP: &str = "Remove the plugin from the chain.";
 /// Tooltip of the preset Save button.
 const SAVE_PRESET_TOOLTIP: &str = "Save the plugins, their order, and their settings under this name.";
 
-/// Something the user did in the chain window.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChainEvent {
-    /// A slot was enabled or bypassed.
-    SetEnabled(SlotId, bool),
-    /// A slot's editor was asked for.
-    Edit(SlotId),
-    /// A slot was moved by an offset, negative towards the start.
-    Move(SlotId, isize),
-    /// A slot was removed.
-    Remove(SlotId),
-    /// A plugin was added at the end.
-    Add(PluginDescription),
-    /// The configured VST plugin folders were asked to be rescanned.
-    RescanPlugins,
-    /// Every slot was removed.
-    Clear,
-    /// The chain was saved as the named preset, replacing a preset of the same name.
-    SavePreset(String),
-    /// The named preset was loaded in place of the chain.
-    LoadPreset(String),
-    /// The named preset was deleted.
-    DeletePreset(String),
-}
-
 /// One slot as the window shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainRow {
@@ -173,6 +148,31 @@ pub struct ChainView {
     /// so its menu can grow down to the bottom of the window.
     add_plugin_bottom: Rc<Cell<Option<Pixels>>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Something the user did in the chain window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChainEvent {
+    /// A slot was enabled or bypassed.
+    SetEnabled(SlotId, bool),
+    /// A slot's editor was asked for.
+    Edit(SlotId),
+    /// A slot was moved by an offset, negative towards the start.
+    Move(SlotId, isize),
+    /// A slot was removed.
+    Remove(SlotId),
+    /// A plugin was added at the end.
+    Add(PluginDescription),
+    /// The configured VST plugin folders were asked to be rescanned.
+    RescanPlugins,
+    /// Every slot was removed.
+    Clear,
+    /// The chain was saved as the named preset, replacing a preset of the same name.
+    SavePreset(String),
+    /// The named preset was loaded in place of the chain.
+    LoadPreset(String),
+    /// The named preset was deleted.
+    DeletePreset(String),
 }
 
 impl ChainView {
@@ -241,20 +241,6 @@ impl ChainView {
     /// Returns the preset chosen in the preset select.
     fn selected_preset(&self, cx: &Context<Self>) -> Option<String> {
         self.preset_select.read(cx).selected_value().map(ToString::to_string)
-    }
-
-    /// Requests the picked preset without committing its name before the owner accepts the load.
-    fn on_preset_selected(
-        _view: &mut Self,
-        _select: &Entity<SelectState<Vec<SharedString>>>,
-        event: &SelectEvent<Vec<SharedString>>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let SelectEvent::Confirm(Some(name)) = event {
-            cx.emit(ChainEvent::LoadPreset(name.to_string()));
-        }
-        cx.notify();
     }
 
     /// Saves the preset when Enter is pressed in the name field, and refreshes the Save button while typing.
@@ -441,6 +427,20 @@ impl ChainView {
         div()
             .child(button)
             .on_prepaint(move |bounds, _, _| measured_bottom.set(Some(bounds.bottom())))
+    }
+
+    /// Requests the picked preset without committing its name before the owner accepts the load.
+    fn on_preset_selected(
+        _view: &mut Self,
+        _select: &Entity<SelectState<Vec<SharedString>>>,
+        event: &SelectEvent<Vec<SharedString>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let SelectEvent::Confirm(Some(name)) = event {
+            cx.emit(ChainEvent::LoadPreset(name.to_string()));
+        }
+        cx.notify();
     }
 
     /// Renders one slot row on a rounded background,

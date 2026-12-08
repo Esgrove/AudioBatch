@@ -21,21 +21,6 @@ pub fn module_library_path() -> io::Result<PathBuf> {
     )))
 }
 
-/// Resolves the Cargo profile folder (`<target>/<profile>`) across both `<profile>/deps/<exe>`
-/// and Cargo 1.100's `<profile>/build/<pkg>/<hash>/out/<exe>` build-dir layouts.
-fn profile_folder(executable: &Path) -> Option<&Path> {
-    let direct = executable.parent()?.parent()?;
-    if direct
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "build")
-    {
-        return direct.parent()?.parent()?.parent();
-    }
-    Some(direct)
-}
-
 /// Copies the module into `<folder>/<name>.clap`, never a system plugin directory.
 ///
 /// On macOS this is a bundle directory, on Windows it is the library file itself.
@@ -78,6 +63,21 @@ pub fn create_bundle(folder: &Path, name: &str) -> io::Result<PathBuf> {
         ));
     }
     Ok(bundle)
+}
+
+/// Resolves the Cargo profile folder (`<target>/<profile>`) across both `<profile>/deps/<exe>`
+/// and Cargo 1.100's `<profile>/build/<pkg>/<hash>/out/<exe>` build-dir layouts.
+fn profile_folder(executable: &Path) -> Option<&Path> {
+    let direct = executable.parent()?.parent()?;
+    if direct
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == "build")
+    {
+        return direct.parent()?.parent()?.parent();
+    }
+    Some(direct)
 }
 
 /// Provides the native executable name and stable test-only identifier required by macOS CLAP loaders.

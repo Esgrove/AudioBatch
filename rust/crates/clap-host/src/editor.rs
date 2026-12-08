@@ -27,29 +27,6 @@ thread_local! {
     static EDITORS: RefCell<Vec<Weak<EditorShared>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Typed failures to open and attach a native CLAP editor.
-#[derive(Debug, Error)]
-pub enum EditorError {
-    /// The plugin exposes no GUI extension, and `AudioBatch` has no generic parameter editor.
-    #[error("This CLAP plugin does not provide a native editor")]
-    MissingEditor,
-    /// Neither embedding nor a suitable plugin-owned floating window is available.
-    #[error("The CLAP editor does not support a native window on this platform")]
-    UnsupportedWindowType,
-    /// A second editor of the same instance is forbidden by CLAP.
-    #[error("The plugin editor is already open")]
-    AlreadyOpen,
-    /// Plugin GUI operation failed.
-    #[error(transparent)]
-    Gui(#[from] GuiError),
-    /// Native window creation failed.
-    #[error(transparent)]
-    Window(#[from] WindowError),
-    /// The plugin did not provide a bounded positive editor size.
-    #[error("The CLAP plugin reported an invalid editor size")]
-    InvalidSize,
-}
-
 /// Owns one UI-thread CLAP GUI and, only for embedded editors, its native top-level window.
 pub struct EditorWindow {
     shared: Rc<EditorShared>,
@@ -74,6 +51,29 @@ struct GuiLifecycle {
     created: Cell<bool>,
     closed: Cell<bool>,
     error: RefCell<Option<GuiError>>,
+}
+
+/// Typed failures to open and attach a native CLAP editor.
+#[derive(Debug, Error)]
+pub enum EditorError {
+    /// The plugin exposes no GUI extension, and `AudioBatch` has no generic parameter editor.
+    #[error("This CLAP plugin does not provide a native editor")]
+    MissingEditor,
+    /// Neither embedding nor a suitable plugin-owned floating window is available.
+    #[error("The CLAP editor does not support a native window on this platform")]
+    UnsupportedWindowType,
+    /// A second editor of the same instance is forbidden by CLAP.
+    #[error("The plugin editor is already open")]
+    AlreadyOpen,
+    /// Plugin GUI operation failed.
+    #[error(transparent)]
+    Gui(#[from] GuiError),
+    /// Native window creation failed.
+    #[error(transparent)]
+    Window(#[from] WindowError),
+    /// The plugin did not provide a bounded positive editor size.
+    #[error("The CLAP plugin reported an invalid editor size")]
+    InvalidSize,
 }
 
 impl EditorWindow {
@@ -102,31 +102,6 @@ impl EditorWindow {
             instance.core.shared.gui_open.store(false, Ordering::Release);
         }
         result
-    }
-
-    /// Returns whether the native window or the plugin requested closure.
-    #[must_use]
-    pub fn is_closed(&self) -> bool {
-        self.shared.lifecycle.closed.get() || self.shared.core.shared.gui_closed.load(Ordering::Acquire)
-    }
-
-    /// Returns the embedded window position, or none for a plugin-owned floating editor.
-    #[must_use]
-    pub fn position(&self) -> Option<WindowPosition> {
-        self.window.as_ref().and_then(|window| window.position())
-    }
-
-    /// Shows a hidden editor again unless the plugin has reported a terminal GUI closure.
-    pub fn show(&self, _ui: &UiThread) {
-        if !self.shared.service_closed() {
-            self.shared.show();
-        }
-    }
-
-    /// Returns a deferred CLAP resize/show/hide failure for presentation by the UI owner.
-    #[must_use]
-    pub fn take_error(&self) -> Option<GuiError> {
-        self.shared.lifecycle.error.borrow_mut().take()
     }
 
     /// Creates the cleanup owner before any plugin GUI resources exist.
@@ -203,6 +178,31 @@ impl EditorWindow {
         }
         EDITORS.with_borrow_mut(|editors| editors.push(Rc::downgrade(&editor.shared)));
         Ok(editor)
+    }
+
+    /// Returns whether the native window or the plugin requested closure.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.shared.lifecycle.closed.get() || self.shared.core.shared.gui_closed.load(Ordering::Acquire)
+    }
+
+    /// Returns the embedded window position, or none for a plugin-owned floating editor.
+    #[must_use]
+    pub fn position(&self) -> Option<WindowPosition> {
+        self.window.as_ref().and_then(|window| window.position())
+    }
+
+    /// Shows a hidden editor again unless the plugin has reported a terminal GUI closure.
+    pub fn show(&self, _ui: &UiThread) {
+        if !self.shared.service_closed() {
+            self.shared.show();
+        }
+    }
+
+    /// Returns a deferred CLAP resize/show/hide failure for presentation by the UI owner.
+    #[must_use]
+    pub fn take_error(&self) -> Option<GuiError> {
+        self.shared.lifecycle.error.borrow_mut().take()
     }
 
     /// Creates and retains the native parent before attachment, including on failed attachment.

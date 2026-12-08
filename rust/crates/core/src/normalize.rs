@@ -29,6 +29,10 @@ use crate::output_file::{
 };
 use crate::record::{AnalysisError, AnalysisRecord, AnalysisStatus, MeasurementProducer, NEGATIVE_INFINITY_LOUDNESS};
 
+#[cfg(test)]
+#[path = "normalize_measurement_tests.rs"]
+mod test_normalized_measurements;
+
 /// Lowest sample peak target, in dBFS.
 pub const MINIMUM_TARGET_PEAK_DBFS: f64 = -12.0;
 
@@ -74,53 +78,6 @@ const RENDER_PROGRESS_END: f32 = 0.8;
 /// The C++ application uses the same tolerance.
 const AT_TARGET_TOLERANCE_STEPS: f64 = 1.5;
 
-/// A file whose measured levels cannot safely reach the normalization target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum NormalizationGainError {
-    /// There is no finite, nonzero signal.
-    #[error("File contains no signal that can be normalized")]
-    NoSignal,
-    /// The file has no measurable integrated loudness.
-    #[error("File has no measurable loudness to normalize")]
-    NoLoudness,
-    /// Reaching the target would require an unsafe or nonfinite gain.
-    #[error("Reaching the target would need more than {MAXIMUM_GAIN_DB:.0} dB of gain")]
-    ExcessiveGain,
-}
-
-/// A failure while streaming the normalized audio into a temporary file.
-#[derive(Debug, thiserror::Error)]
-enum NormalizationRenderError {
-    /// The source could not be opened.
-    #[error("Unsupported or unreadable audio file")]
-    Open(#[source] DecodeError),
-    /// The source could not be decoded.
-    #[error(transparent)]
-    Decode(#[from] DecodeError),
-    /// The AIFF writer could not be initialized.
-    #[error(transparent)]
-    Initialize(#[from] AiffError),
-    /// Writing or finishing the normalized audio failed.
-    #[error("Failed while writing normalized audio data")]
-    Write(#[source] AiffError),
-    /// The output meter could not be configured before rendering.
-    #[error(transparent)]
-    Meter(#[from] MeterError),
-    /// The operation was cancelled before it committed any output.
-    #[error("{CANCELLED_MESSAGE}")]
-    Cancelled,
-}
-
-/// The level normalization brings a file to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum NormalizationMode {
-    /// Bring the sample peak to the target in dBFS.
-    #[default]
-    Peak,
-    /// Bring the integrated loudness to the target in LUFS, limited by the true peak ceiling.
-    Loudness,
-}
-
 /// Settings for normalizing files.
 #[derive(Clone)]
 pub struct NormalizationOptions {
@@ -144,6 +101,53 @@ struct RenderedAudio {
     frames: u64,
     measurements: MeterOutput,
     notice: Option<String>,
+}
+
+/// A file whose measured levels cannot safely reach the normalization target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NormalizationGainError {
+    /// There is no finite, nonzero signal.
+    #[error("File contains no signal that can be normalized")]
+    NoSignal,
+    /// The file has no measurable integrated loudness.
+    #[error("File has no measurable loudness to normalize")]
+    NoLoudness,
+    /// Reaching the target would require an unsafe or nonfinite gain.
+    #[error("Reaching the target would need more than {MAXIMUM_GAIN_DB:.0} dB of gain")]
+    ExcessiveGain,
+}
+
+/// The level normalization brings a file to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NormalizationMode {
+    /// Bring the sample peak to the target in dBFS.
+    #[default]
+    Peak,
+    /// Bring the integrated loudness to the target in LUFS, limited by the true peak ceiling.
+    Loudness,
+}
+
+/// A failure while streaming the normalized audio into a temporary file.
+#[derive(Debug, thiserror::Error)]
+enum NormalizationRenderError {
+    /// The source could not be opened.
+    #[error("Unsupported or unreadable audio file")]
+    Open(#[source] DecodeError),
+    /// The source could not be decoded.
+    #[error(transparent)]
+    Decode(#[from] DecodeError),
+    /// The AIFF writer could not be initialized.
+    #[error(transparent)]
+    Initialize(#[from] AiffError),
+    /// Writing or finishing the normalized audio failed.
+    #[error("Failed while writing normalized audio data")]
+    Write(#[source] AiffError),
+    /// The output meter could not be configured before rendering.
+    #[error(transparent)]
+    Meter(#[from] MeterError),
+    /// The operation was cancelled before it committed any output.
+    #[error("{CANCELLED_MESSAGE}")]
+    Cancelled,
 }
 
 impl Default for NormalizationOptions {
@@ -582,10 +586,6 @@ fn path_key(path: &Path) -> String {
         text.into_owned()
     }
 }
-
-#[cfg(test)]
-#[path = "normalize_measurement_tests.rs"]
-mod test_normalized_measurements;
 
 #[cfg(test)]
 mod test_apply_gain {

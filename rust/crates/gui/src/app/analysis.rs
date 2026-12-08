@@ -20,15 +20,6 @@ pub(super) const ANALYSIS_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How often the paths of later launches are checked.
 const LAUNCH_POLL_INTERVAL: Duration = Duration::from_millis(200);
 
-/// What an analysis run covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RunKind {
-    /// Every listed folder and file, replacing the rows with what is found.
-    Scan,
-    /// Some listed files again, keeping the other rows.
-    Reanalyze,
-}
-
 /// Progress of the current analysis run.
 #[derive(Debug, Clone)]
 pub(super) struct RunProgress {
@@ -61,6 +52,15 @@ pub(super) struct RunProgress {
 pub(super) struct DrainedEvents<T> {
     pub(super) batch: Vec<T>,
     pub(super) disconnected: bool,
+}
+
+/// What an analysis run covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RunKind {
+    /// Every listed folder and file, replacing the rows with what is found.
+    Scan,
+    /// Some listed files again, keeping the other rows.
+    Reanalyze,
 }
 
 impl RunProgress {

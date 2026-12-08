@@ -24,31 +24,6 @@ const CALL_ABANDONED: u8 = 2;
 /// The thread registered as the UI thread, set once per process.
 static UI_THREAD: OnceLock<ThreadId> = OnceLock::new();
 
-/// Why `UiDispatcher::call` returned without a result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum CallError {
-    /// The caller was cancelled before the UI thread started the job, so the job will not run.
-    #[error("The call was cancelled before it started")]
-    Cancelled,
-    /// The UI thread no longer receives jobs.
-    #[error("The UI thread no longer runs plugin jobs")]
-    Closed,
-}
-
-/// Why the UI thread could not be registered or started.
-#[derive(Debug, Error)]
-pub enum UiThreadError {
-    /// A different thread already owns the UI thread token.
-    #[error("Another thread is already registered as the plugin UI thread")]
-    AlreadyRegistered,
-    /// The operating system could not start the thread.
-    #[error(transparent)]
-    Spawn(#[from] std::io::Error),
-    /// The thread exited before reporting whether registration succeeded.
-    #[error(transparent)]
-    Startup(#[from] std::sync::mpsc::RecvError),
-}
-
 /// Proof that the current thread is the UI thread.
 /// It cannot be sent to or shared with another thread.
 #[derive(Debug)]
@@ -75,6 +50,31 @@ pub struct UiJobs {
 pub struct UiJob {
     /// The work, given the UI thread token.
     work: Box<dyn FnOnce(&UiThread) + Send>,
+}
+
+/// Why `UiDispatcher::call` returned without a result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum CallError {
+    /// The caller was cancelled before the UI thread started the job, so the job will not run.
+    #[error("The call was cancelled before it started")]
+    Cancelled,
+    /// The UI thread no longer receives jobs.
+    #[error("The UI thread no longer runs plugin jobs")]
+    Closed,
+}
+
+/// Why the UI thread could not be registered or started.
+#[derive(Debug, Error)]
+pub enum UiThreadError {
+    /// A different thread already owns the UI thread token.
+    #[error("Another thread is already registered as the plugin UI thread")]
+    AlreadyRegistered,
+    /// The operating system could not start the thread.
+    #[error(transparent)]
+    Spawn(#[from] std::io::Error),
+    /// The thread exited before reporting whether registration succeeded.
+    #[error(transparent)]
+    Startup(#[from] std::sync::mpsc::RecvError),
 }
 
 impl UiThread {

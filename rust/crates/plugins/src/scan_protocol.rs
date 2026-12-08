@@ -40,16 +40,16 @@ pub struct ScanReply {
 }
 
 impl ScanReply {
-    /// Returns the reply line, with the marker and without a line break.
-    pub fn to_line(&self) -> String {
-        let json = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
-        format!("{REPLY_MARKER}{json}")
-    }
-
     /// Returns the reply in a line of worker output, or `None` when the line holds no reply.
     pub fn from_line(line: &str) -> Option<Self> {
         let start = line.find(REPLY_MARKER)? + REPLY_MARKER.len();
         serde_json::from_str(line.get(start..)?).ok()
+    }
+
+    /// Returns the reply line, with the marker and without a line break.
+    pub fn to_line(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
+        format!("{REPLY_MARKER}{json}")
     }
 }
 

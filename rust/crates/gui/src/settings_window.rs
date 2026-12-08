@@ -119,20 +119,6 @@ const GAIN_ADJUSTED_METRICS_TOOLTIP: &str = "Show predicted peaks and estimated 
 /// Tooltip of the loudness limit fields.
 const LOUDNESS_LIMIT_TOOLTIP: &str = "Whole-number LUFS from -60 to +6. Maximum must be at least 1 LU above minimum.";
 
-/// Events the settings window sends to the main view.
-#[derive(Debug, Clone)]
-pub enum SettingsEvent {
-    /// User-controlled window dimensions, retained by the main view for this session only.
-    Resized(Size<Pixels>),
-    /// The requested settings and the snapshot they were edited from, allowing stale fields to be ignored.
-    Changed {
-        /// Settings the window displayed before this edit.
-        previous: Box<GuiSettings>,
-        /// Settings containing the user's requested change.
-        settings: Box<GuiSettings>,
-    },
-}
-
 /// What the settings window shows, collected by the main view from its player and settings.
 #[non_exhaustive]
 #[derive(Debug, Clone, Default)]
@@ -169,6 +155,20 @@ pub struct SettingsView {
     settings: GuiSettings,
     range_error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Events the settings window sends to the main view.
+#[derive(Debug, Clone)]
+pub enum SettingsEvent {
+    /// User-controlled window dimensions, retained by the main view for this session only.
+    Resized(Size<Pixels>),
+    /// The requested settings and the snapshot they were edited from, allowing stale fields to be ignored.
+    Changed {
+        /// Settings the window displayed before this edit.
+        previous: Box<GuiSettings>,
+        /// Settings containing the user's requested change.
+        settings: Box<GuiSettings>,
+    },
 }
 
 impl SettingsView {

@@ -58,13 +58,6 @@ struct Options {
     signal: SignalKind,
 }
 
-/// Selects one independently identified implementation while retaining a shared processing host and input.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Implementation {
-    Rust,
-    Cpp,
-}
-
 /// Machine-readable evidence, written only after native processing and teardown succeed.
 #[derive(Serialize)]
 struct Report {
@@ -124,6 +117,13 @@ struct Deadline {
     completed: mpsc::Sender<()>,
     /// Watchdog joined outside processing.
     worker: Option<JoinHandle<()>>,
+}
+
+/// Selects one independently identified implementation while retaining a shared processing host and input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Implementation {
+    Rust,
+    Cpp,
 }
 
 impl Deadline {

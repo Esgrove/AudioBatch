@@ -20,31 +20,6 @@ pub use unsupported::NativeWindow;
 #[cfg(windows)]
 pub use windows::{NativeWindow, WindowObservation};
 
-/// Why a native editor window could not be created.
-#[derive(Debug, Error)]
-pub enum WindowError {
-    /// `AppKit` requires editor windows to be opened on the main thread.
-    #[error("Plugin editors can only be opened on the main thread")]
-    MainThreadRequired,
-    /// The operating system could not create the window.
-    #[error("The editor window could not be created: {source}")]
-    CreateWindow {
-        /// The native window creation failure.
-        #[source]
-        source: std::io::Error,
-    },
-    /// The operating system could not register the window class.
-    #[error("The editor window class could not be registered: {source}")]
-    RegisterWindowClass {
-        /// The native registration failure.
-        #[source]
-        source: std::io::Error,
-    },
-    /// This platform has no native editor implementation.
-    #[error("Plugin editors are only supported on macOS and Windows")]
-    UnsupportedPlatform,
-}
-
 /// Width and height of the content area, in points on macOS and physical pixels on Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowSize {
@@ -84,4 +59,29 @@ pub trait EditorCallbacks {
 
     /// Reports a user close request after the native window has been hidden.
     fn close_requested(&self);
+}
+
+/// Why a native editor window could not be created.
+#[derive(Debug, Error)]
+pub enum WindowError {
+    /// `AppKit` requires editor windows to be opened on the main thread.
+    #[error("Plugin editors can only be opened on the main thread")]
+    MainThreadRequired,
+    /// The operating system could not create the window.
+    #[error("The editor window could not be created: {source}")]
+    CreateWindow {
+        /// The native window creation failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The operating system could not register the window class.
+    #[error("The editor window class could not be registered: {source}")]
+    RegisterWindowClass {
+        /// The native registration failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// This platform has no native editor implementation.
+    #[error("Plugin editors are only supported on macOS and Windows")]
+    UnsupportedPlatform,
 }

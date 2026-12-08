@@ -12,15 +12,6 @@ use audiobatch_core::operation::OperationResult;
 /// Most failures listed by name at the end of a run, so the summary dialog stays a readable size.
 const MAXIMUM_LISTED_FAILURES: usize = 8;
 
-/// What a run does to its files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OperationKind {
-    /// Normalizes files to a peak or loudness target.
-    Normalize,
-    /// Renders files through the plugin chain.
-    Process,
-}
-
 /// Progress of one run.
 #[derive(Debug, Clone)]
 pub struct OperationRun {
@@ -43,48 +34,13 @@ pub struct OperationRun {
     started: Instant,
 }
 
-impl OperationKind {
-    /// Returns the activity shown while files are worked on, for example "Normalizing".
-    #[must_use]
-    pub const fn activity(self) -> &'static str {
-        match self {
-            Self::Normalize => "Normalizing",
-            Self::Process => "Processing",
-        }
-    }
-
-    /// Returns the title of the dialogs of a run.
-    #[must_use]
-    pub const fn dialog_title(self) -> &'static str {
-        match self {
-            Self::Normalize => "Normalize",
-            Self::Process => "Plugin Processing",
-        }
-    }
-
-    /// Returns the past tense used in the summary, for example "Normalized".
-    const fn past_tense(self) -> &'static str {
-        match self {
-            Self::Normalize => "Normalized",
-            Self::Process => "Processed",
-        }
-    }
-
-    /// Returns the verb of the failure list, for example "normalized".
-    const fn failure_verb(self) -> &'static str {
-        match self {
-            Self::Normalize => "normalized",
-            Self::Process => "processed",
-        }
-    }
-
-    /// Returns the name of the run in the log line.
-    const fn log_name(self) -> &'static str {
-        match self {
-            Self::Normalize => "Normalization",
-            Self::Process => "Plugin processing",
-        }
-    }
+/// What a run does to its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperationKind {
+    /// Normalizes files to a peak or loudness target.
+    Normalize,
+    /// Renders files through the plugin chain.
+    Process,
 }
 
 impl OperationRun {
@@ -170,6 +126,50 @@ impl OperationRun {
                     lines.join("\n")
                 ))
             }
+        }
+    }
+}
+
+impl OperationKind {
+    /// Returns the activity shown while files are worked on, for example "Normalizing".
+    #[must_use]
+    pub const fn activity(self) -> &'static str {
+        match self {
+            Self::Normalize => "Normalizing",
+            Self::Process => "Processing",
+        }
+    }
+
+    /// Returns the title of the dialogs of a run.
+    #[must_use]
+    pub const fn dialog_title(self) -> &'static str {
+        match self {
+            Self::Normalize => "Normalize",
+            Self::Process => "Plugin Processing",
+        }
+    }
+
+    /// Returns the past tense used in the summary, for example "Normalized".
+    const fn past_tense(self) -> &'static str {
+        match self {
+            Self::Normalize => "Normalized",
+            Self::Process => "Processed",
+        }
+    }
+
+    /// Returns the verb of the failure list, for example "normalized".
+    const fn failure_verb(self) -> &'static str {
+        match self {
+            Self::Normalize => "normalized",
+            Self::Process => "processed",
+        }
+    }
+
+    /// Returns the name of the run in the log line.
+    const fn log_name(self) -> &'static str {
+        match self {
+            Self::Normalize => "Normalization",
+            Self::Process => "Plugin processing",
         }
     }
 }

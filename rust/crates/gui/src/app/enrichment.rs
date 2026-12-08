@@ -22,6 +22,19 @@ use gpui_kit::Context;
 use super::AppView;
 use super::preview::PreviewToken;
 
+#[cfg(test)]
+mod test_enrichment_admission;
+#[cfg(test)]
+mod test_enrichment_cache_admission;
+#[cfg(test)]
+mod test_enrichment_parts;
+#[cfg(test)]
+mod test_enrichment_progress;
+#[cfg(test)]
+mod test_enrichment_spectral_parts;
+#[cfg(test)]
+mod test_native_audio_artifacts;
+
 /// Maximum retained display-tag results, including negative results, independent of table size.
 const TAG_RESULT_LIMIT: usize = 8;
 
@@ -30,23 +43,6 @@ const MAXIMUM_PREVIEW_CHANNELS: usize = 64;
 
 /// Spectral images support original mono and stereo streams only.
 const MAXIMUM_SPECTROGRAM_CHANNELS: u32 = 2;
-
-/// Artifact access permitted when a reader takes the single active slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EnrichmentMode {
-    /// Loads existing artifacts without invoking tag readers, decoding, or cache writes.
-    CacheOnly,
-    /// Repairs missing artifacts after completed-event reconciliation.
-    Repair,
-}
-
-/// Independent artifact parts delivered before a potentially long waveform pass completes.
-enum EnrichmentPart {
-    Overview(SeratoOverviewState),
-    Tags(Option<Arc<FileTags>>),
-    Waveform(Arc<WaveformOverview>),
-    Spectrogram(Option<Arc<SpectrogramData>>),
-}
 
 /// Completed and total unique preview candidates while background repair is admitted.
 #[non_exhaustive]
@@ -112,6 +108,37 @@ struct ArtifactGeometry {
     sample_rate: u32,
     channels: u32,
     length_in_frames: u64,
+}
+
+/// Receives enrichment parts from the worker, in the order they become available.
+/// A receiving task that has gone discards the part, since the request it belonged to is stale.
+trait PartSink {
+    /// Delivers one part, or discards it when nothing receives parts anymore.
+    fn deliver(&self, part: EnrichmentPart);
+}
+
+/// Queues each part and then wakes the adopting task, so it never polls on a timer.
+/// Dropping it at worker exit closes the wake channel, which tells the task to drain the remaining parts.
+struct WakingSender {
+    sender: Sender<EnrichmentPart>,
+    wake: async_channel::Sender<()>,
+}
+
+/// Artifact access permitted when a reader takes the single active slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnrichmentMode {
+    /// Loads existing artifacts without invoking tag readers, decoding, or cache writes.
+    CacheOnly,
+    /// Repairs missing artifacts after completed-event reconciliation.
+    Repair,
+}
+
+/// Independent artifact parts delivered before a potentially long waveform pass completes.
+enum EnrichmentPart {
+    Overview(SeratoOverviewState),
+    Tags(Option<Arc<FileTags>>),
+    Waveform(Arc<WaveformOverview>),
+    Spectrogram(Option<Arc<SpectrogramData>>),
 }
 
 impl EnrichmentQueue {
@@ -410,6 +437,14 @@ impl EnrichmentRequest {
     }
 }
 
+impl PartSink for WakingSender {
+    fn deliver(&self, part: EnrichmentPart) {
+        if self.sender.send(part).is_ok() {
+            let _ = self.wake.try_send(());
+        }
+    }
+}
+
 impl AppView {
     /// Queues every ready row after result application and restored selection, including all-cache-hit runs.
     pub(super) fn resume_enrichment(&mut self, cx: &mut Context<Self>) {
@@ -610,31 +645,9 @@ impl AppView {
     }
 }
 
-/// Receives enrichment parts from the worker, in the order they become available.
-/// A receiving task that has gone discards the part, since the request it belonged to is stale.
-trait PartSink {
-    /// Delivers one part, or discards it when nothing receives parts anymore.
-    fn deliver(&self, part: EnrichmentPart);
-}
-
 impl PartSink for Sender<EnrichmentPart> {
     fn deliver(&self, part: EnrichmentPart) {
         let _ = self.send(part);
-    }
-}
-
-/// Queues each part and then wakes the adopting task, so it never polls on a timer.
-/// Dropping it at worker exit closes the wake channel, which tells the task to drain the remaining parts.
-struct WakingSender {
-    sender: Sender<EnrichmentPart>,
-    wake: async_channel::Sender<()>,
-}
-
-impl PartSink for WakingSender {
-    fn deliver(&self, part: EnrichmentPart) {
-        if self.sender.send(part).is_ok() {
-            let _ = self.wake.try_send(());
-        }
     }
 }
 
@@ -873,16 +886,3 @@ fn build_audio_artifacts(
         }),
     })
 }
-
-#[cfg(test)]
-mod test_enrichment_admission;
-#[cfg(test)]
-mod test_enrichment_cache_admission;
-#[cfg(test)]
-mod test_enrichment_parts;
-#[cfg(test)]
-mod test_enrichment_progress;
-#[cfg(test)]
-mod test_enrichment_spectral_parts;
-#[cfg(test)]
-mod test_native_audio_artifacts;

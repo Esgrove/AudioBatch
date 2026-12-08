@@ -16,6 +16,17 @@ const GAIN_OFFSET: usize = 16;
 /// Size of a tag with all three fields.
 const FULL_BYTES: usize = 22;
 
+/// Serato autotags with BPM and gain values.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AutoTags {
+    /// Beats per minute.
+    pub bpm: f64,
+    /// Calculated auto gain in dB.
+    pub auto_gain: f64,
+    /// Manually adjusted gain in dB.
+    pub gain: f64,
+}
+
 /// An ASCII number field in an Autotags payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoTagsField {
@@ -94,27 +105,6 @@ pub enum AutoTagsNumberError {
         /// Original field text, including whitespace.
         text: String,
     },
-}
-
-/// Serato autotags with BPM and gain values.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct AutoTags {
-    /// Beats per minute.
-    pub bpm: f64,
-    /// Calculated auto gain in dB.
-    pub auto_gain: f64,
-    /// Manually adjusted gain in dB.
-    pub gain: f64,
-}
-
-impl Display for AutoTagsField {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Bpm => "BPM",
-            Self::AutoGain => "Auto Gain",
-            Self::Gain => "Gain dB",
-        })
-    }
 }
 
 impl AutoTags {
@@ -212,6 +202,16 @@ impl Display for AutoTags {
             "BPM: {:.3}, Auto Gain: {:.3} dB, Gain: {:.3} dB",
             self.bpm, self.auto_gain, self.gain
         )
+    }
+}
+
+impl Display for AutoTagsField {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Bpm => "BPM",
+            Self::AutoGain => "Auto Gain",
+            Self::Gain => "Gain dB",
+        })
     }
 }
 

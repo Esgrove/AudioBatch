@@ -26,15 +26,6 @@ const TINT_ALPHA: f32 = 0.06;
 /// This is not a precise peak timestamp and does not extend the analyzer's unflushed EOF tail.
 const TRUE_PEAK_COVERAGE_FRAMES: u64 = 32;
 
-/// Warning shape after all flags in a screen column have been combined.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WarningKind {
-    /// Solid yellow caps with an optional channel-local tint.
-    Sample,
-    /// Equally sized solid orange caps, taking precedence over sample flags and overlapping caps.
-    TruePeak,
-}
-
 /// Independent display preferences, applied before warning precedence.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OverloadSettings {
@@ -55,6 +46,15 @@ struct WarningRun {
     start: usize,
     end: usize,
     kind: WarningKind,
+}
+
+/// Warning shape after all flags in a screen column have been combined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WarningKind {
+    /// Solid yellow caps with an optional channel-local tint.
+    Sample,
+    /// Equally sized solid orange caps, taking precedence over sample flags and overlapping caps.
+    TruePeak,
 }
 
 impl OverloadSettings {

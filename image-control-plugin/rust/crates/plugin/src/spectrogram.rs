@@ -18,6 +18,10 @@ use image_control_dsp::{
     AnalysisShutdown, AnalysisStatus, AnalysisWorker, DisplayConfiguration, SharedState, SpatialParticle,
 };
 
+#[cfg(test)]
+#[path = "spectrogram_rendering_tests.rs"]
+mod rendering_tests;
+
 const MAX_PARTICLES: usize = 65_536;
 const PARTICLE_STRIDE: u64 = 32;
 const MAX_TEXTURE_DIMENSION: u32 = 4096;
@@ -38,23 +42,20 @@ pub struct Spectrogram {
     program: SpectrogramProgram,
 }
 
+/// Benchmark-only ownership of the production pipelines and one history, without an analyzer or audio processor.
+#[cfg(feature = "render-benchmark")]
+pub struct BenchmarkRenderer {
+    pipeline: SpectrogramPipeline,
+    history: GpuHistory,
+    scale: f32,
+}
+
 /// Shares pending observations between immutable Iced views and renderer preparation, never with the audio callback.
 #[derive(Debug)]
 struct PendingParticles {
     points: Vec<SpatialParticle>,
     generation: u64,
     preferences: Arc<DisplayConfiguration>,
-}
-
-impl PendingParticles {
-    /// Retains compatible particles at their original energy and discards only discontinuous projection epochs.
-    fn synchronize(&mut self, generation: u64, preferences: &Arc<DisplayConfiguration>) {
-        if self.generation != generation || !self.preferences.analysis_matches(preferences) {
-            self.points.clear();
-        }
-        self.generation = generation;
-        self.preferences = Arc::clone(preferences);
-    }
 }
 
 /// A stable identity keeps cached GPU history separate for every spectrogram using the same Iced renderer.
@@ -70,15 +71,6 @@ struct SpectrogramProgram {
     rendered_frames: Arc<AtomicU64>,
     /// The editor alone retains bounded native encoding observations. Cached primitives cannot extend that lifetime.
     frame_telemetry: Option<Weak<Mutex<crate::editor::editor_render_telemetry::FrameSamples>>>,
-}
-
-impl std::fmt::Debug for SpectrogramProgram {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SpectrogramProgram")
-            .field("id", &self.id)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Lightweight per-frame command description. Its pipeline retains all expensive GPU allocations.
@@ -216,26 +208,6 @@ impl Spectrogram {
     }
 }
 
-impl SpectrogramProgram {
-    /// Consumes completed analysis directly on the UI redraw path without rebuilding the application view.
-    fn drain_particles(&self) {
-        let Some(worker) = self.worker.upgrade() else { return };
-        worker.wake();
-        let mut scratch = self.scratch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let update = worker.drain_batch(&mut scratch);
-        let generation = self.shared.analysis_generation();
-        let preferences = self.shared.display_preferences_snapshot();
-        let mut pending = self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        pending.synchronize(generation, &preferences);
-        if update.matches(generation, &preferences) {
-            if pending.points.len() + scratch.len() > MAX_PARTICLES {
-                pending.points.clear();
-            }
-            pending.points.extend(scratch.iter().take(MAX_PARTICLES).copied());
-        }
-    }
-}
-
 impl Drop for Spectrogram {
     /// Releases bounded particle storage even if the upstream window shell retains its final widget cache.
     /// This owner is destroyed on the editor thread.
@@ -253,6 +225,154 @@ impl Drop for Spectrogram {
             .scratch
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Vec::new();
+    }
+}
+
+#[cfg(feature = "render-benchmark")]
+impl BenchmarkRenderer {
+    /// Allocates the actual widget resources at the same bounded physical dimensions as production.
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        physical_size: [u32; 2],
+        scale: f32,
+        preferences: DisplayPreferences,
+    ) -> Self {
+        let pipeline = SpectrogramPipeline::new(device, queue, format);
+        let size = physical_size.map(|dimension| {
+            dimension
+                .min(device.limits().max_texture_dimension_2d)
+                .min(MAX_TEXTURE_DIMENSION)
+        });
+        let configuration = DisplayConfiguration::new(preferences)
+            .expect("benchmark preferences are validated before GPU initialization");
+        let mut history =
+            GpuHistory::new_configuration(device, &pipeline, Weak::new(), 0, Arc::new(configuration), size);
+        history.bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: physical_size[0] as f32,
+            height: physical_size[1] as f32,
+        };
+        Self {
+            pipeline,
+            history,
+            scale,
+        }
+    }
+
+    /// Serializes already validated normalized attributes without widening the DSP particle API.
+    pub(crate) fn prepare(&mut self, particles: &[[f32; 8]]) {
+        self.history.upload.clear();
+        for attributes in particles {
+            for value in attributes {
+                self.history.upload.extend_from_slice(&value.to_ne_bytes());
+            }
+        }
+        self.history.particle_count = particles.len() as u32;
+    }
+
+    /// Uploads instances and production uniform arithmetic with a benchmark-only explicit elapsed step.
+    pub(crate) fn upload(&mut self, queue: &wgpu::Queue, elapsed_seconds: f32) {
+        let history = &mut self.history;
+        let preferences = &history.prepared_preferences;
+        history.solid_rendering = preferences.solid_rendering;
+        if !history.upload.is_empty() {
+            queue.write_buffer(&history.particle_buffer, 0, &history.upload);
+        }
+        let [width, height] = history.size;
+        let parameters = [
+            width as f32,
+            height as f32,
+            persistence_fade(elapsed_seconds, preferences.persistence_seconds),
+            f32::from(self.pipeline.encode_output),
+            self.scale,
+            f32::from(preferences.solid_rendering),
+            0.0,
+            0.0,
+        ];
+        let mut bytes = [0_u8; UNIFORM_BYTES as usize];
+        for (destination, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(parameters) {
+            destination.copy_from_slice(&value.to_ne_bytes());
+        }
+        queue.write_buffer(&history.uniform_buffer, 0, &bytes);
+        history.update_pending.store(true, Ordering::Release);
+    }
+
+    /// Encodes the production fade, particle, bloom, solid-field, and composite passes without pixel readback.
+    pub(crate) fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        output_size: [u32; 2],
+        timestamps: Option<&wgpu::QuerySet>,
+    ) {
+        self.history.render_configuration(
+            &self.pipeline,
+            encoder,
+            target,
+            &Rectangle {
+                x: 0,
+                y: 0,
+                width: output_size[0],
+                height: output_size[1],
+            },
+            RenderConfiguration {
+                generation: 0,
+                preferences: &self.history.prepared_preferences,
+                timestamps,
+            },
+        );
+    }
+
+    /// Reports actual production target sizes rather than inferring them from requested logical dimensions.
+    pub(crate) fn target_sizes(&self) -> crate::render_benchmark::TargetSizes {
+        crate::render_benchmark::TargetSizes {
+            accumulation: self.history.size,
+            bloom: bloom_sizes(self.history.size),
+            solid_field: solid_field_size(self.history.size),
+        }
+    }
+}
+
+impl PendingParticles {
+    /// Retains compatible particles at their original energy and discards only discontinuous projection epochs.
+    fn synchronize(&mut self, generation: u64, preferences: &Arc<DisplayConfiguration>) {
+        if self.generation != generation || !self.preferences.analysis_matches(preferences) {
+            self.points.clear();
+        }
+        self.generation = generation;
+        self.preferences = Arc::clone(preferences);
+    }
+}
+
+impl std::fmt::Debug for SpectrogramProgram {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SpectrogramProgram")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SpectrogramProgram {
+    /// Consumes completed analysis directly on the UI redraw path without rebuilding the application view.
+    fn drain_particles(&self) {
+        let Some(worker) = self.worker.upgrade() else { return };
+        worker.wake();
+        let mut scratch = self.scratch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let update = worker.drain_batch(&mut scratch);
+        let generation = self.shared.analysis_generation();
+        let preferences = self.shared.display_preferences_snapshot();
+        let mut pending = self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending.synchronize(generation, &preferences);
+        if update.matches(generation, &preferences) {
+            if pending.points.len() + scratch.len() > MAX_PARTICLES {
+                pending.points.clear();
+            }
+            pending.points.extend(scratch.iter().take(MAX_PARTICLES).copied());
+        }
     }
 }
 
@@ -461,6 +581,88 @@ impl SpectrogramPrimitive {
     }
 }
 
+impl shader::Pipeline for SpectrogramPipeline {
+    /// Creates portable wgpu pipelines on Iced's existing device, including its native Metal device on macOS.
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ImageControl parameters layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                },
+                count: None,
+            }],
+        });
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ImageControl textures layout"),
+            entries: &[
+                texture_entry(0),
+                texture_entry(1),
+                texture_entry(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ImageControl spectrogram layout"),
+            bind_group_layouts: &[&uniform_layout, &texture_layout],
+            push_constant_ranges: &[],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ImageControl spatial spectrogram"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("spectrogram.wgsl").into()),
+        });
+        let fade = render_pipeline(device, &layout, &module, "fade_fragment", ENERGY_FORMAT, false);
+        let resample = render_pipeline(device, &layout, &module, "resample_fragment", ENERGY_FORMAT, false);
+        let particles = render_pipeline(device, &layout, &module, "particle_fragment", ENERGY_FORMAT, true);
+        let downsample = render_pipeline(device, &layout, &module, "downsample_fragment", ENERGY_FORMAT, false);
+        let upsample = render_pipeline(device, &layout, &module, "upsample_fragment", ENERGY_FORMAT, false);
+        let composite = render_pipeline(device, &layout, &module, "composite_fragment", format, false);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ImageControl linear clamp"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..wgpu::SamplerDescriptor::default()
+        });
+        Self {
+            uniform_layout,
+            texture_layout,
+            sampler,
+            fade,
+            resample,
+            particles,
+            downsample,
+            upsample,
+            composite,
+            encode_output: !format.is_srgb(),
+            widgets: HashMap::new(),
+        }
+    }
+
+    /// Releases closed widgets' histories even when the host keeps its Iced renderer alive.
+    fn trim(&mut self) {
+        self.widgets.retain(|_, history| history.owner.strong_count() > 0);
+    }
+}
+
 impl GpuHistory {
     /// Encodes the production pass sequence against an explicit immutable configuration.
     fn render_configuration(
@@ -562,88 +764,6 @@ impl GpuHistory {
         pass.draw(0..3, 0..1);
         drop(pass);
         true
-    }
-}
-
-impl shader::Pipeline for SpectrogramPipeline {
-    /// Creates portable wgpu pipelines on Iced's existing device, including its native Metal device on macOS.
-    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ImageControl parameters layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                },
-                count: None,
-            }],
-        });
-        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ImageControl textures layout"),
-            entries: &[
-                texture_entry(0),
-                texture_entry(1),
-                texture_entry(3),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ImageControl spectrogram layout"),
-            bind_group_layouts: &[&uniform_layout, &texture_layout],
-            push_constant_ranges: &[],
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ImageControl spatial spectrogram"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("spectrogram.wgsl").into()),
-        });
-        let fade = render_pipeline(device, &layout, &module, "fade_fragment", ENERGY_FORMAT, false);
-        let resample = render_pipeline(device, &layout, &module, "resample_fragment", ENERGY_FORMAT, false);
-        let particles = render_pipeline(device, &layout, &module, "particle_fragment", ENERGY_FORMAT, true);
-        let downsample = render_pipeline(device, &layout, &module, "downsample_fragment", ENERGY_FORMAT, false);
-        let upsample = render_pipeline(device, &layout, &module, "upsample_fragment", ENERGY_FORMAT, false);
-        let composite = render_pipeline(device, &layout, &module, "composite_fragment", format, false);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("ImageControl linear clamp"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..wgpu::SamplerDescriptor::default()
-        });
-        Self {
-            uniform_layout,
-            texture_layout,
-            sampler,
-            fade,
-            resample,
-            particles,
-            downsample,
-            upsample,
-            composite,
-            encode_output: !format.is_srgb(),
-            widgets: HashMap::new(),
-        }
-    }
-
-    /// Releases closed widgets' histories even when the host keeps its Iced renderer alive.
-    fn trim(&mut self) {
-        self.widgets.retain(|_, history| history.owner.strong_count() > 0);
     }
 }
 
@@ -1013,126 +1133,6 @@ fn begin_pass_with_timestamps<'a>(
         ..wgpu::RenderPassDescriptor::default()
     })
 }
-
-/// Benchmark-only ownership of the production pipelines and one history, without an analyzer or audio processor.
-#[cfg(feature = "render-benchmark")]
-pub struct BenchmarkRenderer {
-    pipeline: SpectrogramPipeline,
-    history: GpuHistory,
-    scale: f32,
-}
-
-#[cfg(feature = "render-benchmark")]
-impl BenchmarkRenderer {
-    /// Allocates the actual widget resources at the same bounded physical dimensions as production.
-    pub(crate) fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        physical_size: [u32; 2],
-        scale: f32,
-        preferences: DisplayPreferences,
-    ) -> Self {
-        let pipeline = SpectrogramPipeline::new(device, queue, format);
-        let size = physical_size.map(|dimension| {
-            dimension
-                .min(device.limits().max_texture_dimension_2d)
-                .min(MAX_TEXTURE_DIMENSION)
-        });
-        let configuration = DisplayConfiguration::new(preferences)
-            .expect("benchmark preferences are validated before GPU initialization");
-        let mut history =
-            GpuHistory::new_configuration(device, &pipeline, Weak::new(), 0, Arc::new(configuration), size);
-        history.bounds = Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: physical_size[0] as f32,
-            height: physical_size[1] as f32,
-        };
-        Self {
-            pipeline,
-            history,
-            scale,
-        }
-    }
-
-    /// Serializes already validated normalized attributes without widening the DSP particle API.
-    pub(crate) fn prepare(&mut self, particles: &[[f32; 8]]) {
-        self.history.upload.clear();
-        for attributes in particles {
-            for value in attributes {
-                self.history.upload.extend_from_slice(&value.to_ne_bytes());
-            }
-        }
-        self.history.particle_count = particles.len() as u32;
-    }
-
-    /// Uploads instances and production uniform arithmetic with a benchmark-only explicit elapsed step.
-    pub(crate) fn upload(&mut self, queue: &wgpu::Queue, elapsed_seconds: f32) {
-        let history = &mut self.history;
-        let preferences = &history.prepared_preferences;
-        history.solid_rendering = preferences.solid_rendering;
-        if !history.upload.is_empty() {
-            queue.write_buffer(&history.particle_buffer, 0, &history.upload);
-        }
-        let [width, height] = history.size;
-        let parameters = [
-            width as f32,
-            height as f32,
-            persistence_fade(elapsed_seconds, preferences.persistence_seconds),
-            f32::from(self.pipeline.encode_output),
-            self.scale,
-            f32::from(preferences.solid_rendering),
-            0.0,
-            0.0,
-        ];
-        let mut bytes = [0_u8; UNIFORM_BYTES as usize];
-        for (destination, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(parameters) {
-            destination.copy_from_slice(&value.to_ne_bytes());
-        }
-        queue.write_buffer(&history.uniform_buffer, 0, &bytes);
-        history.update_pending.store(true, Ordering::Release);
-    }
-
-    /// Encodes the production fade, particle, bloom, solid-field, and composite passes without pixel readback.
-    pub(crate) fn encode(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        output_size: [u32; 2],
-        timestamps: Option<&wgpu::QuerySet>,
-    ) {
-        self.history.render_configuration(
-            &self.pipeline,
-            encoder,
-            target,
-            &Rectangle {
-                x: 0,
-                y: 0,
-                width: output_size[0],
-                height: output_size[1],
-            },
-            RenderConfiguration {
-                generation: 0,
-                preferences: &self.history.prepared_preferences,
-                timestamps,
-            },
-        );
-    }
-
-    /// Reports actual production target sizes rather than inferring them from requested logical dimensions.
-    pub(crate) fn target_sizes(&self) -> crate::render_benchmark::TargetSizes {
-        crate::render_benchmark::TargetSizes {
-            accumulation: self.history.size,
-            bloom: bloom_sizes(self.history.size),
-            solid_field: solid_field_size(self.history.size),
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "spectrogram_rendering_tests.rs"]
-mod rendering_tests;
 
 #[cfg(test)]
 mod tests {

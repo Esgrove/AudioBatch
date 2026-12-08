@@ -32,41 +32,6 @@ const PROGRESS_STEP: f32 = 0.02;
 /// How often a job waiting for a free chain checks for cancellation.
 const CHAIN_WAIT_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Events of one processing run, in the order they are published for each file.
-#[derive(Debug, Clone)]
-pub enum ProcessingEvent {
-    /// A worker has a chain and started processing a file.
-    Started {
-        /// Run the event belongs to.
-        run_id: u64,
-        /// Source file being processed.
-        path: PathBuf,
-    },
-    /// Progress of a file through any source analysis, the render, the final write, and the output analysis.
-    Progress {
-        /// Run the event belongs to.
-        run_id: u64,
-        /// Source file being processed.
-        path: PathBuf,
-        /// Processed fraction, from 0 to 1.
-        fraction: f32,
-    },
-    /// The result of one file, including failures.
-    Finished {
-        /// Run the event belongs to.
-        run_id: u64,
-        /// The result.
-        result: Box<OperationResult>,
-    },
-    /// Every file of the run has a result. Not sent for a cancelled run.
-    Completed {
-        /// Run the event belongs to.
-        run_id: u64,
-        /// Number of files in the run.
-        total_files: usize,
-    },
-}
-
 /// Failure to create the worker pool for plugin processing.
 #[derive(Debug, thiserror::Error)]
 #[error("Failed to create the plugin processing worker pool")]
@@ -82,6 +47,14 @@ pub struct ProcessingCoordinator {
     worker_count: usize,
     /// Id of the current run. Bumping it cancels the run.
     current_run: Arc<AtomicU64>,
+}
+
+/// Started processing run and the event stream that belongs to it.
+pub struct ProcessingRun {
+    /// Generation used to reject events from superseded runs.
+    pub run_id: u64,
+    /// Events until all jobs finish or the caller stops listening.
+    pub receiver: Receiver<ProcessingEvent>,
 }
 
 /// The chains of one run that no worker is using.
@@ -120,25 +93,39 @@ struct RunContext {
     total_files: usize,
 }
 
-/// Started processing run and the event stream that belongs to it.
-pub struct ProcessingRun {
-    /// Generation used to reject events from superseded runs.
-    pub run_id: u64,
-    /// Events until all jobs finish or the caller stops listening.
-    pub receiver: Receiver<ProcessingEvent>,
-}
-
-impl ProcessingEvent {
-    /// Returns the run the event belongs to.
-    #[must_use]
-    pub const fn run_id(&self) -> u64 {
-        match self {
-            Self::Started { run_id, .. }
-            | Self::Progress { run_id, .. }
-            | Self::Finished { run_id, .. }
-            | Self::Completed { run_id, .. } => *run_id,
-        }
-    }
+/// Events of one processing run, in the order they are published for each file.
+#[derive(Debug, Clone)]
+pub enum ProcessingEvent {
+    /// A worker has a chain and started processing a file.
+    Started {
+        /// Run the event belongs to.
+        run_id: u64,
+        /// Source file being processed.
+        path: PathBuf,
+    },
+    /// Progress of a file through any source analysis, the render, the final write, and the output analysis.
+    Progress {
+        /// Run the event belongs to.
+        run_id: u64,
+        /// Source file being processed.
+        path: PathBuf,
+        /// Processed fraction, from 0 to 1.
+        fraction: f32,
+    },
+    /// The result of one file, including failures.
+    Finished {
+        /// Run the event belongs to.
+        run_id: u64,
+        /// The result.
+        result: Box<OperationResult>,
+    },
+    /// Every file of the run has a result. Not sent for a cancelled run.
+    Completed {
+        /// Run the event belongs to.
+        run_id: u64,
+        /// Number of files in the run.
+        total_files: usize,
+    },
 }
 
 impl ProcessingCoordinator {
@@ -314,6 +301,19 @@ impl RunContext {
                 run_id: self.run_id,
                 total_files: self.total_files,
             });
+        }
+    }
+}
+
+impl ProcessingEvent {
+    /// Returns the run the event belongs to.
+    #[must_use]
+    pub const fn run_id(&self) -> u64 {
+        match self {
+            Self::Started { run_id, .. }
+            | Self::Progress { run_id, .. }
+            | Self::Finished { run_id, .. }
+            | Self::Completed { run_id, .. } => *run_id,
         }
     }
 }

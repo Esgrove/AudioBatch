@@ -9,6 +9,15 @@ const HEADER_BYTES: usize = 6;
 /// Size of one marker, a position and a BPM or beat count.
 const MARKER_BYTES: usize = 8;
 
+/// Serato beatgrid tag containing all beatgrid markers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BeatGrid {
+    /// Number of markers stated in the header.
+    pub marker_count: u32,
+    /// The markers, the last one terminal.
+    pub markers: Vec<BeatGridMarker>,
+}
+
 /// A malformed beatgrid header or marker.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 pub enum BeatGridError {
@@ -80,27 +89,6 @@ pub enum BeatGridMarker {
         /// Number of beats until the next marker.
         beats_till_next: u32,
     },
-}
-
-/// Serato beatgrid tag containing all beatgrid markers.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct BeatGrid {
-    /// Number of markers stated in the header.
-    pub marker_count: u32,
-    /// The markers, the last one terminal.
-    pub markers: Vec<BeatGridMarker>,
-}
-
-impl Display for BeatGridMarker {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Self::Terminal { position, bpm } => write!(formatter, "{position:.3}s {bpm:.3} BPM"),
-            Self::NonTerminal {
-                position,
-                beats_till_next,
-            } => write!(formatter, "{position:.3}s {beats_till_next} beats"),
-        }
-    }
 }
 
 impl BeatGrid {
@@ -195,6 +183,18 @@ impl Display for BeatGrid {
                 }
                 Ok(())
             }
+        }
+    }
+}
+
+impl Display for BeatGridMarker {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Terminal { position, bpm } => write!(formatter, "{position:.3}s {bpm:.3} BPM"),
+            Self::NonTerminal {
+                position,
+                beats_till_next,
+            } => write!(formatter, "{position:.3}s {beats_till_next} beats"),
         }
     }
 }

@@ -29,6 +29,10 @@ use audiobatch_plugins::{
 use raw_window_handle::RawWindowHandle;
 use vst3_host::{RestartAction, UiDispatcher, UiThread, WindowPosition};
 
+#[cfg(test)]
+#[path = "preview_replacement_tests.rs"]
+mod test_preview_replacement;
+
 /// Most frames the preview passes to the live instances in one call.
 pub const PREVIEW_BLOCK_FRAMES: usize = 1024;
 
@@ -246,41 +250,6 @@ impl LiveChain {
         }
     }
 
-    /// Loads the chain saved in `path`, without loading its plugins yet.
-    /// `load_slots` and `open_editor` load them when the preview, the Plugin Chain window, or an editor needs them.
-    /// A chain file that cannot be parsed is moved aside first, so saving the empty chain cannot destroy it.
-    /// One that cannot be read at all, or was saved by a newer version, gives an empty chain and the error,
-    /// and stays in place until the user builds a new chain, see `save`.
-    #[must_use]
-    pub fn load(path: PathBuf, dispatcher: UiDispatcher, sample_rate: u32) -> LoadedChain {
-        let SavedChainData {
-            saved,
-            error,
-            unread_file,
-        } = match PluginChain::load_recovering(&path) {
-            Ok(audiobatch_plugins::library::RecoveredData {
-                value: saved,
-                warning: error,
-            }) => SavedChainData {
-                saved,
-                error,
-                unread_file: false,
-            },
-            Err(error) => SavedChainData {
-                saved: PluginChain::default(),
-                error: Some(format!("{:#}", anyhow::Error::from(error))),
-                unread_file: true,
-            },
-        };
-        let mut chain = Self::new(path, dispatcher, sample_rate);
-        chain.unread_file = unread_file;
-        for slot in saved.slots {
-            let live = chain.new_slot(slot);
-            chain.slots.push(live);
-        }
-        LoadedChain { chain, error }
-    }
-
     /// Loads and prepares the plugins of the slots that have not been loaded yet, only the enabled ones when asked.
     /// Returns true when it loaded any.
     pub fn load_slots(&mut self, ui: &UiThread, enabled_only: bool) -> bool {
@@ -452,12 +421,6 @@ impl LiveChain {
         self.slots.clear();
         self.preset_name = None;
         self.modified = false;
-    }
-
-    /// Delivers deferred native main-thread callbacks before reading restart requests or settings changes.
-    pub fn service_callbacks(ui: &UiThread) {
-        // Also services retired CLAP instances after the final live slot was removed.
-        audiobatch_plugins::service_plugin_callbacks(ui);
     }
 
     /// Whether a CLAP instance requested processing or parameter delivery while playback is idle.
@@ -739,6 +702,47 @@ impl LiveChain {
             .with_context(|| format!("Could not save the plugin chain to {}", self.path.display()))
     }
 
+    /// Loads the chain saved in `path`, without loading its plugins yet.
+    /// `load_slots` and `open_editor` load them when the preview, the Plugin Chain window, or an editor needs them.
+    /// A chain file that cannot be parsed is moved aside first, so saving the empty chain cannot destroy it.
+    /// One that cannot be read at all, or was saved by a newer version, gives an empty chain and the error,
+    /// and stays in place until the user builds a new chain, see `save`.
+    #[must_use]
+    pub fn load(path: PathBuf, dispatcher: UiDispatcher, sample_rate: u32) -> LoadedChain {
+        let SavedChainData {
+            saved,
+            error,
+            unread_file,
+        } = match PluginChain::load_recovering(&path) {
+            Ok(audiobatch_plugins::library::RecoveredData {
+                value: saved,
+                warning: error,
+            }) => SavedChainData {
+                saved,
+                error,
+                unread_file: false,
+            },
+            Err(error) => SavedChainData {
+                saved: PluginChain::default(),
+                error: Some(format!("{:#}", anyhow::Error::from(error))),
+                unread_file: true,
+            },
+        };
+        let mut chain = Self::new(path, dispatcher, sample_rate);
+        chain.unread_file = unread_file;
+        for slot in saved.slots {
+            let live = chain.new_slot(slot);
+            chain.slots.push(live);
+        }
+        LoadedChain { chain, error }
+    }
+
+    /// Delivers deferred native main-thread callbacks before reading restart requests or settings changes.
+    pub fn service_callbacks(ui: &UiThread) {
+        // Also services retired CLAP instances after the final live slot was removed.
+        audiobatch_plugins::service_plugin_callbacks(ui);
+    }
+
     /// Captures every instance with `capture` and publishes the settings into the saved slots,
     /// only once all of them succeeded, so a failed slot cannot produce a mixed saved snapshot.
     /// Slots that keep their saved settings, or have no instance, are left as they are.
@@ -818,10 +822,6 @@ fn prepare_instance(ui: &UiThread, instance: &mut HostInstance, sample_rate: u32
         PREVIEW_BLOCK_FRAMES,
     )?)
 }
-
-#[cfg(test)]
-#[path = "preview_replacement_tests.rs"]
-mod test_preview_replacement;
 
 #[cfg(test)]
 mod test_slots {

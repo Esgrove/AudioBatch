@@ -143,15 +143,6 @@ pub fn compact_slider(theme: &Theme, status: slider::Status) -> slider::Style {
     style
 }
 
-/// Converts a shared opaque palette entry without a second floating-point source of truth.
-const fn rgb(value: u32) -> Color {
-    Color::from_rgb(
-        (value >> 16 & 255) as f32 / 255.0,
-        (value >> 8 & 255) as f32 / 255.0,
-        (value & 255) as f32 / 255.0,
-    )
-}
-
 /// Styles the editor's background and default text, including unavailable analysis states.
 pub fn background(_: &Theme) -> container::Style {
     container::Style::default().background(GREY_DARK).color(GREY_LIGHT)
@@ -230,6 +221,15 @@ pub fn parameter_slider(_: &Theme, status: slider::Status) -> slider::Style {
             border_color: BLUE,
         },
     }
+}
+
+/// Converts a shared opaque palette entry without a second floating-point source of truth.
+const fn rgb(value: u32) -> Color {
+    Color::from_rgb(
+        (value >> 16 & 255) as f32 / 255.0,
+        (value >> 8 & 255) as f32 / 255.0,
+        (value & 255) as f32 / 255.0,
+    )
 }
 
 #[cfg(test)]

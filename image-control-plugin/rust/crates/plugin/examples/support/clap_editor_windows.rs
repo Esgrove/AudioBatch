@@ -50,6 +50,42 @@ const CONFIGURATION: GuiConfiguration<'static> = GuiConfiguration {
 /// Keeps host parent creation and hit testing in the same physical coordinate space as baseview.
 struct DpiContext(DPI_AWARENESS_CONTEXT);
 
+/// Native host callbacks never modify plugin state during window dispatch.
+struct Callbacks;
+
+/// Fatal process guard covers plugin loading, ABI calls, native dispatch, and module release.
+struct Watchdog {
+    /// Signals ordinary completion, including an assertion failure.
+    finished: mpsc::Sender<()>,
+    /// Joined after all borrowed native and plugin ownership has ended.
+    worker: Option<JoinHandle<()>>,
+}
+
+/// Keeps the native parent and owning Clack instance alive until synchronous GUI destruction.
+struct Editor<'a> {
+    /// Exclusive main-thread access owns the dynamically loaded plugin lifetime.
+    instance: &'a mut host::Instance,
+    /// Extension pointer is valid through the borrowed plugin instance.
+    gui: PluginGui,
+    /// Host parent is never transferred to the plugin.
+    parent: &'a NativeWindow,
+    /// Every successful create is paired with destroy on assertion failures too.
+    created: bool,
+}
+
+/// Restores the user's cursor after the bounded gesture, including ordinary assertion failures.
+struct CursorRestore(POINT);
+
+/// Owns error cleanup without retaining a host-instance borrow across native callback dispatch.
+struct ReentryEditor {
+    /// The loaded module stays alive until after this guard retires the GUI.
+    instance: Rc<RefCell<host::Instance>>,
+    /// Native GUI extension belongs to the retained plugin instance.
+    gui: PluginGui,
+    /// Set before destruction to prevent recursive host callbacks from closing twice.
+    destroyed: Rc<Cell<bool>>,
+}
+
 impl DpiContext {
     /// Selects per-monitor awareness only for this native host thread.
     fn enter() -> Result<Self> {
@@ -71,9 +107,6 @@ impl Drop for DpiContext {
     }
 }
 
-/// Native host callbacks never modify plugin state during window dispatch.
-struct Callbacks;
-
 impl EditorCallbacks for Callbacks {
     /// Accepts the qualification driver's explicit client geometry unchanged.
     fn constrain(&self, size: WindowSize) -> WindowSize {
@@ -86,14 +119,6 @@ impl EditorCallbacks for Callbacks {
     fn scale_changed(&self, _factor: f32) {}
     /// The bounded driver owns the lifetime instead of closing inside native dispatch.
     fn close_requested(&self) {}
-}
-
-/// Fatal process guard covers plugin loading, ABI calls, native dispatch, and module release.
-struct Watchdog {
-    /// Signals ordinary completion, including an assertion failure.
-    finished: mpsc::Sender<()>,
-    /// Joined after all borrowed native and plugin ownership has ended.
-    worker: Option<JoinHandle<()>>,
 }
 
 impl Watchdog {
@@ -123,18 +148,6 @@ impl Drop for Watchdog {
             let _ = worker.join();
         }
     }
-}
-
-/// Keeps the native parent and owning Clack instance alive until synchronous GUI destruction.
-struct Editor<'a> {
-    /// Exclusive main-thread access owns the dynamically loaded plugin lifetime.
-    instance: &'a mut host::Instance,
-    /// Extension pointer is valid through the borrowed plugin instance.
-    gui: PluginGui,
-    /// Host parent is never transferred to the plugin.
-    parent: &'a NativeWindow,
-    /// Every successful create is paired with destroy on assertion failures too.
-    created: bool,
 }
 
 impl Editor<'_> {
@@ -192,42 +205,23 @@ impl Drop for Editor<'_> {
     }
 }
 
-/// Runs bounded Win32 dispatch and deferred CLAP main-thread work without audio hardware.
-fn settle(ui: &UiThread, instance: &mut host::Instance) -> Result<()> {
-    let deadline = Instant::now() + SETTLE_TIME;
-    while Instant::now() < deadline {
-        pump_platform_events(ui, Duration::from_millis(5));
-        host::service_callbacks(instance)?;
+impl Drop for CursorRestore {
+    /// Uses the saved desktop point without interacting with another application's controls.
+    fn drop(&mut self) {
+        // SAFETY: the saved coordinates contain no borrowed native storage.
+        unsafe {
+            SetCursorPos(self.0.x, self.0.y);
+        }
     }
-    Ok(())
 }
 
-/// Requires embedded Win32 support without accepting a floating or foreign-platform fallback.
-fn checked_gui(instance: &mut host::Instance) -> Result<PluginGui> {
-    let handle = instance.plugin_handle();
-    let gui = handle
-        .get_extension::<PluginGui>()
-        .context("packaged Win32 CLAP GUI extension is disabled")?;
-    ensure!(
-        gui.is_api_supported(&handle, CONFIGURATION),
-        "embedded Win32 unsupported"
-    );
-    ensure!(
-        !gui.is_api_supported(
-            &handle,
-            GuiConfiguration {
-                is_floating: true,
-                ..CONFIGURATION
-            }
-        ),
-        "floating GUI advertised"
-    );
-    let preferred = gui.get_preferred_api(&handle).context("preferred GUI API")?;
-    ensure!(
-        preferred.api_type == GuiApiType::WIN32 && !preferred.is_floating,
-        "wrong preferred API"
-    );
-    Ok(gui)
+impl Drop for ReentryEditor {
+    /// Completes native teardown when the pointer or a qualification assertion fails early.
+    fn drop(&mut self) {
+        if !self.destroyed.replace(true) {
+            self.gui.destroy(&self.instance.borrow_mut().plugin_handle());
+        }
+    }
 }
 
 /// Exercises native hidden attachment, visibility, resize, pending work, destroy, and two reopens.
@@ -334,36 +328,42 @@ pub fn run(bundle: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Restores the user's cursor after the bounded gesture, including ordinary assertion failures.
-struct CursorRestore(POINT);
-
-impl Drop for CursorRestore {
-    /// Uses the saved desktop point without interacting with another application's controls.
-    fn drop(&mut self) {
-        // SAFETY: the saved coordinates contain no borrowed native storage.
-        unsafe {
-            SetCursorPos(self.0.x, self.0.y);
-        }
+/// Runs bounded Win32 dispatch and deferred CLAP main-thread work without audio hardware.
+fn settle(ui: &UiThread, instance: &mut host::Instance) -> Result<()> {
+    let deadline = Instant::now() + SETTLE_TIME;
+    while Instant::now() < deadline {
+        pump_platform_events(ui, Duration::from_millis(5));
+        host::service_callbacks(instance)?;
     }
+    Ok(())
 }
 
-/// Owns error cleanup without retaining a host-instance borrow across native callback dispatch.
-struct ReentryEditor {
-    /// The loaded module stays alive until after this guard retires the GUI.
-    instance: Rc<RefCell<host::Instance>>,
-    /// Native GUI extension belongs to the retained plugin instance.
-    gui: PluginGui,
-    /// Set before destruction to prevent recursive host callbacks from closing twice.
-    destroyed: Rc<Cell<bool>>,
-}
-
-impl Drop for ReentryEditor {
-    /// Completes native teardown when the pointer or a qualification assertion fails early.
-    fn drop(&mut self) {
-        if !self.destroyed.replace(true) {
-            self.gui.destroy(&self.instance.borrow_mut().plugin_handle());
-        }
-    }
+/// Requires embedded Win32 support without accepting a floating or foreign-platform fallback.
+fn checked_gui(instance: &mut host::Instance) -> Result<PluginGui> {
+    let handle = instance.plugin_handle();
+    let gui = handle
+        .get_extension::<PluginGui>()
+        .context("packaged Win32 CLAP GUI extension is disabled")?;
+    ensure!(
+        gui.is_api_supported(&handle, CONFIGURATION),
+        "embedded Win32 unsupported"
+    );
+    ensure!(
+        !gui.is_api_supported(
+            &handle,
+            GuiConfiguration {
+                is_floating: true,
+                ..CONFIGURATION
+            }
+        ),
+        "floating GUI advertised"
+    );
+    let preferred = gui.get_preferred_api(&handle).context("preferred GUI API")?;
+    ensure!(
+        preferred.api_type == GuiApiType::WIN32 && !preferred.is_floating,
+        "wrong preferred API"
+    );
+    Ok(gui)
 }
 
 /// Destroys from an actual `request_flush` callback during Iced's parameter gesture and checks queued ends.

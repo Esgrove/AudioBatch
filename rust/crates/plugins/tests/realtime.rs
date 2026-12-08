@@ -70,15 +70,15 @@ const BLOCK: usize = 64;
 /// One dispatcher owns all plugin lifecycle work in this process.
 static DISPATCHER: OnceLock<UiDispatcher> = OnceLock::new();
 
-/// Returns the dedicated native UI dispatcher.
-fn dispatcher() -> &'static UiDispatcher {
-    DISPATCHER.get_or_init(|| UiThread::spawn_dedicated().expect("native UI thread"))
-}
-
 /// Live chain paired with its owning instance until callback retirement on the UI thread.
 struct ChainFixture {
     instance: HostInstance,
     chain: PreviewChain,
+}
+
+/// Returns the dedicated native UI dispatcher.
+fn dispatcher() -> &'static UiDispatcher {
+    DISPATCHER.get_or_init(|| UiThread::spawn_dedicated().expect("native UI thread"))
 }
 
 /// Builds a preview chain without processing or prewarming it, and queues its first automation edit.

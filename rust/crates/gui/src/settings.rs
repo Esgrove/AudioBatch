@@ -62,32 +62,6 @@ pub const MINIMUM_INFORMATION_WIDTH_SCALE: f32 = 0.81;
 /// Largest width scale of either independently resized preview column.
 pub const MAXIMUM_PANEL_WIDTH_SCALE: f32 = 1.10;
 
-/// The level normalization brings files to, as stored in the settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum NormalizeMode {
-    /// Bring the sample peak to the peak target.
-    #[default]
-    Peak,
-    /// Bring the integrated loudness to the loudness target, limited by the true peak ceiling.
-    Loudness,
-}
-
-/// Source visualization and arrangement shown in the preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PreviewViewMode {
-    /// Shows the source waveform.
-    #[default]
-    Waveform,
-    /// Shows the source spectrogram.
-    Spectrogram,
-    /// Shows the waveform and spectrogram beside each other.
-    SideBySide,
-    /// Shows the waveform above the spectrogram.
-    Stacked,
-}
-
 /// Preferences that persist between launches.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,31 +123,30 @@ pub struct GuiSettings {
     pub information_width_scale: f32,
 }
 
-impl NormalizeMode {
-    /// Returns the normalization mode of the core library.
-    #[must_use]
-    pub const fn to_core(self) -> NormalizationMode {
-        match self {
-            Self::Peak => NormalizationMode::Peak,
-            Self::Loudness => NormalizationMode::Loudness,
-        }
-    }
+/// The level normalization brings files to, as stored in the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NormalizeMode {
+    /// Bring the sample peak to the peak target.
+    #[default]
+    Peak,
+    /// Bring the integrated loudness to the loudness target, limited by the true peak ceiling.
+    Loudness,
 }
 
-impl PreviewViewMode {
-    /// Modes in the canonical display order shared by the selector and menus.
-    pub const ALL: [Self; 4] = [Self::Waveform, Self::Spectrogram, Self::SideBySide, Self::Stacked];
-
-    /// Returns the canonical display label, independent of its stable storage name.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Waveform => "Waveform",
-            Self::Spectrogram => "Spectrogram",
-            Self::SideBySide => "Both: side by side",
-            Self::Stacked => "Both: stacked",
-        }
-    }
+/// Source visualization and arrangement shown in the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewViewMode {
+    /// Shows the source waveform.
+    #[default]
+    Waveform,
+    /// Shows the source spectrogram.
+    Spectrogram,
+    /// Shows the waveform and spectrogram beside each other.
+    SideBySide,
+    /// Shows the waveform above the spectrogram.
+    Stacked,
 }
 
 impl GuiSettings {
@@ -282,21 +255,30 @@ impl Default for GuiSettings {
     }
 }
 
-/// Keeps an unusable settings file beside the original as `<name>.invalid`, replacing an older backup,
-/// so the user can recover its values after the defaults are saved over the original path.
-fn preserve_invalid_file(path: &Path, reason: &str) {
-    let mut backup = path.as_os_str().to_owned();
-    backup.push(INVALID_SETTINGS_SUFFIX);
-    match fs::rename(path, &backup) {
-        Ok(()) => tracing::warn!(
-            "Settings file {} could not be read ({reason}), so it was kept as {} and the defaults are used",
-            path.display(),
-            Path::new(&backup).display()
-        ),
-        Err(error) => tracing::warn!(
-            "Settings file {} could not be read ({reason}) or kept as a backup ({error}), so the defaults are used",
-            path.display()
-        ),
+impl NormalizeMode {
+    /// Returns the normalization mode of the core library.
+    #[must_use]
+    pub const fn to_core(self) -> NormalizationMode {
+        match self {
+            Self::Peak => NormalizationMode::Peak,
+            Self::Loudness => NormalizationMode::Loudness,
+        }
+    }
+}
+
+impl PreviewViewMode {
+    /// Modes in the canonical display order shared by the selector and menus.
+    pub const ALL: [Self; 4] = [Self::Waveform, Self::Spectrogram, Self::SideBySide, Self::Stacked];
+
+    /// Returns the canonical display label, independent of its stable storage name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Waveform => "Waveform",
+            Self::Spectrogram => "Spectrogram",
+            Self::SideBySide => "Both: side by side",
+            Self::Stacked => "Both: stacked",
+        }
     }
 }
 
@@ -314,6 +296,24 @@ pub fn parse_loudness_limit(text: &str) -> Option<i32> {
         .parse::<i32>()
         .ok()
         .filter(|value| (LOUDNESS_LIMIT_MINIMUM..=LOUDNESS_LIMIT_MAXIMUM).contains(value))
+}
+
+/// Keeps an unusable settings file beside the original as `<name>.invalid`, replacing an older backup,
+/// so the user can recover its values after the defaults are saved over the original path.
+fn preserve_invalid_file(path: &Path, reason: &str) {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(INVALID_SETTINGS_SUFFIX);
+    match fs::rename(path, &backup) {
+        Ok(()) => tracing::warn!(
+            "Settings file {} could not be read ({reason}), so it was kept as {} and the defaults are used",
+            path.display(),
+            Path::new(&backup).display()
+        ),
+        Err(error) => tracing::warn!(
+            "Settings file {} could not be read ({reason}) or kept as a backup ({error}), so the defaults are used",
+            path.display()
+        ),
+    }
 }
 
 /// Falls back only the preview mode when a saved value is unknown or has an invalid JSON type.

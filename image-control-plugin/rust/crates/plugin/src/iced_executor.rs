@@ -156,24 +156,6 @@ impl Drop for Shutdown {
     }
 }
 
-/// Makes Iced's argument-free executor constructor use only this editor's retained shutdown owner.
-/// The closure must construct the native child synchronously on this same UI thread.
-/// Nested scopes and construction errors restore the previous scope without retaining global tasks.
-pub fn with_executor<Result>(controller: &Shutdown, create: impl FnOnce() -> Result) -> Result {
-    let previous = CONSTRUCTION.with(|scope| scope.replace(Some(Arc::clone(&controller.shared))));
-    let _scope = ConstructionScope { previous };
-    create()
-}
-
-impl Drop for ConstructionScope {
-    /// Restores the outer UI construction context before the shutdown controller can be destroyed.
-    fn drop(&mut self) {
-        CONSTRUCTION.with(|scope| {
-            scope.replace(self.previous.take());
-        });
-    }
-}
-
 impl iced_baseview::Executor for Executor {
     /// Rejects unscoped or already-closed construction instead of creating an unowned thread pool.
     fn new() -> io::Result<Self> {
@@ -239,6 +221,15 @@ impl iced_baseview::Executor for Executor {
     }
 }
 
+impl Drop for ConstructionScope {
+    /// Restores the outer UI construction context before the shutdown controller can be destroyed.
+    fn drop(&mut self) {
+        CONSTRUCTION.with(|scope| {
+            scope.replace(self.previous.take());
+        });
+    }
+}
+
 impl Shared {
     /// Locks queue bookkeeping only. No future is polled or destroyed while this mutex is held.
     fn lock(&self) -> MutexGuard<'_, Work> {
@@ -297,6 +288,15 @@ impl Wake for BlockingWake {
             .expect("blocking Iced notification is not poisoned") = true;
         self.available.notify_one();
     }
+}
+
+/// Makes Iced's argument-free executor constructor use only this editor's retained shutdown owner.
+/// The closure must construct the native child synchronously on this same UI thread.
+/// Nested scopes and construction errors restore the previous scope without retaining global tasks.
+pub fn with_executor<Result>(controller: &Shutdown, create: impl FnOnce() -> Result) -> Result {
+    let previous = CONSTRUCTION.with(|scope| scope.replace(Some(Arc::clone(&controller.shared))));
+    let _scope = ConstructionScope { previous };
+    create()
 }
 
 /// Polls only this editor's tasks and destroys all pending subscriptions before the thread returns.

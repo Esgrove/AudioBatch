@@ -40,6 +40,12 @@ const CACHE_HEADER_BYTES: usize = 16;
 /// Palette indices of one time slice, top to bottom.
 pub type Slice = [u8; BAND_COUNT];
 
+/// Palette index slices of an embedded Serato Overview raster.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overview {
+    slices: Vec<Slice>,
+}
+
 /// A malformed Serato Overview payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum OverviewError {
@@ -61,12 +67,6 @@ pub enum OverviewError {
         /// Number of cells in the incomplete slice.
         remaining: usize,
     },
-}
-
-/// Palette index slices of an embedded Serato Overview raster.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Overview {
-    slices: Vec<Slice>,
 }
 
 impl Overview {

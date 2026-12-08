@@ -37,14 +37,6 @@ const ADMISSION_LIMIT: usize = EDIT_CAPACITY - RESERVED_EDITS;
 /// Maximum event drain per callback, including one retry from the previous host rejection.
 const MAXIMUM_OUTPUT_EVENTS: usize = EDIT_CAPACITY + 1;
 
-/// Copyable host notification, whose lifetime never owns editor or DSP resources.
-#[derive(Clone, Copy)]
-enum Edit {
-    Begin(u32),
-    Value(u32, f64, u64),
-    End(u32),
-}
-
 /// Independent bounded queues keep a rejected front event ahead of later gesture events.
 /// When the queue is full, each parameter's newest value waits in a fixed slot instead,
 /// so a burst of edits never drops the value the parameter ends at.
@@ -61,6 +53,73 @@ pub(super) struct EditQueue {
     folded: AtomicU32,
 }
 
+/// Borrowed instance/host references remain lifetime-checked except inside the explicitly closed UI binding.
+pub(super) struct Gui<'a> {
+    /// Clack's host-main-thread ownership lasts until this adapter is destroyed.
+    host: HostMainThreadHandle<'a>,
+    /// Native state is UI-only and has no strong cycle with the embedded program.
+    ui: Rc<UiState>,
+}
+
+/// Main-thread host binding is invalidated before native editor teardown releases the host lifetime.
+struct Binding {
+    /// Authoritative atomics are independent of pending host event delivery.
+    parameters: Arc<Parameters>,
+    /// Queue storage outlives any retained Iced state without retaining a host object.
+    edits: Arc<EditQueue>,
+    /// Closed before the original CLAP main-thread host lifetime expires.
+    host: HostMainThreadHandle<'static>,
+    /// Native view lifetime and deferred geometry are retained only weakly by Iced.
+    ui: Weak<UiState>,
+    /// One bit owns each open host gesture, including interrupted teardown.
+    gestures: Cell<u32>,
+    /// An old retained Iced program cannot become live when another editor is created.
+    open: Cell<bool>,
+    /// Creation identity rejects callbacks that span a reentrant destroy/recreate.
+    generation: u64,
+}
+
+/// Main-thread resources and deferred operations never borrow an active Iced program.
+struct UiState {
+    /// Native storage is cloned before calls which may reenter the host.
+    editor: RefCell<Option<Rc<Editor>>>,
+    /// Gesture binding is retained independently of the native window.
+    binding: RefCell<Option<Rc<Binding>>>,
+    /// Explicit create/destroy lifetime, checked after every host callback.
+    created: Cell<bool>,
+    /// Lifecycle generations cancel work during reentrant close/reopen.
+    generation: Cell<u64>,
+    /// Authoritative host dimensions in points on macOS and physical pixels on Windows.
+    size: Cell<GuiSize>,
+    /// Fallback content scale, replaced by the child's actual scale for Windows geometry.
+    scale: Cell<f64>,
+    /// Coherent geometry shared with detached state callbacks.
+    geometry: Arc<EditorGeometry>,
+    /// Latest requested native size, coalesced outside Iced's active update.
+    pending_size: Cell<Option<GuiSize>>,
+    /// Latest requested visibility without destroying native resources.
+    pending_visible: Cell<Option<bool>>,
+    /// Latest fallback DPI change deferred outside active Iced updates.
+    pending_scale: Cell<Option<f64>>,
+    /// A nested host run loop must not flush native changes before its Iced callback returns.
+    callback_depth: Cell<usize>,
+    /// Native callbacks cannot recursively enter an active geometry flush.
+    flushing: Cell<bool>,
+    /// Schedules native operations outside the host callback and active Iced update.
+    deferred: Deferred,
+}
+
+/// Keeps nested native host event loops from flushing inside a surrounding Iced update.
+struct UiCall(Rc<UiState>);
+
+/// Copyable host notification, whose lifetime never owns editor or DSP resources.
+#[derive(Clone, Copy)]
+enum Edit {
+    Begin(u32),
+    Value(u32, f64, u64),
+    End(u32),
+}
+
 impl EditQueue {
     /// Allocates all transport capacity before audio activation.
     pub(super) fn new() -> Self {
@@ -71,30 +130,6 @@ impl EditQueue {
             folded_generations: std::array::from_fn(|_| AtomicU64::new(0)),
             folded: AtomicU32::new(0),
         }
-    }
-
-    /// Keeps the newest value of one parameter while the queue is full. Runs on the UI thread.
-    fn fold(&self, id: u32, value: f64, generation: u64) {
-        let (Some(slot), Some(slot_generation)) = (
-            self.folded_values.get(id as usize),
-            self.folded_generations.get(id as usize),
-        ) else {
-            return;
-        };
-        slot.store(value.to_bits(), Ordering::Relaxed);
-        slot_generation.store(generation, Ordering::Relaxed);
-        self.folded.fetch_or(1 << id, Ordering::Release);
-    }
-
-    /// Removes one parameter's unreported folded value and its restore generation.
-    fn take_folded(&self, id: u32) -> Option<Edit> {
-        let bit = 1_u32.checked_shl(id)?;
-        if self.folded.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
-            return None;
-        }
-        let value = f64::from_bits(self.folded_values.get(id as usize)?.load(Ordering::Relaxed));
-        let generation = self.folded_generations.get(id as usize)?.load(Ordering::Relaxed);
-        Some(Edit::Value(id, value, generation))
     }
 
     /// Drains only a bounded prefix and retains the first rejected event without reordering.
@@ -137,24 +172,70 @@ impl EditQueue {
             }
         }
     }
+
+    /// Keeps the newest value of one parameter while the queue is full. Runs on the UI thread.
+    fn fold(&self, id: u32, value: f64, generation: u64) {
+        let (Some(slot), Some(slot_generation)) = (
+            self.folded_values.get(id as usize),
+            self.folded_generations.get(id as usize),
+        ) else {
+            return;
+        };
+        slot.store(value.to_bits(), Ordering::Relaxed);
+        slot_generation.store(generation, Ordering::Relaxed);
+        self.folded.fetch_or(1 << id, Ordering::Release);
+    }
+
+    /// Removes one parameter's unreported folded value and its restore generation.
+    fn take_folded(&self, id: u32) -> Option<Edit> {
+        let bit = 1_u32.checked_shl(id)?;
+        if self.folded.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
+            return None;
+        }
+        let value = f64::from_bits(self.folded_values.get(id as usize)?.load(Ordering::Relaxed));
+        let generation = self.folded_generations.get(id as usize)?.load(Ordering::Relaxed);
+        Some(Edit::Value(id, value, generation))
+    }
 }
 
-/// Main-thread host binding is invalidated before native editor teardown releases the host lifetime.
-struct Binding {
-    /// Authoritative atomics are independent of pending host event delivery.
-    parameters: Arc<Parameters>,
-    /// Queue storage outlives any retained Iced state without retaining a host object.
-    edits: Arc<EditQueue>,
-    /// Closed before the original CLAP main-thread host lifetime expires.
-    host: HostMainThreadHandle<'static>,
-    /// Native view lifetime and deferred geometry are retained only weakly by Iced.
-    ui: Weak<UiState>,
-    /// One bit owns each open host gesture, including interrupted teardown.
-    gestures: Cell<u32>,
-    /// An old retained Iced program cannot become live when another editor is created.
-    open: Cell<bool>,
-    /// Creation identity rejects callbacks that span a reentrant destroy/recreate.
-    generation: u64,
+impl<'a> Gui<'a> {
+    /// Allocates idle UI state without opening a native window or registering a timer.
+    pub(super) fn new(host: HostMainThreadHandle<'a>, shared: &'a Shared) -> Self {
+        let logical = shared.instance.geometry.snapshot();
+        let ui = Rc::new_cyclic(|weak: &Weak<UiState>| {
+            let weak = weak.clone();
+            UiState {
+                editor: RefCell::new(None),
+                binding: RefCell::new(None),
+                created: Cell::new(false),
+                generation: Cell::new(0),
+                size: Cell::new(GuiSize {
+                    width: logical.width.round() as u32,
+                    height: logical.height.round() as u32,
+                }),
+                scale: Cell::new(1.0),
+                geometry: Arc::clone(&shared.instance.geometry),
+                pending_size: Cell::new(None),
+                pending_visible: Cell::new(None),
+                pending_scale: Cell::new(None),
+                callback_depth: Cell::new(0),
+                flushing: Cell::new(false),
+                deferred: Deferred::new(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.flush();
+                    }
+                }),
+            }
+        });
+        Self { host, ui }
+    }
+}
+
+impl Drop for Gui<'_> {
+    /// Closes the binding before the original host lifetime can expire.
+    fn drop(&mut self) {
+        self.ui.destroy();
+    }
 }
 
 impl Binding {
@@ -305,36 +386,6 @@ impl EditorBinding for Binding {
     }
 }
 
-/// Main-thread resources and deferred operations never borrow an active Iced program.
-struct UiState {
-    /// Native storage is cloned before calls which may reenter the host.
-    editor: RefCell<Option<Rc<Editor>>>,
-    /// Gesture binding is retained independently of the native window.
-    binding: RefCell<Option<Rc<Binding>>>,
-    /// Explicit create/destroy lifetime, checked after every host callback.
-    created: Cell<bool>,
-    /// Lifecycle generations cancel work during reentrant close/reopen.
-    generation: Cell<u64>,
-    /// Authoritative host dimensions in points on macOS and physical pixels on Windows.
-    size: Cell<GuiSize>,
-    /// Fallback content scale, replaced by the child's actual scale for Windows geometry.
-    scale: Cell<f64>,
-    /// Coherent geometry shared with detached state callbacks.
-    geometry: Arc<EditorGeometry>,
-    /// Latest requested native size, coalesced outside Iced's active update.
-    pending_size: Cell<Option<GuiSize>>,
-    /// Latest requested visibility without destroying native resources.
-    pending_visible: Cell<Option<bool>>,
-    /// Latest fallback DPI change deferred outside active Iced updates.
-    pending_scale: Cell<Option<f64>>,
-    /// A nested host run loop must not flush native changes before its Iced callback returns.
-    callback_depth: Cell<usize>,
-    /// Native callbacks cannot recursively enter an active geometry flush.
-    flushing: Cell<bool>,
-    /// Schedules native operations outside the host callback and active Iced update.
-    deferred: Deferred,
-}
-
 impl UiState {
     /// Uses logical points on macOS and actual native DPI on Windows exactly once.
     fn native_scale(&self) -> f64 {
@@ -425,9 +476,6 @@ impl UiState {
     }
 }
 
-/// Keeps nested native host event loops from flushing inside a surrounding Iced update.
-struct UiCall(Rc<UiState>);
-
 impl UiCall {
     /// Enters callback depth without retaining a `RefCell` or native window borrow.
     fn new(ui: Rc<UiState>) -> Self {
@@ -440,63 +488,6 @@ impl Drop for UiCall {
     /// A pending timer runs only after the outermost synchronous callback returns.
     fn drop(&mut self) {
         self.0.callback_depth.set(self.0.callback_depth.get() - 1);
-    }
-}
-
-/// Borrowed instance/host references remain lifetime-checked except inside the explicitly closed UI binding.
-pub(super) struct Gui<'a> {
-    /// Clack's host-main-thread ownership lasts until this adapter is destroyed.
-    host: HostMainThreadHandle<'a>,
-    /// Native state is UI-only and has no strong cycle with the embedded program.
-    ui: Rc<UiState>,
-}
-
-impl<'a> Gui<'a> {
-    /// Allocates idle UI state without opening a native window or registering a timer.
-    pub(super) fn new(host: HostMainThreadHandle<'a>, shared: &'a Shared) -> Self {
-        let logical = shared.instance.geometry.snapshot();
-        let ui = Rc::new_cyclic(|weak: &Weak<UiState>| {
-            let weak = weak.clone();
-            UiState {
-                editor: RefCell::new(None),
-                binding: RefCell::new(None),
-                created: Cell::new(false),
-                generation: Cell::new(0),
-                size: Cell::new(GuiSize {
-                    width: logical.width.round() as u32,
-                    height: logical.height.round() as u32,
-                }),
-                scale: Cell::new(1.0),
-                geometry: Arc::clone(&shared.instance.geometry),
-                pending_size: Cell::new(None),
-                pending_visible: Cell::new(None),
-                pending_scale: Cell::new(None),
-                callback_depth: Cell::new(0),
-                flushing: Cell::new(false),
-                deferred: Deferred::new(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.flush();
-                    }
-                }),
-            }
-        });
-        Self { host, ui }
-    }
-}
-
-impl Drop for Gui<'_> {
-    /// Closes the binding before the original host lifetime can expire.
-    fn drop(&mut self) {
-        self.ui.destroy();
-    }
-}
-
-/// Returns only supported native embedding APIs, never an unrelated standalone application window.
-const fn native_api() -> GuiApiType<'static> {
-    if cfg!(target_os = "macos") {
-        GuiApiType::COCOA
-    } else {
-        GuiApiType::WIN32
     }
 }
 
@@ -669,6 +660,15 @@ impl PluginGuiImpl for MainThread<'_> {
         self.gui.ui.pending_visible.set(Some(false));
         self.gui.ui.deferred.schedule()?;
         Ok(())
+    }
+}
+
+/// Returns only supported native embedding APIs, never an unrelated standalone application window.
+const fn native_api() -> GuiApiType<'static> {
+    if cfg!(target_os = "macos") {
+        GuiApiType::COCOA
+    } else {
+        GuiApiType::WIN32
     }
 }
 

@@ -36,6 +36,34 @@ const RESERVED_NAMES: [&str; 22] = [
     "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
+/// A saved plugin chain with its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainPreset {
+    /// Display name, which is also the file name without the extension.
+    pub name: String,
+    /// Format version of the file.
+    pub version: u32,
+    /// The slots, in processing order. A damaged slot is skipped when the preset is read.
+    #[serde(default, deserialize_with = "deserialize_slots_skipping_damaged")]
+    pub slots: Vec<ChainSlot>,
+}
+
+/// A preset file found in the preset folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetInfo {
+    /// Name of the preset.
+    pub name: String,
+    /// Path of the preset file.
+    pub path: PathBuf,
+}
+
+/// The folder of saved presets, and the operations on the presets in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetStore {
+    /// Folder of the preset files, created by the first save.
+    folder: PathBuf,
+}
+
 /// Failures while naming, finding, or persisting a chain preset.
 #[derive(Debug, thiserror::Error)]
 pub enum PresetError {
@@ -113,34 +141,6 @@ pub enum PresetError {
         #[source]
         source: std::io::Error,
     },
-}
-
-/// A saved plugin chain with its name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChainPreset {
-    /// Display name, which is also the file name without the extension.
-    pub name: String,
-    /// Format version of the file.
-    pub version: u32,
-    /// The slots, in processing order. A damaged slot is skipped when the preset is read.
-    #[serde(default, deserialize_with = "deserialize_slots_skipping_damaged")]
-    pub slots: Vec<ChainSlot>,
-}
-
-/// A preset file found in the preset folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresetInfo {
-    /// Name of the preset.
-    pub name: String,
-    /// Path of the preset file.
-    pub path: PathBuf,
-}
-
-/// The folder of saved presets, and the operations on the presets in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresetStore {
-    /// Folder of the preset files, created by the first save.
-    folder: PathBuf,
 }
 
 impl ChainPreset {

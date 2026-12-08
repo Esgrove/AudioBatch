@@ -5,21 +5,6 @@ use super::{EditorState, Message, PlotGesture, layout, plot_overlay, presets};
 use crate::params::{CROSSOVER_PARAMETERS, band_parameter_id, parameter_spec};
 
 impl EditorState {
-    /// Captures command identity before resolving drafts or gestures,
-    /// which can synchronously restore or close the editor.
-    fn prepare_command(&mut self) -> Option<u64> {
-        let generation = self.parameters.restore_generation();
-        if !self.binding.is_open() {
-            return None;
-        }
-        self.finish_numeric();
-        if !self.binding.is_open() || generation != self.parameters.restore_generation() {
-            return None;
-        }
-        self.end_gesture();
-        (self.binding.is_open() && generation == self.parameters.restore_generation()).then_some(generation)
-    }
-
     /// Keeps preset modal commands separate from sound and display updates.
     pub(super) fn update_preset(&mut self, message: Message) {
         match message {
@@ -180,97 +165,6 @@ impl EditorState {
             )
     }
 
-    /// Captures file-operation inputs on the UI thread and moves only detached values to the worker.
-    fn start_preset(&mut self, action: presets::Action) {
-        let Some(generation) = self.prepare_command() else {
-            return;
-        };
-        let comparison = self
-            .parameters
-            .with_editing(|editing, snapshot| editing.comparison(snapshot));
-        let identity = comparison
-            .origins
-            .get(comparison.active)
-            .and_then(Option::as_ref)
-            .map(|origin| origin.id.clone());
-        if !matches!(
-            action,
-            presets::Action::Refresh
-                | presets::Action::Load
-                | presets::Action::SaveAs
-                | presets::Action::Import
-                | presets::Action::Reconnect
-        ) && self
-            .presets
-            .bound
-            .get(comparison.active)
-            .and_then(Option::as_ref)
-            .is_some_and(|preset| Some(&preset.id) != identity.as_ref())
-        {
-            self.presets.error =
-                Some("The comparison's selected preset changed. Reconnect before modifying the library".into());
-            return;
-        }
-        self.presets.start(
-            action,
-            generation,
-            comparison.active,
-            crate::editing::SoundSnapshot::capture(self.parameters.snapshot()),
-            identity,
-        );
-    }
-
-    /// Recall validates the selected complete sound without affecting audition switches or display choices.
-    fn load_preset(&mut self, index: usize) {
-        if self.prepare_command().is_none() {
-            return;
-        }
-        let Some(preset) = self.presets.entries.get(index).cloned() else {
-            return;
-        };
-        let active = self
-            .parameters
-            .with_editing(|editing, snapshot| editing.comparison(snapshot))
-            .active;
-        *self.presets.bound.get_mut(active).expect("active slot") = Some(preset);
-        self.start_preset(presets::Action::Load);
-    }
-
-    /// Applies an independently reread accepted library revision through normal sound transactions.
-    fn recall_preset(&mut self, preset: crate::user_presets::UserPreset) {
-        let Some(generation) = self.prepare_command() else {
-            return;
-        };
-        self.parameters.with_editing(|editing, snapshot| {
-            editing.begin();
-            editing.select_preset(
-                crate::editing::PresetOrigin {
-                    id: preset.id.clone(),
-                    name: preset.name.clone(),
-                    baseline: preset.sound,
-                    effective: None,
-                },
-                snapshot,
-            );
-        });
-        let success = self.recall_values(&preset.sound.parameters().collect::<Vec<_>>(), generation, true);
-        if success && generation == self.parameters.restore_generation() {
-            self.parameters.with_editing(|editing, snapshot| {
-                editing.set_effective_origin(crate::editing::SoundSnapshot::capture(snapshot));
-            });
-        }
-        self.parameters.with_editing(crate::editing::EditingState::end);
-        if generation == self.parameters.restore_generation() && self.binding.is_open() {
-            let active = self
-                .parameters
-                .with_editing(|editing, snapshot| editing.comparison(snapshot))
-                .active;
-            self.presets.name.clone_from(&preset.name);
-            *self.presets.bound.get_mut(active).expect("active slot") = Some(preset);
-            self.binding.mark_dirty();
-        }
-    }
-
     /// Applies file completions only to their captured restore generation, slot, and unchanged sound.
     pub(super) fn poll_presets(&mut self) {
         if !self.binding.is_open() {
@@ -427,32 +321,6 @@ impl EditorState {
         }
     }
 
-    /// Captures exactly the crossovers surrounding a dragged band before opening host edits.
-    fn begin_band_gesture(&mut self, band: usize) {
-        let Some(generation) = self.prepare_command() else {
-            return;
-        };
-        let ids = (0..3)
-            .filter(|index| *index == band || *index + 1 == band)
-            .map(|index| *CROSSOVER_PARAMETERS.get(index).expect("fixed crossover index"))
-            .collect::<Vec<_>>();
-        self.parameters.with_editing(|editing, _| editing.begin());
-        let mut opened = Vec::new();
-        for id in ids {
-            self.binding.begin_edit(id);
-            opened.push(id);
-            if !self.binding.is_open() || generation != self.parameters.restore_generation() {
-                break;
-            }
-        }
-        self.plot_gesture = Some(PlotGesture {
-            generation,
-            ids: opened,
-            gains: None,
-        });
-        self.input_held = true;
-    }
-
     /// Replays only touched values, without coupling linked controls or recording automation as local edits.
     pub(super) fn replay_history(&mut self, undo: bool) {
         let Some(generation) = self.prepare_command() else {
@@ -522,6 +390,138 @@ impl EditorState {
             editing.end(snapshot);
         });
         self.binding.mark_dirty();
+    }
+
+    /// Captures command identity before resolving drafts or gestures,
+    /// which can synchronously restore or close the editor.
+    fn prepare_command(&mut self) -> Option<u64> {
+        let generation = self.parameters.restore_generation();
+        if !self.binding.is_open() {
+            return None;
+        }
+        self.finish_numeric();
+        if !self.binding.is_open() || generation != self.parameters.restore_generation() {
+            return None;
+        }
+        self.end_gesture();
+        (self.binding.is_open() && generation == self.parameters.restore_generation()).then_some(generation)
+    }
+
+    /// Captures file-operation inputs on the UI thread and moves only detached values to the worker.
+    fn start_preset(&mut self, action: presets::Action) {
+        let Some(generation) = self.prepare_command() else {
+            return;
+        };
+        let comparison = self
+            .parameters
+            .with_editing(|editing, snapshot| editing.comparison(snapshot));
+        let identity = comparison
+            .origins
+            .get(comparison.active)
+            .and_then(Option::as_ref)
+            .map(|origin| origin.id.clone());
+        if !matches!(
+            action,
+            presets::Action::Refresh
+                | presets::Action::Load
+                | presets::Action::SaveAs
+                | presets::Action::Import
+                | presets::Action::Reconnect
+        ) && self
+            .presets
+            .bound
+            .get(comparison.active)
+            .and_then(Option::as_ref)
+            .is_some_and(|preset| Some(&preset.id) != identity.as_ref())
+        {
+            self.presets.error =
+                Some("The comparison's selected preset changed. Reconnect before modifying the library".into());
+            return;
+        }
+        self.presets.start(
+            action,
+            generation,
+            comparison.active,
+            crate::editing::SoundSnapshot::capture(self.parameters.snapshot()),
+            identity,
+        );
+    }
+
+    /// Recall validates the selected complete sound without affecting audition switches or display choices.
+    fn load_preset(&mut self, index: usize) {
+        if self.prepare_command().is_none() {
+            return;
+        }
+        let Some(preset) = self.presets.entries.get(index).cloned() else {
+            return;
+        };
+        let active = self
+            .parameters
+            .with_editing(|editing, snapshot| editing.comparison(snapshot))
+            .active;
+        *self.presets.bound.get_mut(active).expect("active slot") = Some(preset);
+        self.start_preset(presets::Action::Load);
+    }
+
+    /// Applies an independently reread accepted library revision through normal sound transactions.
+    fn recall_preset(&mut self, preset: crate::user_presets::UserPreset) {
+        let Some(generation) = self.prepare_command() else {
+            return;
+        };
+        self.parameters.with_editing(|editing, snapshot| {
+            editing.begin();
+            editing.select_preset(
+                crate::editing::PresetOrigin {
+                    id: preset.id.clone(),
+                    name: preset.name.clone(),
+                    baseline: preset.sound,
+                    effective: None,
+                },
+                snapshot,
+            );
+        });
+        let success = self.recall_values(&preset.sound.parameters().collect::<Vec<_>>(), generation, true);
+        if success && generation == self.parameters.restore_generation() {
+            self.parameters.with_editing(|editing, snapshot| {
+                editing.set_effective_origin(crate::editing::SoundSnapshot::capture(snapshot));
+            });
+        }
+        self.parameters.with_editing(crate::editing::EditingState::end);
+        if generation == self.parameters.restore_generation() && self.binding.is_open() {
+            let active = self
+                .parameters
+                .with_editing(|editing, snapshot| editing.comparison(snapshot))
+                .active;
+            self.presets.name.clone_from(&preset.name);
+            *self.presets.bound.get_mut(active).expect("active slot") = Some(preset);
+            self.binding.mark_dirty();
+        }
+    }
+
+    /// Captures exactly the crossovers surrounding a dragged band before opening host edits.
+    fn begin_band_gesture(&mut self, band: usize) {
+        let Some(generation) = self.prepare_command() else {
+            return;
+        };
+        let ids = (0..3)
+            .filter(|index| *index == band || *index + 1 == band)
+            .map(|index| *CROSSOVER_PARAMETERS.get(index).expect("fixed crossover index"))
+            .collect::<Vec<_>>();
+        self.parameters.with_editing(|editing, _| editing.begin());
+        let mut opened = Vec::new();
+        for id in ids {
+            self.binding.begin_edit(id);
+            opened.push(id);
+            if !self.binding.is_open() || generation != self.parameters.restore_generation() {
+                break;
+            }
+        }
+        self.plot_gesture = Some(PlotGesture {
+            generation,
+            ids: opened,
+            gains: None,
+        });
+        self.input_held = true;
     }
 
     /// Sends independently balanced host gestures and stops stale work after every potentially reentrant callback.

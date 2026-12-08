@@ -69,6 +69,15 @@ const RECORDER_CONTROLLER_ID: TUID = uid(0x5A1C_0001, 0x0000_4000, 0x8000_0000, 
 /// Calls logged by recorder plugins.
 static RECORDED_CALLS: Mutex<Vec<RecordedCall>> = Mutex::new(Vec::new());
 
+/// One call logged by a recorder plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedCall {
+    /// The interface method, such as "component.initialize".
+    pub name: &'static str,
+    /// The thread the call ran on.
+    pub thread: ThreadId,
+}
+
 /// What a fake plugin does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -101,15 +110,6 @@ pub enum Kind {
     ActivationRetry,
 }
 
-/// One call logged by a recorder plugin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordedCall {
-    /// The interface method, such as "component.initialize".
-    pub name: &'static str,
-    /// The thread the call ran on.
-    pub thread: ThreadId,
-}
-
 impl Kind {
     /// Every kind, in the order the factory lists them.
     pub const ALL: [Self; 12] = [
@@ -126,6 +126,11 @@ impl Kind {
         Self::ReloadRequired,
         Self::ActivationRetry,
     ];
+
+    /// Returns the kind whose component has a class id.
+    fn from_class_id(id: &TUID) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.class_id() == *id)
+    }
 
     /// Returns the class id of the plugin's component.
     #[must_use]
@@ -182,11 +187,6 @@ impl Kind {
             | Self::ReloadRequired
             | Self::ActivationRetry => "Fx|Dynamics",
         }
-    }
-
-    /// Returns the kind whose component has a class id.
-    fn from_class_id(id: &TUID) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.class_id() == *id)
     }
 
     /// Returns the class id of the plugin's controller.

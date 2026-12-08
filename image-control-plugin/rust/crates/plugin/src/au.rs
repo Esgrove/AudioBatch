@@ -42,6 +42,48 @@ pub const STATUS_INVALID_STATE: i32 = -3;
 /// A Rust panic was contained. The instance is poisoned until the next preparation.
 pub const STATUS_PANICKED: i32 = -4;
 
+/// Unit classes of `AuParameterInfo::kind`, which the component maps to Audio Unit units and flags.
+pub const PARAMETER_KIND_DECIBELS: u32 = 0;
+/// Logarithmic frequency in hertz.
+pub const PARAMETER_KIND_HERTZ: u32 = 1;
+/// Dimensionless multiplier.
+pub const PARAMETER_KIND_RATIO: u32 = 2;
+/// Percentage.
+pub const PARAMETER_KIND_PERCENT: u32 = 3;
+/// Off/on switch.
+pub const PARAMETER_KIND_SWITCH: u32 = 4;
+
+/// Next editor token. Tokens start at one, so zero never names an instance.
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+/// Live instances by token. Locked only outside rendering, by creation, destruction, and editor lookups.
+static REGISTRY: Mutex<Vec<(u64, Weak<AuInstance>)>> = Mutex::new(Vec::new());
+
+/// The table that `image_control_au_table` exports.
+static TABLE: AuTable = AuTable {
+    magic: TABLE_MAGIC,
+    version: TABLE_VERSION,
+    size: size_of::<AuTable>() as u32,
+    parameter_count: PARAMETER_COUNT as u32,
+    create,
+    destroy,
+    token,
+    prepare,
+    release,
+    reset,
+    set_offline,
+    render,
+    parameter_info,
+    get_parameter,
+    set_parameter,
+    save_state,
+    free_bytes,
+    restore_state,
+    editor_size,
+    editor_open,
+    editor_resize,
+    editor_close,
+};
+
 /// Latency and tail reported after a successful preparation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -69,17 +111,6 @@ pub struct AuParameterInfo {
     /// Unit class, one of the `PARAMETER_KIND_*` values.
     pub kind: u32,
 }
-
-/// Unit classes of `AuParameterInfo::kind`, which the component maps to Audio Unit units and flags.
-pub const PARAMETER_KIND_DECIBELS: u32 = 0;
-/// Logarithmic frequency in hertz.
-pub const PARAMETER_KIND_HERTZ: u32 = 1;
-/// Dimensionless multiplier.
-pub const PARAMETER_KIND_RATIO: u32 = 2;
-/// Percentage.
-pub const PARAMETER_KIND_PERCENT: u32 = 3;
-/// Off/on switch.
-pub const PARAMETER_KIND_SWITCH: u32 = 4;
 
 /// Where in the next rendered slice the component received one parameter value, which it already stored.
 /// Render starts that parameter's ramp at the offset while the parameter still holds the value.
@@ -199,36 +230,41 @@ pub struct AuInstance {
     maximum_frames: AtomicU32,
 }
 
-/// Next editor token. Tokens start at one, so zero never names an instance.
-static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
-/// Live instances by token. Locked only outside rendering, by creation, destruction, and editor lookups.
-static REGISTRY: Mutex<Vec<(u64, Weak<AuInstance>)>> = Mutex::new(Vec::new());
+/// Raw channel pointers of one validated AU slice, holding no Rust references into host buffers.
+///
+/// `render` constructs it only after checking that every pointer is non-null
+/// and covers the slice's frames. Inputs and outputs may alias.
+struct AuBlock {
+    /// First input channel.
+    left_input: *const f32,
+    /// Second input channel, equal to the first for mono.
+    right_input: *const f32,
+    /// First output channel.
+    left_output: *mut f32,
+    /// Second output channel, unused for mono.
+    right_output: *mut f32,
+    /// Whether the slice has two channels.
+    stereo: bool,
+}
 
-/// The table that `image_control_au_table` exports.
-static TABLE: AuTable = AuTable {
-    magic: TABLE_MAGIC,
-    version: TABLE_VERSION,
-    size: size_of::<AuTable>() as u32,
-    parameter_count: PARAMETER_COUNT as u32,
-    create,
-    destroy,
-    token,
-    prepare,
-    release,
-    reset,
-    set_offline,
-    render,
-    parameter_info,
-    get_parameter,
-    set_parameter,
-    save_state,
-    free_bytes,
-    restore_state,
-    editor_size,
-    editor_open,
-    editor_resize,
-    editor_close,
-};
+impl BlockAudio for AuBlock {
+    /// Reads both inputs by value before any output of the frame is written.
+    fn read_frame(&self, index: usize) -> [f32; 2] {
+        // SAFETY: `render` checked that both input pointers cover the slice.
+        unsafe { [self.left_input.add(index).read(), self.right_input.add(index).read()] }
+    }
+
+    /// Writes the active output channels without creating sample references.
+    fn write_frame(&mut self, index: usize, frame: [f32; 2]) {
+        // SAFETY: `render` checked that the active output pointers cover the slice.
+        unsafe {
+            self.left_output.add(index).write(frame[0]);
+            if self.stereo {
+                self.right_output.add(index).write(frame[1]);
+            }
+        }
+    }
+}
 
 /// Returns the static table. The component checks its magic, version, and size before creating an instance.
 #[unsafe(no_mangle)]
@@ -401,42 +437,6 @@ unsafe extern "C" fn set_offline(instance: *const AuInstance, offline: bool) -> 
             STATUS_BUSY
         }
     })
-}
-
-/// Raw channel pointers of one validated AU slice, holding no Rust references into host buffers.
-///
-/// `render` constructs it only after checking that every pointer is non-null
-/// and covers the slice's frames. Inputs and outputs may alias.
-struct AuBlock {
-    /// First input channel.
-    left_input: *const f32,
-    /// Second input channel, equal to the first for mono.
-    right_input: *const f32,
-    /// First output channel.
-    left_output: *mut f32,
-    /// Second output channel, unused for mono.
-    right_output: *mut f32,
-    /// Whether the slice has two channels.
-    stereo: bool,
-}
-
-impl BlockAudio for AuBlock {
-    /// Reads both inputs by value before any output of the frame is written.
-    fn read_frame(&self, index: usize) -> [f32; 2] {
-        // SAFETY: `render` checked that both input pointers cover the slice.
-        unsafe { [self.left_input.add(index).read(), self.right_input.add(index).read()] }
-    }
-
-    /// Writes the active output channels without creating sample references.
-    fn write_frame(&mut self, index: usize, frame: [f32; 2]) {
-        // SAFETY: `render` checked that the active output pointers cover the slice.
-        unsafe {
-            self.left_output.add(index).write(frame[0]);
-            if self.stereo {
-                self.right_output.add(index).write(frame[1]);
-            }
-        }
-    }
 }
 
 /// Processes one slice through the shared block core with the stored parameter values,

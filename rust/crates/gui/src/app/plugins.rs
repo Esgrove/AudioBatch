@@ -309,18 +309,6 @@ impl AppView {
         cx.notify();
     }
 
-    /// Runs the plugin housekeeping every `PLUGIN_TICK_INTERVAL` for the life of the view.
-    pub(super) fn spawn_plugin_tick(cx: &Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(PLUGIN_TICK_INTERVAL).await;
-                if this.update(cx, Self::plugin_tick).is_err() {
-                    break;
-                }
-            }
-        })
-    }
-
     /// Starts a scan of the scan folders on a background thread.
     /// The scan lock is held until the result is saved, so a scan in the CLI cannot run at the same time.
     pub(super) fn start_plugin_scan(&mut self, cx: &mut Context<Self>) {
@@ -396,6 +384,18 @@ impl AppView {
         self.status = SCANNING_STATUS.into();
         self.status_sticky = false;
         self.refresh_plugin_views(cx);
+    }
+
+    /// Runs the plugin housekeeping every `PLUGIN_TICK_INTERVAL` for the life of the view.
+    pub(super) fn spawn_plugin_tick(cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PLUGIN_TICK_INTERVAL).await;
+                if this.update(cx, Self::plugin_tick).is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     /// Prepares the live instances again after a change of the output rate or a restart request,

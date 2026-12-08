@@ -47,6 +47,12 @@ const OWN_TARGET_PREFIXES: [&str; 6] = [
     "vst3_host",
 ];
 
+/// Formats the local time of day at the start of each line.
+struct LocalTime;
+
+/// Formats bracketed levels, source locations, and the operation spans of each message.
+struct LogFormat;
+
 /// A failure to open the log, write its banner, or install the global subscriber.
 #[derive(Debug, thiserror::Error)]
 pub enum LogFileError {
@@ -72,12 +78,6 @@ pub enum LogFileError {
     #[error("A logger is already installed")]
     Install(#[source] tracing_subscriber::util::TryInitError),
 }
-
-/// Formats the local time of day at the start of each line.
-struct LocalTime;
-
-/// Formats bracketed levels, source locations, and the operation spans of each message.
-struct LogFormat;
 
 impl FormatTime for LocalTime {
     fn format_time(&self, writer: &mut Writer<'_>) -> std::fmt::Result {

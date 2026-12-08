@@ -232,6 +232,37 @@ pub fn render_info_panel(
         .into_any_element()
 }
 
+/// Renders the compact variant for the collapsed preview: the four level cards in one row,
+/// each with its caption above its unit on the left and the value on the right, and dashes when there is no result.
+/// The source value never shrinks, while the caption, unit, and gain prediction can truncate in narrow cards.
+/// The file name and the details are left out, so the metrics fit next to the waveform.
+pub fn render_compact_info_panel(
+    row: Option<&ResultRow>,
+    show_gain_adjusted_metrics: bool,
+    gained_loudness: Option<GainLoudness>,
+) -> Div {
+    let metrics = metrics(
+        row.and_then(ResultRow::ready_record),
+        show_gain_adjusted_metrics,
+        gained_loudness,
+    );
+    div()
+        .size_full()
+        .flex()
+        .flex_row()
+        .gap(px(COMPACT_METRIC_SPACING))
+        .children(metrics.into_iter().map(|metric| {
+            metric_card_frame(&metric)
+                .h_full()
+                .flex_row()
+                .items_center()
+                .gap(px(COMPACT_METRIC_SPACING))
+                .px(px(6.0))
+                .child(metric_labels(&metric, true))
+                .child(metric_value(metric.value, metric.adjusted_value).text_size(px(COMPACT_METRIC_FONT_SIZE)))
+        }))
+}
+
 /// Renders the artist and title lines, beside the album artwork when there is one.
 /// The artwork is centred against the lines, and the heading grows to its height.
 fn heading(artist: &str, title: Option<&str>, path: &str, artwork: Option<Arc<RenderImage>>) -> Div {
@@ -280,37 +311,6 @@ fn heading_line(id: &'static str, text: String, path: Option<&str>) -> Stateful<
         Some(path) => line.tooltip(tooltip(path.to_string())),
         None => line,
     }
-}
-
-/// Renders the compact variant for the collapsed preview: the four level cards in one row,
-/// each with its caption above its unit on the left and the value on the right, and dashes when there is no result.
-/// The source value never shrinks, while the caption, unit, and gain prediction can truncate in narrow cards.
-/// The file name and the details are left out, so the metrics fit next to the waveform.
-pub fn render_compact_info_panel(
-    row: Option<&ResultRow>,
-    show_gain_adjusted_metrics: bool,
-    gained_loudness: Option<GainLoudness>,
-) -> Div {
-    let metrics = metrics(
-        row.and_then(ResultRow::ready_record),
-        show_gain_adjusted_metrics,
-        gained_loudness,
-    );
-    div()
-        .size_full()
-        .flex()
-        .flex_row()
-        .gap(px(COMPACT_METRIC_SPACING))
-        .children(metrics.into_iter().map(|metric| {
-            metric_card_frame(&metric)
-                .h_full()
-                .flex_row()
-                .items_center()
-                .gap(px(COMPACT_METRIC_SPACING))
-                .px(px(6.0))
-                .child(metric_labels(&metric, true))
-                .child(metric_value(metric.value, metric.adjusted_value).text_size(px(COMPACT_METRIC_FONT_SIZE)))
-        }))
 }
 
 /// Returns the four level metrics of a record, with dashes when there is no result.

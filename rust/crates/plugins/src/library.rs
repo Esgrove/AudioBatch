@@ -37,68 +37,6 @@ const KNOWN_PLUGINS_FORMAT_VERSION: u32 = 2;
 /// Name of the format version field in the JSON data files.
 const VERSION_FIELD: &str = "version";
 
-/// Failures while reading or writing saved plugin data.
-#[derive(Debug, thiserror::Error)]
-pub enum PluginDataError {
-    /// The data file could not be read.
-    #[error("Could not read the {description} {}", path.display())]
-    Read {
-        /// The saved data being read.
-        description: &'static str,
-        /// Location of the saved data.
-        path: PathBuf,
-        /// The file system failure.
-        #[source]
-        source: std::io::Error,
-    },
-    /// The contents are invalid or use an unsupported format.
-    #[error("Invalid {description} {}", path.display())]
-    Invalid {
-        /// The saved data being decoded.
-        description: &'static str,
-        /// Location of the saved data.
-        path: PathBuf,
-        /// The malformed contents or unsupported version.
-        #[source]
-        source: VersionedJsonError,
-    },
-    /// An invalid file could not be preserved during recovery.
-    #[error("The {description} {} could not be read or moved aside", path.display())]
-    Recovery {
-        /// The saved data being recovered.
-        description: &'static str,
-        /// Location of the invalid file.
-        path: PathBuf,
-        /// The failure to move the invalid file aside.
-        #[source]
-        source: std::io::Error,
-    },
-    /// Serialization failed before writing.
-    #[error(transparent)]
-    Serialize(#[from] serde_json::Error),
-    /// Atomic replacement failed.
-    #[error(transparent)]
-    Write(#[from] AtomicWriteError),
-}
-
-/// Invalid JSON or a saved plugin data format newer than the reader supports.
-#[derive(Debug, thiserror::Error)]
-pub enum VersionedJsonError {
-    /// JSON syntax or fields could not be decoded.
-    #[error(transparent)]
-    Json(#[from] serde_json::Error),
-    /// The format is newer than the application supports.
-    #[error("{} was saved by a newer version of AudioBatch, format {version} instead of {supported_version}", path.display())]
-    NewerVersion {
-        /// Location of the newer saved data.
-        path: PathBuf,
-        /// Format version found in the file.
-        version: u64,
-        /// Highest format version this reader supports.
-        supported_version: u32,
-    },
-}
-
 /// Loaded plugin data and an optional warning when malformed saved data was preserved separately.
 #[derive(Debug)]
 pub struct RecoveredData<T> {
@@ -222,6 +160,68 @@ struct Versioned<'a, T> {
     /// The value, whose fields are written next to the version.
     #[serde(flatten)]
     value: &'a T,
+}
+
+/// Failures while reading or writing saved plugin data.
+#[derive(Debug, thiserror::Error)]
+pub enum PluginDataError {
+    /// The data file could not be read.
+    #[error("Could not read the {description} {}", path.display())]
+    Read {
+        /// The saved data being read.
+        description: &'static str,
+        /// Location of the saved data.
+        path: PathBuf,
+        /// The file system failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The contents are invalid or use an unsupported format.
+    #[error("Invalid {description} {}", path.display())]
+    Invalid {
+        /// The saved data being decoded.
+        description: &'static str,
+        /// Location of the saved data.
+        path: PathBuf,
+        /// The malformed contents or unsupported version.
+        #[source]
+        source: VersionedJsonError,
+    },
+    /// An invalid file could not be preserved during recovery.
+    #[error("The {description} {} could not be read or moved aside", path.display())]
+    Recovery {
+        /// The saved data being recovered.
+        description: &'static str,
+        /// Location of the invalid file.
+        path: PathBuf,
+        /// The failure to move the invalid file aside.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Serialization failed before writing.
+    #[error(transparent)]
+    Serialize(#[from] serde_json::Error),
+    /// Atomic replacement failed.
+    #[error(transparent)]
+    Write(#[from] AtomicWriteError),
+}
+
+/// Invalid JSON or a saved plugin data format newer than the reader supports.
+#[derive(Debug, thiserror::Error)]
+pub enum VersionedJsonError {
+    /// JSON syntax or fields could not be decoded.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// The format is newer than the application supports.
+    #[error("{} was saved by a newer version of AudioBatch, format {version} instead of {supported_version}", path.display())]
+    NewerVersion {
+        /// Location of the newer saved data.
+        path: PathBuf,
+        /// Format version found in the file.
+        version: u64,
+        /// Highest format version this reader supports.
+        supported_version: u32,
+    },
 }
 
 impl PluginDescription {
@@ -471,19 +471,6 @@ pub(crate) fn load_recovering<T: Default>(
     }
 }
 
-/// Returns `<name>.invalid.json` next to the file, or `<name>.invalid-2.json` and so on when that exists,
-/// so moving a second damaged file aside keeps the first one.
-fn unused_backup_path(path: &Path) -> PathBuf {
-    let first = path.with_extension("invalid.json");
-    if !first.exists() {
-        return first;
-    }
-    (2..=u32::MAX)
-        .map(|number| path.with_extension(format!("invalid-{number}.json")))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or(first)
-}
-
 /// Writes a value as pretty JSON with a format version field next to its own fields,
 /// replacing the file atomically and creating its directory when needed, so a reader never sees a partly written file.
 ///
@@ -531,6 +518,19 @@ pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
         cause = error.source();
     }
     message
+}
+
+/// Returns `<name>.invalid.json` next to the file, or `<name>.invalid-2.json` and so on when that exists,
+/// so moving a second damaged file aside keeps the first one.
+fn unused_backup_path(path: &Path) -> PathBuf {
+    let first = path.with_extension("invalid.json");
+    if !first.exists() {
+        return first;
+    }
+    (2..=u32::MAX)
+        .map(|number| path.with_extension(format!("invalid-{number}.json")))
+        .find(|candidate| !candidate.exists())
+        .unwrap_or(first)
 }
 
 #[cfg(test)]

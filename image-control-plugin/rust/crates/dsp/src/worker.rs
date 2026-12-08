@@ -31,20 +31,6 @@ pub struct AnalysisUpdate {
     pub preferences: Arc<DisplayConfiguration>,
 }
 
-impl AnalysisUpdate {
-    /// Compares stream and retained projection epochs, permitting compatible live settings to coexist.
-    #[must_use]
-    pub fn matches(&self, generation: u64, preferences: &Arc<DisplayConfiguration>) -> bool {
-        self.generation == generation && self.preferences.analysis_matches(preferences)
-    }
-}
-
-/// One bounded completed batch, shared only between worker and editor.
-struct PendingBatch {
-    points: Vec<SpatialParticle>,
-    update: AnalysisUpdate,
-}
-
 /// Owns the sole queue consumer. Construction and destruction belong off the audio thread.
 pub struct AnalysisWorker {
     shutdown: AnalysisShutdown,
@@ -57,6 +43,12 @@ pub struct AnalysisShutdown {
     state: Arc<AnalysisShutdownState>,
 }
 
+/// One bounded completed batch, shared only between worker and editor.
+struct PendingBatch {
+    points: Vec<SpatialParticle>,
+    update: AnalysisUpdate,
+}
+
 /// GUI-side owner. The worker never retains its own join handle or shutdown owner.
 struct AnalysisShutdownState {
     shared: Arc<SharedState>,
@@ -64,23 +56,11 @@ struct AnalysisShutdownState {
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-impl AnalysisShutdown {
-    /// Cancels and joins synchronously, then releases ownership exactly once.
-    /// Never call from a realtime callback or from the analysis worker itself.
-    pub fn shutdown(&self) {
-        self.state.stop.store(true, Ordering::Release);
-        let mut thread = self
-            .state
-            .thread
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(worker) = thread.take() {
-            self.state.shared.set_analysis_enabled(false);
-            self.state.shared.set_correlation_enabled(false);
-            worker.thread().unpark();
-            let _ = worker.join();
-            self.state.shared.monitoring.claimed.store(false, Ordering::Release);
-        }
+impl AnalysisUpdate {
+    /// Compares stream and retained projection epochs, permitting compatible live settings to coexist.
+    #[must_use]
+    pub fn matches(&self, generation: u64, preferences: &Arc<DisplayConfiguration>) -> bool {
+        self.generation == generation && self.preferences.analysis_matches(preferences)
     }
 }
 
@@ -186,6 +166,26 @@ impl AnalysisWorker {
 impl Drop for AnalysisWorker {
     fn drop(&mut self) {
         self.shutdown.shutdown();
+    }
+}
+
+impl AnalysisShutdown {
+    /// Cancels and joins synchronously, then releases ownership exactly once.
+    /// Never call from a realtime callback or from the analysis worker itself.
+    pub fn shutdown(&self) {
+        self.state.stop.store(true, Ordering::Release);
+        let mut thread = self
+            .state
+            .thread
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(worker) = thread.take() {
+            self.state.shared.set_analysis_enabled(false);
+            self.state.shared.set_correlation_enabled(false);
+            worker.thread().unpark();
+            let _ = worker.join();
+            self.state.shared.monitoring.claimed.store(false, Ordering::Release);
+        }
     }
 }
 

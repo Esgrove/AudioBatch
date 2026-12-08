@@ -59,6 +59,21 @@ pub fn open_parent_folders(paths: &[PathBuf]) -> io::Result<usize> {
     Ok(skipped_folders)
 }
 
+/// Opens a folder in the platform file manager.
+///
+/// # Errors
+/// Returns an error when the file manager cannot be started.
+pub fn open_folder(folder: &Path) -> io::Result<()> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program).arg(folder).spawn().map(drop)
+}
+
 /// Shows the files of one folder selected in the platform file manager.
 /// Files that no longer exist are left out, and when none exists the folder opens instead.
 fn reveal_folder_files(folder: &Path, files: &[PathBuf]) -> io::Result<()> {
@@ -80,21 +95,6 @@ fn explorer_reveal_command(file: &Path) -> Command {
     let mut command = Command::new("explorer");
     command.arg("/select,").arg(file);
     command
-}
-
-/// Opens a folder in the platform file manager.
-///
-/// # Errors
-/// Returns an error when the file manager cannot be started.
-pub fn open_folder(folder: &Path) -> io::Result<()> {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
-    Command::new(program).arg(folder).spawn().map(drop)
 }
 
 #[cfg(test)]

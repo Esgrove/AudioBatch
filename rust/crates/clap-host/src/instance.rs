@@ -42,6 +42,50 @@ thread_local! {
     static INSTANCES: RefCell<ManuallyDrop<Vec<Arc<InstanceCore>>>> = const { RefCell::new(ManuallyDrop::new(Vec::new())) };
 }
 
+/// Channel counts in native port order, together with the actual main-port indexes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BusLayout {
+    /// Channel count of every input port, including sidechains.
+    pub inputs: Vec<usize>,
+    /// Channel count of every output port.
+    pub outputs: Vec<usize>,
+    /// Main input port, when the plugin consumes audio.
+    pub main_input: Option<usize>,
+    /// Main output port.
+    pub main_output: usize,
+}
+
+/// Immutable prepared audio geometry.
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessingSetup {
+    pub(crate) sample_rate: f64,
+    pub(crate) max_block_frames: usize,
+}
+
+/// UI-thread-only mutable instance state.
+pub struct Parts {
+    pub(crate) plugin: ClackInstance<Host>,
+    pub(crate) module: Arc<Module>,
+    class_id: String,
+    dispatcher: Option<UiDispatcher>,
+    layout: Option<BusLayout>,
+    setup: Option<ProcessingSetup>,
+}
+
+/// Shared lifetime anchor. Native lifecycle and buffer destruction only occur from UI service.
+pub struct InstanceCore {
+    pub(crate) parts: RefCell<Parts>,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) processor: UnsafeCell<Option<PluginAudioProcessor<Host>>>,
+    pub(crate) storage: UnsafeCell<Option<ProcessorStorage>>,
+    pub(crate) leased: AtomicBool,
+}
+
+/// One UI-controlled CLAP plugin, independently owned from its audio processor and editor.
+pub struct PluginInstance {
+    pub(crate) core: Arc<InstanceCore>,
+}
+
 /// Typed failures of lifecycle, state and automation operations.
 #[derive(Debug, Error)]
 pub enum InstanceError {
@@ -128,50 +172,6 @@ pub enum ProcessMode {
     Realtime,
     /// File rendering without realtime deadlines.
     Offline,
-}
-
-/// Channel counts in native port order, together with the actual main-port indexes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BusLayout {
-    /// Channel count of every input port, including sidechains.
-    pub inputs: Vec<usize>,
-    /// Channel count of every output port.
-    pub outputs: Vec<usize>,
-    /// Main input port, when the plugin consumes audio.
-    pub main_input: Option<usize>,
-    /// Main output port.
-    pub main_output: usize,
-}
-
-/// Immutable prepared audio geometry.
-#[derive(Debug, Clone, Copy)]
-pub struct ProcessingSetup {
-    pub(crate) sample_rate: f64,
-    pub(crate) max_block_frames: usize,
-}
-
-/// UI-thread-only mutable instance state.
-pub struct Parts {
-    pub(crate) plugin: ClackInstance<Host>,
-    pub(crate) module: Arc<Module>,
-    class_id: String,
-    dispatcher: Option<UiDispatcher>,
-    layout: Option<BusLayout>,
-    setup: Option<ProcessingSetup>,
-}
-
-/// Shared lifetime anchor. Native lifecycle and buffer destruction only occur from UI service.
-pub struct InstanceCore {
-    pub(crate) parts: RefCell<Parts>,
-    pub(crate) shared: Arc<Shared>,
-    pub(crate) processor: UnsafeCell<Option<PluginAudioProcessor<Host>>>,
-    pub(crate) storage: UnsafeCell<Option<ProcessorStorage>>,
-    pub(crate) leased: AtomicBool,
-}
-
-/// One UI-controlled CLAP plugin, independently owned from its audio processor and editor.
-pub struct PluginInstance {
-    pub(crate) core: Arc<InstanceCore>,
 }
 
 // SAFETY: Parts is only reached with UiThread, and processor access is exclusive through the lease.
@@ -779,6 +779,17 @@ pub fn service_main_thread(ui: &UiThread) {
     drop(retired);
 }
 
+/// Queries tail only through an exclusively owned audio-thread handle.
+pub fn update_tail(shared: &Shared, handle: &clack_host::plugin::PluginAudioProcessorHandle<'_>) {
+    let tail = handle
+        .get_extension::<PluginTail>()
+        .map_or(0, |extension| match extension.get(handle) {
+            TailLength::Finite(length) => length,
+            TailLength::Infinite => u32::MAX,
+        });
+    shared.tail.store(tail, Ordering::Release);
+}
+
 /// Reads bounded native audio metadata and preserves actual main-port indexes.
 fn read_layout(plugin: &mut ClackInstance<Host>) -> Result<BusLayout, InstanceError> {
     let handle = plugin.plugin_handle();
@@ -824,15 +835,4 @@ fn main_matches(layout: &BusLayout, channels: usize) -> bool {
         && layout
             .main_input
             .is_none_or(|index| layout.inputs.get(index) == Some(&channels))
-}
-
-/// Queries tail only through an exclusively owned audio-thread handle.
-pub fn update_tail(shared: &Shared, handle: &clack_host::plugin::PluginAudioProcessorHandle<'_>) {
-    let tail = handle
-        .get_extension::<PluginTail>()
-        .map_or(0, |extension| match extension.get(handle) {
-            TailLength::Finite(length) => length,
-            TailLength::Infinite => u32::MAX,
-        });
-    shared.tail.store(tail, Ordering::Release);
 }

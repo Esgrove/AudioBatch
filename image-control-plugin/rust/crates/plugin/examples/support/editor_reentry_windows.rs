@@ -97,15 +97,6 @@ struct Watchdog {
 /// Restores the user's cursor after bounded input to the owned editor window.
 struct CursorRestore(POINT);
 
-impl Drop for CursorRestore {
-    fn drop(&mut self) {
-        // SAFETY: the saved desktop coordinates came from a successful native cursor query.
-        unsafe {
-            SetCursorPos(self.0.x, self.0.y);
-        }
-    }
-}
-
 impl Component {
     fn create(library: &libloading::Library) -> Result<Self> {
         // SAFETY: this explicit ImageControl library exports the SDK factory ABI and outlives every COM reference.
@@ -403,6 +394,94 @@ impl Drop for Watchdog {
     }
 }
 
+impl Drop for CursorRestore {
+    fn drop(&mut self) {
+        // SAFETY: the saved desktop coordinates came from a successful native cursor query.
+        unsafe {
+            SetCursorPos(self.0.x, self.0.y);
+        }
+    }
+}
+
+/// Exercises explicit packaged attachment and native retirement before unloading the module.
+pub fn run(bundle: &Path, nested_events: bool, synchronous_removal: bool) -> Result<()> {
+    let _watchdog = Watchdog::start()?;
+    let ui = UiThread::register_current()?;
+    let executable = bundle.join("Contents/x86_64-win/ImageControl RS.vst3");
+    ensure!(
+        executable.is_file(),
+        "missing packaged module: {}",
+        executable.display()
+    );
+    // SAFETY: the exact build-tree module remains loaded until every native child and COM reference is gone.
+    let library = unsafe { libloading::Library::new(executable) }.context("load packaged Win32 VST3")?;
+    let component = Component::create(&library)?;
+    for iteration in 0..3 {
+        eprintln!("win32-stage iteration={iteration} reset");
+        ensure!(
+            // SAFETY: this reset uses the initialized controller between distinct native view lifetimes.
+            unsafe { component.controller.setParamNormalized(GAIN_PARAMETER, 0.5) } == kResultOk,
+            "reset Output"
+        );
+        let evidence = Rc::new(Evidence::default());
+        eprintln!("win32-stage iteration={iteration} open");
+        let mut editor = Editor::open(&ui, &component, &evidence, nested_events, synchronous_removal)?;
+        eprintln!("win32-stage iteration={iteration} attached");
+        settle(&ui);
+        // SAFETY: independent readback uses the initialized controller on its owner thread.
+        let before = unsafe { component.controller.getParamNormalized(GAIN_PARAMETER) };
+        let child = editor.child()?;
+        native_output_drag(&ui, &editor)?;
+        evidence.verify()?;
+        ensure!(
+            evidence.begin.get() > 0
+                && evidence.perform.get() > 0
+                && (nested_events && !synchronous_removal || evidence.removal_attempts.get() > 0),
+            "native pointer did not produce the required callback reentry: {:?}",
+            evidence.counts()
+        );
+        ensure!(evidence.begin.get() == evidence.end.get(), "unbalanced native gesture");
+        // SAFETY: this separate controller read occurs after the native gesture has completed.
+        let after = unsafe { component.controller.getParamNormalized(GAIN_PARAMETER) };
+        ensure!(
+            before.to_bits() != after.to_bits(),
+            "native edit did not change authoritative Output state"
+        );
+        eprintln!("win32-stage iteration={iteration} final-removal");
+        editor.close()?;
+        eprintln!("win32-stage iteration={iteration} removed");
+        ensure!(
+            // SAFETY: the owned parent remains live after synchronous child removal.
+            unsafe { GetWindow(editor.window.parent().cast(), GW_CHILD) }.is_null(),
+            "child still attached"
+        );
+        settle(&ui);
+        ensure!(
+            // SAFETY: IsWindow checks the captured identity without dereferencing any retired window storage.
+            unsafe { IsWindow(child) } == 0,
+            "native child survived successful removal"
+        );
+        drop(editor);
+        let counts = evidence.counts();
+        settle(&ui);
+        evidence.verify()?;
+        ensure!(counts == evidence.counts(), "late callbacks after native retirement");
+        println!("win32-editor-reentry iteration={iteration} callbacks={counts:?} child=retired");
+    }
+    drop(component);
+    settle(&ui);
+    drop(library);
+    let case = if synchronous_removal && !nested_events {
+        "callback-removal"
+    } else if synchronous_removal {
+        "synchronous-removal"
+    } else {
+        "nested-dispatch"
+    };
+    println!("CASE_OK native-editor-reentry windows-pointer-{case}");
+    Ok(())
+}
+
 fn settle(ui: &UiThread) {
     let deadline = Instant::now() + SETTLE_TIME;
     while Instant::now() < deadline {
@@ -509,84 +588,5 @@ fn native_output_drag(ui: &UiThread, editor: &Editor) -> Result<()> {
         SendMessageW(child, WM_LBUTTONUP, 0, end);
     }
     settle(ui);
-    Ok(())
-}
-
-/// Exercises explicit packaged attachment and native retirement before unloading the module.
-pub fn run(bundle: &Path, nested_events: bool, synchronous_removal: bool) -> Result<()> {
-    let _watchdog = Watchdog::start()?;
-    let ui = UiThread::register_current()?;
-    let executable = bundle.join("Contents/x86_64-win/ImageControl RS.vst3");
-    ensure!(
-        executable.is_file(),
-        "missing packaged module: {}",
-        executable.display()
-    );
-    // SAFETY: the exact build-tree module remains loaded until every native child and COM reference is gone.
-    let library = unsafe { libloading::Library::new(executable) }.context("load packaged Win32 VST3")?;
-    let component = Component::create(&library)?;
-    for iteration in 0..3 {
-        eprintln!("win32-stage iteration={iteration} reset");
-        ensure!(
-            // SAFETY: this reset uses the initialized controller between distinct native view lifetimes.
-            unsafe { component.controller.setParamNormalized(GAIN_PARAMETER, 0.5) } == kResultOk,
-            "reset Output"
-        );
-        let evidence = Rc::new(Evidence::default());
-        eprintln!("win32-stage iteration={iteration} open");
-        let mut editor = Editor::open(&ui, &component, &evidence, nested_events, synchronous_removal)?;
-        eprintln!("win32-stage iteration={iteration} attached");
-        settle(&ui);
-        // SAFETY: independent readback uses the initialized controller on its owner thread.
-        let before = unsafe { component.controller.getParamNormalized(GAIN_PARAMETER) };
-        let child = editor.child()?;
-        native_output_drag(&ui, &editor)?;
-        evidence.verify()?;
-        ensure!(
-            evidence.begin.get() > 0
-                && evidence.perform.get() > 0
-                && (nested_events && !synchronous_removal || evidence.removal_attempts.get() > 0),
-            "native pointer did not produce the required callback reentry: {:?}",
-            evidence.counts()
-        );
-        ensure!(evidence.begin.get() == evidence.end.get(), "unbalanced native gesture");
-        // SAFETY: this separate controller read occurs after the native gesture has completed.
-        let after = unsafe { component.controller.getParamNormalized(GAIN_PARAMETER) };
-        ensure!(
-            before.to_bits() != after.to_bits(),
-            "native edit did not change authoritative Output state"
-        );
-        eprintln!("win32-stage iteration={iteration} final-removal");
-        editor.close()?;
-        eprintln!("win32-stage iteration={iteration} removed");
-        ensure!(
-            // SAFETY: the owned parent remains live after synchronous child removal.
-            unsafe { GetWindow(editor.window.parent().cast(), GW_CHILD) }.is_null(),
-            "child still attached"
-        );
-        settle(&ui);
-        ensure!(
-            // SAFETY: IsWindow checks the captured identity without dereferencing any retired window storage.
-            unsafe { IsWindow(child) } == 0,
-            "native child survived successful removal"
-        );
-        drop(editor);
-        let counts = evidence.counts();
-        settle(&ui);
-        evidence.verify()?;
-        ensure!(counts == evidence.counts(), "late callbacks after native retirement");
-        println!("win32-editor-reentry iteration={iteration} callbacks={counts:?} child=retired");
-    }
-    drop(component);
-    settle(&ui);
-    drop(library);
-    let case = if synchronous_removal && !nested_events {
-        "callback-removal"
-    } else if synchronous_removal {
-        "synchronous-removal"
-    } else {
-        "nested-dispatch"
-    };
-    println!("CASE_OK native-editor-reentry windows-pointer-{case}");
     Ok(())
 }

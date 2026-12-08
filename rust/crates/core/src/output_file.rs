@@ -28,6 +28,27 @@ mod windows_recycle_bin;
 /// Highest number tried for a backup name when earlier backups are still around.
 const MAXIMUM_BACKUP_INDEX: u32 = 1000;
 
+/// Identity captured before analysis and rendering, including the platform file identifier.
+/// Validation narrows external-edit races but is not an atomic compare-and-swap of a directory entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceIdentity {
+    length: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(windows)]
+    volume: u64,
+    #[cfg(windows)]
+    index: u64,
+}
+
+/// Disposes of a file, returning true when the file is gone afterwards, including when it did not exist.
+pub type FileDisposer = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// An output destination that cannot be replaced.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OutputPathError {
@@ -115,24 +136,6 @@ pub enum OutputError {
     RecoveryFailed(#[source] std::io::Error),
 }
 
-/// Identity captured before analysis and rendering, including the platform file identifier.
-/// Validation narrows external-edit races but is not an atomic compare-and-swap of a directory entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceIdentity {
-    length: u64,
-    modified: SystemTime,
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
-    #[cfg(unix)]
-    changed: (i64, i64),
-    #[cfg(windows)]
-    volume: u64,
-    #[cfg(windows)]
-    index: u64,
-}
-
 impl SourceIdentity {
     /// Captures an existing regular file, failing closed when its identity cannot be read.
     ///
@@ -210,9 +213,6 @@ impl SourceIdentity {
         }
     }
 }
-
-/// Disposes of a file, returning true when the file is gone afterwards, including when it did not exist.
-pub type FileDisposer = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
 /// Returns the disposer that moves files to the system trash.
 #[must_use]
@@ -377,31 +377,6 @@ pub fn dispose_of_copy(path: &Path, dispose: &FileDisposer) -> bool {
     fs::copy(path, &copy).is_ok() && copy.is_file() && dispose(&copy)
 }
 
-/// Moves a finished temporary output into place next to its source and disposes of the source.
-///
-/// When the output path is the source itself, the source is replaced in place.
-/// Otherwise an output path that fails `check_output_path` fails the commit,
-/// and a file allowed to be overwritten is linked to an exclusively claimed hidden backup first.
-/// After publication, a source with a different path is disposed of only while its expected identity still matches.
-/// A failed disposal removes only the transaction's owned output and restores the backup into an empty entry.
-/// Concurrent occupants are left untouched, with the backup and rendered audio retained for recovery.
-/// The backup is disposed of last, once everything else succeeded.
-///
-/// # Errors
-///
-/// Returns the user-facing failure, retaining completed audio whenever rollback cannot restore the folder.
-#[cfg(test)]
-fn commit_temporary_output(
-    temporary: NamedTempFile,
-    source: &Path,
-    output: &Path,
-    overwrite_existing: bool,
-    dispose: &FileDisposer,
-) -> Result<(), OutputError> {
-    let expected = SourceIdentity::capture(source).map_err(|_| OutputError::SourceChanged)?;
-    commit_temporary_output_expected(temporary, source, output, overwrite_existing, dispose, &expected)
-}
-
 /// Commits only the source identity captured before rendering.
 ///
 /// For converted sources, publication and restoration never replace an occupied destination.
@@ -429,6 +404,31 @@ pub fn commit_temporary_output_expected(
         expected,
         &|_| {},
     )
+}
+
+/// Moves a finished temporary output into place next to its source and disposes of the source.
+///
+/// When the output path is the source itself, the source is replaced in place.
+/// Otherwise an output path that fails `check_output_path` fails the commit,
+/// and a file allowed to be overwritten is linked to an exclusively claimed hidden backup first.
+/// After publication, a source with a different path is disposed of only while its expected identity still matches.
+/// A failed disposal removes only the transaction's owned output and restores the backup into an empty entry.
+/// Concurrent occupants are left untouched, with the backup and rendered audio retained for recovery.
+/// The backup is disposed of last, once everything else succeeded.
+///
+/// # Errors
+///
+/// Returns the user-facing failure, retaining completed audio whenever rollback cannot restore the folder.
+#[cfg(test)]
+fn commit_temporary_output(
+    temporary: NamedTempFile,
+    source: &Path,
+    output: &Path,
+    overwrite_existing: bool,
+    dispose: &FileDisposer,
+) -> Result<(), OutputError> {
+    let expected = SourceIdentity::capture(source).map_err(|_| OutputError::SourceChanged)?;
+    commit_temporary_output_expected(temporary, source, output, overwrite_existing, dispose, &expected)
 }
 
 /// Runs the transaction with a deterministic fault seam at its ownership transitions.

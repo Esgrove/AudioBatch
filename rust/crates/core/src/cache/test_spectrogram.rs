@@ -45,6 +45,13 @@ pub(super) fn artifact(record: &AnalysisRecord) -> SpectrogramData {
     SpectrogramData::from_bytes(&bytes).expect("valid independent shared envelope")
 }
 
+/// Counts spectral revisions without requiring successful measurement adoption.
+pub(super) fn artifact_count(connection: &Connection) -> i64 {
+    connection
+        .query_row("SELECT count(*) FROM spectrogram_cache", [], |row| row.get(0))
+        .expect("spectral row count")
+}
+
 /// Reads every measurement column so optional writes cannot silently change gain, provenance, or histories.
 fn measurement_values(connection: &Connection) -> Vec<Value> {
     connection
@@ -52,13 +59,6 @@ fn measurement_values(connection: &Connection) -> Vec<Value> {
             (0..row.as_ref().column_count()).map(|column| row.get(column)).collect()
         })
         .expect("stored measurement columns")
-}
-
-/// Counts spectral revisions without requiring successful measurement adoption.
-pub(super) fn artifact_count(connection: &Connection) -> i64 {
-    connection
-        .query_row("SELECT count(*) FROM spectrogram_cache", [], |row| row.get(0))
-        .expect("spectral row count")
 }
 
 /// Publishes only after compatible successful measurements exist, with optional absence remaining a measurement hit.

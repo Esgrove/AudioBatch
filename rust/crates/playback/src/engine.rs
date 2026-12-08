@@ -19,6 +19,12 @@ use crate::pipeline::{Frame, FramePipeline};
 /// How long the decode thread waits for a command while the ring buffer is full.
 const FULL_BUFFER_WAIT: Duration = Duration::from_millis(5);
 
+/// Decoder pipeline paired with the path used when reporting its events.
+struct OpenPipeline {
+    path: PathBuf,
+    pipeline: FramePipeline,
+}
+
 /// Commands from the player to the decode thread.
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -65,12 +71,6 @@ pub enum PlayerEvent {
     },
     /// Playback reached the end of the file.
     Ended,
-}
-
-/// Decoder pipeline paired with the path used when reporting its events.
-struct OpenPipeline {
-    path: PathBuf,
-    pipeline: FramePipeline,
 }
 
 /// Runs the decode loop until a shutdown command arrives or the player is dropped.

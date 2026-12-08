@@ -9,6 +9,15 @@ use crate::cache::AnalysisCache;
 use crate::format::format_error_chain;
 use crate::record::AnalysisRecord;
 
+/// The result of an operation on one file.
+#[derive(Debug, Clone)]
+pub struct OperationResult {
+    /// The source file.
+    pub source: PathBuf,
+    /// What happened.
+    pub outcome: OperationOutcome,
+}
+
 /// What an operation on one file produced.
 #[derive(Debug, Clone)]
 pub enum OperationOutcome {
@@ -31,15 +40,6 @@ pub enum OperationOutcome {
         /// Something the user should know about the output, such as source packets that failed to decode.
         notice: Option<String>,
     },
-}
-
-/// The result of an operation on one file.
-#[derive(Debug, Clone)]
-pub struct OperationResult {
-    /// The source file.
-    pub source: PathBuf,
-    /// What happened.
-    pub outcome: OperationOutcome,
 }
 
 impl OperationResult {

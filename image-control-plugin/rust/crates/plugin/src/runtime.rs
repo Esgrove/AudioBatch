@@ -38,24 +38,6 @@ pub trait BlockAudio {
     }
 }
 
-/// Whether one host block reached the processor or was replaced by silence.
-/// A block is rejected when admission overlaps a lifecycle call, when processing panics,
-/// or while the instance stays poisoned after an earlier panic.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BlockOutcome {
-    Processed,
-    Rejected,
-}
-
-/// Runs one host-facing callback body and returns `fallback` instead of unwinding into the host.
-///
-/// A panic unwinding across an `extern` callback boundary aborts the host process.
-/// Containing it turns the failure into an error result for that call.
-/// The non-panicking path neither allocates nor locks.
-pub fn contain_panic<R>(fallback: R, operation: impl FnOnce() -> R) -> R {
-    catch_unwind(AssertUnwindSafe(operation)).unwrap_or(fallback)
-}
-
 /// Stable parameter, monitoring, geometry, and exclusively admitted DSP ownership.
 pub struct Instance {
     /// Authoritative sound controls, independent of mutable processing history.
@@ -73,6 +55,15 @@ pub struct Instance {
     /// Test-only request to panic inside the next admitted block.
     #[cfg(test)]
     pub(super) inject_block_panic: AtomicBool,
+}
+
+/// Whether one host block reached the processor or was replaced by silence.
+/// A block is rejected when admission overlaps a lifecycle call, when processing panics,
+/// or while the instance stays poisoned after an earlier panic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BlockOutcome {
+    Processed,
+    Rejected,
 }
 
 impl Instance {
@@ -174,6 +165,15 @@ impl Instance {
             "injected block panic"
         );
     }
+}
+
+/// Runs one host-facing callback body and returns `fallback` instead of unwinding into the host.
+///
+/// A panic unwinding across an `extern` callback boundary aborts the host process.
+/// Containing it turns the failure into an error result for that call.
+/// The non-panicking path neither allocates nor locks.
+pub fn contain_panic<R>(fallback: R, operation: impl FnOnce() -> R) -> R {
+    catch_unwind(AssertUnwindSafe(operation)).unwrap_or(fallback)
 }
 
 #[cfg(test)]

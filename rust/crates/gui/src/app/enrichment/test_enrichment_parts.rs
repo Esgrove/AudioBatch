@@ -55,26 +55,6 @@ pub(super) fn request(record: &AnalysisRecord, selected: bool) -> EnrichmentRequ
     }
 }
 
-/// Keeps a cache-only miss free of source I/O so foreground work cannot start optional repair readers.
-#[test]
-fn cache_only_miss_never_invokes_artifact_readers() {
-    let file = tempfile::NamedTempFile::new().expect("source");
-    let record = record(file.path());
-    let mut request = request(&record, true);
-    request.mode = EnrichmentMode::CacheOnly;
-    let (sender, receiver) = unbounded();
-    enrich_with_readers(
-        &request,
-        &record,
-        None,
-        None,
-        &sender,
-        |_| panic!("cache-only metadata must not parse the source"),
-        |_, _| panic!("cache-only waveform must not decode the source"),
-    );
-    assert!(receiver.is_empty());
-}
-
 /// Stores synthetic, valid measurements and native previews without reading source audio or tags.
 pub(super) fn cache_artifacts(cache: &AnalysisCache, record: &AnalysisRecord, overview: &SeratoOverviewState) {
     cache_parts(cache, record, overview, true, true);
@@ -116,6 +96,26 @@ pub(super) fn cache_parts(
                 .expect("cached spectrum")
         );
     }
+}
+
+/// Keeps a cache-only miss free of source I/O so foreground work cannot start optional repair readers.
+#[test]
+fn cache_only_miss_never_invokes_artifact_readers() {
+    let file = tempfile::NamedTempFile::new().expect("source");
+    let record = record(file.path());
+    let mut request = request(&record, true);
+    request.mode = EnrichmentMode::CacheOnly;
+    let (sender, receiver) = unbounded();
+    enrich_with_readers(
+        &request,
+        &record,
+        None,
+        None,
+        &sender,
+        |_| panic!("cache-only metadata must not parse the source"),
+        |_, _| panic!("cache-only waveform must not decode the source"),
+    );
+    assert!(receiver.is_empty());
 }
 
 /// Makes persisted overview and waveform artifacts available during foreground work without parsing or decoding.

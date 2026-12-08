@@ -18,14 +18,6 @@ use crate::output::insert::InsertRenderer;
 /// How many insert changes can wait for the audio callback.
 const COMMAND_CAPACITY: usize = 8;
 
-/// A control-thread insert change could not be queued for the audio callback.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum InsertError {
-    /// Earlier changes fill the queue while the callback is not taking them.
-    #[error("The audio output is not taking plugin changes, because its stream is not running")]
-    QueueFull,
-}
-
 /// An effect the preview runs on its stereo output inside the audio callback.
 ///
 /// Every method except `tail_frames` runs on the audio thread,
@@ -72,6 +64,14 @@ pub struct InsertControl {
     sent: u64,
     /// Holds the count of changes the callback has made.
     shared: Arc<SharedState>,
+}
+
+/// A control-thread insert change could not be queued for the audio callback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum InsertError {
+    /// Earlier changes fill the queue while the callback is not taking them.
+    #[error("The audio output is not taking plugin changes, because its stream is not running")]
+    QueueFull,
 }
 
 impl InsertControl {

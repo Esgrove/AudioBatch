@@ -55,25 +55,6 @@ const HASH_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 /// Stable hash multiplier for converted output checksums.
 const HASH_MULTIPLIER: u64 = 0x100_0000_01b3;
 
-/// Which production rendering path or control interaction is exercised.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Workload {
-    Idle,
-    Dry,
-    Wet,
-    NativeWet,
-    Contention,
-    Transitions,
-}
-
-/// Individual callback latency, separately paced CPU, or no-callback sleeping CPU.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    Latency,
-    Paced,
-    IdleCpu,
-}
-
 /// One environment-configured invocation, serialized with the result for reproducibility.
 struct Options {
     workload: Workload,
@@ -185,6 +166,25 @@ struct Harness {
     next_position: u64,
     stale_frames: usize,
     native: Option<NativeFixture>,
+}
+
+/// Which production rendering path or control interaction is exercised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Workload {
+    Idle,
+    Dry,
+    Wet,
+    NativeWet,
+    Contention,
+    Transitions,
+}
+
+/// Individual callback latency, separately paced CPU, or no-callback sleeping CPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Latency,
+    Paced,
+    IdleCpu,
 }
 
 impl Options {

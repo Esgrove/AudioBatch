@@ -18,6 +18,10 @@ mod input;
 mod responses;
 use input::Interaction;
 
+#[cfg(test)]
+#[path = "plot_widget_tests.rs"]
+mod widget_tests;
+
 /// Bounds shared by the logarithmic axis, hit testing, and DSP crossover controls.
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
@@ -34,46 +38,6 @@ const MEL_GRID_FREQUENCIES: [f64; 16] = [
     18_000.0, 20_000.0,
 ];
 const MAXIMIZED_INSET: f32 = 2.0;
-
-/// Uses the reference tick density for each horizontal projection.
-const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
-    match scale {
-        FrequencyScale::Logarithmic => &LOG_GRID_FREQUENCIES,
-        FrequencyScale::Mel => &MEL_GRID_FREQUENCIES,
-    }
-}
-
-/// Keeps GPU padding and overlay/input geometry on the same plot rectangle.
-pub(super) const fn plot_padding(maximized: bool) -> iced::Padding {
-    if maximized {
-        iced::Padding::new(MAXIMIZED_INSET)
-    } else {
-        iced::Padding {
-            top: PLOT_INSETS[0],
-            right: PLOT_INSETS[1],
-            bottom: PLOT_INSETS[2],
-            left: PLOT_INSETS[3],
-        }
-    }
-}
-
-/// Plain-unit editor commands. Every `Begin`/`BeginBand`/`BeginGain` is balanced by `End`.
-/// `Change` and `ChangeBand` carry plain Hz targets. `BeginGain`/`ChangeGain`'s bool is true for Mid, false for Side.
-/// `ChangeGain` is an absolute dB delta from the values captured by `BeginGain`, not an incremental write.
-/// The editor captures Link and gain baselines at `BeginGain`, clamps gains, and closes those exact host ids at `End`.
-/// `Reset` is one self-contained default-frequency transaction. `HoverBand` never opens a parameter edit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PlotEvent {
-    Begin(usize),
-    Change(usize, f64),
-    BeginBand(usize),
-    ChangeBand([f64; 3]),
-    BeginGain(usize, bool),
-    ChangeGain(usize, bool, f64),
-    Reset(usize),
-    HoverBand(Option<usize>),
-    End,
-}
 
 /// A foreground guide widget has no image data and leaves analysis entirely in the shader beneath it.
 pub(super) struct PlotOverlay<Message> {
@@ -96,15 +60,28 @@ struct PlotState<Renderer: responses::PlotRenderer = iced::Renderer> {
     position_curve: RefCell<responses::PositionOverlay<Renderer>>,
 }
 
-impl<Renderer: responses::PlotRenderer> Default for PlotState<Renderer> {
-    fn default() -> Self {
-        Self {
-            maximized: false,
-            input: Interaction::default(),
-            responses: RefCell::default(),
-            position_curve: RefCell::default(),
-        }
-    }
+/// Centered renderer text and its matching anchor in plot coordinates.
+struct LabelPlacement {
+    text: text::Text,
+    anchor: Point,
+}
+
+/// Plain-unit editor commands. Every `Begin`/`BeginBand`/`BeginGain` is balanced by `End`.
+/// `Change` and `ChangeBand` carry plain Hz targets. `BeginGain`/`ChangeGain`'s bool is true for Mid, false for Side.
+/// `ChangeGain` is an absolute dB delta from the values captured by `BeginGain`, not an incremental write.
+/// The editor captures Link and gain baselines at `BeginGain`, clamps gains, and closes those exact host ids at `End`.
+/// `Reset` is one self-contained default-frequency transaction. `HoverBand` never opens a parameter edit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlotEvent {
+    Begin(usize),
+    Change(usize, f64),
+    BeginBand(usize),
+    ChangeBand([f64; 3]),
+    BeginGain(usize, bool),
+    ChangeGain(usize, bool, f64),
+    Reset(usize),
+    HoverBand(Option<usize>),
+    End,
 }
 
 impl<Message> PlotOverlay<Message> {
@@ -144,6 +121,27 @@ impl<Message> PlotOverlay<Message> {
                 .map_or(1.0, |(spec, controls)| spec.normalized_to_plain(controls.width))
         });
         self.soloed = snapshot.bands.map(|band| band.solo >= 0.5);
+        self
+    }
+
+    /// Invalidates captured origins after restore, comparison, undo/redo, or another forced interaction cancel.
+    /// The owner must close its outstanding host gesture immediately when advancing this token.
+    /// The next widget event emits End for any retained old drag, with no stale Change before it.
+    pub(super) const fn interaction_epoch(mut self, epoch: u64) -> Self {
+        self.epoch = epoch;
+        self
+    }
+
+    /// Rejects input while preserving display, and cancels a captured drag on the next widget event.
+    pub(super) const fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Shows the stereo mapping for 2.5 seconds after a validated setting changes, then fades for 0.5 seconds.
+    /// Initial construction seeds the settings without displaying an unsolicited overlay.
+    pub(super) fn position_curve(mut self, midpoint_db: f64, edge_db: f64) -> Self {
+        self.position_curve = responses::valid_position_curve(midpoint_db, edge_db).then_some((midpoint_db, edge_db));
         self
     }
 
@@ -241,27 +239,6 @@ impl<Message> PlotOverlay<Message> {
                 occupied.push(pill);
             }
         }
-    }
-
-    /// Invalidates captured origins after restore, comparison, undo/redo, or another forced interaction cancel.
-    /// The owner must close its outstanding host gesture immediately when advancing this token.
-    /// The next widget event emits End for any retained old drag, with no stale Change before it.
-    pub(super) const fn interaction_epoch(mut self, epoch: u64) -> Self {
-        self.epoch = epoch;
-        self
-    }
-
-    /// Rejects input while preserving display, and cancels a captured drag on the next widget event.
-    pub(super) const fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the stereo mapping for 2.5 seconds after a validated setting changes, then fades for 0.5 seconds.
-    /// Initial construction seeds the settings without displaying an unsolicited overlay.
-    pub(super) fn position_curve(mut self, midpoint_db: f64, edge_db: f64) -> Self {
-        self.position_curve = responses::valid_position_curve(midpoint_db, edge_db).then_some((midpoint_db, edge_db));
-        self
     }
 }
 
@@ -478,12 +455,45 @@ where
     }
 }
 
+impl<Renderer: responses::PlotRenderer> Default for PlotState<Renderer> {
+    fn default() -> Self {
+        Self {
+            maximized: false,
+            input: Interaction::default(),
+            responses: RefCell::default(),
+            position_curve: RefCell::default(),
+        }
+    }
+}
+
 impl<'a, Message: 'a, Renderer> From<PlotOverlay<Message>> for Element<'a, Message, Theme, Renderer>
 where
     Renderer: responses::PlotRenderer + 'static,
 {
     fn from(overlay: PlotOverlay<Message>) -> Self {
         Self::new(overlay)
+    }
+}
+
+/// Keeps GPU padding and overlay/input geometry on the same plot rectangle.
+pub(super) const fn plot_padding(maximized: bool) -> iced::Padding {
+    if maximized {
+        iced::Padding::new(MAXIMIZED_INSET)
+    } else {
+        iced::Padding {
+            top: PLOT_INSETS[0],
+            right: PLOT_INSETS[1],
+            bottom: PLOT_INSETS[2],
+            left: PLOT_INSETS[3],
+        }
+    }
+}
+
+/// Uses the reference tick density for each horizontal projection.
+const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
+    match scale {
+        FrequencyScale::Logarithmic => &LOG_GRID_FREQUENCIES,
+        FrequencyScale::Mel => &MEL_GRID_FREQUENCIES,
     }
 }
 
@@ -798,12 +808,6 @@ fn line(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, plot: R
     );
 }
 
-/// Centered renderer text and its matching anchor in plot coordinates.
-struct LabelPlacement {
-    text: text::Text,
-    anchor: Point,
-}
-
 /// Couples centered text with its matching renderer anchor so placement tests exercise the production geometry.
 fn label_placement(content: String, bounds: Rectangle) -> LabelPlacement {
     LabelPlacement {
@@ -823,10 +827,6 @@ fn label_at(
     let placement = label_placement(content, bounds);
     renderer.fill_text(placement.text, placement.anchor, color, *viewport);
 }
-
-#[cfg(test)]
-#[path = "plot_widget_tests.rs"]
-mod widget_tests;
 
 #[cfg(test)]
 mod tests {

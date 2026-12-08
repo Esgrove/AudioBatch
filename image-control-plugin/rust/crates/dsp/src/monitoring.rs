@@ -18,42 +18,6 @@ const RATE_UNSTABLE_FLAG: u64 = 4;
 /// Generation increment preserving the source flags.
 const GENERATION_STEP: u64 = 8;
 
-/// Non-automatable source of the spatial analysis.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub enum AnalysisTap {
-    /// Untouched host input, before FIR latency and imaging.
-    Pre,
-    /// Final output after gain, Delta, and Mono.
-    #[default]
-    Post,
-}
-
-/// Worker availability, independent of audio preparation success.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
-pub enum AnalysisStatus {
-    /// Capture has not produced a completed frame yet.
-    Waiting,
-    /// Analysis is accepting the current stream.
-    Running,
-    /// Optional display work is disabled.
-    Disabled,
-    /// Audio remains available but the analyzer rate policy rejects this rate.
-    UnsupportedRate,
-    /// An internal transform failure prevented the latest analysis pass.
-    Failed,
-}
-
-/// Choice of linear-light particle palette, independent of sound parameters.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub enum ColourMode {
-    /// Frequency palette from bass red to treble violet.
-    #[default]
-    Frequency,
-    /// Spectral phase coherence from in-phase blue to opposite-phase red.
-    Phase,
-}
-
 /// Validated, detached preferences safe to serialize off the audio thread.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -78,45 +42,6 @@ pub struct DisplayPreferences {
     pub show_fps: bool,
 }
 
-impl Default for DisplayPreferences {
-    fn default() -> Self {
-        Self {
-            persistence_seconds: 0.3,
-            contrast: 0.6,
-            color_mode: ColourMode::Frequency,
-            mel_scale: false,
-            solid_rendering: false,
-            pan_midpoint_db: 12.0,
-            pan_edge_db: 32.0,
-            smooth_correlation: true,
-            show_fps: false,
-        }
-    }
-}
-
-impl DisplayPreferences {
-    /// Reports whether already-projected points may decay alongside points using these settings.
-    /// Live energy, contrast, position-curve, and presentation edits affect future work without reprojecting history.
-    #[must_use]
-    pub fn analysis_compatible(self, other: Self) -> bool {
-        self.color_mode == other.color_mode && self.mel_scale == other.mel_scale
-    }
-
-    /// Rejects malformed preferences before any state publication occurs.
-    #[must_use]
-    pub fn is_valid(self) -> bool {
-        self.persistence_seconds.is_finite()
-            && (0.05..=3.0).contains(&self.persistence_seconds)
-            && self.contrast.is_finite()
-            && (0.0..=1.0).contains(&self.contrast)
-            && self.pan_midpoint_db.is_finite()
-            && (3.0..=24.0).contains(&self.pan_midpoint_db)
-            && self.pan_edge_db.is_finite()
-            && (12.0..=60.0).contains(&self.pan_edge_db)
-            && f64::from(self.pan_edge_db) >= f64::from(self.pan_midpoint_db) + 3.0
-    }
-}
-
 /// Coherently published live preferences and a retained projection epoch, loaded exclusively off audio.
 ///
 /// Compatible edits share the epoch. Every incompatible transition creates a fresh retained token,
@@ -125,32 +50,6 @@ impl DisplayPreferences {
 pub struct DisplayConfiguration {
     preferences: DisplayPreferences,
     projection_epoch: Arc<()>,
-}
-
-impl DisplayConfiguration {
-    /// Creates an independent validated projection history for non-audio render clients.
-    #[must_use]
-    pub fn new(preferences: DisplayPreferences) -> Option<Self> {
-        preferences.is_valid().then(|| Self {
-            preferences,
-            projection_epoch: Arc::new(()),
-        })
-    }
-
-    /// Compares retained compatibility epochs rather than live values or replaceable snapshot pointers.
-    #[must_use]
-    pub fn analysis_matches(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.projection_epoch, &other.projection_epoch)
-    }
-}
-
-impl std::ops::Deref for DisplayConfiguration {
-    type Target = DisplayPreferences;
-
-    /// Borrows the complete immutable settings associated with this epoch.
-    fn deref(&self) -> &Self::Target {
-        &self.preferences
-    }
 }
 
 /// Independent meter observations with lifecycle identity and callback progress.
@@ -195,6 +94,107 @@ pub struct Monitoring {
     pub(crate) readings: [AtomicU32; 4],
     processing_active: AtomicBool,
     maximum_block_frames: AtomicU32,
+}
+
+/// Non-automatable source of the spatial analysis.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum AnalysisTap {
+    /// Untouched host input, before FIR latency and imaging.
+    Pre,
+    /// Final output after gain, Delta, and Mono.
+    #[default]
+    Post,
+}
+
+/// Worker availability, independent of audio preparation success.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum AnalysisStatus {
+    /// Capture has not produced a completed frame yet.
+    Waiting,
+    /// Analysis is accepting the current stream.
+    Running,
+    /// Optional display work is disabled.
+    Disabled,
+    /// Audio remains available but the analyzer rate policy rejects this rate.
+    UnsupportedRate,
+    /// An internal transform failure prevented the latest analysis pass.
+    Failed,
+}
+
+/// Choice of linear-light particle palette, independent of sound parameters.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ColourMode {
+    /// Frequency palette from bass red to treble violet.
+    #[default]
+    Frequency,
+    /// Spectral phase coherence from in-phase blue to opposite-phase red.
+    Phase,
+}
+
+impl Default for DisplayPreferences {
+    fn default() -> Self {
+        Self {
+            persistence_seconds: 0.3,
+            contrast: 0.6,
+            color_mode: ColourMode::Frequency,
+            mel_scale: false,
+            solid_rendering: false,
+            pan_midpoint_db: 12.0,
+            pan_edge_db: 32.0,
+            smooth_correlation: true,
+            show_fps: false,
+        }
+    }
+}
+
+impl DisplayPreferences {
+    /// Reports whether already-projected points may decay alongside points using these settings.
+    /// Live energy, contrast, position-curve, and presentation edits affect future work without reprojecting history.
+    #[must_use]
+    pub fn analysis_compatible(self, other: Self) -> bool {
+        self.color_mode == other.color_mode && self.mel_scale == other.mel_scale
+    }
+
+    /// Rejects malformed preferences before any state publication occurs.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.persistence_seconds.is_finite()
+            && (0.05..=3.0).contains(&self.persistence_seconds)
+            && self.contrast.is_finite()
+            && (0.0..=1.0).contains(&self.contrast)
+            && self.pan_midpoint_db.is_finite()
+            && (3.0..=24.0).contains(&self.pan_midpoint_db)
+            && self.pan_edge_db.is_finite()
+            && (12.0..=60.0).contains(&self.pan_edge_db)
+            && f64::from(self.pan_edge_db) >= f64::from(self.pan_midpoint_db) + 3.0
+    }
+}
+
+impl DisplayConfiguration {
+    /// Creates an independent validated projection history for non-audio render clients.
+    #[must_use]
+    pub fn new(preferences: DisplayPreferences) -> Option<Self> {
+        preferences.is_valid().then(|| Self {
+            preferences,
+            projection_epoch: Arc::new(()),
+        })
+    }
+
+    /// Compares retained compatibility epochs rather than live values or replaceable snapshot pointers.
+    #[must_use]
+    pub fn analysis_matches(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.projection_epoch, &other.projection_epoch)
+    }
+}
+
+impl std::ops::Deref for DisplayConfiguration {
+    type Target = DisplayPreferences;
+
+    /// Borrows the complete immutable settings associated with this epoch.
+    fn deref(&self) -> &Self::Target {
+        &self.preferences
+    }
 }
 
 impl Monitoring {
@@ -247,17 +247,6 @@ impl Monitoring {
         self.invalidate_correlation();
     }
 
-    /// Changes a GUI-side source flag and invalidates only when its value actually changes.
-    fn set_flag(&self, flag: u64, enabled: bool) {
-        let _ = self.source.try_update(Ordering::AcqRel, Ordering::Acquire, |source| {
-            if (source & flag != 0) == enabled {
-                None
-            } else {
-                Some((source ^ flag).wrapping_add(GENERATION_STEP))
-            }
-        });
-    }
-
     /// Publishes unavailable meter values without accessing audio-owned moments.
     pub(crate) fn invalidate_correlation(&self) {
         self.correlation_generation.fetch_add(1, Ordering::AcqRel);
@@ -293,6 +282,17 @@ impl Monitoring {
             self.source.fetch_add(GENERATION_STEP, Ordering::AcqRel);
         }
         true
+    }
+
+    /// Changes a GUI-side source flag and invalidates only when its value actually changes.
+    fn set_flag(&self, flag: u64, enabled: bool) {
+        let _ = self.source.try_update(Ordering::AcqRel, Ordering::Acquire, |source| {
+            if (source & flag != 0) == enabled {
+                None
+            } else {
+                Some((source ^ flag).wrapping_add(GENERATION_STEP))
+            }
+        });
     }
 
     /// Atomically couples preferences and epoch. The caller separately invalidates audio for incompatible transitions.

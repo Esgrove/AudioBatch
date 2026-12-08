@@ -182,34 +182,6 @@ impl Workflow {
         }
     }
 
-    /// Reuses the persisted storage while replacing all view-owned entities and subscriptions.
-    fn open(services: Option<AppOptions>, cx: &mut TestAppContext) -> OpenedApp {
-        let opened = open_test_window(
-            cx,
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Point::default(),
-                    size(px(1600.0), px(1000.0)),
-                ))),
-                ..WindowOptions::default()
-            },
-            |window, cx| {
-                cx.new(|cx| match services {
-                    Some(services) => {
-                        AppView::with_options(&LaunchOptions::default(), plugin_dispatcher(), services, window, cx)
-                    }
-                    None => AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx),
-                })
-            },
-        );
-        cx.update_window(opened.0, |_, window, cx| window.render_frame(cx))
-            .expect("render initial frame");
-        OpenedApp {
-            window: opened.0,
-            view: opened.1,
-        }
-    }
-
     /// Copies a shared fixture so a real file operation can never alter committed audio.
     fn copy(&self, fixture: &str, name: &str) -> PathBuf {
         let path = self.directory.path().join(name);
@@ -360,6 +332,34 @@ impl Workflow {
                 && view.waveform.read(cx).waveform_source() == Some(path.as_path())
         })
         .await;
+    }
+
+    /// Reuses the persisted storage while replacing all view-owned entities and subscriptions.
+    fn open(services: Option<AppOptions>, cx: &mut TestAppContext) -> OpenedApp {
+        let opened = open_test_window(
+            cx,
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Point::default(),
+                    size(px(1600.0), px(1000.0)),
+                ))),
+                ..WindowOptions::default()
+            },
+            |window, cx| {
+                cx.new(|cx| match services {
+                    Some(services) => {
+                        AppView::with_options(&LaunchOptions::default(), plugin_dispatcher(), services, window, cx)
+                    }
+                    None => AppView::new(&LaunchOptions::default(), plugin_dispatcher(), window, cx),
+                })
+            },
+        );
+        cx.update_window(opened.0, |_, window, cx| window.render_frame(cx))
+            .expect("render initial frame");
+        OpenedApp {
+            window: opened.0,
+            view: opened.1,
+        }
     }
 }
 

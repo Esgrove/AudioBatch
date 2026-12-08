@@ -12,6 +12,19 @@ struct EventRenderer {
     frame_builds: std::cell::Cell<usize>,
 }
 
+/// Records production messages and redraw demand without introducing a native scheduler.
+struct EventOutcome {
+    messages: Vec<PlotEvent>,
+    redraw: iced::window::RedrawRequest,
+}
+
+/// Reconciles the actual widget between events to exercise retained drag and restore cancellation.
+struct Driver {
+    element: iced::core::Element<'static, PlotEvent, Theme, EventRenderer>,
+    tree: tree::Tree,
+    node: layout::Node,
+}
+
 /// Tessellates production paths with the GPU backend's CPU frame, without creating a device or surface.
 impl geometry::Renderer for EventRenderer {
     type Geometry = <iced::Renderer as geometry::Renderer>::Geometry;
@@ -68,19 +81,6 @@ impl text::Renderer for EventRenderer {
     fn fill_text(&mut self, text: text::Text, _: Point, _: Color, _: Rectangle) {
         self.labels.push(text.content);
     }
-}
-
-/// Records production messages and redraw demand without introducing a native scheduler.
-struct EventOutcome {
-    messages: Vec<PlotEvent>,
-    redraw: iced::window::RedrawRequest,
-}
-
-/// Reconciles the actual widget between events to exercise retained drag and restore cancellation.
-struct Driver {
-    element: iced::core::Element<'static, PlotEvent, Theme, EventRenderer>,
-    tree: tree::Tree,
-    node: layout::Node,
 }
 
 impl Driver {

@@ -21,38 +21,6 @@ OPTIONS:
 Relative CARGO_TARGET_DIR paths are resolved from the invoking directory.
 The bundler leaves final signing and validation to the project scripts.";
 
-/// User-facing format selection, resolved against the native platform before builds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormatSelection {
-    All,
-    One(PluginFormat),
-}
-
-impl FormatSelection {
-    /// Rejects unsupported spellings rather than silently omitting a requested format.
-    fn parse(value: &str) -> Result<Self, Box<dyn Error>> {
-        match value {
-            "all" => Ok(Self::All),
-            "vst3" => Ok(Self::One(PluginFormat::Vst3)),
-            "clap" => Ok(Self::One(PluginFormat::Clap)),
-            "au" => Ok(Self::One(PluginFormat::AudioUnit)),
-            _ => Err(format!("unsupported plugin format: {value}. Expected all, vst3, clap, or au").into()),
-        }
-    }
-
-    /// Expands all to only the formats supported on the native host.
-    pub fn select(self, platform: Platform) -> Result<Vec<PluginFormat>, Box<dyn Error>> {
-        match (self, platform) {
-            (Self::All, Platform::MacOs) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]),
-            (Self::All, Platform::Windows) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap]),
-            (Self::One(PluginFormat::AudioUnit), Platform::Windows) => {
-                Err("Audio Unit packaging requires macOS".into())
-            }
-            (Self::One(format), _) => Ok(vec![format]),
-        }
-    }
-}
-
 /// Compilation and artifact choices for one invocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -62,6 +30,13 @@ pub struct Options {
     pub no_build: bool,
     /// Native format subset selected by the caller.
     pub formats: FormatSelection,
+}
+
+/// User-facing format selection, resolved against the native platform before builds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormatSelection {
+    All,
+    One(PluginFormat),
 }
 
 impl Options {
@@ -113,6 +88,31 @@ impl Options {
             }
         }
         Ok(Some(options))
+    }
+}
+
+impl FormatSelection {
+    /// Rejects unsupported spellings rather than silently omitting a requested format.
+    fn parse(value: &str) -> Result<Self, Box<dyn Error>> {
+        match value {
+            "all" => Ok(Self::All),
+            "vst3" => Ok(Self::One(PluginFormat::Vst3)),
+            "clap" => Ok(Self::One(PluginFormat::Clap)),
+            "au" => Ok(Self::One(PluginFormat::AudioUnit)),
+            _ => Err(format!("unsupported plugin format: {value}. Expected all, vst3, clap, or au").into()),
+        }
+    }
+
+    /// Expands all to only the formats supported on the native host.
+    pub fn select(self, platform: Platform) -> Result<Vec<PluginFormat>, Box<dyn Error>> {
+        match (self, platform) {
+            (Self::All, Platform::MacOs) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]),
+            (Self::All, Platform::Windows) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap]),
+            (Self::One(PluginFormat::AudioUnit), Platform::Windows) => {
+                Err("Audio Unit packaging requires macOS".into())
+            }
+            (Self::One(format), _) => Ok(vec![format]),
+        }
     }
 }
 
