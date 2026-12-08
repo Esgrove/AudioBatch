@@ -12,7 +12,7 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lofty::config::ParseOptions;
+use lofty::config::{ParseOptions, ParsingMode};
 use lofty::file::{AudioFile, TaggedFile};
 use lofty::flac::FlacFile;
 use lofty::id3::v2::util::synchsafe::UnsynchronizedStream;
@@ -37,6 +37,9 @@ const ID3_SYNC_SAFE_HIGH_BIT: u8 = 0x80;
 const ID3_SYNC_SAFE_VALUE_MASK: u32 = 0x7f;
 const ID3_UNSYNCHRONISATION_FLAG: u8 = 0x80;
 const ID3_EXTENDED_HEADER_FLAG: u8 = 0x40;
+/// How `GEOB` frames are parsed, rejecting malformed text such as odd-length UTF-16 instead of guessing,
+/// so a damaged frame is skipped rather than read with an altered descriptor.
+pub(crate) const GEOB_PARSING_MODE: ParsingMode = ParsingMode::Strict;
 
 /// What reading the Serato Overview tag of a file found, the read results the tag cache keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,7 +274,7 @@ fn serato_data(tag: &Id3v2Tag) -> Option<SeratoData> {
             let Frame::Binary(binary) = frame else {
                 return None;
             };
-            let object = GeneralEncapsulatedObject::parse(&binary.data, frame.flags()).ok()?;
+            let object = GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()?;
             Some((object.descriptor.unwrap_or_default(), object.data))
         })
         .collect();
@@ -456,7 +459,7 @@ fn decode_geob_frame(
             let Frame::Binary(binary) = frame else {
                 return None;
             };
-            let object = GeneralEncapsulatedObject::parse(&binary.data, frame.flags()).ok()?;
+            let object = GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()?;
             Some((object.descriptor.unwrap_or_default(), object.data))
         })
         .collect())

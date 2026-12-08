@@ -27,7 +27,7 @@ use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use serato_tags::SeratoTag;
 use serato_tags::native::{GEOB_MIME_TYPE, decode_native_value, native_field_description};
 
-use crate::tags::read_id3v2;
+use crate::tags::{GEOB_PARSING_MODE, read_id3v2};
 
 /// Native field name Serato uses for the overview in Vorbis comments.
 const OVERVIEW_FIELD: &str = "SERATO_OVERVIEW";
@@ -266,7 +266,7 @@ fn serato_frame(description: &str, payload: Vec<u8>) -> Frame<'static> {
 fn is_serato_overview(frame: &Frame<'_>) -> bool {
     match frame {
         Frame::Binary(binary) if frame.id_str() == "GEOB" => {
-            GeneralEncapsulatedObject::parse(&binary.data, frame.flags())
+            GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags())
                 .is_ok_and(|object| object.descriptor.as_deref() == Some(SeratoTag::Overview.description()))
         }
         Frame::UserText(text) => text.description.eq_ignore_ascii_case(OVERVIEW_FIELD),
@@ -310,7 +310,7 @@ mod test_copy_metadata {
         tag.into_iter()
             .filter_map(|frame| match frame {
                 Frame::Binary(binary) if frame.id_str() == "GEOB" => {
-                    GeneralEncapsulatedObject::parse(&binary.data, frame.flags()).ok()
+                    GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()
                 }
                 _ => None,
             })
