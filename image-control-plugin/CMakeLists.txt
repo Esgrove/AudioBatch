@@ -11,7 +11,7 @@ endif()
 
 project(
     "ImageControl"
-    VERSION 1.0.1
+    VERSION 1.0.2
     DESCRIPTION "Multiband stereo imaging plugin with mid/side, width, and pan controls"
     LANGUAGES CXX C
 )
