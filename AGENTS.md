@@ -36,7 +36,7 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
   Add `changes` for local changes or `base=<ref>` for branch changes plus local work.
 - `/update-deps [dependency|all] [version] [check-only]` updates the Rust and Python dependencies
   and adapts the code to their release notes.
-- `/update-gpui-kit [version] [check-only]` moves the Rust workspace to a new gpui-kit release with its `gpui-pre` pins,
+- `/update-gpui-kit [version] [check-only]` moves the Rust workspace to a new gpui-kit release with its `gpui` pins,
   runs `cargo upgrade -i` and `cargo update`, and adapts the GUI to the release notes.
   Add `check-only` to report without editing.
 - `/guidelines-review [scope]` applies small, behavior-preserving organization and style fixes.

@@ -77,7 +77,7 @@ ImageControl's own VST3/Iced adapter lives in `image-control-plugin/rust/crates/
 The excluded `fuzz/` workspace declares its own dependencies.
 Write ordinary versions as full `major.minor.patch` versions, so compatible updates are picked up.
 Possible breaking changes are not a reason to add an exact pin.
-Preserve the existing exact pins for `gpui-pre` and `gpui-pre-platform` snapshot support,
+Preserve the existing exact pins for `gpui` and `gpui_platform` snapshot support,
 and the coordinated `vst3` and Clack pins described below.
 
 - `crates/core` (`audiobatch-core`): the shared library used by the CLI and the GUI.

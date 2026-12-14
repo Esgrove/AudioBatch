@@ -1,6 +1,6 @@
 ---
 name: update-gpui-kit
-description: Update gpui-kit, its gpui-pre pins, and all other Rust crates, then adapt the code to the release notes.
+description: Update gpui-kit, its gpui pins, and all other Rust crates, then adapt the code to the release notes.
 argument-hint: "[version] [check-only]"
 ---
 
@@ -26,12 +26,12 @@ Do not add Linux code paths or features, even where the release notes describe L
 3. Read the full notes of every release after the current one up to the target with `gh release view <tag> -R longbridge/gpui-kit`,
    not only the latest, because breaking changes accumulate across skipped releases.
 4. Collect the breaking changes, deprecations, renamed or removed APIs, new default features,
-   and the `gpui-pre` and `gpui-fast` versions that each release moves to.
+   and the official `gpui` and `gpui-fast` versions that each release moves to.
 
 ## Update the pins and crates
 
 1. Set `gpui-kit` in the root `[workspace.dependencies]` to the target as a full `major.minor.patch` version.
-2. Set the exact `gpui-pre` and `gpui-pre-platform` pins to the `gpui-pre` version that the target gpui-kit depends on.
+2. Set the exact `gpui` and `gpui_platform` pins to the `gpui` version that the target gpui-kit depends on.
    The release notes name it, and the `Cargo.toml` of the published crate confirms it.
    Both pins keep their `=` and their `test-support` feature, and always carry the same version.
    Keep every other exact pin, such as `vst3` and the Clack crates, as it is.
@@ -70,7 +70,7 @@ Do not add Linux code paths or features, even where the release notes describe L
 2. Run `cargo test -p audiobatch-gui`, then the tests of the other crates that changed dependencies.
    Run `rust/test.sh` if it covers more.
 3. Run `./format.sh rust` and `./lint.sh rust --check`, and fix what they report.
-4. Build with the `snapshot` feature if the `gpui-pre` pins changed, since only that feature uses them directly.
+4. Build with the `snapshot` feature if the `gpui` pins changed, since only that feature uses them directly.
 5. Do not widen tolerances or edit expectations to make a test pass.
    A failing test after the update is either a real regression or a deliberate upstream change:
    find out which, and report it.
@@ -81,7 +81,7 @@ Do not commit unless the user asks.
 When committing, use a descriptive prefix such as `rust:` and never `chore:` or `feat:`.
 Summarize:
 
-- the old and new gpui-kit and `gpui-pre` versions,
+- the old and new gpui-kit and `gpui` versions,
 - the crates that changed, with major bumps called out,
 - each code change and the release note that required it,
 - improvements applied and improvements left for the user to decide,

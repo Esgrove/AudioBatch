@@ -20,8 +20,8 @@ audiobatch-playback.workspace = true
 audiobatch-plugins = { workspace = true, features = ["editor"] }
 crossbeam-channel.workspace = true
 gpui-kit.workspace = true
-gpui-pre = { workspace = true, optional = true }
-gpui-pre-platform = { workspace = true, optional = true }
+gpui = { workspace = true, optional = true }
+gpui_platform = { workspace = true, optional = true }
 image.workspace = true
 raw-window-handle.workspace = true
 serde_json.workspace = true
@@ -61,7 +61,7 @@ winresource.workspace = true
 
 [features]
 # Saves an image of the window for checking the layout, see `src/snapshot.rs`.
-snapshot = ["dep:gpui-pre", "dep:gpui-pre-platform"]
+snapshot = ["dep:gpui", "dep:gpui_platform"]
 
 [lints]
 workspace = true

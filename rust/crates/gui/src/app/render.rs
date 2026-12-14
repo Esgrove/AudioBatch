@@ -740,7 +740,7 @@ fn preview_maximum_height(workspace_height: f32) -> f32 {
 
 /// Hands a drag of result rows to the OLE drag of `file_drag::windows` once the pointer leaves the window.
 ///
-/// This trigger exists only because gpui-pre 0.3.10 returns false from `can_start_external_drag` on Windows,
+/// This trigger exists only because gpui 0.3.0 returns false from `can_start_external_drag` on Windows,
 /// so the rows' `external_drag_payload` never starts a platform drag there.
 /// Stopping the gpui drag ends the gesture inside the window, so this runs once per gesture.
 /// The modal OLE loop starts from a foreground task, after this mouse event has been handled,

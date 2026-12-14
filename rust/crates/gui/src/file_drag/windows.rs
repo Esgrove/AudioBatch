@@ -1,6 +1,6 @@
 //! The OLE drag source that drags selected files out of the results table on Windows.
 //!
-//! This module exists only because gpui-pre 0.3.10 returns false from `can_start_external_drag` on Windows,
+//! This module exists only because gpui 0.3.0 returns false from `can_start_external_drag` on Windows,
 //! so the `external_drag_payload` of the result rows never starts a platform drag there.
 //! Once gpui implements `start_external_drag` for its Windows window,
 //! delete this module and the `cfg(windows)` trigger in `app/render.rs`,
