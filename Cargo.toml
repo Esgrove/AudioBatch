@@ -135,6 +135,12 @@ debug-assertions = false
 inherits = "release"
 debug = true
 
+# Mutation testing builds in its own profile, so mutant builds never replace the ordinary test artifacts.
+# It keeps the full debug information of the test profile,
+# because builds with less of it measure the macOS native AAC fixture a few ULPs away from its golden file.
+[profile.mutants]
+inherits = "test"
+
 [workspace.lints.rust]
 missing_docs = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(audiobatch_rtsan)'] }

@@ -734,13 +734,34 @@ The required fuzz steps run the regression tests, replay every corpus, and fuzz 
 uploading crashing inputs as `rust-fuzz-artifacts`.
 Preview decoding calls the decoder directly, so one of these files can end its decode thread.
 
-## Required Tools
+## Mutation Testing
+
+`mutants.sh` runs [cargo-mutants](https://mutants.rs) over the pure logic that `../.cargo/mutants.toml` selects:
+the Serato parsers, and the core formatting, sorting, normalization gain, overload, waveform, spectrogram,
+and loudness gating code.
+A mutant that the tests miss is a missing test, unless it cannot change any result.
+Such equivalent mutants are excluded in the configuration with the reason beside each.
+
+```shell
+# List the selected mutants, or only those in code changed since main
+./mutants.sh --list
+./mutants.sh --list --in-diff main
+
+# Test the mutants of one package with four copies of the repository
+./mutants.sh --package serato-tags --jobs 4
+```
+
+Each property test runs 16 cases per mutant unless `--proptest-cases` says otherwise.
+The results go to `target/mutants/mutants.out/`, and the script exits 2 for missed and 3 for timed-out mutants.
+The weekly `mutants.yml` workflow runs every mutant in four shards and uploads what was missed.
+
 
 ```shell
 cargo install --locked cargo-nextest
 cargo install --locked cargo-llvm-cov
 cargo install --locked cargo-about --features cli
 cargo install --locked cargo-fuzz
+cargo install --locked cargo-mutants
 cargo install --locked samply
 rustup component add llvm-tools-preview
 rustup toolchain install nightly --component miri,rust-src

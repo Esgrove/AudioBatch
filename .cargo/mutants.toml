@@ -1,0 +1,34 @@
+# cargo-mutants configuration, read from the workspace root by rust/mutants.sh and the mutants workflow.
+# Mutation testing examines the pure logic that the tests can judge from values alone.
+# The GUI, the playback callbacks, the unsafe plugin hosting, log setup, the fuzz entry points,
+# benchmarks, and examples stay out, because their tests observe side effects that mutants cannot reach in a run.
+
+examine_globs = [
+  "rust/crates/serato/src/*.rs",
+  "rust/crates/core/src/format.rs",
+  "rust/crates/core/src/loudness/gating.rs",
+  "rust/crates/core/src/normalize.rs",
+  "rust/crates/core/src/overload.rs",
+  "rust/crates/core/src/sorting.rs",
+  "rust/crates/core/src/spectrogram.rs",
+  "rust/crates/core/src/waveform.rs",
+]
+
+exclude_re = [
+  # Debug output is for diagnostics only and carries no behavior contract.
+  "<impl (fmt::|std::fmt::)?Debug for ",
+]
+
+test_tool = "nextest"
+profile = "mutants"
+cap_lints = true
+gitignore = true
+
+# The core tests take about 25 seconds on eight cores, and the Serato tests about one,
+# so three times the baseline with a one-minute floor separates a hang from a slow mutant.
+timeout_multiplier = 3.0
+minimum_test_timeout = 60.0
+
+# The normalization corpus needs Git LFS and takes most of the core run time,
+# while the committed fixtures cover the same writer and gain paths.
+additional_cargo_test_args = ["-E", "not test(every_normalization_fixture_when_downloaded)"]

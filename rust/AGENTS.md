@@ -458,11 +458,15 @@ cargo llvm-cov nextest --workspace
 
 # Build the cargo-fuzz targets, replay their corpus, and fuzz each for 60 seconds, add --replay to only replay
 ./fuzz.sh
-# Select the Serato, CLI, and cache targets, or only the decoder, and set the fuzzing time
+# Select every target except the decoder, or only the decoder, and set the fuzzing time
 ./fuzz.sh --targets parsers --seconds 60
 ./fuzz.sh --targets decoder
 # Fuzz in parallel into a persistent corpus, merging only the new inputs that add coverage
 ./fuzz.sh --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
+
+# Test the selected mutants of one package, or of the code changed since main
+./mutants.sh --package serato-tags --jobs 4
+./mutants.sh --in-diff main
 
 # Check the playback and preview callbacks with RealtimeSanitizer on macOS, with nightly Rust and Homebrew LLVM
 ./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party
@@ -739,6 +743,10 @@ Mention the C++ application only when it matters for the implementation:
   so a target does no file I/O per input.
   Run `cargo clippy --manifest-path fuzz/Cargo.toml --all-targets` for them,
   since the workspace clippy run does not include the excluded crate, and `format.sh` formats it.
+- `mutants.sh` runs cargo-mutants over the pure logic that `../.cargo/mutants.toml` lists in `examine_globs`.
+  A missed mutant is a missing test, so add a test that fails against it.
+  Exclude a mutant with `exclude_re` only when it cannot change any result, with a comment that says why.
+  Keep the GUI, the callbacks, the unsafe hosting, log setup, and the fuzz entry points out of the examined files.
 - Put test helpers used by several modules in a `#[cfg(test)]` module declared from the crate root,
   such as `crates/core/src/test_helpers.rs`.
   Helpers that only locate fixtures or list their properties belong in `test-fixtures`,
