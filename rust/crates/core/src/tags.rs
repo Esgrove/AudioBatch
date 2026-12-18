@@ -35,6 +35,9 @@ use serato_tags::{Overview, SeratoData, SeratoTag};
 /// Largest encoded embedded picture passed to the thumbnail decoder, 16 MiB.
 pub const ARTWORK_MAXIMUM_BYTES: usize = 16 * 1024 * 1024;
 
+/// Most embedded pictures read as artwork candidates, front covers first.
+const ARTWORK_MAXIMUM_CANDIDATES: usize = 4;
+
 const ID3_TAG_HEADER_BYTES: usize = 10;
 const ID3V2_FRAME_HEADER_BYTES: usize = 6;
 const ID3_FRAME_HEADER_BYTES: usize = 10;
@@ -109,6 +112,16 @@ pub struct FileTags {
     pub has_picture: bool,
     /// Serato DJ data, when the file has any.
     pub serato: Option<SeratoData>,
+}
+
+/// A picture chosen as an artwork candidate, located by its tag and position.
+struct ArtworkSlot {
+    /// Position of the candidate in the returned list.
+    order: usize,
+    /// Tag that holds the picture.
+    tag_type: TagType,
+    /// Index of the picture among the pictures of its tag.
+    index: usize,
 }
 
 /// One value of a standard track information property, in the order the file holds it.
@@ -231,20 +244,18 @@ pub fn read_display_tags(path: &Path) -> Result<FileTags, TagsError> {
     read_tags_with_pictures(path, false)
 }
 
-/// Reads one encoded embedded picture, preferring the front cover and otherwise the first available picture.
+/// Reads up to `ARTWORK_MAXIMUM_CANDIDATES` encoded embedded pictures, front covers first, then the other pictures.
 ///
-/// Lofty reads the tags without audio properties, then only the selected picture is retained, without copying its bytes.
+/// The caller decodes them in order, so a front cover that does not decode falls back to the next picture.
+/// Lofty reads the tags without audio properties, and the selected pictures are moved out without copying their bytes.
 /// Empty pictures and those above `ARTWORK_MAXIMUM_BYTES` are skipped.
-/// A file that cannot be read or has no suitable picture returns none, since missing artwork is never an error.
+/// A file that cannot be read or has no suitable picture returns an empty list, since missing artwork is never an error.
 #[must_use]
-pub fn read_artwork(path: &Path) -> Option<Vec<u8>> {
+pub fn read_artwork_candidates(path: &Path) -> Vec<Vec<u8>> {
     let _span = tracing::info_span!("read_artwork", file = %path.display()).entered();
-    let tagged = Probe::open(path)
-        .ok()?
-        .options(ParseOptions::new().read_properties(false))
-        .read()
-        .ok()?;
-    select_artwork(tagged)
+    Probe::open(path)
+        .and_then(|probe| probe.options(ParseOptions::new().read_properties(false)).read())
+        .map_or_default(select_artwork)
 }
 
 /// Reads the concrete `ID3v2` tag of an MP3, AIFF, or WAV file, with its pictures.
@@ -927,8 +938,9 @@ fn read_flac_serato_data(path: &Path) -> Result<Option<SeratoData>, lofty::error
     ))
 }
 
-/// Moves out one suitable front cover or fallback, searching the primary tag first within each preference group.
-fn select_artwork(mut tagged: TaggedFile) -> Option<Vec<u8>> {
+/// Moves out the suitable pictures, front covers before the others and the primary tag first within each group,
+/// up to `ARTWORK_MAXIMUM_CANDIDATES`.
+fn select_artwork(mut tagged: TaggedFile) -> Vec<Vec<u8>> {
     let primary = tagged.primary_tag().map(lofty::tag::Tag::tag_type);
     let pictures = || {
         primary
@@ -943,10 +955,22 @@ fn select_artwork(mut tagged: TaggedFile) -> Option<Vec<u8>> {
             })
             .filter(|(_, _, picture)| !picture.data().is_empty() && picture.data().len() <= ARTWORK_MAXIMUM_BYTES)
     };
-    let (tag_type, index, _) = pictures()
-        .find(|(_, _, picture)| picture.pic_type() == PictureType::CoverFront)
-        .or_else(|| pictures().next())?;
-    Some(tagged.remove(tag_type)?.remove_picture(index).into_data())
+    let mut selected: Vec<ArtworkSlot> = pictures()
+        .filter(|(_, _, picture)| picture.pic_type() == PictureType::CoverFront)
+        .chain(pictures().filter(|(_, _, picture)| picture.pic_type() != PictureType::CoverFront))
+        .take(ARTWORK_MAXIMUM_CANDIDATES)
+        .enumerate()
+        .map(|(order, (tag_type, index, _))| ArtworkSlot { order, tag_type, index })
+        .collect();
+    let mut candidates = vec![Vec::new(); selected.len()];
+    // Removing a picture shifts the later ones of its tag, so the pictures are moved out from the highest index down.
+    selected.sort_by_key(|slot| std::cmp::Reverse(slot.index));
+    for slot in selected {
+        if let (Some(tag), Some(candidate)) = (tagged.tag_mut(slot.tag_type), candidates.get_mut(slot.order)) {
+            *candidate = tag.remove_picture(slot.index).into_data();
+        }
+    }
+    candidates
 }
 
 /// Returns the lowercase extension of a path.
@@ -1077,7 +1101,7 @@ mod test_artwork {
             );
             assert_eq!(display.title.as_deref(), Some("Artwork test title"));
             assert_eq!(display.serato, full.serato);
-            assert_eq!(read_artwork(&path), Some(vec![1, 2, 3]));
+            assert_eq!(read_artwork_candidates(&path), vec![vec![1, 2, 3]]);
             if tag_type == TagType::Id3v2 {
                 let copy_tag = read_id3v2(&path).expect("reads metadata-copy tag").expect("has a tag");
                 assert!(copy_tag.into_iter().any(|frame| frame.id_str() == "APIC"), "{name}");
@@ -1108,21 +1132,26 @@ mod test_artwork {
     }
 
     #[test]
-    fn returns_only_the_first_front_cover_even_after_many_other_pictures() {
-        let mut pictures: Vec<_> = (0..10).map(|_| picture(PictureType::CoverBack, vec![1])).collect();
-        pictures.push(picture(PictureType::CoverFront, vec![2]));
-        pictures.push(picture(PictureType::CoverFront, vec![3]));
-        assert_eq!(select_artwork(flac_with_pictures(pictures)), Some(vec![2]));
+    fn front_covers_come_first_and_the_count_is_bounded() {
+        let mut pictures: Vec<_> = (0..10_u8)
+            .map(|index| picture(PictureType::CoverBack, vec![index]))
+            .collect();
+        pictures.push(picture(PictureType::CoverFront, vec![20]));
+        pictures.push(picture(PictureType::CoverFront, vec![21]));
+        assert_eq!(
+            select_artwork(flac_with_pictures(pictures)),
+            vec![vec![20], vec![21], vec![0], vec![1]]
+        );
     }
 
     #[test]
-    fn missing_front_cover_falls_back_to_the_first_picture() {
+    fn missing_front_cover_keeps_the_other_pictures_in_order() {
         let pictures = [
             picture(PictureType::Artist, vec![4]),
             picture(PictureType::CoverBack, vec![5]),
         ];
-        assert_eq!(select_artwork(flac_with_pictures(pictures)), Some(vec![4]));
-        assert!(select_artwork(flac_with_pictures([])).is_none());
+        assert_eq!(select_artwork(flac_with_pictures(pictures)), vec![vec![4], vec![5]]);
+        assert_eq!(select_artwork(flac_with_pictures([])), [] as [std::vec::Vec<u8>; 0]);
     }
 
     #[test]
@@ -1132,7 +1161,7 @@ mod test_artwork {
             picture(PictureType::CoverFront, vec![0; ARTWORK_MAXIMUM_BYTES + 1]),
             picture(PictureType::CoverBack, vec![5]),
         ];
-        assert_eq!(select_artwork(flac_with_pictures(pictures)), Some(vec![5]));
+        assert_eq!(select_artwork(flac_with_pictures(pictures)), vec![vec![5]]);
     }
 
     #[test]
@@ -1146,7 +1175,7 @@ mod test_artwork {
             lofty::properties::FileProperties::default(),
             vec![secondary, primary],
         );
-        assert_eq!(select_artwork(tagged), Some(vec![2]));
+        assert_eq!(select_artwork(tagged), vec![vec![2], vec![1]]);
     }
 
     #[test]
@@ -1160,28 +1189,31 @@ mod test_artwork {
             lofty::properties::FileProperties::default(),
             vec![secondary, primary],
         );
-        assert_eq!(select_artwork(tagged), Some(vec![1]));
+        assert_eq!(select_artwork(tagged), vec![vec![1], vec![2]]);
     }
 
     #[test]
-    fn reads_one_picture_of_a_flac_file() {
+    fn reads_the_pictures_of_a_flac_file_front_cover_first() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("artwork.flac");
         std::fs::copy(test_fixtures::fixture("sine_stereo_44100_16.flac"), &path).expect("copies the fixture");
-        assert!(read_artwork(&path).is_none());
+        assert_eq!(read_artwork_candidates(&path), [] as [std::vec::Vec<u8>; 0]);
 
         let mut tag = Tag::new(TagType::VorbisComments);
         tag.push_picture(picture(PictureType::CoverBack, vec![7, 7]));
         tag.push_picture(picture(PictureType::CoverFront, vec![9, 9, 9]));
         tag.save_to_path(&path, WriteOptions::default())
             .expect("writes the pictures");
-        assert_eq!(read_artwork(&path), Some(vec![9, 9, 9]));
+        assert_eq!(read_artwork_candidates(&path), vec![vec![9, 9, 9], vec![7, 7]]);
     }
 
     #[test]
     fn missing_or_broken_files_have_no_artwork() {
         for name in ["missing.flac", "broken.wav"] {
-            assert!(read_artwork(&test_fixtures::fixture(name)).is_none(), "{name}");
+            assert!(
+                read_artwork_candidates(&test_fixtures::fixture(name)).is_empty(),
+                "{name}"
+            );
         }
     }
 }

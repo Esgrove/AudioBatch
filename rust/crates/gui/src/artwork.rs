@@ -1,6 +1,7 @@
 //! Bounded decoding of the embedded album artwork shown beside the file name in the information panel.
 //!
-//! One picture is read independently of display tags and Serato cues, preferring the front cover.
+//! The pictures are read independently of display tags and Serato cues, front covers first,
+//! and the first one that decodes is shown.
 //! Encoded size, format, dimensions, and pixel storage are checked before pixel decoding,
 //! with an explicit allocation budget passed to the decoder.
 //! Only a BGRA thumbnail no larger than `THUMBNAIL_SIZE` on either side is retained.
@@ -9,7 +10,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use audiobatch_core::tags::{ARTWORK_MAXIMUM_BYTES, read_artwork};
+use audiobatch_core::tags::{ARTWORK_MAXIMUM_BYTES, read_artwork_candidates};
 use gpui_kit::RenderImage;
 use image::{DynamicImage, Frame, ImageDecoder as _, ImageFormat, ImageReader, Limits, RgbaImage};
 
@@ -24,7 +25,7 @@ pub const MAXIMUM_SOURCE_DIMENSION: u32 = 4096;
 /// Decoder allocation limits are best effort, while dimension and output storage checks are strict.
 const MAXIMUM_DECODE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Reads the preferred picture of a file and returns its thumbnail.
+/// Returns the thumbnail of the first embedded picture of a file that decodes, front covers first.
 /// Returns none when the file has no usable picture.
 #[must_use]
 #[expect(
@@ -37,11 +38,11 @@ pub fn load_artwork_thumbnail(path: &Path) -> Option<RenderImage> {
 
 /// Reads artwork only while the caller's generation and file identity remain current.
 ///
-/// Checks before reading tags, before decoding the selected picture, and after decoding.
+/// Checks before reading tags, before decoding each candidate picture, and after decoding.
 /// Parsing or decoding cannot be interrupted, so callers must also check at foreground adoption.
 #[must_use]
 pub fn load_artwork_thumbnail_if_current(path: &Path, is_current: impl Fn() -> bool) -> Option<RenderImage> {
-    read_thumbnail_if_current(path, &is_current, read_artwork, decode_thumbnail)
+    read_thumbnail_if_current(path, &is_current, read_artwork_candidates, decode_thumbnail)
 }
 
 /// Decodes a PNG or JPEG picture into a BGRA thumbnail no larger than `THUMBNAIL_SIZE` on either side.
@@ -52,23 +53,28 @@ pub fn decode_thumbnail(data: &[u8]) -> Option<RenderImage> {
     Some(render_thumbnail(decode_thumbnail_rgba(data)?))
 }
 
-/// Reads and decodes one preferred picture only while the request is current.
+/// Decodes the candidate pictures in order and returns the first thumbnail, only while the request is current.
+///
+/// A candidate that does not decode, such as a corrupt front cover, falls back to the next one.
 /// Reader and decoder injection lets lifecycle tests cover cancellation without GUI rendering or file races.
 fn read_thumbnail_if_current<Thumbnail>(
     path: &Path,
     is_current: &impl Fn() -> bool,
-    read: impl FnOnce(&Path) -> Option<Vec<u8>>,
-    decode: impl FnOnce(&[u8]) -> Option<Thumbnail>,
+    read: impl FnOnce(&Path) -> Vec<Vec<u8>>,
+    decode: impl Fn(&[u8]) -> Option<Thumbnail>,
 ) -> Option<Thumbnail> {
     if !is_current() {
         return None;
     }
-    let data = read(path)?;
-    if !is_current() {
-        return None;
+    for data in read(path) {
+        if !is_current() {
+            return None;
+        }
+        if let Some(thumbnail) = decode(&data) {
+            return is_current().then_some(thumbnail);
+        }
     }
-    let thumbnail = decode(&data)?;
-    is_current().then_some(thumbnail)
+    None
 }
 
 /// Converts RGBA thumbnail pixels to the BGRA frame format gpui draws.
@@ -226,11 +232,11 @@ mod test_decode_thumbnail {
     }
 
     #[test]
-    fn decodes_only_the_selected_picture() {
+    fn decodes_the_first_candidate_that_decodes() {
         let thumbnail = read_thumbnail_if_current(
             Path::new("artwork.flac"),
             &|| true,
-            |_| Some(encoded(3, 2, ImageFormat::Png)),
+            |_| vec![encoded(3, 2, ImageFormat::Png)],
             decode_thumbnail_rgba,
         )
         .expect("decodes selected picture");
@@ -239,11 +245,19 @@ mod test_decode_thumbnail {
             read_thumbnail_if_current(
                 Path::new("artwork.flac"),
                 &|| true,
-                |_| Some(b"corrupt front cover".to_vec()),
+                |_| vec![b"corrupt front cover".to_vec()],
                 decode_thumbnail_rgba,
             )
             .is_none()
         );
+        let fallback = read_thumbnail_if_current(
+            Path::new("artwork.flac"),
+            &|| true,
+            |_| vec![b"corrupt front cover".to_vec(), encoded(5, 4, ImageFormat::Jpeg)],
+            decode_thumbnail_rgba,
+        )
+        .expect("falls back past the corrupt front cover");
+        assert_eq!(fallback.dimensions(), (5, 4));
     }
 }
 
@@ -273,7 +287,7 @@ mod test_artwork_cancellation {
             &|| current.get(),
             |_| {
                 current.set(false);
-                Some(vec![1])
+                vec![vec![1]]
             },
             |_| panic!("must not decode stale picture"),
         );
@@ -286,7 +300,7 @@ mod test_artwork_cancellation {
         let thumbnail = read_thumbnail_if_current(
             Path::new("artwork.flac"),
             &|| current.get(),
-            |_| Some(vec![1]),
+            |_| vec![vec![1]],
             |_| {
                 current.set(false);
                 Some(())
@@ -300,7 +314,7 @@ mod test_artwork_cancellation {
         let thumbnail: Option<()> = read_thumbnail_if_current(
             Path::new("missing.wav"),
             &|| true,
-            |_| None,
+            |_| Vec::new(),
             |_| panic!("must not decode missing artwork"),
         );
         assert!(thumbnail.is_none());

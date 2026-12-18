@@ -279,11 +279,12 @@ The information panel shows the embedded album artwork of the selected file besi
 unless the Show Album Artwork option is off.
 `app/artwork.rs` reads it on a background task, separate from the tag read,
 so a slow picture never delays the cue points or the Serato colours.
-`read_artwork` in `crates/core/src/tags.rs` uses Lofty without audio properties,
-then retains one picture of up to 16 MiB, preferring the front cover and otherwise the first available picture.
-`crates/gui/src/artwork.rs` checks its header before decoding,
-skipping anything that is not a PNG or a JPEG of at most 4096 pixels on either side.
-The selected picture becomes a BGRA thumbnail of at most 96 pixels, drawn at 48.
+`read_artwork_candidates` in `crates/core/src/tags.rs` uses Lofty without audio properties,
+then retains up to four pictures of up to 16 MiB each, front covers first, then the other pictures.
+`crates/gui/src/artwork.rs` tries them in order and checks each header before decoding,
+skipping anything that is not a PNG or a JPEG of at most 4096 pixels on either side,
+so a corrupt front cover falls back to the next picture.
+The first picture that decodes becomes a BGRA thumbnail of at most 96 pixels, drawn at 48.
 A result is shown only while its generation and file identity still match the selection.
 Only one artwork read runs at a time, with the latest pending identity replacing intermediate requests.
 Generation and identity checks run before parsing, before decoding, and at foreground adoption.
