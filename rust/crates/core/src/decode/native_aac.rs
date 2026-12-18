@@ -339,6 +339,11 @@ mod test_native_aac {
     use super::*;
     use crate::decode::AudioFileDecoder;
 
+    /// Largest sample difference between two native decodes of the same source, about -120 dBFS.
+    /// Core Audio's AAC reconstruction can round its last bits differently between decoder instances,
+    /// which is inaudible, while decoding different bytes changes samples by far more.
+    const NATIVE_REPEAT_TOLERANCE: f32 = 1.0e-6;
+
     /// Collects every planar chunk while checking bounded native reads and the playable frame count.
     fn decode(path: &std::path::Path) -> Vec<Vec<f32>> {
         let mut decoder = AudioFileDecoder::open(path).expect("opens AAC fixture");
@@ -415,7 +420,10 @@ mod test_native_aac {
             position += frames;
         }
         for (actual, expected) in actual.iter().flatten().zip(expected.iter().flatten()) {
-            assert_eq!(actual.to_bits(), expected.to_bits());
+            assert!(
+                (actual - expected).abs() <= NATIVE_REPEAT_TOLERANCE,
+                "{actual} differs from {expected}"
+            );
         }
         assert_eq!(position, 44_100);
     }
