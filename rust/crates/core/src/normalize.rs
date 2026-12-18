@@ -866,6 +866,9 @@ mod test_output_files {
         assert_eq!(output_bit_depth(&record_with_depth("a.wav", 32)), 24);
         assert_eq!(output_bit_depth(&record_with_depth("a.mp3", 0)), 16);
         assert_eq!(output_bit_depth(&record_with_depth("a.m4a", 0)), 24);
+        let eight_bit = crate::test_helpers::analyze(&test_fixtures::fixture(test_fixtures::EIGHT_BIT_FIXTURE));
+        assert_eq!(eight_bit.bits_per_sample, 8);
+        assert_eq!(output_bit_depth(&eight_bit), 16);
     }
 }
 
