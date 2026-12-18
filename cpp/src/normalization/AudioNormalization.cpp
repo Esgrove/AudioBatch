@@ -37,6 +37,8 @@ namespace
 constexpr int NORMALIZATION_BLOCK_SIZE {32'768};
 constexpr auto NORMALIZED_AIFF_OUTPUT_EXTENSION {".aif"};
 constexpr int DEFAULT_MP3_BITS_PER_SAMPLE {16};
+/// Lowest output bit depth, so sources below 16 bits gain no quantization noise from the gain change.
+constexpr int MINIMUM_OUTPUT_BITS_PER_SAMPLE {16};
 constexpr auto CANCELLED_MESSAGE {"Normalization was cancelled"};
 
 /// Share of a file's progress taken by analyzing a source that changed since its last analysis.
@@ -140,11 +142,14 @@ std::expected<void, juce::String> commitNormalizedOutput(
     );
 }
 
-/// Picks a bit depth the writer format supports, preferring the requested depth.
+/// Picks a bit depth the writer format supports, preferring the requested depth raised to at least 16 bits.
 /// Falls back to the format's highest supported depth to retain as much precision as the writer allows.
-int resolveWriterBitDepth(juce::AudioFormat& format, const int preferredBitsPerSample)
+int resolveWriterBitDepth(juce::AudioFormat& format, const int requestedBitsPerSample)
 {
     const auto bitDepths = format.getPossibleBitDepths();
+    const auto preferredBitsPerSample = requestedBitsPerSample > 0
+        ? std::max(requestedBitsPerSample, MINIMUM_OUTPUT_BITS_PER_SAMPLE)
+        : requestedBitsPerSample;
 
     if (bitDepths.isEmpty() || preferredBitsPerSample <= 0) {
         return preferredBitsPerSample;
@@ -164,22 +169,21 @@ int resolveWriterBitDepth(juce::AudioFormat& format, const int preferredBitsPerS
 }
 
 /// Chooses the output bit depth for the normalized file.
-/// Prefers the analyzed source depth, then the MP3 default, then the reader's reported depth.
+/// Prefers the analyzed source depth, then the MP3 default, then the reader's reported depth,
+/// and raises a positive depth below 16 bits to 16.
 int resolvePreferredOutputBitDepth(
     const AudioAnalysisRecord& sourceRecord,
     const juce::AudioFormatReader& reader,
     const juce::File& sourceFile
 )
 {
+    auto bitsPerSample = static_cast<int>(reader.bitsPerSample);
     if (sourceRecord.bitsPerSample > 0) {
-        return sourceRecord.bitsPerSample;
+        bitsPerSample = sourceRecord.bitsPerSample;
+    } else if (utils::isMp3File(sourceFile)) {
+        bitsPerSample = DEFAULT_MP3_BITS_PER_SAMPLE;
     }
-
-    if (utils::isMp3File(sourceFile)) {
-        return DEFAULT_MP3_BITS_PER_SAMPLE;
-    }
-
-    return static_cast<int>(reader.bitsPerSample);
+    return bitsPerSample > 0 ? std::max(bitsPerSample, MINIMUM_OUTPUT_BITS_PER_SAMPLE) : bitsPerSample;
 }
 
 /// Streams the source through the writer block by block, applying the normalization gain.
@@ -369,7 +373,7 @@ std::expected<LinearGain, juce::String> getNormalizationGain(
 }
 
 /// Returns the AIFF bit depth for output written from the given source.
-/// Keeps the analyzed source depth when the AIFF writer supports it,
+/// Keeps the analyzed source depth when the AIFF writer supports it, raises lower depths to 16 bits,
 /// uses 16 bits for MP3 sources, and falls back to the highest supported depth,
 /// so for example 32-bit float sources are written as 24-bit.
 int getNormalizationOutputBitDepth(const AudioAnalysisRecord& record, const juce::AudioFormatReader& reader)

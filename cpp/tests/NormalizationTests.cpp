@@ -144,12 +144,16 @@ void NormalizationTests::runConversionTests()
         }
     }
 
-    beginTest("Converted output keeps a supported source bit depth, writes lossy sources as 16-bit, and float as 24");
+    beginTest(
+        "Converted output keeps a supported source bit depth, raises lower depths and lossy sources to 16-bit, "
+        "and writes float as 24"
+    );
     for (const auto& [fixtureName, expectedBits] :
          {
              std::pair {"sine_stereo_44100_16.wav", 16},
              std::pair {"sine_stereo_48000_24.flac", 24},
              std::pair {"sine_stereo_44100_32f.wav", 24},
+             std::pair {"sine_stereo_44100_8.wav", 16},
              std::pair {"sine_stereo_44100_320k.mp3", 16},
          })
     {
