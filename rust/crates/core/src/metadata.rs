@@ -53,6 +53,15 @@ pub enum MetadataError {
         #[source]
         source: std::io::Error,
     },
+    /// The source tag was rejected and its frames could not be walked one at a time either.
+    #[error("Could not read the tags of {} to copy them", source_path.display())]
+    ReadSource {
+        /// Source file whose tag could not be read.
+        source_path: PathBuf,
+        /// Tag reader's concrete parse or framing failure.
+        #[source]
+        source: lofty::error::FileParseError,
+    },
     /// Copied metadata could not be written onto the output file.
     #[error("Failed to write metadata to {}", destination.display())]
     Write {
@@ -80,7 +89,7 @@ pub fn copy_metadata(source: &Path, destination: &Path) -> Result<(), MetadataEr
         source_path: source.to_path_buf(),
         source: error,
     })?;
-    let Some(mut tag) = read_source_tag(source) else {
+    let Some(mut tag) = read_source_tag(source)? else {
         return Ok(());
     };
     tag.retain(|frame| !is_serato_overview(frame));
@@ -96,9 +105,20 @@ pub fn copy_metadata(source: &Path, destination: &Path) -> Result<(), MetadataEr
 }
 
 /// Reads the metadata of the source as an `ID3v2` tag, or `None` when it has none that lofty can read.
-fn read_source_tag(source: &Path) -> Option<Id3v2Tag> {
-    if let Some(tag) = read_id3v2(source).filter(|tag| !tag.is_empty()) {
-        return Some(tag);
+///
+/// An `ID3v2` tag lofty rejects keeps the frames lofty accepts on their own.
+///
+/// # Errors
+///
+/// Returns an error when the `ID3v2` tag can be neither parsed nor walked frame by frame,
+/// so the caller keeps the original rather than writing untagged output.
+fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
+    let id3v2 = read_id3v2(source).map_err(|error| MetadataError::ReadSource {
+        source_path: source.to_path_buf(),
+        source: error,
+    })?;
+    if let Some(tag) = id3v2.filter(|tag| !tag.is_empty()) {
+        return Ok(Some(tag));
     }
     if let Some(comments) = read_vorbis_comments(source) {
         let mut generic = Tag::from(comments.clone());
@@ -109,15 +129,20 @@ fn read_source_tag(source: &Path) -> Option<Id3v2Tag> {
         map_unsupported_items(&mut generic);
         let mut converted = Id3v2Tag::from(generic);
         add_vorbis_fields(&mut converted, &comments);
-        return Some(converted);
+        return Ok(Some(converted));
     }
-    let tagged = lofty::read_from_path(source).ok()?;
-    let mut generic = tagged.primary_tag().or_else(|| tagged.first_tag())?.clone();
+    let Ok(tagged) = lofty::read_from_path(source) else {
+        return Ok(None);
+    };
+    let Some(generic) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return Ok(None);
+    };
+    let mut generic = generic.clone();
     if generic.tag_type() == TagType::Mp4Ilst {
         add_mp4_details(source, &mut generic);
     }
     map_unsupported_items(&mut generic);
-    Some(Id3v2Tag::from(generic))
+    Ok(Some(Id3v2Tag::from(generic)))
 }
 
 /// Switches `WXXX` frames with a UTF-16 description to UTF-8.
@@ -495,5 +520,82 @@ mod test_copy_metadata {
 
         let error = copy_metadata(&missing, &destination).expect_err("missing source fails");
         assert!(matches!(error, MetadataError::OpenSource { .. }));
+    }
+}
+
+#[cfg(test)]
+mod test_copy_malformed_tags {
+    use std::fs;
+
+    use lofty::iff::aiff::AiffFile;
+    use lofty::prelude::Accessor;
+
+    use super::*;
+    use crate::aiff::AiffWriter;
+    use crate::test_helpers::{
+        ID3_COMPRESSION_FLAG, RawId3Frame, id3_text_body, id3_with_undersized_compressed_frame, mp3_with_raw_id3,
+        raw_id3v24_tag,
+    };
+
+    /// Offset of the size field of the second frame, after the tag header, the one-byte first frame, and the id.
+    const ID3_SECOND_FRAME_SIZE_OFFSET: usize = 25;
+
+    /// Writes a short silent AIFF file to receive metadata.
+    fn write_destination(path: &Path) {
+        let file = fs::File::create(path).expect("creates destination");
+        let mut writer = AiffWriter::new(file, 1, 44_100, 16).expect("starts writer");
+        writer.write_planar(&[&[0.0_f32; 16]]).expect("writes");
+        writer.finish().expect("finishes");
+    }
+
+    #[test]
+    fn a_frame_lofty_rejects_does_not_drop_the_other_frames() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let source = mp3_with_raw_id3(
+            &directory,
+            "sine_stereo_44100_320k.mp3",
+            "malformed.mp3",
+            &id3_with_undersized_compressed_frame(),
+        );
+        let destination = directory.path().join("out.aif");
+        write_destination(&destination);
+
+        copy_metadata(&source, &destination).expect("copies the readable frames");
+
+        let mut file = fs::File::open(&destination).expect("opens");
+        let tag = AiffFile::read_from(&mut file, ParseOptions::new())
+            .expect("parses")
+            .id3v2()
+            .cloned()
+            .expect("output has a tag");
+        assert_eq!(tag.title().as_deref(), Some("Salvaged Title"));
+        assert_eq!(tag.artist().as_deref(), Some("Salvaged Artist"));
+    }
+
+    #[test]
+    fn frame_sizes_that_overrun_the_tag_fail_instead_of_dropping_the_tags() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let title = id3_text_body("Title");
+        let mut tag = raw_id3v24_tag(&[
+            RawId3Frame {
+                id: b"TXXX",
+                format_flags: ID3_COMPRESSION_FLAG,
+                body: &[0],
+            },
+            RawId3Frame {
+                id: b"TIT2",
+                format_flags: 0,
+                body: &title,
+            },
+        ]);
+        // Lofty rejects the compressed frame, and the title frame claims more bytes than the tag holds,
+        // so the frame walker cannot salvage the tag either.
+        tag[ID3_SECOND_FRAME_SIZE_OFFSET..ID3_SECOND_FRAME_SIZE_OFFSET + 4].copy_from_slice(&[0, 0, 1, 0]);
+        let source = mp3_with_raw_id3(&directory, "sine_stereo_44100_320k.mp3", "overrun.mp3", &tag);
+        let destination = directory.path().join("out.aif");
+        write_destination(&destination);
+
+        let error = copy_metadata(&source, &destination).expect_err("an unwalkable tag keeps the original");
+        assert!(matches!(error, MetadataError::ReadSource { .. }), "{error:?}");
     }
 }

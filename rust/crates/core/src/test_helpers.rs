@@ -15,6 +15,9 @@ use crate::analysis::analyze_file;
 use crate::cache::AnalysisCache;
 use crate::record::AnalysisRecord;
 
+/// The `ID3v2.4` frame format flag that marks a compressed frame.
+pub const ID3_COMPRESSION_FLAG: u8 = 0x08;
+
 /// Analyzes a file without cancellation or progress.
 pub fn analyze(path: &Path) -> AnalysisRecord {
     analyze_file(path, &|| false, &mut |_| {})
@@ -108,4 +111,86 @@ pub fn block_pool(pool: &ThreadPool) -> Sender<()> {
         started.recv().expect("a worker runs the blocking job");
     }
     release
+}
+
+/// One raw `ID3v2.4` frame for a hand-built tag, with the frame format flags written as given.
+pub struct RawId3Frame<'a> {
+    /// Four-character frame id.
+    pub id: &'a [u8; 4],
+    /// Second flags byte, which holds the format flags such as compression.
+    pub format_flags: u8,
+    /// Frame body after the header.
+    pub body: &'a [u8],
+}
+
+/// Encodes an `ID3v2.4` tag from raw frames without a library, so a test can include frames a writer refuses.
+pub fn raw_id3v24_tag(frames: &[RawId3Frame<'_>]) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    for frame in frames {
+        encoded.extend_from_slice(frame.id);
+        encoded.extend_from_slice(&syncsafe(frame.body.len()));
+        encoded.extend_from_slice(&[0, frame.format_flags]);
+        encoded.extend_from_slice(frame.body);
+    }
+    let mut tag = b"ID3\x04\0\0".to_vec();
+    tag.extend_from_slice(&syncsafe(encoded.len()));
+    tag.extend_from_slice(&encoded);
+    tag
+}
+
+/// Returns the body of a UTF-8 `ID3v2.4` text frame.
+pub fn id3_text_body(text: &str) -> Vec<u8> {
+    let mut body = vec![3];
+    body.extend_from_slice(text.as_bytes());
+    body
+}
+
+/// Copies an MP3 fixture into the directory under the given name, replacing its `ID3v2` tag with the given bytes.
+pub fn mp3_with_raw_id3(directory: &TempDir, fixture: &str, copy_name: &str, tag: &[u8]) -> PathBuf {
+    let source = fs::read(test_fixtures::fixture(fixture)).expect("reads the fixture");
+    let audio_start = if source.starts_with(b"ID3") {
+        10 + source[6..10]
+            .iter()
+            .fold(0, |length, byte| (length << 7) | usize::from(*byte))
+    } else {
+        0
+    };
+    let path = directory.path().join(copy_name);
+    fs::write(&path, [tag, &source[audio_start..]].concat()).expect("writes the copy");
+    path
+}
+
+/// Returns a tag holding a title, an artist, and a compressed `TXXX` frame too short for its length indicator,
+/// which lofty rejects together with the whole tag in every parsing mode.
+pub fn id3_with_undersized_compressed_frame() -> Vec<u8> {
+    let title = id3_text_body("Salvaged Title");
+    let artist = id3_text_body("Salvaged Artist");
+    raw_id3v24_tag(&[
+        RawId3Frame {
+            id: b"TIT2",
+            format_flags: 0,
+            body: &title,
+        },
+        RawId3Frame {
+            id: b"TPE1",
+            format_flags: 0,
+            body: &artist,
+        },
+        RawId3Frame {
+            id: b"TXXX",
+            format_flags: ID3_COMPRESSION_FLAG,
+            body: &[0],
+        },
+    ])
+}
+
+/// Encodes a size as the four seven-bit bytes of an `ID3v2.4` syncsafe integer.
+fn syncsafe(length: usize) -> [u8; 4] {
+    let length = u32::try_from(length).expect("small test tag");
+    [
+        ((length >> 21) & 0x7f) as u8,
+        ((length >> 14) & 0x7f) as u8,
+        ((length >> 7) & 0x7f) as u8,
+        (length & 0x7f) as u8,
+    ]
 }

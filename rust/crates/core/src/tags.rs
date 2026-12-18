@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use lofty::mpeg::MpegFile;
 use lofty::picture::PictureType;
 use lofty::prelude::{Accessor, ItemKey, TaggedFileExt};
 use lofty::probe::Probe;
+use lofty::tag::Tag;
 use serato_tags::native::{decode_native_value, native_field_description};
 use serato_tags::{Overview, SeratoData, SeratoTag};
 
@@ -78,6 +80,16 @@ pub struct FileTags {
     pub serato: Option<SeratoData>,
 }
 
+/// The frames of an `ID3v2` tag in source order, framed without decoding their contents.
+struct RawId3Tag {
+    /// Tag header, with the tag-wide unsynchronisation of versions before 2.4 already undone.
+    header: [u8; ID3_TAG_HEADER_BYTES],
+    /// Tag body.
+    body: Vec<u8>,
+    /// Byte ranges of the complete frames in `body`, headers included.
+    frames: Vec<Range<usize>>,
+}
+
 /// What reading the Serato Overview tag of a file found, the read results the tag cache keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeratoOverviewState {
@@ -96,6 +108,32 @@ impl FileTags {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+}
+
+impl RawId3Tag {
+    /// Returns the complete frames, headers included, in source order.
+    fn frames(&self) -> impl Iterator<Item = &[u8]> {
+        self.frames.iter().filter_map(|range| self.body.get(range.clone()))
+    }
+
+    /// Returns true when the tag is `ID3v2.2`, whose frames have three-character ids.
+    const fn is_v22(&self) -> bool {
+        self.header[3] == 2
+    }
+
+    /// Returns the length of a frame id in this tag's version.
+    const fn frame_id_length(&self) -> usize {
+        if self.is_v22() { 3 } else { 4 }
+    }
+
+    /// Returns the length of a frame header in this tag's version.
+    const fn frame_header_length(&self) -> usize {
+        if self.is_v22() {
+            ID3V2_FRAME_HEADER_BYTES
+        } else {
+            ID3_FRAME_HEADER_BYTES
+        }
     }
 }
 
@@ -135,7 +173,7 @@ impl SeratoOverviewState {
 ///
 /// Returns an error when the file cannot be opened or parsed.
 pub fn read_tags(path: &Path) -> Result<FileTags, TagsError> {
-    read_tags_with_options(path, ParseOptions::new())
+    read_tags_with_pictures(path, true)
 }
 
 /// Reads the display fields and Serato cues without audio properties or embedded pictures.
@@ -148,7 +186,7 @@ pub fn read_tags(path: &Path) -> Result<FileTags, TagsError> {
 ///
 /// Returns an error when the file cannot be opened or parsed.
 pub fn read_display_tags(path: &Path) -> Result<FileTags, TagsError> {
-    read_tags_with_options(path, display_parse_options())
+    read_tags_with_pictures(path, false)
 }
 
 /// Reads one encoded embedded picture, preferring the front cover and otherwise the first available picture.
@@ -167,18 +205,18 @@ pub fn read_artwork(path: &Path) -> Option<Vec<u8>> {
     select_artwork(tagged)
 }
 
-/// Reads the concrete `ID3v2` tag of an MP3, AIFF, or WAV file.
-pub(crate) fn read_id3v2(path: &Path) -> Option<Id3v2Tag> {
+/// Reads the concrete `ID3v2` tag of an MP3, AIFF, or WAV file, with its pictures.
+///
+/// Other formats, and files without a tag, return none.
+/// When lofty rejects the tag, the frames it accepts on their own are kept, as `read_salvaged_id3v2` describes.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be opened,
+/// or when lofty rejects it and its tag cannot be framed for the salvage either.
+pub(crate) fn read_id3v2(path: &Path) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
     let _span = tracing::info_span!("read_id3v2", file = %path.display()).entered();
-    let extension = lowercase_extension(path)?;
-    let mut file = File::open(path).ok()?;
-    let options = ParseOptions::new();
-    match extension.as_str() {
-        "mp3" => MpegFile::read_from(&mut file, options).ok()?.id3v2().cloned(),
-        "aif" | "aiff" | "aifc" => AiffFile::read_from(&mut file, options).ok()?.id3v2().cloned(),
-        "wav" | "wave" => WavFile::read_from(&mut file, options).ok()?.id3v2().cloned(),
-        _ => None,
-    }
+    read_id3v2_with_pictures(path, true)
 }
 
 /// Returns the parsing options for text and Serato data, leaving properties and cover bytes unread.
@@ -186,17 +224,52 @@ fn display_parse_options() -> ParseOptions {
     ParseOptions::new().read_properties(false).read_cover_art(false)
 }
 
-/// Reads display fields using the requested picture policy, and Serato data without cover bytes.
-fn read_tags_with_options(path: &Path, options: ParseOptions) -> Result<FileTags, TagsError> {
+/// Returns lofty's parsing options for a tag read with or without pictures.
+fn parse_options(pictures: bool) -> ParseOptions {
+    if pictures {
+        ParseOptions::new()
+    } else {
+        display_parse_options()
+    }
+}
+
+/// Reads display fields, with picture presence only when `pictures` is set, and Serato data without cover bytes.
+///
+/// When lofty rejects an `ID3v2` file, the fields come from the frames it accepts on their own.
+fn read_tags_with_pictures(path: &Path, pictures: bool) -> Result<FileTags, TagsError> {
     let _span = tracing::info_span!("read_tags", file = %path.display()).entered();
-    let tagged = Probe::open(path)
-        .and_then(|probe| probe.options(options).read())
-        .map_err(|source| TagsError {
-            path: path.to_path_buf(),
-            source,
-        })?;
     let mut tags = FileTags::default();
-    if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+    match Probe::open(path).and_then(|probe| probe.options(parse_options(pictures)).read()) {
+        Ok(tagged) => {
+            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+                read_display_fields(tag, &mut tags);
+            }
+        }
+        Err(source) => match read_salvaged_id3v2(path, pictures) {
+            Ok(Some(salvaged)) => {
+                tracing::warn!(
+                    "Lofty rejected the tags, so only the frames it accepts on their own are shown: {source}"
+                );
+                read_display_fields(&Tag::from(salvaged), &mut tags);
+            }
+            Ok(None) | Err(_) => {
+                return Err(TagsError {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+        },
+    }
+    tags.serato = read_serato_data(path).map_err(|source| TagsError {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(tags)
+}
+
+/// Copies the display fields of a format-independent tag into `tags`.
+fn read_display_fields(tag: &Tag, tags: &mut FileTags) {
+    {
         tags.title = tag.title().map(Cow::into_owned);
         tags.artist = tag.artist().map(Cow::into_owned);
         tags.album = tag.album().map(Cow::into_owned);
@@ -214,23 +287,59 @@ fn read_tags_with_options(path: &Path, options: ParseOptions) -> Result<FileTags
         tags.key = tag.get_string(ItemKey::InitialKey).map(str::to_string);
         tags.has_picture = !tag.pictures().is_empty();
     }
-    tags.serato = read_serato_data(path).map_err(|source| TagsError {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Ok(tags)
 }
 
-/// Reads a concrete `ID3v2` tag without suppressing a second-open or container parsing failure.
+/// Reads a concrete `ID3v2` tag without pictures, without suppressing a second-open or framing failure.
 fn read_display_id3v2(path: &Path) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
+    read_id3v2_with_pictures(path, false)
+}
+
+/// Reads the concrete `ID3v2` tag of an MP3, AIFF, or WAV file, salvaging its frames when lofty rejects the tag.
+fn read_id3v2_with_pictures(path: &Path, pictures: bool) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
     let mut file = File::open(path)?;
-    let options = display_parse_options();
-    Ok(match lowercase_extension(path).as_deref() {
-        Some("mp3") => MpegFile::read_from(&mut file, options)?.id3v2().cloned(),
-        Some("aif" | "aiff" | "aifc") => AiffFile::read_from(&mut file, options)?.id3v2().cloned(),
-        Some("wav" | "wave") => WavFile::read_from(&mut file, options)?.id3v2().cloned(),
-        _ => None,
+    let options = parse_options(pictures);
+    let parsed = match lowercase_extension(path).as_deref() {
+        Some("mp3") => MpegFile::read_from(&mut file, options).map(|mpeg| mpeg.id3v2().cloned()),
+        Some("aif" | "aiff" | "aifc") => AiffFile::read_from(&mut file, options).map(|aiff| aiff.id3v2().cloned()),
+        Some("wav" | "wave") => WavFile::read_from(&mut file, options).map(|wav| wav.id3v2().cloned()),
+        _ => return Ok(None),
+    };
+    parsed.or_else(|error| {
+        tracing::warn!("Lofty rejected the file, so its ID3 frames are read one at a time: {error}");
+        read_salvaged_id3v2(path, pictures)
     })
+}
+
+/// Reads the `ID3v2` frames of an MP3, AIFF, or WAV file one at a time, skipping the frames lofty rejects.
+///
+/// Lofty fails a whole tag when one frame is malformed, in every parsing mode,
+/// such as a compressed frame shorter than its four-byte data length indicator.
+/// Each frame is decoded in its own isolated tag, so a rejected frame removes only itself.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be read, or when the tag header or the frame sizes cannot be walked.
+fn read_salvaged_id3v2(path: &Path, pictures: bool) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
+    let Some(raw) = read_raw_id3(path)? else {
+        return Ok(None);
+    };
+    let options = display_parse_options().read_cover_art(pictures);
+    let mut salvaged = Id3v2Tag::new();
+    for frame in raw.frames() {
+        match decode_isolated_frame(raw.header, frame, options) {
+            Ok(Some(tag)) => {
+                for decoded in tag {
+                    salvaged.insert(decoded);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let id = String::from_utf8_lossy(frame.get(..raw.frame_id_length()).unwrap_or_default());
+                tracing::warn!("Skipped the {id} frame that lofty rejects: {error}");
+            }
+        }
+    }
+    Ok(Some(salvaged))
 }
 
 /// Reads Serato values independently of generic-tag conversion and preserves physical GEOB duplicate order.
@@ -303,12 +412,33 @@ fn syncsafe_size(bytes: [u8; 4]) -> io::Result<usize> {
     Ok(bytes.into_iter().fold(0, |size, byte| (size << 7) | usize::from(byte)))
 }
 
-/// Locates the first ID3 chunk without reading PCM, rejecting truncated container chunks.
+/// Reads the GEOB objects of a file in source order, decoding each frame strictly through lofty.
 fn read_ordered_geob(path: &Path) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
+    let Some(raw) = read_raw_id3(path)? else {
+        return Ok(Vec::new());
+    };
+    let mut objects = Vec::new();
+    for frame in raw.frames() {
+        if frame.get(..raw.frame_id_length()) == b"GEOB".get(..raw.frame_id_length()) {
+            if frame.len() - raw.frame_header_length()
+                > 2 + serato_tags::MAXIMUM_SLICES * serato_tags::BAND_COUNT + 1024
+            {
+                return Err(invalid_id3("Oversized GEOB frame").into());
+            }
+            objects.extend(decode_geob_frame(raw.header, frame)?);
+        }
+    }
+    Ok(objects)
+}
+
+/// Locates the first ID3 tag of an MP3, AIFF, or WAV file without reading PCM, and frames it.
+///
+/// A file without a tag returns none, and truncated container chunks are rejected.
+fn read_raw_id3(path: &Path) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
     if lowercase_extension(path).as_deref() == Some("mp3") {
-        return read_geob_tag(&mut file, length);
+        return walk_id3_tag(&mut file, length);
     }
     let mut header = [0; 12];
     file.read_exact(&mut header)?;
@@ -328,27 +458,29 @@ fn read_ordered_geob(path: &Path) -> Result<Vec<(String, Vec<u8>)>, lofty::error
             u32::from_be_bytes(size)
         });
         let start = file.stream_position()?;
-        let end = start
-            .checked_add(size)
-            .filter(|end| *end <= length)
-            .ok_or_else(|| invalid_id3("Truncated audio container chunk"))?;
         if chunk[..4].eq_ignore_ascii_case(b"ID3 ") {
-            return read_geob_tag(&mut file, size);
+            return walk_id3_tag(&mut file, size.min(length - start));
         }
+        // A truncated chunk, such as the data of an interrupted recording, ends the file, so no tag follows it.
+        let Some(end) = start.checked_add(size).filter(|end| *end <= length) else {
+            break;
+        };
         file.seek(SeekFrom::Start(end + size % 2))?;
     }
-    Ok(Vec::new())
+    Ok(None)
 }
 
-/// Reads bounded ID3 framing in source order, leaving GEOB decoding and flag handling to Lofty.
-fn read_geob_tag(file: &mut File, available: u64) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
+/// Reads bounded ID3 framing in source order, leaving frame decoding and flag handling to lofty.
+///
+/// Returns none when the bytes at the current position are not an ID3 tag.
+fn walk_id3_tag(file: &mut File, available: u64) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
     let mut header = [0; ID3_TAG_HEADER_BYTES];
     if available < ID3_TAG_HEADER_BYTES as u64 {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     file.read_exact(&mut header)?;
     if &header[..3] != b"ID3" {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let version = header[3];
     if !matches!(version, 2..=4) {
@@ -367,71 +499,87 @@ fn read_geob_tag(file: &mut File, available: u64) -> Result<Vec<(String, Vec<u8>
         body = decoded;
         header[5] &= !ID3_UNSYNCHRONISATION_FLAG;
     }
-    let mut remaining = body.as_slice();
+    let mut position = 0;
     if version >= 3 && header[5] & ID3_EXTENDED_HEADER_FLAG != 0 {
-        let size: [u8; 4] = remaining
+        let size: [u8; 4] = body
             .get(..4)
             .ok_or_else(|| invalid_id3("Truncated extended ID3 header"))?
             .try_into()
             .expect("four-byte extended header size");
-        let skip = if version == 4 {
+        position = if version == 4 {
             syncsafe_size(size)?
         } else {
             u32::from_be_bytes(size) as usize + 4
         };
-        remaining = remaining
-            .get(skip..)
-            .ok_or_else(|| invalid_id3("Truncated extended ID3 header"))?;
+        if position > body.len() {
+            return Err(invalid_id3("Truncated extended ID3 header").into());
+        }
     }
-    let mut objects = Vec::new();
+    let mut frames = Vec::new();
     let frame_header_length = if version == 2 {
         ID3V2_FRAME_HEADER_BYTES
     } else {
         ID3_FRAME_HEADER_BYTES
     };
-    while remaining.first().is_some_and(|byte| *byte != 0) {
-        let frame_header = remaining
-            .get(..frame_header_length)
+    while body.get(position).is_some_and(|byte| *byte != 0) {
+        let frame_header = body
+            .get(position..position + frame_header_length)
             .ok_or_else(|| invalid_id3("Truncated ID3 frame header"))?;
-        let length = match version {
-            2 => frame_header
-                .get(3..6)
-                .expect("validated six-byte frame header")
-                .iter()
-                .fold(0, |size, byte| (size << 8) | usize::from(*byte)),
-            3 => u32::from_be_bytes(
-                frame_header
-                    .get(4..8)
-                    .expect("validated ten-byte frame header")
-                    .try_into()
-                    .expect("four-byte frame size"),
-            ) as usize,
-            _ => syncsafe_size(
-                frame_header
-                    .get(4..8)
-                    .expect("validated ten-byte frame header")
-                    .try_into()
-                    .expect("four-byte frame size"),
-            )?,
-        };
-        let end = frame_header_length + length;
-        let frame = remaining.get(..end).ok_or_else(|| invalid_id3("Truncated ID3 frame"))?;
-        if (version == 2 && frame.starts_with(b"GEO")) || (version != 2 && frame.starts_with(b"GEOB")) {
-            if length > 2 + serato_tags::MAXIMUM_SLICES * serato_tags::BAND_COUNT + 1024 {
-                return Err(invalid_id3("Oversized GEOB frame").into());
-            }
-            objects.extend(decode_geob_frame(header, frame)?);
+        let end = position + frame_header_length + frame_size(version, frame_header)?;
+        if end > body.len() {
+            return Err(invalid_id3("Truncated ID3 frame").into());
         }
-        remaining = remaining.get(end..).expect("validated complete frame");
+        frames.push(position..end);
+        position = end;
     }
-    Ok(objects)
+    Ok(Some(RawId3Tag { header, body, frames }))
 }
 
-/// Decodes one source frame in an isolated ID3 chunk so Lofty's deduplication cannot change source order.
+/// Returns the body size of a frame from its header, whose length the tag version sets.
+fn frame_size(version: u8, frame_header: &[u8]) -> io::Result<usize> {
+    if version == 2 {
+        let size = frame_header
+            .get(3..6)
+            .ok_or_else(|| invalid_id3("Truncated ID3 frame header"))?;
+        return Ok(size.iter().fold(0, |size, byte| (size << 8) | usize::from(*byte)));
+    }
+    let size: [u8; 4] = frame_header
+        .get(4..8)
+        .and_then(|size| size.try_into().ok())
+        .ok_or_else(|| invalid_id3("Truncated ID3 frame header"))?;
+    if version == 3 {
+        Ok(u32::from_be_bytes(size) as usize)
+    } else {
+        syncsafe_size(size)
+    }
+}
+
+/// Decodes one source GEOB frame in an isolated ID3 chunk so lofty's deduplication cannot change source order.
 fn decode_geob_frame(
-    mut header: [u8; ID3_TAG_HEADER_BYTES],
+    header: [u8; ID3_TAG_HEADER_BYTES],
     frame: &[u8],
 ) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
+    let tag = decode_isolated_frame(header, frame, display_parse_options())?;
+    Ok(tag
+        .iter()
+        .flat_map(IntoIterator::into_iter)
+        .filter_map(|frame| {
+            let Frame::Binary(binary) = frame else {
+                return None;
+            };
+            let object = GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()?;
+            Some((object.descriptor.unwrap_or_default(), object.data))
+        })
+        .collect())
+}
+
+/// Decodes one source frame on its own, wrapped in an isolated ID3 chunk of a minimal WAV file,
+/// so lofty's verdict on it does not depend on any other frame.
+fn decode_isolated_frame(
+    mut header: [u8; ID3_TAG_HEADER_BYTES],
+    frame: &[u8],
+    options: ParseOptions,
+) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
     header[5] &= ID3_UNSYNCHRONISATION_FLAG;
     let length = u32::try_from(frame.len()).map_err(|_| invalid_id3("Oversized GEOB frame"))?;
     header[6..].copy_from_slice(&[
@@ -450,19 +598,8 @@ fn decode_geob_frame(
     if !chunk_length.is_multiple_of(2) {
         bytes.push(0);
     }
-    let wav = WavFile::read_from(&mut Cursor::new(bytes), display_parse_options())?;
-    Ok(wav
-        .id3v2()
-        .into_iter()
-        .flat_map(IntoIterator::into_iter)
-        .filter_map(|frame| {
-            let Frame::Binary(binary) = frame else {
-                return None;
-            };
-            let object = GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()?;
-            Some((object.descriptor.unwrap_or_default(), object.data))
-        })
-        .collect())
+    let wav = WavFile::read_from(&mut Cursor::new(bytes), options)?;
+    Ok(wav.id3v2().cloned())
 }
 
 /// Returns true for the formats Serato data is read from:
@@ -626,7 +763,7 @@ mod test_artwork {
             assert_eq!(display.serato, full.serato);
             assert_eq!(read_artwork(&path), Some(vec![1, 2, 3]));
             if tag_type == TagType::Id3v2 {
-                let copy_tag = read_id3v2(&path).expect("reads metadata-copy tag");
+                let copy_tag = read_id3v2(&path).expect("reads metadata-copy tag").expect("has a tag");
                 assert!(copy_tag.into_iter().any(|frame| frame.id_str() == "APIC"), "{name}");
                 let display_tag = read_display_id3v2(&path).expect("reads display tag").expect("ID3 tag");
                 assert!(!display_tag.into_iter().any(|frame| frame.id_str() == "APIC"), "{name}");
@@ -1049,5 +1186,44 @@ mod test_serato_overview_state {
             SeratoOverviewState::Invalid
         );
         assert_eq!(SeratoOverviewState::Invalid.overview(), None);
+    }
+}
+
+#[cfg(test)]
+mod test_tag_salvage {
+    use super::*;
+
+    use crate::test_helpers::{id3_with_undersized_compressed_frame, mp3_with_raw_id3};
+
+    #[test]
+    fn display_tags_keep_the_frames_lofty_accepts() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = mp3_with_raw_id3(
+            &directory,
+            "sine_stereo_44100_320k.mp3",
+            "malformed.mp3",
+            &id3_with_undersized_compressed_frame(),
+        );
+        for tags in [
+            read_display_tags(&path).expect("reads display tags"),
+            read_tags(&path).expect("reads full tags"),
+        ] {
+            assert_eq!(tags.title.as_deref(), Some("Salvaged Title"));
+            assert_eq!(tags.artist.as_deref(), Some("Salvaged Artist"));
+        }
+    }
+
+    #[test]
+    fn metadata_read_salvages_the_accepted_frames() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = mp3_with_raw_id3(
+            &directory,
+            "sine_stereo_44100_320k.mp3",
+            "malformed.mp3",
+            &id3_with_undersized_compressed_frame(),
+        );
+        let tag = read_id3v2(&path).expect("walks the tag").expect("has a tag");
+        assert_eq!(tag.title().as_deref(), Some("Salvaged Title"));
+        assert!(!tag.into_iter().any(|frame| frame.id_str() == "TXXX"));
     }
 }
