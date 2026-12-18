@@ -424,11 +424,26 @@ void SeratoTagsTests::testPayloads()
              "AQEA",
              "\x01\x01"
              "AQEAA",
+             "\x01\x01"
+             "AQEAAB==",
          })
     {
         const std::string text(envelope);
         const std::vector<std::uint8_t> bytes(text.begin(), text.end());
         expect(serato::parseMarkers2(bytes).has_value());
+    }
+    // Padding is canonical only when it completes a group of four characters, so partial padding is rejected.
+    for (const auto* envelope :
+         {
+             "\x01\x01"
+             "AQEAAB=",
+             "\x01\x01"
+             "AQEA=",
+         })
+    {
+        const std::string text(envelope);
+        const std::vector<std::uint8_t> bytes(text.begin(), text.end());
+        expect(!serato::parseMarkers2(bytes).has_value(), text);
     }
     for (const auto* encoded : {"A", "AAAA=AAA", "AA===", "!!", ""}) {
         const std::string text(encoded);
