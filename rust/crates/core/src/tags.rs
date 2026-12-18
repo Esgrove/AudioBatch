@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 use std::sync::Arc;
 
 use lofty::config::{ParseOptions, ParsingMode};
@@ -39,6 +40,13 @@ const ID3_SYNC_SAFE_HIGH_BIT: u8 = 0x80;
 const ID3_SYNC_SAFE_VALUE_MASK: u32 = 0x7f;
 const ID3_UNSYNCHRONISATION_FLAG: u8 = 0x80;
 const ID3_EXTENDED_HEADER_FLAG: u8 = 0x40;
+/// `ID3v2.3` frame format flags that change the body layout: compression, encryption, and grouping.
+const ID3V23_LAYOUT_FLAGS: u8 = 0xe0;
+/// `ID3v2.4` frame format flags that change the body layout:
+/// grouping, compression, encryption, unsynchronisation, and the data length indicator.
+const ID3V24_LAYOUT_FLAGS: u8 = 0x4f;
+/// Offset of the format flags byte in an `ID3v2.3` or `ID3v2.4` frame header.
+const ID3_FORMAT_FLAGS_OFFSET: usize = 9;
 /// How `GEOB` frames are parsed, rejecting malformed text such as odd-length UTF-16 instead of guessing,
 /// so a damaged frame is skipped rather than read with an altered descriptor.
 pub(crate) const GEOB_PARSING_MODE: ParsingMode = ParsingMode::Strict;
@@ -413,20 +421,23 @@ fn syncsafe_size(bytes: [u8; 4]) -> io::Result<usize> {
 }
 
 /// Reads the GEOB objects of a file in source order, decoding each frame strictly through lofty.
+///
+/// A GEOB frame whose description can be read without decoding and is not a Serato description is skipped,
+/// whatever its size or contents, so unrelated application data never hides or invalidates Serato data.
+/// The Serato parsers bound their own payloads, so an oversized Serato frame invalidates only its own kind.
 fn read_ordered_geob(path: &Path) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
     let Some(raw) = read_raw_id3(path)? else {
         return Ok(Vec::new());
     };
     let mut objects = Vec::new();
     for frame in raw.frames() {
-        if frame.get(..raw.frame_id_length()) == b"GEOB".get(..raw.frame_id_length()) {
-            if frame.len() - raw.frame_header_length()
-                > 2 + serato_tags::MAXIMUM_SLICES * serato_tags::BAND_COUNT + 1024
-            {
-                return Err(invalid_id3("Oversized GEOB frame").into());
-            }
-            objects.extend(decode_geob_frame(raw.header, frame)?);
+        if frame.get(..raw.frame_id_length()) != b"GEOB".get(..raw.frame_id_length()) {
+            continue;
         }
+        if raw_geob_description(&raw, frame).is_some_and(|description| SeratoTag::from_str(&description).is_err()) {
+            continue;
+        }
+        objects.extend(decode_geob_frame(raw.header, frame)?);
     }
     Ok(objects)
 }
@@ -533,6 +544,69 @@ fn walk_id3_tag(file: &mut File, available: u64) -> Result<Option<RawId3Tag>, lo
         position = end;
     }
     Ok(Some(RawId3Tag { header, body, frames }))
+}
+
+/// Reads the description of a GEOB frame without decoding its object,
+/// or returns none when format flags change the body layout or the fields are malformed.
+fn raw_geob_description(raw: &RawId3Tag, frame: &[u8]) -> Option<String> {
+    let layout_flags = match raw.header[3] {
+        3 => ID3V23_LAYOUT_FLAGS,
+        4 => ID3V24_LAYOUT_FLAGS,
+        _ => 0,
+    };
+    if layout_flags != 0 && frame.get(ID3_FORMAT_FLAGS_OFFSET)? & layout_flags != 0 {
+        return None;
+    }
+    let (&encoding, fields) = frame.get(raw.frame_header_length()..)?.split_first()?;
+    let mime_end = fields.iter().position(|byte| *byte == 0)?;
+    let wide = matches!(encoding, 1 | 2);
+    let after_file_name = skip_terminated(fields.get(mime_end + 1..)?, wide)?;
+    let description = after_file_name.get(..terminator_position(after_file_name, wide)?)?;
+    match encoding {
+        0 => Some(description.iter().copied().map(char::from).collect()),
+        3 => String::from_utf8(description.to_vec()).ok(),
+        1 | 2 => {
+            let big_endian = encoding == 2 || description.starts_with(&[0xfe, 0xff]);
+            let text = if encoding == 1 {
+                description.get(2..)?
+            } else {
+                description
+            };
+            let units: Vec<u16> = text
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&unit| {
+                    if big_endian {
+                        u16::from_be_bytes(unit)
+                    } else {
+                        u16::from_le_bytes(unit)
+                    }
+                })
+                .collect();
+            String::from_utf16(&units).ok()
+        }
+        _ => None,
+    }
+}
+
+/// Returns the bytes after the first terminated text field, two zero bytes at an even offset for UTF-16.
+fn skip_terminated(bytes: &[u8], wide: bool) -> Option<&[u8]> {
+    bytes.get(terminator_position(bytes, wide)? + if wide { 2 } else { 1 }..)
+}
+
+/// Returns the position of the terminator of a text field, two zero bytes at an even offset for UTF-16.
+fn terminator_position(bytes: &[u8], wide: bool) -> Option<usize> {
+    if wide {
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|unit| *unit == [0, 0])
+            .map(|units| units * 2)
+    } else {
+        bytes.iter().position(|byte| *byte == 0)
+    }
 }
 
 /// Returns the body size of a frame from its header, whose length the tag version sets.
@@ -1225,5 +1299,81 @@ mod test_tag_salvage {
         let tag = read_id3v2(&path).expect("walks the tag").expect("has a tag");
         assert_eq!(tag.title().as_deref(), Some("Salvaged Title"));
         assert!(!tag.into_iter().any(|frame| frame.id_str() == "TXXX"));
+    }
+}
+
+#[cfg(test)]
+mod test_foreign_geob {
+    use std::borrow::Cow;
+
+    use lofty::TextEncoding;
+    use lofty::config::WriteOptions;
+    use lofty::id3::v2::{BinaryFrame, FrameId};
+    use lofty::prelude::TagExt as _;
+
+    use super::*;
+
+    /// Size of the unrelated application blob, larger than any Serato payload.
+    const FOREIGN_BLOB_BYTES: usize = 2 * 1024 * 1024;
+
+    /// Copies the rainbow Serato MP3 and adds a GEOB frame with the given raw body after its own frames.
+    fn rainbow_with_geob(directory: &tempfile::TempDir, body: Vec<u8>) -> PathBuf {
+        let path = test_fixtures::copy_fixture(directory, "serato_rainbow_stereo_44100_128k.mp3", None);
+        let mut tag = read_id3v2(&path).expect("reads the fixture").expect("has a tag");
+        tag.insert(Frame::Binary(BinaryFrame::new(
+            FrameId::Valid(Cow::Borrowed("GEOB")),
+            body,
+        )));
+        tag.save_to_path(&path, WriteOptions::default())
+            .expect("writes the tag");
+        path
+    }
+
+    /// Asserts that the title and the complete rainbow overview are read.
+    fn assert_rainbow_tags(path: &Path) {
+        let tags = read_tags(path).expect("reads the tags");
+        let state = SeratoOverviewState::from_tags(path, &tags);
+        let overview = state.overview().expect("the overview is present");
+        assert_eq!(overview.slices().len(), test_fixtures::SERATO_OVERVIEW_SLICES);
+    }
+
+    #[test]
+    fn an_oversized_foreign_geob_does_not_hide_the_serato_tags() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let object = GeneralEncapsulatedObject::new(
+            TextEncoding::Latin1,
+            Some("application/octet-stream".to_string()),
+            None,
+            Some("Other App Blob".to_string()),
+            vec![7; FOREIGN_BLOB_BYTES],
+        );
+        let body = object.as_bytes(WriteOptions::default()).expect("encodes the object");
+        assert_rainbow_tags(&rainbow_with_geob(&directory, body));
+    }
+
+    #[test]
+    fn an_undecodable_foreign_geob_does_not_hide_the_serato_tags() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        // A UTF-16 description of an odd byte length, which strict GEOB parsing rejects.
+        let mut body = b"\x01application/octet-stream\0\xff\xfe\0\0\xff\xfeO\0t\0h\0e\0r\0x\0\0".to_vec();
+        body.extend_from_slice(&[9; 64]);
+        assert_rainbow_tags(&rainbow_with_geob(&directory, body));
+    }
+
+    #[test]
+    fn an_oversized_serato_geob_invalidates_only_its_own_kind() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let object = GeneralEncapsulatedObject::new(
+            TextEncoding::Latin1,
+            Some("application/octet-stream".to_string()),
+            None,
+            Some("Serato Markers2".to_string()),
+            vec![1; serato_tags::MAXIMUM_PAYLOAD_BYTES + 1],
+        );
+        let body = object.as_bytes(WriteOptions::default()).expect("encodes the object");
+        let path = rainbow_with_geob(&directory, body);
+        assert_rainbow_tags(&path);
+        let serato = read_tags(&path).expect("reads").serato.expect("has Serato data");
+        assert!(serato.failed_to_parse(SeratoTag::Markers));
     }
 }
