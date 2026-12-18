@@ -635,3 +635,88 @@ mod test_edge_signals {
         assert!(output.true_peaks[0] > 1.0, "{}", output.true_peaks[0]);
     }
 }
+
+#[cfg(test)]
+mod test_meter_properties {
+    use proptest::prelude::*;
+
+    use super::BlockMeter;
+    use crate::golden::GoldenText;
+
+    /// Keeps the default run of these whole-meter cases within the unit test budget.
+    /// `PROPTEST_CASES` still selects the deep sweep.
+    const DEFAULT_CASES: u32 = 24;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        let cases = std::env::var("PROPTEST_CASES")
+            .ok()
+            .and_then(|cases| cases.parse().ok())
+            .unwrap_or(DEFAULT_CASES);
+        ProptestConfig {
+            cases,
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// One or two channels of up to a quarter second of arbitrary samples, partly above full scale.
+    fn planes() -> impl Strategy<Value = Vec<Vec<f32>>> {
+        (1_usize..=2, 1_usize..12_000).prop_flat_map(|(channels, frames)| {
+            prop::collection::vec(prop::collection::vec(-1.5_f32..1.5, frames), channels)
+        })
+    }
+
+    /// Measures the planes, splitting them into the given chunk sizes in turn until the stream ends.
+    fn measure(planes: &[Vec<f32>], chunk_sizes: &[usize]) -> super::MeterOutput {
+        let frames = planes.first().map_or(0, Vec::len);
+        let mut meter = BlockMeter::new(planes.len() as u32, 44_100, Some(frames as u64)).expect("meter");
+        let mut offset = 0;
+        for &size in chunk_sizes.iter().cycle() {
+            if offset >= frames {
+                break;
+            }
+            let end = (offset + size).min(frames);
+            let chunk: Vec<&[f32]> = planes
+                .iter()
+                .map(|plane| plane.get(offset..end).unwrap_or_default())
+                .collect();
+            meter.push(&chunk);
+            offset = end;
+        }
+        meter.finish(frames as u64)
+    }
+
+    /// Returns every measured value as text with its exact bits.
+    fn exact(output: &super::MeterOutput) -> String {
+        let mut text = GoldenText::default();
+        text.meter(output);
+        text.text().to_string()
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn arbitrary_chunking_gives_the_same_bits(
+            planes in planes(),
+            chunk_sizes in prop::collection::vec(1_usize..5000, 1..16),
+        ) {
+            let frames = planes.first().map_or(0, Vec::len);
+            let reference = measure(&planes, &[frames]);
+            prop_assert_eq!(exact(&measure(&planes, &chunk_sizes)), exact(&reference));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn true_peak_is_never_below_the_sample_peak(planes in planes()) {
+            let frames = planes.first().map_or(0, Vec::len);
+            let output = measure(&planes, &[frames]);
+            for (channel, true_peak) in output.true_peaks.iter().enumerate() {
+                let sample_peak = output.max_samples[channel].max(-output.min_samples[channel]);
+                prop_assert!(*true_peak >= f64::from(sample_peak), "{true_peak} < {sample_peak}");
+            }
+        }
+    }
+}
