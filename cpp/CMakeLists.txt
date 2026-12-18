@@ -885,6 +885,17 @@ if(BUILD_TESTING)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
 
+    # Property checks of the shared formats and rules, run inside the juce::UnitTest suites.
+    FetchContent_Declare(
+        rapidcheck
+        GIT_REPOSITORY https://github.com/emil-e/rapidcheck.git
+        GIT_TAG 2c3c4365aca21ef4e612768fdc95b1ce8b39a651
+        SYSTEM
+    )
+    set(RC_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(RC_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(rapidcheck)
+
     # The VST3 test plugin shared with the Rust tests, which sets AUDIOBATCH_TEST_PLUGIN_BUNDLE to its bundle path.
     add_subdirectory(../test-plugin test-plugin)
 
@@ -1035,6 +1046,7 @@ if(BUILD_TESTING)
         AudioBatchTests
         PRIVATE
             GTest::gtest
+            rapidcheck
             ${AUDIOBATCH_SQLITE_TARGET}
             ebur128
             fmt::fmt

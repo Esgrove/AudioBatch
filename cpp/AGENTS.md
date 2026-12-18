@@ -302,6 +302,9 @@ Tests:
 - TagLib, fetched via CMake, for cross-format metadata handling.
 - {fmt}, fetched via CMake, for string formatting (see `src/utils/StringFormat.h`).
 - GoogleTest, fetched via CMake at a pinned commit for the test executables.
+- RapidCheck, fetched via CMake at a pinned commit and linked only into `AudioBatchTests`.
+  `tests/PropertyTests.cpp` runs its properties through `rc::check` inside a `juce::UnitTest` suite,
+  and `RC_PARAMS="max_success=10000"` runs the deep sweep.
 
 ## Working Rules
 
