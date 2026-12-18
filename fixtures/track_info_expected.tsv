@@ -1,0 +1,14 @@
+# Fixture path<TAB>BPM with two decimals<TAB>key<TAB>year<TAB>genre<TAB>album<TAB>comment, with - for an absent field.
+# The values were written by hand from the tags each fixture was given, independently of both applications.
+# Both applications read every row as the track information of their preview.
+tagged_stereo_44100_16.flac	-	-	-	-	Fixtures	Custom comment
+track_info/tagged_aac.m4a	124.00	-	2021	Techno	M4A Album	M4A comment
+track_info/tagged_vorbis.ogg	125.00	Gm	2022	Ambient	Ogg Album	Ogg comment
+track_info/txxx_bpm_and_key.mp3	128.00	Am	-	-	-	-
+track_info/bpm_with_plus_sign.mp3	-	-	-	-	-	-
+track_info/described_comment_first.mp3	-	-	-	-	-	Ordinary comment
+track_info/bpm_with_line_break.flac	-	-	-	-	-	-
+track_info/vorbis_key_and_year.flac	-	F#m	2019	-	-	-
+track_info/vorbis_preferred_fields.flac	-	Gm	2021	-	-	-
+track_info/date_without_year.flac	-	-	Spring 2020	-	-	-
+track_info/padded_text.flac	126.50	-	-	House	Padded Album	Spaced comment

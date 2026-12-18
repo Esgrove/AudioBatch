@@ -237,6 +237,7 @@ mod test_identity {
                 crate::audio_files_in(&directory.join("plugin_expected")),
             ),
             ("metadata/", crate::audio_files_in(&directory.join("metadata"))),
+            ("track_info/", crate::audio_files_in(&directory.join("track_info"))),
         ] {
             assert!(!files.is_empty(), "committed fixture collection is missing: {prefix}");
             for path in files {

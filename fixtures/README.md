@@ -29,6 +29,17 @@ It covers major and minor keys, enharmonic sharps and flats, Unicode accidentals
 Camelot and Open Key notation, whitespace, and invalid values.
 The mapping adds a Camelot equivalent for display without changing the original tag spelling.
 
+## Track Information Expectations
+
+`track_info_expected.tsv` lists the tempo, key, year, genre, album, and comment
+that both applications must read from each fixture, with `-` for an absent field.
+The values were written by hand from the tags each fixture was given.
+`track_info/` holds the cases, tagged copies of the tones in MP3, FLAC, AAC M4A, and Ogg Vorbis.
+They cover the TXXX tempo and key frames, a described ID3 comment ahead of the ordinary one,
+tempo text that the strict number rule rejects, the KEY and YEAR fallbacks of INITIALKEY and DATE,
+a date that does not start with a year, and surrounding whitespace.
+`track_info.py` writes the MP3 and FLAC cases with mutagen, and `generate.sh` the M4A and Ogg files with ffmpeg.
+
 ## Source Metric Expectations
 
 `metrics_expected.py` computes the source statistics with NumPy and SciPy, independently of both applications,
@@ -46,7 +57,7 @@ Both modes require jq in the path to format the expected JSON.
 ## Input Identities
 
 `checksums.sha256` records the exact bytes and inventory of the ordinary fixtures,
-real metadata samples, and plugin expected outputs.
+real metadata samples, plugin expected outputs, and track information cases.
 Spectral inputs have their own generator byte check and are not included in this manifest.
 Check it from this directory with `sha256sum --check checksums.sha256`.
 The Rust `test-fixtures` tests also check it, and reject missing expectations or added, removed, or changed audio files.

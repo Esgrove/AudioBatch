@@ -14,7 +14,7 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 record_generation_provenance() {
     printf 'Fixture generator revision: '
     git rev-parse HEAD
-    git status --short -- generate.sh serato_overview.py
+    git status --short -- generate.sh serato_overview.py plugin_expected.py track_info.py
     ffmpeg -version
     uv --version
 }
@@ -122,6 +122,17 @@ generate_processing_fixtures() {
     # The outputs the AudioBatch Test MS plugin in test-plugin/ must produce from the 16-bit tones,
     # computed outside any plugin host.
     uv run --quiet --script plugin_expected.py
+
+    # Copies of the tones whose tags exercise the track information field rules.
+    uv run --quiet --script track_info.py
+    # Tagged AAC and Ogg Vorbis tones among them, for the formats that hold no Serato tags.
+    # ffmpeg writes the Ogg comment as DESCRIPTION, which is the fallback of COMMENT.
+    tone 44100 2 -c:a aac -b:a 128k \
+        -metadata genre="Techno" -metadata album="M4A Album" -metadata date="2021" \
+        -metadata comment="M4A comment" -metadata tmpo="124" track_info/tagged_aac.m4a
+    tone 44100 2 -c:a vorbis -strict experimental \
+        -metadata GENRE="Ambient" -metadata ALBUM="Ogg Album" -metadata DATE="2022-05-01" \
+        -metadata COMMENT="Ogg comment" -metadata BPM="125" -metadata INITIALKEY="Gm" track_info/tagged_vorbis.ogg
 
     # A file with an audio extension that does not contain audio.
     printf 'not audio\n' > broken.wav

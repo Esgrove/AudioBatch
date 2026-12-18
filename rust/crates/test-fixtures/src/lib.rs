@@ -345,9 +345,9 @@ pub fn write_nonfinite_wav(path: &Path, channel: usize, value: f32) {
     std::fs::write(path, bytes).expect("temporary float WAV");
 }
 
-/// Returns true for a file extension of a supported audio format.
+/// Returns true for the file extension of a committed audio fixture, including the Ogg track information case.
 fn is_audio_file(path: &Path) -> bool {
-    const EXTENSIONS: [&str; 8] = ["aif", "aifc", "aiff", "flac", "m4a", "mp3", "wav", "mp4"];
+    const EXTENSIONS: [&str; 9] = ["aif", "aifc", "aiff", "flac", "m4a", "mp3", "ogg", "wav", "mp4"];
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
