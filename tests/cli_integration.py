@@ -696,6 +696,18 @@ class CliIntegration(unittest.TestCase):
         assert list(self.audio.iterdir()) == [source]
         assert self.analyze(source, refresh=True)[0]["peakDbfs"] == -1.0
 
+    def test_eight_bit_source_is_normalized_to_sixteen_bit_output(self) -> None:
+        """Sources below 16 bits are written as 16-bit AIFF at the peak target."""
+        source = self.copy_fixture("sine_stereo_44100_8.wav")
+        result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+        record = json.loads(result.stdout)[0]
+        assert record["peakDbfs"] == -1.0
+        assert record["bitsPerSample"] == 16
+        output = Path(str(record["path"]))
+        info = AIFF(output).info
+        assert info is not None
+        assert info.bits_per_sample == 16
+
     def test_tag_with_a_malformed_frame_keeps_the_readable_frames(self) -> None:
         """A frame that a tag library rejects removes only itself from the normalized output's tags."""
         source = self.audio / "malformed.mp3"
