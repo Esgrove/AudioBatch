@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["mutagen==1.47.0", "psutil"]
+# dependencies = ["mutagen>=1.48.1", "psutil"]
 # ///
 """
 Executable-level CLI contracts shared by both implementations.

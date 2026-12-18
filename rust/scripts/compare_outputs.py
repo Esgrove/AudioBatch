@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["mutagen==1.47.0", "numpy>=2"]
+# dependencies = ["mutagen>=1.48.1", "numpy>=2"]
 # ///
 """
 Compares the files the C++ and the Rust CLI leave behind after normalizing their own copies of the same inputs.

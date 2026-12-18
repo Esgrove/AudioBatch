@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["mutagen==1.47.0"]
+# dependencies = ["mutagen>=1.48.1"]
 # ///
 """
 Generates the normalization fixture collection, which tests normalization and output writing in both applications.

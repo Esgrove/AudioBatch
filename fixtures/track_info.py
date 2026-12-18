@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["mutagen==1.47.0"]
+# dependencies = ["mutagen>=1.48.1"]
 # ///
 """
 Writes the track information field mapping cases into fixtures/track_info/.
