@@ -681,9 +681,21 @@ in its own workspace because the targets build only on nightly.
 - `decode_audio` writes the input to a file whose extension the first byte selects, then decodes and seeks it,
   with bounded file size, channels, sample rate, and decoded frames.
   Ordinary decode errors are accepted outcomes.
+- `geob_frames` reads the input as an MP3, WAV, or AIFF file through the ordered GEOB read and the tag salvage.
+  An unrelated GEOB frame must not change the Serato data, and a frame lofty rejects must not remove another frame.
+- `plugin_data` reads `plugins.json`, `plugin-chain.json`, and chain presets, the hand-editable data files.
+  Accepted files round trip, and VST3 and CLAP state never cross formats.
+- `scan_protocol` reads the scan worker's requests and reply lines, which untrusted plugins can interleave output with.
+- `module_info` reads the `moduleinfo.json` file of an untrusted VST3 bundle.
+- `aiff_writer` writes short blocks through the AIFF writer with a gain,
+  and requires the header and every written sample to match the independently quantized values.
 
-The seeds of each target are in `fuzz/corpus/<target>/`.
-`fuzz.sh` takes the options of `cpp/fuzz.sh` plus `--targets all|parsers|decoder`.
+The library crates expose the private readers that some targets need in a hidden `fuzz_support` module,
+which only the `fuzzing` feature of the fuzz crate builds.
+The seeds of each target are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
+or in `../cpp/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
+`fuzz.sh` takes the options of `cpp/fuzz.sh` plus `--targets all|parsers|decoder`,
+where `parsers` is every target except `decode_audio`.
 New inputs go to `fuzz/scratch/` and crashing inputs to `fuzz/artifacts/`, so the committed corpus never changes.
 Every run uses a five-second timeout, a 128 MiB single-allocation limit, and a 512 MiB RSS limit,
 because a small file can make a decoder allocate a lot,
@@ -693,9 +705,12 @@ and a reduced ASan quarantine keeps the sanitizer's own memory under that limit.
 # Build the targets, replay the corpus, and fuzz each target for 60 seconds
 ./fuzz.sh
 
-# Only replay the corpus, or fuzz only the parser and cache targets
+# Only replay the corpus, or fuzz only the targets other than the decoder
 ./fuzz.sh --replay
 ./fuzz.sh --fuzz --targets parsers --seconds 300
+
+# Fuzz with four jobs per target into a persistent corpus, merging only the inputs that add coverage
+./fuzz.sh --fuzz --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 ```
 
 Add an input that found a bug to the corpus of its target, so the replay keeps checking it.

@@ -49,7 +49,7 @@ OPTIONS: All options are optional
         into the scratch or --corpus directory.
 
     -T | --targets <all|parsers|decoder>
-        Select all targets (default), the Serato/CLI/cache targets, or only decode_audio.
+        Select all targets (default), every target except decode_audio, or only decode_audio.
         Applies to building, replay, and mutation fuzzing. Failures always remain nonzero.
 
     -v | --verbose
@@ -130,9 +130,11 @@ parse_arguments() {
         shift
     done
 
+    # Every target except the decoder, whose known upstream findings keep its CI step non-blocking.
+    PARSER_TARGETS=(serato_tags cli_arguments cache_blobs geob_frames plugin_data scan_protocol module_info aiff_writer)
     case "$TARGET_GROUP" in
-        all) TARGETS=(serato_tags cli_arguments cache_blobs decode_audio) ;;
-        parsers) TARGETS=(serato_tags cli_arguments cache_blobs) ;;
+        all) TARGETS=("${PARSER_TARGETS[@]}" decode_audio) ;;
+        parsers) TARGETS=("${PARSER_TARGETS[@]}") ;;
         decoder) TARGETS=(decode_audio) ;;
         *) print_error_and_exit "--targets must be all, parsers, or decoder." ;;
     esac
