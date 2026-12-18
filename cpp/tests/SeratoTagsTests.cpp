@@ -281,6 +281,21 @@ void SeratoTagsTests::testRealLayouts()
     loop[9] = 250;
     markerRecord(reversedBody, "LOOP", loop);
     expect(!serato::parseMarkers2(markerEnvelope(reversedBody)));
+
+    beginTest("The last of several Markers2 COLOR records is the track colour");
+    juce::MemoryOutputStream colourBody;
+    colourBody.writeByte(1);
+    colourBody.writeByte(1);
+    constexpr std::array<std::uint8_t, 4> firstColour {0, 0x11, 0x22, 0x33};
+    constexpr std::array<std::uint8_t, 4> lastColour {0, 0x44, 0x55, 0x66};
+    markerRecord(colourBody, "COLOR", firstColour);
+    markerRecord(colourBody, "COLOR", lastColour);
+    colourBody.writeByte(0);
+    const auto colours = serato::parseMarkers2(markerEnvelope(colourBody));
+    expect(colours.has_value() && colours->colour.has_value());
+    if (colours && colours->colour) {
+        expect(*colours->colour == juce::Colour::fromRGB(0x44, 0x55, 0x66));
+    }
 }
 
 /// Checks documented wire layouts and fail-closed handling of malformed payloads.
