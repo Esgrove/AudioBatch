@@ -1,0 +1,830 @@
+# Repository tasks for the xtask runner, run with `cargo xtask` or an installed generic `xtask`.
+# Every task calls an existing project script, so the scripts stay authoritative for what each check does,
+# and .agents/commands/all-checks.md stays the authoritative checklist that the all-checks group follows.
+# The audiobatch-xtask crate in rust/crates/xtask registers the builtins that this file refers to.
+
+[settings]
+log_dir = "rust/target/xtask-logs"
+default_group = "check"
+runner = ["cargo", "run", "--quiet", "--package", "audiobatch-xtask", "--"]
+
+# The built-in Rust tasks would run cargo directly, past the scripts and their isolation, so they stay off.
+[rust_preset]
+enabled = false
+
+[flags.major]
+short = "m"
+help = "Bump the major version"
+
+[flags.minor]
+short = "n"
+help = "Bump the minor version"
+
+[flags.commit]
+short = "c"
+help = "Commit the version bump and tag it"
+
+[scopes.audiobatch]
+includes = ["cpp", "rust"]
+
+[scopes.cpp]
+
+[scopes.rust]
+
+[scopes.imagecontrol]
+
+[scopes.shared]
+
+[groups.check]
+help = "Format and lint checks, Rust unit tests, the C++ Debug unit tier, and the ImageControl tests"
+tasks = [
+  "shared-python",
+  "rust-format",
+  "rust-lint",
+  "rust-unit",
+  "cpp-format",
+  "cpp-lint",
+  "cpp-debug-build",
+  "cpp-debug-unit",
+  "image-control-format",
+  "image-control-lint",
+  "image-control-debug",
+]
+
+[groups.test]
+help = "Every Rust test tier, both C++ build types with their unit and integration tiers, and ImageControl"
+tasks = [
+  "rust-unit",
+  "rust-gui-integration",
+  "rust-optimized",
+  "rust-cli-integration",
+  "rust-doc",
+  "cpp-debug-build",
+  "cpp-debug-unit",
+  "cpp-debug-integration",
+  "cpp-release-build",
+  "cpp-release-unit",
+  "cpp-release-integration",
+  "image-control-debug",
+  "image-control-release",
+  "image-control-rust-test",
+]
+
+[groups.audits]
+help = "Miri, fuzz replay and parser fuzzing, RealtimeSanitizer, and the C++ sanitizers"
+tasks = [
+  "rust-miri",
+  "rust-fuzz-replay",
+  "rust-fuzz-parsers",
+  "rust-rtsan",
+  "rust-rtsan-diagnostic",
+  "cpp-asan",
+  "cpp-tsan",
+  "cpp-rtsan",
+  "cpp-fuzz-replay",
+  "cpp-fuzz",
+]
+
+[groups.cross]
+help = "The shared cache, CLI parity, and AAC reconstruction checks of both applications"
+tasks = [
+  "cross-shared-cache",
+  "cross-parity-fixtures",
+  "cross-parity-corpus",
+  "cross-parity-peak-0",
+  "cross-parity-peak-1",
+  "cross-parity-lufs-14",
+  "cross-parity-lufs-23",
+  "cross-aac-reconstruction",
+]
+
+[groups.coverage]
+help = "Code coverage of both applications"
+tasks = ["rust-coverage", "cpp-coverage"]
+
+[groups.fuzz]
+help = "Fuzz every Rust target and C++ harness for a minute each"
+tasks = ["rust-fuzz-replay", "rust-fuzz-parsers", "rust-fuzz-decoder", "cpp-fuzz-replay", "cpp-fuzz"]
+
+[groups.mutants]
+help = "Mutation testing of the selected Rust logic"
+tasks = ["rust-mutants"]
+
+[groups.deny]
+help = "Dependency license and advisory audit"
+tasks = ["rust-deny"]
+
+[groups.all-checks]
+help = "Every check that .agents/commands/all-checks.md lists, without fixing anything"
+fail_fast = false
+tasks = [
+  "shared-python",
+  "shared-actionlint",
+  "shared-expectations",
+  "rust-format",
+  "rust-lint",
+  "rust-package",
+  "rust-snapshot-build",
+  "rust-unit",
+  "rust-gui-integration",
+  "rust-optimized",
+  "rust-cli-integration",
+  "rust-doc",
+  "rust-decoder-regressions",
+  "rust-deny",
+  "rust-miri",
+  "rust-fuzz-replay",
+  "rust-fuzz-parsers",
+  "rust-fuzz-decoder",
+  "rust-rtsan",
+  "rust-rtsan-diagnostic",
+  "rust-coverage",
+  "cpp-format",
+  "cpp-lint",
+  "cpp-debug-package",
+  "cpp-debug-build",
+  "cpp-debug-unit",
+  "cpp-debug-integration",
+  "cpp-release-package",
+  "cpp-release-build",
+  "cpp-release-unit",
+  "cpp-release-integration",
+  "cpp-asan",
+  "cpp-tsan",
+  "cpp-rtsan",
+  "cpp-fuzz-replay",
+  "cpp-fuzz",
+  "cpp-coverage",
+  "cross-shared-cache",
+  "cross-parity-fixtures",
+  "cross-parity-corpus",
+  "cross-parity-peak-0",
+  "cross-parity-peak-1",
+  "cross-parity-lufs-14",
+  "cross-parity-lufs-23",
+  "cross-aac-reconstruction",
+  "image-control-format",
+  "image-control-lint",
+  "image-control-debug",
+  "image-control-release",
+  "image-control-sanitizers",
+  "image-control-coverage",
+  "image-control-rust-lint",
+  "image-control-rust-test",
+]
+
+[groups.prerequisites]
+help = "Build the test plugin and find the normalization corpus and the C++ executables that other tasks need"
+tasks = ["normalization-corpus", "test-plugin", "cpp-artifacts"]
+
+[groups.bump]
+help = "Bump the versions of both applications and the test plugin with bump-version.sh"
+tasks = ["bump-versions"]
+
+[groups.update]
+help = "Update the lockfiles within the current requirements, then run the check group"
+tasks = [
+  "update-lockfiles",
+  "shared-python",
+  "rust-format",
+  "rust-lint",
+  "rust-unit",
+  "cpp-format",
+  "cpp-lint",
+  "cpp-debug-build",
+  "cpp-debug-unit",
+  "image-control-format",
+  "image-control-lint",
+  "image-control-debug",
+]
+
+# Shared tooling
+
+[tasks.shared-python]
+label = "Python formatting, lints, and types"
+priority = 1
+scopes = ["shared"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [
+  { argv = ["uv", "run", "--frozen", "ruff", "format", "--check"] },
+  { argv = ["uv", "run", "--frozen", "ruff", "check"] },
+  { argv = ["uv", "run", "--frozen", "ty", "check"] },
+]
+
+[tasks.shared-actionlint]
+label = "GitHub workflow lints"
+priority = 1
+scopes = ["shared"]
+skip_if_missing = { name = "actionlint", hint = "Install it with: brew install actionlint" }
+command = ["actionlint"]
+
+[tasks.shared-expectations]
+label = "Independent spectrogram and source-metric expectations"
+priority = 3
+scopes = ["shared"]
+require_commands = [
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+  { name = "jq", hint = "Install it with: brew install jq" },
+]
+commands = [
+  { argv = ["uv", "run", "--script", "fixtures/spectrogram_expected.py", "--check"] },
+  { argv = ["uv", "run", "--script", "fixtures/metrics_expected.py", "--check"] },
+]
+
+[tasks.update-lockfiles]
+label = "Lockfile updates within the current requirements"
+priority = 1
+scopes = ["rust", "shared"]
+locks = ["cargo-target"]
+require_commands = [
+  { name = "cargo", hint = "Install Rust with rustup" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+notes = ["Incompatible upgrades stay with /update-deps and /update-gpui-kit, because of the coordinated pins"]
+commands = [
+  { argv = ["cargo", "update"] },
+  { argv = ["cargo", "update", "--manifest-path", "rust/fuzz/Cargo.toml"] },
+  { argv = ["uv", "lock", "--upgrade"] },
+]
+
+[tasks.bump-versions]
+label = "Version bump of both applications and the test plugin"
+priority = 1
+flags = ["major", "minor", "commit"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+notes = ["The workspace, CMake, and test plugin versions changed, and both lockfiles were refreshed"]
+command = [
+  "bash",
+  "-c",
+  'arguments=(); [ "$XTASK_FLAG_MAJOR" = 1 ] && arguments+=(--major); [ "$XTASK_FLAG_MINOR" = 1 ] && arguments+=(--minor); [ "$XTASK_FLAG_COMMIT" = 1 ] && arguments+=(--commit); exec ./bump-version.sh "${arguments[@]}"',
+]
+
+# Builtins of the audiobatch-xtask crate
+
+[tasks.normalization-corpus]
+label = "Normalization corpus availability"
+priority = 1
+scopes = ["rust"]
+builtin = "normalization-corpus"
+
+[tasks.test-plugin]
+label = "JUCE test VST3"
+priority = 2
+scopes = ["rust"]
+locks = ["test-plugin"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+notes = ["Test plugin: test-plugin/cmake-build-release"]
+builtin = "test-plugin"
+
+[tasks.cpp-artifacts]
+label = "C++ Release executables"
+priority = 1
+scopes = ["audiobatch"]
+builtin = "cpp-artifacts"
+
+# Rust application
+
+[tasks.rust-format]
+label = "Rust formatting"
+priority = 1
+scopes = ["rust"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+command = ["bash", "format.sh", "rust", "--check"]
+
+[tasks.rust-lint]
+label = "Rust lints"
+priority = 2
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+command = ["bash", "lint.sh", "rust", "--check"]
+
+[tasks.rust-package]
+label = "Rust Debug and Release packages"
+priority = 3
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+notes = ["Rust binaries: rust/audiobatch-rs and the AudioBatchRs app or executable"]
+commands = [{ argv = ["bash", "build.sh", "--debug"], cwd = "rust" }, { argv = ["bash", "build.sh"], cwd = "rust" }]
+
+[tasks.rust-snapshot-build]
+label = "Rust GUI snapshot feature build"
+priority = 3
+scopes = ["rust"]
+platforms = ["macos"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+command = ["cargo", "build", "-p", "audiobatch-gui", "--features", "snapshot"]
+
+[tasks.rust-unit]
+label = "Rust unit tests"
+priority = 4
+scopes = ["rust"]
+deps = ["test-plugin", "normalization-corpus"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+commands = [{ argv = ["bash", "test.sh", "--unit"], cwd = "rust" }]
+
+[tasks.rust-gui-integration]
+label = "Rust driven GUI integration tests"
+priority = 5
+scopes = ["rust"]
+deps = ["test-plugin", "normalization-corpus"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+notes = ["Rust integration diagnostics: rust/target/integration-artifacts"]
+commands = [{ argv = ["bash", "test.sh", "--gui-integration"], cwd = "rust" }]
+
+[tasks.rust-optimized]
+label = "Rust optimized core tests"
+priority = 5
+scopes = ["rust"]
+deps = ["test-plugin", "normalization-corpus"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+commands = [{ argv = ["bash", "test.sh", "--optimized"], cwd = "rust" }]
+
+[tasks.rust-cli-integration]
+label = "Rust CLI integration contracts"
+priority = 5
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+notes = ["Rust integration diagnostics: rust/target/integration-artifacts"]
+commands = [{ argv = ["bash", "test.sh", "--cli-integration"], cwd = "rust" }]
+
+[tasks.rust-doc]
+label = "Rust documentation tests"
+priority = 5
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+commands = [{ argv = ["bash", "test.sh", "--doc"], cwd = "rust" }]
+
+[tasks.rust-decoder-regressions]
+label = "Rust decoder panic regressions"
+priority = 5
+scopes = ["rust"]
+locks = ["rust-fuzz-target"]
+require_commands = [{ name = "rustup", hint = "Install Rust with rustup and add the nightly toolchain" }]
+commands = [
+  { argv = [
+    "cargo",
+    "+nightly",
+    "test",
+    "--manifest-path",
+    "fuzz/Cargo.toml",
+    "--target-dir",
+    "fuzz/target",
+    "--test",
+    "decoder_regressions",
+  ], cwd = "rust" },
+]
+
+[tasks.rust-deny]
+label = "Rust dependency audit"
+priority = 2
+scopes = ["rust"]
+skip_if_missing = { name = "cargo-deny", hint = "Install it with: cargo install --locked cargo-deny" }
+commands = [{ argv = ["bash", "test.sh", "--audit"], cwd = "rust" }]
+
+[tasks.rust-miri]
+label = "Rust Miri"
+priority = 6
+scopes = ["rust"]
+platforms = ["macos"]
+locks = ["rust-miri-target"]
+require_commands = [{ name = "rustup", hint = "Install nightly with: rustup toolchain install nightly --component miri,rust-src" }]
+commands = [{ argv = ["bash", "miri.sh"], cwd = "rust" }]
+
+[tasks.rust-fuzz-replay]
+label = "Rust fuzz target build and corpus replay"
+priority = 6
+scopes = ["rust"]
+platforms = ["macos"]
+locks = ["rust-fuzz-target"]
+require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
+notes = ["Rust fuzz findings: rust/fuzz/artifacts"]
+commands = [
+  { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "rust" },
+  { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "rust" },
+]
+
+[tasks.rust-fuzz-parsers]
+label = "Rust parser fuzzing"
+priority = 6
+scopes = ["rust"]
+platforms = ["macos"]
+deps = ["rust-fuzz-replay"]
+locks = ["rust-fuzz-target"]
+require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
+notes = ["Rust fuzz findings: rust/fuzz/artifacts"]
+commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "parsers", "--seconds", "60"], cwd = "rust" }]
+
+[tasks.rust-fuzz-decoder]
+label = "Rust decoder fuzzing diagnostic"
+priority = 7
+scopes = ["rust"]
+platforms = ["macos"]
+deps = ["rust-fuzz-replay"]
+after = ["rust-fuzz-parsers"]
+locks = ["rust-fuzz-target"]
+require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
+notes = ["Known Symphonia findings make this a diagnostic, see the rust/README.md fuzzing section"]
+commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "decoder", "--seconds", "60"], cwd = "rust" }]
+
+[tasks.rust-rtsan]
+label = "Rust RealtimeSanitizer first-party callbacks"
+priority = 6
+scopes = ["rust"]
+platforms = ["macos"]
+locks = ["rust-rtsan-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["Rust RealtimeSanitizer reports: rust/target/rtsan/artifacts/first-party"]
+commands = [{ argv = ["bash", "rtsan.sh", "--skip-native", "--artifacts", "target/rtsan/artifacts/first-party"], cwd = "rust" }]
+
+[tasks.rust-rtsan-diagnostic]
+label = "Rust RealtimeSanitizer known blockers"
+priority = 7
+scopes = ["rust"]
+platforms = ["macos"]
+after = ["rust-rtsan"]
+locks = ["rust-rtsan-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["BLOCKED audits verify known dependency findings and are not clean results"]
+commands = [{ argv = ["bash", "rtsan.sh", "--diagnostic"], cwd = "rust" }]
+
+[tasks.rust-coverage]
+label = "Rust coverage"
+priority = 8
+scopes = ["rust"]
+deps = ["test-plugin"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo-llvm-cov", hint = "Install it with: cargo install --locked cargo-llvm-cov" }]
+notes = ["Rust LCOV report: rust/target/llvm-cov"]
+commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "rust" }]
+
+[tasks.rust-mutants]
+label = "Rust mutation testing"
+priority = 8
+scopes = ["rust"]
+require_commands = [{ name = "cargo-mutants", hint = "Install it with: cargo install --locked cargo-mutants" }]
+notes = ["Mutation results: rust/target/mutants/mutants.out"]
+commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
+
+# C++ application
+
+[tasks.cpp-format]
+label = "C++ formatting"
+priority = 1
+scopes = ["cpp"]
+require_commands = [{ name = "clang-format", hint = "Install it with: brew install clang-format" }]
+command = ["bash", "format.sh", "cpp", "--check"]
+
+[tasks.cpp-lint]
+label = "C++ clang-tidy"
+priority = 2
+scopes = ["cpp"]
+locks = ["cpp-debug"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "lint.sh", "--prepare", "--build-type", "Debug", "--check"], cwd = "cpp" }]
+
+[tasks.cpp-debug-package]
+label = "C++ Debug packages"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-debug"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "build.sh", "--build-type", "Debug"], cwd = "cpp" }]
+
+[tasks.cpp-debug-build]
+label = "C++ Debug test build"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-debug"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--build-only"], cwd = "cpp" }]
+
+[tasks.cpp-debug-unit]
+label = "C++ Debug unit tests"
+priority = 4
+scopes = ["cpp"]
+deps = ["cpp-debug-build"]
+locks = ["cpp-debug"]
+require_commands = [{ name = "ctest", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--unit", "--no-build"], cwd = "cpp" }]
+
+[tasks.cpp-debug-integration]
+label = "C++ Debug integration tests"
+priority = 5
+scopes = ["cpp"]
+deps = ["cpp-debug-build"]
+locks = ["cpp-debug", "desktop-gui"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--integration", "--no-build"], cwd = "cpp" }]
+
+[tasks.cpp-release-package]
+label = "C++ Release packages"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-release"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "build.sh", "--build-type", "Release"], cwd = "cpp" }]
+
+[tasks.cpp-release-build]
+label = "C++ Release test build"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-release"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--build-only"], cwd = "cpp" }]
+
+[tasks.cpp-release-unit]
+label = "C++ Release unit tests"
+priority = 4
+scopes = ["cpp"]
+deps = ["cpp-release-build"]
+locks = ["cpp-release"]
+require_commands = [{ name = "ctest", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--unit", "--no-build"], cwd = "cpp" }]
+
+[tasks.cpp-release-integration]
+label = "C++ Release integration tests"
+priority = 5
+scopes = ["cpp"]
+deps = ["cpp-release-build"]
+locks = ["cpp-release", "desktop-gui"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--integration", "--no-build"], cwd = "cpp" }]
+
+[tasks.cpp-asan]
+label = "C++ AddressSanitizer and UndefinedBehaviorSanitizer"
+priority = 6
+scopes = ["cpp"]
+locks = ["cpp-asan"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "sanitize.sh"], cwd = "cpp" }]
+
+[tasks.cpp-tsan]
+label = "C++ ThreadSanitizer"
+priority = 6
+scopes = ["cpp"]
+platforms = ["macos"]
+locks = ["cpp-tsan"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "sanitize.sh", "--thread"], cwd = "cpp" }]
+
+[tasks.cpp-rtsan]
+label = "C++ RealtimeSanitizer and its lints"
+priority = 6
+scopes = ["cpp"]
+platforms = ["macos"]
+locks = ["cpp-rtsan"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["C++ RealtimeSanitizer reports: cpp/cmake-build-mac-rtsan/realtime-artifacts"]
+commands = [
+  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "cpp" },
+  { argv = ["bash", "lint.sh", "--check", "--build-dir", "cmake-build-mac-rtsan"], cwd = "cpp" },
+]
+
+[tasks.cpp-fuzz-replay]
+label = "C++ fuzz harness build, lints, and corpus replay"
+priority = 6
+scopes = ["cpp"]
+platforms = ["macos"]
+locks = ["cpp-fuzz"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["C++ fuzz findings: cpp/fuzz-artifacts"]
+commands = [
+  { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "cpp" },
+  { argv = ["bash", "lint.sh", "--check", "--fuzz"], cwd = "cpp" },
+  { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "cpp" },
+]
+
+[tasks.cpp-fuzz]
+label = "C++ harness fuzzing"
+priority = 6
+scopes = ["cpp"]
+platforms = ["macos"]
+deps = ["cpp-fuzz-replay"]
+locks = ["cpp-fuzz"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["C++ fuzz findings: cpp/fuzz-artifacts"]
+commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--seconds", "60"], cwd = "cpp" }]
+
+[tasks.cpp-coverage]
+label = "C++ coverage"
+priority = 8
+scopes = ["cpp"]
+platforms = ["macos"]
+locks = ["cpp-coverage", "desktop-gui"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+notes = ["C++ LCOV report: cpp/cmake-build-mac-coverage/coverage"]
+commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "cpp" }]
+
+# Checks across both applications
+
+[tasks.cross-shared-cache]
+label = "Shared cache with the C++ tests"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts"]
+after = ["cpp-release-build"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_TESTS = "${AUDIOBATCH_CPP_TESTS}" }
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+commands = [
+  { argv = [
+    "cargo",
+    "test",
+    "--release",
+    "-p",
+    "audiobatch-core",
+    "--test",
+    "shared_cache",
+    "--",
+    "--nocapture",
+  ], cwd = "rust" },
+]
+
+[tasks.cross-parity-fixtures]
+label = "CLI parity on the fixtures"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts"]
+after = ["cpp-release-package"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [{ argv = ["bash", "scripts/parity.sh", "--release", "../fixtures"], cwd = "rust" }]
+
+[tasks.cross-parity-corpus]
+label = "CLI parity on the normalization corpus"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts", "normalization-corpus"]
+after = ["cross-parity-fixtures"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [{ argv = ["bash", "scripts/parity.sh", "--release", "../fixtures/normalization"], cwd = "rust" }]
+
+[tasks.cross-parity-peak-0]
+label = "Normalization parity at 0 dBFS peak"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts", "normalization-corpus"]
+after = ["cross-parity-corpus"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [
+  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--peak", "0", "../fixtures/normalization"], cwd = "rust" },
+]
+
+[tasks.cross-parity-peak-1]
+label = "Normalization parity at -1 dBFS peak"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts", "normalization-corpus"]
+after = ["cross-parity-peak-0"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [
+  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--peak", "-1", "../fixtures/normalization"], cwd = "rust" },
+]
+
+[tasks.cross-parity-lufs-14]
+label = "Normalization parity at -14 LUFS"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts", "normalization-corpus"]
+after = ["cross-parity-peak-1"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [
+  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--lufs", "-14", "../fixtures/normalization"], cwd = "rust" },
+]
+
+[tasks.cross-parity-lufs-23]
+label = "Normalization parity at -23 LUFS"
+priority = 9
+scopes = ["audiobatch"]
+deps = ["cpp-artifacts", "normalization-corpus"]
+after = ["cross-parity-lufs-14"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+commands = [
+  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--lufs", "-23", "../fixtures/normalization"], cwd = "rust" },
+]
+
+[tasks.cross-aac-reconstruction]
+label = "macOS AAC reconstruction of both CLIs"
+priority = 9
+scopes = ["audiobatch"]
+platforms = ["macos"]
+deps = ["cpp-artifacts"]
+locks = ["cargo-target"]
+env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+require_commands = [
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+  { name = "ffmpeg", hint = "Install it with: brew install ffmpeg" },
+  { name = "ffprobe", hint = "Install it with: brew install ffmpeg" },
+  { name = "afconvert", hint = "It comes with macOS" },
+]
+commands = [
+  { argv = ["cargo", "build", "--release", "-p", "audiobatch-cli"], cwd = "rust" },
+  { argv = [
+    "bash",
+    "-c",
+    'exec uv run --script scripts/test_aac_reconstruction.py --cpp-cli "$AUDIOBATCH_CPP_CLI" --rust-cli "$PWD/target/release/audiobatch-rs"',
+  ], cwd = "rust" },
+]
+
+# ImageControl plugin
+
+[tasks.image-control-format]
+label = "ImageControl formatting"
+priority = 1
+scopes = ["imagecontrol"]
+require_commands = [{ name = "clang-format", hint = "Install it with: brew install clang-format" }]
+command = ["bash", "format.sh", "image-control", "--check"]
+
+[tasks.image-control-lint]
+label = "ImageControl lints"
+priority = 2
+scopes = ["imagecontrol"]
+after = ["image-control-debug", "image-control-sanitizers"]
+locks = ["image-control-debug", "cargo-target"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+command = ["bash", "lint.sh", "image-control", "--check"]
+
+[tasks.image-control-debug]
+label = "ImageControl Debug build and tests"
+priority = 3
+scopes = ["imagecontrol"]
+locks = ["image-control-debug"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "build.sh", "--test", "--build-type", "Debug"], cwd = "image-control-plugin" }]
+
+[tasks.image-control-release]
+label = "ImageControl Release build, tests, and pluginval"
+priority = 3
+scopes = ["imagecontrol"]
+locks = ["image-control-release"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "build.sh", "--test", "--validate", "--build-type", "Release"], cwd = "image-control-plugin" }]
+
+[tasks.image-control-sanitizers]
+label = "ImageControl sanitizers"
+priority = 6
+scopes = ["imagecontrol"]
+platforms = ["macos"]
+locks = ["image-control-sanitizers"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+commands = [
+  { argv = ["bash", "sanitize.sh"], cwd = "image-control-plugin" },
+  { argv = ["bash", "sanitize.sh", "--thread"], cwd = "image-control-plugin" },
+  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "image-control-plugin" },
+]
+
+[tasks.image-control-coverage]
+label = "ImageControl coverage"
+priority = 8
+scopes = ["imagecontrol"]
+platforms = ["macos"]
+locks = ["image-control-coverage"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "image-control-plugin" }]
+
+[tasks.image-control-rust-lint]
+label = "ImageControl RS formatting and lints"
+priority = 2
+scopes = ["imagecontrol"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+commands = [
+  { argv = ["bash", "format.sh", "--check"], cwd = "image-control-plugin/rust" },
+  { argv = ["bash", "lint.sh", "--check"], cwd = "image-control-plugin/rust" },
+]
+
+[tasks.image-control-rust-test]
+label = "ImageControl RS tests"
+priority = 4
+scopes = ["imagecontrol"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+commands = [{ argv = ["bash", "test.sh"], cwd = "image-control-plugin/rust" }]
