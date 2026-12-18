@@ -501,6 +501,10 @@ impl Markers {
             .copied()
             .filter(|byte| !byte.is_ascii_whitespace() && *byte != b'\x0b')
             .collect();
+        // Padding is canonical only when it completes a group of four characters.
+        if cleaned.contains(&b'=') && !cleaned.len().is_multiple_of(4) {
+            return Err(MarkersError::Base64(base64::DecodeError::InvalidPadding));
+        }
         match cleaned.len() % 4 {
             1 => cleaned.extend_from_slice(b"A=="),
             2 => cleaned.extend_from_slice(b"=="),
@@ -974,6 +978,13 @@ mod test_markers_parse {
             b"\x01\x01AQEAA\0",
         ] {
             assert_eq!(Markers::parse(data).expect("valid envelope"), []);
+        }
+    }
+
+    #[test]
+    fn rejects_padding_that_does_not_complete_a_group() {
+        for data in [b"\x01\x01AQEAAB=\0".as_slice(), b"\x01\x01AQEA=\0"] {
+            assert!(matches!(Markers::parse(data), Err(MarkersError::Base64(_))), "{data:?}");
         }
     }
 
