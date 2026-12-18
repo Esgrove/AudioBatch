@@ -1,0 +1,1 @@
+{"version": 2, "slots": [{"plugin": {"name": "Clap", "vendor": "Vendor", "class_id": "com.example.clap", "bundle": "Example.clap", "format": "CLAP"}, "enabled": true, "component_state": "AQID", "controller_state": ""}]}

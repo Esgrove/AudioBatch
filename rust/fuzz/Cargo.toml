@@ -57,6 +57,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "plugin_data"
+path = "fuzz_targets/plugin_data.rs"
+test = false
+doc = false
+bench = false
+
 # Regression tests exercise exactly the arithmetic checks used by cargo-fuzz.
 [profile.dev]
 overflow-checks = true
