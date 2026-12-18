@@ -43,6 +43,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 TONE = "sine_stereo_44100_16.wav"
 TIMEOUT_SECONDS = 30
 ID3_COMPRESSION_FLAG = 0x08
+INTERRUPTED_EXIT_CODE = 130
+PLUGIN_SCAN_COPIES = 6
 FIELDS = [
     "path",
     "name",
@@ -707,6 +709,56 @@ class CliIntegration(unittest.TestCase):
         info = AIFF(output).info
         assert info is not None
         assert info.bits_per_sample == 16
+
+    def configure_plugin_scan_folder(self, folder: Path) -> None:
+        """Point the rescan of the CLI under test at a single custom VST3 folder in its own storage format."""
+        if self.executable.name.startswith("audiobatch-rs"):
+            known = self.storage / "AudioBatch-rs/plugins.json"
+            known.parent.mkdir(parents=True, exist_ok=True)
+            known.write_text(json.dumps({"custom_folders": [str(folder)]}), encoding="utf-8")
+            return
+        settings = self.storage / "AudioBatch/settings/AudioBatch.settings"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n<PROPERTIES>\n'
+            f'  <VALUE name="lastPluginScanPath_VST3" val={quoteattr(str(folder))}/>\n</PROPERTIES>\n',
+            encoding="utf-8",
+        )
+
+    def test_interrupted_plugin_rescan_exits_with_interrupted_status(self) -> None:
+        """Ctrl-C during a rescan stops between bundles, saves the partial list, and exits with 130."""
+        if self.test_plugin is None:
+            self.skipTest("Pass --test-plugin to scan the AudioBatch Test MS bundle")
+        folder = self.root / "plugins"
+        # Several copies keep the scan running long enough for the interruption to land between bundles.
+        for index in range(PLUGIN_SCAN_COPIES):
+            shutil.copytree(self.test_plugin, folder / f"AudioBatch Test MS {index}.vst3")
+        self.configure_plugin_scan_folder(folder)
+        environment = os.environ.copy()
+        environment.update(AUDIOBATCH_DATA_ROOT=str(self.storage), NO_COLOR="1", TERM="dumb")
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+        with subprocess.Popen(  # noqa: S603
+            [str(self.executable), "list", "--rescan"],
+            cwd=self.root,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            creationflags=flags,
+        ) as child:
+            deadline = time.monotonic() + TIMEOUT_SECONDS
+            # The scan has begun once the worker process that loads the bundles is running.
+            while child.poll() is None and not psutil.Process(child.pid).children():
+                if time.monotonic() >= deadline:
+                    child.kill()
+                    self.fail("The rescan did not start a scan worker")
+                threading.Event().wait(0.005)
+            assert child.poll() is None, "The rescan completed before the interruption"
+            child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            stdout, stderr = child.communicate(timeout=TIMEOUT_SECONDS)
+        assert child.returncode == INTERRUPTED_EXIT_CODE, stderr
+        assert "Interrupted. Plugin scan cancelled." in stderr
+        assert stdout == ""
 
     def test_tag_with_a_malformed_frame_keeps_the_readable_frames(self) -> None:
         """A frame that a tag library rejects removes only itself from the normalized output's tags."""
