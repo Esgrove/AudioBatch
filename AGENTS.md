@@ -219,7 +219,8 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Each project workflow uses one macOS and one Windows suite, with Debug, Release, and audits as sequential steps.
   Its platform matrix admits one runner at a time to limit public-runner concurrency.
   Formatting and independent fixture checks share one runner, while parity keeps its own runner.
-  New commits cancel superseded runs of the same workflow and branch.
+  New commits cancel superseded runs of the same workflow and branch,
+  except for the fuzz campaign, because a cancelled campaign loses the corpus it grew.
   `.github/workflows/cpp.yml` builds and checks the C++ project, and `rust.yml` the Rust application.
   Their path filters include their own project, fixtures, the test plugin, assets, shared shell helpers,
   the root `tests/` scripts, and their workflow files, and exclude Markdown-only changes.
@@ -237,6 +238,12 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Explicitly non-blocking decoder mutation steps retain their outcomes, summaries, and diagnostic artifacts.
   Its path filters also include the C++ fuzz corpus that the Rust fuzz job replays.
   Its Windows suite downloads the LFS fixtures and requires the full normalization corpus.
+  `fuzz.yml` runs a weekly fuzz campaign of both applications on macOS, and on demand with its time, job,
+  and Rust target inputs.
+  It continues from the minimized corpora of the last successful run on `main`,
+  fuzzes the Rust parser targets and both C++ harnesses as required steps,
+  and the Rust decoder as a non-blocking step.
+  It uploads the grown corpora after a successful run on `main`, and the crashing inputs after a failure.
   `parity.yml` compares the levels both CLIs report and the files they write when normalizing,
   downloading the LFS fixtures for the macOS CLI comparison.
   It also runs the shared-cache tests in both directions.

@@ -1,0 +1,174 @@
+name: Fuzz
+
+# A weekly fuzzing campaign of both applications that grows a persisted corpus.
+# Each run continues from the minimized corpora that the last successful run on main uploaded,
+# which the Rust targets and the C++ harnesses keep separately.
+on:
+  schedule:
+    - cron: "17 3 * * 6"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Fuzzing time per target in seconds"
+        type: number
+        default: 600
+      jobs:
+        description: "Parallel libFuzzer jobs per target"
+        type: number
+        default: 3
+      targets:
+        description: "Rust target group"
+        type: choice
+        options:
+          - all
+          - parsers
+          - decoder
+        default: all
+
+permissions:
+  contents: read
+  actions: read
+
+# A cancelled campaign loses the corpus it grew, so a new run waits for the previous one instead.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CLICOLOR_FORCE: "1"
+  # Override target-cpu=native from .cargo/config.toml, since runners have varying CPU capabilities.
+  RUSTFLAGS: ""
+  FUZZ_SECONDS: ${{ inputs.seconds || 600 }}
+  FUZZ_JOBS: ${{ inputs.jobs || 3 }}
+  RUST_TARGETS: ${{ inputs.targets || 'all' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  campaign:
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      # The C++ harnesses build with the JUCE submodule.
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Set up nightly Rust
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
+      - name: Install LLVM and Ninja
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install llvm ninja
+
+      # A first run, an expired artifact, or a failed download starts from the committed seeds only.
+      - name: Restore the corpora of the last successful run on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus/rust" "$RUNNER_TEMP/corpus/cpp"
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow fuzz.yml --branch main --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -z "$run_id" ]; then
+            echo "::notice::No earlier successful campaign, starting from the committed seeds."
+            exit 0
+          fi
+          for project in rust cpp; do
+            if ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "fuzz-corpus-$project" \
+              --dir "$RUNNER_TEMP/corpus/$project"; then
+              echo "::warning::Could not restore the $project corpus of run $run_id, starting from the committed seeds."
+            fi
+          done
+
+      - name: Build the Rust fuzz targets
+        working-directory: rust
+        run: ./fuzz.sh --build-only
+
+      - name: Build the C++ fuzz harnesses
+        working-directory: cpp
+        run: ./fuzz.sh --build-only
+
+      - name: Replay the committed Rust corpora
+        working-directory: rust
+        run: ./fuzz.sh --no-build --replay --targets "$RUST_TARGETS"
+
+      - name: Replay the committed C++ corpora
+        if: ${{ !cancelled() }}
+        working-directory: cpp
+        run: ./fuzz.sh --no-build --replay
+
+      # New inputs that add coverage merge into the persisted corpus, never into the committed one.
+      - name: Fuzz the Rust parser targets (required)
+        if: ${{ !cancelled() && env.RUST_TARGETS != 'decoder' }}
+        working-directory: rust
+        run: |
+          ./fuzz.sh --no-build --fuzz --targets parsers --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+            --corpus "$RUNNER_TEMP/corpus/rust" --minimize
+
+      # Both harnesses read the seeds and dictionaries shared with the Rust targets,
+      # so both implementations get the same campaign.
+      - name: Fuzz the C++ harnesses (required)
+        if: ${{ !cancelled() }}
+        working-directory: cpp
+        run: |
+          ./fuzz.sh --no-build --fuzz --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+            --corpus "$RUNNER_TEMP/corpus/cpp" --minimize
+
+      # Mutations keep finding variants of the known Symphonia overflows that rust/README.md describes,
+      # so this step reports its outcome without failing the campaign.
+      - name: Fuzz the Rust decoder (non-blocking)
+        id: decoder
+        if: ${{ !cancelled() && env.RUST_TARGETS != 'parsers' }}
+        continue-on-error: true
+        working-directory: rust
+        run: |
+          ./fuzz.sh --no-build --fuzz --targets decoder --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+            --corpus "$RUNNER_TEMP/corpus/rust" --minimize
+
+      - name: Summarize the decoder outcome
+        if: ${{ !cancelled() && steps.decoder.outcome != 'skipped' }}
+        env:
+          DECODER_OUTCOME: ${{ steps.decoder.outcome }}
+        run: echo "Rust decoder fuzzing outcome is $DECODER_OUTCOME." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the Rust corpus
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-corpus-rust
+          path: ${{ runner.temp }}/corpus/rust
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Upload the C++ corpus
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-corpus-cpp
+          path: ${{ runner.temp }}/corpus/cpp
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Upload crashing inputs
+        if: ${{ failure() || steps.decoder.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-findings
+          path: |
+            rust/fuzz/artifacts
+            cpp/fuzz-artifacts
+          if-no-files-found: ignore
