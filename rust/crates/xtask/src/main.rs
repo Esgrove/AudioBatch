@@ -12,6 +12,7 @@ use std::process::ExitCode;
 
 use cli_tools_xtask::Runner;
 
+/// Runs the tasks the command line selects and returns the run result as the exit status.
 fn main() -> ExitCode {
     runner().run()
 }

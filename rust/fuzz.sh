@@ -179,10 +179,10 @@ set_corpus_directories() {
     CORPUS=("corpus/$1")
     case "$1" in
         serato_tags)
-            CORPUS+=("../../cpp/tests/fuzz/corpus/SeratoTagFuzzer")
+            CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/SeratoTagFuzzer")
             ;;
         cli_arguments)
-            CORPUS+=("../../cpp/tests/fuzz/corpus/CliArgumentsFuzzer")
+            CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/CliArgumentsFuzzer")
             ;;
     esac
 }
@@ -190,9 +190,10 @@ set_corpus_directories() {
 # Sets DICTIONARY to the -dict option of a target, or leaves it empty when the target has no dictionary.
 # The targets that share a C++ harness input layout use its dictionary beside the shared corpus.
 set_dictionary() {
+    local dictionary_file
     case "$1" in
-        serato_tags) dictionary_file="../../cpp/tests/fuzz/dictionaries/SeratoTagFuzzer.dict" ;;
-        cli_arguments) dictionary_file="../../cpp/tests/fuzz/dictionaries/CliArgumentsFuzzer.dict" ;;
+        serato_tags) dictionary_file="$REPO_ROOT/cpp/tests/fuzz/dictionaries/SeratoTagFuzzer.dict" ;;
+        cli_arguments) dictionary_file="$REPO_ROOT/cpp/tests/fuzz/dictionaries/CliArgumentsFuzzer.dict" ;;
         *) dictionary_file="dictionaries/$1.dict" ;;
     esac
     DICTIONARY=()
