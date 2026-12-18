@@ -28,8 +28,8 @@ const ARTIST: &str = "Fuzz Artist";
 /// A valid Serato Autotags payload, whose parsed kind an unrelated GEOB must not change.
 const AUTOTAGS_PAYLOAD: &[u8] = b"\x01\x01128.00\x00-3.257\x000.000\x00";
 
-/// Reads arbitrary bytes as the ordered GEOB read and the frame salvage do, then checks two invariants
-/// on `ID3v2.4` tags built around the same bytes.
+/// Reads arbitrary bytes as the ordered GEOB read and the frame salvage do,
+/// then checks two invariants on `ID3v2.4` tags built around the same bytes.
 ///
 /// The first byte chooses the container and the id and flags of the arbitrary frame.
 /// An unrelated GEOB frame, whose body is the remaining bytes, never changes the Serato data read next to it,
