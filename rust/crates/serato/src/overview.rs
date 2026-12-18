@@ -295,3 +295,54 @@ mod test_cache_representation {
         assert_eq!(overview(MAXIMUM_SLICES + 1).serialize(), Vec::<u8>::new());
     }
 }
+
+#[cfg(test)]
+mod test_overview_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn cache_representation_round_trips(slices in prop::collection::vec(any::<Slice>(), 1..300)) {
+            let overview = Overview::from_slices(slices);
+            let bytes = overview.serialize();
+            let restored = Overview::deserialize(&bytes);
+            prop_assert_eq!(restored.as_ref(), Some(&overview));
+            prop_assert_eq!(restored.map(|restored| restored.serialize()), Some(bytes));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn parsed_payloads_keep_every_slice(slices in prop::collection::vec(any::<Slice>(), 1..300)) {
+            let mut payload = PAYLOAD_HEADER.to_vec();
+            payload.extend(slices.iter().flatten());
+            prop_assert_eq!(Overview::parse(&payload), Ok(Overview::from_slices(slices)));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn changed_cache_lengths_are_rejected(
+            slices in prop::collection::vec(any::<Slice>(), 1..64),
+            extra in prop::collection::vec(any::<u8>(), 1..BAND_COUNT),
+            cut in 1..BAND_COUNT,
+        ) {
+            let bytes = Overview::from_slices(slices).serialize();
+            let mut extended = bytes.clone();
+            extended.extend(extra);
+            prop_assert_eq!(Overview::deserialize(&extended), None);
+            prop_assert_eq!(Overview::deserialize(bytes.get(..bytes.len() - cut).unwrap_or_default()), None);
+        }
+    }
+}

@@ -547,3 +547,50 @@ mod test_serato_data {
         assert_eq!(format_position_timestamp(u32::MAX), "71582:47.3");
     }
 }
+
+#[cfg(test)]
+mod test_parser_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn every_parser_returns_for_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
+            let _ = Overview::parse(&bytes);
+            let _ = Overview::deserialize(&bytes);
+            let _ = Markers::parse(&bytes);
+            let _ = Markers::parse_legacy(&bytes);
+            let _ = BeatGrid::parse(&bytes);
+            let _ = AutoTags::parse(&bytes);
+            let _ = native::decode_tag_base64(&bytes);
+            let text = String::from_utf8_lossy(&bytes);
+            for description in ["Serato Analysis", "Serato Overview", "Serato BeatGrid", "Serato Markers2"] {
+                let _ = native::decode_native_value(&text, description);
+            }
+            let _ = SeratoData::parse([("Serato Markers2", bytes.as_slice()), ("Serato Autotags", bytes.as_slice())]);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn markers2_envelopes_of_arbitrary_bodies_return(body in prop::collection::vec(any::<u8>(), 0..512)) {
+            use base64::Engine as _;
+            let mut payload = vec![0x01, 0x01];
+            payload.extend(body);
+            let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(&payload);
+            let envelope = [b"\x01\x01".as_slice(), text.as_bytes(), b"\0"].concat();
+            let _ = Markers::parse(&envelope);
+        }
+    }
+}

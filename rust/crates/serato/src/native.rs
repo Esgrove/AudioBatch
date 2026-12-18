@@ -250,3 +250,58 @@ mod test_decode_native_value {
         }
     }
 }
+
+#[cfg(test)]
+mod test_base64_properties {
+    use base64::engine::general_purpose;
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::{Markers, MarkersError};
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn canonical_encodings_decode_with_or_without_padding(bytes in prop::collection::vec(any::<u8>(), 1..256)) {
+            let padded = general_purpose::STANDARD.encode(&bytes);
+            let unpadded = general_purpose::STANDARD_NO_PAD.encode(&bytes);
+            prop_assert_eq!(decode_tag_base64(padded.as_bytes()), Some(bytes.clone()));
+            prop_assert_eq!(decode_tag_base64(unpadded.as_bytes()), Some(bytes));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn padding_that_does_not_complete_a_group_is_rejected(bytes in prop::collection::vec(any::<u8>(), 1..256)) {
+            let padded = general_purpose::STANDARD.encode(&bytes);
+            if let Some(partial) = padded.strip_suffix('=').filter(|partial| partial.ends_with('=')) {
+                prop_assert_eq!(decode_tag_base64(partial.as_bytes()), None);
+            }
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn markers2_envelopes_require_canonical_padding(zeros in 0_usize..64) {
+            // An empty Markers2 body followed by zero padding, which the parser accepts.
+            let mut payload = vec![0x01, 0x01, 0x00];
+            payload.resize(payload.len() + zeros, 0);
+            let envelope = |text: &str| [b"\x01\x01".as_slice(), text.as_bytes(), b"\0"].concat();
+            let padded = general_purpose::STANDARD.encode(&payload);
+            let unpadded = general_purpose::STANDARD_NO_PAD.encode(&payload);
+            prop_assert!(Markers::parse(&envelope(&padded)).is_ok_and(|markers| markers.is_empty()));
+            prop_assert!(Markers::parse(&envelope(&unpadded)).is_ok_and(|markers| markers.is_empty()));
+            if let Some(partial) = padded.strip_suffix('=').filter(|partial| partial.ends_with('=')) {
+                prop_assert!(matches!(Markers::parse(&envelope(partial)), Err(MarkersError::Base64(_))));
+            }
+        }
+    }
+}

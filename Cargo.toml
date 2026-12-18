@@ -60,6 +60,7 @@ objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = 
 objc2-core-audio-types = "0.3.2"
 objc2-core-foundation = "0.3.2"
 objc2-foundation = "0.3.2"
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 raw-window-handle = "0.6.2"
 rayon = "1.12.0"
 realfft = "3.5.1"
