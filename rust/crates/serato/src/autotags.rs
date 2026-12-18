@@ -224,20 +224,6 @@ impl Display for AutoTagsField {
     }
 }
 
-/// Parses a fixed-width ASCII number padded with zero bytes, rejecting anything after the padding.
-fn fixed_number(bytes: &[u8]) -> Result<f64, AutoTagsNumberError> {
-    let length = bytes
-        .iter()
-        .position(|&byte| byte == 0)
-        .ok_or(AutoTagsNumberError::MissingTerminator)?;
-    let (digits, padding) = bytes.split_at(length);
-    if padding.iter().any(|&byte| byte != 0) {
-        return Err(AutoTagsNumberError::DataAfterTerminator);
-    }
-    let text = std::str::from_utf8(digits).map_err(AutoTagsNumberError::Utf8)?;
-    parse_tag_number(text)
-}
-
 /// Strictly parses a finite ASCII number with no ignored text.
 ///
 /// Spaces and tabs around the number are ignored, but no other whitespace, sign prefix, or trailing text is,
@@ -269,6 +255,20 @@ pub fn parse_tag_number(text: &str) -> Result<f64, AutoTagsNumberError> {
         return Err(AutoTagsNumberError::OutOfRange { text: text.to_owned() });
     }
     Ok(value)
+}
+
+/// Parses a fixed-width ASCII number padded with zero bytes, rejecting anything after the padding.
+fn fixed_number(bytes: &[u8]) -> Result<f64, AutoTagsNumberError> {
+    let length = bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .ok_or(AutoTagsNumberError::MissingTerminator)?;
+    let (digits, padding) = bytes.split_at(length);
+    if padding.iter().any(|&byte| byte != 0) {
+        return Err(AutoTagsNumberError::DataAfterTerminator);
+    }
+    let text = std::str::from_utf8(digits).map_err(AutoTagsNumberError::Utf8)?;
+    parse_tag_number(text)
 }
 
 #[cfg(test)]
@@ -421,17 +421,10 @@ mod test_number_properties {
     use proptest::prelude::*;
 
     use super::*;
-
-    /// Failures are kept as named unit tests, never as persisted seed files.
-    fn config() -> ProptestConfig {
-        ProptestConfig {
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
+    use crate::test_helpers::proptest_config;
 
     proptest! {
-        #![proptest_config(config())]
+        #![proptest_config(proptest_config())]
 
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]

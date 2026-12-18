@@ -641,14 +641,7 @@ mod test_codec_properties {
     use proptest::prelude::*;
 
     use super::*;
-
-    /// Failures are kept as named unit tests, never as persisted seed files.
-    fn config() -> ProptestConfig {
-        ProptestConfig {
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
+    use crate::test_helpers::proptest_config;
 
     /// Spectrograms of up to 16 columns with the canonical stride and arbitrary intensities.
     fn spectrograms() -> impl Strategy<Value = SpectrogramData> {
@@ -667,7 +660,7 @@ mod test_codec_properties {
     }
 
     proptest! {
-        #![proptest_config(config())]
+        #![proptest_config(proptest_config())]
 
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]

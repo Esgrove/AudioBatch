@@ -807,14 +807,7 @@ mod test_blob_properties {
     use proptest::prelude::*;
 
     use super::*;
-
-    /// Failures are kept as named unit tests, never as persisted seed files.
-    fn config() -> ProptestConfig {
-        ProptestConfig {
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
+    use crate::test_helpers::proptest_config;
 
     /// Overviews built by the production builder from short planar signals of one or two channels.
     fn overviews() -> impl Strategy<Value = Arc<WaveformOverview>> {
@@ -829,7 +822,7 @@ mod test_blob_properties {
     }
 
     proptest! {
-        #![proptest_config(config())]
+        #![proptest_config(proptest_config())]
 
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]

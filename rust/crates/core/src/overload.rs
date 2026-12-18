@@ -608,14 +608,7 @@ mod test_blob_properties {
     use proptest::prelude::*;
 
     use super::*;
-
-    /// Failures are kept as named unit tests, never as persisted seed files.
-    fn config() -> ProptestConfig {
-        ProptestConfig {
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
+    use crate::test_helpers::proptest_config;
 
     /// Histories built by the production collector from up to 64 blocks of arbitrary flags.
     fn histories() -> impl Strategy<Value = OverloadHistory> {
@@ -636,7 +629,7 @@ mod test_blob_properties {
     }
 
     proptest! {
-        #![proptest_config(config())]
+        #![proptest_config(proptest_config())]
 
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]

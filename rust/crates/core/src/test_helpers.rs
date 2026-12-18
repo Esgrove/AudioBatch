@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crossbeam_channel::{Sender, bounded};
+use proptest::test_runner::Config as ProptestConfig;
 use rayon::ThreadPool;
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -17,6 +18,25 @@ use crate::record::AnalysisRecord;
 
 /// The `ID3v2.4` frame format flag that marks a compressed frame.
 pub const ID3_COMPRESSION_FLAG: u8 = 0x08;
+
+/// One raw `ID3v2.4` frame for a hand-built tag, with the frame format flags written as given.
+pub struct RawId3Frame<'a> {
+    /// Four-character frame id.
+    pub id: &'a [u8; 4],
+    /// Second flags byte, which holds the format flags such as compression.
+    pub format_flags: u8,
+    /// Frame body after the header.
+    pub body: &'a [u8],
+}
+
+/// The property test configuration of the crate, which keeps failures as named unit tests
+/// instead of persisted seed files, and honors `PROPTEST_CASES`.
+pub fn proptest_config() -> ProptestConfig {
+    ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
 
 /// Analyzes a file without cancellation or progress.
 pub fn analyze(path: &Path) -> AnalysisRecord {
@@ -111,16 +131,6 @@ pub fn block_pool(pool: &ThreadPool) -> Sender<()> {
         started.recv().expect("a worker runs the blocking job");
     }
     release
-}
-
-/// One raw `ID3v2.4` frame for a hand-built tag, with the frame format flags written as given.
-pub struct RawId3Frame<'a> {
-    /// Four-character frame id.
-    pub id: &'a [u8; 4],
-    /// Second flags byte, which holds the format flags such as compression.
-    pub format_flags: u8,
-    /// Frame body after the header.
-    pub body: &'a [u8],
 }
 
 /// Encodes an `ID3v2.4` tag from raw frames without a library, so a test can include frames a writer refuses.

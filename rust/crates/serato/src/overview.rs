@@ -301,17 +301,10 @@ mod test_overview_properties {
     use proptest::prelude::*;
 
     use super::*;
-
-    /// Failures are kept as named unit tests, never as persisted seed files.
-    fn config() -> ProptestConfig {
-        ProptestConfig {
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
+    use crate::test_helpers::proptest_config;
 
     proptest! {
-        #![proptest_config(config())]
+        #![proptest_config(proptest_config())]
 
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
