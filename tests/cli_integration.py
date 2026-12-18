@@ -551,6 +551,8 @@ class CliIntegration(unittest.TestCase):
         assert "-x.wav" in missing.stderr
         rejected = self.invoke("list", "--", "-x", expected=1)
         assert rejected.stdout == ""
+        unknown_sort = self.invoke("--sort", "bogus", self.audio, expected=1)
+        assert "Sort mode must be one of: peak, lufs, loudness, name, path" in unknown_sort.stderr
 
     def test_delete_environment_accepts_the_same_boolish_values(self) -> None:
         """Both CLIs accept the same AUDIOBATCH_DELETE values, case-insensitively, and reject the rest."""

@@ -33,7 +33,9 @@ impl FromStr for SortMode {
             "lufs" | "loudness" => Ok(Self::Loudness),
             "name" => Ok(Self::Name),
             "path" => Ok(Self::Path),
-            _ => Err(String::from("Sort mode must be one of: peak, lufs, name, path")),
+            _ => Err(String::from(
+                "Sort mode must be one of: peak, lufs, loudness, name, path",
+            )),
         }
     }
 }
