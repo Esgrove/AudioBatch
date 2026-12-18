@@ -8,6 +8,7 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Bump the C++ application, Rust application workspace, and shared test plugin project versions together.
+The Cargo.toml workspace version is authoritative, and the CMake project versions are synced to it.
 ImageControl keeps its independent versions.
 Default to a patch bump, and reset lower version components for a major or minor bump.
 Run cargo update --workspace from the repository root to refresh the workspace packages in Cargo.lock,
@@ -65,10 +66,11 @@ parse_arguments() {
 }
 
 # Validate every declaration before changing any file.
+# The Cargo workspace version is authoritative, and the CMake projects follow it even when they have drifted.
 # Match only project metadata, leaving dependency versions, examples, and fake plugin data untouched.
 bump_project_versions() {
     local bump="$1"
-    perl - "$bump" "$REPO_ROOT/cpp/CMakeLists.txt" "$REPO_ROOT/Cargo.toml" "$REPO_ROOT/test-plugin/CMakeLists.txt" << 'PERL'
+    perl - "$bump" "$REPO_ROOT/Cargo.toml" "$REPO_ROOT/cpp/CMakeLists.txt" "$REPO_ROOT/test-plugin/CMakeLists.txt" << 'PERL'
 use strict;
 use warnings;
 
@@ -87,7 +89,7 @@ for my $path (@paths) {
     @matches == 3 or die "Expected exactly one project version in $path\n";
     my $version = $matches[1];
     $current //= $version;
-    $version eq $current or die "Project versions disagree: $path has $version, expected $current\n";
+    $version eq $current or warn "Syncing $path from $version to the Cargo.toml version $current\n";
     push @contents, $content;
     push @patterns, $pattern;
 }
