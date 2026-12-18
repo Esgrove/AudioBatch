@@ -1066,6 +1066,69 @@ llvm_major_minor_matches() {
     [ "${BASH_REMATCH[1]}" = "$rust_major" ] && [ "${BASH_REMATCH[2]}" = "$rust_minor" ]
 }
 
+# Exits with an error unless the value ($2) of the option ($1) is a positive integer.
+require_positive_integer() {
+    case "$2" in
+        "" | *[!0-9]*)
+            print_error_and_exit "$1 must be a positive integer."
+            ;;
+    esac
+    if ! [ "$2" -gt 0 ] 2> /dev/null; then
+        print_error_and_exit "$1 must be a positive integer."
+    fi
+}
+
+# Sets FUZZ_JOB_OPTIONS to the libFuzzer options for fuzzing with the given number of jobs ($1).
+# More than one job uses fork mode, told to stop at the first crash, timeout, or out-of-memory input,
+# because fork mode otherwise ignores them and keeps fuzzing, which would hide the finding.
+# The fuzz scripts that source this library read the variable.
+# shellcheck disable=SC2034
+set_fuzz_job_options() {
+    FUZZ_JOB_OPTIONS=()
+    if [ "$1" -gt 1 ]; then
+        FUZZ_JOB_OPTIONS=("-fork=$1" -ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0)
+    fi
+}
+
+# Runs one libFuzzer command named $1, with its output also kept in the log file $2.
+# $3 is the fuzzer executable, followed by its arguments.
+# FUZZ_REPLAY_OPTIONS holds the options a replay of a finding needs, such as resource limits.
+# A failure prints the ERROR, SUMMARY, and "Test unit written to" lines with the command that replays the input,
+# and is added to FAILED_FUZZ_RUNS instead of exiting, so the remaining targets still run.
+run_fuzz_command() {
+    local run_name="$1"
+    local log_file="$2"
+    local fuzzer="$3"
+    shift 3
+    mkdir -p "$(dirname "$log_file")"
+    local status=0
+    "$fuzzer" "$@" 2>&1 | tee "$log_file" || status=$?
+    # Fork mode exits with the raw wait status of the failed job, which the shell truncates to eight bits,
+    # so a crash can end with status zero. A written test unit or a nonzero exit report is a failure too.
+    if [ "$status" -eq 0 ] && grep -qE "Test unit written to|^INFO: exiting: [1-9]" "$log_file"; then
+        status=1
+    fi
+    if [ "$status" -eq 0 ]; then
+        return 0
+    fi
+    FAILED_FUZZ_RUNS+=("$run_name")
+    print_error "$run_name failed with exit code $status, the full output is in $log_file:"
+    grep -E "ERROR|SUMMARY|Test unit written to" "$log_file" >&2 || true
+    local test_unit
+    test_unit=$(sed -n 's/.*Test unit written to \(.*\)$/\1/p' "$log_file" | tail -n 1)
+    if [ -n "$test_unit" ]; then
+        print_yellow "Replay it from $PWD with: $fuzzer ${FUZZ_REPLAY_OPTIONS[*]} $test_unit"
+    fi
+}
+
+# Exits nonzero with the list of failed fuzz runs when there were any.
+finish_fuzz_runs() {
+    if [ ${#FAILED_FUZZ_RUNS[@]} -gt 0 ]; then
+        print_error_and_exit "Failed fuzz runs: ${FAILED_FUZZ_RUNS[*]}"
+    fi
+    print_green "Every fuzz run passed."
+}
+
 # Enable calling functions directly as arguments:
 # ./common.sh print_green "hello"
 # shellcheck disable=SC2128

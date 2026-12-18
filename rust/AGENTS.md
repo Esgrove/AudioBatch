@@ -461,6 +461,8 @@ cargo llvm-cov nextest --workspace
 # Select the Serato, CLI, and cache targets, or only the decoder, and set the fuzzing time
 ./fuzz.sh --targets parsers --seconds 60
 ./fuzz.sh --targets decoder
+# Fuzz in parallel into a persistent corpus, merging only the new inputs that add coverage
+./fuzz.sh --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 
 # Check the playback and preview callbacks with RealtimeSanitizer on macOS, with nightly Rust and Homebrew LLVM
 ./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party
