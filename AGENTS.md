@@ -276,7 +276,11 @@ For the same input and supported operation, the C++ and Rust applications must p
 This includes parsed metadata, names, positions, colors, numerical values, analysis results, and processed audio.
 Different results are bugs to investigate and fix, not features of the implementations.
 Small loudness and normalization differences are allowed within the existing documented test tolerances.
-These allowances do not extend to parsed metadata or the bit-exact true peak contract.
+These allowances do not extend to parsed metadata.
+True peak must agree between the applications within a relative difference of 1e-6, about 0.00001 dB.
+libebur128 in the C++ application interpolates in single precision with differently contracted multiply-adds,
+so the two can differ by one single-precision step.
+`rust/crates/core/tests/shared_cache.rs` checks the bound against the C++ test executable.
 The two applications are equal, and neither implementation is a reference for the other.
 The file format and independently verified expectations decide what is correct.
 When the applications differ, fix the worse side, and never make one worse merely to match the other.
@@ -320,7 +324,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
 - Fused multiply-add operations, such as Rust's `mul_add` and C++ `std::fma`, are allowed.
   They round once instead of twice, so they change the last bits of a result.
   Check them where tests compare exact values,
-  such as the bit-exact true peak contract, the goldens, and peak normalization output.
+  such as Rust's bit-exact true peak contract against the ebur128 crate, the goldens, and peak normalization output.
   Elsewhere results only need to be close enough that no difference is visible or audible.
 - Measure runtime changes with the existing benchmarks.
   [`docs/performance.md`](docs/performance.md) describes the benchmark procedures and the recorded results.
