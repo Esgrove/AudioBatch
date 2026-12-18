@@ -139,10 +139,12 @@ version = "0.0.0"
 dependencies = [
  "audiobatch-cli",
  "audiobatch-core",
+ "audiobatch-plugins",
  "clap",
  "libfuzzer-sys",
  "serato-tags",
  "tempfile",
+ "vst3-host",
 ]
 
 [[package]]

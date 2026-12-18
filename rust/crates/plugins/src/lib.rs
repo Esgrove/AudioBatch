@@ -12,6 +12,9 @@
 pub mod benchmark;
 pub mod chain;
 mod chain_signal;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzz_support;
 pub mod host;
 pub mod identity;
 pub mod library;

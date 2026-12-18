@@ -18,7 +18,7 @@ use crate::library::{
 };
 
 /// Format version of `plugin-chain.json`, raised when a change cannot be read by older versions.
-const CHAIN_FORMAT_VERSION: u32 = 2;
+pub(crate) const CHAIN_FORMAT_VERSION: u32 = 2;
 
 /// One plugin of the chain.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

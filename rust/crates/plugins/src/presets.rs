@@ -344,7 +344,17 @@ fn load_preset_file_with_policy(path: &Path, strict: bool) -> Result<ChainPreset
             });
         }
     };
-    let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|source| PresetError::Invalid {
+    parse_preset_text(&text, path, strict)
+}
+
+/// Parses the text of a preset file under the requested recovery policy.
+/// The strict policy rejects a preset with a damaged slot, which the lenient one skips.
+///
+/// # Errors
+///
+/// Returns an error for malformed, damaged, or newer presets.
+pub(crate) fn parse_preset_text(text: &str, path: &Path, strict: bool) -> Result<ChainPreset, PresetError> {
+    let mut value: serde_json::Value = serde_json::from_str(text).map_err(|source| PresetError::Invalid {
         path: path.to_path_buf(),
         source,
     })?;

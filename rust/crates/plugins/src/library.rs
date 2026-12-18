@@ -32,7 +32,7 @@ const CHAIN_FILE_NAME: &str = "plugin-chain.json";
 const PRESETS_FOLDER_NAME: &str = "chain-presets";
 
 /// Format version of `plugins.json`, raised when a change cannot be read by older versions.
-const KNOWN_PLUGINS_FORMAT_VERSION: u32 = 2;
+pub(crate) const KNOWN_PLUGINS_FORMAT_VERSION: u32 = 2;
 
 /// Name of the format version field in the JSON data files.
 const VERSION_FIELD: &str = "version";
@@ -478,11 +478,16 @@ pub(crate) fn load_recovering<T: Default>(
 ///
 /// Returns an error when the directory or the file cannot be written.
 pub(crate) fn write_versioned_json(path: &Path, version: u32, value: &impl Serialize) -> Result<(), PluginDataError> {
-    let versioned = Versioned { version, value };
-    Ok(write_atomically(
-        path,
-        serde_json::to_string_pretty(&versioned)?.as_bytes(),
-    )?)
+    Ok(write_atomically(path, versioned_json_text(version, value)?.as_bytes())?)
+}
+
+/// Returns a value as the pretty JSON that `write_versioned_json` writes, with its format version field.
+///
+/// # Errors
+///
+/// Returns an error when the value cannot be serialized.
+pub(crate) fn versioned_json_text(version: u32, value: &impl Serialize) -> Result<String, serde_json::Error> {
+    serde_json::to_string_pretty(&Versioned { version, value })
 }
 
 /// Reads a value from JSON written by `write_versioned_json`.

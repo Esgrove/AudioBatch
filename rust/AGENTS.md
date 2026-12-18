@@ -720,7 +720,8 @@ Mention the C++ application only when it matters for the implementation:
 - The callback benchmark is an ignored libtest case, `callback_benchmark::production_callback`.
   `../tests/callback_benchmark.py` compares paired baseline and candidate runs,
   following [`../docs/performance.md`](../docs/performance.md).
-- The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, and decoding.
+- The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, decoding,
+  the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, and the AIFF writer.
   `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/tests/fuzz/`,
   and `fuzz.sh` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.
@@ -731,7 +732,11 @@ Mention the C++ application only when it matters for the implementation:
   Keep overflow checking enabled, and do not suppress unexpected panics.
   Only the committed Symphonia WAV overflow input, described in the README, may panic,
   and `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions` checks that allowance.
-  The targets use only public library interfaces, so keep any item made public for them as narrow as possible.
+  Targets that need a private reader call a `fuzz_support` module of its crate,
+  which exists only with the crate's `fuzzing` feature and is hidden from the documentation.
+  Its entry points reach the private items and assert their invariants, so those items keep their narrow visibility.
+  Split a reader that takes a path into the path wrapper and a parser over bytes or text,
+  so a target does no file I/O per input.
   Run `cargo clippy --manifest-path fuzz/Cargo.toml --all-targets` for them,
   since the workspace clippy run does not include the excluded crate, and `format.sh` formats it.
 - Put test helpers used by several modules in a `#[cfg(test)]` module declared from the crate root,

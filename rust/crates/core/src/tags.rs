@@ -136,7 +136,7 @@ struct TrackProperty {
 }
 
 /// The frames of an `ID3v2` tag in source order, framed without decoding their contents.
-struct RawId3Tag {
+pub(crate) struct RawId3Tag {
     /// Tag header, with the tag-wide unsynchronisation of versions before 2.4 already undone.
     header: [u8; ID3_TAG_HEADER_BYTES],
     /// Tag body.
@@ -557,9 +557,11 @@ fn read_id3v2_with_pictures(path: &Path, pictures: bool) -> Result<Option<Id3v2T
 ///
 /// Returns an error when the file cannot be read, or when the tag header or the frame sizes cannot be walked.
 fn read_salvaged_id3v2(path: &Path, pictures: bool) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
-    let Some(raw) = read_raw_id3(path)? else {
-        return Ok(None);
-    };
+    Ok(read_raw_id3(path)?.map(|raw| salvage_frames(&raw, pictures)))
+}
+
+/// Decodes the frames of a framed tag one at a time, keeping every frame lofty accepts on its own.
+pub(crate) fn salvage_frames(raw: &RawId3Tag, pictures: bool) -> Id3v2Tag {
     let options = display_parse_options().read_cover_art(pictures);
     let mut salvaged = Id3v2Tag::new();
     for frame in raw.frames() {
@@ -576,7 +578,7 @@ fn read_salvaged_id3v2(path: &Path, pictures: bool) -> Result<Option<Id3v2Tag>, 
             }
         }
     }
-    Ok(Some(salvaged))
+    salvaged
 }
 
 /// Reads Serato values independently of generic-tag conversion and preserves physical GEOB duplicate order.
@@ -628,7 +630,7 @@ fn serato_data(tag: &Id3v2Tag) -> Option<SeratoData> {
 }
 
 /// Selects the first valid object of each kind from a source-ordered object list.
-fn parse_serato_objects(objects: &[(String, Vec<u8>)]) -> Option<SeratoData> {
+pub(crate) fn parse_serato_objects(objects: &[(String, Vec<u8>)]) -> Option<SeratoData> {
     SeratoData::parse(
         objects
             .iter()
@@ -655,15 +657,17 @@ fn syncsafe_size(bytes: [u8; 4]) -> io::Result<usize> {
 /// whatever its size or contents, so unrelated application data never hides or invalidates Serato data.
 /// The Serato parsers bound their own payloads, so an oversized Serato frame invalidates only its own kind.
 fn read_ordered_geob(path: &Path) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
-    let Some(raw) = read_raw_id3(path)? else {
-        return Ok(Vec::new());
-    };
+    read_raw_id3(path)?.map_or_else(|| Ok(Vec::new()), |raw| ordered_geob_objects(&raw))
+}
+
+/// Decodes the Serato GEOB objects of a framed tag in source order, as `read_ordered_geob` describes.
+pub(crate) fn ordered_geob_objects(raw: &RawId3Tag) -> Result<Vec<(String, Vec<u8>)>, lofty::error::FileParseError> {
     let mut objects = Vec::new();
     for frame in raw.frames() {
         if frame.get(..raw.frame_id_length()) != b"GEOB".get(..raw.frame_id_length()) {
             continue;
         }
-        if raw_geob_description(&raw, frame).is_some_and(|description| SeratoTag::from_str(&description).is_err()) {
+        if raw_geob_description(raw, frame).is_some_and(|description| SeratoTag::from_str(&description).is_err()) {
             continue;
         }
         objects.extend(decode_geob_frame(raw.header, frame)?);
@@ -677,8 +681,18 @@ fn read_ordered_geob(path: &Path) -> Result<Vec<(String, Vec<u8>)>, lofty::error
 fn read_raw_id3(path: &Path) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
-    if lowercase_extension(path).as_deref() == Some("mp3") {
-        return walk_id3_tag(&mut file, length);
+    read_raw_id3_from(&mut file, length, lowercase_extension(path).as_deref() == Some("mp3"))
+}
+
+/// Locates and frames the first ID3 tag of an MP3 stream, or of a WAV or AIFF stream when `mpeg` is false,
+/// reading from the start of a source of the given length.
+pub(crate) fn read_raw_id3_from(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    mpeg: bool,
+) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
+    if mpeg {
+        return walk_id3_tag(file, length);
     }
     let mut header = [0; 12];
     file.read_exact(&mut header)?;
@@ -699,7 +713,7 @@ fn read_raw_id3(path: &Path) -> Result<Option<RawId3Tag>, lofty::error::FilePars
         });
         let start = file.stream_position()?;
         if chunk[..4].eq_ignore_ascii_case(b"ID3 ") {
-            return walk_id3_tag(&mut file, size.min(length - start));
+            return walk_id3_tag(file, size.min(length - start));
         }
         // A truncated chunk, such as the data of an interrupted recording, ends the file, so no tag follows it.
         let Some(end) = start.checked_add(size).filter(|end| *end <= length) else {
@@ -713,7 +727,7 @@ fn read_raw_id3(path: &Path) -> Result<Option<RawId3Tag>, lofty::error::FilePars
 /// Reads bounded ID3 framing in source order, leaving frame decoding and flag handling to lofty.
 ///
 /// Returns none when the bytes at the current position are not an ID3 tag.
-fn walk_id3_tag(file: &mut File, available: u64) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
+fn walk_id3_tag(file: &mut impl Read, available: u64) -> Result<Option<RawId3Tag>, lofty::error::FileParseError> {
     let mut header = [0; ID3_TAG_HEADER_BYTES];
     if available < ID3_TAG_HEADER_BYTES as u64 {
         return Ok(None);

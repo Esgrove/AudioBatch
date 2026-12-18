@@ -19,6 +19,9 @@ pub mod discovery;
 pub mod editor;
 mod enums;
 pub mod factory;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzz_support;
 mod host_objects;
 pub mod instance;
 pub mod module;

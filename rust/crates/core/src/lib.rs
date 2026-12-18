@@ -14,6 +14,9 @@ pub mod decode;
 pub mod discovery;
 pub mod file_selection;
 pub mod format;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzz_support;
 pub mod gain_loudness;
 #[cfg(test)]
 mod golden;

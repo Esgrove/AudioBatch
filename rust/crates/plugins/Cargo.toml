@@ -12,6 +12,8 @@ rust-version.workspace = true
 [features]
 default = []
 editor = ["vst3-host/editor", "clap-host/editor", "dep:raw-window-handle"]
+# Entry points for the cargo-fuzz targets that reach private readers, hidden from the documentation.
+fuzzing = []
 
 [dependencies]
 clap-host.workspace = true

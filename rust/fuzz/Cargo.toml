@@ -14,11 +14,13 @@ cargo-fuzz = true
 
 [dependencies]
 audiobatch-cli = { path = "../crates/cli" }
-audiobatch-core = { path = "../crates/core" }
+audiobatch-core = { path = "../crates/core", features = ["fuzzing"] }
+audiobatch-plugins = { path = "../crates/plugins", features = ["fuzzing"] }
 clap = "4.6.10"
 libfuzzer-sys = "0.4.13"
 serato-tags = { path = "../crates/serato" }
 tempfile = "3.27.0"
+vst3-host = { path = "../crates/vst3-host", features = ["fuzzing"] }
 
 [[bin]]
 name = "serato_tags"
