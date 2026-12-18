@@ -16,6 +16,9 @@ const GAIN_OFFSET: usize = 16;
 /// Size of a tag with all three fields.
 const FULL_BYTES: usize = 22;
 
+/// Longest tag number text accepted after trimming, the same bound as every other bounded tag text.
+const MAXIMUM_NUMBER_TEXT_BYTES: usize = 32_768;
+
 /// Serato autotags with BPM and gain values.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AutoTags {
@@ -84,6 +87,12 @@ pub enum AutoTagsNumberError {
     /// The field is not valid UTF-8.
     #[error("not UTF-8")]
     Utf8(#[source] std::str::Utf8Error),
+    /// The trimmed text is longer than `MAXIMUM_NUMBER_TEXT_BYTES`.
+    #[error("number text of {length} bytes is too long")]
+    TooLong {
+        /// Length of the trimmed text in bytes.
+        length: usize,
+    },
     /// The field does not use the accepted numeric syntax.
     #[error("not a number {text:?}")]
     InvalidSyntax {
@@ -230,8 +239,18 @@ fn fixed_number(bytes: &[u8]) -> Result<f64, AutoTagsNumberError> {
 }
 
 /// Strictly parses a finite ASCII number with no ignored text.
-fn parse_tag_number(text: &str) -> Result<f64, AutoTagsNumberError> {
+///
+/// Spaces and tabs around the number are ignored, but no other whitespace, sign prefix, or trailing text is,
+/// so the Autotags fields and the standard tempo tags accept the same text.
+///
+/// # Errors
+///
+/// Returns an error when the text is too long, is not a plain decimal number, or overflows or underflows.
+pub fn parse_tag_number(text: &str) -> Result<f64, AutoTagsNumberError> {
     let trimmed = text.trim_matches([' ', '\t']);
+    if trimmed.len() > MAXIMUM_NUMBER_TEXT_BYTES {
+        return Err(AutoTagsNumberError::TooLong { length: trimmed.len() });
+    }
     if trimmed.is_empty()
         || trimmed.starts_with('+')
         || !trimmed.chars().all(|character| "0123456789.eE+-".contains(character))
@@ -368,6 +387,22 @@ mod test_autotags {
         assert!(AutoTags::parse(&[HEADER, b"128\0\0\x017", b"-3.257\0"].concat()).is_err());
         assert!(AutoTags::parse(&[HEADER, b"+128.0\0", b"-3.257\0"].concat()).is_err());
         assert!(AutoTags::parse(&[HEADER, b"128.000", b"-3.257\0"].concat()).is_err());
+    }
+
+    #[test]
+    fn tag_numbers_are_bounded_and_strict_around_their_padding() {
+        let padded = format!(" 1.{}\t", "0".repeat(MAXIMUM_NUMBER_TEXT_BYTES - 2));
+        assert!(
+            parse_tag_number(&padded).is_ok(),
+            "the bound applies to the trimmed text"
+        );
+        let too_long = "1".repeat(MAXIMUM_NUMBER_TEXT_BYTES + 1);
+        assert!(matches!(
+            parse_tag_number(&too_long),
+            Err(AutoTagsNumberError::TooLong { length }) if length == MAXIMUM_NUMBER_TEXT_BYTES + 1
+        ));
+        assert!(parse_tag_number("128\n").is_err());
+        assert!(parse_tag_number("+128").is_err());
     }
 
     #[test]

@@ -250,8 +250,13 @@ fn check_ordinary_tags(tags: &FileTags, case: &MetadataFixture) {
     assert_eq!(tags.album.as_deref(), Some(case.album.as_str()), "{name}: album");
     assert_eq!(tags.genre.as_deref(), Some(case.genre.as_str()), "{name}: genre");
     assert_eq!(tags.comment.as_deref(), Some(case.comment.as_str()), "{name}: comment");
-    assert_eq!(tags.year, case.year, "{name}: year");
-    assert_eq!(tags.bpm.as_deref(), Some(case.bpm.as_str()), "{name}: ordinary BPM");
+    assert_eq!(tags.year, case.year.map(|year| year.to_string()), "{name}: year");
+    let expected_bpm: f64 = case.bpm.parse().expect("expected BPM is a number");
+    assert_eq!(
+        tags.bpm.map(f64::to_bits),
+        Some(expected_bpm.to_bits()),
+        "{name}: ordinary BPM"
+    );
     assert_eq!(tags.key.as_deref(), Some(case.key.as_str()), "{name}: musical key");
 }
 

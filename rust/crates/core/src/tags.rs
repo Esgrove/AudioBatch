@@ -15,17 +15,20 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use lofty::config::{ParseOptions, ParsingMode};
-use lofty::file::{AudioFile, TaggedFile};
+use lofty::file::{AudioFile, FileType, TaggedFile};
 use lofty::flac::FlacFile;
 use lofty::id3::v2::util::synchsafe::UnsynchronizedStream;
 use lofty::id3::v2::{Frame, GeneralEncapsulatedObject, Id3v2Tag};
 use lofty::iff::aiff::AiffFile;
 use lofty::iff::wav::WavFile;
+use lofty::mp4::{AtomData, AtomIdent, Mp4File};
 use lofty::mpeg::MpegFile;
+use lofty::ogg::tag::VorbisComments;
+use lofty::ogg::{OpusFile, SpeexFile, VorbisFile};
 use lofty::picture::PictureType;
 use lofty::prelude::{Accessor, ItemKey, TaggedFileExt};
 use lofty::probe::Probe;
-use lofty::tag::Tag;
+use lofty::tag::{Tag, TagType};
 use serato_tags::native::{decode_native_value, native_field_description};
 use serato_tags::{Overview, SeratoData, SeratoTag};
 
@@ -38,6 +41,26 @@ const ID3_FRAME_HEADER_BYTES: usize = 10;
 const ID3_TAG_MAXIMUM_BYTES: usize = 64 * 1024 * 1024;
 const ID3_SYNC_SAFE_HIGH_BIT: u8 = 0x80;
 const ID3_SYNC_SAFE_VALUE_MASK: u32 = 0x7f;
+/// Longest track information text value in bytes, the bound of every bounded tag text in both applications.
+const TRACK_TEXT_MAXIMUM_BYTES: usize = 32_768;
+/// Most values one track information property may hold before the whole property is ignored.
+const TRACK_PROPERTY_MAXIMUM_VALUES: usize = 4096;
+/// Number of leading digits of a date that make up its year.
+const YEAR_DIGITS: usize = 4;
+/// Fourcc of the MP4 tempo atom.
+const MP4_TEMPO_ATOM: &[u8; 4] = b"tmpo";
+/// Track information property names, as `TagLib` names them in its property maps.
+const TRACK_PROPERTY_NAMES: [&str; 9] = [
+    "BPM",
+    "INITIALKEY",
+    "KEY",
+    "ALBUM",
+    "GENRE",
+    "DATE",
+    "YEAR",
+    "COMMENT",
+    "DESCRIPTION",
+];
 const ID3_UNSYNCHRONISATION_FLAG: u8 = 0x80;
 const ID3_EXTENDED_HEADER_FLAG: u8 = 0x40;
 /// `ID3v2.3` frame format flags that change the body layout: compression, encryption, and grouping.
@@ -73,11 +96,11 @@ pub struct FileTags {
     pub album: Option<String>,
     /// Genre.
     pub genre: Option<String>,
-    /// Release year.
-    pub year: Option<u16>,
-    /// Tempo as written in the tags.
-    pub bpm: Option<String>,
-    /// Musical key as written in the tags.
+    /// Release year, or the date as written when it does not start with a year.
+    pub year: Option<String>,
+    /// Positive tempo in beats per minute, from tag text that parses strictly as a number.
+    pub bpm: Option<f64>,
+    /// Musical key as written in the tags, trimmed.
     pub key: Option<String>,
     /// Comment.
     pub comment: Option<String>,
@@ -86,6 +109,17 @@ pub struct FileTags {
     pub has_picture: bool,
     /// Serato DJ data, when the file has any.
     pub serato: Option<SeratoData>,
+}
+
+/// One value of a standard track information property, in the order the file holds it.
+///
+/// The names are the property names `TagLib` gives the fields,
+/// so the precedence rules apply in the same way to every format in both applications.
+struct TrackProperty {
+    /// Upper case property name, one of `TRACK_PROPERTY_NAMES`.
+    name: &'static str,
+    /// Value as written in the tag.
+    value: String,
 }
 
 /// The frames of an `ID3v2` tag in source order, framed without decoding their contents.
@@ -250,7 +284,8 @@ fn read_tags_with_pictures(path: &Path, pictures: bool) -> Result<FileTags, Tags
     match Probe::open(path).and_then(|probe| probe.options(parse_options(pictures)).read()) {
         Ok(tagged) => {
             if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
-                read_display_fields(tag, &mut tags);
+                let properties = track_properties(path, tagged.file_type(), tag);
+                read_display_fields(tag, &properties, &mut tags);
             }
         }
         Err(source) => match read_salvaged_id3v2(path, pictures) {
@@ -258,7 +293,13 @@ fn read_tags_with_pictures(path: &Path, pictures: bool) -> Result<FileTags, Tags
                 tracing::warn!(
                     "Lofty rejected the tags, so only the frames it accepts on their own are shown: {source}"
                 );
-                read_display_fields(&Tag::from(salvaged), &mut tags);
+                let properties = id3_track_properties(&salvaged);
+                let tag = Tag::from(salvaged);
+                let properties = properties
+                    .into_iter()
+                    .chain(generic_track_properties(&tag, true))
+                    .collect::<Vec<_>>();
+                read_display_fields(&tag, &properties, &mut tags);
             }
             Ok(None) | Err(_) => {
                 return Err(TagsError {
@@ -275,25 +316,202 @@ fn read_tags_with_pictures(path: &Path, pictures: bool) -> Result<FileTags, Tags
     Ok(tags)
 }
 
-/// Copies the display fields of a format-independent tag into `tags`.
-fn read_display_fields(tag: &Tag, tags: &mut FileTags) {
-    {
-        tags.title = tag.title().map(Cow::into_owned);
-        tags.artist = tag.artist().map(Cow::into_owned);
-        tags.album = tag.album().map(Cow::into_owned);
-        tags.genre = tag.genre().map(Cow::into_owned);
-        // Vorbis comments may hold the comment as DESCRIPTION, as ffmpeg writes it, so that is the fallback.
-        tags.comment = tag
-            .comment()
-            .map(Cow::into_owned)
-            .or_else(|| tag.get_string(ItemKey::Description).map(str::to_string));
-        tags.year = tag.date().map(|date| date.year);
-        tags.bpm = tag
-            .get_string(ItemKey::Bpm)
-            .or_else(|| tag.get_string(ItemKey::IntegerBpm))
-            .map(str::to_string);
-        tags.key = tag.get_string(ItemKey::InitialKey).map(str::to_string);
-        tags.has_picture = !tag.pictures().is_empty();
+/// Copies the title, artist, and picture presence of a format-independent tag,
+/// and the track information fields of its standard properties, into `tags`.
+///
+/// Each field takes the first usable value of its property, so a malformed value leaves room for a later valid one.
+/// INITIALKEY, DATE, and COMMENT win over their KEY, YEAR, and DESCRIPTION fallbacks whatever their order.
+/// Vorbis comments may hold the comment as DESCRIPTION, as ffmpeg writes it, which is why that is a fallback.
+fn read_display_fields(tag: &Tag, properties: &[TrackProperty], tags: &mut FileTags) {
+    tags.title = tag.title().map(Cow::into_owned);
+    tags.artist = tag.artist().map(Cow::into_owned);
+    tags.has_picture = !tag.pictures().is_empty();
+    let text = |name: &str| property_values(properties, name).find_map(track_text);
+    tags.bpm = property_values(properties, "BPM").find_map(|value| {
+        (value.len() <= TRACK_TEXT_MAXIMUM_BYTES)
+            .then(|| serato_tags::parse_tag_number(value).ok())
+            .flatten()
+            .filter(|bpm| *bpm > 0.0)
+    });
+    tags.key = text("INITIALKEY").or_else(|| text("KEY"));
+    tags.album = text("ALBUM");
+    tags.genre = text("GENRE");
+    tags.year = text("DATE").or_else(|| text("YEAR")).map(read_year);
+    tags.comment = text("COMMENT").or_else(|| text("DESCRIPTION"));
+}
+
+/// Returns the values of one track information property in source order,
+/// or none when the property holds more than `TRACK_PROPERTY_MAXIMUM_VALUES` values.
+fn property_values<'a>(properties: &'a [TrackProperty], name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    let values = properties
+        .iter()
+        .filter(move |property| property.name == name)
+        .map(|property| property.value.as_str());
+    (values.clone().count() <= TRACK_PROPERTY_MAXIMUM_VALUES)
+        .then_some(values)
+        .into_iter()
+        .flatten()
+}
+
+/// Returns the trimmed text of a bounded tag value, or none when it is empty, too long, or holds a zero character.
+fn track_text(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (value.len() <= TRACK_TEXT_MAXIMUM_BYTES && !value.contains('\0') && !trimmed.is_empty())
+        .then(|| trimmed.to_owned())
+}
+
+/// Returns the year a date starts with, or the whole date when it does not start with four digits.
+fn read_year(date: String) -> String {
+    match date.get(..YEAR_DIGITS) {
+        Some(year) if year.bytes().all(|byte| byte.is_ascii_digit()) => year.to_owned(),
+        _ => date,
+    }
+}
+
+/// Returns the track information properties of a file in source order.
+///
+/// Lofty's format-independent tag merges KEY into INITIALKEY and drops the `TXXX` tempo and key frames,
+/// so `ID3v2` tags and Vorbis comments are read through their concrete types for those fields.
+/// Other formats, and a concrete read that fails, use the format-independent tag.
+fn track_properties(path: &Path, file_type: FileType, tag: &Tag) -> Vec<TrackProperty> {
+    match tag.tag_type() {
+        TagType::Id3v2 => match read_display_id3v2(path) {
+            Ok(Some(id3)) => {
+                let mut properties = id3_track_properties(&id3);
+                properties.extend(generic_track_properties(tag, true));
+                properties
+            }
+            Ok(None) | Err(_) => generic_track_properties(tag, false).collect(),
+        },
+        TagType::VorbisComments => read_vorbis_comments(path, file_type).map_or_else(
+            || generic_track_properties(tag, false).collect(),
+            |comments| {
+                comments
+                    .items()
+                    .filter_map(|(key, value)| {
+                        Some(TrackProperty {
+                            name: track_property_name(key)?,
+                            value: value.to_owned(),
+                        })
+                    })
+                    .collect()
+            },
+        ),
+        TagType::Mp4Ilst => {
+            let mut properties: Vec<TrackProperty> = generic_track_properties(tag, false).collect();
+            properties.extend(read_mp4_integer_tempo(path));
+            properties
+        }
+        _ => generic_track_properties(tag, false).collect(),
+    }
+}
+
+/// Returns the integer tempo of an MP4 `tmpo` atom as BPM properties.
+///
+/// Lofty keeps integer atoms out of its format-independent tag, so the tempo is read from the concrete `ilst`.
+fn read_mp4_integer_tempo(path: &Path) -> Vec<TrackProperty> {
+    let Some(mp4) = File::open(path)
+        .ok()
+        .and_then(|mut file| Mp4File::read_from(&mut file, display_parse_options()).ok())
+    else {
+        return Vec::new();
+    };
+    let Some(atom) = mp4
+        .ilst()
+        .and_then(|ilst| ilst.get(&AtomIdent::Fourcc(*MP4_TEMPO_ATOM)))
+    else {
+        return Vec::new();
+    };
+    atom.data()
+        .filter_map(|data| match data {
+            AtomData::SignedInteger(value) => Some(value.to_string()),
+            AtomData::UnsignedInteger(value) => Some(value.to_string()),
+            _ => None,
+        })
+        .map(|value| TrackProperty { name: "BPM", value })
+        .collect()
+}
+
+/// Returns the track information properties of the format-independent tag, in item order.
+/// With `album_and_genre_only` set, only the album and genre, which the `ID3v2` frames do not supply.
+fn generic_track_properties(tag: &Tag, album_and_genre_only: bool) -> impl Iterator<Item = TrackProperty> + '_ {
+    tag.items().filter_map(move |item| {
+        let name = match item.key() {
+            ItemKey::AlbumTitle => "ALBUM",
+            ItemKey::Genre => "GENRE",
+            _ if album_and_genre_only => return None,
+            ItemKey::Bpm | ItemKey::IntegerBpm => "BPM",
+            ItemKey::InitialKey => "INITIALKEY",
+            ItemKey::RecordingDate => "DATE",
+            ItemKey::Year => "YEAR",
+            ItemKey::Comment if item.description().is_empty() => "COMMENT",
+            ItemKey::Description => "DESCRIPTION",
+            _ => return None,
+        };
+        Some(TrackProperty {
+            name,
+            value: item.value().text()?.to_owned(),
+        })
+    })
+}
+
+/// Returns the tempo, key, date, and comment properties of the `ID3v2` frames, in frame order.
+///
+/// `TBPM` and a `TXXX` frame described as BPM are both the tempo, and `TKEY` and one described as INITIALKEY the key.
+/// Only a comment without a description is the comment, since described comments hold data such as iTunes gain.
+fn id3_track_properties(id3: &Id3v2Tag) -> Vec<TrackProperty> {
+    let mut properties = Vec::new();
+    let mut push = |name: &'static str, text: &str| {
+        properties.extend(text.split('\0').map(|value| TrackProperty {
+            name,
+            value: value.to_owned(),
+        }));
+    };
+    for frame in id3 {
+        match frame {
+            Frame::Text(text) => match frame.id_str() {
+                "TBPM" => push("BPM", &text.value),
+                "TKEY" => push("INITIALKEY", &text.value),
+                "TDRC" | "TYER" => push("DATE", &text.value),
+                _ => {}
+            },
+            Frame::Timestamp(timestamp) if frame.id_str() == "TDRC" => push("DATE", &timestamp.timestamp.to_string()),
+            Frame::UserText(user_text) => {
+                if let Some(name) =
+                    track_property_name(&user_text.description).filter(|name| !matches!(*name, "ALBUM" | "GENRE"))
+                {
+                    push(name, &user_text.content);
+                }
+            }
+            Frame::Comment(comment) if comment.description.is_empty() => push("COMMENT", &comment.content),
+            _ => {}
+        }
+    }
+    properties
+}
+
+/// Returns the track information property a tag field name stands for, ignoring case as Vorbis comments do.
+fn track_property_name(key: &str) -> Option<&'static str> {
+    TRACK_PROPERTY_NAMES
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case(key))
+}
+
+/// Reads the Vorbis comments of a FLAC, Ogg Vorbis, Opus, or Speex file, or none when the read fails.
+fn read_vorbis_comments(path: &Path, file_type: FileType) -> Option<VorbisComments> {
+    let mut file = File::open(path).ok()?;
+    let options = display_parse_options();
+    match file_type {
+        FileType::Flac => FlacFile::read_from(&mut file, options).ok()?.vorbis_comments().cloned(),
+        FileType::Vorbis => Some(
+            VorbisFile::read_from(&mut file, options)
+                .ok()?
+                .vorbis_comments()
+                .clone(),
+        ),
+        FileType::Opus => Some(OpusFile::read_from(&mut file, options).ok()?.vorbis_comments().clone()),
+        FileType::Speex => Some(SpeexFile::read_from(&mut file, options).ok()?.vorbis_comments().clone()),
+        _ => None,
     }
 }
 
@@ -775,6 +993,30 @@ mod test_read_tags {
     #[test]
     fn broken_file_is_an_error() {
         assert!(read_tags(&test_fixtures::fixture("broken.wav")).is_err());
+    }
+
+    #[test]
+    fn track_info_of_every_format_matches_the_shared_independent_table() {
+        let table =
+            std::fs::read_to_string(test_fixtures::fixture("track_info_expected.tsv")).expect("reads the table");
+        let mut cases = 0;
+        for line in table.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [file, bpm, key, year, genre, album, comment] = fields[..] else {
+                panic!("track info row has seven fields: {line:?}");
+            };
+            let tags = read_display_tags(&test_fixtures::fixture(file)).expect("reads the tags");
+            let shown = |value: Option<&str>| value.unwrap_or("-").to_owned();
+            let shown_bpm = tags.bpm.map_or_else(|| "-".to_owned(), |bpm| format!("{bpm:.2}"));
+            assert_eq!(shown_bpm, bpm, "{file} BPM");
+            assert_eq!(shown(tags.key.as_deref()), key, "{file} key");
+            assert_eq!(shown(tags.year.as_deref()), year, "{file} year");
+            assert_eq!(shown(tags.genre.as_deref()), genre, "{file} genre");
+            assert_eq!(shown(tags.album.as_deref()), album, "{file} album");
+            assert_eq!(shown(tags.comment.as_deref()), comment, "{file} comment");
+            cases += 1;
+        }
+        assert!(cases >= 11, "the shared table covers every field rule");
     }
 }
 

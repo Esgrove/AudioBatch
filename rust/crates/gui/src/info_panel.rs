@@ -742,12 +742,12 @@ fn info_details(record: Option<&AnalysisRecord>, tags: Option<&FileTags>) -> Inf
             .and_then(|data| data.autotags.as_ref())
             .map(|autotags| autotags.bpm)
             .filter(valid_bpm)
-            .or_else(|| tags.bpm.as_deref()?.trim().parse::<f64>().ok().filter(valid_bpm))
+            .or_else(|| tags.bpm.filter(valid_bpm))
             .or_else(|| serato?.beatgrid.as_ref()?.bpm().map(f64::from).filter(valid_bpm));
         details.track = info_parts([
             ("BPM", bpm.map_or_else(String::new, |bpm| format!("{bpm:.2} BPM"))),
             ("Key", tags.key.as_deref().map_or_else(String::new, display_key)),
-            ("Year", tags.year.map_or_else(String::new, |year| year.to_string())),
+            ("Year", tags.year.clone().unwrap_or_default()),
         ]);
         let present = |value: &Option<String>| value.as_ref().filter(|value| !value.trim().is_empty()).cloned();
         details.genre = present(&tags.genre);
@@ -917,9 +917,9 @@ mod test_info_details {
     }
 
     /// Supplies all three tempo sources to test their independent priority and validity rules.
-    fn tempo_tags(autotags: f64, tag: &str, grid: f32) -> FileTags {
+    fn tempo_tags(autotags: f64, tag: Option<f64>, grid: f32) -> FileTags {
         FileTags {
-            bpm: Some(tag.to_string()),
+            bpm: tag,
             serato: Some(SeratoData {
                 autotags: Some(AutoTags {
                     bpm: autotags,
@@ -978,9 +978,9 @@ mod test_info_details {
     #[test]
     fn grid_columns_share_stable_slots_across_both_rows() {
         let tags = FileTags {
-            bpm: Some("128".into()),
+            bpm: Some(128.0),
             key: Some("Gm".into()),
-            year: Some(2019),
+            year: Some("2019".to_owned()),
             ..Default::default()
         };
         let details = info_details(Some(&record()), Some(&tags));
@@ -1039,9 +1039,9 @@ mod test_info_details {
     #[test]
     fn track_line_preserves_original_key_spelling_and_tag_order() {
         let tags = FileTags {
-            bpm: Some(String::from("128")),
+            bpm: Some(128.0),
             key: Some(String::from(" Gm ")),
-            year: Some(2019),
+            year: Some("2019".to_owned()),
             ..Default::default()
         };
         let details = info_details(None, Some(&tags));
@@ -1068,13 +1068,12 @@ mod test_info_details {
     #[test]
     fn tempo_priority_is_autotags_then_standard_tag_then_beatgrid() {
         for (autotags, tag, grid, expected) in [
-            (130.0, "128", 125.0, "130.00 BPM"),
-            (0.0, "128", 125.0, "128.00 BPM"),
-            (f64::NAN, "128", 125.0, "128.00 BPM"),
-            (0.0, "invalid", 125.0, "125.00 BPM"),
-            (0.0, "NaN", 125.0, "125.00 BPM"),
-            (f64::INFINITY, "-2", 125.0, "125.00 BPM"),
-            (0.0, "", f32::INFINITY, ""),
+            (130.0, Some(128.0), 125.0, "130.00 BPM"),
+            (0.0, Some(128.0), 125.0, "128.00 BPM"),
+            (f64::NAN, Some(128.0), 125.0, "128.00 BPM"),
+            (0.0, None, 125.0, "125.00 BPM"),
+            (f64::INFINITY, None, 125.0, "125.00 BPM"),
+            (0.0, None, f32::INFINITY, ""),
         ] {
             let details = info_details(None, Some(&tempo_tags(autotags, tag, grid)));
             assert_eq!(line(&details.track), expected);

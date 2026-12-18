@@ -20,7 +20,7 @@ use std::fmt::Display;
 use std::str::FromStr;
 
 pub use analysis::{AnalysisVersion, AnalysisVersionError};
-pub use autotags::{AutoTags, AutoTagsError, AutoTagsField, AutoTagsNumberError};
+pub use autotags::{AutoTags, AutoTagsError, AutoTagsField, AutoTagsNumberError, parse_tag_number};
 pub use beatgrid::{BeatGrid, BeatGridError, BeatGridMarker};
 pub use markers::{BpmLock, Color, Cue, Loop, Markers, MarkersError};
 pub use overview::{
