@@ -292,7 +292,7 @@ void PluginPreviewSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& 
         const auto remaining = renderLength - processedSamples;
         if (remaining <= 0) {
             playing = false;
-            ended = true;
+            ended = !stopRequested;
             break;
         }
         auto samples = static_cast<int>(juce::jmin<juce::int64>(blockSize, info.numSamples - offset, remaining));
@@ -316,7 +316,8 @@ void PluginPreviewSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& 
         offset += samples;
         if (processedSamples == renderLength) {
             playing = false;
-            ended = true;
+            // A user stop whose fade reaches the end is still a stop, so it must not advance to the next file.
+            ended = !stopRequested;
             position = duration;
         }
     }

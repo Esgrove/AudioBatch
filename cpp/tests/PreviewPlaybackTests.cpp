@@ -584,6 +584,20 @@ void PreviewPlaybackTests::testStopRampAndTailUpdates()
     expect(output.getSample(0, 63) < 0.01f);
     source.getNextAudioBlock({&output, 0, 64});
     expectEquals(output.getMagnitude(0, 64), 0.0f);
+
+    beginTest("A user Stop that fades out across the end of the file is not a natural end");
+    source.setTailSamples(0);
+    input.setNextReadPosition(0);
+    source.setPosition(0.0);
+    source.start();
+    for (int block = 0; block < 3; ++block) {
+        source.getNextAudioBlock({&output, 0, 64});
+    }
+    source.getNextAudioBlock({&output, 0, 32});
+    source.requestStop();
+    source.getNextAudioBlock({&output, 0, 64});
+    expect(!source.isPlaying() && !source.isStopping());
+    expect(!source.takeEnded(), "a stop that reaches the end must not advance to the next file");
 }
 
 /// Exercises real JUCE resampling before device-rate processing, including final partial buffers.
