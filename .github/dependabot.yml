@@ -17,3 +17,15 @@ updates:
       rust:
         patterns:
           - "*"
+
+  # The fuzz crate is a separate workspace with its own lockfile.
+  - package-ecosystem: "cargo"
+    directory: "/rust/fuzz"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: ""
+    groups:
+      rust-fuzz:
+        patterns:
+          - "*"
