@@ -66,6 +66,44 @@ const TRACK_PROPERTY_NAMES: [&str; 9] = [
 ];
 const ID3_UNSYNCHRONISATION_FLAG: u8 = 0x80;
 const ID3_EXTENDED_HEADER_FLAG: u8 = 0x40;
+/// Offset of the major version byte in an ID3 tag header.
+const ID3_VERSION_OFFSET: usize = 3;
+/// Offset of the flags byte in an ID3 tag header.
+const ID3_FLAGS_OFFSET: usize = 5;
+/// Offset of the four syncsafe size bytes in an ID3 tag header.
+const ID3_SIZE_OFFSET: usize = 6;
+/// Major version of `ID3v2.2`, whose frames have three-character ids and three-byte sizes.
+const ID3V22: u8 = 2;
+/// Major version of `ID3v2.3`, whose frame sizes are plain big-endian integers.
+const ID3V23: u8 = 3;
+/// Major version of `ID3v2.4`, whose frame sizes are syncsafe.
+const ID3V24: u8 = 4;
+/// Length of an `ID3v2.2` frame id, which its frame size directly follows.
+const ID3V22_FRAME_ID_BYTES: usize = 3;
+/// Length of an `ID3v2.3` or `ID3v2.4` frame id, which its frame size directly follows.
+const ID3_FRAME_ID_BYTES: usize = 4;
+/// Length of the size field of an `ID3v2.3` or `ID3v2.4` frame and of an extended header.
+const ID3_SIZE_BYTES: usize = 4;
+/// Bits of a syncsafe size byte that hold the value.
+const ID3_SYNC_SAFE_BITS: u32 = 7;
+/// ID3 text encoding byte of ISO-8859-1.
+const ID3_ENCODING_LATIN1: u8 = 0;
+/// ID3 text encoding byte of UTF-16 with a byte order mark.
+const ID3_ENCODING_UTF16: u8 = 1;
+/// ID3 text encoding byte of UTF-16 big endian without a byte order mark.
+const ID3_ENCODING_UTF16_BE: u8 = 2;
+/// ID3 text encoding byte of UTF-8.
+const ID3_ENCODING_UTF8: u8 = 3;
+/// The byte order mark of big-endian UTF-16 text.
+const UTF16_BIG_ENDIAN_BOM: [u8; 2] = [0xfe, 0xff];
+/// Length of the RIFF or FORM header: the container id, its size, and the form type.
+const CONTAINER_HEADER_BYTES: usize = 12;
+/// Length of a RIFF or IFF chunk id, a container id, and a form type.
+const CHUNK_ID_BYTES: usize = 4;
+/// Offset of the form type in a RIFF or FORM header.
+const CONTAINER_FORM_TYPE_OFFSET: usize = 8;
+/// Length of a RIFF or IFF chunk header: the chunk id and its size.
+const CHUNK_HEADER_BYTES: usize = 8;
 /// `ID3v2.3` frame format flags that change the body layout: compression, encryption, and grouping.
 const ID3V23_LAYOUT_FLAGS: u8 = 0xe0;
 /// `ID3v2.4` frame format flags that change the body layout:
@@ -114,6 +152,16 @@ pub struct FileTags {
     pub serato: Option<SeratoData>,
 }
 
+/// The frames of an `ID3v2` tag in source order, framed without decoding their contents.
+pub(crate) struct RawId3Tag {
+    /// Tag header, with the tag-wide unsynchronisation of versions before 2.4 already undone.
+    header: [u8; ID3_TAG_HEADER_BYTES],
+    /// Tag body.
+    body: Vec<u8>,
+    /// Byte ranges of the complete frames in `body`, headers included.
+    frames: Vec<Range<usize>>,
+}
+
 /// A picture chosen as an artwork candidate, located by its tag and position.
 struct ArtworkSlot {
     /// Position of the candidate in the returned list.
@@ -133,16 +181,6 @@ struct TrackProperty {
     name: &'static str,
     /// Value as written in the tag.
     value: String,
-}
-
-/// The frames of an `ID3v2` tag in source order, framed without decoding their contents.
-pub(crate) struct RawId3Tag {
-    /// Tag header, with the tag-wide unsynchronisation of versions before 2.4 already undone.
-    header: [u8; ID3_TAG_HEADER_BYTES],
-    /// Tag body.
-    body: Vec<u8>,
-    /// Byte ranges of the complete frames in `body`, headers included.
-    frames: Vec<Range<usize>>,
 }
 
 /// What reading the Serato Overview tag of a file found, the read results the tag cache keeps.
@@ -174,12 +212,16 @@ impl RawId3Tag {
 
     /// Returns true when the tag is `ID3v2.2`, whose frames have three-character ids.
     const fn is_v22(&self) -> bool {
-        self.header[3] == 2
+        self.header[ID3_VERSION_OFFSET] == ID3V22
     }
 
     /// Returns the length of a frame id in this tag's version.
     const fn frame_id_length(&self) -> usize {
-        if self.is_v22() { 3 } else { 4 }
+        if self.is_v22() {
+            ID3V22_FRAME_ID_BYTES
+        } else {
+            ID3_FRAME_ID_BYTES
+        }
     }
 
     /// Returns the length of a frame header in this tag's version.
@@ -648,7 +690,9 @@ fn syncsafe_size(bytes: [u8; 4]) -> io::Result<usize> {
     if bytes.iter().any(|byte| byte & ID3_SYNC_SAFE_HIGH_BIT != 0) {
         return Err(invalid_id3("Invalid syncsafe ID3 size"));
     }
-    Ok(bytes.into_iter().fold(0, |size, byte| (size << 7) | usize::from(byte)))
+    Ok(bytes
+        .into_iter()
+        .fold(0, |size, byte| (size << ID3_SYNC_SAFE_BITS) | usize::from(byte)))
 }
 
 /// Reads the GEOB objects of a file in source order, decoding each frame strictly through lofty.
@@ -694,25 +738,30 @@ pub(crate) fn read_raw_id3_from(
     if mpeg {
         return walk_id3_tag(file, length);
     }
-    let mut header = [0; 12];
+    let mut header = [0; CONTAINER_HEADER_BYTES];
     file.read_exact(&mut header)?;
-    let little_endian = &header[..4] == b"RIFF";
-    if !(little_endian && &header[8..] == b"WAVE"
-        || &header[..4] == b"FORM" && matches!(&header[8..], b"AIFF" | b"AIFC"))
+    let little_endian = &header[..CHUNK_ID_BYTES] == b"RIFF";
+    let form_type = &header[CONTAINER_FORM_TYPE_OFFSET..];
+    if !(little_endian && form_type == b"WAVE"
+        || &header[..CHUNK_ID_BYTES] == b"FORM" && matches!(form_type, b"AIFF" | b"AIFC"))
     {
         return Err(invalid_id3("Invalid ID3 audio container").into());
     }
-    while file.stream_position()?.checked_add(8).is_some_and(|end| end <= length) {
-        let mut chunk = [0; 8];
+    while file
+        .stream_position()?
+        .checked_add(CHUNK_HEADER_BYTES as u64)
+        .is_some_and(|end| end <= length)
+    {
+        let mut chunk = [0; CHUNK_HEADER_BYTES];
         file.read_exact(&mut chunk)?;
-        let size = chunk[4..].try_into().expect("four-byte chunk size");
+        let size = chunk[CHUNK_ID_BYTES..].try_into().expect("four-byte chunk size");
         let size = u64::from(if little_endian {
             u32::from_le_bytes(size)
         } else {
             u32::from_be_bytes(size)
         });
         let start = file.stream_position()?;
-        if chunk[..4].eq_ignore_ascii_case(b"ID3 ") {
+        if chunk[..CHUNK_ID_BYTES].eq_ignore_ascii_case(b"ID3 ") {
             return walk_id3_tag(file, size.min(length - start));
         }
         // A truncated chunk, such as the data of an interrupted recording, ends the file, so no tag follows it.
@@ -733,44 +782,44 @@ fn walk_id3_tag(file: &mut impl Read, available: u64) -> Result<Option<RawId3Tag
         return Ok(None);
     }
     file.read_exact(&mut header)?;
-    if &header[..3] != b"ID3" {
+    if &header[..ID3_VERSION_OFFSET] != b"ID3" {
         return Ok(None);
     }
-    let version = header[3];
-    if !matches!(version, 2..=4) {
+    let version = header[ID3_VERSION_OFFSET];
+    if !matches!(version, ID3V22..=ID3V24) {
         return Err(invalid_id3("Unsupported ID3 version").into());
     }
-    let length = syncsafe_size(header[6..].try_into().expect("four-byte ID3 size"))?;
+    let length = syncsafe_size(header[ID3_SIZE_OFFSET..].try_into().expect("four-byte ID3 size"))?;
     // Bounds the temporary tag body, including unrelated frames, before allocating it.
     if length > ID3_TAG_MAXIMUM_BYTES || length as u64 > available - ID3_TAG_HEADER_BYTES as u64 {
         return Err(invalid_id3("Oversized or truncated ID3 tag").into());
     }
     let mut body = vec![0; length];
     file.read_exact(&mut body)?;
-    if version < 4 && header[5] & ID3_UNSYNCHRONISATION_FLAG != 0 {
+    if version < ID3V24 && header[ID3_FLAGS_OFFSET] & ID3_UNSYNCHRONISATION_FLAG != 0 {
         let mut decoded = Vec::with_capacity(body.len());
         UnsynchronizedStream::new(body.as_slice()).read_to_end(&mut decoded)?;
         body = decoded;
-        header[5] &= !ID3_UNSYNCHRONISATION_FLAG;
+        header[ID3_FLAGS_OFFSET] &= !ID3_UNSYNCHRONISATION_FLAG;
     }
     let mut position = 0;
-    if version >= 3 && header[5] & ID3_EXTENDED_HEADER_FLAG != 0 {
-        let size: [u8; 4] = body
-            .get(..4)
+    if version >= ID3V23 && header[ID3_FLAGS_OFFSET] & ID3_EXTENDED_HEADER_FLAG != 0 {
+        let size: [u8; ID3_SIZE_BYTES] = body
+            .get(..ID3_SIZE_BYTES)
             .ok_or_else(|| invalid_id3("Truncated extended ID3 header"))?
             .try_into()
             .expect("four-byte extended header size");
-        position = if version == 4 {
+        position = if version == ID3V24 {
             syncsafe_size(size)?
         } else {
-            u32::from_be_bytes(size) as usize + 4
+            u32::from_be_bytes(size) as usize + ID3_SIZE_BYTES
         };
         if position > body.len() {
             return Err(invalid_id3("Truncated extended ID3 header").into());
         }
     }
     let mut frames = Vec::new();
-    let frame_header_length = if version == 2 {
+    let frame_header_length = if version == ID3V22 {
         ID3V2_FRAME_HEADER_BYTES
     } else {
         ID3_FRAME_HEADER_BYTES
@@ -792,9 +841,9 @@ fn walk_id3_tag(file: &mut impl Read, available: u64) -> Result<Option<RawId3Tag
 /// Reads the description of a GEOB frame without decoding its object,
 /// or returns none when format flags change the body layout or the fields are malformed.
 fn raw_geob_description(raw: &RawId3Tag, frame: &[u8]) -> Option<String> {
-    let layout_flags = match raw.header[3] {
-        3 => ID3V23_LAYOUT_FLAGS,
-        4 => ID3V24_LAYOUT_FLAGS,
+    let layout_flags = match raw.header[ID3_VERSION_OFFSET] {
+        ID3V23 => ID3V23_LAYOUT_FLAGS,
+        ID3V24 => ID3V24_LAYOUT_FLAGS,
         _ => 0,
     };
     if layout_flags != 0 && frame.get(ID3_FORMAT_FLAGS_OFFSET)? & layout_flags != 0 {
@@ -802,16 +851,16 @@ fn raw_geob_description(raw: &RawId3Tag, frame: &[u8]) -> Option<String> {
     }
     let (&encoding, fields) = frame.get(raw.frame_header_length()..)?.split_first()?;
     let mime_end = fields.iter().position(|byte| *byte == 0)?;
-    let wide = matches!(encoding, 1 | 2);
+    let wide = matches!(encoding, ID3_ENCODING_UTF16 | ID3_ENCODING_UTF16_BE);
     let after_file_name = skip_terminated(fields.get(mime_end + 1..)?, wide)?;
     let description = after_file_name.get(..terminator_position(after_file_name, wide)?)?;
     match encoding {
-        0 => Some(description.iter().copied().map(char::from).collect()),
-        3 => String::from_utf8(description.to_vec()).ok(),
-        1 | 2 => {
-            let big_endian = encoding == 2 || description.starts_with(&[0xfe, 0xff]);
-            let text = if encoding == 1 {
-                description.get(2..)?
+        ID3_ENCODING_LATIN1 => Some(description.iter().copied().map(char::from).collect()),
+        ID3_ENCODING_UTF8 => String::from_utf8(description.to_vec()).ok(),
+        ID3_ENCODING_UTF16 | ID3_ENCODING_UTF16_BE => {
+            let big_endian = encoding == ID3_ENCODING_UTF16_BE || description.starts_with(&UTF16_BIG_ENDIAN_BOM);
+            let text = if encoding == ID3_ENCODING_UTF16 {
+                description.get(UTF16_BIG_ENDIAN_BOM.len()..)?
             } else {
                 description
             };
@@ -854,17 +903,17 @@ fn terminator_position(bytes: &[u8], wide: bool) -> Option<usize> {
 
 /// Returns the body size of a frame from its header, whose length the tag version sets.
 fn frame_size(version: u8, frame_header: &[u8]) -> io::Result<usize> {
-    if version == 2 {
+    if version == ID3V22 {
         let size = frame_header
-            .get(3..6)
+            .get(ID3V22_FRAME_ID_BYTES..ID3V2_FRAME_HEADER_BYTES)
             .ok_or_else(|| invalid_id3("Truncated ID3 frame header"))?;
         return Ok(size.iter().fold(0, |size, byte| (size << 8) | usize::from(*byte)));
     }
-    let size: [u8; 4] = frame_header
-        .get(4..8)
+    let size: [u8; ID3_SIZE_BYTES] = frame_header
+        .get(ID3_FRAME_ID_BYTES..ID3_FRAME_ID_BYTES + ID3_SIZE_BYTES)
         .and_then(|size| size.try_into().ok())
         .ok_or_else(|| invalid_id3("Truncated ID3 frame header"))?;
-    if version == 3 {
+    if version == ID3V23 {
         Ok(u32::from_be_bytes(size) as usize)
     } else {
         syncsafe_size(size)
@@ -897,17 +946,16 @@ fn decode_isolated_frame(
     frame: &[u8],
     options: ParseOptions,
 ) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
-    header[5] &= ID3_UNSYNCHRONISATION_FLAG;
+    header[ID3_FLAGS_OFFSET] &= ID3_UNSYNCHRONISATION_FLAG;
     let length = u32::try_from(frame.len()).map_err(|_| invalid_id3("Oversized GEOB frame"))?;
-    header[6..].copy_from_slice(&[
-        ((length >> 21) & ID3_SYNC_SAFE_VALUE_MASK) as u8,
-        ((length >> 14) & ID3_SYNC_SAFE_VALUE_MASK) as u8,
-        ((length >> 7) & ID3_SYNC_SAFE_VALUE_MASK) as u8,
-        (length & ID3_SYNC_SAFE_VALUE_MASK) as u8,
-    ]);
+    header[ID3_SIZE_OFFSET..].copy_from_slice(
+        &[3, 2, 1, 0].map(|group| ((length >> (group * ID3_SYNC_SAFE_BITS)) & ID3_SYNC_SAFE_VALUE_MASK) as u8),
+    );
     let chunk_length = ID3_TAG_HEADER_BYTES as u32 + length;
     let mut bytes = b"RIFF".to_vec();
-    bytes.extend_from_slice(&(12 + chunk_length + chunk_length % 2).to_le_bytes());
+    // The RIFF size covers the form type, the chunk header, and the chunk with its pad byte.
+    let form_length = (CHUNK_ID_BYTES + CHUNK_HEADER_BYTES) as u32 + chunk_length + chunk_length % 2;
+    bytes.extend_from_slice(&form_length.to_le_bytes());
     bytes.extend_from_slice(b"WAVEID3 ");
     bytes.extend_from_slice(&chunk_length.to_le_bytes());
     bytes.extend_from_slice(&header);
