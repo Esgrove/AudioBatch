@@ -402,7 +402,19 @@ Centered covariance divided by the geometric mean of the two centered variances 
 Values are clamped to [-1, +1].
 Insufficient power in either channel, including silence or a fully one-sided band, produces an unavailable NaN reading.
 
-The audio thread publishes one atomic float per band per partition.
+The same centered moments give each band's measured width, the Side to Mid RMS ratio, without extra accumulation:
+
+$$
+\sigma_M^2 = \frac{\sigma_L^2 + \sigma_R^2 + 2c}{4}, \qquad \sigma_S^2 = \frac{\sigma_L^2 + \sigma_R^2 - 2c}{4},
+\qquad W_{measured} = \sqrt{\sigma_S^2 / \sigma_M^2}.
+$$
+
+Width 0 is mono, 1 means equally loud Mid and Side, and the Width parameter multiplies the ratio when Recover is off.
+Width uses the same power threshold for Mid and Side.
+Only Side power gives positive infinity, and neither gives NaN.
+A one-sided band therefore has width 1 while its correlation is unavailable.
+
+The audio thread publishes one atomic float per band per partition for correlation, and another for width.
 These are independent meter readings, not a coherent four-band transaction.
 The editor requests measurement only while its correlation row is visible and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.

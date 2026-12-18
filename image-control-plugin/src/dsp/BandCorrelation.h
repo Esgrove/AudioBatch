@@ -1,5 +1,5 @@
-/// Declares the bounded, sample-rate-aware correlation meters shared by the imager and editor.
-/// Each band publishes an independent atomic reading. NaN means insufficient energy in either channel.
+/// Declares the bounded, sample-rate-aware correlation and width meters shared by the imager and editor.
+/// Each band publishes independent atomic readings. NaN means the measurement is unavailable.
 
 #pragma once
 
@@ -13,6 +13,9 @@ namespace esgrove::image_control
 {
 /// One signed correlation per band, or NaN when the measurement is unavailable.
 using BandCorrelations = std::array<float, BAND_COUNT>;
+/// One measured Side to Mid RMS ratio per band: 0 for mono, 1 for equally loud Mid and Side,
+/// positive infinity when only Side has power, and NaN when neither has.
+using MeasuredWidths = std::array<float, BAND_COUNT>;
 
 /// Exponentially weighted channel moments for one band's processed stereo signal.
 struct CorrelationMoments {
@@ -35,6 +38,7 @@ public:
     BandCorrelation();
 
     [[nodiscard]] BandCorrelations readings() const noexcept;
+    [[nodiscard]] MeasuredWidths widthReadings() const noexcept;
 
     void prepare(double sampleRate) noexcept;
     void publish() noexcept;
@@ -46,6 +50,8 @@ private:
     std::array<CorrelationMoments, BAND_COUNT> moments {};
     /// Each atomic is an independent meter value, not a synchronized multi-band snapshot.
     std::array<std::atomic<float>, BAND_COUNT> published {};
+    /// Measured widths from the same moments, published with but not atomically paired to the correlations.
+    std::array<std::atomic<float>, BAND_COUNT> publishedWidths {};
     /// Weight of one new sample, fixed during preparation.
     double sampleWeight {0.0};
 };

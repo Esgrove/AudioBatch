@@ -208,6 +208,12 @@ BandCorrelations MultibandImager::getBandCorrelations() const noexcept
     return correlation.readings();
 }
 
+/// Returns independent published width readings, without reading the audio-thread accumulators.
+MeasuredWidths MultibandImager::getMeasuredWidths() const noexcept
+{
+    return correlation.widthReadings();
+}
+
 /// Returns the maximum post-ringing after compensating for the plugin latency.
 double MultibandImager::getTailLengthSeconds() const noexcept
 {

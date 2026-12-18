@@ -23,10 +23,12 @@
 
 namespace esgrove::image_control
 {
-/// Independent correlation readings associated with one processor monitoring lifecycle.
+/// Independent correlation and width readings associated with one processor monitoring lifecycle.
 struct BandCorrelationSnapshot final {
     /// Latest readings, with NaNs for unavailable bands.
     BandCorrelations readings {};
+    /// Latest measured Side to Mid ratios, with NaNs for unavailable bands and infinity for Side-only bands.
+    MeasuredWidths widths {};
     /// Changes on monitoring visibility, prepare, reset, and release, even between display refreshes.
     std::uint32_t generation {0};
 };

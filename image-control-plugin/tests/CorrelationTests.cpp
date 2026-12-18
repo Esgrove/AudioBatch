@@ -487,4 +487,100 @@ TEST(CorrelationLifecycle, MissingCallbacksExpireWithoutReadingOrMutatingAudioHi
     expectUnavailable(processor.getBandCorrelations());
     processor.releaseResources();
 }
+
+/// Identical channels are mono, opposite channels are Side only, and a one-sided band has equal Mid and Side.
+TEST(Width, KnownSignalsHaveAnalyticalReadings)
+{
+    BandCorrelation meter;
+    meter.prepare(TEST_SAMPLE_RATE);
+    for (int sample = 0; sample < static_cast<int>(TEST_SAMPLE_RATE); ++sample) {
+        const auto value = static_cast<float>(
+            std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<double>(sample) / TEST_SAMPLE_RATE)
+        );
+        meter.push(0, value, value);
+        meter.push(1, value, -value);
+        meter.push(2, value, 0.5F * value);
+        meter.push(3, value, 0.0F);
+    }
+    meter.publish();
+    const auto widths = meter.widthReadings();
+    EXPECT_TRUE(juce::exactlyEqual(widths[0], 0.0F));
+    EXPECT_TRUE(std::isinf(widths[1]));
+    EXPECT_GT(widths[1], 0.0F);
+    // Mid is three quarters and Side one quarter of the left signal.
+    EXPECT_NEAR(widths[2], 1.0F / 3.0F, 1.0e-6F);
+    EXPECT_NEAR(widths[3], 1.0F, 1.0e-6F);
+    EXPECT_TRUE(std::isnan(meter.readings()[3]));
+}
+
+TEST(Width, IndependentNoiseIsNearOneAndSilenceOrSettledConstantsAreUnavailable)
+{
+    BandCorrelation meter;
+    meter.prepare(TEST_SAMPLE_RATE);
+    const auto left = makeNoise(0.5F, 96'000, 91);
+    const auto right = makeNoise(0.5F, 96'000, 92);
+    for (std::size_t sample = 0; sample < left.size(); ++sample) {
+        meter.push(0, left[sample], right[sample]);
+        meter.push(1, 0.0F, 0.0F);
+    }
+    // Four seconds lets the initial zero-mean prior of the constant channels decay below the power threshold.
+    constexpr int settlingSamples {192'000};
+    for (int sample = 0; sample < settlingSamples; ++sample) {
+        meter.push(2, 0.5F, 0.5F);
+        meter.push(3, 0.75F, -0.25F);
+    }
+    meter.publish();
+    const auto widths = meter.widthReadings();
+    EXPECT_NEAR(widths[0], 1.0F, 0.05F);
+    for (std::size_t band = 1; band < BAND_COUNT; ++band) {
+        EXPECT_TRUE(std::isnan(widths[band]));
+    }
+    meter.reset();
+    for (const float value : meter.widthReadings()) {
+        EXPECT_TRUE(std::isnan(value));
+    }
+}
+
+/// The Width parameter multiplies band Side, so it scales the measured ratio by the same factor without Recover.
+TEST(Width, ProcessedBandReadingsScaleWithTheWidthParameter)
+{
+    const auto left = makeNoise(0.25F, 28'672, 93);
+    const auto right = makeNoise(0.25F, 28'672, 94);
+    constexpr std::array<float, 2> settings {1.0F, 0.5F};
+    std::array<MeasuredWidths, settings.size()> measured {};
+    for (std::size_t index = 0; index < settings.size(); ++index) {
+        MultibandImager imager;
+        BandWidths widths {};
+        widths.fill(settings.at(index));
+        imager.setWidths(widths);
+        imager.prepare(TEST_SAMPLE_RATE, 2, DEFAULT_CROSSOVERS);
+        imager.setCorrelationEnabled(true);
+        auto buffer = makeBuffer({left, right});
+        renderMetered(imager, buffer, 64);
+        measured.at(index) = imager.getMeasuredWidths();
+    }
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        SCOPED_TRACE(band);
+        ASSERT_TRUE(std::isfinite(measured[0][band]));
+        ASSERT_GT(measured[0][band], 0.5F);
+        EXPECT_NEAR(measured[1][band] / measured[0][band], 0.5F, 1.0e-4F);
+    }
+}
+
+TEST(CorrelationLifecycle, SnapshotWidthsFollowTheReadingsAvailability)
+{
+    ImageControlProcessor processor;
+    processor.prepareToPlay(48'000.0, 256);
+    processor.setCorrelationEnabled(true);
+    publishCorrelation(processor);
+    auto snapshot = processor.getBandCorrelationSnapshot();
+    // The identical channels of the published High-band signal are mono.
+    EXPECT_TRUE(juce::exactlyEqual(snapshot.widths.back(), 0.0F));
+    processor.setCorrelationEnabled(false);
+    snapshot = processor.getBandCorrelationSnapshot();
+    for (const float value : snapshot.widths) {
+        EXPECT_TRUE(std::isnan(value));
+    }
+    processor.releaseResources();
+}
 }  // namespace esgrove::image_control::test

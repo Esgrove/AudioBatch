@@ -600,13 +600,15 @@ BandCorrelationSnapshot ImageControlProcessor::getBandCorrelationSnapshot() cons
     {
         BandCorrelations unavailable {};
         unavailable.fill(std::numeric_limits<float>::quiet_NaN());
-        return {.readings = unavailable, .generation = generation};
+        return {.readings = unavailable, .widths = unavailable, .generation = generation};
     }
     auto readings = imager.getBandCorrelations();
+    auto widths = imager.getMeasuredWidths();
     if (correlationGeneration.load(std::memory_order_acquire) != generation) {
         readings.fill(std::numeric_limits<float>::quiet_NaN());
+        widths.fill(std::numeric_limits<float>::quiet_NaN());
     }
-    return {.readings = readings, .generation = generation};
+    return {.readings = readings, .widths = widths, .generation = generation};
 }
 
 /// Lets an open editor request band metering. Hidden meters and closed editors disable the extra work.
