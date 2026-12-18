@@ -41,6 +41,10 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
   Add `check-only` to report without editing.
 - `/guidelines-review [scope]` applies small, behavior-preserving organization and style fixes.
   Add `check-only` to report without editing, or `changes` to limit cleanup to local changes.
+- `/audit-docs [scope]` audits the agent instructions, architecture documents, and READMEs
+  for drift from the scripts, workflows, and manifests they describe, without editing.
+- `/address-pr-comments [pr]` validates each review comment against the code, explains false positives with evidence,
+  and fixes confirmed issues with reproducing tests first, without pushing or replying.
 - `/commit` commits completed work in separate, logical units with explicit-path staging.
 - `/plan-workflow [goal]` creates or adjusts an implementation plan with the scope, parity, commit,
   testing, and verification standards.
