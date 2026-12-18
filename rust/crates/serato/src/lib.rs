@@ -183,10 +183,10 @@ impl SeratoData {
         })
     }
 
-    /// Returns the track color.
+    /// Returns the track color, from the last COLOR record when the tag holds several, as each record replaces the last.
     #[must_use]
     pub fn track_color(&self) -> Option<Color> {
-        self.markers.iter().find_map(|marker| match marker {
+        self.markers.iter().rev().find_map(|marker| match marker {
             Markers::Color(color) => Some(*color),
             _ => None,
         })
@@ -315,6 +315,9 @@ mod test_serato_tag {
 
 #[cfg(test)]
 mod test_serato_data {
+    use base64::Engine as _;
+    use base64::engine::general_purpose;
+
     use super::*;
 
     const AUTOTAGS: &[u8] = b"\x01\x01128.00\0-3.257\x000.000\0";
@@ -336,6 +339,22 @@ mod test_serato_data {
         );
         assert_eq!(data.bpm(), Some(128.0));
         assert_eq!(data.errors, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_last_markers2_color_record_is_the_track_color() {
+        let mut payload = vec![0x01, 0x01];
+        for color in [[0x00, 0x11, 0x22, 0x33], [0x00, 0x44, 0x55, 0x66]] {
+            payload.extend_from_slice(b"COLOR\0");
+            payload.extend_from_slice(&4_u32.to_be_bytes());
+            payload.extend_from_slice(&color);
+        }
+        payload.push(0);
+        let mut tag = vec![0x01, 0x01];
+        tag.extend(general_purpose::STANDARD_NO_PAD.encode(&payload).bytes());
+        tag.push(0);
+        let data = SeratoData::parse([("Serato Markers2", tag.as_slice())]).expect("parses the markers");
+        assert_eq!(data.track_color(), Some(Color::new([0x44, 0x55, 0x66])));
     }
 
     #[test]
