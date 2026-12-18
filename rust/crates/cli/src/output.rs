@@ -314,6 +314,27 @@ mod test_record_output {
     }
 
     #[test]
+    fn numbers_use_the_shortest_digits_and_serde_json_exponents() {
+        for (value, expected) in [
+            (1e-6, "1e-6"),
+            (1e-5, "0.00001"),
+            (0.0001, "0.0001"),
+            (1.0, "1.0"),
+            (-0.5, "-0.5"),
+            (123.45, "123.45"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000.0"),
+            (-0.0, "-0.0"),
+            (4e-6, "4e-6"),
+            (-1.5e-7, "-1.5e-7"),
+            (1.25e20, "1.25e+20"),
+            (0.1 + 0.2, "0.30000000000000004"),
+        ] {
+            assert_eq!(csv_number(value), expected, "{value:e}");
+        }
+    }
+
+    #[test]
     fn json_uses_camel_case_fields() {
         let json = format_json(&[tone_record()]).expect("json");
         for field in CSV_HEADER {

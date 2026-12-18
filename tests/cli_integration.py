@@ -17,6 +17,7 @@ import base64
 import csv
 import io
 import json
+import math
 import os
 import shutil
 import signal
@@ -31,6 +32,7 @@ import time
 import unittest
 import wave
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, ClassVar
 from unittest.mock import patch
@@ -45,6 +47,9 @@ TIMEOUT_SECONDS = 30
 ID3_COMPRESSION_FLAG = 0x08
 INTERRUPTED_EXIT_CODE = 130
 PLUGIN_SCAN_COPIES = 6
+# serde_json writes a number without an exponent when its decimal point falls in this range.
+SERDE_PLAIN_MAXIMUM_EXPONENT = 16
+SERDE_PLAIN_MINIMUM_EXPONENT = -5
 FIELDS = [
     "path",
     "name",
@@ -67,6 +72,49 @@ FIELDS = [
     "status",
     "error",
 ]
+
+
+def serde_number(value: float) -> str:
+    """Write a float as serde_json does: shortest round-trip digits, with an exponent below 1e-5 or from 1e+16."""
+    sign = "-" if math.copysign(1.0, value) < 0 else ""
+    if value == 0:
+        return f"{sign}0.0"
+    # repr gives the shortest digits that read back to the same double, as serde_json's ryu does.
+    exact = Decimal(repr(abs(value))).normalize().as_tuple()
+    significant = "".join(str(digit) for digit in exact.digits)
+    length = len(significant)
+    point = length + int(exact.exponent)
+    if length <= point <= SERDE_PLAIN_MAXIMUM_EXPONENT:
+        return f"{sign}{significant}{'0' * (point - length)}.0"
+    if 0 < point <= SERDE_PLAIN_MAXIMUM_EXPONENT:
+        return f"{sign}{significant[:point]}.{significant[point:]}"
+    if SERDE_PLAIN_MINIMUM_EXPONENT < point <= 0:
+        return f"{sign}0.{'0' * -point}{significant}"
+    fraction = f".{significant[1:]}" if length > 1 else ""
+    exponent_sign = "+" if point > 0 else ""
+    return f"{sign}{significant[0]}{fraction}e{exponent_sign}{point - 1}"
+
+
+def serde_json_text(value: object, level: int = 0) -> str:
+    """Render parsed JSON as serde_json's pretty writer does, with two spaces of indentation."""
+    indent = "  " * (level + 1)
+    closing_indent = "  " * level
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = ",\n".join(
+            f"{indent}{json.dumps(key, ensure_ascii=False)}: {serde_json_text(item, level + 1)}"
+            for key, item in value.items()
+        )
+        return f"{{\n{items}\n{closing_indent}}}"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        items = ",\n".join(f"{indent}{serde_json_text(item, level + 1)}" for item in value)
+        return f"[\n{items}\n{closing_indent}]"
+    if isinstance(value, float):
+        return serde_number(value)
+    return json.dumps(value, ensure_ascii=False)
 
 
 class CliIntegration(unittest.TestCase):
@@ -560,6 +608,23 @@ class CliIntegration(unittest.TestCase):
                 csv_rows = list(csv.DictReader(io.StringIO(self.invoke("--output", "csv", source).stdout)))
                 assert json.loads(csv_rows[0]["clipCounts"]) == expected["clipCounts"]
                 assert json.loads(csv_rows[0]["dcOffsets"]) == cached["dcOffsets"]
+
+    def test_machine_output_writes_serde_json_text_and_m4a_name(self) -> None:
+        """Both CLIs write the JSON and CSV text of serde_json, including exponent numbers and the M4A format name."""
+        split = self.copy_fixture("stereo_split_44100_16.wav")
+        aac = self.copy_fixture("sine_stereo_44100_aac.m4a")
+        output = self.invoke("--output", "json", split, aac).stdout
+        records = json.loads(output)
+        assert output == serde_json_text(records) + "\n"
+        assert any("e-" in serde_number(record["stereoCorrelation"]) for record in records), output
+        by_name = {record["name"]: record for record in records}
+        assert by_name[aac.name]["format"] == "M4A file"
+        rows = list(csv.DictReader(io.StringIO(self.invoke("--output", "csv", split, aac).stdout)))
+        for row in rows:
+            record = by_name[row["name"]]
+            for field in ("durationSeconds", "peakDbfs", "truePeakDbtp", "stereoCorrelation"):
+                assert row[field] == serde_number(record[field]), (field, row[field])
+            assert row["dcOffsets"] == "[" + ",".join(serde_number(value) for value in record["dcOffsets"]) + "]"
 
     def test_structured_mixed_results_and_exit_status(self) -> None:
         """Successful and failed files survive JSON/CSV output with diagnostics on stderr."""
