@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["psutil"]
+# dependencies = ["mutagen==1.47.0", "psutil"]
 # ///
 """
 Executable-level CLI contracts shared by both implementations.
@@ -37,10 +37,12 @@ from unittest.mock import patch
 from xml.sax.saxutils import quoteattr
 
 import psutil
+from mutagen.aiff import AIFF
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 TONE = "sine_stereo_44100_16.wav"
 TIMEOUT_SECONDS = 30
+ID3_COMPRESSION_FLAG = 0x08
 FIELDS = [
     "path",
     "name",
@@ -694,6 +696,26 @@ class CliIntegration(unittest.TestCase):
         assert list(self.audio.iterdir()) == [source]
         assert self.analyze(source, refresh=True)[0]["peakDbfs"] == -1.0
 
+    def test_tag_with_a_malformed_frame_keeps_the_readable_frames(self) -> None:
+        """A frame that a tag library rejects removes only itself from the normalized output's tags."""
+        source = self.audio / "malformed.mp3"
+        tag = id3v24_tag(
+            [
+                (b"TIT2", 0, b"\x03Salvaged Title"),
+                (b"TPE1", 0, b"\x03Salvaged Artist"),
+                # A compressed frame needs a four-byte data length indicator, but this body has one byte.
+                (b"TXXX", ID3_COMPRESSION_FLAG, b"\x00"),
+            ]
+        )
+        source.write_bytes(tag + without_id3((FIXTURES / "sine_stereo_44100_320k.mp3").read_bytes()))
+        result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+        output = Path(str(json.loads(result.stdout)[0]["path"]))
+        assert not source.exists()
+        tags = AIFF(output).tags
+        assert tags is not None
+        assert str(tags["TIT2"]) == "Salvaged Title"
+        assert str(tags["TPE1"]) == "Salvaged Artist"
+
     def long_source(self) -> Path:
         """Create a sparse thirty-second PCM input so cancellation cannot race a one-second decode."""
         source = self.audio / "interrupt.wav"
@@ -968,6 +990,29 @@ class PluginDiscoveryContracts(unittest.TestCase):
                 assert isinstance(preset, Path)
                 contents = json.loads(preset.read_text(encoding="utf-8"))
                 assert contents["slots"][0]["plugin"]["bundle"] == str(bundle)
+
+
+def syncsafe(value: int) -> bytes:
+    """Encode an ID3v2.4 syncsafe integer."""
+    return bytes((value >> shift) & 0x7F for shift in (21, 14, 7, 0))
+
+
+def id3v24_tag(frames: list[tuple[bytes, int, bytes]]) -> bytes:
+    """Encode an ID3v2.4 tag from raw frames, including frames a tag writer would refuse."""
+    body = b"".join(
+        frame_id + syncsafe(len(data)) + bytes((0, format_flags)) + data for frame_id, format_flags, data in frames
+    )
+    return b"ID3\x04\x00\x00" + syncsafe(len(body)) + body
+
+
+def without_id3(data: bytes) -> bytes:
+    """Return MP3 bytes after a leading ID3v2 tag."""
+    if not data.startswith(b"ID3"):
+        return data
+    size = 0
+    for byte in data[6:10]:
+        size = (size << 7) | byte
+    return data[10 + size :]
 
 
 def build_parser() -> argparse.ArgumentParser:
