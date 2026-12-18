@@ -42,6 +42,7 @@ generate_tone_fixtures() {
     tone 44100 1 -c:a pcm_s16le sine_mono_44100_16.wav
     tone 48000 1 -c:a pcm_s24le sine_mono_48000_24.wav
     tone 44100 2 -c:a pcm_f32le sine_stereo_44100_32f.wav
+    tone 44100 2 -c:a pcm_u8 sine_stereo_44100_8.wav
     tone 96000 2 -c:a pcm_s16le sine_stereo_96000_16.wav
     tone 24000 1 -c:a pcm_s16le sine_mono_24000_16.wav
     tone 24000 1 -c:a pcm_s16be sine_mono_24000_16.aif

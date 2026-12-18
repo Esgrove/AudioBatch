@@ -37,6 +37,9 @@ pub const FIXTURE_LOUDNESS: f64 = FIXTURE_PEAK_DECIBELS;
 /// Its sample peak, true peak, and loudness all differ, so a measurement reported in the wrong field fails.
 pub const INTERSAMPLE_FIXTURE: &str = "intersample_stereo_44100_24.wav";
 
+/// An unsigned 8-bit PCM tone, which normalization writes as 16-bit output in both applications.
+pub const EIGHT_BIT_FIXTURE: &str = "sine_stereo_44100_8.wav";
+
 /// Sample peak of the intersample fixture, in dBFS.
 pub const INTERSAMPLE_PEAK_DECIBELS: f64 = -9.03;
 

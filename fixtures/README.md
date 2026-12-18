@@ -151,7 +151,7 @@ and mono tones are analyzed as dual mono, so they measure the same loudness.
 The names give the channels, the sample rate, and the bit depth or the bitrate,
 such as `sine_stereo_48000_24.wav` or `sine_mono_44100_128k.mp3`.
 The tones cover WAV, AIFF, FLAC, MP3, and AAC in M4A,
-at 24, 44.1, 48, and 96 kHz, with 16 and 24 bit integer and 32 bit float samples.
+at 24, 44.1, 48, and 96 kHz, with 8, 16, and 24 bit integer and 32 bit float samples.
 
 ## Special Cases
 
@@ -163,6 +163,7 @@ at 24, 44.1, 48, and 96 kHz, with 16 and 24 bit integer and 32 bit float samples
 | `tagged_stereo_44100_16.flac`            | Tag reading and the metadata round trip                                   |
 | `sine_3ch_44100_16.aif`                  | Three channels, which processing and the preview refuse                   |
 | `intersample_stereo_44100_24.wav`        | Sample peak, true peak, and loudness that all differ                      |
+| `sine_stereo_44100_8.wav`                | Unsigned 8-bit PCM, which normalization writes as 16-bit output           |
 | `click_mono_44100_16.wav` and `click_mono_44100_320k.mp3` | A single click at sample 11025, which shows any shift of the audio start  |
 | `serato_rainbow_stereo_44100_*`          | A synthetic rainbow Serato Overview tag in MP3, AIFF, and FLAC            |
 | `silence_stereo_44100_16.wav`            | Digital silence, with no peak and no measurable loudness                  |
