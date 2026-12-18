@@ -533,6 +533,13 @@ juce::Identifier linkPropertyName(const std::size_t band)
     return "link" + juce::String(band + 1);
 }
 
+/// Returns a boolean editor setting, false when the property is missing.
+/// Reads the live editor state, so it runs on the message thread.
+bool booleanSetting(const juce::ValueTree& editorState, const char* property)
+{
+    return static_cast<bool>(editorState.getProperty(property));
+}
+
 /// Orders requested crossover frequencies so the bands keep their order and a minimum width.
 /// Each crossover stays within the frequency range and at least MIN_CROSSOVER_RATIO above the one below it,
 /// leaving room for the crossovers above it.

@@ -178,6 +178,7 @@ using BandSolos = std::array<bool, BAND_COUNT>;
 [[nodiscard]] Crossovers orderCrossovers(const Crossovers& requested);
 [[nodiscard]] std::optional<double> parseFiniteDouble(std::string_view token, bool allowLeadingPlus = false);
 [[nodiscard]] std::optional<float> parseFiniteFloat(std::string_view token, bool allowLeadingPlus = false);
+[[nodiscard]] bool booleanSetting(const juce::ValueTree& editorState, const char* property);
 [[nodiscard]] bool sameCrossovers(const Crossovers& first, const Crossovers& second);
 
 [[nodiscard]] float bandGainFromDecibels(float decibels);

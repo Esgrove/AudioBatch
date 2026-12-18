@@ -95,6 +95,7 @@ private:
     void openKeyboardShortcuts();
     void openSettings();
     void refreshDisplay(double timestamp);
+    void restoreSavedLayout();
     void setAnalyzeOutput(bool output);
     void setKeyboardRouting(bool enabled);
     void updateBandHeadingLayout();

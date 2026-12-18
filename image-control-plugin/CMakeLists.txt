@@ -177,6 +177,7 @@ endif()
 set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlEditor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlEditorControls.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlEditorLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlEditorWindows.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlEditor.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageControlProcessor.cpp"
