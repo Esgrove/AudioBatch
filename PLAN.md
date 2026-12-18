@@ -104,19 +104,31 @@ Each task ends in a logical, prefixed commit.
 - **Problem:** `read_id3v2` in `rust/crates/core/src/tags.rs:171-182` turns parse errors into `None`.
   `copy_metadata` and `read_source_tag` in `rust/crates/core/src/metadata.rs:76-122` then treat the file as untagged and return `Ok(())`.
   The original is deleted or trashed anyway.
+  No lofty parsing mode avoids this.
+  `read_id3v2` already reads with the default `ParsingMode::BestAttempt`,
+  and lofty 0.26 fails the whole tag in `Strict`, `BestAttempt` and `Relaxed` alike when one frame is undersized,
+  such as a compressed frame shorter than its 4-byte data length indicator.
 - **Fix:**
-  - Read the source tag for copying with lofty's lenient parsing mode (`ParseOptions::parsing_mode`, best attempt), so frames TagLib keeps are kept here too.
-  - If the tag still can't be read, return a new `MetadataError` variant.
+  - When lofty rejects the whole tag, salvage it frame by frame.
+    Walk the source frames as `read_geob_tag` does for GEOB,
+    decode each frame in an isolated ID3 chunk as `decode_geob_frame` does,
+    and skip only the frames lofty rejects, so frames TagLib keeps are kept here too.
+    Share one frame walker between the GEOB read and the salvage, with the existing size bounds.
+  - If the tag header or the frame sizes can't be walked, return a new `MetadataError` variant.
     The existing error path then keeps the original.
-  - Use the same lenient read for display tags, so the GUI shows title and artist as C++ does.
+  - Use the same salvage for display tags, so the GUI shows title and artist as C++ does.
   - Keep strict decoding wherever `ordered_geob_decode_failure_retains_the_concrete_lofty_source` (`tags.rs` around line 926) depends on it.
 - **Tests first:**
-  - A core unit test builds an MP3 in a temp directory from a committed fixture, with TIT2, TPE1 and a v2.4 TXXX frame flagged as compressed but holding 1 byte.
-    The scratch script `mkbad.py` shows the layout.
+  - A core unit test builds an MP3 in a temp directory from a committed fixture.
+    Its ID3v2.4 tag holds TIT2, TPE1 and a TXXX frame,
+    whose format flags set compression (`0x08`) and whose size is 1 byte.
     The test asserts that the normalized output keeps title and artist.
-  - A second test asserts that a tag lofty can't read at all fails `copy_metadata`.
+  - A second test asserts that a tag whose frame sizes overrun the tag fails `copy_metadata`.
+  - A third test asserts that the display read of the malformed-frame file returns title and artist.
   - A shared contract in `tests/cli_integration.py`: normalizing that file with `--delete` keeps title and artist in the `.aif`, for both CLIs.
-- **Commits:** `rust: keep source tags that lofty only parses leniently`, `tests: cover normalization of a tag with a malformed frame`.
+    Build the file in the contract with the same byte layout.
+- **Commits:** `rust: keep source tags when lofty rejects a single frame`,
+  `tests: cover normalization of a tag with a malformed frame`.
 
 ### 2. P2. Rust: skip oversized or undecodable foreign GEOB frames
 - **Problem:** `read_ordered_geob` in `tags.rs:418-422` returns an error on any oversized or bad GEOB before it knows the frame's description.
@@ -232,6 +244,10 @@ Each task ends in a logical, prefixed commit.
   - The replacement is a helper that writes serde_json/ryu-compatible text: the shortest round-trip digits from `std::to_chars`, ".0" on whole numbers, and ryu's switch points between decimal and exponent form with an exponent like `e-6`, without zero padding or `+`.
   - Use it for JSON and CSV.
   - Since JSON is built through `juce::var`, write the number tokens with this helper and keep the structure.
+  - The helper replaces only the number-to-text step.
+    Keep the rounding of each field, two decimals for levels, milliseconds for duration and six decimals for the means,
+    which Rust applies with `round_to` in `rust/crates/cli/src/output.rs` before serializing.
+    Check each C++ field against that list, since `withMaxDecimalPlaces` no longer caps the digits.
 - **Format name:** at `cpp/src/analysis/AudioAnalysis.cpp:377`, map MP4/M4A sources to "M4A file", matching Rust `format_display_name` in `rust/crates/core/src/decode.rs`.
   - Check the other format names against Rust's on the same fixtures.
   - `format_name` isn't a measurement, so there's no contract bump.
@@ -269,10 +285,16 @@ Each task ends in a logical, prefixed commit.
   - `ci` profile: `fail-fast = false`, `failure-output = "immediate-final"`,
     and JUnit output that `rust.yml` uploads with the integration diagnostics.
   - `mutants` profile for task 21: `fail-fast = true` and a shorter slow timeout.
+  - `default-miri` profile: a slow timeout that only reports, without `terminate-after`.
+    `rust/miri.sh` runs `cargo miri nextest run`, which selects this profile and inherits `default`,
+    and Miri multiplies each test's run time past the default termination.
+  - Measure the instrumented `./coverage.sh` run, and add an override if a test comes near the termination limit.
   - Test groups only for tests shown to share a resource the code does not isolate,
     found through repeated fully parallel runs.
   - `rust/test.sh` and `rust/coverage.sh` select the `ci` profile through `NEXTEST_PROFILE` when `CI` is set.
-- **Checks:** `./test.sh --unit`, `./test.sh --gui-integration` and `CI=1 ./test.sh --unit` from `rust/`.
+  - Add `.config/**` to both path filters of `rust.yml`, the only workflow that runs nextest.
+- **Checks:** `./test.sh --unit`, `./test.sh --gui-integration` and `CI=1 ./test.sh --unit` from `rust/`,
+  and `./miri.sh` and `./coverage.sh` on macOS.
 - **Commit:** `rust: add nextest profiles with slow-test termination`.
 
 ### 16. Tooling: lints, workflow lint and Dependabot
@@ -280,10 +302,12 @@ Each task ends in a logical, prefixed commit.
   in `[workspace.lints.clippy]` and in `rust/fuzz/Cargo.toml`.
   - The workspace has no `#[allow]` attributes, and the Rust rules already require `#[expect]` with a reason.
   - The workspace lints also apply to the ImageControl Rust crates, so lint them too.
-  - Audit the 13 existing `todo!`, `unreachable!` and `dbg!` uses first.
+  - The workspace and the fuzz crate have no `todo!` or `dbg!` uses, so those denials need no code changes.
+  - Audit the 14 existing `unreachable!` uses first, five of them in the ImageControl plugin crate.
     Deny `unreachable` only if every remaining use can become a typed error or an `#[expect]` with a reason.
 - **actionlint:** a prek hook for `.github/workflows/`,
   and a check in the root `format.sh` that skips with a notice when actionlint is missing, like shfmt and slb.
+  Install it locally first with `brew install actionlint`, since the hook and the later workflow checks need it.
   Fix its findings in the existing workflows.
 - **Dependabot:** a `cargo` entry for `/rust/fuzz`, which has its own lockfile.
 - **Checks:** root `./lint.sh --check`, `image-control-plugin/rust/lint.sh --check`, `actionlint`, `shfmt`, `shellcheck -x`.
@@ -301,6 +325,7 @@ Each task ends in a logical, prefixed commit.
     and allow the `iced_baseview` fork and, from task 22, cli-tools.
 - **Runner:** a `rust/test.sh` mode like ImageControl's `-l/--licenses`, covering advisories, bans and sources too,
   and a macOS step in `rust.yml` after the lint step.
+  Add `deny.toml` to both path filters of `rust.yml`.
 - **Checks:** the new mode passes, `shellcheck -x`, `actionlint`.
 - **Commit:** `rust: audit application dependencies with cargo-deny`.
 
@@ -381,7 +406,8 @@ The Rust suites come first, then the C++ checks for the shared formats and rules
     and exit nonzero with the list of failed targets.
   - `-C/--corpus <directory>`: a persistent, uncommitted corpus that receives new inputs instead of `scratch/`.
   - `-m/--minimize`: merge the new inputs into that corpus with `-merge=1`. Committed seeds are never modified.
-  - Keep the resource limits, ASan quarantine settings, replay semantics and `--targets` groups.
+  - Keep the resource limits, ASan quarantine settings and replay semantics,
+    and the `--targets` groups of `rust/fuzz.sh`. `cpp/fuzz.sh` has no groups and always runs both harnesses.
 - **Checks:** in both projects, `./fuzz.sh --build-only`, `./fuzz.sh --no-build --replay`
   and `./fuzz.sh --no-build --fuzz --seconds 30 --jobs 4 --minimize --corpus <scratch directory>`.
   Also `cargo test --manifest-path fuzz/Cargo.toml` from `rust/`, `shfmt` and `shellcheck -x`.
@@ -389,15 +415,25 @@ The Rust suites come first, then the C++ checks for the shared formats and rules
   `rust: fuzz in parallel and report every failing target`, `cpp: fuzz in parallel and report every failing target`.
 
 ### 20. Tooling: fuzzing feature, new targets and a weekly campaign
-- **`fuzzing` feature:** `audiobatch-core` gets `fuzzing = []`
+- **`fuzzing` feature:** every crate that owns a fuzzed private item gets `fuzzing = []`
   and `#[cfg(feature = "fuzzing")] #[doc(hidden)] pub mod fuzz_support;`.
+  These are `audiobatch-core` for the GEOB read, `audiobatch-plugins` for its private `scan_protocol` module
+  and the plugin data files, and `vst3-host` for the `moduleinfo.json` parser.
   - Its entry points reach private items and assert invariants, so those items keep their narrow visibility.
-  - The fuzz crate enables the feature, and its existing clippy run lints it.
+  - The fuzzed readers take paths today, such as `load_from`, `read_module_info` and `read_ordered_geob`.
+    Split each into its path wrapper and a parser over bytes or text that the entry point calls,
+    without changing behavior, so a target does no file I/O per input.
+  - The fuzz crate enables the features, and its existing clippy run lints them.
+    Add `audiobatch-plugins` and `vst3-host` to `rust/fuzz/Cargo.toml`
+    and to `FUZZ_LOCKED_PACKAGES` in `bump-version.sh`, which pins the application packages of the fuzz lockfile.
+    Run `./fuzz.sh --build-only` before writing the targets,
+    because the hosting crates join the nightly sanitizer build for the first time.
   - Update the fuzz rule in `rust/AGENTS.md` from "only public library interfaces" to this boundary.
 - **New targets,** each with committed seeds, a dictionary where useful, a row in `rust/fuzz/README.md`
   and a place in the `fuzz.sh` target groups, checked against the module's real input boundary first:
-  1. `geob_frames`: the ordered GEOB read of tasks 1 and 2.
-     It never panics, and an unrelated GEOB never invalidates a Serato kind.
+  1. `geob_frames`: the ordered GEOB read of task 2 and the frame salvage of task 1, which share the frame walker.
+     It never panics, an unrelated GEOB never invalidates a Serato kind,
+     and a frame lofty rejects never removes another frame.
   2. `plugin_data`: `plugins.json`, `plugin-chain.json` and chain presets, the hand-editable data files.
      Accepted inputs round-trip, and VST3 and CLAP state never cross formats.
   3. `scan_protocol`: the scan worker messages, which come from a process that loads untrusted plugins.
@@ -406,7 +442,7 @@ The Rust suites come first, then the C++ checks for the shared formats and rules
   5. `aiff_writer`: short sample blocks and gains through the AIFF writer, decoded back,
      match the quantized values with consistent header and frame counts.
 - **Weekly campaign:** `.github/workflows/fuzz.yml`,
-  on a weekly schedule and on `workflow_dispatch` with seconds, jobs and target group inputs.
+  on a weekly schedule and on `workflow_dispatch` with seconds, jobs and Rust target group inputs.
   It runs on macOS with nightly Rust, Homebrew LLVM and the JUCE submodule,
   `concurrency` without cancellation, and `permissions: contents: read, actions: read`.
   1. Restore the last successful `main` run's corpora with `gh run list` and `gh run download`, failing softly.
@@ -420,8 +456,11 @@ The Rust suites come first, then the C++ checks for the shared formats and rules
   6. Upload the minimized corpora after a successful run on `main`, and the crashing inputs after a failure.
 
   Add the workflow to the CI section of the root `AGENTS.md`.
+  State there that the scheduled campaign is the exception to cancelling superseded runs,
+  because a cancelled campaign loses its corpus.
 - **Checks:** those of task 19, `actionlint`, and a `workflow_dispatch` run after the user pushes.
 - **Commits:** `rust: expose fuzz entry points behind a fuzzing feature`,
+  `build: pin the new fuzz packages when bumping versions`,
   one per target such as `rust: fuzz the plugin data files`,
   and `ci: add a weekly fuzz campaign with a persisted corpus`.
 
