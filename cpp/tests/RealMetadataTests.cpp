@@ -115,8 +115,9 @@ void RealMetadataTests::checkCache(
     const juce::var& expected
 )
 {
-    const auto database
-        = juce::File::getCurrentWorkingDirectory().getChildFile("real-metadata-" + juce::Uuid().toString() + ".db");
+    // The SQLite journal files sit next to the database, so the whole folder is removed with them.
+    const TemporaryDirectory directory;
+    const auto database = directory.getChildFile("real-metadata.db");
     const utils::FileIdentity identity(file);
     {
         AnalysisCache cache(database);
@@ -136,7 +137,6 @@ void RealMetadataTests::checkCache(
             }
         }
     }
-    expect(database.deleteFile());
 }
 
 /// Checks each production kind against the common fixed expectation document.
