@@ -86,9 +86,23 @@ parse_arguments() {
     fi
 }
 
+# Keeps the JUnit report of the CI nextest profile as a diagnostic of the tier that wrote it.
+save_junit_report() {
+    local report="$REPO/target/nextest/ci/junit.xml"
+    if [ "${NEXTEST_PROFILE:-}" = ci ] && [ -f "$report" ]; then
+        mkdir -p "$REPO/target/integration-artifacts"
+        cp "$report" "$REPO/target/integration-artifacts/junit-${TIER#--}.xml"
+    fi
+}
+
 run_tests() {
     parse_arguments "$@"
     cd "$REPO"
+    # CI runs every test to the end and writes JUnit reports through the ci nextest profile.
+    if [ -n "${CI:-}" ]; then
+        export NEXTEST_PROFILE="${NEXTEST_PROFILE:-ci}"
+    fi
+    trap save_junit_report EXIT
 
     require_command cargo "Cargo not found in path. Maybe install rustup?"
 

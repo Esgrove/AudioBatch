@@ -89,7 +89,13 @@ fn fixture_statistics_and_required_cache_payloads_match_numpy() {
     for fixture in expectations()["fixtures"].as_array().expect("fixtures") {
         let path = test_fixtures::fixture(fixture["fixture"].as_str().expect("name"));
         let record = analyze_file(&path, &|| false, &mut |_| {});
-        assert!(record.is_ready());
+        assert!(
+            record.is_ready(),
+            "{}: {:?} {}",
+            path.display(),
+            record.status,
+            record.error_message
+        );
         assert_expected(&record.signal_metrics, fixture);
         for (actual, key) in [
             (record.signal_metrics.plr_db, "plrDb"),

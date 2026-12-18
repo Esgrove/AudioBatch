@@ -423,6 +423,10 @@ The optimized tier runs release core tests and adds the CLI normalization subset
 `./test.sh -D` or `./test.sh --doc` runs application documentation tests not covered by nextest.
 The CLI tier builds the executable and runs the shared Python contracts through uv.
 Raw `cargo nextest run` includes the GUI integration workflows but not the Python suite.
+The root `.config/nextest.toml` terminates a hung test by name after its slow timeout.
+With `CI` set, `test.sh` and `coverage.sh` select its `ci` profile, which runs every test and writes JUnit reports,
+and `test.sh` keeps them in `target/integration-artifacts/`.
+Miri runs select its `default-miri` profile, which only reports slow tests.
 `cargo test` also runs the Rust workspace tests.
 `./lint.sh` checks application packages and the fuzz crate with Clippy and `-D warnings`,
 and `./lint.sh --check` reports the warnings without applying fixes.

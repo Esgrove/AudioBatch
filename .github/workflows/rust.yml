@@ -8,6 +8,7 @@ on:
       - ".gitattributes"
       - ".github/workflows/rust.yml"
       - ".cargo/**"
+      - ".config/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "clippy.toml"
@@ -28,6 +29,7 @@ on:
       - ".gitattributes"
       - ".github/workflows/rust.yml"
       - ".cargo/**"
+      - ".config/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "clippy.toml"
@@ -231,7 +233,7 @@ jobs:
         timeout-minutes: 5
         run: ./test.sh --cli-integration
 
-      - name: Upload integration failure diagnostics
+      - name: Upload test diagnostics and JUnit reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:

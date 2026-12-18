@@ -108,6 +108,10 @@ run_coverage() {
     fi
 
     print_magenta "Running tests with coverage..."
+    # CI runs every test to the end through the ci nextest profile.
+    if [ -n "${CI:-}" ]; then
+        export NEXTEST_PROFILE="${NEXTEST_PROFILE:-ci}"
+    fi
     TEST_STATUS=0
     cargo llvm-cov nextest "${APPLICATION_PACKAGE_ARGS[@]}" --no-fail-fast --no-report || TEST_STATUS=$?
 

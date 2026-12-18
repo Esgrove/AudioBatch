@@ -1,0 +1,31 @@
+# Nextest profiles of the Rust workspace.
+# Every profile inherits from default, and a slow test is reported by name after each slow-timeout period.
+
+[store]
+# Reports stay beside the build artifacts in the cargo target directory of the workspace.
+dir = "rust/target/nextest"
+
+[profile.default]
+# A hung test fails by name after four periods instead of stalling the run.
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[[profile.default.overrides]]
+# Driven GUI workflows wait on real workers, so they get a longer budget than unit tests.
+filter = "test(integration_tests::)"
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+
+[profile.ci.junit]
+path = "junit.xml"
+
+[profile.mutants]
+# A mutant that fails one test is caught, and a mutant that makes a test hang is caught sooner.
+fail-fast = true
+slow-timeout = { period = "20s", terminate-after = 3 }
+
+[profile.default-miri]
+# Miri multiplies run times, so a slow test is only reported, never terminated.
+slow-timeout = { period = "120s" }
