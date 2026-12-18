@@ -635,3 +635,61 @@ mod test_reduction {
         }
     }
 }
+
+#[cfg(test)]
+mod test_codec_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// Spectrograms of up to 16 columns with the canonical stride and arbitrary intensities.
+    fn spectrograms() -> impl Strategy<Value = SpectrogramData> {
+        (
+            1..=MAXIMUM_SAMPLE_RATE,
+            1..=MAXIMUM_CHANNELS as u32,
+            1..=16 * HOP_SIZE as u64,
+        )
+            .prop_flat_map(|(sample_rate, channels, length)| {
+                let columns = length.div_ceil(HOP_SIZE as u64) as usize;
+                prop::collection::vec(any::<u8>(), columns * FREQUENCY_ROWS).prop_map(move |intensities| {
+                    SpectrogramData::new(sample_rate, channels, length, HOP_SIZE as u64, intensities)
+                        .expect("canonical geometry")
+                })
+            })
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn spec_blobs_round_trip_with_the_same_bytes(data in spectrograms()) {
+            let bytes = data.to_bytes();
+            let restored = SpectrogramData::from_bytes(&bytes);
+            prop_assert_eq!(restored.as_ref(), Some(&data));
+            prop_assert_eq!(restored.map(|restored| restored.to_bytes()), Some(bytes));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn truncated_or_extended_spec_blobs_are_misses(
+            data in spectrograms(),
+            cut in 1_usize..64,
+            extra in prop::collection::vec(any::<u8>(), 1..64),
+        ) {
+            let bytes = data.to_bytes();
+            prop_assert_eq!(SpectrogramData::from_bytes(bytes.get(..bytes.len() - cut).unwrap_or_default()), None);
+            let mut extended = bytes;
+            extended.extend(extra);
+            prop_assert_eq!(SpectrogramData::from_bytes(&extended), None);
+        }
+    }
+}

@@ -602,3 +602,63 @@ mod test_validation {
         }
     }
 }
+
+#[cfg(test)]
+mod test_blob_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// Histories built by the production collector from up to 64 blocks of arbitrary flags.
+    fn histories() -> impl Strategy<Value = OverloadHistory> {
+        (prop_oneof![Just(44_100_u32), Just(48_000), Just(96_000)], 1_u32..=2).prop_flat_map(
+            |(sample_rate, channels)| {
+                prop::collection::vec(prop::collection::vec(0..=ALL_FLAGS, channels as usize), 1..64).prop_map(
+                    move |blocks| {
+                        let block_size = u64::from(ShortTermLoudnessHistory::samples_per_point_for_rate(sample_rate));
+                        let mut builder = OverloadHistoryBuilder::new(channels, sample_rate);
+                        for block in &blocks {
+                            builder.push(block);
+                        }
+                        builder.finish(block_size * blocks.len() as u64)
+                    },
+                )
+            },
+        )
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn overload_blobs_round_trip_with_the_same_bytes(history in histories()) {
+            let bytes = history.to_bytes().expect("valid history");
+            let restored = OverloadHistory::from_bytes(&bytes);
+            prop_assert_eq!(restored.as_ref(), Some(&history));
+            prop_assert_eq!(restored.and_then(|restored| restored.to_bytes()), Some(bytes));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn truncated_or_extended_overload_blobs_are_misses(
+            history in histories(),
+            cut in 1_usize..8,
+            extra in prop::collection::vec(any::<u8>(), 1..8),
+        ) {
+            let bytes = history.to_bytes().expect("valid history");
+            prop_assert_eq!(OverloadHistory::from_bytes(bytes.get(..bytes.len() - cut).unwrap_or_default()), None);
+            let mut extended = bytes;
+            extended.extend(extra);
+            prop_assert_eq!(OverloadHistory::from_bytes(&extended), None);
+        }
+    }
+}

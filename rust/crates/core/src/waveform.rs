@@ -801,3 +801,67 @@ mod test_waveform {
         assert_eq!(*overview, restored);
     }
 }
+
+#[cfg(test)]
+mod test_blob_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// Overviews built by the production builder from short planar signals of one or two channels.
+    fn overviews() -> impl Strategy<Value = Arc<WaveformOverview>> {
+        (1_usize..=2, 1_usize..2048).prop_flat_map(|(channels, frames)| {
+            prop::collection::vec(prop::collection::vec(-1.5_f32..1.5, frames), channels).prop_map(move |planes| {
+                let mut builder = WaveformBuilder::new(planes.len(), None);
+                let slices: Vec<&[f32]> = planes.iter().map(Vec::as_slice).collect();
+                builder.push(&slices);
+                builder.finish(48_000, frames as u64)
+            })
+        })
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn waveform_blobs_round_trip_with_the_same_bytes(overview in overviews()) {
+            let bytes = overview.to_bytes();
+            let restored = WaveformOverview::from_bytes(&bytes);
+            prop_assert_eq!(restored.as_ref(), Some(overview.as_ref()));
+            prop_assert_eq!(restored.map(|restored| restored.to_bytes()), Some(bytes));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn truncated_or_extended_waveform_blobs_are_misses(
+            overview in overviews(),
+            cut in 1_usize..8,
+            extra in prop::collection::vec(any::<u8>(), 1..8),
+        ) {
+            let bytes = overview.to_bytes();
+            prop_assert_eq!(WaveformOverview::from_bytes(bytes.get(..bytes.len() - cut).unwrap_or_default()), None);
+            let mut extended = bytes;
+            extended.extend(extra);
+            prop_assert_eq!(WaveformOverview::from_bytes(&extended), None);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn buckets_keep_their_minimum_at_or_below_their_maximum(overview in overviews()) {
+            for channel in 0..overview.channels as usize {
+                for (minimum, maximum) in overview.column_peaks(channel, 0.0, overview.length_in_frames as f64, 64) {
+                    prop_assert!(minimum <= maximum, "{minimum} > {maximum}");
+                }
+            }
+        }
+    }
+}
