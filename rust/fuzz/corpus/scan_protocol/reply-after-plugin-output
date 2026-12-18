@@ -1,0 +1,1 @@
+plugin says hello AUDIOBATCH-SCAN-REPLY {"plugins": [{"name": "Example", "vendor": "Vendor", "class_id": "07070707070707070707070707070707", "bundle": "Example.vst3", "format": "VST3"}], "error": null}

@@ -1,0 +1,10 @@
+# libFuzzer dictionary for the scan_protocol target: the reply marker and the message fields.
+
+marker="AUDIOBATCH-SCAN-REPLY "
+plugins="\"plugins\""
+error="\"error\""
+bundle="\"bundle\""
+format="\"format\""
+clap="\"CLAP\""
+vst3="\"VST3\""
+carriage_return="\x0d\x0a"

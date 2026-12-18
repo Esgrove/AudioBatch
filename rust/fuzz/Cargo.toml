@@ -64,6 +64,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "scan_protocol"
+path = "fuzz_targets/scan_protocol.rs"
+test = false
+doc = false
+bench = false
+
 # Regression tests exercise exactly the arithmetic checks used by cargo-fuzz.
 [profile.dev]
 overflow-checks = true
