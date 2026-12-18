@@ -27,6 +27,7 @@
 #include <optional>
 #include <span>
 #include <tpropertymap.h>
+#include <unknownframe.h>
 #include <vector>
 #include <wavfile.h>
 
@@ -384,6 +385,30 @@ bool writeRawOverviewFrames(
     return file.replaceWithData(output.getData(), output.getDataSize());
 }
 
+/// Adds one raw ID3v2.4 frame, header included, to the tag of an MP3 file without TagLib re-encoding its body.
+bool addRawMp3Frame(const juce::File& file, const TagLib::ByteVector& frame)
+{
+    TagLib::MPEG::File mpeg(utils::tagLibFileName(file.getFullPathName()), false);
+    if (!mpeg.isValid()) {
+        return false;
+    }
+    auto unknown = std::make_unique<TagLib::ID3v2::UnknownFrame>(frame);
+    mpeg.ID3v2Tag(true)->addFrame(unknown.release());
+    return mpeg.save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone, TagLib::ID3v2::v4);
+}
+
+/// Encodes an ID3v2.4 GEOB frame from a raw body, which may hold fields a tag writer would refuse.
+TagLib::ByteVector rawGeobFrame(const TagLib::ByteVector& body)
+{
+    TagLib::ByteVector frame("GEOB", 4);
+    for (const unsigned int shift : {21U, 14U, 7U, 0U}) {
+        frame.append(static_cast<char>((body.size() >> shift) & 127U));
+    }
+    frame.append(TagLib::ByteVector(2, 0));
+    frame.append(body);
+    return frame;
+}
+
 /// Computes a streaming FNV-1a checksum to verify extraction does not alter temporary fixtures.
 std::optional<std::uint64_t> fileChecksum(const juce::File& file)
 {
@@ -681,6 +706,28 @@ void SeratoTagReaderTests::testOverview()
         malformed[1] = 6;
         expect(writeGeob(file, malformed));
         expectStatus(serato::readTag(file), serato::ReadStatus::invalid);
+    }
+
+    beginTest("Oversized and undecodable unrelated GEOB frames do not hide the Serato tags");
+    {
+        // Larger than any Serato payload, so only the description can tell that it is unrelated.
+        constexpr std::size_t foreignBlobBytes {std::size_t {2} * 1024 * 1024};
+        TagLib::ByteVector oversized("\0application/octet-stream\0\0Other App Blob\0", 42);
+        oversized.append(TagLib::ByteVector(static_cast<unsigned int>(foreignBlobBytes), 7));
+        // A UTF-16 description of an odd byte length, which a strict GEOB parser rejects.
+        TagLib::ByteVector undecodable("\1application/octet-stream\0\xff\xfe\0\0\xff\xfeO\0t\0h\0e\0r\0x\0\0", 45);
+        undecodable.append(TagLib::ByteVector(64, 9));
+        for (const auto& body : {oversized, undecodable}) {
+            const auto file = directory.copyFixture("serato_rainbow_stereo_44100_128k.mp3");
+            expect(addRawMp3Frame(file, rawGeobFrame(body)));
+            const auto result = serato::readTag(file);
+            expectStatus(result, serato::ReadStatus::present);
+            const auto overview = tagValue<serato::Overview>(result);
+            expect(overview.has_value());
+            if (overview) {
+                expectRainbowBands(*overview, "rainbow MP3 with an unrelated GEOB");
+            }
+        }
     }
 
     beginTest(
