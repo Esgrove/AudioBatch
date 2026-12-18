@@ -138,6 +138,37 @@ generate_processing_fixtures() {
     printf 'not audio\n' > broken.wav
 }
 
+# Prints the usage of the generator.
+usage() {
+    cat << EOF
+Usage: $(basename "$0") [OPTIONS]
+
+Regenerate the committed audio fixtures with ffmpeg,
+the Serato Overview tags and track information cases with uv, and the plugin expected outputs.
+
+Options:
+  -h, --help  Print this help and exit
+EOF
+}
+
+# Parses the arguments, prints the help, or rejects an unknown argument, before any fixture changes.
+parse_arguments() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            *)
+                echo "Unknown argument: $1" >&2
+                usage >&2
+                exit 1
+                ;;
+        esac
+    done
+}
+
+# Records the provenance and regenerates every fixture group in order.
 generate_fixtures() {
     cd "$DIR"
     record_generation_provenance
@@ -151,4 +182,5 @@ generate_fixtures() {
     ls -l "$DIR"
 }
 
-generate_fixtures "$@"
+parse_arguments "$@"
+generate_fixtures
