@@ -20,6 +20,12 @@ const HELPER_TIMEOUT: Duration = Duration::from_secs(30);
 const SPECTRAL_HEADER_BYTES: usize = 72;
 /// Intensity cells per cell that may differ by one step between the two FFT libraries.
 const FFT_DIFFERENCE_CELLS_PER_ALLOWED: usize = 1000;
+/// Largest relative true peak difference between the applications, about 0.00001 dB and far below audibility.
+///
+/// The C++ application measures with its libebur128 build and Rust with its own meter.
+/// libebur128 interpolates in single precision, and the compilers contract the filter's multiply-adds differently,
+/// so the peaks can differ by one single-precision step, a measured relative difference of about 1.2e-7.
+const TRUE_PEAK_RELATIVE_TOLERANCE: f64 = 1e-6;
 
 /// Resolves the opt-in helper without requiring a C++ build in Rust-only CI jobs.
 fn cpp_executable() -> Option<PathBuf> {
@@ -488,4 +494,44 @@ fn both_implementations_reuse_the_other_producers_measurements() {
             .measurement_producer,
         MeasurementProducer::Cpp
     );
+}
+
+/// Asserts that two linear true peaks agree within the shared relative bound.
+fn assert_true_peak_within_bound(cpp: f64, rust: f64, context: &str) {
+    let difference = (cpp - rust).abs() / cpp.abs().max(rust.abs()).max(f64::MIN_POSITIVE);
+    assert!(
+        difference <= TRUE_PEAK_RELATIVE_TOLERANCE,
+        "{context}: C++ {cpp} and Rust {rust} differ by {difference:e}"
+    );
+}
+
+/// Bounds the true peaks the two applications measure on the same files.
+#[test]
+fn both_implementations_measure_true_peak_within_the_shared_bound() {
+    let Some(executable) = cpp_executable() else {
+        return;
+    };
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = directory.path().join("analysis.db");
+    let cache = AnalysisCache::with_path(&database);
+    for fixture in [
+        "serato_rainbow_stereo_44100_16.flac",
+        "metadata/shs_ot_synth_127_mallet_F.flac",
+        "sine_stereo_44100_16.wav",
+    ] {
+        let source = normalize_path(&test_fixtures::fixture(fixture));
+        cpp_helper(&executable, "write", &database, &source);
+        cache.open().expect("opens the shared database");
+        let cpp = cache.get_analysis(&source).expect("C++ measurement");
+        assert_eq!(cpp.measurement_producer, MeasurementProducer::Cpp);
+        let rust = analyze_file(&source, &|| false, &mut |_| {});
+        assert!(rust.is_ready(), "{}", rust.error_message);
+        for (cpp_peak, rust_peak, channel) in [
+            (cpp.true_peak_left, rust.true_peak_left, "left"),
+            (cpp.true_peak_right, rust.true_peak_right, "right"),
+            (cpp.overall_true_peak, rust.overall_true_peak, "overall"),
+        ] {
+            assert_true_peak_within_bound(cpp_peak, rust_peak, &format!("{fixture} {channel}"));
+        }
+    }
 }
