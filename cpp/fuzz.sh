@@ -9,8 +9,9 @@ USAGE="Usage: $0 [OPTIONS]
 
 Build the macOS libFuzzer harnesses, replay the committed corpus, and fuzz each harness.
 Fuzzing passes each harness its dictionary from tests/fuzz/dictionaries/, shared with the Rust targets.
-New inputs go to fuzz-scratch/, and crashing inputs go to fuzz-artifacts/.
+New inputs go to fuzz-scratch/ or the --corpus directory, and crashing inputs go to fuzz-artifacts/.
 The committed corpus is never modified. Requires Homebrew LLVM and Ninja.
+A failing harness does not stop the others, and the run exits nonzero with the list of failed harnesses.
 
 OPTIONS: All options are optional
     -h | --help
@@ -33,6 +34,18 @@ OPTIONS: All options are optional
     -s | --seconds <count>
         Fuzz each harness for this many seconds. Defaults to 60.
 
+    -j | --jobs <count>
+        Fuzz each harness with this many libFuzzer fork-mode jobs. Defaults to 1.
+        Fork mode still stops at the first crash, timeout, or out-of-memory input.
+
+    -C | --corpus <directory>
+        Keep new inputs in this persistent, uncommitted directory, one subdirectory per harness,
+        instead of fuzz-scratch/.
+
+    -m | --minimize
+        Fuzz into a temporary directory, then merge only the new inputs that add coverage
+        into the scratch or --corpus directory.
+
     -v | --verbose
         Display commands being executed.
 "
@@ -43,6 +56,9 @@ parse_arguments() {
     NO_BUILD=false
     MODE=all
     SECONDS_PER_HARNESS=60
+    JOBS=1
+    CORPUS_ROOT=""
+    MINIMIZE=false
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help)
@@ -71,6 +87,23 @@ parse_arguments() {
                 SECONDS_PER_HARNESS="$2"
                 shift
                 ;;
+            -j | --jobs)
+                if [ $# -lt 2 ]; then
+                    print_error_and_exit "Missing value for $1."
+                fi
+                JOBS="$2"
+                shift
+                ;;
+            -C | --corpus)
+                if [ $# -lt 2 ]; then
+                    print_error_and_exit "Missing value for $1."
+                fi
+                CORPUS_ROOT="$2"
+                shift
+                ;;
+            -m | --minimize)
+                MINIMIZE=true
+                ;;
             -v | --verbose)
                 set -x
                 ;;
@@ -85,19 +118,18 @@ parse_arguments() {
     if [ "$BUILD_ONLY" = true ] && [ "$NO_BUILD" = true ]; then
         print_error_and_exit "--build-only and --no-build cannot be used together."
     fi
-    case "$SECONDS_PER_HARNESS" in
-        "" | *[!0-9]*)
-            print_error_and_exit "--seconds must be a positive integer."
-            ;;
-    esac
-    if ! [ "$SECONDS_PER_HARNESS" -gt 0 ] 2> /dev/null; then
-        print_error_and_exit "--seconds must be a positive integer."
-    fi
+    require_positive_integer --seconds "$SECONDS_PER_HARNESS"
+    require_positive_integer --jobs "$JOBS"
     if [ "$BASH_PLATFORM" != mac ]; then
         print_error_and_exit "The fuzz harnesses are only supported on macOS."
     fi
+    if [ -n "$CORPUS_ROOT" ]; then
+        mkdir -p "$CORPUS_ROOT"
+        CORPUS_ROOT=$(cd "$CORPUS_ROOT" && pwd)
+    fi
 }
 
+# Configures and builds the harnesses with the macos-fuzz preset unless --no-build was given.
 build_harnesses() {
     cd "$REPO"
     BUILD_DIR="$REPO/cmake-build-mac-fuzz"
@@ -108,28 +140,64 @@ build_harnesses() {
     fi
 }
 
+# Replays the committed corpus through CTest and fuzzes each harness,
+# recording failures in FAILED_FUZZ_RUNS so the remaining harnesses still run.
 run_harnesses() {
+    FUZZ_REPLAY_OPTIONS=()
+    FAILED_FUZZ_RUNS=()
+    set_fuzz_job_options "$JOBS"
     if [ "$MODE" != fuzz ]; then
         print_magenta "Replaying the committed fuzz corpus..."
-        ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error
+        if ! ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error; then
+            FAILED_FUZZ_RUNS+=("corpus replay")
+        fi
     fi
     if [ "$MODE" != replay ]; then
         mkdir -p fuzz-artifacts
         for harness in SeratoTagFuzzer CliArgumentsFuzzer; do
-            print_magenta "Fuzzing $harness for $SECONDS_PER_HARNESS seconds..."
-            mkdir -p "fuzz-scratch/$harness"
-            # The dictionaries are shared with the Rust targets of the same input layout.
-            dictionary=()
-            if [ -f "tests/fuzz/dictionaries/$harness.dict" ]; then
-                dictionary=("-dict=tests/fuzz/dictionaries/$harness.dict")
-            fi
-            "$BUILD_DIR/${harness}_artefacts/RelWithDebInfo/$harness" "${dictionary[@]}" \
-                -max_total_time="$SECONDS_PER_HARNESS" -artifact_prefix="fuzz-artifacts/$harness-" \
-                "fuzz-scratch/$harness" "tests/fuzz/corpus/$harness"
+            fuzz_harness "$harness"
         done
+    fi
+    finish_fuzz_runs
+}
+
+# Fuzzes one harness, adding new inputs to its scratch or persistent corpus directory.
+# libFuzzer adds new inputs only to the first directory, so the committed seeds stay unchanged.
+# With --minimize, the new inputs go to a temporary directory first,
+# and only those that add coverage are merged into the corpus directory.
+fuzz_harness() {
+    local harness="$1"
+    local fuzzer="$BUILD_DIR/${harness}_artefacts/RelWithDebInfo/$harness"
+    local corpus_directory="fuzz-scratch/$harness"
+    if [ -n "$CORPUS_ROOT" ]; then
+        corpus_directory="$CORPUS_ROOT/$harness"
+    fi
+    mkdir -p "$corpus_directory"
+    # The dictionaries are shared with the Rust targets of the same input layout.
+    local dictionary=()
+    if [ -f "tests/fuzz/dictionaries/$harness.dict" ]; then
+        dictionary=("-dict=tests/fuzz/dictionaries/$harness.dict")
+    fi
+    local output_directory="$corpus_directory"
+    local input_directories=("tests/fuzz/corpus/$harness")
+    if [ "$MINIMIZE" = true ]; then
+        mkdir -p fuzz-scratch
+        output_directory=$(mktemp -d "fuzz-scratch/$harness-new.XXXXXX")
+        input_directories=("$corpus_directory" "tests/fuzz/corpus/$harness")
+    fi
+    print_magenta "Fuzzing $harness for $SECONDS_PER_HARNESS seconds with $JOBS job(s)..."
+    run_fuzz_command "$harness" "fuzz-artifacts/logs/$harness-fuzz.log" "$fuzzer" \
+        "${dictionary[@]}" "${FUZZ_JOB_OPTIONS[@]}" -max_total_time="$SECONDS_PER_HARNESS" \
+        -artifact_prefix="fuzz-artifacts/$harness-" "$output_directory" "${input_directories[@]}"
+    if [ "$MINIMIZE" = true ]; then
+        print_magenta "Merging the new inputs of $harness into $corpus_directory..."
+        run_fuzz_command "$harness merge" "fuzz-artifacts/logs/$harness-merge.log" "$fuzzer" \
+            -merge=1 -artifact_prefix="fuzz-artifacts/$harness-" "$corpus_directory" "$output_directory"
+        rm -rf "$output_directory"
     fi
 }
 
+# Parses the arguments, builds the harnesses, and runs them unless only building.
 fuzz_project() {
     parse_arguments "$@"
     build_harnesses

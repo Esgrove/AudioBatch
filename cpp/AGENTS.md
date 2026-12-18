@@ -554,6 +554,9 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   and fuzzes each harness for 60 seconds.
   `--build-only` only builds, `--no-build` reuses the built harnesses, `--replay` only replays the corpus,
   `--fuzz` only fuzzes, and `--seconds <count>` sets the fuzzing time per harness.
+  `--jobs <count>` fuzzes in libFuzzer fork mode, `--corpus <directory>` keeps new inputs in a persistent corpus,
+  and `--minimize` merges only the new inputs that add coverage into it.
+  A failing harness does not stop the other, and the run exits nonzero with the failed harnesses.
   New inputs go to `fuzz-scratch/` and crashing inputs to `fuzz-artifacts/`, and the committed corpus is never modified.
   An input that found a new crash belongs in its corpus once the bug is fixed.
   CI runs `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`,
