@@ -143,7 +143,9 @@ int runCliMain(const std::span<char*> argv)
     try {
         exitCode = std::visit(
             Overloaded {
-                [](const ListPluginsCommand& listing) { return cli::runPluginList(listing.rescan, listing.grouping); },
+                [](const ListPluginsCommand& listing) {
+                    return cli::runPluginList(listing.rescan, listing.grouping, installInterruptHandler());
+                },
                 [&executableName](const CompletionCommand& completion) {
                     return cli::runCompletion(completion, executableName);
                 },

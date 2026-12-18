@@ -5,11 +5,13 @@
 
 #include "cli/PluginListCli.h"
 
+#include "cli/AudioAnalysisCli.h"
 #include "plugins/OutOfProcessPluginScanner.h"
 #include "plugins/PluginScanner.h"
 #include "utils/AppInfo.h"
 #include "utils/ConsolePrint.h"
 #include "utils/StringFormat.h"
+#include "utils/ThreadUtils.h"
 #include <fmt/base.h>
 #include <fmt/color.h>
 #include <fmt/format.h>
@@ -292,10 +294,13 @@ void printGroups(const std::vector<juce::PluginDescription>& plugins, const Plug
 /// and removes the plugins whose files are gone from a scanned folder that still exists.
 /// Each format uses the same search folders as the last GUI scan, or its default folders.
 /// Progress goes to stderr, and only to an interactive terminal.
-void rescanPlugins(
+/// The cancellation check is polled before each bundle, and a cancelled scan keeps the bundles scanned so far
+/// without removing missing plugins or reporting failures, and returns true.
+bool rescanPlugins(
     juce::PropertiesFile& settings,
     juce::KnownPluginList& knownPluginList,
-    const juce::AudioPluginFormatManager& formatManager
+    const juce::AudioPluginFormatManager& formatManager,
+    const utils::CancellationCheck& isCancelled
 )
 {
     auto ownedScanner = std::make_unique<OutOfProcessPluginScanner>();
@@ -307,7 +312,11 @@ void rescanPlugins(
     const auto showProgress = console::isColorEnabled(stderr);
     juce::StringArray failedFiles;
 
+    bool cancelled = false;
     for (auto* format : formatManager.getFormats()) {
+        if (cancelled) {
+            break;
+        }
         const auto searchPath = juce::PluginListComponent::getLastSearchPath(settings, *format);
         // Audio Units are registered with the system instead of found in folders, so they have no search path.
         if (searchPath.getNumPaths() > 0) {
@@ -334,6 +343,10 @@ void rescanPlugins(
 
         juce::String pluginName;
         for (bool morePlugins = true; morePlugins;) {
+            if (utils::isCancellationRequested(isCancelled)) {
+                cancelled = true;
+                break;
+            }
             morePlugins = scanner.scanNextFile(true, pluginName);
 
             if (showProgress) {
@@ -350,6 +363,9 @@ void rescanPlugins(
     }
 
     knownPluginList.scanFinished();
+    if (cancelled) {
+        return true;
+    }
     removeMissingPlugins(knownPluginList, formatManager, settings);
 
     for (const auto& file : knownPluginList.getBlacklistedFiles()) {
@@ -372,13 +388,21 @@ void rescanPlugins(
             console::printWarn(utils::format("No plugins found in {}", file));
         }
     }
+    return false;
 }
 }  // namespace
 
 /// Prints the known plugins of the AudioBatch settings, grouped as requested, and returns the process exit code.
-int cli::runPluginList(const bool rescan, const PluginListGrouping grouping)
+/// A rescan polls the cancellation check between bundles.
+int cli::runPluginList(
+    const bool rescan,
+    const PluginListGrouping grouping,
+    const utils::CancellationCheck& isCancelled
+)
 {
-    return runPluginList(rescan, grouping, utils::createApplicationSettingsOptions(), PLUGIN_SCAN_LOCK_NAME);
+    return runPluginList(
+        rescan, grouping, utils::createApplicationSettingsOptions(), PLUGIN_SCAN_LOCK_NAME, isCancelled
+    );
 }
 
 /// Prints the known plugins stored next to the settings file of the given options, grouped as requested,
@@ -388,11 +412,14 @@ int cli::runPluginList(const bool rescan, const PluginListGrouping grouping)
 /// and saves the updated list for the GUI too.
 /// Each plugin is loaded in a worker process launched from this executable,
 /// so a plugin that crashes is blacklisted instead of ending the scan.
+/// When the cancellation check fires during a rescan, the bundles scanned so far are saved,
+/// a warning is printed, and the exit code is 130 without a listing.
 int cli::runPluginList(
     const bool rescan,
     const PluginListGrouping grouping,
     const juce::PropertiesFile::Options& settingsOptions,
-    const juce::String& scanLockName
+    const juce::String& scanLockName,
+    const utils::CancellationCheck& isCancelled
 )
 {
     // Plugin hosting needs a message thread, which this initialiser sets up on the calling thread.
@@ -424,15 +451,21 @@ int cli::runPluginList(
     // The settings file is only read here, never saved, so a running GUI keeps its own settings.
     // The rescan result goes to its own KnownPlugins.xml file instead.
     int exitCode = 0;
+    bool cancelled = false;
     if (rescan) {
         juce::AudioPluginFormatManager formatManager;
         addPluginFormats(formatManager);
-        rescanPlugins(*settings, knownPluginList, formatManager);
+        cancelled = rescanPlugins(*settings, knownPluginList, formatManager, isCancelled);
 
         if (const auto file = getKnownPluginListFile(*settings); !saveKnownPluginList(knownPluginList, file)) {
             console::printError(utils::format("Could not save the plugin list to {}", file.getFullPathName()));
             exitCode = 1;
         }
+    }
+    pluginScanLock.release();
+    if (cancelled) {
+        console::printWarn("Interrupted. Plugin scan cancelled.");
+        return EXIT_INTERRUPTED;
     }
 
     const auto types = knownPluginList.getTypes();

@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "utils/ThreadUtils.h"
+
 #include <JuceHeader.h>
 
 #include <cstdint>
@@ -25,12 +27,13 @@ enum class PluginListGrouping : std::uint8_t {
 
 namespace cli
 {
-[[nodiscard]] int runPluginList(bool rescan, PluginListGrouping grouping);
+[[nodiscard]] int runPluginList(bool rescan, PluginListGrouping grouping, const utils::CancellationCheck& isCancelled);
 [[nodiscard]] int runPluginList(
     bool rescan,
     PluginListGrouping grouping,
     const juce::PropertiesFile::Options& settingsOptions,
-    const juce::String& scanLockName
+    const juce::String& scanLockName,
+    const utils::CancellationCheck& isCancelled = {}
 );
 }  // namespace cli
 }  // namespace audiobatch

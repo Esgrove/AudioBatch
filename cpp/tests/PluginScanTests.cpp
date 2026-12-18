@@ -4,6 +4,7 @@
 /// leaving the Audio Units built into macOS and missing plugins out of the list, and the VST3 search path.
 /// The listing runs on a known-plugins list in a temporary settings folder and never scans for plugins.
 
+#include "cli/AudioAnalysisCli.h"
 #include "cli/PluginListCli.h"
 #include "plugins/PluginScanner.h"
 #include "plugins/PluginScanWorker.h"
@@ -401,6 +402,26 @@ void PluginScanTests::testPluginListCli()
             expectEquals(cli::runPluginList(false, grouping, options, testLockName()), 0);
         }
         expectEquals(listFile.loadFileAsString(), savedText);
+    }
+
+    beginTest("A cancelled rescan saves the list scanned so far and exits with the interrupted status");
+    {
+        const juce::PropertiesFile settings(options);
+        const auto listFile = getKnownPluginListFile(settings);
+        juce::KnownPluginList knownPluginList;
+        knownPluginList.addType(makeDescription("VST3", "/Library/Audio/Plug-Ins/VST3/Kept.vst3", 1));
+        expect(saveKnownPluginList(knownPluginList, listFile));
+        const auto before = listFile.getLastModificationTime();
+        int checks = 0;
+        const auto exitCode = cli::runPluginList(true, PluginListGrouping::name, options, testLockName(), [&checks] {
+            return ++checks > 0;
+        });
+        expectEquals(exitCode, cli::EXIT_INTERRUPTED);
+        expectEquals(checks, 1, "the scan stops at its first cancellation check");
+        juce::KnownPluginList saved;
+        loadKnownPluginList(settings, saved);
+        expect(identifiersOf(saved) == juce::StringArray("/Library/Audio/Plug-Ins/VST3/Kept.vst3"));
+        expect(listFile.getLastModificationTime() >= before);
     }
 
     beginTest("A rescan is refused with exit code 1 while another process holds the scan lock");
