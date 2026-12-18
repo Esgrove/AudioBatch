@@ -78,6 +78,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "aiff_writer"
+path = "fuzz_targets/aiff_writer.rs"
+test = false
+doc = false
+bench = false
+
 # Regression tests exercise exactly the arithmetic checks used by cargo-fuzz.
 [profile.dev]
 overflow-checks = true
