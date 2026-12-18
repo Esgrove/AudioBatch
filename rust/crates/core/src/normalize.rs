@@ -1221,3 +1221,57 @@ mod test_normalize_file {
         );
     }
 }
+
+#[cfg(test)]
+mod test_peak_gain_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::AnalysisStatus;
+    use crate::aiff::quantize_sample;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        /// The gain and its product are rounded to single precision, at most `f32::EPSILON` of full scale together,
+        /// which is about one step at 24 bits.
+        /// Quantization rounds at 32 bits and then drops the low bits with an arithmetic shift, like JUCE's writer,
+        /// so a negative peak can also land up to one more step beyond the exact target.
+        /// Peaks start above -40 dBFS, so the gain stays within its limit at every target.
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn peak_gain_keeps_the_quantized_peak_within_its_rounding_of_the_target(
+            peak in 0.011_f32..=1.0,
+            negative in any::<bool>(),
+            target in MINIMUM_TARGET_PEAK_DBFS..=MAXIMUM_TARGET_PEAK_DBFS,
+            bits in prop_oneof![Just(16_u32), Just(24)],
+        ) {
+            let sample = if negative { -peak } else { peak };
+            let record = AnalysisRecord {
+                overall_peak: sample,
+                status: AnalysisStatus::Analyzed,
+                ..AnalysisRecord::default()
+            };
+            let options = NormalizationOptions {
+                mode: NormalizationMode::Peak,
+                target_peak_dbfs: target,
+                ..NormalizationOptions::default()
+            };
+            let gain = normalization_gain(&record, &options).expect("a peak within the gain limit");
+            let full_scale = f64::from(1_u32 << (bits - 1));
+            let written = f64::from(quantize_sample(sample * gain, bits)).abs();
+            let limit = 10_f64.powf(target / 20.0) * full_scale;
+            let single_precision = f64::from(f32::EPSILON) * full_scale;
+            let allowance = if negative { single_precision + 1.0 } else { single_precision };
+            prop_assert!(written <= limit + allowance, "{written} steps above the {limit} step target");
+        }
+    }
+}

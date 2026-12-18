@@ -256,3 +256,106 @@ mod test_sort_records {
         assert!(" peak".parse::<SortMode>().is_err());
     }
 }
+
+#[cfg(test)]
+mod test_order_properties {
+    use std::cmp::Ordering;
+    use std::path::PathBuf;
+
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::AnalysisStatus;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    /// Records with names that mix case, digit runs and leading zeros, levels with ties, and some failures.
+    /// The file size holds the original position, which no sort key reads.
+    fn records() -> impl Strategy<Value = Vec<AnalysisRecord>> {
+        prop::collection::vec(
+            (
+                "[aAbB]{0,2}[0-9]{0,3}[ _.]?[aB0-9]{0,2}",
+                "[a-c/]{0,4}",
+                prop_oneof![Just(0.5_f32), Just(-0.5), -1.0_f32..1.0],
+                prop_oneof![Just(-14.0), Just(-70.0), -60.0..0.0_f64],
+                prop::bool::weighted(0.2),
+            ),
+            0..24,
+        )
+        .prop_map(|fields| {
+            fields
+                .into_iter()
+                .enumerate()
+                .map(|(index, (name, folder, peak, loudness, failed))| AnalysisRecord {
+                    path: PathBuf::from(format!("{folder}/{name}")),
+                    file_name: name,
+                    overall_peak: peak,
+                    integrated_lufs: loudness,
+                    status: if failed {
+                        AnalysisStatus::Failed
+                    } else {
+                        AnalysisStatus::Analyzed
+                    },
+                    file_size: index as u64,
+                    ..AnalysisRecord::default()
+                })
+                .collect()
+        })
+    }
+
+    /// Every sort mode, so each property covers every column.
+    fn modes() -> impl Strategy<Value = SortMode> {
+        prop_oneof![
+            Just(SortMode::Name),
+            Just(SortMode::Path),
+            Just(SortMode::Loudness),
+            Just(SortMode::Peak),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn comparison_is_a_total_order(records in records(), mode in modes()) {
+            for first in &records {
+                prop_assert_eq!(compare_by_mode(first, first, mode), Ordering::Equal);
+                for second in &records {
+                    let forward = compare_by_mode(first, second, mode);
+                    prop_assert_eq!(forward, compare_by_mode(second, first, mode).reverse());
+                    for third in &records {
+                        if forward != Ordering::Greater && compare_by_mode(second, third, mode) != Ordering::Greater {
+                            prop_assert_ne!(compare_by_mode(first, third, mode), Ordering::Greater);
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn sorting_is_ordered_and_stable(mut records in records(), mode in modes(), ascending in any::<bool>()) {
+            sort_records(&mut records, mode, ascending);
+            for pair in records.windows(2) {
+                let [first, second] = pair else { continue };
+                prop_assert!(first.has_error() <= second.has_error());
+                if first.has_error() != second.has_error() {
+                    continue;
+                }
+                let ordering = compare_by_mode(first, second, mode);
+                let ordering = if ascending { ordering } else { ordering.reverse() };
+                prop_assert_ne!(ordering, Ordering::Greater);
+                if ordering == Ordering::Equal {
+                    prop_assert!(first.file_size < second.file_size, "equal records keep their order");
+                }
+            }
+        }
+    }
+}

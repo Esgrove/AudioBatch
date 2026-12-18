@@ -415,3 +415,47 @@ mod test_autotags {
         );
     }
 }
+
+#[cfg(test)]
+mod test_number_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Failures are kept as named unit tests, never as persisted seed files.
+    fn config() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn plain_decimals_with_space_or_tab_padding_parse_exactly(
+            number in "-?[0-9]{1,6}(\\.[0-9]{1,6})?",
+            before in "[ \t]{0,3}",
+            after in "[ \t]{0,3}",
+        ) {
+            let expected: f64 = number.parse().expect("plain decimal");
+            let parsed = parse_tag_number(&format!("{before}{number}{after}"));
+            prop_assert_eq!(parsed.ok().map(f64::to_bits), Some(expected.to_bits()));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
+        fn a_sign_prefix_or_foreign_character_is_rejected(
+            number in "[0-9]{1,6}(\\.[0-9]{1,6})?",
+            foreign in prop::sample::select(vec!['+', '\n', '\r', '\u{a0}', 'a', ',', '_', '/']),
+            position in any::<prop::sample::Index>(),
+        ) {
+            let mut text = number;
+            let position = if foreign == '+' { 0 } else { position.index(text.len() + 1) };
+            text.insert(position, foreign);
+            prop_assert!(parse_tag_number(&text).is_err(), "{text:?} was accepted");
+        }
+    }
+}
