@@ -18,7 +18,7 @@ endif()
 
 project(
     "AudioBatch"
-    VERSION 2.0.2
+    VERSION 2.1.3
     DESCRIPTION "Batch analyze and process audio files"
     HOMEPAGE_URL "https://github.com/Esgrove/AudioBatch"
     LANGUAGES CXX C
