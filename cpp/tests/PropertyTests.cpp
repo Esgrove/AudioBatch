@@ -80,6 +80,7 @@ rc::Gen<double> decimalInRange(const double minimum, const double maximum)
         return minimum + static_cast<double>(step) / DECIMAL_SCALE;
     });
 }
+
 /// Generates up to eight records with tied and differing names, folders, levels, and analysis outcomes.
 /// The folder of each record holds its position, so every path is unique, as in the results table.
 std::vector<AudioAnalysisRecord> generateRecords()
