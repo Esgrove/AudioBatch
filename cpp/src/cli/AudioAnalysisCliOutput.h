@@ -10,6 +10,7 @@
 
 namespace audiobatch::cli
 {
+juce::String formatMachineNumber(double value);
 juce::String formatRecordsAsCsv(const std::vector<AudioAnalysisRecord>& records);
 juce::String formatRecordsAsJson(const std::vector<AudioAnalysisRecord>& records);
 

@@ -22,8 +22,10 @@
 #include <algorithm>
 #include <concepts>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -810,6 +812,42 @@ void CliTests::runOutputTests()
         expect(parsed[1]["integratedLufs"].isVoid());
         expectEquals(parsed[2]["status"].toString(), juce::String("failed"));
         expectEquals(parsed[2]["error"].toString(), failed.errorMessage);
+    }
+
+    beginTest("Machine-readable numbers are written as serde_json writes them");
+    {
+        // The expected text follows the shortest round-trip digits and exponent switch points of serde_json.
+        const std::array<std::pair<double, const char*>, 13> cases {
+            {
+                {1e-6, "1e-6"},
+                {1e-5, "0.00001"},
+                {0.0001, "0.0001"},
+                {1.0, "1.0"},
+                {-0.5, "-0.5"},
+                {123.45, "123.45"},
+                {1e16, "1e+16"},
+                {1e15, "1000000000000000.0"},
+                {-0.0, "-0.0"},
+                {4e-6, "4e-6"},
+                {-1.5e-7, "-1.5e-7"},
+                {1.25e20, "1.25e+20"},
+                {0.1 + 0.2, "0.30000000000000004"},
+            },
+        };
+        for (const auto& [value, expected] : cases) {
+            expectEquals(cli::formatMachineNumber(value), juce::String(expected));
+        }
+        expectEquals(cli::formatMachineNumber(std::numeric_limits<double>::quiet_NaN()), juce::String("null"));
+
+        auto tiny = quoted;
+        tiny.signalMetrics.stereoCorrelation = -1e-6;
+        tiny.signalMetrics.dcOffsets = {4e-6, -0.0};
+        const auto json = cli::formatRecordsAsJson({tiny});
+        expect(json.contains("\"stereoCorrelation\": -1e-6,"), json);
+        expect(json.contains("\"dcOffsets\": [\n      4e-6,\n      -0.0\n    ],"), json);
+        const auto csv = cli::formatRecordsAsCsv({tiny});
+        expect(csv.contains(",\"[4e-6,-0.0]\","), csv);
+        expect(csv.contains(",-1e-6,"), csv);
     }
 }
 

@@ -1,5 +1,7 @@
 /// Implementation of the CLI result output:
 /// the aligned peak, true peak, and loudness table, and the CSV and JSON records with null for silence.
+/// The JSON text and the numbers in both machine-readable formats follow serde_json,
+/// so the C++ and Rust CLIs write the same text for the same values.
 
 #include "cli/AudioAnalysisCliOutput.h"
 
@@ -10,9 +12,17 @@
 #include "utils/StringFormat.h"
 #include "utils/ThreadUtils.h"
 #include <fmt/base.h>
+#include <string_view>
+#include <system_error>
 
+#include <array>
+#include <charconv>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace audiobatch::cli
@@ -25,25 +35,157 @@ constexpr int CLI_PEAK_COLUMN_WIDTH {7};
 constexpr int CLI_TRUE_PEAK_COLUMN_WIDTH {7};
 /// Width in characters of the LUFS integrated loudness column of the results table.
 constexpr int CLI_LOUDNESS_COLUMN_WIDTH {8};
-/// Most decimals a number has in the CSV and JSON output.
-/// Levels are rounded to two decimals and durations to milliseconds,
-/// and the limit keeps the binary rounding error of those values out of the text.
-constexpr int MACHINE_READABLE_DECIMAL_PLACES {6};
 /// Precision used for signed channel means and correlation in machine-readable output.
 constexpr double SOURCE_STATISTIC_SCALE {1'000'000.0};
+/// Largest decimal exponent of a number that serde_json writes without an exponent.
+constexpr int MAXIMUM_PLAIN_DECIMAL_EXPONENT {16};
+/// Smallest decimal exponent, exclusive, of a fraction that serde_json writes without an exponent.
+constexpr int MINIMUM_PLAIN_DECIMAL_EXPONENT {-5};
+/// Spaces per nesting level of the pretty JSON output, as serde_json's pretty writer indents.
+constexpr std::size_t JSON_INDENT_SPACES {2};
+/// First character code that JSON strings may hold without an escape.
+constexpr unsigned JSON_FIRST_PLAIN_CHARACTER {0x20};
+/// Base of the decimal exponent digits that std::to_chars writes.
+constexpr int DECIMAL_BASE {10};
+/// Base of the hexadecimal digits of a JSON Unicode escape.
+constexpr unsigned JSON_HEX_BASE {16};
 
-/// Returns the JSON options that write numbers with at most the machine-readable number of decimals.
-juce::JSON::FormatOptions machineReadableJsonOptions()
+/// Appends a JSON string literal with the escapes serde_json writes, leaving other characters as UTF-8.
+void appendJsonString(std::string& output, const juce::String& text)
 {
-    return juce::JSON::FormatOptions {}.withMaxDecimalPlaces(MACHINE_READABLE_DECIMAL_PLACES);
+    constexpr std::string_view hexDigits {"0123456789abcdef"};
+    output += '"';
+    for (const auto character : std::string_view(text.toRawUTF8())) {
+        const auto code = static_cast<unsigned>(static_cast<unsigned char>(character));
+        switch (character) {
+            case '"':
+                output += "\\\"";
+                break;
+            case '\\':
+                output += "\\\\";
+                break;
+            case '\b':
+                output += "\\b";
+                break;
+            case '\f':
+                output += "\\f";
+                break;
+            case '\n':
+                output += "\\n";
+                break;
+            case '\r':
+                output += "\\r";
+                break;
+            case '\t':
+                output += "\\t";
+                break;
+            default:
+                if (code < JSON_FIRST_PLAIN_CHARACTER) {
+                    output += "\\u00";
+                    output += hexDigits[code / JSON_HEX_BASE];
+                    output += hexDigits[code % JSON_HEX_BASE];
+                } else {
+                    output += character;
+                }
+        }
+    }
+    output += '"';
 }
 
-/// Returns the CSV text of one field value, writing a number the same way as the JSON output does.
+/// Appends a line break and the indentation of a nesting level to pretty output.
+void appendNewLine(std::string& output, const bool pretty, const std::size_t level)
+{
+    if (pretty) {
+        output += '\n';
+        output.append(level * JSON_INDENT_SPACES, ' ');
+    }
+}
+
+/// Appends a value that is not an array or an object as JSON.
+void appendJsonScalar(std::string& output, const juce::var& value)
+{
+    if (value.isVoid() || value.isUndefined()) {
+        output += "null";
+    } else if (value.isBool()) {
+        output += static_cast<bool>(value) ? "true" : "false";
+    } else if (value.isDouble()) {
+        output += formatMachineNumber(static_cast<double>(value)).toStdString();
+    } else if (value.isInt() || value.isInt64()) {
+        output += std::to_string(static_cast<juce::int64>(value));
+    } else {
+        appendJsonString(output, value.toString());
+    }
+}
+
+/// Appends a value that is a scalar or an array of scalars as JSON at a nesting level.
+/// The machine-readable records nest no deeper than that.
+void appendJsonField(std::string& output, const juce::var& value, const bool pretty, const std::size_t level)
+{
+    const auto* array = value.getArray();
+    if (array == nullptr) {
+        appendJsonScalar(output, value);
+        return;
+    }
+    if (array->isEmpty()) {
+        output += "[]";
+        return;
+    }
+    output += '[';
+    for (int index = 0; index < array->size(); ++index) {
+        if (index > 0) {
+            output += ',';
+        }
+        appendNewLine(output, pretty, level + 1);
+        appendJsonScalar(output, array->getReference(index));
+    }
+    appendNewLine(output, pretty, level);
+    output += ']';
+}
+
+/// Appends one record object as JSON at a nesting level, with its keys in insertion order.
+void appendJsonObject(
+    std::string& output,
+    const juce::DynamicObject& object,
+    const bool pretty,
+    const std::size_t level
+)
+{
+    const auto& properties = object.getProperties();
+    if (properties.isEmpty()) {
+        output += "{}";
+        return;
+    }
+    output += '{';
+    bool first = true;
+    for (const auto& [name, property] : properties) {
+        if (!first) {
+            output += ',';
+        }
+        first = false;
+        appendNewLine(output, pretty, level + 1);
+        appendJsonString(output, name.toString());
+        output += pretty ? ": " : ":";
+        appendJsonField(output, property, pretty, level + 1);
+    }
+    appendNewLine(output, pretty, level);
+    output += '}';
+}
+
+/// Converts UTF-8 JSON text to a string.
+juce::String jsonString(const std::string& output)
+{
+    return juce::String::fromUTF8(output.data(), static_cast<int>(output.size()));
+}
+
+/// Returns the CSV text of one field value, writing numbers and arrays the same way as the JSON output does.
 juce::String csvFieldText(const juce::var& value)
 {
-    return value.isDouble() || value.isArray()
-        ? juce::JSON::toString(value, machineReadableJsonOptions().withSpacing(juce::JSON::Spacing::none))
-        : value.toString();
+    if (!value.isDouble() && !value.isArray()) {
+        return value.toString();
+    }
+    std::string output;
+    appendJsonField(output, value, false, 0);
+    return jsonString(output);
 }
 
 /// Formats the sample peak value right-aligned to the fixed dBFS column width.
@@ -206,15 +348,84 @@ juce::String formatRecordsAsCsv(const std::vector<AudioAnalysisRecord>& records)
 /// Returns the records as a JSON array with LF line endings and a trailing newline, with null for silent levels.
 juce::String formatRecordsAsJson(const std::vector<AudioAnalysisRecord>& records)
 {
-    juce::Array<juce::var> array;
-
-    for (const auto& record : records) {
-        array.add(juce::var(buildRecordObject(record).get()));
+    if (records.empty()) {
+        return "[]\n";
     }
+    std::string output {"["};
+    for (std::size_t index = 0; index < records.size(); ++index) {
+        if (index > 0) {
+            output += ',';
+        }
+        appendNewLine(output, true, 1);
+        appendJsonObject(output, *buildRecordObject(records[index]), true, 1);
+    }
+    output += "\n]\n";
+    return jsonString(output);
+}
 
-    // juce::JSON separates lines with juce::newLine, which is CRLF on every platform,
-    // and the text-mode stdout on Windows would turn it into CR CR LF.
-    return juce::JSON::toString(juce::var(array), machineReadableJsonOptions()).replace("\r\n", "\n") + "\n";
+/// Returns a finite number as serde_json writes it, or "null" for a value that is not finite.
+/// The digits are the shortest that read back to the same double.
+/// A number from 1e-5 up to below 1e16 is written without an exponent, with ".0" on a whole number,
+/// and others with an exponent such as "1e-6" or "1.25e+20", with a sign on a positive exponent and no zero padding.
+juce::String formatMachineNumber(const double value)
+{
+    if (!std::isfinite(value)) {
+        return "null";
+    }
+    std::array<char, 32> buffer {};
+    const auto [end, error]
+        = std::to_chars(buffer.data(), std::to_address(buffer.end()), value, std::chars_format::scientific);
+    if (error != std::errc {}) {
+        return "null";
+    }
+    std::string_view text(buffer.data(), static_cast<std::size_t>(std::distance(buffer.data(), end)));
+    std::string output;
+    if (text.starts_with('-')) {
+        output += '-';
+        text.remove_prefix(1);
+    }
+    const auto exponentStart = text.find('e');
+    std::string digits;
+    for (const auto character : text.substr(0, exponentStart)) {
+        if (character != '.') {
+            digits += character;
+        }
+    }
+    // std::to_chars writes the exponent as a sign and at least two decimal digits.
+    const auto exponentText = text.substr(exponentStart + 1);
+    int exponent = 0;
+    for (const auto character : exponentText.substr(1)) {
+        exponent = exponent * DECIMAL_BASE + (character - '0');
+    }
+    if (exponentText.starts_with('-')) {
+        exponent = -exponent;
+    }
+    const auto length = static_cast<int>(digits.size());
+    // The number is 0.digits times ten to the power of pointPosition.
+    const auto pointPosition = exponent + 1;
+    const auto trailingZeros = pointPosition - length;
+    if (trailingZeros >= 0 && pointPosition <= MAXIMUM_PLAIN_DECIMAL_EXPONENT) {
+        output += digits;
+        output.append(static_cast<std::size_t>(trailingZeros), '0');
+        output += ".0";
+    } else if (pointPosition > 0 && pointPosition <= MAXIMUM_PLAIN_DECIMAL_EXPONENT) {
+        output += std::string_view(digits).substr(0, static_cast<std::size_t>(pointPosition));
+        output += '.';
+        output += std::string_view(digits).substr(static_cast<std::size_t>(pointPosition));
+    } else if (pointPosition > MINIMUM_PLAIN_DECIMAL_EXPONENT && pointPosition <= 0) {
+        output += "0.";
+        output.append(static_cast<std::size_t>(-pointPosition), '0');
+        output += digits;
+    } else {
+        output += digits.front();
+        if (length > 1) {
+            output += '.';
+            output += std::string_view(digits).substr(1);
+        }
+        output += pointPosition > 0 ? "e+" : "e";
+        output += std::to_string(pointPosition - 1);
+    }
+    return {output};
 }
 
 /// Prints the records in the requested format to stdout.
