@@ -220,6 +220,18 @@ public:
         testGainAdjustedLoudness();
         testLimiterIntegratedLoudness();
 
+#if JUCE_MAC
+        beginTest("MP4 audio is reported as an M4A file whatever its extension");
+        {
+            const TemporaryDirectory directory;
+            for (const auto* fileName : {"tone.m4a", "tone.mp4"}) {
+                const auto record = analyzeFile(directory.copyFixture("sine_stereo_44100_aac.m4a", fileName));
+                expect(!record.hasError(), record.errorMessage);
+                expectEquals(record.formatName, juce::String("M4A file"));
+            }
+        }
+#endif
+
         beginTest("Hidden and AppleDouble files are skipped when collecting inputs");
         {
             const TemporaryDirectory directory;

@@ -240,6 +240,18 @@ std::expected<void, MeasurementFailure> measureDecodedAudio(
 
     return {};
 }
+
+/// Returns the display name of the source format.
+/// MP4 audio is "M4A file" by its extension, because Core Audio names an MP4 file after itself,
+/// and other formats keep the name of the reader that decodes them.
+juce::String sourceFormatName(const juce::AudioFormatReader& reader, const juce::File& file)
+{
+    const auto extension = utils::fileExtension(file);
+    if (extension == "m4a" || extension == "mp4" || extension == "aac") {
+        return "M4A file";
+    }
+    return reader.getFormatName();
+}
 }  // namespace
 
 /// Returns true when the path is a supported audio file for analysis.
@@ -374,7 +386,7 @@ AudioAnalysisRecord analyzeFile(
     measured->fullPath = record.fullPath;
     measured->fileSize = record.fileSize;
     measured->modifiedTimeMs = record.modifiedTimeMs;
-    measured->formatName = reader->getFormatName();
+    measured->formatName = sourceFormatName(*reader, file);
     measured->bitsPerSample = analysis::resolveSourceBitsPerSample(*reader, file);
     return std::move(*measured);
 }
