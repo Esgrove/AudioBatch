@@ -1,0 +1,13 @@
+# libFuzzer dictionary for the cache_blobs target: the little-endian magic and version of each blob reader.
+
+waveform_magic="AVFW"
+overload_magic="OVLD"
+spectrogram_magic="SPEC"
+overview_magic="SOVR"
+version_one="\x01\x00\x00\x00"
+hop_size="\x00\x04\x00\x00"
+fft_size="\x00\x10\x00\x00"
+rows="\x00\x02\x00\x00"
+maximum_columns="\x00\x10\x00\x00"
+rate_44100="\x44\xac\x00\x00"
+rate_48000="\x80\xbb\x00\x00"

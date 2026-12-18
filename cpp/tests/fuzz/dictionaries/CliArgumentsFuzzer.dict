@@ -1,0 +1,48 @@
+# libFuzzer dictionary for the command line parsers, shared by CliArgumentsFuzzer and the Rust cli_arguments target.
+# Each input line is one argument, so most tokens end with a line break.
+# rust/fuzz/tests/dictionaries.rs requires every long option and subcommand of the CLI to be listed here.
+
+# Subcommands.
+process="process\x0a"
+list="list\x0a"
+completion="completion\x0a"
+help_subcommand="help\x0a"
+
+# Long options.
+recurse="--recurse\x0a"
+refresh="--refresh\x0a"
+normalize="--normalize\x0a"
+force="--force\x0a"
+delete="--delete\x0a"
+peak="--peak\x0a"
+lufs="--lufs\x0a"
+jobs="--jobs\x0a"
+sort="--sort\x0a"
+reverse="--reverse\x0a"
+output="--output\x0a"
+help="--help\x0a"
+version="--version\x0a"
+preset="--preset\x0a"
+group_by="--group-by\x0a"
+rescan="--rescan\x0a"
+install="--install\x0a"
+verbose="--verbose\x0a"
+
+# Option values.
+sort_peak="peak\x0a"
+sort_lufs="lufs\x0a"
+sort_loudness="loudness\x0a"
+sort_name="name\x0a"
+sort_path="path\x0a"
+format_table="table\x0a"
+format_csv="csv\x0a"
+format_json="json\x0a"
+shell_zsh="zsh\x0a"
+shell_bash="bash\x0a"
+shell_fish="fish\x0a"
+shell_powershell="powershell\x0a"
+shell_elvish="elvish\x0a"
+negative_level="-0.3\x0a"
+level="-14\x0a"
+double_dash="--\x0a"
+equals_value="--jobs=4\x0a"

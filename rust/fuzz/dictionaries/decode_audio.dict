@@ -1,0 +1,47 @@
+# libFuzzer dictionary for the decode_audio target: container magic and chunk ids of the supported formats.
+
+# WAV.
+riff="RIFF"
+wave="WAVE"
+wav_format="fmt "
+wav_data="data"
+wav_fact="fact"
+wav_list="LIST"
+wav_extensible="\xfe\xff"
+
+# AIFF.
+form="FORM"
+aiff="AIFF"
+aifc="AIFC"
+aiff_common="COMM"
+aiff_sound="SSND"
+aiff_id3="ID3 "
+
+# FLAC.
+flac="fLaC"
+flac_streaminfo="\x00\x00\x00\x22"
+
+# MP3 and ID3.
+id3="ID3"
+id3_v4="ID3\x04\x00"
+mpeg_sync="\xff\xfb"
+xing="Xing"
+info="Info"
+lame="LAME"
+
+# MP4 and ADTS AAC.
+ftyp="ftyp"
+m4a_brand="M4A "
+moov="moov"
+mdat="mdat"
+trak="trak"
+mdia="mdia"
+minf="minf"
+stbl="stbl"
+stsd="stsd"
+mp4a="mp4a"
+alac="alac"
+esds="esds"
+edts="edts"
+elst="elst"
+adts_sync="\xff\xf1"

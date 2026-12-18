@@ -722,6 +722,10 @@ Mention the C++ application only when it matters for the implementation:
   `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/tests/fuzz/`,
   and `fuzz.sh` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.
+  Fuzzing passes the shared dictionaries in `../cpp/tests/fuzz/dictionaries/` to those two targets
+  and the Rust-only ones in `fuzz/dictionaries/` to the others.
+  `cargo test --manifest-path fuzz/Cargo.toml --test dictionaries` requires every long option
+  and subcommand of the CLI in the shared CLI dictionary.
   Keep overflow checking enabled, and do not suppress unexpected panics.
   Only the committed Symphonia WAV overflow input, described in the README, may panic,
   and `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions` checks that allowance.

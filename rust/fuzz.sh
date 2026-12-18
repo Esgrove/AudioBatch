@@ -9,6 +9,8 @@ USAGE="Usage: $0 [OPTIONS]
 
 Build the cargo-fuzz targets, replay the committed corpus, and fuzz each target.
 The serato_tags and cli_arguments targets also replay the corpus of the matching C++ harness.
+Fuzzing passes each target's dictionary, from cpp/tests/fuzz/dictionaries/ for the shared layouts
+and from fuzz/dictionaries/ for the others.
 New inputs go to fuzz/scratch/, and crashing inputs go to fuzz/artifacts/.
 The committed corpus is never modified. Requires the nightly toolchain and cargo-fuzz.
 
@@ -152,6 +154,20 @@ set_corpus_directories() {
     esac
 }
 
+# Sets DICTIONARY to the -dict option of a target, or leaves it empty when the target has no dictionary.
+# The targets that share a C++ harness input layout use its dictionary beside the shared corpus.
+set_dictionary() {
+    case "$1" in
+        serato_tags) dictionary_file="../../cpp/tests/fuzz/dictionaries/SeratoTagFuzzer.dict" ;;
+        cli_arguments) dictionary_file="../../cpp/tests/fuzz/dictionaries/CliArgumentsFuzzer.dict" ;;
+        *) dictionary_file="dictionaries/$1.dict" ;;
+    esac
+    DICTIONARY=()
+    if [ -f "$dictionary_file" ]; then
+        DICTIONARY=("-dict=$dictionary_file")
+    fi
+}
+
 build_targets() {
     if [ "$NO_BUILD" != true ]; then
         print_magenta "Building $TARGET_GROUP fuzz targets..."
@@ -200,8 +216,9 @@ run_targets() {
             print_magenta "Fuzzing $target for $SECONDS_PER_TARGET seconds..."
             mkdir -p "scratch/$target"
             set_corpus_directories "$target"
+            set_dictionary "$target"
             # libFuzzer adds new inputs only to the first directory, so the committed seeds stay unchanged.
-            "$TARGET_DIRECTORY/$target" "${RESOURCE_LIMITS[@]}" -max_total_time="$SECONDS_PER_TARGET" -artifact_prefix="artifacts/$target-" \
+            "$TARGET_DIRECTORY/$target" "${RESOURCE_LIMITS[@]}" "${DICTIONARY[@]}" -max_total_time="$SECONDS_PER_TARGET" -artifact_prefix="artifacts/$target-" \
                 "scratch/$target" "${CORPUS[@]}"
         done
     fi

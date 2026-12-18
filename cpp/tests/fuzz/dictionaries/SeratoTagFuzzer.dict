@@ -1,0 +1,48 @@
+# libFuzzer dictionary for the Serato tag parsers, shared by SeratoTagFuzzer and the Rust serato_tags target.
+# The first input byte selects the tag kind, so these tokens mostly help mutate the payload after it.
+
+# Payload version headers.
+header_one_one="\x01\x01"
+header_one_zero="\x01\x00"
+header_two_one="\x02\x01"
+overview_header="\x01\x05"
+
+# GEOB frame descriptions and the native comment names of FLAC and Ogg files.
+overview_description="Serato Overview"
+analysis_description="Serato Analysis"
+autotags_description="Serato Autotags"
+beatgrid_description="Serato BeatGrid"
+markers2_description="Serato Markers2"
+legacy_markers_description="Serato Markers_"
+overview_comment="SERATO_OVERVIEW"
+analysis_comment="SERATO_ANALYSIS"
+autogain_comment="SERATO_AUTOGAIN"
+beatgrid_comment="SERATO_BEATGRID"
+markers2_comment="SERATO_MARKERS_V2"
+legacy_markers_comment="SERATO_MARKERS"
+mime_type="application/octet-stream"
+
+# Markers2 entry names, each followed by a null byte and a big-endian length.
+cue_entry="CUE\x00"
+loop_entry="LOOP\x00"
+color_entry="COLOR\x00"
+bpm_lock_entry="BPMLOCK\x00"
+flip_entry="FLIP\x00"
+
+# Base64 fragments, padding, and the line breaks Serato inserts every 72 characters.
+base64_header="AQE"
+base64_header_padded="AQEA"
+base64_two_pad="=="
+base64_one_pad="="
+base64_line_break="\x0a"
+base64_cue="Q1VFAA"
+base64_color="Q09MT1IA"
+base64_loop="TE9PUAA"
+base64_bpm_lock="QlBNTE9DSwA"
+
+# Autotags numbers and the Overview cache magic.
+autotags_bpm="128.00\x00"
+autotags_gain="-3.257\x00"
+autotags_zero="0.000\x00"
+exponent="1e100"
+overview_cache_magic="SOVR"
