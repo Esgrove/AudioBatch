@@ -23,6 +23,13 @@ APPLICATION_PACKAGE_ARGS=(
     -p vst3-host
 )
 
+# Repository tooling crates that the format, lint, and unit test scripts check with the application,
+# while coverage, documentation tests, packaging, and the application builds leave them out.
+# shellcheck disable=SC2034
+TOOLING_PACKAGE_ARGS=(
+    -p audiobatch-xtask
+)
+
 # The root helpers define and export REPO_ROOT for all repository-level paths below.
 # shellcheck source=common.sh
 source "$(dirname "$REPO")/common.sh"

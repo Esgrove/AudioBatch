@@ -64,7 +64,7 @@ lint_sources() {
     fi
 
     print_magenta "Running cargo clippy on the application packages..."
-    cargo clippy "${APPLICATION_PACKAGE_ARGS[@]}" --all-targets "${FIX_ARGS[@]}" -- -D warnings
+    cargo clippy "${APPLICATION_PACKAGE_ARGS[@]}" "${TOOLING_PACKAGE_ARGS[@]}" --all-targets "${FIX_ARGS[@]}" -- -D warnings
 
     if [ "$APPLICATION_ONLY" = false ]; then
         # The fuzz crate is its own workspace, and its targets build on stable outside cargo-fuzz.

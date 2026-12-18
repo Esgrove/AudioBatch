@@ -53,11 +53,11 @@ format_sources() {
     # The fuzz crate is its own workspace, so it is formatted through its own manifest.
     if [ "$CHECK" = true ]; then
         print_magenta "Checking Rust formatting..."
-        cargo fmt "${APPLICATION_PACKAGE_ARGS[@]}" --check
+        cargo fmt "${APPLICATION_PACKAGE_ARGS[@]}" "${TOOLING_PACKAGE_ARGS[@]}" --check
         cargo fmt --manifest-path fuzz/Cargo.toml --check
     else
         print_magenta "Formatting Rust files..."
-        cargo fmt "${APPLICATION_PACKAGE_ARGS[@]}"
+        cargo fmt "${APPLICATION_PACKAGE_ARGS[@]}" "${TOOLING_PACKAGE_ARGS[@]}"
         cargo fmt --manifest-path fuzz/Cargo.toml
     fi
 

@@ -251,6 +251,11 @@ and the coordinated `vst3` and Clack pins described below.
 - `fuzz` (`audiobatch-fuzz`): the cargo-fuzz targets, a separate workspace excluded from this one,
   because they build only on nightly.
   `fuzz_targets/` holds one file per target, and `corpus/<target>/` its committed seeds.
+- `crates/xtask` (`audiobatch-xtask`): the repository task runner behind `cargo xtask`,
+  which runs the tasks of the root `xtask.toml` and registers the builtins it refers to.
+  It is repository tooling, not part of the application, so it is outside `default-members`,
+  `APPLICATION_PACKAGE_ARGS`, coverage, and packaging.
+  The format, lint, and unit test scripts check it through `TOOLING_PACKAGE_ARGS` in `common.sh`.
 - `crates/test-fixtures`: a dev-only helper that locates the shared fixtures and lists their expected properties.
   It also locates the JUCE test VST3, lists the outputs that plugin must produce,
   and holds `null_test` in `null_test.rs`, which compares two decoded signals in 16-bit steps

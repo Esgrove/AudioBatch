@@ -134,7 +134,7 @@ run_tests() {
     case "$TIER" in
         --unit)
             cargo build -p audiobatch-test-clap-plugin --example clap_module
-            cargo nextest run "${APPLICATION_PACKAGE_ARGS[@]}" --no-fail-fast --success-output final -E 'not test(integration_tests::)'
+            cargo nextest run "${APPLICATION_PACKAGE_ARGS[@]}" "${TOOLING_PACKAGE_ARGS[@]}" --no-fail-fast --success-output final -E 'not test(integration_tests::)'
             ;;
         --gui-integration)
             ARTIFACTS="${ARTIFACTS:-target/integration-artifacts}"

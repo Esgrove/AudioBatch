@@ -1,0 +1,21 @@
+[package]
+name = "audiobatch-xtask"
+description = "Repository task runner that runs the checks of xtask.toml with the AudioBatch builtins"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+# The task runner library still changes its interface, so it is pinned to a reviewed commit.
+cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "a3e6deaac783a753229d9bb531e5c61dce635c4f" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
