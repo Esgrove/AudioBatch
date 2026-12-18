@@ -288,7 +288,8 @@ Tests:
   The icons and fonts live in `../assets/` at the repository root for the same reason.
   Tests that modify files work on copies in a temporary directory.
 - `tests/fuzz/` holds the libFuzzer harnesses for the Serato tag parsers and the CLI argument parser,
-  one executable per file, with a committed seed corpus per harness in `tests/fuzz/corpus/`.
+  one executable per file, with a committed seed corpus per harness in `tests/fuzz/corpus/`
+  and a libFuzzer dictionary per harness in `tests/fuzz/dictionaries/`, both shared with the Rust targets.
   Only the `macos-fuzz` preset builds them, because they need the libFuzzer runtime of Homebrew LLVM,
   and `./fuzz.sh` builds and runs them.
 

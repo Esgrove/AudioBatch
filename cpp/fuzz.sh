@@ -8,6 +8,7 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Build the macOS libFuzzer harnesses, replay the committed corpus, and fuzz each harness.
+Fuzzing passes each harness its dictionary from tests/fuzz/dictionaries/, shared with the Rust targets.
 New inputs go to fuzz-scratch/, and crashing inputs go to fuzz-artifacts/.
 The committed corpus is never modified. Requires Homebrew LLVM and Ninja.
 
@@ -117,7 +118,12 @@ run_harnesses() {
         for harness in SeratoTagFuzzer CliArgumentsFuzzer; do
             print_magenta "Fuzzing $harness for $SECONDS_PER_HARNESS seconds..."
             mkdir -p "fuzz-scratch/$harness"
-            "$BUILD_DIR/${harness}_artefacts/RelWithDebInfo/$harness" \
+            # The dictionaries are shared with the Rust targets of the same input layout.
+            dictionary=()
+            if [ -f "tests/fuzz/dictionaries/$harness.dict" ]; then
+                dictionary=("-dict=tests/fuzz/dictionaries/$harness.dict")
+            fi
+            "$BUILD_DIR/${harness}_artefacts/RelWithDebInfo/$harness" "${dictionary[@]}" \
                 -max_total_time="$SECONDS_PER_HARNESS" -artifact_prefix="fuzz-artifacts/$harness-" \
                 "fuzz-scratch/$harness" "tests/fuzz/corpus/$harness"
         done
