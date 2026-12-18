@@ -231,8 +231,15 @@ impl InsertRenderer {
             }
             offset += length;
             if playback.drain == Some(0) {
-                playback.end(shared, generation);
-                return;
+                if playback.fade_out.is_none() {
+                    playback.end(shared, generation);
+                    return;
+                }
+                // A pause or stop whose fade reaches the end is not a natural end, so it must not advance to the next file.
+                // Resuming finds the drained input and ends then.
+                playback.active = false;
+                playback.paused = true;
+                break;
             }
             if playback.fade_out == Some(0) {
                 playback.active = false;
@@ -1018,6 +1025,29 @@ mod test_insert_playback {
         assert_eq!(probe.resets.load(Ordering::Relaxed), 1);
         assert_eq!(harness.position(), 200);
         assert!(harness.shared.ended.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_stop_that_fades_across_the_end_is_not_a_natural_end() {
+        let ProbedInsert { insert, .. } = FakeInsert::with_probe(0, 0);
+        let mut harness = Harness::with_insert(insert);
+        harness.push(0, 100, |_| 0.5);
+        harness.shared.finished_generation.store(1, Ordering::Release);
+        harness.render(100 - TRANSITION_FRAMES / 2);
+        harness.shared.playing.store(false, Ordering::Relaxed);
+        harness.render(TRANSITION_FRAMES * 2);
+        assert!(!harness.is_playing());
+        assert!(
+            !harness.shared.ended.load(Ordering::Relaxed),
+            "a stop that reaches the end must not advance to the next file"
+        );
+        harness.shared.playing.store(true, Ordering::Relaxed);
+        harness.render(TRANSITION_FRAMES);
+        assert!(
+            harness.shared.ended.load(Ordering::Relaxed),
+            "resuming the drained input ends naturally"
+        );
+        assert_eq!(harness.position(), 100);
     }
 
     #[test]
