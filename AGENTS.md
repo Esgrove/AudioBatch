@@ -244,6 +244,8 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   fuzzes the Rust parser targets and both C++ harnesses as required steps,
   and the Rust decoder as a non-blocking step.
   It uploads the grown corpora after a successful run on `main`, and the crashing inputs after a failure.
+  `mutants.yml` runs the Rust mutation tests weekly in four serial macOS shards,
+  reporting missed mutants as findings and uploading them, while a failing baseline fails the run.
   `parity.yml` compares the levels both CLIs report and the files they write when normalizing,
   downloading the LFS fixtures for the macOS CLI comparison.
   It also runs the shared-cache tests in both directions.

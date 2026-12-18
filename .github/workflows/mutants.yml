@@ -1,0 +1,102 @@
+name: Mutants
+
+# A weekly mutation testing run over the pure logic that .cargo/mutants.toml selects.
+# Missed mutants are findings to triage, so the run reports them without failing,
+# and a failed baseline or a broken run still fails.
+on:
+  schedule:
+    - cron: "41 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      proptest-cases:
+        description: "Cases per property test"
+        type: number
+        default: 16
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CLICOLOR_FORCE: "1"
+  # Override target-cpu=native from .cargo/config.toml, since runners have varying CPU capabilities.
+  RUSTFLAGS: ""
+  PROPTEST_CASES_INPUT: ${{ inputs.proptest-cases || 16 }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+jobs:
+  shard:
+    # The shards run one at a time, keeping to one public runner per workflow.
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3]
+      max-parallel: 1
+      fail-fast: false
+    name: shard ${{ matrix.shard }}
+    runs-on: macos-latest
+    timeout-minutes: 300
+    steps:
+      # The tests read the shared fixtures in place and need no submodule.
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-mutants and nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants,nextest
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> rust/target"
+          cache-bin: false
+
+      # The checkout is disposable, so mutants are applied in place instead of in a copy of the repository.
+      - name: Test mutants
+        id: mutants
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          status=0
+          ./mutants.sh --in-place --shard "$SHARD/4" --proptest-cases "$PROPTEST_CASES_INPUT" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ] && [ "$status" -ne 3 ]; then
+            exit "$status"
+          fi
+
+      - name: Summarize missed mutants
+        if: ${{ !cancelled() && steps.mutants.outputs.status != '' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          results=target/mutants/mutants.out
+          {
+            echo "### Shard $SHARD"
+            for outcome in caught missed timeout unviable; do
+              if [ -f "$results/$outcome.txt" ]; then
+                echo "- $outcome: $(wc -l < "$results/$outcome.txt" | tr -d ' ')"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mutation results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: |
+            rust/target/mutants/mutants.out/missed.txt
+            rust/target/mutants/mutants.out/timeout.txt
+            rust/target/mutants/mutants.out/outcomes.json
+          if-no-files-found: ignore
