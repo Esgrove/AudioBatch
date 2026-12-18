@@ -999,6 +999,7 @@ if(BUILD_TESTING)
             "tests/PreviewPlayerTests.cpp"
             "tests/PlaybackStatusTests.cpp"
             "tests/PreviewSeekTests.cpp"
+            "tests/PropertyTests.cpp"
             "tests/ResultsModelTests.cpp"
             "tests/SeratoOverviewTests.cpp"
             "tests/SeratoPreviewLoaderTests.cpp"

@@ -77,6 +77,8 @@ std::unique_ptr<juce::UnitTest> createSeratoTagCacheTests();
 std::unique_ptr<juce::UnitTest> createSeratoTagReaderTests();
 /// Creates the suite that checks synthetic metadata payloads and bounded per-kind cache codecs.
 std::unique_ptr<juce::UnitTest> createSeratoTagsTests();
+/// Creates the suite that runs RapidCheck property checks of the formats and rules shared with the Rust application.
+std::unique_ptr<juce::UnitTest> createPropertyTests();
 /// Creates the suite that checks the results table column comparators and sort order.
 std::unique_ptr<juce::UnitTest> createSortingTests();
 /// Creates the suite that checks calibrated spectral analysis, bounded aggregation, and the shared spectral codec.

@@ -266,6 +266,7 @@ int main(int argumentCount, char* arguments[])
     suites.push_back(audiobatch::tests::createPlaybackStatusTests());
     suites.push_back(audiobatch::tests::createPreviewSeekTests());
     suites.push_back(audiobatch::tests::createResultsModelTests());
+    suites.push_back(audiobatch::tests::createPropertyTests());
     suites.push_back(audiobatch::tests::createSortingTests());
     suites.push_back(audiobatch::tests::createSpectrogramTests());
     suites.push_back(audiobatch::tests::createSpectrogramFixtureTests());
