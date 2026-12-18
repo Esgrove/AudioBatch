@@ -95,6 +95,14 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   The optional `--sign` mode signs through signtool and ISCC's sign tool.
   The Windows helpers live in the root `common.sh`, which requires ISCC version 7,
   because an Inno Setup 6 ISCC can come first on PATH.
+- `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `rust/crates/xtask`.
+  Each task calls an existing project script, with its scope, platforms, locks, and prerequisites.
+  Plain `cargo xtask` runs the `check` group.
+  The `test`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
+  and `--scope cpp`, `rust`, `imagecontrol`, or `audiobatch` limits a run to those projects.
+  Its `bump` group runs `bump-version.sh`, and `update` refreshes the lockfiles within the current requirements
+  before the checks, leaving incompatible upgrades to `/update-deps` and `/update-gpui-kit`.
+  Add a task there when a new check script or tier is added, and keep the all-checks group in step with its checklist.
 - `bump-version.sh` bumps the versions of the C++ application, the Rust workspace, and the test plugin together,
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.

@@ -15,6 +15,12 @@ Default to the whole repository, fixing issues found by the checks and rerunning
 without editing tracked source, configuration, lockfiles, or test expectations.
 Do not use autofixing commands in check-only mode. State the selected scope and mode before starting.
 
+`cargo xtask all-checks` runs the checks below in parallel from the root `xtask.toml`,
+with `--scope cpp`, `rust`, `imagecontrol`, or `audiobatch` for a narrower scope, and logs each task under `rust/target/xtask-logs/`.
+Use it as the runner when it fits the request, and read its result recap and warnings.
+This checklist stays authoritative: run any check it lists that the task file lacks,
+and the fixes and reporting below apply the same way.
+
 ## Scope and preparation
 
 Accept these scope selectors, case-insensitively:
