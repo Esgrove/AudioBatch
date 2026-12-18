@@ -15,6 +15,7 @@ on:
       - "deny.toml"
       - "clippy.toml"
       - "rustfmt.toml"
+      - "xtask.toml"
       - "image-control-plugin/rust/**"
       - "assets/**"
       - "common.sh"
@@ -38,6 +39,7 @@ on:
       - "deny.toml"
       - "clippy.toml"
       - "rustfmt.toml"
+      - "xtask.toml"
       - "image-control-plugin/rust/**"
       - "assets/**"
       - "common.sh"
@@ -225,6 +227,12 @@ jobs:
       - name: Run unit and service tests
         if: ${{ !cancelled() }}
         run: ./test.sh --unit
+
+      # The unit tier runs the xtask crate tests, which parse the task file and resolve every group.
+      # Listing the groups also validates every task against the builtins of the runner.
+      - name: Validate the xtask task file
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: cargo xtask list
 
       - name: Driven GUI integration workflows
         if: ${{ !cancelled() }}
