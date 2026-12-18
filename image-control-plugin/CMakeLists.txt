@@ -605,6 +605,21 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
 
+    # Property checks of the versioned state codecs, at the same pin as the C++ application.
+    FetchContent_Declare(
+        rapidcheck
+        GIT_REPOSITORY https://github.com/emil-e/rapidcheck.git
+        GIT_TAG 2c3c4365aca21ef4e612768fdc95b1ce8b39a651
+        SYSTEM
+    )
+    set(RC_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(RC_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(rapidcheck)
+    if(MSVC)
+        # RapidCheck compiles its random generator with /O2, which MSVC rejects together with Debug runtime checks.
+        set_property(TARGET rapidcheck PROPERTY MSVC_RUNTIME_CHECKS "")
+    endif()
+
     set(IMAGE_CONTROL_TEST_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/AnalyzerTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ProcessingStateTests.cpp"
@@ -648,7 +663,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cpp"
     )
     add_executable(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})
-    target_link_libraries(ImageControlTests PRIVATE ImageControl ImageControlAssets GTest::gtest)
+    target_link_libraries(ImageControlTests PRIVATE ImageControl ImageControlAssets GTest::gtest rapidcheck)
     target_include_directories(ImageControlTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(
         ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders"

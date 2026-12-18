@@ -6,10 +6,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <limits>
 #include <optional>
+#include <rapidcheck.h>
 #include <thread>
 #include <utility>
 
@@ -17,6 +19,19 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// Generated continuous values lie on a grid of this many steps across each parameter range, including both ends.
+constexpr int LEGAL_VALUE_STEPS {1'000'000};
+/// Out-of-range values sit this share of the parameter range beyond its nearest end.
+constexpr double OUT_OF_RANGE_SHARE {0.001};
+
+/// One way to damage a single entry of an otherwise valid sound snapshot.
+enum class SnapshotDamage {
+    missing,
+    duplicate,
+    belowRange,
+    aboveRange,
+};
+
 /// Captures public state APIs once from the first synchronous parameter notification during host restore.
 class RestoreSnapshotListener final : public juce::AudioProcessorValueTreeState::Listener
 {
@@ -48,6 +63,31 @@ void prepareRestoreSnapshotProcessor(ImageControlProcessor& processor)
         auto& parameter = *processor.getParameters().getParameter(parameterId);
         parameter.setValueNotifyingHost(parameter.convertTo0to1(value));
     }
+}
+
+/// Draws one legal plain value: a whole switch state for a boolean parameter,
+/// otherwise a point on a fine grid across the parameter's full range.
+/// Runs inside a RapidCheck property.
+float generateLegalValue(const juce::RangedAudioParameter& parameter)
+{
+    if (parameter.isBoolean()) {
+        return *rc::gen::element(0.0F, 1.0F);
+    }
+    const auto& range = parameter.getNormalisableRange();
+    const auto step = static_cast<float>(*rc::gen::inRange(0, LEGAL_VALUE_STEPS + 1));
+    const float value = range.start + (range.end - range.start) * (step / static_cast<float>(LEGAL_VALUE_STEPS));
+    return std::clamp(value, range.start, range.end);
+}
+
+/// Draws a complete legal sound snapshot covering every sound parameter of the processor.
+/// Runs inside a RapidCheck property.
+ProcessingSnapshot generateLegalSnapshot(const juce::AudioProcessorValueTreeState& parameters)
+{
+    auto snapshot = captureProcessingState(parameters);
+    for (auto& [parameterId, value] : snapshot) {
+        value = generateLegalValue(*parameters.getParameter(parameterId));
+    }
+    return snapshot;
 }
 
 /// Verifies every saved host parameter against the real finite parameter boundary's atomic readback.
@@ -298,5 +338,56 @@ TEST(ProcessingState, RejectsIncompleteUnknownDuplicateNonFiniteAndOutOfRangeDat
     auto invalid = sound;
     invalid.at(OUTPUT_GAIN_ID) = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(processor.loadSoundSnapshot(invalid, "Invalid"));
+}
+
+/// Random complete sound snapshots survive the XML codec bit for bit, across every parameter's full legal range.
+TEST(ProcessingStateProperties, LegalSnapshotsRoundTripBitForBit)
+{
+    ImageControlProcessor processor;
+    const auto& parameters = processor.getParameters();
+    EXPECT_TRUE(rc::check([&parameters] {
+        const auto snapshot = generateLegalSnapshot(parameters);
+        const auto xml = processingStateToXml(snapshot);
+        RC_ASSERT(xml != nullptr);
+        const auto parsed = processingStateFromXml(*xml, parameters);
+        RC_ASSERT(parsed.has_value());
+        RC_ASSERT(parsed->size() == snapshot.size());
+        for (const auto& [parameterId, value] : snapshot) {
+            RC_ASSERT(parsed->contains(parameterId));
+            RC_ASSERT(juce::exactlyEqual(parsed->at(parameterId), value));
+        }
+    }));
+}
+
+/// A single missing, duplicated, or out-of-range entry rejects the whole snapshot rather than loading part of it.
+TEST(ProcessingStateProperties, OneDamagedEntryRejectsTheWholeSnapshot)
+{
+    ImageControlProcessor processor;
+    const auto& parameters = processor.getParameters();
+    EXPECT_TRUE(rc::check([&parameters] {
+        const auto xml = processingStateToXml(generateLegalSnapshot(parameters));
+        RC_ASSERT(xml != nullptr);
+        auto* child = xml->getChildElement(*rc::gen::inRange(0, xml->getNumChildElements()));
+        const auto& range = parameters.getParameter(child->getStringAttribute("id"))->getNormalisableRange();
+        const double margin = static_cast<double>(range.end - range.start) * OUT_OF_RANGE_SHARE;
+        switch (*rc::gen::element(
+            SnapshotDamage::missing, SnapshotDamage::duplicate, SnapshotDamage::belowRange, SnapshotDamage::aboveRange
+        ))
+        {
+            case SnapshotDamage::missing:
+                xml->removeChildElement(child, true);
+                break;
+            case SnapshotDamage::duplicate:
+                xml->addChildElement(new juce::XmlElement(*child));
+                break;
+            case SnapshotDamage::belowRange:
+                child->setAttribute("value", static_cast<double>(range.start) - margin);
+                break;
+            case SnapshotDamage::aboveRange:
+                child->setAttribute("value", static_cast<double>(range.end) + margin);
+                break;
+        }
+        RC_ASSERT(!processingStateFromXml(*xml, parameters).has_value());
+    }));
 }
 }  // namespace esgrove::image_control::test

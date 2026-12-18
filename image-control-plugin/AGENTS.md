@@ -147,6 +147,10 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
   The C++ application and the test plugin build against the same submodule,
   so a submodule update must also pass the C++ workflow.
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
+- RapidCheck, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
+  only for the property tests of the versioned state codecs in the unit tests.
+  Each property runs through `rc::check` inside a GoogleTest case,
+  and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
 - {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
   only for the console tools: the benchmark, the preset writer, and the RTSan test host.
   It is never linked into the plugin or its format wrappers.
