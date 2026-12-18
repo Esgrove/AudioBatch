@@ -1,0 +1,13 @@
+# libFuzzer dictionary for the module_info target: the fields of a VST3 moduleinfo.json file.
+
+name="\"Name\""
+version="\"Version\""
+factory_info="\"Factory Info\""
+vendor="\"Vendor\""
+classes="\"Classes\""
+cid="\"CID\""
+category="\"Category\""
+audio_module_class="\"Audio Module Class\""
+sdk_version="\"SDKVersion\""
+sub_categories="\"Sub Categories\""
+class_id="\"0123456789ABCDEF0123456789ABCDEF\""
