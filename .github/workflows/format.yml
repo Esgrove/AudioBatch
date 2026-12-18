@@ -31,7 +31,7 @@ jobs:
       - name: Install formatters and fixture tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-        run: brew install clang-format shfmt jq uv
+        run: brew install actionlint clang-format shfmt jq uv
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable

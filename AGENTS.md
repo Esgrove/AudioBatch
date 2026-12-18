@@ -73,6 +73,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   `format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
   runs ruff on the Python scripts through uv,
   and formats tracked and non-ignored new JSON files with jq using two-space indentation.
+  It also checks the GitHub workflows with actionlint when it is installed.
   `lint.sh --check` reports warnings without applying fixes.
 - `package-macos.sh` builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline)
   into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `image-control-plugin/package-macos.sh`.
@@ -207,11 +208,12 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Each script declares its Python version and packages in an inline `# /// script` block
   and runs in its own environment with `uv run --script`, so add a script's packages there.
   Also add them to the `dev` dependency group in `pyproject.toml`, so ty can resolve the script imports.
-  Check the scripts with `uv run ruff format`, `uv run ruff check --fix`, and `uv run ty check`
-  from the repository root.
+  From the repository root, check the scripts with `uv run ruff format`, `uv run ruff check --fix`,
+  and `uv run ty check`.
 - `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `image-control-plugin/`,
   cargo fmt and cargo clippy on the Rust workspace, ruff and ty on the Python scripts,
-  shfmt and shellcheck on the shell scripts, and basic file checks through [prek](https://prek.j178.dev).
+  shfmt and shellcheck on the shell scripts, actionlint on the GitHub workflows,
+  and basic file checks through [prek](https://prek.j178.dev).
 - CI builds, tests, lints, format-checks, sanitizes, fuzzes, and measures coverage of the applications and plugins.
   It runs no benchmarks and no tests of the scripts themselves.
   Each project workflow uses one macOS and one Windows suite, with Debug, Release, and audits as sequential steps.

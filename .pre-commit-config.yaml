@@ -112,6 +112,14 @@ repos:
         language: system
         priority: 1
 
+      - id: actionlint
+        name: GitHub Workflow Lint
+        description: Run actionlint on the GitHub workflows included in the commit.
+        entry: actionlint
+        files: ^\.github/workflows/.*\.ya?ml$
+        language: system
+        priority: 2
+
       # After shfmt, so shellcheck inspects the formatted files.
       - id: shellcheck
         name: Shell Lint

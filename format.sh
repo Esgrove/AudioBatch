@@ -10,6 +10,7 @@ USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
 Format the C++ and Rust projects with their own format.sh scripts, then the ImageControl plugin.
 Without a project name, also format the shell scripts in the repository root with shfmt
 and the prose outside the projects with slb, when they are installed, and the Python scripts with ruff through uv.
+Without a project name, also check the GitHub workflows with actionlint when it is installed.
 Without a project name, format tracked and non-ignored new JSON files with jq using two-space indentation.
 Name a project to format only that one.
 
@@ -106,6 +107,16 @@ format_prose() {
     fi
 }
 
+# Lint the GitHub workflows, which have no formatter, in both modes, and skip with a notice without actionlint.
+lint_workflows() {
+    if command -v actionlint > /dev/null 2>&1; then
+        print_magenta "Checking GitHub workflows..."
+        actionlint
+    else
+        print_yellow "actionlint not found, skipping the GitHub workflow check"
+    fi
+}
+
 # Use the locked Ruff environment for all first-party Python scripts.
 format_python() {
     local check="$1"
@@ -138,6 +149,7 @@ format_projects() {
     format_shell "$PROJECT_CHECK"
     format_prose "$PROJECT_CHECK"
     format_python "$PROJECT_CHECK"
+    lint_workflows
 }
 
 format_projects "$@"

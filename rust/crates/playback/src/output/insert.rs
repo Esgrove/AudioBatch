@@ -235,7 +235,8 @@ impl InsertRenderer {
                     playback.end(shared, generation);
                     return;
                 }
-                // A pause or stop whose fade reaches the end is not a natural end, so it must not advance to the next file.
+                // A pause or stop whose fade reaches the end is not a natural end,
+                // so it must not advance to the next file.
                 // Resuming finds the drained input and ends then.
                 playback.active = false;
                 playback.paused = true;
