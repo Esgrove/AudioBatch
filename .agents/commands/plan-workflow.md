@@ -54,6 +54,17 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - When a fix changes fixture inputs or expectations,
   follow the scoped regeneration procedure in `fixtures/README.md` and refresh only the affected entries.
 
+## Parsers, formats, and numeric bounds
+
+- When a task changes a parser, a codec, an on-disk or cache format, or a numeric bound,
+  plan property tests of its invariants with proptest in Rust and RapidCheck in C++,
+  such as round trips, rejection of malformed input, and ordering or quantization bounds.
+- When the code reads untrusted input, such as files, tags, plugin data, or process output,
+  plan a fuzz target or harness for it, or extend an existing one, with seeds in its committed corpus.
+  Keep the shared input layouts of the C++ harnesses and the Rust targets in step.
+- When the task changes logic that `.cargo/mutants.toml` examines,
+  plan `rust/mutants.sh --in-diff <base>` and tests for the mutants it reports as missed.
+
 ## Per-task lightweight verification
 
 - Require lightweight, targeted checks and tests for each task and commit
@@ -86,6 +97,8 @@ rather than deferring cleanup to the end:
 
 ## Final full verification
 
+- Before the final verification, plan an `/audit-docs` pass over the documents the change affects,
+  and fix the drift it finds.
 - Always include a final task after all implementation items are complete to run the full applicable checks,
   tests, builds, and lints, following `.agents/commands/all-checks.md`.
 - Require fixing any findings, warnings, formatting issues, or test failures surfaced by the full run before finishing.
@@ -98,5 +111,7 @@ Before presenting or updating a plan, verify that it covers:
 - [ ] Each subitem or task maps to one or more logical commits with project prefixes and a concise commit body
 - [ ] Every bugfix or shortcoming task writes reproducing tests first, then verifies the fix and prevents regression
 - [ ] Each task includes targeted lightweight checks, tests, and pre-commit hooks (`prek`)
+- [ ] Changes to parsers, formats, numeric bounds, or untrusted input plan property tests, fuzzing, or mutation checks
 - [ ] Implementation tasks explicitly adhere to repository coding and documentation guidelines
+- [ ] An `/audit-docs` pass over the affected documents precedes the final verification
 - [ ] A final task runs the full applicable checks, tests, builds, and lints and fixes any findings or errors

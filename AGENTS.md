@@ -31,7 +31,8 @@ and `opencode.json` loads them as opencode instructions.
 Edit only the canonical files in `.agents/` and `AGENTS.md`.
 
 - `/all-checks [scope] [check-only]` runs the complete applicable verification suite and fixes found issues by default.
-  Add `check-only` to report without applying fixes.
+  Add `check-only` to report without applying fixes,
+  and `coverage`, `fuzz`, `mutants`, or `deny` to add those long-running checks through xtask.
 - `/code-review [scope]` reviews current project code without editing.
   Add `changes` for local changes or `base=<ref>` for branch changes plus local work.
 - `/update-deps [dependency|all] [version] [check-only]` updates the Rust and Python dependencies
@@ -41,8 +42,8 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
   Add `check-only` to report without editing.
 - `/guidelines-review [scope]` applies small, behavior-preserving organization and style fixes.
   Add `check-only` to report without editing, or `changes` to limit cleanup to local changes.
-- `/audit-docs [scope]` audits the agent instructions, architecture documents, and READMEs
-  for drift from the scripts, workflows, and manifests they describe, without editing.
+- `/audit-docs [scope]` audits the documentation for drift from the scripts, workflows, and manifests it describes,
+  without editing.
 - `/address-pr-comments [pr]` validates each review comment against the code, explains false positives with evidence,
   and fixes confirmed issues with reproducing tests first, without pushing or replying.
 - `/commit` commits completed work in separate, logical units with explicit-path staging.

@@ -1,7 +1,7 @@
 ---
 name: all-checks
 description: Run the complete applicable AudioBatch verification suite, fix issues, and report remaining coverage gaps.
-argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [check-only] [additional instructions]"
+argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [check-only] [coverage] [fuzz] [mutants] [deny] [additional instructions]"
 ---
 
 # Run all checks
@@ -14,6 +14,19 @@ Default to the whole repository, fixing issues found by the checks and rerunning
 `check-only` runs non-autofixing checks and reports issues
 without editing tracked source, configuration, lockfiles, or test expectations.
 Do not use autofixing commands in check-only mode. State the selected scope and mode before starting.
+
+The `coverage`, `fuzz`, `mutants`, and `deny` modes add the long-running checks of the same name,
+each run through its xtask group with the selected scope, such as `cargo xtask --scope rust mutants`:
+
+- `coverage` runs the coverage of both applications and reports the summaries and report paths.
+- `fuzz` fuzzes every Rust target and C++ harness, including the decoder diagnostic campaign.
+- `mutants` runs `rust/mutants.sh` and reports the missed and timed-out mutants.
+  Without `check-only`, add tests that kill the non-equivalent missed mutants.
+- `deny` audits the Rust dependencies with cargo-deny.
+
+The coverage and fuzzing steps listed below run in every full run on macOS.
+The modes run them through xtask instead, and add mutation testing and the dependency audit,
+which a full run otherwise leaves out.
 
 `cargo xtask all-checks` runs the checks below in parallel from the root `xtask.toml`,
 with `--scope cpp`, `rust`, `imagecontrol`, or `audiobatch` for a narrower scope,
