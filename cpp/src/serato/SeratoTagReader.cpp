@@ -33,6 +33,8 @@ namespace
 constexpr std::size_t CONTAINER_CODE_BYTES {4};
 constexpr std::size_t CONTAINER_TYPE_OFFSET {2 * CONTAINER_CODE_BYTES};
 constexpr std::size_t CONTAINER_HEADER_BYTES {CONTAINER_TYPE_OFFSET + CONTAINER_CODE_BYTES};
+/// File extensions of the containers that hold Serato tags, as ID3v2 GEOB frames or native FLAC comments.
+constexpr std::string_view SERATO_CONTAINER_EXTENSIONS {"mp3;aif;aiff;aifc;wav;wave;flac"};
 
 /// Rejects truncated or mislabeled RIFF containers that TagLib can otherwise report as valid empty tags.
 bool hasValidContainerHeader(const juce::File& file)
@@ -218,11 +220,23 @@ bool readTrackInfoValue(TrackInfo& info, const std::string_view name, const TagL
     }
     if (name == "INITIALKEY") {
         info.key = string;
+    } else if (name == "KEY") {
+        // KEY is the fallback for INITIALKEY, which is read first, so it never replaces a key.
+        if (!info.key.isEmpty()) {
+            return false;
+        }
+        info.key = string;
     } else if (name == "ALBUM") {
         info.album = string;
     } else if (name == "GENRE") {
         info.genre = string;
     } else if (name == "DATE") {
+        info.year = readYear(string);
+    } else if (name == "YEAR") {
+        // YEAR is the fallback for DATE, which is read first, so it never replaces a year.
+        if (!info.year.isEmpty()) {
+            return false;
+        }
         info.year = readYear(string);
     } else if (name == "COMMENT" || name == "DESCRIPTION") {
         // Vorbis comments may hold the comment as DESCRIPTION, as ffmpeg writes it, so that is the fallback.
@@ -237,11 +251,12 @@ bool readTrackInfoValue(TrackInfo& info, const std::string_view name, const TagL
 
 /// Reads the standard tempo, musical key, album, genre, date, and comment,
 /// allowing a malformed value to coexist with independently valid ones.
+/// INITIALKEY, DATE, and COMMENT win over their KEY, YEAR, and DESCRIPTION fallbacks whatever their order in the file.
 TagReadResult readTrackInfo(const TagLib::PropertyMap& properties, const utils::CancellationCheck& isCancelled)
 {
     auto result = TagReadResult::missing(TagKind::trackInfo, ReadStatus::absent);
     TrackInfo info;
-    for (const auto* name : {"BPM", "INITIALKEY", "ALBUM", "GENRE", "DATE", "COMMENT", "DESCRIPTION"}) {
+    for (const auto* name : {"BPM", "INITIALKEY", "KEY", "ALBUM", "GENRE", "DATE", "YEAR", "COMMENT", "DESCRIPTION"}) {
         const auto entry = properties.find(name);
         if (entry == properties.end()) {
             continue;
@@ -283,11 +298,26 @@ TagReadResult readOpenedTag(
     return readId3Tag(id3, kind, isCancelled);
 }
 
+/// Returns true when the file is a container that can hold the requested kind.
+/// Serato tags live only in the Serato containers, while track information is read from every format TagLib opens.
+bool containerHoldsKind(const juce::File& file, const TagKind kind)
+{
+    if (file.hasFileExtension(juce::String(SERATO_CONTAINER_EXTENSIONS.data(), SERATO_CONTAINER_EXTENSIONS.size()))) {
+        return true;
+    }
+    if (kind != TagKind::trackInfo) {
+        return false;
+    }
+    const auto extension = file.getFileExtension().substring(1).toLowerCase();
+    return extension.isNotEmpty()
+        && TagLib::FileRef::defaultFileExtensions().contains(TagLib::String(extension.toStdString()));
+}
+
 /// Replaces supported outcomes after a file-level failure while retaining unsupported requested kinds.
 std::vector<TagReadResult> failedReads(std::vector<TagReadResult> results, const ReadStatus status)
 {
     for (auto& result : results) {
-        if (supportsTagKind(result.kind)) {
+        if (supportsTagKind(result.kind) && result.status() != ReadStatus::unsupported) {
             result = TagReadResult::missing(result.kind, status);
         }
     }
@@ -308,10 +338,10 @@ std::vector<TagReadResult> readTags(
     if (kinds.empty() || kinds.size() > MAX_TAG_RECORDS) {
         return {};
     }
-    auto results
-        = kinds | std::views::transform([](const TagKind kind) {
-              return TagReadResult::missing(kind, supportsTagKind(kind) ? ReadStatus::absent : ReadStatus::unsupported);
-          })
+    auto results = kinds | std::views::transform([&file](const TagKind kind) {
+                       const auto readable = supportsTagKind(kind) && containerHoldsKind(file, kind);
+                       return TagReadResult::missing(kind, readable ? ReadStatus::absent : ReadStatus::unsupported);
+                   })
         | std::ranges::to<std::vector>();
     if (utils::isCancellationRequested(isCancelled)) {
         return failedReads(std::move(results), ReadStatus::cancelled);
@@ -319,8 +349,8 @@ std::vector<TagReadResult> readTags(
     if (!file.existsAsFile()) {
         return failedReads(std::move(results), ReadStatus::ioError);
     }
-    if (!file.hasFileExtension("mp3;aif;aiff;aifc;wav;wave;flac")) {
-        return failedReads(std::move(results), ReadStatus::unsupported);
+    if (std::ranges::all_of(results, [](const auto& result) { return result.status() == ReadStatus::unsupported; })) {
+        return results;
     }
     if (!hasValidContainerHeader(file)) {
         return failedReads(std::move(results), ReadStatus::ioError);
@@ -341,7 +371,7 @@ std::vector<TagReadResult> readTags(
         properties = tagFile->properties();
     }
     for (auto& result : results) {
-        if (!supportsTagKind(result.kind)) {
+        if (result.status() == ReadStatus::unsupported) {
             continue;
         }
         if (utils::isCancellationRequested(isCancelled)) {
@@ -363,7 +393,7 @@ std::vector<TagReadResult> readTags(
 }
 
 /// Reads one requested kind from MPEG, AIFF or WAV ID3v2 GEOB, or native FLAC comments. The first valid duplicate wins.
-/// Ogg and other containers are unsupported.
+/// Other containers support only the track information, which is read from every format TagLib opens.
 /// Cancellation is checked around TagLib operations, which cannot be interrupted internally.
 /// Missing/unreadable files return ioError, never a stable absent result.
 TagReadResult readTag(const juce::File& file, const TagKind kind, const utils::CancellationCheck& isCancelled)

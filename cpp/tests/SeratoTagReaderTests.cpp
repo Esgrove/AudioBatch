@@ -948,6 +948,36 @@ void SeratoTagReaderTests::testTrackInfoFields()
             expectEquals(dated->genre, juce::String("Techno"));
         }
     }
+
+    beginTest("Track information of every format matches the shared independent table");
+    {
+        const auto table = fixtureFile("track_info_expected.tsv");
+        expect(table.existsAsFile());
+        int cases = 0;
+        for (const auto& line : juce::StringArray::fromLines(table.loadFileAsString())) {
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            const auto fields = juce::StringArray::fromTokens(line, "\t", {});
+            expectEquals(fields.size(), 7, line);
+            if (fields.size() != 7) {
+                continue;
+            }
+            const auto& fileName = fields[0];
+            const auto info
+                = tagValue<serato::TrackInfo>(serato::readTag(fixtureFile(fileName), serato::TagKind::trackInfo));
+            const auto shown = [](const juce::String& value) { return value.isEmpty() ? juce::String("-") : value; };
+            const auto bpm = info && info->bpm ? juce::String(*info->bpm, 2) : juce::String("-");
+            expectEquals(bpm, fields[1], fileName + " BPM");
+            expectEquals(info ? shown(info->key) : "-", fields[2], fileName + " key");
+            expectEquals(info ? shown(info->year) : "-", fields[3], fileName + " year");
+            expectEquals(info ? shown(info->genre) : "-", fields[4], fileName + " genre");
+            expectEquals(info ? shown(info->album) : "-", fields[5], fileName + " album");
+            expectEquals(info ? shown(info->comment) : "-", fields[6], fileName + " comment");
+            ++cases;
+        }
+        expect(cases >= 11);
+    }
 }
 
 std::unique_ptr<juce::UnitTest> createSeratoTagReaderTests()

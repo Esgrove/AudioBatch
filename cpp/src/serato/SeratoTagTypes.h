@@ -204,8 +204,10 @@ struct TagReadResult {
     std::expected<TagValue, ReadStatus> value {std::unexpected(ReadStatus::absent)};
 };
 
-/// Version of the cached track information layout, raised when the album, genre, year, and comment were added.
-inline constexpr std::uint32_t TRACK_INFO_PARSER_VERSION {2};
+/// Version of the cached track information rules.
+/// Version 2 added the album, genre, year, and comment.
+/// Version 3 reads every TagLib format and adds the KEY and YEAR fallbacks, so earlier outcomes are read again.
+inline constexpr std::uint32_t TRACK_INFO_PARSER_VERSION {3};
 
 /// Reports the independent numeric cache schema version for a supported kind.
 /// Version two reparses native FLAC extraction failures
