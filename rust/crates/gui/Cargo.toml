@@ -3,6 +3,7 @@ name = "audiobatch-gui"
 description = "AudioBatchRs desktop app, built on gpui-kit"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

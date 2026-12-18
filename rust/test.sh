@@ -32,6 +32,10 @@ OPTIONS: Choose at most one test tier
         Build the debug CLI and run its executable contracts through uv.
         CARGO_TARGET_DIR selects the build directory, defaulting to target/.
 
+    -a | --audit
+        Audit the application dependencies with cargo-deny: advisories, bans, licenses, and sources.
+        Also check that deny.toml accepts exactly the licenses that about.toml accepts.
+
     -A | --artifacts DIRECTORY
         Set the diagnostic directory for an integration tier.
         Defaults to target/integration-artifacts for GUI and target/integration-artifacts/cli for CLI.
@@ -50,7 +54,7 @@ parse_arguments() {
             -h | --help)
                 print_usage_and_exit 0
                 ;;
-            -u | --unit | -g | --gui-integration | -O | --optimized | -D | --doc | -i | --cli-integration)
+            -u | --unit | -g | --gui-integration | -O | --optimized | -D | --doc | -i | --cli-integration | -a | --audit)
                 if [ -n "$TIER" ]; then
                     print_error_and_exit "Choose only one test tier."
                 fi
@@ -60,6 +64,7 @@ parse_arguments() {
                     -O | --optimized) TIER=--optimized ;;
                     -D | --doc) TIER=--doc ;;
                     -i | --cli-integration) TIER=--cli-integration ;;
+                    -a | --audit) TIER=--audit ;;
                 esac
                 ;;
             -A | --artifacts)
@@ -95,6 +100,26 @@ save_junit_report() {
     fi
 }
 
+# Audits the application dependencies, after checking that the audit and the notices accept the same licenses.
+# The ImageControl packages share the workspace but keep their own deny.toml.
+audit_dependencies() {
+    require_command cargo-deny "cargo-deny not found in path, install it with: cargo install --locked cargo-deny"
+    require_command uv "uv not found in path, it compares the accepted license lists"
+    uv run --no-project --quiet python - "$REPO_ROOT/deny.toml" "$REPO_ROOT/about.toml" << 'EOF'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as deny_file, open(sys.argv[2], "rb") as about_file:
+    denied = tomllib.load(deny_file)["licenses"]["allow"]
+    accepted = tomllib.load(about_file)["accepted"]
+if denied != accepted:
+    sys.exit(f"deny.toml allows {denied}, but about.toml accepts {accepted}")
+EOF
+    cd "$REPO_ROOT"
+    cargo deny --workspace --exclude image-control-dsp --exclude image-control-plugin-rs --exclude image-control-xtask \
+        check advisories bans licenses sources
+}
+
 run_tests() {
     parse_arguments "$@"
     cd "$REPO"
@@ -126,6 +151,9 @@ run_tests() {
             ;;
         --doc)
             cargo test "${APPLICATION_PACKAGE_ARGS[@]}" --doc
+            ;;
+        --audit)
+            audit_dependencies
             ;;
         --cli-integration)
             require_command uv "uv not found in path, it runs the shared CLI integration suite"

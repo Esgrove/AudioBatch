@@ -3,6 +3,7 @@ name = "plugin-host-core"
 description = "Format-neutral plugin UI dispatch and native editor windows"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

@@ -427,6 +427,8 @@ The root `.config/nextest.toml` terminates a hung test by name after its slow ti
 With `CI` set, `test.sh` and `coverage.sh` select its `ci` profile, which runs every test and writes JUnit reports,
 and `test.sh` keeps them in `target/integration-artifacts/`.
 Miri runs select its `default-miri` profile, which only reports slow tests.
+`./test.sh -a` or `./test.sh --audit` checks the application dependencies with cargo-deny and the root `deny.toml`,
+whose accepted licenses must match `about.toml`.
 `cargo test` also runs the Rust workspace tests.
 `./lint.sh` checks application packages and the fuzz crate with Clippy and `-D warnings`,
 and `./lint.sh --check` reports the warnings without applying fixes.

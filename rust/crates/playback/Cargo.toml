@@ -3,6 +3,7 @@ name = "audiobatch-playback"
 description = "Audio file preview playback engine for the AudioBatch GUI"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

@@ -3,6 +3,7 @@ name = "vst3-host"
 description = "Safe VST3 plugin hosting: module loading, plugin instances, processing, and editor windows"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

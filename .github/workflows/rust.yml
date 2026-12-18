@@ -11,6 +11,8 @@ on:
       - ".config/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "about.toml"
+      - "deny.toml"
       - "clippy.toml"
       - "rustfmt.toml"
       - "image-control-plugin/rust/**"
@@ -32,6 +34,8 @@ on:
       - ".config/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "about.toml"
+      - "deny.toml"
       - "clippy.toml"
       - "rustfmt.toml"
       - "image-control-plugin/rust/**"
@@ -130,7 +134,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: taiki-e/install-action@v2
         with:
-          tool: ${{ runner.os == 'macOS' && 'nextest,cargo-llvm-cov,cargo-fuzz' || 'nextest' }}
+          tool: ${{ runner.os == 'macOS' && 'nextest,cargo-llvm-cov,cargo-fuzz,cargo-deny' || 'nextest' }}
 
       # Resolve the ordinary dependency cache before installing nightly, so daily audit updates do not evict it.
       - name: Cache Rust dependencies
@@ -201,6 +205,10 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() }}
         run: ./lint.sh --check --application-only
+
+      - name: Audit application dependencies
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: ./test.sh --audit
 
       # The fuzz crate is its own workspace, and its targets build on stable outside cargo-fuzz.
       - name: Lint fuzz targets

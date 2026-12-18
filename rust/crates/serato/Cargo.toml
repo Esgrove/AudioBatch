@@ -3,6 +3,7 @@ name = "serato-tags"
 description = "Parsers for the Serato DJ GEOB tags embedded in audio files"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

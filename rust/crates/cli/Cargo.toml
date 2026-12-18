@@ -4,6 +4,7 @@ description = "Command line front end of AudioBatch"
 default-run = "audiobatch-rs"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true

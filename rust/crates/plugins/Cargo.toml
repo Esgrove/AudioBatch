@@ -3,6 +3,7 @@ name = "audiobatch-plugins"
 description = "VST3 and CLAP scanning, plugin chains, offline processing, and live preview for AudioBatch"
 version.workspace = true
 edition.workspace = true
+publish = false
 authors.workspace = true
 license-file.workspace = true
 repository.workspace = true
