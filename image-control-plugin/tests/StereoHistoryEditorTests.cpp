@@ -97,6 +97,47 @@ TEST(StereoHistoryLane, ReadoutsFollowTheLatestCurrentBucketAsAReadOnlyValue)
     EXPECT_GT(history.series(0).size(), 0U);
 }
 
+/// Software painting traverses envelopes, gaps, one-sided and over-range widths, every span,
+/// and a lane too narrow to plot, without pixel comparisons, and leaves the history and readouts unchanged.
+TEST(StereoHistoryLane, SoftwarePaintPreservesHistoryAndReadouts)
+{
+    StereoHistory history;
+    StereoHistoryLane lane(history, 0, "Low");
+    lane.setSize(200, STEREO_HISTORY_HEIGHT);
+    const juce::Image image(juce::Image::ARGB, lane.getWidth(), lane.getHeight(), true);
+    juce::Graphics graphics(image);
+    lane.paint(graphics);
+    EXPECT_EQ(lane.valueText(), "Unavailable");
+
+    // Alternating readings fill several buckets per column at the longer spans, so columns draw envelopes,
+    // and widths above the display range draw the over-range marker.
+    constexpr int readingCount {400};
+    for (int reading = 0; reading < readingCount; ++reading) {
+        const bool even = reading % 2 == 0;
+        pushAll(history, even ? 0.75F : -0.5F, even ? 3.0F : 0.5F, reading * HISTORY_BUCKET_SECONDS);
+    }
+    // A silent stretch leaves a gap, then a one-sided reading has a width but no correlation,
+    // and Side-only power has an infinite width.
+    const double resumeSeconds {(readingCount + 40) * HISTORY_BUCKET_SECONDS};
+    pushAll(history, UNAVAILABLE, 1.0F, resumeSeconds);
+    pushAll(history, UNAVAILABLE, std::numeric_limits<float>::infinity(), resumeSeconds + HISTORY_BUCKET_SECONDS);
+    pushAll(history, 0.25F, 1.5F, resumeSeconds + 2.0 * HISTORY_BUCKET_SECONDS);
+
+    const std::size_t bucketCount = history.series(0).size();
+    lane.refresh(DEFAULT_HISTORY_SECONDS);
+    const juce::String value = lane.valueText();
+    EXPECT_EQ(value, "Correlation +0.25, width 1.50");
+    for (const double span : HISTORY_SPAN_CHOICES) {
+        lane.refresh(span);
+        lane.paint(graphics);
+        EXPECT_DOUBLE_EQ(lane.spanSeconds(), span);
+    }
+    lane.setSize(0, STEREO_HISTORY_HEIGHT);
+    lane.paint(graphics);
+    EXPECT_EQ(history.series(0).size(), bucketCount);
+    EXPECT_EQ(lane.valueText(), value);
+}
+
 TEST(StereoHistoryEditor, HiddenByDefaultWithAHandleThatKeepsTheBandLayout)
 {
     ImageControlProcessor processor;
