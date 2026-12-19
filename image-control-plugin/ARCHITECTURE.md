@@ -439,6 +439,14 @@ Each callback raises an atomic per-signal maximum, which only the processing thr
 and the editor reads and clears it with an exchange once per refresh.
 A raise racing that exchange can drop one block's peak, which a display refreshed every frame tolerates.
 Peaks are measured only while an editor requests them, and disabling clears the held values.
+
+[`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band and the full band
+on the message thread for the history graphs.
+It aggregates them into 50 ms buckets holding each value's minimum, maximum, and last reading,
+and retains the longest selectable span, 60 s, whatever span is shown, so changing the span needs no reset.
+Time advances by the elapsed seconds between refreshes, not by frame counts.
+Unavailable readings add nothing and leave gaps.
+A step that is negative, not finite, or longer than 60 s clears it, and it is never serialized.
 The editor requests measurement only while its correlation row is visible and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.
 Lifecycle transitions invalidate published values, and callback timestamps expire stale readings
