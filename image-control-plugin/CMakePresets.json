@@ -52,6 +52,19 @@
         "CMAKE_CXX_COMPILER": "$env{IMAGE_CONTROL_LLVM_PREFIX}/bin/clang++",
         "IMAGE_CONTROL_SANITIZE": "realtime"
       }
+    },
+    {
+      "name": "macos-fuzz",
+      "displayName": "ImageControl libFuzzer with ASan and UBSan",
+      "inherits": "macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/cmake-build-mac-fuzz",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "$env{IMAGE_CONTROL_LLVM_PREFIX}/bin/clang",
+        "CMAKE_CXX_COMPILER": "$env{IMAGE_CONTROL_LLVM_PREFIX}/bin/clang++",
+        "IMAGE_CONTROL_BUILD_TESTS": "OFF",
+        "IMAGE_CONTROL_FUZZ": "ON",
+        "IMAGE_CONTROL_SANITIZE": "address,undefined"
+      }
     }
   ],
   "buildPresets": [
@@ -76,6 +89,13 @@
         "ImageControlRealtimeTests"
       ],
       "jobs": 4
+    },
+    {
+      "name": "macos-fuzz",
+      "configurePreset": "macos-fuzz",
+      "targets": [
+        "SoundStateFuzzer"
+      ]
     }
   ],
   "testPresets": [
@@ -123,6 +143,19 @@
       },
       "environment": {
         "RTSAN_SYMBOLIZER_PATH": "$env{IMAGE_CONTROL_LLVM_PREFIX}/bin/llvm-symbolizer"
+      }
+    },
+    {
+      "name": "macos-fuzz",
+      "inherits": "macos-sanitizer-tests-base",
+      "configurePreset": "macos-fuzz",
+      "filter": {
+        "include": {
+          "label": "fuzz"
+        }
+      },
+      "environment": {
+        "UBSAN_OPTIONS": "$penv{UBSAN_OPTIONS}:halt_on_error=1:print_stacktrace=1"
       }
     }
   ]

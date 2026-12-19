@@ -266,7 +266,8 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   validates the VST3 with the pinned pluginval, and validates its Audio Unit on macOS.
   It builds, tests, and validates the Rust implementation's formats on both platforms,
   and compares both packaged implementations.
-  It also runs clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, and coverage on macOS,
+  It also runs clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
+  and coverage on macOS,
   and Miri, RealtimeSanitizer, and a license audit for the Rust implementation.
   Its path filters cover the plugin, JUCE submodule, shared C++ style, optimization, and pluginval configuration,
   native CPU detection helper, root `common.sh`, the shared realtime runner,

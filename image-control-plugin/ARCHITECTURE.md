@@ -140,6 +140,9 @@ Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, the full-band 
 Sound states are version 2.
 Version-1 states must be complete without the full-band parameters, which then load at 0 dB and Width 1,
 so older presets, A/B slots, and provenance baselines keep their sound.
+Preset import and host restore pass untrusted XML through these codecs,
+so `tests/fuzz/SoundStateFuzzer.cpp` fuzzes the sound, comparison, and provenance parsers together.
+It requires every accepted state to serialize and parse again to the same values.
 Solo, Delta, and Bypass remain live audition controls. Editor settings, including Link, stay outside sound snapshots.
 
 `ParameterHistory.*` belongs to the processor, survives editor replacement, and is never serialized.
@@ -779,10 +782,10 @@ Host and control tests cover parameter indices, old-state defaults, headless rea
 Post analysis, independent gestures, and initialization from the first FIR pre-ring.
 These numerical contracts do not establish the subjective sound of recovered reverb or transient detail.
 
-`cmake/Verification.cmake` adds plugin-specific sanitizer or source-coverage instrumentation.
+`cmake/Verification.cmake` adds plugin-specific sanitizer, libFuzzer, or source-coverage instrumentation.
 CI runs Debug and Release builds and tests on macOS and Windows, pinned pluginval validation,
 macOS AU validation, clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
-ThreadSanitizer, RealtimeSanitizer, and coverage. It runs no benchmarks.
+ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage. It runs no benchmarks.
 Source coverage does not establish GPU correctness or packaged-host integration.
 The current unit environment exercises little of the renderer's actual GPU drawing path.
 

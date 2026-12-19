@@ -812,6 +812,25 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     )
 endif()
 
+# libFuzzer harness for the sound, comparison, and preset provenance state codecs, built by the macos-fuzz preset.
+# CTest replays the committed corpus once, and sanitize.sh --fuzz also fuzzes for a bounded time.
+if(IMAGE_CONTROL_FUZZ)
+    enable_testing()
+    add_executable(SoundStateFuzzer "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/SoundStateFuzzer.cpp")
+    target_link_libraries(SoundStateFuzzer PRIVATE ImageControl)
+    target_include_directories(SoundStateFuzzer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_options(SoundStateFuzzer PRIVATE -fsanitize=fuzzer)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/SoundStateFuzzer.cpp" TARGET_DIRECTORY SoundStateFuzzer
+        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+    )
+    add_test(
+        NAME SoundStateFuzzer.Corpus COMMAND SoundStateFuzzer -runs=0
+                                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/SoundStateFuzzer"
+    )
+    set_tests_properties(SoundStateFuzzer.Corpus PROPERTIES LABELS "fuzz" TIMEOUT 120)
+endif()
+
 # Fail sanitizer builds on warnings from owned targets, including the JUCE modules they compile.
 # Fetched dependencies retain their own warning policies.
 if(IMAGE_CONTROL_SANITIZE)

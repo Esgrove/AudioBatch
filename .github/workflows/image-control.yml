@@ -507,6 +507,31 @@ jobs:
         working-directory: image-control-plugin
         run: rm -rf cmake-build-mac-rtsan
 
+      # Replays the committed seeds through CTest, then fuzzes the state codecs for a bounded time.
+      # New inputs stay in the build tree, so the committed corpus never changes.
+      - name: Replay and fuzz C++ state codecs
+        id: cpp_fuzz
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 30
+        working-directory: image-control-plugin
+        run: ./sanitize.sh --fuzz --seconds 120
+
+      - name: Upload C++ state codec fuzz diagnostics
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_fuzz.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: ImageControl-fuzz
+          path: |
+            image-control-plugin/cmake-build-mac-fuzz/fuzz-artifacts
+            image-control-plugin/cmake-build-mac-fuzz/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+      - name: Release C++ state codec fuzz build storage
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        working-directory: image-control-plugin
+        run: rm -rf cmake-build-mac-fuzz
+
       - name: Measure C++ plugin source coverage
         id: cpp_coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}

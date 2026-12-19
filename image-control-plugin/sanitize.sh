@@ -5,46 +5,82 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=image-control-plugin/common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [--thread | --realtime] [--verbose]
+USAGE="Usage: $0 [--thread | --realtime | --fuzz [--seconds <count>]] [--verbose]
 
 Build and run ImageControl's unit tests on macOS under AddressSanitizer and UndefinedBehaviorSanitizer.
 Use --thread for a separate ThreadSanitizer build.
 All sanitizer builds use RelWithDebInfo for optimizations and debug symbols.
 Use --realtime for callback-only RealtimeSanitizer probes with Homebrew LLVM, including the built VST3.
-Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, or cmake-build-mac-rtsan/ workspace.
+Use --fuzz to build the state codec libFuzzer harness with Homebrew LLVM, ASan, and UBSan,
+replay its committed corpus, and fuzz it for a bounded time.
+Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, cmake-build-mac-rtsan/,
+or cmake-build-mac-fuzz/ workspace.
+Fuzzing keeps new inputs in cmake-build-mac-fuzz/fuzz-corpus/
+and crashing inputs in cmake-build-mac-fuzz/fuzz-artifacts/, so the committed corpus is never modified.
 No application target or installed plugin is built or modified.
 
 OPTIONS:
-    -h | --help       Display these instructions without building.
-    -t | --thread     Run ThreadSanitizer instead of address/undefined checks.
-    -R | --realtime   Run the separate RealtimeSanitizer callback checks.
-    -v | --verbose    Display commands being executed."
+    -h | --help             Display these instructions without building.
+    -t | --thread           Run ThreadSanitizer instead of address/undefined checks.
+    -R | --realtime         Run the separate RealtimeSanitizer callback checks.
+    -f | --fuzz             Build, replay, and fuzz the sound state codec harness.
+    -s | --seconds <count>  Fuzz for this many seconds with --fuzz. Defaults to 60.
+    -v | --verbose          Display commands being executed."
 
+# Selects one sanitizer configuration, rejecting combinations that need separate builds.
+select_configuration() {
+    if [ "$SANITIZERS" != "address,undefined" ] && [ "$SANITIZERS" != "$1" ]; then
+        print_error_and_exit "--thread, --realtime, and --fuzz require separate builds."
+    fi
+    SANITIZERS="$1"
+    PRESET="$2"
+}
+
+# Validates the options before building anything.
 parse_arguments() {
     SANITIZERS="address,undefined"
     PRESET="macos-asan"
+    FUZZ_SECONDS=60
+    SECONDS_GIVEN=false
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help) print_usage_and_exit 0 ;;
-            -t | --thread)
-                if [ "$SANITIZERS" = realtime ]; then
-                    print_error_and_exit "--thread and --realtime require separate builds."
+            -t | --thread) select_configuration thread macos-tsan ;;
+            -R | --realtime) select_configuration realtime macos-rtsan ;;
+            -f | --fuzz) select_configuration fuzz macos-fuzz ;;
+            -s | --seconds)
+                if [ $# -lt 2 ]; then
+                    print_error_and_exit "Missing value for $1."
                 fi
-                SANITIZERS="thread"
-                PRESET="macos-tsan"
-                ;;
-            -R | --realtime)
-                if [ "$SANITIZERS" = thread ]; then
-                    print_error_and_exit "--thread and --realtime require separate builds."
-                fi
-                SANITIZERS="realtime"
-                PRESET="macos-rtsan"
+                FUZZ_SECONDS="$2"
+                SECONDS_GIVEN=true
+                shift
                 ;;
             -v | --verbose) set -x ;;
             *) print_error_and_exit "Unknown option: $1" ;;
         esac
         shift
     done
+    require_positive_integer --seconds "$FUZZ_SECONDS"
+    if [ "$SECONDS_GIVEN" = true ] && [ "$SANITIZERS" != fuzz ]; then
+        print_error_and_exit "--seconds requires --fuzz."
+    fi
+}
+
+# Fuzzes the harness from the committed corpus, adding new inputs only to the uncommitted build-tree corpus.
+# libFuzzer writes new inputs to the first corpus directory only.
+fuzz_state_codecs() {
+    local build_directory="$REPO/cmake-build-mac-fuzz"
+    local corpus_directory="$build_directory/fuzz-corpus"
+    local artifact_directory="$build_directory/fuzz-artifacts"
+    mkdir -p "$corpus_directory" "$artifact_directory"
+    FUZZ_REPLAY_OPTIONS=()
+    FAILED_FUZZ_RUNS=()
+    print_magenta "Fuzzing SoundStateFuzzer for $FUZZ_SECONDS seconds"
+    run_fuzz_command SoundStateFuzzer "$artifact_directory/fuzz.log" "$build_directory/SoundStateFuzzer" \
+        -dict="$REPO/tests/fuzz/SoundStateFuzzer.dict" -max_total_time="$FUZZ_SECONDS" \
+        -artifact_prefix="$artifact_directory/" "$corpus_directory" "$REPO/tests/fuzz/corpus/SoundStateFuzzer"
+    finish_fuzz_runs
 }
 
 # Runs each sanitizer in its isolated workspace without modifying installed plugins.
@@ -56,14 +92,16 @@ sanitize_plugin() {
     require_command cmake
 
     print_magenta "Building ImageControl tests with $SANITIZERS"
-    if [ "$SANITIZERS" = realtime ]; then
+    if [ "$SANITIZERS" = realtime ] || [ "$SANITIZERS" = fuzz ]; then
         require_command brew
-        require_command uv
         IMAGE_CONTROL_LLVM_PREFIX=$(brew --prefix llvm)
         export IMAGE_CONTROL_LLVM_PREFIX
         if [ ! -x "$IMAGE_CONTROL_LLVM_PREFIX/bin/clang++" ] || [ ! -x "$IMAGE_CONTROL_LLVM_PREFIX/bin/clang" ]; then
-            print_error_and_exit "RealtimeSanitizer requires Homebrew LLVM. Install it with brew install llvm."
+            print_error_and_exit "RealtimeSanitizer and libFuzzer need Homebrew LLVM. Install it with brew install llvm."
         fi
+    fi
+    if [ "$SANITIZERS" = realtime ]; then
+        require_command uv
     fi
 
     cd "$REPO"
@@ -73,6 +111,8 @@ sanitize_plugin() {
 
     if [ "$SANITIZERS" = realtime ]; then
         print_green "ImageControl real-time probes completed. Review BLOCKED known-regression reports separately."
+    elif [ "$SANITIZERS" = fuzz ]; then
+        fuzz_state_codecs
     else
         print_green "ImageControl sanitizer run passed."
     fi

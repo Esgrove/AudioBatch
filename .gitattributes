@@ -16,3 +16,4 @@ fixtures/checksums.sha256 text eol=lf
 
 # The fuzz corpus holds exact input bytes, so git must never convert their line endings.
 rust/fuzz/corpus/** -text
+image-control-plugin/tests/fuzz/corpus/** -text

@@ -13,6 +13,19 @@ set_property(
         "realtime"
 )
 option(IMAGE_CONTROL_COVERAGE "Instrument ImageControl for Clang source coverage (macOS)" OFF)
+option(IMAGE_CONTROL_FUZZ "Build the libFuzzer harness of the state codecs with ASan and UBSan (macOS)" OFF)
+
+if(IMAGE_CONTROL_FUZZ)
+    # Apple Clang ships no libFuzzer runtime, so the harness needs upstream Clang such as Homebrew LLVM.
+    if(NOT APPLE OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR "The ImageControl fuzz harness requires upstream Clang on macOS, not Apple Clang")
+    endif()
+    if(NOT IMAGE_CONTROL_SANITIZE STREQUAL "address,undefined")
+        message(FATAL_ERROR "The ImageControl fuzz harness requires IMAGE_CONTROL_SANITIZE=address,undefined")
+    endif()
+    # Coverage feedback reaches the plugin sources and the JUCE XML parser they share the harness binary with.
+    add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
 
 if(IMAGE_CONTROL_SANITIZE OR IMAGE_CONTROL_COVERAGE)
     if(NOT APPLE OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")

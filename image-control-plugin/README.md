@@ -292,12 +292,15 @@ Detector controls and clean direct-processing cases are separate from verified `
 Diagnostics are retained under `cmake-build-mac-rtsan/realtime-artifacts/`. No plugin is installed.
 Offline kernel design is intentionally outside the checked boundary,
 and passing checks do not establish audio deadlines.
+`./sanitize.sh --fuzz` builds the libFuzzer harness of the sound, comparison, and preset
+provenance state codecs with Homebrew LLVM, AddressSanitizer, and UndefinedBehaviorSanitizer,
+replays its committed corpus, and fuzzes it for 60 seconds, or `--seconds <count>`.
 Each sanitizer uses a separate build directory and does not build the AudioBatch applications.
 Lint also checks RTSan-only sources when their instrumented compilation database exists,
 and otherwise reports that those probes need `./sanitize.sh --realtime` first.
 CI builds and tests Debug and Release on macOS and Windows, validates VST3 with pinned pluginval,
 and validates the Audio Unit on macOS. It also runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
-ThreadSanitizer, RealtimeSanitizer, and coverage. CI runs no benchmarks.
+ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage. CI runs no benchmarks.
 
 ### Optional pluginval target
 

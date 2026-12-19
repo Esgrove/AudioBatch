@@ -1,0 +1,32 @@
+# libFuzzer dictionary for SoundStateFuzzer, the sound, comparison, and preset provenance state XML codecs.
+# Tokens cover the element and attribute names, the supported versions, and the version-two full-band parameters.
+
+# Elements.
+host_root="<ImageControl>"
+sound_state="<SoundState"
+param="<Param"
+comparison_state="<ComparisonState"
+provenance_state="<PresetProvenanceState"
+slot="<Slot"
+effective_baseline="<EffectiveBaseline>"
+close_sound_state="</SoundState>"
+close_slot="</Slot>"
+
+# Attributes and supported values.
+version_one="version=\"1\""
+version_two="version=\"2\""
+plugin_identity="plugin=\"com.esgrove.imagecontrol\""
+active_a="active=\"0\""
+active_b="active=\"1\""
+slot_a="id=\"0\""
+slot_b="id=\"1\""
+preset_id="presetId=\"0123456789abcdef0123456789abcdef\""
+preset_name="name=\"Wide Mix\""
+value="value=\""
+
+# Parameters that version two adds, and parameters outside the sound state.
+full_mid="id=\"full_mid\""
+full_side="id=\"full_side\""
+full_width="id=\"full_width\""
+bypass="id=\"bypass\""
+delta="id=\"delta\""

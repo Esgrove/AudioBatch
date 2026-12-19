@@ -68,6 +68,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
 - `tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
+  `tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
+  its dictionary, and its seed corpus of valid version-1 and version-2 states and malformed ones.
   `SpectrogramOverlayTests.cpp` owns CPU-only overlay geometry and response-cache tests,
   and `ImageControlEditorTests.cpp` owns editor layout and analysis lifecycle tests.
   Processor correlation lifecycle tests live in `CorrelationTests.cpp`,
@@ -322,8 +324,8 @@ All sanitizer builds use RelWithDebInfo for optimization with debug symbols and 
 Sanitizer builds treat warnings in owned targets, including their JUCE modules, as errors.
 Fetched dependencies keep their own warning policies.
 `CMakePresets.json` owns the sanitizer configure, build, and test settings.
-`sanitize.sh` selects the matching preset and discovers Homebrew LLVM for RTSan.
-Direct `macos-rtsan` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
+`sanitize.sh` selects the matching preset and discovers Homebrew LLVM for RTSan and libFuzzer.
+Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
 
 - `./sanitize.sh` runs the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer in `cmake-build-mac-asan/`.
 - `./sanitize.sh --thread` runs them under ThreadSanitizer in `cmake-build-mac-tsan/`.
@@ -334,6 +336,11 @@ Direct `macos-rtsan` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `bre
   and the exact build-tree VST3 with its known JUCE host and wrapper findings as explicit `BLOCKED` audits.
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
+- `./sanitize.sh --fuzz` builds `SoundStateFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
+  It replays `tests/fuzz/corpus/SoundStateFuzzer/` through CTest, then fuzzes for 60 seconds, or `--seconds <count>`.
+  New inputs go to `cmake-build-mac-fuzz/fuzz-corpus/` and crashing inputs to `cmake-build-mac-fuzz/fuzz-artifacts/`,
+  so the committed corpus never changes.
+  Add a seed there when a state format changes, and keep the harness in step with the codecs it fuzzes.
 - `./coverage.sh --lcov` measures source coverage of `src/`, and `--open` opens the HTML report.
   The reports are in `cmake-build-mac-coverage/coverage/`.
 
@@ -374,7 +381,7 @@ It requires both installed formats, so it is not a routine check.
 - `tests/.clang-tidy` disables `readability-magic-numbers`, since tests compare against literal expected values.
 - CI runs `../.github/workflows/image-control.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
-  clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, and coverage.
+  clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
   It also builds, tests, and validates the Rust implementation and compares both packaged implementations.
   It runs no benchmarks.
 
