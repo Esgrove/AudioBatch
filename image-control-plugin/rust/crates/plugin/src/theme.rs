@@ -1,7 +1,7 @@
 //! Centralized `ImageControl` palette and the shared Roboto faces used by labels and numeric values.
 
 use iced::advanced::text::Paragraph as _;
-use iced::widget::{button, checkbox, container, pick_list, slider, text_input};
+use iced::widget::{button, checkbox, container, pick_list, radio, slider, text_input};
 use iced::{Border, Color, Font, Theme};
 use iced_baseview as iced;
 
@@ -46,6 +46,9 @@ pub const PANEL_RADIUS: f32 = 8.0;
 pub const CONTROL_RADIUS: f32 = 6.0;
 pub const FIELD_RADIUS: f32 = 4.0;
 pub const CHECKBOX_SIZE: f32 = 16.0;
+
+/// Widest tooltip bubble before its text wraps, as the C++ tooltip window.
+pub const TOOLTIP_MAX_WIDTH: f32 = 400.0;
 
 /// Measures the same embedded face, shaping, and Iced em size used by production labels.
 pub fn text_width(content: &str, font: Font, size: f32) -> f32 {
@@ -132,6 +135,31 @@ pub fn check(_: &Theme, status: checkbox::Status) -> checkbox::Style {
         } else {
             GREY_LIGHT
         }),
+    }
+}
+
+/// Draws a tooltip bubble like the C++ editor's: dark grey with an outline and bright text.
+pub fn tooltip(_: &Theme) -> container::Style {
+    container::Style::default()
+        .background(GREY_MEDIUM_DARK)
+        .color(GREY_SUPER_LIGHT)
+        .border(Border {
+            color: GREY_MEDIUM,
+            width: 1.0,
+            radius: FIELD_RADIUS.into(),
+        })
+}
+
+/// Draws settings radio options like the toggles beside them:
+/// a ring in the toggle outline colour that brightens under the pointer, and a blue dot when selected.
+pub fn radio_option(_: &Theme, status: radio::Status) -> radio::Style {
+    let hovered = matches!(status, radio::Status::Hovered { .. });
+    radio::Style {
+        background: GREY_SEMI_DARK.into(),
+        dot_color: BLUE,
+        border_width: 1.0,
+        border_color: if hovered { GREY_LIGHT } else { GREY_MIDDLE },
+        text_color: Some(GREY_LIGHT),
     }
 }
 

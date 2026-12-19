@@ -7,8 +7,9 @@ use image_control_dsp::AnalysisTap;
 
 use super::chrome::{Chrome, Symbol};
 use super::controls::{
-    analysis_status_text, at, compact_text_width, control, control_button, correlation_meter, format_compact_value,
-    format_frequency, format_value, parameter_input, processing_toolbar, settings,
+    CORRELATION_HINT, HISTORY_HINT, analysis_status_text, at, compact_text_width, control, control_button,
+    correlation_meter, format_compact_value, format_frequency, format_value, hint, parameter_hint, parameter_input,
+    processing_toolbar, settings, shortcut_modifier,
 };
 use super::full_band_panel::{PanelLayout, PeakMeterWidget, PeakScale, PeakSignal, RailLayout};
 use super::{EditorState, Message, history_lane, layout, numeric_input, plot_message, plot_overlay, theme};
@@ -59,7 +60,11 @@ impl EditorState {
             let x = (band as f32).mul_add(sections.strip_width + layout::GAP, sections.bands.x);
             if self.correlation_shown {
                 content = content.push(at(
-                    correlation_meter(std::sync::Arc::clone(&self.shared), band),
+                    hint(
+                        correlation_meter(std::sync::Arc::clone(&self.shared), band),
+                        CORRELATION_HINT,
+                        tooltip::Position::Bottom,
+                    ),
                     layout::rect(
                         x,
                         sections.correlation.y,
@@ -70,11 +75,15 @@ impl EditorState {
             }
             if self.history_shown {
                 content = content.push(at(
-                    history_lane::HistoryLane::new(
-                        std::rc::Rc::clone(&self.history),
-                        band,
-                        display.history_traces,
-                        f64::from(display.history_seconds),
+                    hint(
+                        history_lane::HistoryLane::new(
+                            std::rc::Rc::clone(&self.history),
+                            band,
+                            display.history_traces,
+                            f64::from(display.history_seconds),
+                        ),
+                        HISTORY_HINT,
+                        tooltip::Position::Bottom,
                     ),
                     layout::rect(x, sections.history.y, sections.strip_width, sections.history.height),
                 ));
@@ -111,7 +120,11 @@ impl EditorState {
         };
         let meter = |signal, readout, bounds| {
             at(
-                PeakMeterWidget::new(std::rc::Rc::clone(&self.peaks), signal, readout),
+                hint(
+                    PeakMeterWidget::new(std::rc::Rc::clone(&self.peaks), signal, readout),
+                    PeakSignal::hint(signal),
+                    tooltip::Position::Left,
+                ),
                 bounds,
             )
         };
@@ -163,25 +176,40 @@ impl EditorState {
             .push(meter(PeakSignal::Mid, true, areas.mid_meter))
             .push(meter(PeakSignal::Side, true, areas.side_meter))
             .push(at(PeakScale, areas.scale));
+        container(self.full_band_stereo_meters(panel, areas))
+            .style(theme::panel)
+            .into()
+    }
+
+    /// Adds the full-band correlation meter and history lane to the open panel where its layout fits them.
+    fn full_band_stereo_meters<'a>(&'a self, mut panel: Stack<'a, Message>, areas: PanelLayout) -> Stack<'a, Message> {
         if let Some(bounds) = areas.correlation {
             panel = panel.push(at(
-                correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
+                hint(
+                    correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
+                    CORRELATION_HINT,
+                    tooltip::Position::Left,
+                ),
                 bounds,
             ));
         }
         if let Some(bounds) = areas.history {
             let display = self.shared.display_preferences();
             panel = panel.push(at(
-                history_lane::HistoryLane::new(
-                    std::rc::Rc::clone(&self.history),
-                    FULL_BAND_METER,
-                    display.history_traces,
-                    f64::from(display.history_seconds),
+                hint(
+                    history_lane::HistoryLane::new(
+                        std::rc::Rc::clone(&self.history),
+                        FULL_BAND_METER,
+                        display.history_traces,
+                        f64::from(display.history_seconds),
+                    ),
+                    HISTORY_HINT,
+                    tooltip::Position::Left,
                 ),
                 bounds,
             ));
         }
-        container(panel).style(theme::panel).into()
+        panel
     }
 
     /// Composes the shader and plot guides without creating a second analysis image.
@@ -312,7 +340,7 @@ impl EditorState {
                 layout::CONTROLS_ACTION_HEIGHT,
             );
             content.push(at(
-                tooltip(
+                hint(
                     button(
                         text("History")
                             .size(10.0)
@@ -326,7 +354,7 @@ impl EditorState {
                     .height(Length::Fill)
                     .style(iced::widget::button::text)
                     .on_press(Message::History),
-                    text("Show correlation and width history").size(theme::LABEL_SIZE),
+                    "Show correlation and width history",
                     tooltip::Position::Top,
                 ),
                 handle,
@@ -441,31 +469,42 @@ impl EditorState {
         )]
         .width(Length::Fill)
         .height(36.0);
+        let can_undo = self.parameters.with_editing(|editing, _| editing.can_undo());
+        let can_redo = self.parameters.with_editing(|editing, _| editing.can_redo());
         for (symbol, target, message, id, action) in [
             (
                 Symbol::Settings,
                 bounds.settings,
                 Some(Message::Settings),
                 "settings",
-                "Display settings",
+                format!(
+                    "Display settings and controls help ({}+comma, F1 for help)",
+                    shortcut_modifier()
+                ),
             ),
             (
                 Symbol::Undo,
                 bounds.undo,
-                self.parameters
-                    .with_editing(|editing, _| editing.can_undo())
-                    .then_some(Message::Undo),
+                can_undo.then_some(Message::Undo),
                 "undo",
-                "Undo",
+                if can_undo {
+                    "Undo the last processing edit"
+                } else {
+                    "No processing edit to undo"
+                }
+                .to_owned(),
             ),
             (
                 Symbol::Redo,
                 bounds.redo,
-                self.parameters
-                    .with_editing(|editing, _| editing.can_redo())
-                    .then_some(Message::Redo),
+                can_redo.then_some(Message::Redo),
                 "redo",
-                "Redo",
+                if can_redo {
+                    "Redo the last undone processing edit"
+                } else {
+                    "No processing edit to redo"
+                }
+                .to_owned(),
             ),
         ] {
             header = header.push(at(
@@ -478,40 +517,7 @@ impl EditorState {
         }
         // Keep the chevron slot even while inline, preserving the Output field's retained native focus.
         header = header.push(at(self.toolbar_disclosure(bounds), bounds.toolbar));
-        for (label, target, tap) in [
-            ("Pre", bounds.pre, AnalysisTap::Pre),
-            ("Post", bounds.post, AnalysisTap::Post),
-        ] {
-            header = header.push(at(
-                control_button(
-                    label,
-                    target.width,
-                    Some(Message::Tap(tap)),
-                    self.shared.analysis_tap() == tap,
-                    theme::BLUE,
-                )
-                .style(move |_, status| {
-                    let mut style = theme::control(status, self.shared.analysis_tap() == tap, theme::BLUE);
-                    style.border.radius = if tap == AnalysisTap::Pre {
-                        iced::border::left(theme::CONTROL_RADIUS)
-                    } else {
-                        iced::border::right(theme::CONTROL_RADIUS)
-                    };
-                    style
-                }),
-                layout::rect(target.x, target.y + 2.0, target.width, 24.0),
-            ));
-        }
-        for (label, id, target, accent) in [
-            ("Mono", MONO_PARAMETER, bounds.mono, theme::BLUE),
-            ("Delta", DELTA_PARAMETER, bounds.delta, theme::YELLOW),
-            ("Bypass", BYPASS_PARAMETER, bounds.bypass, theme::ORANGE),
-        ] {
-            header = header.push(at(
-                self.toggle(label, id, target.width, accent),
-                layout::rect(target.x, target.y + 2.0, target.width, 24.0),
-            ));
-        }
+        header = self.header_switches(header, bounds);
         header = header.push(at(
             container(text("Output").size(theme::LABEL_SIZE).line_height(theme::LINE_HEIGHT)).center_y(Length::Fill),
             bounds.output_label,
@@ -519,6 +525,87 @@ impl EditorState {
         header
             .push(at(self.parameter_slider(GAIN_PARAMETER, 70.0), bounds.output))
             .into()
+    }
+
+    /// Adds the Pre and Post analysis switch and the Mono, Delta, and Bypass toggles to the header,
+    /// each with its C++ tooltip.
+    fn header_switches<'a>(&'a self, mut header: Stack<'a, Message>, bounds: layout::Header) -> Stack<'a, Message> {
+        for (label, target, tap, explanation) in [
+            (
+                "Pre",
+                bounds.pre,
+                AnalysisTap::Pre,
+                "Show the input of the plugin in the spectrogram, before the bands are changed",
+            ),
+            (
+                "Post",
+                bounds.post,
+                AnalysisTap::Post,
+                "Show the output of the plugin in the spectrogram, or the difference while Delta is on",
+            ),
+        ] {
+            header = header.push(at(
+                hint(
+                    control_button(
+                        label,
+                        target.width,
+                        Some(Message::Tap(tap)),
+                        self.shared.analysis_tap() == tap,
+                        theme::BLUE,
+                    )
+                    .style(move |_, status| {
+                        let mut style = theme::control(status, self.shared.analysis_tap() == tap, theme::BLUE);
+                        style.border.radius = if tap == AnalysisTap::Pre {
+                            iced::border::left(theme::CONTROL_RADIUS)
+                        } else {
+                            iced::border::right(theme::CONTROL_RADIUS)
+                        };
+                        style
+                    }),
+                    explanation,
+                    tooltip::Position::Bottom,
+                ),
+                layout::rect(target.x, target.y + 2.0, target.width, 24.0),
+            ));
+        }
+        let modifier = shortcut_modifier();
+        for (label, id, target, accent, explanation) in [
+            (
+                "Mono",
+                MONO_PARAMETER,
+                bounds.mono,
+                theme::BLUE,
+                "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
+                    .to_owned(),
+            ),
+            (
+                "Delta",
+                DELTA_PARAMETER,
+                bounds.delta,
+                theme::YELLOW,
+                format!(
+                    "Output only what the processing changes: the output minus the input. \
+                     Bypass turns it off ({modifier}+D)"
+                ),
+            ),
+            (
+                "Bypass",
+                BYPASS_PARAMETER,
+                bounds.bypass,
+                theme::ORANGE,
+                format!("Pass the input through unprocessed, keeping the same latency ({modifier}+B)"),
+            ),
+        ] {
+            header = header.push(at(
+                hint(
+                    self.toggle(label, id, target.width, accent),
+                    explanation,
+                    tooltip::Position::Bottom,
+                ),
+                layout::rect(target.x, target.y + 2.0, target.width, 24.0),
+            ));
+        }
+        header
     }
 
     /// Hides only the inline toolbar's disclosure, without changing the saved narrow-layout preference.
@@ -534,7 +621,11 @@ impl EditorState {
                     false,
                 )
                 .id("header-processing-toolbar-disclosure"),
-                "Processing toolbar",
+                if self.toolbar_shown {
+                    "Hide A/B comparison and presets"
+                } else {
+                    "Show A/B comparison and presets"
+                },
             )
         }
     }
@@ -661,10 +752,11 @@ impl EditorState {
                     self.parameters.get(solo).is_some_and(|value| value >= 0.5),
                 )
                 .id(format!("band-{band}-solo")),
-                "Solo band",
+                "Solo: listen to this band only. Solo several bands to hear them together. \
+                 Press S over a band to toggle it",
             ))
             .push(Space::new().width(layout::BAND_HEADING_GAP))
-            .push(
+            .push(hint(
                 container(
                     checkbox(self.linked.get(band).copied().unwrap_or(false))
                         .label("Link")
@@ -675,7 +767,10 @@ impl EditorState {
                         .on_toggle(move |value| Message::Link(band, value)),
                 )
                 .width(link_width),
-            )
+                "Editing Mid also moves the Side trim by the same amount, including drag, wheel, keys, \
+                 and numeric entry. Width and Recover stay independent",
+                tooltip::Position::Bottom,
+            ))
             .align_y(Alignment::Center)
             .into()
     }
@@ -766,9 +861,13 @@ impl EditorState {
         let value_height = if id == GAIN_PARAMETER { 20.0 } else { 22.0 };
         let spec = parameter_spec(id).expect("visible control has registry metadata");
         let value = self.parameters.get(id).unwrap_or(spec.default_normalized);
-        let slider = container(parameter_input(id, value).height(height))
+        let input = container(parameter_input(id, value).height(height))
             .padding([0.0, 6.0])
             .width(Length::Fill);
+        let slider: Element<'_, Message> = match parameter_hint(id) {
+            Some(explanation) => hint(input, explanation, tooltip::Position::Top),
+            None => input.into(),
+        };
         Row::new()
             .push(slider)
             .push({
@@ -807,8 +906,8 @@ fn centred_action(bands: iced::Rectangle, y: f32, size: Size) -> iced::Rectangle
     layout::rect(size.width.mul_add(-0.5, bands.center_x()), y, size.width, size.height)
 }
 
-fn chrome_action(chrome: Chrome, action: &'static str) -> Element<'static, Message> {
-    tooltip(chrome, text(action).size(theme::LABEL_SIZE), tooltip::Position::Bottom).into()
+fn chrome_action(chrome: Chrome, action: impl Into<String>) -> Element<'static, Message> {
+    hint(chrome, action, tooltip::Position::Bottom)
 }
 
 #[cfg(test)]

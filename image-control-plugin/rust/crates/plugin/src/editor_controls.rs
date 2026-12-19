@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use iced::advanced::text::Paragraph as _;
 
-use iced::widget::{Column, Row, Space, button, checkbox, container, pick_list, pin, scrollable, slider, text};
+use iced::widget::{
+    Column, Row, Space, button, checkbox, container, pick_list, pin, radio, scrollable, slider, text, tooltip,
+};
 use iced::{Alignment, Element, Length, Rectangle, Size, Theme};
 use iced_baseview as iced;
 use image_control_dsp::{
@@ -15,7 +17,10 @@ use image_control_dsp::{
 
 use super::presets::Action;
 use super::{Message, layout, theme};
-use crate::params::{ParameterKind, ParameterSpec, parameter_spec};
+use crate::params::{
+    FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, ParameterKind,
+    ParameterSpec, band_parameter_id, parameter_spec,
+};
 use crate::stereo_history::METER_COUNT;
 
 #[path = "correlation_widget.rs"]
@@ -23,6 +28,23 @@ mod correlation_widget;
 #[path = "editor_interaction.rs"]
 pub(super) mod interaction;
 use interaction::FocusSafeSlider;
+
+/// Gap between two radio options of a settings choice, as in the C++ `RadioChoice`.
+const RADIO_OPTION_GAP: f32 = 16.0;
+/// Gap between a radio indicator and its option text.
+const RADIO_TEXT_GAP: f32 = 6.0;
+
+/// Explains a correlation meter, in the band strips and the full-band panel alike.
+pub(super) const CORRELATION_HINT: &str = "Processed band correlation: -1 is anti-phase, 0 is uncorrelated, \
+    +1 is in-phase. The coloured line is live, the yellow highlight shows the trend, and the soft trail fades \
+    with age. Numbers show the trend by default. Turn off Smooth correlation numbers in Settings for live numbers. \
+    Persistence controls trend smoothing and range duration. Silence is unavailable";
+
+/// Explains a correlation and width history lane, in the band row and the full-band panel alike.
+pub(super) const HISTORY_HINT: &str = "Recent correlation in yellow, from -1 at the bottom to +1 at the top, \
+    and measured Side to Mid width in blue, from mono at the bottom to 2 at the top. \
+    The newest reading is on the right, wider readings are marked on the top edge, and silence leaves gaps. \
+    Choose the span and the readings in Settings";
 
 /// Tracks the last observed publication on the UI thread, without audio-thread clock calls.
 pub(super) struct CorrelationObservation {
@@ -204,6 +226,64 @@ pub(super) fn at<'a>(content: impl Into<Element<'a, Message>>, bounds: Rectangle
         .x(bounds.x)
         .y(bounds.y)
         .into()
+}
+
+/// Shows a control's explanation in a tooltip bubble with the C++ editor's wording.
+pub(super) fn hint<'a>(
+    content: impl Into<Element<'a, Message>>,
+    explanation: impl Into<String>,
+    position: tooltip::Position,
+) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(
+            text(explanation.into())
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT),
+        )
+        .max_width(theme::TOOLTIP_MAX_WIDTH)
+        .padding([4.0, 8.0])
+        .style(theme::tooltip),
+        position,
+    )
+    .gap(4.0)
+    .into()
+}
+
+/// Returns the C++ tooltip of a parameter slider: the output, a band field, or a full-band control.
+pub(super) fn parameter_hint(id: u32) -> Option<&'static str> {
+    const BAND_HINTS: [&str; 5] = [
+        "Level of the band's mid, what both channels share. Double-click to reset",
+        "Level of the band's side, what differs between the channels. Off makes the band mono. Double-click to reset",
+        "Independent side multiplier after Mid and Side trims: 0 is mono, 1 is unchanged, and 2 doubles Side. \
+         Double-click to reset",
+        "Mix phase-rotated removed Side detail into Mid. Only works with Width below 1. \
+         Side off disables the recovery source. Mid off can still retain recovered Side. Double-click to turn off",
+        "Moves the band toward the left or right channel after its width. Double-click to centre",
+    ];
+    match id {
+        GAIN_PARAMETER => Some("Level of the output after the bands are joined. Double-click to reset"),
+        FULL_BAND_MID_PARAMETER => {
+            Some("Level of the whole output's mid, after the bands are joined. Double-click to reset")
+        }
+        FULL_BAND_SIDE_PARAMETER => Some(
+            "Level of the whole output's side, after the bands are joined. Off makes the output mono. \
+             Double-click to reset",
+        ),
+        FULL_BAND_WIDTH_PARAMETER => Some(
+            "Side multiplier of the whole output after the bands are joined, band pans included: \
+             0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset",
+        ),
+        _ => (0..4)
+            .flat_map(|band| (0..BAND_HINTS.len()).map(move |field| (band, field)))
+            .find(|&(band, field)| band_parameter_id(band, field) == Some(id))
+            .and_then(|(_, field)| BAND_HINTS.get(field).copied()),
+    }
+}
+
+/// Returns the key that combines with letters in the editor shortcuts, as the C++ tooltips name it.
+pub(super) const fn shortcut_modifier() -> &'static str {
+    if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" }
 }
 
 /// Matches the C++ callout's preference order. Unsupported renderer settings retain disabled native controls.
@@ -520,25 +600,58 @@ pub(super) fn build_info_text() -> String {
     format!("v{} · {build_date} · {}", env!("CARGO_PKG_VERSION"), env!("GIT_COMMIT"))
 }
 
+/// Shows a settings choice of two or three options as one row of radio buttons after its caption,
+/// at the size, colours, and font of the toggles beside it.
+/// Clicking the selected option keeps it selected.
+/// Generic over the renderer, so tests can lay it out and click it without a GPU.
+pub(super) fn radio_choice<V, Renderer>(
+    label: &'static str,
+    options: &[(&'static str, V)],
+    selected: V,
+    message: fn(V) -> Message,
+) -> iced::core::Element<'static, Message, Theme, Renderer>
+where
+    V: Copy + Eq + 'static,
+    Renderer: iced::advanced::text::Renderer + 'static,
+{
+    let row = options.iter().fold(
+        Row::new().spacing(RADIO_OPTION_GAP).align_y(Alignment::Center),
+        |row, &(option, value)| {
+            row.push(
+                radio(option, value, Some(selected), message)
+                    .size(theme::CHECKBOX_SIZE)
+                    .spacing(RADIO_TEXT_GAP)
+                    .text_size(theme::LABEL_SIZE)
+                    .text_line_height(theme::LINE_HEIGHT)
+                    .style(theme::radio_option),
+            )
+        },
+    );
+    labeled_choice(label, row.into())
+}
+
 /// Groups appearance choices without changing their order or retained widget geometry.
 fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message> {
-    let colour = if display.color_mode == ColourMode::Frequency {
-        "Frequency"
-    } else {
-        "Phase coherence"
-    };
     Column::new()
         .push(settings_heading("Appearance"))
-        .push(colour_choice(colour))
-        .push(preference_choice(
+        .push(radio_choice(
+            "Colour",
+            &[
+                ("Frequency", ColourMode::Frequency),
+                ("Phase coherence", ColourMode::Phase),
+            ],
+            display.color_mode,
+            Message::Colour,
+        ))
+        .push(radio_choice(
             "Frequency scale",
-            ["Logarithmic", "Mel"],
+            &[("Logarithmic", false), ("Mel", true)],
             display.mel_scale,
             Message::MelScale,
         ))
-        .push(preference_choice(
+        .push(radio_choice(
             "Rendering",
-            ["Particles", "Solid layers"],
+            &[("Particles", false), ("Solid layers", true)],
             display.solid_rendering,
             Message::SolidRendering,
         ))
@@ -622,33 +735,6 @@ fn settings_heading(label: &str) -> Element<'_, Message> {
         .into()
 }
 
-/// Builds the one active settings choice with the same label and control baselines as disabled choices.
-fn colour_choice(colour: &str) -> Element<'_, Message> {
-    Row::new()
-        .push(
-            text("Colour")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .width(112.0),
-        )
-        .push(
-            pick_list(["Frequency", "Phase coherence"], Some(colour), |value| {
-                Message::Colour(if value == "Frequency" {
-                    ColourMode::Frequency
-                } else {
-                    ColourMode::Phase
-                })
-            })
-            .text_size(theme::LABEL_SIZE)
-            .padding([3.0, 8.0])
-            .width(Length::Fill)
-            .style(theme::choice),
-        )
-        .height(28.0)
-        .align_y(Alignment::Center)
-        .into()
-}
-
 /// Chooses how many seconds the history lanes show, from the fixed span choices.
 fn history_span_choice(seconds: f32) -> Element<'static, Message> {
     let labels = HISTORY_SPAN_CHOICES.map(history_span_label);
@@ -681,30 +767,19 @@ fn history_span_label(seconds: f32) -> String {
 
 /// Chooses which readings the history lanes plot.
 fn history_traces_choice(traces: HistoryTraces) -> Element<'static, Message> {
-    labeled_choice(
+    radio_choice(
         "History shows",
-        pick_list(
-            HistoryTraces::ALL.map(HistoryTraces::label),
-            Some(traces.label()),
-            |label| {
-                Message::HistoryTraces(
-                    HistoryTraces::ALL
-                        .into_iter()
-                        .find(|traces| traces.label() == label)
-                        .unwrap_or_default(),
-                )
-            },
-        )
-        .text_size(theme::LABEL_SIZE)
-        .padding([3.0, 8.0])
-        .width(Length::Fill)
-        .style(theme::choice)
-        .into(),
+        &HistoryTraces::ALL.map(|traces| (traces.label(), traces)),
+        traces,
+        Message::HistoryTraces,
     )
 }
 
 /// Places a settings choice after its fixed-width label on one row.
-fn labeled_choice<'a>(label: &'a str, choice: Element<'a, Message>) -> Element<'a, Message> {
+fn labeled_choice<'a, Renderer: iced::advanced::text::Renderer + 'a>(
+    label: &'a str,
+    choice: iced::core::Element<'a, Message, Theme, Renderer>,
+) -> iced::core::Element<'a, Message, Theme, Renderer> {
     Row::new()
         .push(
             text(label)
@@ -713,35 +788,6 @@ fn labeled_choice<'a>(label: &'a str, choice: Element<'a, Message>) -> Element<'
                 .width(112.0),
         )
         .push(choice)
-        .height(28.0)
-        .align_y(Alignment::Center)
-        .into()
-}
-
-/// Uses one ordinary retained choice for every binary display preference.
-fn preference_choice<'a>(
-    label: &'a str,
-    choices: [&'static str; 2],
-    second: bool,
-    message: fn(bool) -> Message,
-) -> Element<'a, Message> {
-    let selected = *choices.get(usize::from(second)).expect("binary preference");
-    Row::new()
-        .push(
-            text(label)
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .width(112.0),
-        )
-        .push(
-            pick_list(choices, Some(selected), move |value| {
-                message(value == *choices.get(1).expect("second preference"))
-            })
-            .text_size(theme::LABEL_SIZE)
-            .padding([3.0, 8.0])
-            .width(Length::Fill)
-            .style(theme::choice),
-        )
         .height(28.0)
         .align_y(Alignment::Center)
         .into()

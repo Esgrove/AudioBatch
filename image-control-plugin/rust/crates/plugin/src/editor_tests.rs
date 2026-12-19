@@ -7,7 +7,7 @@ use iced::{Rectangle, Theme};
 use image_control_dsp::{AnalysisStatus, CorrelationSnapshot};
 
 use super::chrome::{Chrome, Symbol};
-use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input};
+use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input, radio_choice};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 
@@ -830,6 +830,99 @@ fn real_preference_buttons_select_shared_state_without_sound_gestures() {
     assert_eq!(state.shared.display_preferences().color_mode, ColourMode::Frequency);
 }
 
+/// Clicks each option of a real settings radio row, laid out without measured text,
+/// and returns the messages the clicks produce, in option order.
+fn click_radio_options(element: &mut iced::core::Element<'_, Message, Theme, ()>, options: usize) -> Vec<Message> {
+    let size = iced::Size::new(366.0, 28.0);
+    let mut tree = iced::advanced::widget::Tree::new(&*element);
+    let node = element.as_widget_mut().layout(
+        &mut tree,
+        &(),
+        &iced::advanced::layout::Limits::new(iced::Size::ZERO, size),
+    );
+    let mut messages = Vec::new();
+    // Without measured text each option is its 16-pixel indicator, the 6-pixel text gap, and the 16-pixel option gap.
+    for option in 0..options {
+        let x = (option as f32).mul_add(38.0, 112.0 + 8.0);
+        let mut clicked = Vec::new();
+        element.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+            iced::advanced::Layout::new(&node),
+            iced::mouse::Cursor::Available(Point::new(x, 14.0)),
+            &(),
+            &mut iced::advanced::clipboard::Null,
+            &mut iced::advanced::Shell::new(&mut clicked),
+            &iced::Rectangle::with_size(size),
+        );
+        assert_eq!(clicked.len(), 1, "option {option} sends one selection");
+        messages.extend(clicked);
+    }
+    messages
+}
+
+/// Every option of a settings radio row selects its own value, and the selected option stays selected when clicked.
+#[test]
+fn settings_radio_options_select_their_values_and_keep_the_selection() {
+    let (mut state, binding) = editor();
+    let before = serde_json::to_vec(&state.parameters.snapshot()).expect("sound");
+    let mut colour = radio_choice(
+        "Colour",
+        &[
+            ("Frequency", ColourMode::Frequency),
+            ("Phase coherence", ColourMode::Phase),
+        ],
+        ColourMode::Frequency,
+        Message::Colour,
+    );
+    let messages = click_radio_options(&mut colour, 2);
+    assert!(matches!(
+        messages.as_slice(),
+        [
+            Message::Colour(ColourMode::Frequency),
+            Message::Colour(ColourMode::Phase)
+        ]
+    ));
+    for message in messages.into_iter().rev() {
+        let _ = state.update(message);
+    }
+    assert_eq!(state.shared.display_preferences().color_mode, ColourMode::Frequency);
+
+    let traces = image_control_dsp::HistoryTraces::ALL;
+    let mut shows = radio_choice(
+        "History shows",
+        &traces.map(|choice| (choice.label(), choice)),
+        image_control_dsp::HistoryTraces::Width,
+        Message::HistoryTraces,
+    );
+    for message in click_radio_options(&mut shows, traces.len()) {
+        let Message::HistoryTraces(choice) = message else {
+            panic!("History shows sends its choice");
+        };
+        let _ = state.update(Message::HistoryTraces(choice));
+        assert_eq!(state.shared.display_preferences().history_traces, choice);
+    }
+
+    for (message, read) in [
+        (
+            Message::MelScale as fn(bool) -> Message,
+            (|display: image_control_dsp::DisplayPreferences| display.mel_scale) as fn(_) -> bool,
+        ),
+        (Message::SolidRendering, |display| display.solid_rendering),
+    ] {
+        let mut choice = radio_choice("Choice", &[("Off", false), ("On", true)], true, message);
+        for message in click_radio_options(&mut choice, 2) {
+            let _ = state.update(message);
+        }
+        assert!(read(state.shared.display_preferences()));
+        // Clicking the selected option again keeps it selected.
+        let _ = state.update(message(true));
+        assert!(read(state.shared.display_preferences()));
+    }
+    assert!(binding.events.borrow().is_empty());
+    assert_eq!(serde_json::to_vec(&state.parameters.snapshot()).expect("sound"), before);
+}
+
 #[test]
 fn maximized_plot_persists_without_changing_sound_geometry_or_analysis() {
     let (mut state, binding) = editor();
@@ -1468,4 +1561,33 @@ fn hiding_the_lanes_clears_their_history() {
         state.history.borrow().history().now_seconds().to_bits(),
         0.0_f64.to_bits()
     );
+}
+
+/// Every visible slider carries its C++ tooltip, and each band field explains itself the same way in every band.
+#[test]
+fn parameter_sliders_carry_the_cpp_tooltips() {
+    use super::controls::parameter_hint;
+    for id in [
+        crate::params::GAIN_PARAMETER,
+        crate::params::FULL_BAND_MID_PARAMETER,
+        crate::params::FULL_BAND_SIDE_PARAMETER,
+        crate::params::FULL_BAND_WIDTH_PARAMETER,
+    ] {
+        assert!(parameter_hint(id).is_some_and(|hint| hint.ends_with("Double-click to reset")));
+    }
+    for field in 0..5 {
+        let first = parameter_hint(crate::params::band_parameter_id(0, field).expect("band field"));
+        assert!(first.is_some(), "field {field} has a tooltip");
+        for band in 1..4 {
+            assert_eq!(
+                parameter_hint(crate::params::band_parameter_id(band, field).expect("band field")),
+                first
+            );
+        }
+    }
+    assert!(
+        parameter_hint(crate::params::band_parameter_id(0, 3).expect("recover"))
+            .is_some_and(|hint| hint.contains("Only works with Width below 1"))
+    );
+    assert_eq!(parameter_hint(crate::params::BYPASS_PARAMETER), None);
 }

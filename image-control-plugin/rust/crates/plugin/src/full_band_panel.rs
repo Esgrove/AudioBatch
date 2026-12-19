@@ -470,6 +470,17 @@ impl PeakSignal {
         }
     }
 
+    /// Explains the meter with the C++ wording.
+    pub fn hint(self) -> String {
+        format!(
+            "{} peak of the final output, after Mono. The bar follows the peaks and falls at 24 dB per second.              The marker holds the recent peak for 1 second, then falls at 12 dB per second.              The number is the highest peak since it was last clicked, highlighted above 0 dBFS",
+            match self {
+                Self::Mid => "Mid",
+                Self::Side => "Side",
+            }
+        )
+    }
+
     /// Returns the colour of the bar and its caption.
     pub const fn colour(self) -> Color {
         match self {
