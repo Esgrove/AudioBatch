@@ -183,6 +183,7 @@ mod test_decode_tag_base64 {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "decoding megabytes of Base64 takes hours under Miri")]
     fn encoded_length_bound_is_inclusive() {
         let mut text = vec![b'A'; MAXIMUM_ENCODED_BYTES];
         assert!(decode_tag_base64(&text).is_some());
@@ -287,6 +288,7 @@ mod test_decode_native_value {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "decoding megabytes of Base64 takes hours under Miri")]
     fn encoded_and_decoded_length_bounds_are_inclusive() {
         let value = wrap("Serato Analysis", &[2, 1]);
         let mut padded = value.clone() + &" ".repeat(MAXIMUM_ENCODED_BYTES - value.len());
