@@ -548,6 +548,55 @@ mod test_serato_data {
         assert_eq!(format_position_timestamp(949), "00:00.9");
         assert_eq!(format_position_timestamp(u32::MAX), "71582:47.3");
     }
+
+    #[test]
+    fn zero_autotags_bpm_falls_back_to_the_beatgrid() {
+        let grid = [
+            &[1, 0, 0, 0, 0, 1][..],
+            &0.25_f32.to_be_bytes(),
+            &120.0_f32.to_be_bytes(),
+            &[0],
+        ]
+        .concat();
+        let data = SeratoData::parse([
+            ("Serato Autotags", b"\x01\x0100.00\x000.000\x000.000\0".as_slice()),
+            ("Serato BeatGrid", grid.as_slice()),
+        ])
+        .expect("autotags and beatgrid");
+        assert_eq!(data.bpm(), Some(120.0));
+    }
+
+    #[test]
+    fn cues_lists_only_the_cue_points() {
+        let legacy = crate::markers::test_legacy::payload();
+        let data = SeratoData::parse([("Serato Markers_", legacy.as_slice())]).expect("legacy markers");
+        let positions: Vec<u32> = data.cues().map(|cue| cue.position).collect();
+        assert_eq!(positions, [488, 1000]);
+    }
+
+    #[test]
+    fn attempts_per_kind_are_bounded_except_for_the_overview() {
+        let mut frames = vec![("Serato Autotags", b"bad".as_slice()); MAXIMUM_RECORDS];
+        frames.push(("Serato Autotags", AUTOTAGS));
+        let data = SeratoData::parse(frames).expect("autotags");
+        assert_eq!(data.autotags, None, "a valid frame after the bound is not read");
+        assert!(data.failed_to_parse(SeratoTag::Autotags));
+        let overview = [1_u8, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
+        let mut frames = vec![("Serato Overview", b"bad".as_slice()); MAXIMUM_RECORDS];
+        frames.push(("Serato Overview", overview.as_slice()));
+        let data = SeratoData::parse(frames).expect("overview");
+        assert!(data.overview.is_some(), "overview duplicates are not bounded");
+    }
+
+    #[test]
+    fn legacy_marker_frames_are_bounded() {
+        let legacy = crate::markers::test_legacy::payload();
+        let mut frames = vec![("Serato Markers_", b"bad".as_slice()); MAXIMUM_RECORDS];
+        frames.push(("Serato Markers_", legacy.as_slice()));
+        let data = SeratoData::parse(frames).expect("legacy markers");
+        assert_eq!(data.markers, [], "a legacy frame after the bound is not read");
+        assert!(data.failed_to_parse(SeratoTag::Markers));
+    }
 }
 
 #[cfg(test)]

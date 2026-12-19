@@ -26,7 +26,7 @@ pub const NATIVE_FIELDS: [(&str, &str); 6] = [
 pub const GEOB_MIME_TYPE: &str = "application/octet-stream";
 
 /// Largest decoded wrapper, matching the shared bounded tag payload contract.
-const MAXIMUM_DECODED_BYTES: usize = 2 + crate::MAXIMUM_SLICES * crate::BAND_COUNT + 1024;
+const MAXIMUM_DECODED_BYTES: usize = crate::MAXIMUM_PAYLOAD_BYTES + 1024;
 
 /// Largest native Base64 value, including a bounded allowance for whitespace.
 const MAXIMUM_ENCODED_BYTES: usize = MAXIMUM_DECODED_BYTES.div_ceil(3) * 4 + 4096;
@@ -99,7 +99,13 @@ pub fn decode_native_value(value: &str, expected_description: &str) -> Option<Ve
     }
     let padded = match expected_description {
         "Serato Analysis" => remaining.len() == 3,
-        "Serato Overview" => remaining.starts_with(&[1, 5]) && remaining.len() > 18 && (remaining.len() - 2) % 16 == 1,
+        "Serato Overview" => {
+            remaining.starts_with(&[1, 5])
+                && remaining
+                    .len()
+                    .checked_sub(3)
+                    .is_some_and(|cells| cells > 0 && cells.is_multiple_of(crate::BAND_COUNT))
+        }
         "Serato BeatGrid" => {
             remaining.starts_with(&[1, 0])
                 && remaining
@@ -165,6 +171,23 @@ mod test_decode_tag_base64 {
         assert_eq!(decode_tag_base64(b"a*Gk"), None);
         assert_eq!(decode_tag_base64(b"aG=k"), None);
         assert_eq!(decode_tag_base64(b"aGkaG"), None);
+        assert_eq!(decode_tag_base64(b"===="), None);
+        assert_eq!(decode_tag_base64(b"AA=A"), None);
+        assert_eq!(decode_tag_base64(b"AAAAA==="), None);
+    }
+
+    #[test]
+    fn length_bounds_match_the_shared_tag_contract() {
+        assert_eq!(MAXIMUM_DECODED_BYTES, 1_049_602);
+        assert_eq!(MAXIMUM_ENCODED_BYTES, 1_403_568);
+    }
+
+    #[test]
+    fn encoded_length_bound_is_inclusive() {
+        let mut text = vec![b'A'; MAXIMUM_ENCODED_BYTES];
+        assert!(decode_tag_base64(&text).is_some());
+        text.push(b' ');
+        assert_eq!(decode_tag_base64(&text), None);
     }
 }
 
@@ -248,6 +271,33 @@ mod test_decode_native_value {
                 );
             }
         }
+        let empty_overview = [1, 5, 0];
+        assert_eq!(
+            decode_native_value(&wrap("Serato Overview", &empty_overview), "Serato Overview"),
+            Some(empty_overview.to_vec())
+        );
+    }
+
+    #[test]
+    fn line_breaks_and_vertical_tabs_in_a_value_are_skipped() {
+        let value = wrap("Serato Analysis", &[2, 1]);
+        let (head, tail) = value.split_at(8);
+        let wrapped = format!("{head}\r\n\x0b {tail}\n");
+        assert_eq!(decode_native_value(&wrapped, "Serato Analysis"), Some(vec![2, 1]));
+    }
+
+    #[test]
+    fn encoded_and_decoded_length_bounds_are_inclusive() {
+        let value = wrap("Serato Analysis", &[2, 1]);
+        let mut padded = value.clone() + &" ".repeat(MAXIMUM_ENCODED_BYTES - value.len());
+        assert_eq!(decode_native_value(&padded, "Serato Analysis"), Some(vec![2, 1]));
+        padded.push(' ');
+        assert_eq!(decode_native_value(&padded, "Serato Analysis"), None);
+        let wrapper_bytes = GEOB_MIME_TYPE.len() + "Serato Markers2".len() + 3;
+        let largest = wrap("Serato Markers2", &vec![1; MAXIMUM_DECODED_BYTES - wrapper_bytes]);
+        assert!(decode_native_value(&largest, "Serato Markers2").is_some());
+        let oversized = wrap("Serato Markers2", &vec![1; MAXIMUM_DECODED_BYTES - wrapper_bytes + 1]);
+        assert_eq!(decode_native_value(&oversized, "Serato Markers2"), None);
     }
 }
 

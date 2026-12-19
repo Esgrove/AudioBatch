@@ -22,8 +22,6 @@ use crate::format_position_timestamp;
 const LEGACY_SLOTS: usize = 14;
 /// Size of a legacy slot in bytes.
 const LEGACY_RECORD_BYTES: usize = 22;
-/// Largest supported marker payload.
-const MAXIMUM_PAYLOAD_BYTES: usize = 2 + crate::MAXIMUM_SLICES * crate::BAND_COUNT;
 /// Bound on records in one marker payload.
 const MAXIMUM_RECORDS: usize = 4096;
 /// Bound on owned marker labels.
@@ -271,7 +269,6 @@ impl Cue {
         cursor.set_position(cursor.position() + 1);
         let mut color = [0; 3];
         cursor.read_exact(&mut color)?;
-        cursor.set_position(cursor.position() + 2);
         let name = marker_name(data.get(12..).ok_or(MarkersError::CueLength { length: data.len() })?)?;
         Ok(Self {
             index,
@@ -411,7 +408,12 @@ impl Markers {
             lock,
         ] in records
         {
-            if !matches!(flag, 0 | 127) || lock > 1 {
+            let in_use = match flag {
+                0 => true,
+                127 => false,
+                _ => return Err(MarkersError::InvalidLegacy),
+            };
+            if lock > 1 {
                 return Err(MarkersError::InvalidLegacy);
             }
             let index = if kind == 1 {
@@ -423,7 +425,7 @@ impl Markers {
                 loop_index += 1;
                 index
             };
-            if flag == 127 {
+            if !in_use {
                 continue;
             }
             let position = legacy_number([p0, p1, p2, p3]);
@@ -471,7 +473,7 @@ impl Markers {
     /// Returns an error when the base64 payload or one of its known entries is malformed,
     /// or when anything but zero bytes follows the terminating name.
     pub fn parse(data: &[u8]) -> Result<Vec<Self>, MarkersError> {
-        if data.len() > MAXIMUM_PAYLOAD_BYTES {
+        if data.len() > crate::MAXIMUM_PAYLOAD_BYTES {
             return Err(MarkersError::SizeLimit);
         }
         if !data.starts_with(&[1, 1]) {
@@ -717,6 +719,18 @@ pub mod test_legacy {
         assert_eq!(markers.len(), 3);
         assert!(matches!(markers[0], Markers::Cue(Cue { index: 1, .. })));
     }
+
+    #[test]
+    fn legacy_loop_may_end_where_it_starts() {
+        let mut bytes = payload();
+        let loop_slot = 6 + 6 * 22;
+        bytes[loop_slot + 6..loop_slot + 10].copy_from_slice(&[0, 0, 3, 116]);
+        let markers = Markers::parse_legacy(&bytes).expect("zero-length legacy loop");
+        assert!(markers.iter().any(|marker| matches!(
+            marker,
+            Markers::Loop(saved_loop) if saved_loop.start_position == 500 && saved_loop.end_position == 500
+        )));
+    }
 }
 
 #[cfg(test)]
@@ -890,6 +904,37 @@ mod test_cue_and_loop {
         bytes[2..6].copy_from_slice(&i32::MIN.to_be_bytes());
         assert!(Loop::load(&bytes).expect("signed minimum").to_string().contains('-'));
     }
+
+    #[test]
+    fn named_loops_and_zero_length_loops_are_accepted() {
+        let mut bytes = loop_bytes(true);
+        bytes.pop();
+        bytes.extend_from_slice(b"Intro\0");
+        assert_eq!(Loop::load(&bytes).expect("named loop").name, "Intro");
+        let mut bytes = loop_bytes(false);
+        bytes[6..10].copy_from_slice(&500_i32.to_be_bytes());
+        let zero_length = Loop::load(&bytes).expect("a loop may end where it starts");
+        assert_eq!(zero_length.end_position, zero_length.start_position);
+    }
+
+    #[test]
+    fn cue_display_shows_the_position_in_seconds() {
+        let cue = Cue::load(&cue_bytes(0, 61_500, [0xCC, 0x00, 0x00], b"Drop\0")).expect("parses");
+        assert!(cue.to_string().ends_with(" 61.500s"), "{cue}");
+        assert_eq!(BpmLock { enabled: true }.to_string(), "BPM Lock: true");
+    }
+
+    #[test]
+    fn lock_errors_distinguish_values_from_lengths() {
+        assert!(matches!(
+            BpmLock::load(&[2]),
+            Err(MarkersError::InvalidLock { value: 2 })
+        ));
+        assert!(matches!(
+            BpmLock::load(&[0, 0]),
+            Err(MarkersError::BpmLockLength { length: 2 })
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -994,5 +1039,16 @@ mod test_markers_parse {
         assert_eq!(read_until_null(&mut cursor).expect("reads"), vec![0x48, 0x65]);
         let mut cursor = Cursor::new(Vec::new());
         assert!(read_until_null(&mut cursor).is_err());
+    }
+
+    #[test]
+    fn payload_size_limit_is_inclusive() {
+        let mut data = vec![0; crate::MAXIMUM_PAYLOAD_BYTES + 1];
+        assert!(matches!(Markers::parse(&data), Err(MarkersError::SizeLimit)));
+        data.pop();
+        assert!(matches!(
+            Markers::parse(&data),
+            Err(MarkersError::InvalidVersion { .. })
+        ));
     }
 }

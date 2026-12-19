@@ -414,6 +414,28 @@ mod test_autotags {
             "BPM: 128.000, Auto Gain: -3.257 dB, Gain: 0.000 dB"
         );
     }
+
+    #[test]
+    fn zero_bpm_is_accepted_in_both_layouts() {
+        let full = AutoTags::parse(&[HEADER, b"0.00\0\0\0", b"-3.257\0", b"0.000\0"].concat()).expect("zero BPM");
+        assert_eq!(full.bpm.to_bits(), 0.0_f64.to_bits());
+        let compact = AutoTags::parse(b"\x01\x0100.00\x001.135\x000.000\0").expect("compact zero BPM");
+        assert_eq!(compact.bpm.to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn overflowing_and_underflowing_numbers_are_out_of_range() {
+        for text in ["1e400", "-1e400", "1e-400"] {
+            assert!(
+                matches!(parse_tag_number(text), Err(AutoTagsNumberError::OutOfRange { .. })),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            parse_tag_number("0e-400").expect("an exact zero").to_bits(),
+            0.0_f64.to_bits()
+        );
+    }
 }
 
 #[cfg(test)]

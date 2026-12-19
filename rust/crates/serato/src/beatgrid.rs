@@ -313,4 +313,38 @@ mod test_beatgrid {
             "Beatgrid (2):\n  0.500s 4 beats\n  10.000s 120.000 BPM"
         );
     }
+
+    #[test]
+    fn equal_positions_are_accepted() {
+        let grid = BeatGrid::parse(&beatgrid_bytes(&[
+            (1.0, 4_u32.to_be_bytes()),
+            (1.0, 120.0_f32.to_be_bytes()),
+        ]))
+        .expect("a marker may share the position of the previous one");
+        assert_eq!(grid.markers.len(), 2);
+    }
+
+    #[test]
+    fn payload_and_marker_count_bounds_are_inclusive() {
+        let count = |count: usize| [HEADER, &u32::try_from(count).expect("fits").to_be_bytes()].concat();
+        assert!(matches!(
+            BeatGrid::parse(&count(crate::MAXIMUM_RECORDS + 1)),
+            Err(BeatGridError::MarkerCountOverflow { .. })
+        ));
+        assert!(matches!(
+            BeatGrid::parse(&count(crate::MAXIMUM_RECORDS)),
+            Err(BeatGridError::SizeMismatch { .. })
+        ));
+        let mut oversized = count(0);
+        oversized.resize(crate::MAXIMUM_PAYLOAD_BYTES + 1, 0);
+        assert!(matches!(
+            BeatGrid::parse(&oversized),
+            Err(BeatGridError::MarkerCountOverflow { .. })
+        ));
+        oversized.pop();
+        assert!(matches!(
+            BeatGrid::parse(&oversized),
+            Err(BeatGridError::SizeMismatch { .. })
+        ));
+    }
 }

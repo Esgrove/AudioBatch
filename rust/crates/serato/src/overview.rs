@@ -286,6 +286,7 @@ mod test_cache_representation {
         let mut zero_count = bytes;
         zero_count[12..16].fill(0);
         assert_eq!(Overview::deserialize(&zero_count), None);
+        assert_eq!(Overview::deserialize(&zero_count[..CACHE_HEADER_BYTES]), None);
     }
 
     #[test]

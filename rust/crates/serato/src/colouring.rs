@@ -111,16 +111,11 @@ pub fn slice_colour(cells: &Slice) -> Option<OverviewColour> {
 #[must_use]
 pub fn column_colours(overview: &Overview, start: f64, end: f64, columns: usize) -> Vec<Option<OverviewColour>> {
     let slice_count = overview.slices().len();
-    if slice_count == 0
-        || slice_count > MAXIMUM_SLICES
-        || columns == 0
-        || !start.is_finite()
-        || !end.is_finite()
-        || end <= start
-    {
+    if !(1..=MAXIMUM_SLICES).contains(&slice_count) || end <= start {
         return Vec::new();
     }
     let stops = columns.min(MAXIMUM_COLOUR_STOPS);
+    // A bound that is not finite, or no columns, gives a column length that is not finite.
     let column_length = (end - start) / stops as f64;
     if !column_length.is_finite() {
         return Vec::new();
@@ -166,11 +161,9 @@ fn contributions_at_cached(
     cached_pair: &mut Option<(usize, Contributions, Contributions)>,
 ) -> Contributions {
     let slices = overview.slices();
-    let last_index = slices.len() - 1;
-    let slice_position = position
-        .clamp(0.0, 1.0)
-        .mul_add(slices.len() as f64, -0.5)
-        .clamp(0.0, last_index as f64);
+    // The clamped position keeps the left index below the slice count,
+    // and past the last centre the end slice is its own right neighbour.
+    let slice_position = position.clamp(0.0, 1.0).mul_add(slices.len() as f64, -0.5).max(0.0);
     let left_index = slice_position as usize;
     let fraction = slice_position - left_index as f64;
     let (left, right) = match *cached_pair {
@@ -353,5 +346,29 @@ mod test_column_colours {
     fn background_slice_has_no_colour() {
         let colours = column_colours(&overview_of(&[0, 0]), 0.0, 1.0, 2);
         assert_eq!(colours, vec![None, None]);
+    }
+
+    #[test]
+    fn close_zoom_interpolates_between_later_slice_centres() {
+        let overview = overview_of(&[GREEN_INDEX, GREEN_INDEX, RED_INDEX]);
+        let centre = 1.75 / 3.0;
+        let colours = column_colours(&overview, centre - 0.01, centre + 0.01, 1);
+        assert_colour(colours[0], 64, 191, 0);
+        let colours = column_colours(&overview_of(&[RED_INDEX, GREEN_INDEX]), 0.5, 0.6, 1);
+        assert_colour(colours[0], 102, 153, 0);
+    }
+
+    #[test]
+    fn wide_column_past_the_track_takes_the_end_slice_colour() {
+        let colours = column_colours(&overview_of(&[RED_INDEX, GREEN_INDEX]), 1.0, 3.0, 1);
+        assert_colour(colours[0], 0, 255, 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "builds overviews of a million cells, which takes minutes under Miri")]
+    fn slice_count_bound_is_inclusive() {
+        let slices = |count| Overview::from_slices(vec![[RED_INDEX; BAND_COUNT]; count]);
+        assert_eq!(column_colours(&slices(MAXIMUM_SLICES), 0.0, 1.0, 1).len(), 1);
+        assert_eq!(column_colours(&slices(MAXIMUM_SLICES + 1), 0.0, 1.0, 1), Vec::new());
     }
 }
