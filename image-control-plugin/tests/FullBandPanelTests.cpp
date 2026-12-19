@@ -132,6 +132,30 @@ TEST(PeakMeter, BallisticsRiseInstantlyHoldThenReleaseFromElapsedTime)
     EXPECT_FALSE(meter.heldPeakDecibels().has_value());
 }
 
+/// Software painting of the horizontal readout meter and the vertical rail meter traverses silence,
+/// a level below 0 dBFS, and a level above it, without pixel comparisons, and leaves the ballistics unchanged.
+TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
+{
+    PeakMeter readoutMeter("Mid", true);
+    readoutMeter.setSize(200, 12);
+    PeakMeter railMeter("Side", false);
+    railMeter.setSize(8, 120);
+    const juce::Image image(juce::Image::ARGB, 200, 120, true);
+    juce::Graphics graphics(image);
+    for (const float peak : {0.0F, 0.5F, 2.0F}) {
+        for (auto* meter : {&readoutMeter, &railMeter}) {
+            meter->push(peak, 0.0);
+            const float level = meter->levelDecibels();
+            const auto readout = meter->readoutText();
+            meter->paint(graphics);
+            EXPECT_EQ(meter->levelDecibels(), level);
+            EXPECT_EQ(meter->readoutText(), readout);
+        }
+    }
+    EXPECT_EQ(readoutMeter.readoutText(), "+6.0");
+    EXPECT_GT(railMeter.levelDecibels(), 0.0F);
+}
+
 TEST(FullBandPanel, RailAndPanelTakeTheRightSideBesideEverySection)
 {
     for (const auto* property :
