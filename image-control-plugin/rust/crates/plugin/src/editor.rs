@@ -17,6 +17,8 @@ mod commands;
 mod controls;
 #[path = "editor_render_telemetry.rs"]
 pub mod editor_render_telemetry;
+#[path = "history_lane.rs"]
+mod history_lane;
 #[path = "layout.rs"]
 mod layout;
 #[path = "numeric_input.rs"]
@@ -98,6 +100,8 @@ pub struct EditorState {
     toolbar_shown: bool,
     correlation_shown: bool,
     history_shown: bool,
+    /// Readings the history lanes draw, shared by the lanes that advance it from their redraws.
+    history: Rc<std::cell::RefCell<history_lane::HistoryFeed>>,
     input_held: bool,
     input_cancelled: bool,
     band_height: f32,
@@ -268,6 +272,9 @@ impl EditorState {
         binding: Rc<dyn EditorBinding>,
     ) -> Self {
         let preferences = parameters.layout.preferences();
+        let history = Rc::new(std::cell::RefCell::new(history_lane::HistoryFeed::new(Arc::clone(
+            &shared,
+        ))));
         Self {
             restore_generation: parameters.restore_generation(),
             parameters,
@@ -284,6 +291,7 @@ impl EditorState {
             toolbar_shown: preferences.toolbar_shown,
             correlation_shown: preferences.correlation_shown,
             history_shown: preferences.history_shown,
+            history,
             input_held: false,
             input_cancelled: false,
             band_height: preferences.band_height,
@@ -626,7 +634,7 @@ impl EditorState {
                 .clamp(layout::MIN_SIZE.0, layout::MAX_SIZE.0);
             let height = (drag.size.height + pointer.y - drag.pointer.y)
                 .round()
-                .clamp(layout::MIN_SIZE.1, layout::MAX_SIZE.1);
+                .clamp(layout::minimum_height(self.history_shown), layout::MAX_SIZE.1);
             self.binding.request_resize(width as u32, height as u32);
         }
     }
@@ -647,6 +655,7 @@ impl EditorState {
             size,
             self.toolbar_shown,
             self.correlation_shown,
+            self.history_shown,
             self.band_height,
             self.compact_bands,
             self.spectrogram_hidden,
@@ -961,6 +970,9 @@ impl iced_program::Program for EditorProgram {
                 toolbar_shown: preferences.toolbar_shown,
                 correlation_shown: preferences.correlation_shown,
                 history_shown: preferences.history_shown,
+                history: Rc::new(std::cell::RefCell::new(history_lane::HistoryFeed::new(Arc::clone(
+                    &self.shared,
+                )))),
                 input_held: false,
                 input_cancelled: false,
                 band_height: preferences.band_height,

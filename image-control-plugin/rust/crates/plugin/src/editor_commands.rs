@@ -131,6 +131,14 @@ impl EditorState {
                 self.history_shown = !self.history_shown;
                 self.shared
                     .set_correlation_enabled(self.correlation_shown || self.history_shown);
+                // Hidden lanes forget their readings, so showing them again starts a fresh history.
+                self.history.borrow_mut().clear();
+                let size = self.size();
+                let minimum = layout::minimum_height(self.history_shown);
+                if size.height < minimum {
+                    // A refused resize keeps the lanes and takes their height from the plot.
+                    let _ = self.binding.request_resize(size.width as u32, minimum as u32);
+                }
             }
             Message::Settings => {
                 if self.prepare_command().is_none() {

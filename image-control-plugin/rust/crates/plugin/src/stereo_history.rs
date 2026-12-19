@@ -13,13 +13,15 @@ use image_control_dsp::StereoReading;
 
 /// Duration of one history bucket, fine enough that the shortest span keeps a smooth trace, in seconds.
 pub const HISTORY_BUCKET_SECONDS: f64 = 0.05;
-/// Selectable history spans, in seconds.
-pub const HISTORY_SPAN_CHOICES: [f64; 4] = [5.0, 10.0, 30.0, 60.0];
 /// Longest selectable span, which bounds every series.
 pub const MAX_HISTORY_SECONDS: f64 = 60.0;
 /// Number of processed bands, each with its own series.
 pub const BAND_COUNT: usize = 4;
 /// Index of the full-band series, after the band series.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The full-band panel of the next change reads it")
+)]
 pub const FULL_BAND_METER: usize = BAND_COUNT;
 /// Number of series: one per band and one for the full-band sum.
 pub const METER_COUNT: usize = BAND_COUNT + 1;
@@ -117,6 +119,7 @@ impl StereoHistorySeries {
     }
 
     /// Returns a bucket by age, from 0 for the oldest to `len() - 1` for the newest.
+    #[cfg(test)]
     #[must_use]
     pub fn bucket(&self, index: usize) -> Option<&StereoHistoryBucket> {
         self.buckets.get(index)
@@ -135,12 +138,14 @@ impl StereoHistorySeries {
     }
 
     /// Reports whether the series retains no bucket.
+    #[cfg(test)]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.buckets.is_empty()
     }
 
     /// Returns the number of retained buckets.
+    #[cfg(test)]
     #[must_use]
     pub fn len(&self) -> usize {
         self.buckets.len()
@@ -222,6 +227,7 @@ impl StereoHistory {
     }
 
     /// Reports whether no series retains a bucket.
+    #[cfg(test)]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.meters.iter().all(StereoHistorySeries::is_empty)
@@ -449,7 +455,7 @@ mod tests {
         }
         let series = series(&history, 1);
         let retained = series.len();
-        for span in HISTORY_SPAN_CHOICES {
+        for span in image_control_dsp::HISTORY_SPAN_CHOICES.map(f64::from) {
             let shown = retained - series.first_index_within(history.now_seconds(), span);
             assert!(
                 (shown as f64).mul_add(HISTORY_BUCKET_SECONDS, -span).abs() < 2.0 * HISTORY_BUCKET_SECONDS,

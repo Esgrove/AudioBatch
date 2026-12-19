@@ -191,10 +191,11 @@ fn repeated_history_replay_preserves_exact_accepted_grid_representation() {
 /// Exercises the ordinary editor update path without opening the editor-owned analyzer consumer.
 fn editor() -> (EditorState, Rc<RecordingBinding>) {
     let binding = Rc::new(RecordingBinding::default());
+    let shared = image_control_dsp::Imager::new().shared();
     let state = EditorState {
         restore_generation: 0,
         parameters: Arc::new(Parameters::default()),
-        shared: image_control_dsp::Imager::new().shared(),
+        shared: Arc::clone(&shared),
         settings_shown: false,
         binding: binding.clone(),
         spectrogram: Err(std::io::Error::other("headless interaction test")),
@@ -207,6 +208,7 @@ fn editor() -> (EditorState, Rc<RecordingBinding>) {
         toolbar_shown: true,
         correlation_shown: true,
         history_shown: false,
+        history: Rc::new(RefCell::new(history_lane::HistoryFeed::new(Arc::clone(&shared)))),
         input_held: false,
         input_cancelled: false,
         band_height: layout::BAND_HEIGHT,
@@ -1228,4 +1230,52 @@ fn history_span_and_traces_follow_settings_and_reset_with_the_appearance() {
     assert_eq!(display.history_traces, image_control_dsp::HistoryTraces::Both);
     assert_eq!(state.parameters.layout.preferences(), layout);
     assert!(binding.events.borrow().is_empty());
+}
+
+/// Shown lanes take their row above the band controls and raise the smallest height a resize drag requests.
+#[test]
+fn shown_lanes_lay_out_their_row_and_raise_the_resize_minimum() {
+    let (mut state, binding) = editor();
+    assert_eq!(state.sections(state.size()).history.height, 0.0);
+    let _ = state.update(Message::History);
+    // The default editor is tall enough, so showing the lanes needs no resize.
+    assert!(binding.resizes.borrow().is_empty());
+    let sections = state.sections(state.size());
+    assert_eq!(sections.history.height, layout::HISTORY_HEIGHT);
+    assert_eq!(
+        sections.history.y + sections.history.height + layout::CONTROLS_ACTION_HEIGHT,
+        sections.bands.y
+    );
+    let _ = state.update(Message::ResizeStart(Point::new(992.0, 754.0)));
+    let _ = state.update(Message::Pointer(Point::new(0.0, 0.0)));
+    assert_eq!(
+        binding.resizes.borrow().last(),
+        Some(&Size::new(layout::MIN_SIZE.0, layout::minimum_height(true)))
+    );
+    let _ = state.update(Message::History);
+    let _ = state.update(Message::Pointer(Point::new(0.0, 0.0)));
+    assert_eq!(
+        binding.resizes.borrow().last(),
+        Some(&Size::new(layout::MIN_SIZE.0, layout::MIN_SIZE.1))
+    );
+    assert!(binding.events.borrow().is_empty());
+}
+
+/// Hiding the lanes forgets their readings, so showing them again starts a fresh history.
+#[test]
+fn hiding_the_lanes_clears_their_history() {
+    let (mut state, _binding) = editor();
+    let _ = state.update(Message::History);
+    let start = Instant::now();
+    state.history.borrow_mut().advance(start);
+    state
+        .history
+        .borrow_mut()
+        .advance(start + std::time::Duration::from_millis(100));
+    assert!(state.history.borrow().history().now_seconds() > 0.0);
+    let _ = state.update(Message::History);
+    assert_eq!(
+        state.history.borrow().history().now_seconds().to_bits(),
+        0.0_f64.to_bits()
+    );
 }

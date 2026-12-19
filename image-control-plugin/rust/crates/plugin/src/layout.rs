@@ -18,6 +18,10 @@ pub const GAP: f32 = 8.0;
 pub const HEADER_HEIGHT: f32 = 28.0;
 pub const TOOLBAR_HEIGHT: f32 = 32.0;
 pub const CORRELATION_HEIGHT: f32 = 48.0;
+/// Height of the correlation and width history lanes with their readout headers and margins.
+pub const HISTORY_HEIGHT: f32 = 72.0;
+/// Width of the History handle at the right end of the band controls action row while the lanes are hidden.
+pub const HISTORY_HANDLE_WIDTH: f32 = 56.0;
 pub const CONTROLS_ACTION_HEIGHT: f32 = 12.0;
 pub const RESTORE_HEIGHT: f32 = 18.0;
 #[cfg(test)]
@@ -66,6 +70,8 @@ pub struct Sections {
     pub plot: Rectangle,
     pub divider: Rectangle,
     pub correlation: Rectangle,
+    /// History lanes row, empty and at the top of the action row while the lanes are hidden.
+    pub history: Rectangle,
     pub bands: Rectangle,
     pub band: f32,
     pub band_row: f32,
@@ -176,14 +182,21 @@ impl Sections {
     /// Resolves current C++ section allocation, retaining full-strip height while compact values release plot space.
     #[cfg(test)]
     pub fn new(size: Size, toolbar: bool, correlation: bool, requested_band_height: f32, compact: bool) -> Self {
-        Self::with_visibility(size, toolbar, correlation, requested_band_height, compact, false)
+        Self::with_visibility(size, toolbar, correlation, false, requested_band_height, compact, false)
     }
 
     /// A hidden plot keeps a full-width restore row and releases its allocation to the sound controls.
+    /// Shown history lanes sit between the correlation row and the band controls action row,
+    /// and take their height from the plot.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "Each flag is an independent persisted section choice"
+    )]
     pub fn with_visibility(
         size: Size,
         toolbar: bool,
         correlation: bool,
+        history: bool,
         requested_band_height: f32,
         compact: bool,
         hidden: bool,
@@ -195,18 +208,19 @@ impl Sections {
         } else {
             RESTORE_HEIGHT
         };
-        let maximum = (size.height - GAP - top - GAP - MIN_PLOT_HEIGHT - correlation_height - CONTROLS_ACTION_HEIGHT)
-            .max(MIN_BAND_HEIGHT);
+        let history_height = if history { HISTORY_HEIGHT } else { 0.0 };
+        let meter_rows = correlation_height + history_height + CONTROLS_ACTION_HEIGHT;
+        let maximum = (size.height - GAP - top - GAP - MIN_PLOT_HEIGHT - meter_rows).max(MIN_BAND_HEIGHT);
         let band = if compact {
             COMPACT_BAND_HEIGHT
         } else if hidden {
-            (size.height - GAP - top - RESTORE_HEIGHT - GAP - correlation_height - CONTROLS_ACTION_HEIGHT)
-                .max(MIN_BAND_HEIGHT)
+            (size.height - GAP - top - RESTORE_HEIGHT - GAP - meter_rows).max(MIN_BAND_HEIGHT)
         } else {
             requested_band_height.clamp(MIN_BAND_HEIGHT, maximum)
         };
         let bands_y = size.height - GAP - band;
-        let correlation_y = bands_y - CONTROLS_ACTION_HEIGHT - correlation_height;
+        let history_y = bands_y - CONTROLS_ACTION_HEIGHT - history_height;
+        let correlation_y = history_y - correlation_height;
         let width = GAP.mul_add(-2.0, size.width);
         let inner = BAND_HEADER_HEIGHT.mul_add(-2.0, BAND_INSET.mul_add(-2.0, band));
         let band_header_gap = 5.0_f32
@@ -216,6 +230,7 @@ impl Sections {
             plot: rect(GAP, top, width, (correlation_y - GAP - top).max(0.0)),
             divider: rect(GAP, correlation_y - GAP - 4.0, width, GAP + 8.0),
             correlation: rect(GAP, correlation_y, width, correlation_height),
+            history: rect(GAP, history_y, width, history_height),
             bands: rect(GAP, bands_y, width, band),
             band,
             band_row: ((inner - band_header_gap) / 5.0).floor(),
@@ -248,6 +263,12 @@ impl BandHeadings {
             BAND_HEADER_HEIGHT * 2.0
         }
     }
+}
+
+/// Returns the smallest editor height, which grows by the history lanes while they show,
+/// so the spectrogram keeps its minimum height above the band controls.
+pub fn minimum_height(history: bool) -> f32 {
+    MIN_SIZE.1 + if history { HISTORY_HEIGHT } else { 0.0 }
 }
 
 /// Constructs a rectangle without positional tuples at layout call sites.
@@ -284,6 +305,45 @@ mod tests {
         let header = Header::new(760.0);
         assert_eq!(header.output, rect(536.0, 8.0, 190.0, 28.0));
         assert_eq!(header.toolbar.x + header.toolbar.width, 752.0);
+    }
+
+    #[test]
+    fn history_lanes_sit_between_the_correlation_row_and_the_band_controls() {
+        let size = Size::new(1000.0, 764.0 + HISTORY_HEIGHT);
+        let hidden = Sections::with_visibility(size, true, true, false, BAND_HEIGHT, false, false);
+        let shown = Sections::with_visibility(size, true, true, true, BAND_HEIGHT, false, false);
+        assert_eq!(hidden.history.height, 0.0);
+        assert_eq!(shown.bands, hidden.bands);
+        assert_eq!(shown.history, rect(8.0, 440.0, 984.0, HISTORY_HEIGHT));
+        assert_eq!(shown.correlation.y + shown.correlation.height, shown.history.y);
+        assert_eq!(
+            shown.history.y + shown.history.height + CONTROLS_ACTION_HEIGHT,
+            shown.bands.y
+        );
+        assert_eq!(hidden.plot.height - shown.plot.height, HISTORY_HEIGHT);
+        // A hidden correlation row keeps its restore handle above the lanes.
+        let restore = Sections::with_visibility(size, true, false, true, BAND_HEIGHT, false, false);
+        assert_eq!(restore.correlation.height, RESTORE_HEIGHT);
+        assert_eq!(restore.correlation.y + RESTORE_HEIGHT, restore.history.y);
+    }
+
+    #[test]
+    fn shown_lanes_raise_the_minimum_height_so_the_plot_keeps_its_minimum() {
+        assert_eq!(minimum_height(false), MIN_SIZE.1);
+        assert_eq!(minimum_height(true), MIN_SIZE.1 + HISTORY_HEIGHT);
+        for history in [false, true] {
+            let sections = Sections::with_visibility(
+                Size::new(MIN_SIZE.0, minimum_height(history)),
+                true,
+                true,
+                history,
+                BAND_HEIGHT,
+                false,
+                false,
+            );
+            assert_eq!(sections.plot.height, MIN_PLOT_HEIGHT);
+            assert_eq!(sections.band, MIN_BAND_HEIGHT);
+        }
     }
 
     #[test]

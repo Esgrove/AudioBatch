@@ -12,7 +12,6 @@ use super::super::{layout as editor_layout, theme};
 use super::CorrelationObservation;
 use crate::correlation_display::{MeterHistory, RANGE_INTENSITY_SAMPLES};
 
-const HORIZONTAL_PADDING: f32 = 10.0;
 const VERTICAL_PADDING: f32 = 2.0;
 const LABEL_HEIGHT: f32 = 17.0;
 const TRACK_HEIGHT: f32 = 5.0;
@@ -111,10 +110,10 @@ where
         };
         let state = tree.state.downcast_ref::<MeterState>();
         let reading = state.history.snapshot();
-        let content = Rectangle::new(
-            Point::new(bounds.x + HORIZONTAL_PADDING, bounds.y + VERTICAL_PADDING),
-            Size::new(HORIZONTAL_PADDING.mul_add(-2.0, bounds.width).max(0.0), bounds.height),
-        );
+        let content = Rectangle {
+            y: bounds.y + VERTICAL_PADDING,
+            ..bounds
+        };
         let label = Rectangle {
             height: LABEL_HEIGHT,
             ..content
@@ -136,11 +135,7 @@ where
             text::Alignment::Right,
             &clip,
         );
-        let track = Rectangle {
-            y: content.y + LABEL_HEIGHT,
-            height: TRACK_HEIGHT,
-            ..content
-        };
+        let track = track_bounds(bounds);
         renderer.with_layer(clip, |renderer| {
             quad(renderer, track, theme::GREY_MEDIUM);
             for (sample, intensity) in reading.range_intensity.into_iter().enumerate() {
@@ -241,11 +236,20 @@ where
 
 /// Rejects empty and fully clipped meters before scheduling further native frames.
 fn visible(bounds: Rectangle, viewport: &Rectangle) -> bool {
-    bounds.width > HORIZONTAL_PADDING * 2.0
+    bounds.width > 0.0
         && bounds.height > 0.0
         && bounds
             .intersection(viewport)
             .is_some_and(|clip| clip.width > 0.0 && clip.height > 0.0)
+}
+
+/// Returns the meter track below the label row, across the full width of the band column,
+/// so every meter row leaves the same gap between bands as the band strips and history lanes.
+fn track_bounds(bounds: Rectangle) -> Rectangle {
+    Rectangle::new(
+        Point::new(bounds.x, bounds.y + VERTICAL_PADDING + LABEL_HEIGHT),
+        Size::new(bounds.width, TRACK_HEIGHT),
+    )
 }
 
 /// Preserves the retained row's rounded proportional marker positions, including its one-part endpoint inset.
@@ -308,6 +312,18 @@ fn label_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tracks_span_the_full_band_column() {
+        let bounds = Rectangle::new(
+            Point::new(256.0, 392.0),
+            Size::new(240.0, editor_layout::CORRELATION_HEIGHT),
+        );
+        let track = track_bounds(bounds);
+        assert_eq!(track.x, bounds.x);
+        assert_eq!(track.width, bounds.width);
+        assert!(track.y + track.height <= bounds.y + bounds.height);
+    }
     use iced::widget::{Space, container, mouse_area, pin, stack};
     use image_control_dsp::Imager;
 
@@ -760,8 +776,8 @@ mod tests {
             );
             assert_eq!(output.quads.len(), RANGE_INTENSITY_SAMPLES + 3);
             assert!(output.quads.iter().all(|(quad, _)| {
-                quad.x >= 10.0
-                    && quad.x + quad.width <= 230.001
+                quad.x >= 0.0
+                    && quad.x + quad.width <= 240.001
                     && (quad.y - 19.0).abs() < f32::EPSILON
                     && (quad.height - 5.0).abs() < f32::EPSILON
             }));

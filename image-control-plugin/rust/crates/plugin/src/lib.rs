@@ -34,10 +34,6 @@ mod runtime;
 mod spectrogram;
 mod state;
 #[cfg(feature = "editor")]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "The history lanes of the next change draw it")
-)]
 mod stereo_history;
 #[cfg(feature = "editor")]
 mod user_presets;

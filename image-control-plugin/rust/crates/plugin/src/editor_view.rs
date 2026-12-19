@@ -1,6 +1,6 @@
 //! Retained editor composition, contextual disclosures, and parameter presentation.
 
-use iced::widget::{Column, Row, Space, Stack, checkbox, container, mouse_area, stack, text, tooltip};
+use iced::widget::{Column, Row, Space, Stack, button, checkbox, container, mouse_area, stack, text, tooltip};
 use iced::{Alignment, Element, Length, Size};
 use iced_baseview as iced;
 use image_control_dsp::AnalysisTap;
@@ -10,7 +10,7 @@ use super::controls::{
     analysis_status_text, at, compact_text_width, control, control_button, correlation_meter, format_compact_value,
     format_frequency, format_value, parameter_input, processing_toolbar, settings,
 };
-use super::{EditorState, Message, layout, numeric_input, plot_message, plot_overlay, theme};
+use super::{EditorState, Message, history_lane, layout, numeric_input, plot_message, plot_overlay, theme};
 use crate::params::{
     BYPASS_PARAMETER, DELTA_PARAMETER, GAIN_PARAMETER, MONO_PARAMETER, band_parameter_id, parameter_spec,
 };
@@ -51,6 +51,7 @@ impl EditorState {
                 sections.divider,
             ));
         }
+        let display = self.shared.display_preferences();
         for band in 0..4 {
             let x = (band as f32).mul_add(sections.strip_width + layout::GAP, sections.bands.x);
             if self.correlation_shown {
@@ -62,6 +63,17 @@ impl EditorState {
                         sections.strip_width,
                         sections.correlation.height,
                     ),
+                ));
+            }
+            if self.history_shown {
+                content = content.push(at(
+                    history_lane::HistoryLane::new(
+                        std::rc::Rc::clone(&self.history),
+                        band,
+                        display.history_traces,
+                        f64::from(display.history_seconds),
+                    ),
+                    layout::rect(x, sections.history.y, sections.strip_width, sections.history.height),
                 ));
             }
             content = content.push(at(
@@ -177,6 +189,49 @@ impl EditorState {
             ),
             correlation_action,
         ));
+        content = if self.history_shown {
+            let history_action = layout::rect((size.width - 72.0) * 0.5, sections.history.y - 6.0, 72.0, 20.0);
+            content.push(at(
+                chrome_action(
+                    Chrome::new(
+                        Symbol::Disclosure(true),
+                        history_action.size(),
+                        Some(Message::History),
+                        false,
+                    )
+                    .id("history-disclosure"),
+                    "Hide correlation and width history",
+                ),
+                history_action,
+            ))
+        } else {
+            let handle = layout::rect(
+                sections.bands.x + sections.bands.width - layout::HISTORY_HANDLE_WIDTH,
+                sections.bands.y - layout::CONTROLS_ACTION_HEIGHT,
+                layout::HISTORY_HANDLE_WIDTH,
+                layout::CONTROLS_ACTION_HEIGHT,
+            );
+            content.push(at(
+                tooltip(
+                    button(
+                        text("History")
+                            .size(10.0)
+                            .line_height(1.0)
+                            .color(theme::GREY_MIDDLE_LIGHT)
+                            .width(Length::Fill)
+                            .align_x(iced::alignment::Horizontal::Right),
+                    )
+                    .padding(0.0)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(iced::widget::button::text)
+                    .on_press(Message::History),
+                    text("Show correlation and width history").size(theme::LABEL_SIZE),
+                    tooltip::Position::Top,
+                ),
+                handle,
+            ))
+        };
         let band_action = layout::rect(
             (size.width - 48.0) * 0.5,
             sections.bands.y - if self.compact_bands { 12.0 } else { 6.0 },
