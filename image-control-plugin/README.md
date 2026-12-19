@@ -234,6 +234,7 @@ The installer builds and copies the VST3 to `~/Library/Audio/Plug-Ins/VST3` on m
 or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation if needed.
 On macOS it also installs the Audio Unit to `~/Library/Audio/Plug-Ins/Components` and refreshes its registry.
 Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local bundles before installation.
+`./bump-version.sh` bumps the C++ and Rust plugin versions, or only one of them with `--cpp` or `--rust`.
 For distribution on macOS, `./package-macos.sh` builds `../dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),

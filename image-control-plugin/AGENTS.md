@@ -447,4 +447,7 @@ Example:
 - Shell scripts live in this directory.
   Their `common.sh` sets `REPO` to `image-control-plugin/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
+- `bump-version.sh` bumps the C++ version in `CMakeLists.txt` and the Rust version in `rust/crates/plugin/Cargo.toml`,
+  each from its own current value, a patch by default, or `--major` or `--minor`.
+  `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
 - `CLAUDE.md` is a symlink to this file. Only edit `AGENTS.md` directly.

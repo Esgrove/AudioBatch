@@ -112,7 +112,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
-  ImageControl keeps its own version in `image-control-plugin/CMakeLists.txt`.
+  ImageControl keeps its own versions, which `image-control-plugin/bump-version.sh` bumps.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
   and `fixtures/README.md` lists them with what each one tests.
   `fixtures/generate.sh` regenerates the ordinary audio with ffmpeg and the plugin expected outputs,
