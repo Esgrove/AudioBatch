@@ -400,7 +400,7 @@ Its 20 ms ramp applies identically in real-time and offline callbacks.
 Preparation and reset initialize the blend from the parameter so an enabled fold applies from the first output sample.
 Pre analysis remains the unprocessed input.
 
-## Per-band correlation
+## Correlation, width, and peak meters
 
 [`BandCorrelation`](src/dsp/BandCorrelation.h) measures each processed band's stereo signal
 after source trims, Width/Recover, Solo, and Pan,
@@ -427,8 +427,18 @@ Width uses the same power threshold for Mid and Side.
 Only Side power gives positive infinity, and neither gives NaN.
 A one-sided band therefore has width 1 while its correlation is unavailable.
 
-The audio thread publishes one atomic float per band per partition for correlation, and another for width.
-These are independent meter readings, not a coherent four-band transaction.
+A fifth meter measures the full-band sum of the panned bands after the full-band stage,
+still before output gain, Delta, and Mono, with the same moments, thresholds, and lifecycle.
+Sharing the band pass means the full-band reading needs the band outputs that visible meters already compute.
+
+The audio thread publishes one atomic float per meter per partition for correlation, and another for width.
+These are independent meter readings, not a coherent multi-band transaction.
+
+The Mid and Side peak meters measure the final output instead, after Mono, so they show what leaves the plugin.
+Each callback raises an atomic per-signal maximum, which only the processing thread writes,
+and the editor reads and clears it with an exchange once per refresh.
+A raise racing that exchange can drop one block's peak, which a display refreshed every frame tolerates.
+Peaks are measured only while an editor requests them, and disabling clears the held values.
 The editor requests measurement only while its correlation row is visible and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.
 Lifecycle transitions invalidate published values, and callback timestamps expire stale readings

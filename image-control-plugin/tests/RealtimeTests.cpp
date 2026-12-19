@@ -218,6 +218,7 @@ void runDirect(const std::string_view scenario)
     );
     processor.setNonRealtime(false);
     processor.setCorrelationEnabled(active || transitions);
+    processor.setPeakMeteringEnabled(active || transitions);
     processor.prepareToPlay(SAMPLE_RATE, BLOCK_SIZES.back());
     if (active) {
         activate(processor);
@@ -252,6 +253,11 @@ void runDirect(const std::string_view scenario)
             std::ranges::any_of(readings, [](const float value) { return std::isfinite(value); }),
             "Enabled correlation meters did not publish"
         );
+        require(
+            std::isfinite(processor.getBandCorrelationSnapshot().fullBand.correlation),
+            "Enabled full-band meter did not publish"
+        );
+        require(processor.takeMidSidePeaks().mid > 0.0F, "Enabled Mid peak meter did not publish");
     }
     processor.releaseResources();
 }

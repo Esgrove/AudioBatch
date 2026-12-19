@@ -72,7 +72,7 @@ void BandCorrelation::prepare(const double sampleRate) noexcept
 /// so a one-sided band has width 1 and no correlation.
 void BandCorrelation::publish() noexcept
 {
-    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+    for (std::size_t band = 0; band < METER_COUNT; ++band) {
         const auto& state = moments[band];
         const double leftVariance = std::max(0.0, state.leftPower - state.leftMean * state.leftMean);
         const double rightVariance = std::max(0.0, state.rightPower - state.rightMean * state.rightMean);
@@ -89,10 +89,11 @@ void BandCorrelation::publish() noexcept
     }
 }
 
-/// Accumulates a processed band sample before global Delta and Mono processing.
-void BandCorrelation::push(const std::size_t band, const float left, const float right) noexcept
+/// Accumulates a processed band sample, or a full-band sample at FULL_BAND_METER,
+/// before output gain, Delta, and Mono.
+void BandCorrelation::push(const std::size_t meter, const float left, const float right) noexcept
 {
-    auto& state = moments[band];
+    auto& state = moments[meter];
     if (!std::isfinite(left) || !std::isfinite(right)) {
         state = {};
         return;
@@ -116,6 +117,15 @@ void BandCorrelation::reset() noexcept
     for (auto& reading : publishedWidths) {
         reading.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
     }
+}
+
+/// Returns the latest full-band correlation and width without touching audio-thread-owned state.
+StereoReading BandCorrelation::fullBandReading() const noexcept
+{
+    return {
+        .correlation = published[FULL_BAND_METER].load(std::memory_order_relaxed),
+        .width = publishedWidths[FULL_BAND_METER].load(std::memory_order_relaxed),
+    };
 }
 
 /// Returns the latest independent width readings without touching audio-thread-owned state.

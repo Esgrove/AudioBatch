@@ -77,6 +77,7 @@ public:
     [[nodiscard]] BandCorrelations getBandCorrelations() const noexcept;
     [[nodiscard]] Crossovers getActiveCrossovers() const;
     [[nodiscard]] MeasuredWidths getMeasuredWidths() const noexcept;
+    [[nodiscard]] StereoReading getFullBandReading() const noexcept;
 
     [[nodiscard]] double getTailLengthSeconds() const noexcept;
     [[nodiscard]] int getLatencySamples() const;

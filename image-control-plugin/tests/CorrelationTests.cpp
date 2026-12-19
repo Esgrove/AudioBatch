@@ -583,4 +583,131 @@ TEST(CorrelationLifecycle, SnapshotWidthsFollowTheReadingsAvailability)
     }
     processor.releaseResources();
 }
+
+TEST(FullBandMeter, KnownSignalsHaveAnalyticalReadingsIndependentOfTheBands)
+{
+    BandCorrelation meter;
+    meter.prepare(TEST_SAMPLE_RATE);
+    for (int sample = 0; sample < static_cast<int>(TEST_SAMPLE_RATE); ++sample) {
+        const auto value = static_cast<float>(
+            std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<double>(sample) / TEST_SAMPLE_RATE)
+        );
+        meter.push(0, value, value);
+        meter.push(FULL_BAND_METER, value, -value);
+    }
+    meter.publish();
+    const auto fullBand = meter.fullBandReading();
+    EXPECT_NEAR(fullBand.correlation, -1.0F, 1.0e-6F);
+    EXPECT_TRUE(std::isinf(fullBand.width));
+    EXPECT_NEAR(meter.readings()[0], 1.0F, 1.0e-6F);
+    meter.reset();
+    EXPECT_TRUE(std::isnan(meter.fullBandReading().correlation));
+    EXPECT_TRUE(std::isnan(meter.fullBandReading().width));
+}
+
+/// The full-band meter follows the full-band stage on the panned band sum, without changing PCM.
+TEST(FullBandMeter, ReadingsFollowTheFullBandStageWithoutChangingPcm)
+{
+    const auto left = makeNoise(0.25F, 28'672, 95);
+    const auto right = makeNoise(0.25F, 28'672, 96);
+    struct Setting {
+        float mid;
+        float side;
+        float width;
+    };
+    constexpr std::array<Setting, 3> settings {{{1.0F, 1.0F, 1.0F}, {1.0F, 1.0F, 0.5F}, {1.0F, 0.0F, 1.0F}}};
+    std::array<StereoReading, settings.size()> readings {};
+    for (std::size_t index = 0; index < settings.size(); ++index) {
+        const auto& setting = settings.at(index);
+        MultibandImager metered;
+        MultibandImager unmetered;
+        for (auto* imager : {&metered, &unmetered}) {
+            imager->setFullBand(setting.mid, setting.side, setting.width);
+            imager->prepare(TEST_SAMPLE_RATE, 2, DEFAULT_CROSSOVERS);
+        }
+        metered.setCorrelationEnabled(true);
+        auto first = makeBuffer({left, right});
+        auto second = makeBuffer({left, right});
+        renderMetered(metered, first, 64);
+        renderMetered(unmetered, second, 64);
+        for (int channel = 0; channel < 2; ++channel) {
+            for (int sample = 0; sample < first.getNumSamples(); ++sample) {
+                ASSERT_EQ(first.getSample(channel, sample), second.getSample(channel, sample));
+            }
+        }
+        readings.at(index) = metered.getFullBandReading();
+    }
+    // Independent noise has equal Mid and Side power and no correlation.
+    EXPECT_NEAR(readings[0].width, 1.0F, 0.05F);
+    EXPECT_NEAR(readings[0].correlation, 0.0F, 0.05F);
+    EXPECT_NEAR(readings[1].width / readings[0].width, 0.5F, 1.0e-4F);
+    // Without Side both channels carry the same Mid.
+    EXPECT_TRUE(juce::exactlyEqual(readings[2].width, 0.0F));
+    EXPECT_NEAR(readings[2].correlation, 1.0F, 1.0e-6F);
+}
+
+TEST(CorrelationLifecycle, SnapshotFullBandFollowsTheReadingsAvailability)
+{
+    ImageControlProcessor processor;
+    processor.prepareToPlay(48'000.0, 256);
+    processor.setCorrelationEnabled(true);
+    publishCorrelation(processor);
+    auto snapshot = processor.getBandCorrelationSnapshot();
+    EXPECT_NEAR(snapshot.fullBand.correlation, 1.0F, 1.0e-6F);
+    EXPECT_TRUE(juce::exactlyEqual(snapshot.fullBand.width, 0.0F));
+    processor.setCorrelationEnabled(false);
+    snapshot = processor.getBandCorrelationSnapshot();
+    EXPECT_TRUE(std::isnan(snapshot.fullBand.correlation));
+    EXPECT_TRUE(std::isnan(snapshot.fullBand.width));
+    processor.releaseResources();
+}
+
+/// Peaks measure the final output after Mono, reset when read, and stay at zero while disabled.
+TEST(MidSidePeaks, MeasureTheFinalOutputAfterMonoAndResetWhenRead)
+{
+    constexpr int blockSize {256};
+    constexpr int blocks {64};
+    const auto sine = makeSine(1000.0, 0.5F, static_cast<std::size_t>(blockSize * blocks));
+    const auto render = [&sine](ImageControlProcessor& processor) {
+        juce::AudioBuffer<float> block(2, blockSize);
+        juce::MidiBuffer midi;
+        for (int pass = 0; pass < blocks; ++pass) {
+            for (int sample = 0; sample < blockSize; ++sample) {
+                block.setSample(0, sample, sine[static_cast<std::size_t>(pass * blockSize + sample)]);
+                block.setSample(1, sample, 0.0F);
+            }
+            processor.processBlock(block, midi);
+        }
+    };
+    ImageControlProcessor processor;
+    processor.prepareToPlay(TEST_SAMPLE_RATE, blockSize);
+    render(processor);
+    auto peaks = processor.takeMidSidePeaks();
+    EXPECT_TRUE(juce::exactlyEqual(peaks.mid, 0.0F));
+    EXPECT_TRUE(juce::exactlyEqual(peaks.side, 0.0F));
+
+    // A left-only sine carries equal Mid and Side, each half its amplitude.
+    processor.setPeakMeteringEnabled(true);
+    render(processor);
+    peaks = processor.takeMidSidePeaks();
+    EXPECT_NEAR(peaks.mid, 0.25F, 0.01F);
+    EXPECT_NEAR(peaks.side, 0.25F, 0.01F);
+    peaks = processor.takeMidSidePeaks();
+    EXPECT_TRUE(juce::exactlyEqual(peaks.mid, 0.0F));
+    EXPECT_TRUE(juce::exactlyEqual(peaks.side, 0.0F));
+
+    auto& mono = *processor.getParameters().getParameter(MONO_ID);
+    mono.setValueNotifyingHost(1.0F);
+    render(processor);
+    // Discards the interval that still holds stereo output from before the Mono glide.
+    static_cast<void>(processor.takeMidSidePeaks());
+    render(processor);
+    peaks = processor.takeMidSidePeaks();
+    EXPECT_NEAR(peaks.mid, 0.25F, 0.01F);
+    EXPECT_TRUE(juce::exactlyEqual(peaks.side, 0.0F));
+    processor.setPeakMeteringEnabled(false);
+    peaks = processor.takeMidSidePeaks();
+    EXPECT_TRUE(juce::exactlyEqual(peaks.mid, 0.0F));
+    processor.releaseResources();
+}
 }  // namespace esgrove::image_control::test

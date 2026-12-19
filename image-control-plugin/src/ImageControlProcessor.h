@@ -29,8 +29,18 @@ struct BandCorrelationSnapshot final {
     BandCorrelations readings {};
     /// Latest measured Side to Mid ratios, with NaNs for unavailable bands and infinity for Side-only bands.
     MeasuredWidths widths {};
+    /// Full-band correlation and width after the full-band stage, before output gain, Delta, and Mono.
+    StereoReading fullBand {};
     /// Changes on monitoring visibility, prepare, reset, and release, even between display refreshes.
     std::uint32_t generation {0};
+};
+
+/// Highest absolute Mid and Side samples of the final output since the previous read, as linear amplitudes.
+struct MidSidePeaks final {
+    /// Peak of the half sum of the output channels.
+    float mid {0.0F};
+    /// Peak of the half difference of the output channels, zero for mono output.
+    float side {0.0F};
 };
 
 /// Last effective raw controls and their converted targets, owned exclusively by the processing lifecycle thread.
@@ -125,8 +135,10 @@ public:
     [[nodiscard]] BandCorrelationSnapshot getBandCorrelationSnapshot() const noexcept;
     [[nodiscard]] BandCorrelations getBandCorrelations() const noexcept;
     [[nodiscard]] Crossovers getCrossovers() const;
+    [[nodiscard]] MidSidePeaks takeMidSidePeaks() noexcept;
 
     void setCorrelationEnabled(bool enabled) noexcept;
+    void setPeakMeteringEnabled(bool enabled) noexcept;
 
     [[nodiscard]] const juce::String getName() const override;
     [[nodiscard]] const juce::String getProgramName(int index) override;
@@ -167,6 +179,7 @@ private:
     void notifyComparisonChanged();
 
     void applyMono(juce::AudioBuffer<float>& buffer);
+    void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void processWithBypass(juce::AudioBuffer<float>& buffer, bool bypassed);
     void pushToAnalyzer(const juce::AudioBuffer<float>& buffer, AnalyzerEpoch epoch);
     void updateProcessingTargets(bool bypassed);
@@ -261,6 +274,12 @@ private:
     std::uint32_t activeCorrelationGeneration {0};
     /// Expiry is computed from the prepared host block size before callbacks can publish readings.
     std::atomic<std::uint64_t> correlationExpiryMilliseconds {0};
+    /// Whether an editor requests the final-output Mid and Side peaks. Never serialized.
+    std::atomic<bool> peakMeteringEnabled {false};
+    /// Highest Mid peak since the last read, written only by the processing thread and cleared by the reader.
+    std::atomic<float> midPeak {0.0F};
+    /// Highest Side peak since the last read, written only by the processing thread and cleared by the reader.
+    std::atomic<float> sidePeak {0.0F};
     /// Message-thread-only guard suppressing snapshot, analyzer-tap, and dirty updates during tree restores.
     bool restoringState {false};
 };

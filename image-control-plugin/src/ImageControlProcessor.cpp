@@ -603,15 +603,22 @@ BandCorrelationSnapshot ImageControlProcessor::getBandCorrelationSnapshot() cons
     {
         BandCorrelations unavailable {};
         unavailable.fill(std::numeric_limits<float>::quiet_NaN());
-        return {.readings = unavailable, .widths = unavailable, .generation = generation};
+        return {
+            .readings = unavailable,
+            .widths = unavailable,
+            .fullBand = {.correlation = unavailable[0], .width = unavailable[0]},
+            .generation = generation,
+        };
     }
     auto readings = imager.getBandCorrelations();
     auto widths = imager.getMeasuredWidths();
+    auto fullBand = imager.getFullBandReading();
     if (correlationGeneration.load(std::memory_order_acquire) != generation) {
         readings.fill(std::numeric_limits<float>::quiet_NaN());
         widths.fill(std::numeric_limits<float>::quiet_NaN());
+        fullBand = {.correlation = readings[0], .width = readings[0]};
     }
-    return {.readings = readings, .widths = widths, .generation = generation};
+    return {.readings = readings, .widths = widths, .fullBand = fullBand, .generation = generation};
 }
 
 /// Lets an open editor request band metering. Hidden meters and closed editors disable the extra work.
@@ -621,6 +628,27 @@ void ImageControlProcessor::setCorrelationEnabled(const bool enabled) noexcept
         correlationGeneration.fetch_add(1, std::memory_order_acq_rel);
         correlationUpdateMilliseconds.store(0, std::memory_order_release);
     }
+}
+
+/// Lets an open editor request the final-output Mid and Side peaks. Disabling clears any held peak.
+void ImageControlProcessor::setPeakMeteringEnabled(const bool enabled) noexcept
+{
+    peakMeteringEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        midPeak.store(0.0F, std::memory_order_relaxed);
+        sidePeak.store(0.0F, std::memory_order_relaxed);
+    }
+}
+
+/// Returns the Mid and Side peaks since the previous read and starts the next interval at zero.
+/// Runs on the message thread. Each peak is independent of the other.
+/// A raise racing the exchange can drop that one block's peak, which a display refreshed every frame tolerates.
+MidSidePeaks ImageControlProcessor::takeMidSidePeaks() noexcept
+{
+    return {
+        .mid = midPeak.exchange(0.0F, std::memory_order_relaxed),
+        .side = sidePeak.exchange(0.0F, std::memory_order_relaxed),
+    };
 }
 
 /// Returns the crossover parameters ordered the way the imager applies them.
@@ -800,6 +828,9 @@ void ImageControlProcessor::processWithBypass(juce::AudioBuffer<float>& buffer, 
     }
     imager.process(buffer);
     applyMono(buffer);
+    if (peakMeteringEnabled.load(std::memory_order_relaxed)) {
+        updateMidSidePeaks(buffer);
+    }
     if (tapOutput) {
         pushToAnalyzer(buffer, analyzerEpoch);
     }
@@ -929,6 +960,30 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
         imager.setDelta(raw.delta);
     }
     processingControlsValid = true;
+}
+
+/// Raises the held Mid and Side peaks to this block's final output, after Mono.
+/// The processing thread is the only writer, so a load and a store raise each peak without a compare loop.
+void ImageControlProcessor::updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept
+{
+    const auto samples = static_cast<std::size_t>(buffer.getNumSamples());
+    const std::span<const float> left(buffer.getReadPointer(0), samples);
+    const std::span<const float> right(buffer.getReadPointer(buffer.getNumChannels() > 1 ? 1 : 0), samples);
+    const bool stereo = buffer.getNumChannels() > 1;
+    float mid = 0.0F;
+    float side = 0.0F;
+    for (std::size_t sample = 0; sample < samples; ++sample) {
+        mid = std::max(mid, std::abs((left[sample] + right[sample]) * 0.5F));
+        if (stereo) {
+            side = std::max(side, std::abs((left[sample] - right[sample]) * 0.5F));
+        }
+    }
+    if (mid > midPeak.load(std::memory_order_relaxed)) {
+        midPeak.store(mid, std::memory_order_relaxed);
+    }
+    if (side > sidePeak.load(std::memory_order_relaxed)) {
+        sidePeak.store(side, std::memory_order_relaxed);
+    }
 }
 
 /// Folds the final processed output equally into both channels before Post analysis, with a click-free blend.

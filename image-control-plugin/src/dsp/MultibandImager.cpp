@@ -220,6 +220,13 @@ BandCorrelations MultibandImager::getBandCorrelations() const noexcept
     return correlation.readings();
 }
 
+/// Returns the full-band correlation and width after the full-band stage,
+/// without reading the audio-thread accumulators.
+StereoReading MultibandImager::getFullBandReading() const noexcept
+{
+    return correlation.fullBandReading();
+}
+
 /// Returns independent published width readings, without reading the audio-thread accumulators.
 MeasuredWidths MultibandImager::getMeasuredWidths() const noexcept
 {
@@ -937,7 +944,8 @@ void MultibandImager::updateCorrelationPartition()
     const bool stereo = channelCount == 2;
     const bool anySmoothing = anyBandSmoothing(midGainSmoothers) || anyBandSmoothing(sideGainSmoothers)
         || anyBandSmoothing(widthSmoothers) || (recovering && anyBandSmoothing(recoverySmoothers))
-        || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers);
+        || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers) || fullBandMidSmoother.isSmoothing()
+        || fullBandSideSmoother.isSmoothing();
     if (anySmoothing) {
         updateSmoothingCorrelationPartition(stereo, recovering);
     } else {
@@ -946,9 +954,12 @@ void MultibandImager::updateCorrelationPartition()
     correlation.publish();
 }
 
-/// Accumulates band correlation over a partition when every band control glide has settled.
+/// Accumulates band and full-band correlation over a partition when every metered control glide has settled.
+/// The full-band meter sums the panned bands and applies the full-band stage, before output gain and Delta.
 void MultibandImager::updateSettledCorrelationPartition(const bool stereo, const bool recovering)
 {
+    const float fullBandMid = fullBandMidSmoother.getCurrentValue();
+    const float fullBandSide = stereo ? fullBandSideSmoother.getCurrentValue() : 0.0F;
     const auto delayedLeft = channelSamples(delayedBlock, 0);
     const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0);
     BandGains midWeights {};
@@ -971,6 +982,8 @@ void MultibandImager::updateSettledCorrelationPartition(const bool stereo, const
     for (std::size_t sample = 0; sample < delayedLeft.size(); ++sample) {
         const float delayedMid = stereo ? (delayedLeft[sample] + delayedRight[sample]) * 0.5F : delayedLeft[sample];
         const float delayedSide = stereo ? (delayedLeft[sample] - delayedRight[sample]) * 0.5F : 0.0F;
+        float sumLeft = 0.0F;
+        float sumRight = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
             const float mid = midWeights[band] * bandSample(midLowpassed, band, sample, delayedMid)
                 + recoveredBandSample(
@@ -981,14 +994,23 @@ void MultibandImager::updateSettledCorrelationPartition(const bool stereo, const
             const float right = mid - side;
             const float toRight = toRightWeights[band];
             const float toLeft = toLeftWeights[band];
-            correlation.push(band, left * (1.0F - toRight) + right * toLeft, right * (1.0F - toLeft) + left * toRight);
+            const float pannedLeft = left * (1.0F - toRight) + right * toLeft;
+            const float pannedRight = right * (1.0F - toLeft) + left * toRight;
+            correlation.push(band, pannedLeft, pannedRight);
+            sumLeft += pannedLeft;
+            sumRight += pannedRight;
         }
+        applyFullBand(sumLeft, sumRight, fullBandMid, fullBandSide);
+        correlation.push(FULL_BAND_METER, sumLeft, sumRight);
     }
 }
 
-/// Accumulates band correlation with copies of the active control glides, preserving audio smoother state.
+/// Accumulates band and full-band correlation with copies of the active control glides,
+/// preserving audio smoother state.
 void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, const bool recovering)
 {
+    auto fullBandMid = fullBandMidSmoother;
+    auto fullBandSide = fullBandSideSmoother;
     const auto delayedLeft = channelSamples(delayedBlock, 0);
     const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0);
     auto midGains = midGainSmoothers;
@@ -1000,6 +1022,10 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
     for (std::size_t sample = 0; sample < delayedLeft.size(); ++sample) {
         const float delayedMid = stereo ? (delayedLeft[sample] + delayedRight[sample]) * 0.5F : delayedLeft[sample];
         const float delayedSide = stereo ? (delayedLeft[sample] - delayedRight[sample]) * 0.5F : 0.0F;
+        const float fullBandMidGain = fullBandMid.getNextValue();
+        const float fullBandSideGain = fullBandSide.getNextValue();
+        float sumLeft = 0.0F;
+        float sumRight = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
             const float audible = solos[band].getNextValue();
             const float sideGain = sideGains[band].getNextValue();
@@ -1016,8 +1042,14 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
             const float right = mid - side;
             const float toRight = stereo ? std::max(pan, 0.0F) : 0.0F;
             const float toLeft = stereo ? std::max(-pan, 0.0F) : 0.0F;
-            correlation.push(band, left * (1.0F - toRight) + right * toLeft, right * (1.0F - toLeft) + left * toRight);
+            const float pannedLeft = left * (1.0F - toRight) + right * toLeft;
+            const float pannedRight = right * (1.0F - toLeft) + left * toRight;
+            correlation.push(band, pannedLeft, pannedRight);
+            sumLeft += pannedLeft;
+            sumRight += pannedRight;
         }
+        applyFullBand(sumLeft, sumRight, fullBandMidGain, stereo ? fullBandSideGain : 0.0F);
+        correlation.push(FULL_BAND_METER, sumLeft, sumRight);
     }
 }
 
