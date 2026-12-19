@@ -13,9 +13,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace esgrove::image_control
 {
@@ -443,6 +445,11 @@ void FullBandPanel::setExpanded(const bool expanded)
 void FullBandPanel::setSmoothedReadout(const bool smoothed)
 {
     correlationMeter.setSmoothedReadout(smoothed);
+}
+
+void FullBandPanel::setToggleCallback(std::function<void()> callback)
+{
+    onToggle = std::move(callback);
 }
 
 /// Fills the panel or rail background.

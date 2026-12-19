@@ -23,9 +23,11 @@ inline constexpr double RECOVER_COMMON_MAX_PERCENT {200.0};
 inline constexpr int PARAMETER_COUNT {31};
 /// C++-only full-band controls, which the parity host requires at their neutral defaults: unity gains and Width.
 inline constexpr std::array<CppOnlyParameter, 3> CPP_ONLY_PARAMETERS {
-    {{.name = "Full Band: Mid", .neutral = 0.0},
-     {.name = "Full Band: Side", .neutral = 0.0},
-     {.name = "Full Band: Width", .neutral = 1.0}}
+    {
+        {.name = "Full Band: Mid", .neutral = 0.0},
+        {.name = "Full Band: Side", .neutral = 0.0},
+        {.name = "Full Band: Width", .neutral = 1.0},
+    },
 };
 
 /// The independently specified shared plain-unit parameter domain.

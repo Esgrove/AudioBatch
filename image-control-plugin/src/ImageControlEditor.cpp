@@ -208,11 +208,11 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     }
     fullBandPanel = std::make_unique<FullBandPanel>(parameters, owner.getHistory(), stereoHistory);
     fullBandPanel->setComponentID("full-band-panel");
-    fullBandPanel->onToggle = [this] {
+    fullBandPanel->setToggleCallback([this] {
         auto& state = imageControlProcessor.getEditorState();
         state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, !fullBandPanelShown, nullptr);
         applyViewSettings();
-    };
+    });
     addAndMakeVisible(*fullBandPanel);
     addAndMakeVisible(divider);
     spectrogramDisclosure.toFront(false);

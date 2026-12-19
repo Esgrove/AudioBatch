@@ -101,12 +101,10 @@ public:
     void setCorrelation(float value, double elapsedSeconds, double persistenceSeconds);
     void setExpanded(bool expanded);
     void setSmoothedReadout(bool smoothed);
+    void setToggleCallback(std::function<void()> callback);
 
     void paint(juce::Graphics& graphics) override;
     void resized() override;
-
-    /// Called on the message thread when the chevron asks to open or close the panel.
-    std::function<void()> onToggle;
 
 private:
     void configureSlider(ControlSlider& slider, juce::Label& label, const juce::String& text);
@@ -151,5 +149,7 @@ private:
 
     /// Whether the panel is open rather than a rail.
     bool open {false};
+    /// Called on the message thread when the chevron asks to open or close the panel.
+    std::function<void()> onToggle;
 };
 }  // namespace esgrove::image_control
