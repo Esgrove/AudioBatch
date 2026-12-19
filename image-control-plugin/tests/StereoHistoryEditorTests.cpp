@@ -1,5 +1,5 @@
 /// Tests the history lanes in the real editor: readouts and accessibility, bins fixed on the history clock,
-/// a redraw on every display frame, the hidden default,
+/// a redraw on every display frame, their alignment with the strips, the hidden default,
 /// column alignment and height rules, persisted settings, and metering while only the lanes are shown.
 
 #include "dsp/BandCorrelation.h"
@@ -198,6 +198,39 @@ TEST(StereoHistoryLane, RefreshFollowsEveryDisplayFrameWhileThereIsHistory)
         pushAll(history, 0.5F, 1.0F, 1.0 / 144.0);
         lane.refresh(60.0);
         EXPECT_TRUE(juce::exactlyEqual(lane.shownSeconds(), history.nowSeconds()));
+    }
+}
+
+TEST(StereoHistoryEditor, MetersAndLanesSpanTheirStripsSoTheGapsBetweenBandsMatch)
+{
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, true, nullptr);
+    state.setProperty(EDITOR_WIDTH_PROPERTY, 1200, nullptr);
+    state.setProperty(EDITOR_HEIGHT_PROPERTY, 900, nullptr);
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        SCOPED_TRACE(BAND_NAMES.at(band));
+        auto* strip = stripOf(editor, band);
+        auto* meter = dynamic_cast<BandCorrelationMeter*>(
+            childWithTitle(editor, juce::String(BAND_NAMES.at(band)) + " correlation")
+        );
+        auto* lane = dynamic_cast<StereoHistoryLane*>(
+            childWithTitle(editor, juce::String(BAND_NAMES.at(band)) + " stereo history")
+        );
+        ASSERT_NE(strip, nullptr);
+        ASSERT_NE(meter, nullptr);
+        ASSERT_NE(lane, nullptr);
+        // The meter track and the lane plot span exactly the strip panel below them,
+        // so every row leaves the same gap between neighbouring bands.
+        const auto track = meter->trackBounds() + meter->getPosition().toFloat();
+        const auto plot = lane->plotBounds() + lane->getPosition().toFloat();
+        EXPECT_FLOAT_EQ(track.getX(), static_cast<float>(strip->getX()));
+        EXPECT_FLOAT_EQ(track.getRight(), static_cast<float>(strip->getRight()));
+        EXPECT_FLOAT_EQ(plot.getX(), static_cast<float>(strip->getX()));
+        EXPECT_FLOAT_EQ(plot.getRight(), static_cast<float>(strip->getRight()));
     }
 }
 

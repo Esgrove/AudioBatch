@@ -56,6 +56,7 @@ struct HistoryBin final {
 
 /// Plots correlation in yellow on -1 to +1 and measured width in blue on 0 to 2,
 /// scrolling with the newest reading at the right edge.
+/// The plot spans the lane's full width, so it lines up with the band strip or panel content below it.
 /// When one bin covers several buckets, a translucent envelope shows their minima and maxima.
 /// The traces move by fractions of a pixel, so they scroll smoothly at the display refresh rate.
 /// The editor owns the history and this lane, and calls refresh on the message thread after each push.
@@ -71,6 +72,7 @@ public:
     StereoHistoryLane& operator=(const StereoHistoryLane&) = delete;
     StereoHistoryLane& operator=(StereoHistoryLane&&) = delete;
 
+    [[nodiscard]] juce::Rectangle<float> plotBounds() const;
     [[nodiscard]] juce::String correlationText() const;
     [[nodiscard]] juce::String valueText() const;
     [[nodiscard]] juce::String widthText() const;
@@ -82,7 +84,6 @@ public:
     void paint(juce::Graphics& graphics) override;
 
 private:
-    [[nodiscard]] juce::Rectangle<float> plotBounds() const;
     [[nodiscard]] OptionalRef<const StereoHistoryBucket> latestBucket() const;
 
     /// Editor-owned history, which outlives this lane.

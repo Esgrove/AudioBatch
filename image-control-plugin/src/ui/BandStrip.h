@@ -49,12 +49,14 @@ struct CorrelationHistoryBucket final {
 };
 
 /// A read-only horizontal correlation meter with live, smoothed, and recent-range indicators.
+/// Its track spans the full width, so it lines up with the band strip or panel content below it.
 /// Message-thread history is bounded, never serialized, and clears when measurements are unavailable.
 class BandCorrelationMeter final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit BandCorrelationMeter(const juce::String& band);
 
+    [[nodiscard]] juce::Rectangle<float> trackBounds() const;
     [[nodiscard]] juce::String readoutText() const;
     [[nodiscard]] juce::String valueText() const;
     [[nodiscard]] std::optional<juce::Range<float>> recentRange() const;

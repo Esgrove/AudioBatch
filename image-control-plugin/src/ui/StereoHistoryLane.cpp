@@ -79,8 +79,8 @@ struct LaneTraces final {
     bool widthOpen {false};
 };
 
-/// Horizontal margin, matching the correlation meters above the lanes, in pixels.
-constexpr int LANE_MARGIN {10};
+/// Vertical margin around the header and the plot, in pixels.
+constexpr int LANE_VERTICAL_MARGIN {2};
 /// Height of the readout header, in pixels.
 constexpr int HEADER_HEIGHT {15};
 /// Vertical inset of the traces inside the plot, so the extremes stay visible, in pixels.
@@ -338,7 +338,7 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
 {
     const auto yellow = juce::Colour(palette::YELLOW);
     const auto blue = juce::Colour(palette::BLUE);
-    const auto header = getLocalBounds().reduced(LANE_MARGIN, 2).removeFromTop(HEADER_HEIGHT);
+    const auto header = getLocalBounds().reduced(0, LANE_VERTICAL_MARGIN).removeFromTop(HEADER_HEIGHT);
     graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
     const auto correlation = correlationText();
     const auto width = widthText();
@@ -377,10 +377,10 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     graphics.strokePath(traces.correlation, stroke);
 }
 
-/// Returns the plot area below the readout header.
+/// Returns the plot area below the readout header, across the full width of the lane.
 juce::Rectangle<float> StereoHistoryLane::plotBounds() const
 {
-    auto area = getLocalBounds().reduced(LANE_MARGIN, 2);
+    auto area = getLocalBounds().reduced(0, LANE_VERTICAL_MARGIN);
     area.removeFromTop(HEADER_HEIGHT);
     return area.toFloat();
 }

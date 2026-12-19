@@ -354,6 +354,13 @@ TEST(FullBandPanel, HistoryLaneAndCorrelationAppearOnlyWhenTheyFit)
     EXPECT_GE(lane->getHeight(), STEREO_HISTORY_HEIGHT);
     EXPECT_LE(correlation->getBottom(), lane->getY());
     EXPECT_LE(lane->getBottom(), panel.getHeight());
+    // The correlation meter and the history lane span the same width as the sliders above them.
+    auto* width = childWithTitle(editor, "Full band Width");
+    ASSERT_NE(width, nullptr);
+    EXPECT_EQ(correlation->getX(), width->getX());
+    EXPECT_EQ(correlation->getRight(), width->getRight());
+    EXPECT_EQ(lane->getX(), width->getX());
+    EXPECT_EQ(lane->getRight(), width->getRight());
 
     // The shortest fixed-height layout keeps the sliders and drops what no longer fits.
     state.setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);

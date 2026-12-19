@@ -652,6 +652,8 @@ Solo fits 16-unit artwork inside its unchanged 20-unit hit and focus target.
 including the 8-unit panels and 6-unit plot mask shared by the CPU cutout and GPU composite.
 The independent `BandCorrelationMeter` components occupy columns aligned with those strips.
 The optional `StereoHistoryLane` row below them uses the same columns.
+Both draw across their full column, so their tracks and plots line up with the strip panels
+and every row leaves the same gap between bands.
 Its persisted `showStereoHistory` property defaults to false, leaving older projects without the lanes,
 and `historySeconds` holds one of the selectable spans, falling back to 10 s for any other value.
 Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.

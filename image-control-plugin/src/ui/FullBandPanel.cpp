@@ -758,12 +758,10 @@ void FullBandPanel::layOutPanel()
     area.removeFromTop(ROW_GAP);
     const bool correlationFits = area.getHeight() >= BAND_CORRELATION_HEIGHT;
     correlationMeter.setVisible(correlationFits);
-    correlationMeter.setBounds(
-        correlationFits ? area.removeFromTop(BAND_CORRELATION_HEIGHT).expanded(MARGIN, 0) : juce::Rectangle<int> {}
-    );
+    correlationMeter.setBounds(correlationFits ? area.removeFromTop(BAND_CORRELATION_HEIGHT) : juce::Rectangle<int> {});
     const bool historyFits = correlationFits && area.getHeight() >= STEREO_HISTORY_HEIGHT;
     historyLane.setVisible(historyFits);
-    historyLane.setBounds(historyFits ? area.expanded(MARGIN, 0) : juce::Rectangle<int> {});
+    historyLane.setBounds(historyFits ? area : juce::Rectangle<int> {});
 }
 
 /// Lays out the rail:

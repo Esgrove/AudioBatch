@@ -110,6 +110,12 @@ constexpr int COMPACT_VALUE_GAP {2};
 constexpr std::array COMPACT_FIELD_WEIGHTS {49, 49, 40, 32};
 /// Total field allocation units, excluding gaps.
 constexpr int COMPACT_TOTAL_FIELD_WEIGHT {170};
+/// Vertical margin around the correlation meter, which spans its full width, in pixels.
+constexpr int CORRELATION_VERTICAL_MARGIN {2};
+/// Height of the correlation meter caption and readout row, in pixels.
+constexpr int CORRELATION_LABEL_HEIGHT {17};
+/// Height of the correlation meter track, in pixels.
+constexpr float CORRELATION_TRACK_HEIGHT {5.0F};
 
 static_assert(BAND_STRIP_COMPACT_HEIGHT == COMPACT_MARGIN * 2 + COMPACT_VALUE_HEIGHT);
 
@@ -410,25 +416,27 @@ bool BandCorrelationMeter::updateRangeIntensity(const double persistenceSeconds)
     });
 }
 
+/// Returns the track in local coordinates, below the caption across the full width,
+/// so it lines up with the band strip or panel content below the meter.
+juce::Rectangle<float> BandCorrelationMeter::trackBounds() const
+{
+    auto area = getLocalBounds().reduced(0, CORRELATION_VERTICAL_MARGIN);
+    area.removeFromTop(CORRELATION_LABEL_HEIGHT);
+    return area.toFloat().withHeight(CORRELATION_TRACK_HEIGHT);
+}
+
 /// Layers a soft fading range, an integrated yellow trend glow, and an immediate live marker above the scale.
 void BandCorrelationMeter::paint(juce::Graphics& graphics)
 {
-    constexpr int meterMargin {10};
-    constexpr int meterLabelHeight {17};
-    constexpr float trackHeight {5.0F};
+    constexpr float trackHeight {CORRELATION_TRACK_HEIGHT};
     constexpr float markerWidth {3.0F};
     constexpr float meterFontHeight {11.0F};
     constexpr float markerExtension {2.0F};
-    auto area = getLocalBounds().reduced(meterMargin, 2);
+    auto area = getLocalBounds().reduced(0, CORRELATION_VERTICAL_MARGIN);
     graphics.setFont(textFont(meterFontHeight));
     graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
-    graphics.drawText("Correlation", area.removeFromTop(meterLabelHeight), juce::Justification::centredLeft);
-    const juce::Rectangle<float> track {
-        static_cast<float>(area.getX()),
-        static_cast<float>(area.getY()),
-        static_cast<float>(area.getWidth()),
-        trackHeight
-    };
+    graphics.drawText("Correlation", area.removeFromTop(CORRELATION_LABEL_HEIGHT), juce::Justification::centredLeft);
+    const auto track = trackBounds();
     graphics.setColour(juce::Colour(palette::GREY_MEDIUM));
     graphics.fillRoundedRectangle(track, trackHeight * 0.5F);
     const auto positionFor
@@ -518,7 +526,8 @@ void BandCorrelationMeter::paint(juce::Graphics& graphics)
     graphics.drawText("-1", area, juce::Justification::centredLeft);
     graphics.drawText("0", area, juce::Justification::centred);
     graphics.drawText("+1", area, juce::Justification::centredRight);
-    const auto readout = getLocalBounds().reduced(meterMargin, 2).removeFromTop(meterLabelHeight);
+    const auto readout
+        = getLocalBounds().reduced(0, CORRELATION_VERTICAL_MARGIN).removeFromTop(CORRELATION_LABEL_HEIGHT);
     graphics.setFont(monoFont(meterFontHeight));
     graphics.drawText(readoutText(), readout, juce::Justification::centredRight);
 }
