@@ -7,7 +7,9 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ui/BandStrip.h"
+#include "ui/FullBandPanel.h"
 #include "ui/ProcessingToolbar.h"
+#include "ui/StereoHistoryLane.h"
 
 #include <algorithm>
 #include <array>
@@ -276,30 +278,8 @@ void ImageControlEditor::resized()
     }
 
     auto correlationArea = area.removeFromTop(correlationShown ? BAND_CORRELATION_HEIGHT : RESTORE_HANDLE_HEIGHT);
-    correlationDisclosure.setBounds(
-        correlationShown ? correlationArea.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT)
-                               .withY(correlationArea.getY())
-                         : correlationArea
-    );
-    if (correlationShown) {
-        correlationDisclosure.setTopLeftPosition(
-            correlationDisclosure.getX(),
-            correlationArea.getY() - juce::roundToInt(correlationDisclosure.getIndicatorBounds().getY())
-        );
-    }
     auto historyArea = historyShown ? area.removeFromTop(STEREO_HISTORY_HEIGHT) : juce::Rectangle<int> {};
-    auto actionArea = area.removeFromTop(CONTROLS_ACTION_HEIGHT);
-    if (historyShown) {
-        historyDisclosure.setBounds(
-            historyArea.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT).withY(historyArea.getY())
-        );
-        historyDisclosure.setTopLeftPosition(
-            historyDisclosure.getX(),
-            historyArea.getY() - juce::roundToInt(historyDisclosure.getIndicatorBounds().getY())
-        );
-    } else {
-        historyDisclosure.setBounds(actionArea.removeFromRight(HISTORY_HANDLE_WIDTH));
-    }
+    layoutMeterDisclosures(correlationArea, historyArea, area.removeFromTop(CONTROLS_ACTION_HEIGHT));
     const int stripWidth = (area.getWidth() - GAP * static_cast<int>(BAND_COUNT - 1)) / static_cast<int>(BAND_COUNT);
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         bandStrips.at(band)->setBounds(area.removeFromLeft(stripWidth));
@@ -324,8 +304,41 @@ void ImageControlEditor::resized()
     editorState.setProperty(BAND_SECTION_HEIGHT_PROPERTY, bandSectionHeight, nullptr);
 }
 
-/// Centers the triangle over the band strips on their top border while keeping its pointer target clear of editable
-/// values.
+/// Centers the shown correlation and history disclosures on the top borders of their rows,
+/// fills a hidden correlation row with its restore handle,
+/// and puts the hidden history handle at the right end of the band controls action row.
+void ImageControlEditor::layoutMeterDisclosures(
+    const juce::Rectangle<int> correlationArea,
+    const juce::Rectangle<int> historyArea,
+    juce::Rectangle<int> actionArea
+)
+{
+    if (correlationShown) {
+        correlationDisclosure.setBounds(correlationArea
+                                            .withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT)
+                                            .withY(correlationArea.getY()));
+        correlationDisclosure.setTopLeftPosition(
+            correlationDisclosure.getX(),
+            correlationArea.getY() - juce::roundToInt(correlationDisclosure.getIndicatorBounds().getY())
+        );
+    } else {
+        correlationDisclosure.setBounds(correlationArea);
+    }
+    if (historyShown) {
+        historyDisclosure.setBounds(
+            historyArea.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT).withY(historyArea.getY())
+        );
+        historyDisclosure.setTopLeftPosition(
+            historyDisclosure.getX(),
+            historyArea.getY() - juce::roundToInt(historyDisclosure.getIndicatorBounds().getY())
+        );
+    } else {
+        historyDisclosure.setBounds(actionArea.removeFromRight(HISTORY_HANDLE_WIDTH));
+    }
+}
+
+/// Centers the triangle over the band strips on their top border
+/// while keeping its pointer target clear of editable values.
 void ImageControlEditor::layoutBandControlsDisclosure()
 {
     bandControlsDisclosure.setBounds(
@@ -422,6 +435,39 @@ bool ImageControlEditor::synchronizeRestoredLayout()
     return true;
 }
 
+/// Shows or hides the history lanes and opens or collapses the full-band panel from the editor settings,
+/// returning whether either changed.
+/// The shared history clears once nothing draws it, and every history graph redraws after a change.
+bool ImageControlEditor::applyMeterRowSettings(const juce::ValueTree& editorState)
+{
+    const bool showHistory = booleanSetting(editorState, SHOW_STEREO_HISTORY_PROPERTY);
+    const bool showPanel = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
+    if (historyShown == showHistory && fullBandPanelShown == showPanel) {
+        return false;
+    }
+    if (historyShown != showHistory) {
+        historyShown = showHistory;
+        for (const auto& lane : historyLanes) {
+            lane->setVisible(showHistory);
+        }
+    }
+    if (fullBandPanelShown != showPanel) {
+        fullBandPanelShown = showPanel;
+        fullBandPanel->setExpanded(showPanel);
+        if (!showPanel) {
+            fullBandPanel->clearCorrelation();
+        }
+    }
+    if (!historyShown && !fullBandPanelShown) {
+        stereoHistory.clear();
+    }
+    for (const auto& lane : historyLanes) {
+        lane->refresh(historySeconds);
+    }
+    fullBandPanel->refreshHistory(historySeconds);
+    return true;
+}
+
 /// Applies row visibility and compact sizing together so a restored layout cannot overwrite expanded dimensions.
 void ImageControlEditor::applyLayoutSettings()
 {
@@ -446,32 +492,7 @@ void ImageControlEditor::applyLayoutSettings()
             }
         }
     }
-    const bool showHistory = booleanSetting(editorState, SHOW_STEREO_HISTORY_PROPERTY);
-    const bool historyChanged = historyShown != showHistory;
-    if (historyChanged) {
-        historyShown = showHistory;
-        for (const auto& lane : historyLanes) {
-            lane->setVisible(showHistory);
-        }
-    }
-    const bool showPanel = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
-    const bool panelChanged = fullBandPanelShown != showPanel;
-    if (panelChanged) {
-        fullBandPanelShown = showPanel;
-        fullBandPanel->setExpanded(showPanel);
-        if (!showPanel) {
-            fullBandPanel->clearCorrelation();
-        }
-    }
-    if ((historyChanged || panelChanged) && !historyShown && !fullBandPanelShown) {
-        stereoHistory.clear();
-    }
-    if (historyChanged || panelChanged) {
-        for (const auto& lane : historyLanes) {
-            lane->refresh(historySeconds);
-        }
-        fullBandPanel->refreshHistory(historySeconds);
-    }
+    const bool meterRowsChanged = applyMeterRowSettings(editorState);
     const bool compact = booleanSetting(editorState, COMPACT_BAND_CONTROLS_PROPERTY);
     const bool controlsChanged = compactBandControls != compact;
     if (controlsChanged) {
@@ -495,8 +516,7 @@ void ImageControlEditor::applyLayoutSettings()
         shownHidden = hidden;
         applySpectrogramHidden(hidden);
     } else if (
-        toolbarChanged || correlationChanged || historyChanged || panelChanged || controlsChanged || maximizedChanged
-        || restored
+        toolbarChanged || correlationChanged || meterRowsChanged || controlsChanged || maximizedChanged || restored
     )
     {
         if (hidden) {
@@ -505,7 +525,7 @@ void ImageControlEditor::applyLayoutSettings()
             const int height = compactHeight();
             setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
             setSize(std::max(getWidth(), minimumEditorWidth()), height);
-        } else if (historyChanged || panelChanged) {
+        } else if (meterRowsChanged) {
             // Showing the lanes or the panel grows a window smaller than the raised minimum, and that size is saved.
             setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
             setSize(std::max(getWidth(), minimumEditorWidth()), std::max(getHeight(), minimumEditorHeight()));

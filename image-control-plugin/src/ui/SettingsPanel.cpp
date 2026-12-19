@@ -213,7 +213,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     }
     historySpanChoice.onChange = [this] {
         const int selected = historySpanChoice.getSelectedId();
-        if (selected >= 1 && selected <= static_cast<int>(HISTORY_SPAN_CHOICES.size())) {
+        if (selected >= 1 && std::cmp_less_equal(selected, HISTORY_SPAN_CHOICES.size())) {
             state.setProperty(
                 HISTORY_SECONDS_PROPERTY, HISTORY_SPAN_CHOICES.at(static_cast<std::size_t>(selected - 1)), nullptr
             );

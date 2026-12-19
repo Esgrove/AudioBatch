@@ -46,9 +46,11 @@ struct AddedSoundParameter final {
 
 /// Full-band parameters that version-one sound states lack, with the unity gains and Width that leave them unchanged.
 constexpr std::array<AddedSoundParameter, 3> FULL_BAND_SOUND_PARAMETERS {
-    {{.id = FULL_MID_ID, .neutralValue = 0.0F},
-     {.id = FULL_SIDE_ID, .neutralValue = 0.0F},
-     {.id = FULL_WIDTH_ID, .neutralValue = 1.0F}}
+    {
+        {.id = FULL_MID_ID, .neutralValue = 0.0F},
+        {.id = FULL_SIDE_ID, .neutralValue = 0.0F},
+        {.id = FULL_WIDTH_ID, .neutralValue = 1.0F},
+    },
 };
 
 /// Reports whether a parameter id first appears in version-two sound states.
@@ -158,7 +160,7 @@ std::optional<ProcessingSnapshot> processingStateFromXml(
     const juce::AudioProcessorValueTreeState& parameters
 )
 {
-    const auto version = xml.getStringAttribute("version");
+    const auto& version = xml.getStringAttribute("version");
     const bool withoutFullBand = version == juce::String(SOUND_STATE_VERSION_WITHOUT_FULL_BAND);
     if (!xml.hasTagName(SOUND_STATE_TAG) || (version != juce::String(SOUND_STATE_VERSION) && !withoutFullBand)
         || xml.getStringAttribute("plugin") != PLUGIN_IDENTITY || xml.getNumAttributes() != 2)

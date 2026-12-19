@@ -76,6 +76,26 @@ struct ColumnReadings final {
     bool afterGap {false};
 };
 
+/// Areas of one lane paint that map readings to positions.
+struct LaneGeometry final {
+    /// Plot area below the readout header.
+    juce::Rectangle<float> plot;
+    /// Plot area inset vertically, so the extremes of the traces stay visible.
+    juce::Rectangle<float> trace;
+};
+
+/// Trace paths of one lane paint, and whether each continues from the previous column.
+struct LaneTraces final {
+    /// Path through the last correlation of each column.
+    juce::Path correlation;
+    /// Path through the last measured width of each column.
+    juce::Path width;
+    /// Whether the correlation path continues from the previous column.
+    bool correlationOpen {false};
+    /// Whether the width path continues from the previous column.
+    bool widthOpen {false};
+};
+
 /// Horizontal margin, matching the correlation meters above the lanes, in pixels.
 constexpr int LANE_MARGIN {10};
 /// Height of the readout header, in pixels.
@@ -125,6 +145,61 @@ void extendTrace(juce::Path& trace, bool& open, const juce::Point<float> point, 
         trace.startNewSubPath(point);
     }
     open = true;
+}
+
+/// Returns the vertical position of a correlation, from -1 at the bottom to +1 at the top of the trace area.
+float correlationY(const LaneGeometry& geometry, const float value)
+{
+    return geometry.trace.getCentreY() - value * geometry.trace.getHeight() * 0.5F;
+}
+
+/// Returns the vertical position of a measured width, from mono at the bottom to the display maximum at the top.
+float widthY(const LaneGeometry& geometry, const float value)
+{
+    return geometry.trace.getBottom()
+        - std::min(value, HISTORY_WIDTH_DISPLAY_MAX) / HISTORY_WIDTH_DISPLAY_MAX * geometry.trace.getHeight();
+}
+
+/// Paints one column's envelopes and over-range mark, and extends the traces through its last readings.
+/// A column without a reading ends that trace, so the next reading starts a new subpath.
+void paintColumn(
+    juce::Graphics& graphics,
+    const LaneGeometry& geometry,
+    LaneTraces& traces,
+    const ColumnReadings& readings
+)
+{
+    const auto blue = juce::Colour(palette::BLUE);
+    const float x = geometry.plot.getX() + static_cast<float>(readings.column) + 0.5F;
+    if (readings.hasWidth) {
+        if (readings.widthMaximum > readings.widthMinimum) {
+            const float top = widthY(geometry, readings.widthMaximum);
+            graphics.setColour(blue.withAlpha(ENVELOPE_ALPHA));
+            graphics.fillRect(x - 0.5F, top, 1.0F, widthY(geometry, readings.widthMinimum) - top);
+        }
+        if (readings.widthMaximum > HISTORY_WIDTH_DISPLAY_MAX) {
+            graphics.setColour(blue);
+            graphics.fillRect(x - 0.5F, geometry.plot.getY(), 1.0F, OVER_RANGE_MARKER_HEIGHT);
+        }
+        extendTrace(traces.width, traces.widthOpen, {x, widthY(geometry, readings.widthLast)}, readings.afterGap);
+    } else {
+        traces.widthOpen = false;
+    }
+    if (readings.hasCorrelation) {
+        if (readings.correlationMaximum > readings.correlationMinimum) {
+            const float top = correlationY(geometry, readings.correlationMaximum);
+            graphics.setColour(juce::Colour(palette::YELLOW).withAlpha(ENVELOPE_ALPHA));
+            graphics.fillRect(x - 0.5F, top, 1.0F, correlationY(geometry, readings.correlationMinimum) - top);
+        }
+        extendTrace(
+            traces.correlation,
+            traces.correlationOpen,
+            {x, correlationY(geometry, readings.correlationLast)},
+            readings.afterGap
+        );
+    } else {
+        traces.correlationOpen = false;
+    }
 }
 }  // namespace
 
@@ -238,7 +313,7 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
 {
     const auto yellow = juce::Colour(palette::YELLOW);
     const auto blue = juce::Colour(palette::BLUE);
-    auto header = getLocalBounds().reduced(LANE_MARGIN, 2).removeFromTop(HEADER_HEIGHT);
+    const auto header = getLocalBounds().reduced(LANE_MARGIN, 2).removeFromTop(HEADER_HEIGHT);
     graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
     const auto correlation = correlationText();
     const auto width = widthText();
@@ -257,48 +332,10 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     if (source.size() == 0 || columns < 1) {
         return;
     }
-    const auto trace = plot.reduced(0.0F, TRACE_INSET);
-    const auto correlationY
-        = [&trace](const float value) { return trace.getCentreY() - value * trace.getHeight() * 0.5F; };
-    const auto widthY = [&trace](const float value) {
-        return trace.getBottom()
-            - std::min(value, HISTORY_WIDTH_DISPLAY_MAX) / HISTORY_WIDTH_DISPLAY_MAX * trace.getHeight();
-    };
+    const LaneGeometry geometry {.plot = plot, .trace = plot.reduced(0.0F, TRACE_INSET)};
     const double now = history.nowSeconds();
     const double secondsPerPixel = span / static_cast<double>(columns);
-    juce::Path correlationTrace;
-    juce::Path widthTrace;
-    bool correlationOpen = false;
-    bool widthOpen = false;
-    const auto flush = [&](const ColumnReadings& readings) {
-        const float x = plot.getX() + static_cast<float>(readings.column) + 0.5F;
-        if (readings.hasWidth) {
-            if (readings.widthMaximum > readings.widthMinimum) {
-                const float top = widthY(readings.widthMaximum);
-                graphics.setColour(blue.withAlpha(ENVELOPE_ALPHA));
-                graphics.fillRect(x - 0.5F, top, 1.0F, widthY(readings.widthMinimum) - top);
-            }
-            if (readings.widthMaximum > HISTORY_WIDTH_DISPLAY_MAX) {
-                graphics.setColour(blue);
-                graphics.fillRect(x - 0.5F, plot.getY(), 1.0F, OVER_RANGE_MARKER_HEIGHT);
-            }
-            extendTrace(widthTrace, widthOpen, {x, widthY(readings.widthLast)}, readings.afterGap);
-        } else {
-            widthOpen = false;
-        }
-        if (readings.hasCorrelation) {
-            if (readings.correlationMaximum > readings.correlationMinimum) {
-                const float top = correlationY(readings.correlationMaximum);
-                graphics.setColour(yellow.withAlpha(ENVELOPE_ALPHA));
-                graphics.fillRect(x - 0.5F, top, 1.0F, correlationY(readings.correlationMinimum) - top);
-            }
-            extendTrace(
-                correlationTrace, correlationOpen, {x, correlationY(readings.correlationLast)}, readings.afterGap
-            );
-        } else {
-            correlationOpen = false;
-        }
-    };
+    LaneTraces traces;
 
     std::optional<ColumnReadings> current;
     std::optional<double> previousStart;
@@ -311,7 +348,7 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
             = previousStart.has_value() && bucket.startSeconds - *previousStart > GAP_BUCKETS * HISTORY_BUCKET_SECONDS;
         previousStart = bucket.startSeconds;
         if (current.has_value() && (current->column != column || afterGap)) {
-            flush(*current);
+            paintColumn(graphics, geometry, traces, *current);
             current.reset();
         }
         if (!current.has_value()) {
@@ -320,13 +357,13 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
         accumulate(*current, bucket);
     }
     if (current.has_value()) {
-        flush(*current);
+        paintColumn(graphics, geometry, traces, *current);
     }
     const juce::PathStrokeType stroke(TRACE_THICKNESS, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     graphics.setColour(blue);
-    graphics.strokePath(widthTrace, stroke);
+    graphics.strokePath(traces.width, stroke);
     graphics.setColour(yellow);
-    graphics.strokePath(correlationTrace, stroke);
+    graphics.strokePath(traces.correlation, stroke);
 }
 
 /// Returns the plot area below the readout header.

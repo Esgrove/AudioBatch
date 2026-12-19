@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -26,7 +27,7 @@ constexpr int LEGAL_VALUE_STEPS {1'000'000};
 constexpr double OUT_OF_RANGE_SHARE {0.001};
 
 /// One way to damage a single entry of an otherwise valid sound snapshot.
-enum class SnapshotDamage {
+enum class SnapshotDamage : std::uint8_t {
     missing,
     duplicate,
     belowRange,
@@ -34,11 +35,13 @@ enum class SnapshotDamage {
 };
 
 /// Full-band parameters that version-two sound states add, with the neutral plain values version one implies.
-const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {{
-    {FULL_MID_ID, 0.0F},
-    {FULL_SIDE_ID, 0.0F},
-    {FULL_WIDTH_ID, 1.0F},
-}};
+const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {
+    {
+        {FULL_MID_ID, 0.0F},
+        {FULL_SIDE_ID, 0.0F},
+        {FULL_WIDTH_ID, 1.0F},
+    },
+};
 
 /// Captures public state APIs once from the first synchronous parameter notification during host restore.
 class RestoreSnapshotListener final : public juce::AudioProcessorValueTreeState::Listener
@@ -411,7 +414,7 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     auto sound = captureProcessingState(processor.getParameters());
     sound.at(midGainParameterId(1)) = -6.0F;
     sound.at(widthParameterId(2)) = 0.4F;
-    auto xml = processingStateToXml(sound);
+    const auto xml = processingStateToXml(sound);
     ASSERT_NE(xml, nullptr);
     EXPECT_EQ(xml->getStringAttribute("version"), "2");
     for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
@@ -419,18 +422,21 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     }
     xml->setAttribute("version", 1);
     const auto parsed = processingStateFromXml(*xml, processor.getParameters());
-    ASSERT_TRUE(parsed.has_value());
-    EXPECT_EQ(parsed->size(), sound.size());
-    for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
-        EXPECT_TRUE(juce::exactlyEqual(parsed->at(parameterId), neutral));
+    if (!parsed.has_value()) {
+        FAIL() << "A version-one sound state without full-band parameters must load";
     }
-    EXPECT_TRUE(juce::exactlyEqual(parsed->at(midGainParameterId(1)), -6.0F));
-    EXPECT_TRUE(juce::exactlyEqual(parsed->at(widthParameterId(2)), 0.4F));
+    const auto& restored = parsed.value();
+    EXPECT_EQ(restored.size(), sound.size());
+    for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
+        EXPECT_TRUE(juce::exactlyEqual(restored.at(parameterId), neutral));
+    }
+    EXPECT_TRUE(juce::exactlyEqual(restored.at(midGainParameterId(1)), -6.0F));
+    EXPECT_TRUE(juce::exactlyEqual(restored.at(widthParameterId(2)), 0.4F));
 
     // Version two must carry every full-band parameter, and version one may carry none of them.
     xml->setAttribute("version", 2);
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
-    auto mixed = processingStateToXml(sound);
+    const auto mixed = processingStateToXml(sound);
     mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_SIDE_ID), true);
     mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_WIDTH_ID), true);
     mixed->setAttribute("version", 1);
@@ -444,7 +450,7 @@ TEST(ProcessingStateProperties, VersionOneSnapshotsMigrateToNeutralFullBandValue
     const auto& parameters = processor.getParameters();
     EXPECT_TRUE(rc::check([&parameters] {
         auto snapshot = generateLegalSnapshot(parameters);
-        auto xml = processingStateToXml(snapshot);
+        const auto xml = processingStateToXml(snapshot);
         RC_ASSERT(xml != nullptr);
         for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
             xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);

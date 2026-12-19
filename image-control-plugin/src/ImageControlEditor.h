@@ -91,6 +91,7 @@ private:
     [[nodiscard]] int minimumEditorHeight() const;
     [[nodiscard]] int minimumEditorWidth() const;
     [[nodiscard]] int settingsPanelHeight() const;
+    [[nodiscard]] bool applyMeterRowSettings(const juce::ValueTree& editorState);
     [[nodiscard]] bool synchronizeRestoredLayout();
     [[nodiscard]] double persistenceSeconds() const;
 
@@ -101,6 +102,11 @@ private:
     void configureHeaderIcons();
     void layoutBandControlsDisclosure();
     void layoutHeader(juce::Rectangle<int> header);
+    void layoutMeterDisclosures(
+        juce::Rectangle<int> correlationArea,
+        juce::Rectangle<int> historyArea,
+        juce::Rectangle<int> actionArea
+    );
     void measureFramesPerSecond(double elapsed);
     void openKeyboardShortcuts();
     void openSettings();

@@ -12,6 +12,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ui/BandStrip.h"
+#include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
 #include "ui/ImageControlLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
@@ -19,6 +20,7 @@
 #include "ui/SpectrogramParticles.h"
 #include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
+#include "ui/StereoHistoryLane.h"
 
 #include <algorithm>
 #include <array>
@@ -539,8 +541,8 @@ void ImageControlEditor::updateCorrelationMonitoring()
     }
 }
 
-/// Feeds the final-output peaks to the full-band meters, then the latest correlation and width readings
-/// to the shown meters and history lanes,
+/// Feeds the final-output peaks to the full-band meters,
+/// then the latest correlation and width readings to the shown meters and history lanes,
 /// clearing their presentation history first when the processor's monitoring generation changed.
 /// Runs on the message thread once per display refresh with the seconds since the previous refresh.
 void ImageControlEditor::updateMeterDisplays(const double elapsed)

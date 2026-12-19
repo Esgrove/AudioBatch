@@ -49,11 +49,11 @@ inline juce::Button* buttonWithText(const juce::Component& parent, const juce::S
     while (!pending.empty()) {
         auto* child = pending.back();
         pending.pop_back();
-        if (auto* button = dynamic_cast<juce::Button*>(child); button != nullptr && button->getButtonText() == text) {
-            return button;
-        }
         for (auto* nested : child->getChildren()) {
             pending.push_back(nested);
+        }
+        if (auto* button = dynamic_cast<juce::Button*>(child); button != nullptr && button->getButtonText() == text) {
+            return button;
         }
     }
     return nullptr;

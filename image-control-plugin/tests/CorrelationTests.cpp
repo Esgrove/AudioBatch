@@ -615,7 +615,13 @@ TEST(FullBandMeter, ReadingsFollowTheFullBandStageWithoutChangingPcm)
         float side;
         float width;
     };
-    constexpr std::array<Setting, 3> settings {{{1.0F, 1.0F, 1.0F}, {1.0F, 1.0F, 0.5F}, {1.0F, 0.0F, 1.0F}}};
+    constexpr std::array<Setting, 3> settings {
+        {
+            {.mid = 1.0F, .side = 1.0F, .width = 1.0F},
+            {.mid = 1.0F, .side = 1.0F, .width = 0.5F},
+            {.mid = 1.0F, .side = 0.0F, .width = 1.0F},
+        },
+    };
     std::array<StereoReading, settings.size()> readings {};
     for (std::size_t index = 0; index < settings.size(); ++index) {
         const auto& setting = settings.at(index);
@@ -667,13 +673,19 @@ TEST(MidSidePeaks, MeasureTheFinalOutputAfterMonoAndResetWhenRead)
 {
     constexpr int blockSize {256};
     constexpr int blocks {64};
-    const auto sine = makeSine(1000.0, 0.5F, static_cast<std::size_t>(blockSize * blocks));
+    const auto sine = makeSine(1000.0, 0.5F, static_cast<std::size_t>(blockSize) * static_cast<std::size_t>(blocks));
     const auto render = [&sine](ImageControlProcessor& processor) {
         juce::AudioBuffer<float> block(2, blockSize);
         juce::MidiBuffer midi;
         for (int pass = 0; pass < blocks; ++pass) {
             for (int sample = 0; sample < blockSize; ++sample) {
-                block.setSample(0, sample, sine[static_cast<std::size_t>(pass * blockSize + sample)]);
+                block.setSample(
+                    0,
+                    sample,
+                    sine
+                        [(static_cast<std::size_t>(pass) * static_cast<std::size_t>(blockSize))
+                         + static_cast<std::size_t>(sample)]
+                );
                 block.setSample(1, sample, 0.0F);
             }
             processor.processBlock(block, midi);

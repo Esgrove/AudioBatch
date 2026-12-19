@@ -1,5 +1,6 @@
-/// Declares MeterDisplayTestAccess, which drives the editor's meter, history, and peak displays
-/// with injected elapsed time for the history lane and full-band panel tests.
+/// Declares MeterDisplayTestAccess,
+/// which drives the editor's meter, history, and peak displays with injected elapsed time for the history lane
+/// and full-band panel tests.
 
 #pragma once
 

@@ -1,5 +1,5 @@
-/// Declares StereoHistory, the message-thread record of recent correlation and measured width
-/// for each band and the full-band sum, which the history lanes draw.
+/// Declares StereoHistory, the message-thread record of recent correlation
+/// and measured width for each band and the full-band sum, which the history lanes draw.
 /// It is bounded to the longest selectable span, advanced by elapsed seconds, and never serialized.
 
 #pragma once

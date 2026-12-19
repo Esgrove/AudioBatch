@@ -1,5 +1,5 @@
-/// Declares StereoHistoryLane, a read-only graph of one meter's recent correlation and measured width
-/// from the editor's StereoHistory, with the latest values as readouts in its header.
+/// Declares StereoHistoryLane, a read-only graph of one meter's recent correlation
+/// and measured width from the editor's StereoHistory, with the latest values as readouts in its header.
 
 #pragma once
 

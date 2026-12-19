@@ -1,6 +1,7 @@
 /// Tests the history lanes in the real editor: readouts and accessibility, the hidden default,
 /// column alignment and height rules, persisted settings, and metering while only the lanes are shown.
 
+#include "dsp/BandCorrelation.h"
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
@@ -22,7 +23,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <vector>
 
 namespace esgrove::image_control::test
 {
@@ -36,7 +36,7 @@ constexpr std::array BAND_NAMES {"Low", "Low Mid", "High Mid", "High"};
 /// Returns the strip that holds a band's Mid slider.
 juce::Component* stripOf(const ImageControlEditor& editor, const std::size_t band)
 {
-    auto* mid = childWithTitle(editor, juce::String(BAND_NAMES.at(band)) + " Mid");
+    const auto* mid = childWithTitle(editor, juce::String(BAND_NAMES.at(band)) + " Mid");
     return mid != nullptr ? mid->getParentComponent() : nullptr;
 }
 

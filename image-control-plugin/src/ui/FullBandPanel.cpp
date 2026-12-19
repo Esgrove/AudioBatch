@@ -2,14 +2,20 @@
 
 #include "ui/FullBandPanel.h"
 
+#include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "ui/BandStrip.h"
+#include "ui/HistoryAttachments.h"
 #include "ui/ImageControlLookAndFeel.h"
+#include "ui/StereoHistory.h"
+#include "ui/StereoHistoryLane.h"
 #include <initializer_list>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 
 namespace esgrove::image_control
 {
@@ -66,6 +72,13 @@ constexpr int ROW_GAP {6};
 constexpr int TEXT_BOX_WIDTH {78};
 /// Height of the value boxes, matching the band strips, in pixels.
 constexpr int TEXT_BOX_HEIGHT {22};
+/// Inset of the chevron inside its square title cell, horizontally and vertically, in pixels.
+constexpr int CHEVRON_INSET_X {6};
+constexpr int CHEVRON_INSET_Y {4};
+/// Gap between a horizontal meter and its readout, in pixels.
+constexpr float READOUT_GAP {4.0F};
+/// Outline thickness of the chevron, in pixels.
+constexpr float CHEVRON_OUTLINE {1.5F};
 /// Width of a rail meter, in pixels.
 constexpr int RAIL_METER_WIDTH {6};
 /// Width of the readout beside a horizontal peak meter, in pixels.
@@ -82,7 +95,8 @@ constexpr double WIDTH_WHEEL_STEP {0.01};
 /// Converts a linear peak to dBFS, negative infinity for silence or invalid input.
 float peakDecibels(const float peak)
 {
-    return std::isfinite(peak) && peak > 0.0F ? 20.0F * std::log10(peak) : -std::numeric_limits<float>::infinity();
+    constexpr float silent = -std::numeric_limits<float>::infinity();
+    return std::isfinite(peak) ? juce::Decibels::gainToDecibels(peak, silent) : silent;
 }
 
 /// Returns a chevron pointing left, toward opening, or right, toward closing.
@@ -217,7 +231,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
         graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
         graphics.setColour(juce::Colour(over ? palette::ORANGE : palette::GREY_MIDDLE_LIGHT));
         graphics.drawText(readoutText() + " dB", text, juce::Justification::centredRight);
-        area.removeFromRight(4.0F);
+        area.removeFromRight(READOUT_GAP);
     }
     const bool vertical = area.getHeight() > area.getWidth();
     const auto track = vertical ? area : area.withSizeKeepingCentre(area.getWidth(), std::min(area.getHeight(), 6.0F));
@@ -228,10 +242,10 @@ void PeakMeter::paint(juce::Graphics& graphics)
     };
     const float zero = proportion(0.0F);
     const float filled = std::isfinite(level) ? proportion(level) : 0.0F;
-    const auto span = [&track, vertical](const float from, const float to) {
+    const auto span = [&track, vertical](const float start, const float end) {
         return vertical
-            ? track.withTrimmedTop(track.getHeight() * (1.0F - to)).withTrimmedBottom(track.getHeight() * from)
-            : track.withTrimmedLeft(track.getWidth() * from).withTrimmedRight(track.getWidth() * (1.0F - to));
+            ? track.withTrimmedTop(track.getHeight() * (1.0F - end)).withTrimmedBottom(track.getHeight() * start)
+            : track.withTrimmedLeft(track.getWidth() * start).withTrimmedRight(track.getWidth() * (1.0F - end));
     };
     if (filled > 0.0F) {
         graphics.setColour(juce::Colour(palette::BLUE));
@@ -288,7 +302,7 @@ FullBandPanel::FullBandPanel(
         juce::Colour(palette::GREY_SUPER_LIGHT),
         juce::Colour(palette::GREY_LIGHT)
     );
-    chevron.setOutline(juce::Colour(palette::GREY_MIDDLE_LIGHT), 1.5F);
+    chevron.setOutline(juce::Colour(palette::GREY_MIDDLE_LIGHT), CHEVRON_OUTLINE);
     chevron.onClick = [this] {
         if (onToggle) {
             onToggle();
@@ -444,7 +458,7 @@ void FullBandPanel::resized()
 {
     if (!open) {
         auto area = getLocalBounds().reduced(0, MARGIN / 2);
-        chevron.setBounds(area.removeFromTop(TITLE_HEIGHT).reduced(6, 4));
+        chevron.setBounds(area.removeFromTop(TITLE_HEIGHT).reduced(CHEVRON_INSET_X, CHEVRON_INSET_Y));
         area.removeFromTop(ROW_GAP);
         area.removeFromBottom(MARGIN / 2);
         const int metersWidth = RAIL_METER_WIDTH * 2 + 2;
@@ -455,7 +469,7 @@ void FullBandPanel::resized()
     }
     auto area = getLocalBounds().reduced(MARGIN);
     auto title = area.removeFromTop(TITLE_HEIGHT);
-    chevron.setBounds(title.removeFromRight(TITLE_HEIGHT).reduced(6, 4));
+    chevron.setBounds(title.removeFromRight(TITLE_HEIGHT).reduced(CHEVRON_INSET_X, CHEVRON_INSET_Y));
     titleLabel.setBounds(title);
     area.removeFromTop(ROW_GAP);
     const auto sliderRow = [&area](ControlSlider& slider, juce::Label& label) {

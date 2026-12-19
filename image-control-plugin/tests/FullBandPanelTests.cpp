@@ -1,7 +1,9 @@
-/// Tests the full-band inspector: peak meter ballistics from injected time, the rail and panel bounds beside
-/// every other section, minimum width handling, slider attachment with undo and redo,
-/// the history lane threshold, persisted settings, accessibility names, and live metering.
+/// Tests the full-band inspector:
+/// peak meter ballistics from injected time, the rail and panel bounds beside every other section,
+/// minimum width handling, slider attachment with undo and redo, the history lane threshold,
+/// persisted settings, accessibility names, and live metering.
 
+#include "dsp/BandCorrelation.h"
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
@@ -13,6 +15,7 @@
 #include "ui/FullBandPanel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
+#include "ui/StereoHistoryLane.h"
 
 #include <gtest/gtest.h>
 
@@ -120,11 +123,13 @@ TEST(PeakMeter, BallisticsRiseInstantlyHoldThenReleaseFromElapsedTime)
 TEST(FullBandPanel, RailAndPanelTakeTheRightSideBesideEverySection)
 {
     for (const auto* property :
-         {static_cast<const char*>(nullptr),
-          HIDE_SPECTROGRAM_PROPERTY,
-          COMPACT_BAND_CONTROLS_PROPERTY,
-          SHOW_STEREO_HISTORY_PROPERTY,
-          MAXIMIZE_SPECTROGRAM_PROPERTY})
+         {
+             static_cast<const char*>(nullptr),
+             HIDE_SPECTROGRAM_PROPERTY,
+             COMPACT_BAND_CONTROLS_PROPERTY,
+             SHOW_STEREO_HISTORY_PROPERTY,
+             MAXIMIZE_SPECTROGRAM_PROPERTY,
+         })
     {
         for (const bool open : {false, true}) {
             SCOPED_TRACE(juce::String(property != nullptr ? property : "defaults") + (open ? " open" : " rail"));
@@ -220,9 +225,11 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
         float neutral;
     };
     for (const auto& [title, parameter, value, neutral] :
-         {Edit {"Full band Mid", FULL_MID_ID, -3.0, 0.0F},
-          Edit {"Full band Side", FULL_SIDE_ID, 4.5, 0.0F},
-          Edit {"Full band Width", FULL_WIDTH_ID, 0.6, 1.0F}})
+         {
+             Edit {.title = "Full band Mid", .parameter = FULL_MID_ID, .value = -3.0, .neutral = 0.0F},
+             Edit {.title = "Full band Side", .parameter = FULL_SIDE_ID, .value = 4.5, .neutral = 0.0F},
+             Edit {.title = "Full band Width", .parameter = FULL_WIDTH_ID, .value = 0.6, .neutral = 1.0F},
+         })
     {
         SCOPED_TRACE(title);
         auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(editor, title));
@@ -300,7 +307,7 @@ TEST(FullBandPanel, SettingsAndOlderStatesControlThePersistedVisibility)
     EXPECT_TRUE(booleanSetting(state, SHOW_FULL_BAND_PANEL_PROPERTY));
     settings.resetDisplayAppearance();
     EXPECT_TRUE(booleanSetting(state, SHOW_FULL_BAND_PANEL_PROPERTY));
-    ImageControlEditor editor(restored);
+    const ImageControlEditor editor(restored);
     EXPECT_TRUE(panelOf(editor).isExpanded());
 }
 
@@ -320,13 +327,15 @@ TEST(FullBandPanel, ControlsAndMetersHaveAccessibleNamesInEachState)
     clickChevron(editor);
     EXPECT_EQ(chevron->getTitle(), "Hide full band controls");
     for (const auto* title :
-         {"Full band Mid",
-          "Full band Side",
-          "Full band Width",
-          "Full band Mid peak",
-          "Full band Side peak",
-          "Full band correlation",
-          "Full band stereo history"})
+         {
+             "Full band Mid",
+             "Full band Side",
+             "Full band Width",
+             "Full band Mid peak",
+             "Full band Side peak",
+             "Full band correlation",
+             "Full band stereo history",
+         })
     {
         auto* control = childWithTitle(editor, title);
         ASSERT_NE(control, nullptr) << title;

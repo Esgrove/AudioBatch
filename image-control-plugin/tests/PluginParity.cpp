@@ -231,7 +231,7 @@ ParameterMap mapParameters(
     if (!rust) {
         for (const auto& extra : CPP_ONLY_PARAMETERS) {
             int matches = 0;
-            for (auto* parameter : instance.getParameters()) {
+            for (const auto* parameter : instance.getParameters()) {
                 if (parameter->getName(100).toStdString() == extra.name) {
                     const auto plain = readPlain(parameter->getCurrentValueAsText(), Kind::gain);
                     require(

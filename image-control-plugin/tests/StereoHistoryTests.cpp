@@ -141,7 +141,7 @@ TEST(StereoHistory, InvalidStepsAndExplicitClearsForgetEverything)
 
 TEST(StereoHistory, LongRunsAtHighRefreshRatesStayWithinTheirCapacity)
 {
-    static_assert(sizeof(StereoHistory) < 256 * 1024, "History must stay a small fixed allocation");
+    static_assert(sizeof(StereoHistory) < std::size_t {256} * 1024, "History must stay a small fixed allocation");
     StereoHistory history;
     for (int frame = 0; frame < static_cast<int>(10.0 * MAX_HISTORY_SECONDS / FRAME_SECONDS); ++frame) {
         pushAll(history, frame % 2 == 0 ? 0.5F : -0.5F, 1.0F, FRAME_SECONDS);
