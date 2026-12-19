@@ -62,6 +62,7 @@ fn later_offsets_keep_the_current_partition_exact() {
 fn unchanged_controls_with_offsets_stay_exact() {
     let mut offset = MultibandImager::new(48_000.0).expect("imager");
     let mut reference = MultibandImager::new(48_000.0).expect("imager");
+    assert!(reference.set_full_band(1.0, 1.0, 1.0));
     offset.reset();
     reference.reset();
     let offsets = ControlOffsets {
@@ -71,11 +72,14 @@ fn unchanged_controls_with_offsets_stay_exact() {
         width: 7,
         delta: 300,
         mono: 0,
+        full_band_mid: 53,
+        full_band_side: 211,
     };
     for index in 0..offset.latency_samples() + 1024 {
         if index % 64 == 0 {
             offset.set_controls_at([BandControls::default(); 4], &offsets);
             assert!(offset.set_output_controls_at(1.0, 1.0, false, &offsets));
+            assert!(offset.set_full_band_at(1.0, 1.0, 1.0, &offsets));
         }
         let phase = index as f32;
         let frame = [(phase * 0.02).sin() * 0.5, (phase * 0.007).cos() * 0.25];

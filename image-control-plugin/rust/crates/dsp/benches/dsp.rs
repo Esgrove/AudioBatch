@@ -37,6 +37,9 @@ fn configure(imager: &mut Imager, scenario: Scenario) {
             shared.set_band_parameter(band, field, value as f32);
         }
     }
+    for (field, value) in scenario.full_band().into_iter().enumerate() {
+        shared.set_full_band_parameter(field, value as f32);
+    }
     let gain = if scenario == Scenario::Gains { 0.8 } else { 1.0 };
     shared.set_parameters(Parameters::new(gain, 1.0).expect("finite benchmark controls"));
     shared.set_bypass(scenario == Scenario::Bypass);

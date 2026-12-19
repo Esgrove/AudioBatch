@@ -23,6 +23,7 @@ pub enum Scenario {
     Mono,
     Solo,
     MonoInput,
+    FullBand,
 }
 
 impl SignalKind {
@@ -88,7 +89,7 @@ impl SignalKind {
 
 impl Scenario {
     /// Enumerates the same sound cases for both benchmark tiers.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Neutral,
         Self::Width,
         Self::Pan,
@@ -99,6 +100,7 @@ impl Scenario {
         Self::Mono,
         Self::Solo,
         Self::MonoInput,
+        Self::FullBand,
     ];
 
     /// Returns a stable benchmark name, also accepted by the packaged host CLI.
@@ -114,6 +116,7 @@ impl Scenario {
             Self::Mono => "mono",
             Self::Solo => "solo",
             Self::MonoInput => "mono-input",
+            Self::FullBand => "full-band",
         }
     }
 
@@ -132,7 +135,7 @@ impl Scenario {
         if matches!(self, Self::Width) || active {
             values[2] = if band.is_multiple_of(2) { 0.2 } else { 0.75 };
         }
-        if matches!(self, Self::Pan) || active {
+        if matches!(self, Self::Pan | Self::FullBand) || active {
             values[4] = if band.is_multiple_of(2) { 0.3 } else { 0.7 };
         }
         if matches!(self, Self::Gains) || active {
@@ -147,6 +150,16 @@ impl Scenario {
             values[5] = 1.0;
         }
         values
+    }
+
+    /// Returns normalized full-band Mid, Side, and Width, active only in the full-band case.
+    /// Its bands are panned, so the stage measures the Mid/Side round trip of a panned sum.
+    pub const fn full_band(self) -> [f64; 3] {
+        if matches!(self, Self::FullBand) {
+            [0.8, 0.78, 0.65]
+        } else {
+            [5.0 / 6.0, 5.0 / 6.0, 0.5]
+        }
     }
 }
 

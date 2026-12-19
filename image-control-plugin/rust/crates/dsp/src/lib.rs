@@ -39,6 +39,10 @@ pub use worker::{AnalysisShutdown, AnalysisUpdate, AnalysisWorker};
 
 /// Fixed transport capacity, independent of the host's block size.
 const ANALYZER_CAPACITY: usize = 32_768;
+/// Normalized unity gain of the -60 to +12 dB band and full-band gain ranges.
+const NEUTRAL_GAIN_NORMALIZED: f32 = 60.0 / 72.0;
+/// Normalized neutral full-band Mid, Side, and Width.
+const NEUTRAL_FULL_BAND: [f32; 3] = [NEUTRAL_GAIN_NORMALIZED, NEUTRAL_GAIN_NORMALIZED, 0.5];
 
 /// Finite plain-unit controls persisted independently of any GUI or plugin framework.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -55,6 +59,8 @@ pub struct SharedState {
     gain: AtomicU32,
     width: AtomicU32,
     bands: [[AtomicU32; 6]; 4],
+    /// Normalized full-band Mid, Side, and Width, in that stable order.
+    full_band: [AtomicU32; 3],
     crossovers: [AtomicU32; 3],
     bypass: AtomicBool,
     delta: AtomicBool,
@@ -144,6 +150,24 @@ impl SharedState {
         {
             slot.store(normalized.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         }
+    }
+
+    /// Publishes a finite normalized full-band field. Unknown indices and non-finite automation are ignored.
+    /// Fields are Mid, Side, and Width in that stable order, with the band Mid, Side, and Width ranges.
+    pub fn set_full_band_parameter(&self, field: usize, normalized: f32) {
+        if normalized.is_finite()
+            && let Some(slot) = self.full_band.get(field)
+        {
+            slot.store(normalized.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Returns the finite normalized full-band Mid, Side, and Width for detached control publication.
+    #[must_use]
+    pub fn full_band_parameters(&self) -> [f32; 3] {
+        self.full_band
+            .each_ref()
+            .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
     }
 
     /// Publishes a bounded crossover frequency without designing or allocating kernels on the caller.
@@ -247,6 +271,7 @@ impl Imager {
                 bands: std::array::from_fn(|_| {
                     [60.0_f32 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0].map(|value| AtomicU32::new(value.to_bits()))
                 }),
+                full_band: NEUTRAL_FULL_BAND.map(|value| AtomicU32::new(value.to_bits())),
                 crossovers: [100.0_f32, 500.0, 5000.0].map(|value| AtomicU32::new(value.to_bits())),
                 bypass: AtomicBool::new(false),
                 delta: AtomicBool::new(false),
@@ -502,18 +527,9 @@ impl Imager {
                         .band_parameters(band)
                         .unwrap_or([60.0 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0]);
                 let [mid, side, width, recover, pan, solo] = fields;
-                let gain = |value: f32| {
-                    if value <= 0.0 {
-                        0.0
-                    } else if value.to_bits() == (60.0_f32 / 72.0).to_bits() {
-                        1.0
-                    } else {
-                        10.0_f32.powf(72.0_f32.mul_add(value, -60.0) / 20.0)
-                    }
-                };
                 BandControls::new(
-                    gain(mid),
-                    gain(side),
+                    normalized_gain(mid),
+                    normalized_gain(side),
                     width * 2.0,
                     recover * 2.0,
                     pan.mul_add(2.0, -1.0),
@@ -525,6 +541,16 @@ impl Imager {
                 Some(offsets) => multiband.set_controls_at(controls, offsets),
                 None => multiband.set_controls(controls),
             }
+            let [full_mid, full_side, full_width] = if bypass {
+                [1.0; 3]
+            } else {
+                let [mid, side, width] = self.shared.full_band_parameters();
+                [normalized_gain(mid), normalized_gain(side), width * 2.0]
+            };
+            let _ = match offsets {
+                Some(offsets) => multiband.set_full_band_at(full_mid, full_side, full_width, offsets),
+                None => multiband.set_full_band(full_mid, full_side, full_width),
+            };
             let _ = multiband.set_crossovers(self.shared.crossovers());
         }
     }
@@ -606,6 +632,18 @@ impl Ramp {
             };
         }
         self.current
+    }
+}
+
+/// Converts a normalized band or full-band gain to a linear gain over the -60 to +12 dB range.
+/// Zero is silence, and the neutral value maps to exactly unity so neutral settings stay bit-exact.
+fn normalized_gain(value: f32) -> f32 {
+    if value <= 0.0 {
+        0.0
+    } else if value.to_bits() == NEUTRAL_GAIN_NORMALIZED.to_bits() {
+        1.0
+    } else {
+        10.0_f32.powf(72.0_f32.mul_add(value, -60.0) / 20.0)
     }
 }
 

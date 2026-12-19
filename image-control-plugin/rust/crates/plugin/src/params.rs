@@ -505,6 +505,8 @@ impl ParameterOffsets {
             width: bypass,
             delta: self.get(DELTA_PARAMETER).max(bypass),
             mono: self.get(MONO_PARAMETER),
+            full_band_mid: bypass,
+            full_band_side: bypass,
         }
     }
 }

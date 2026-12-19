@@ -40,6 +40,10 @@ pub struct ControlOffsets {
     pub delta: u32,
     /// Final mono fold, which `Imager` applies after the bands.
     pub mono: u32,
+    /// Full-band Mid gain.
+    pub full_band_mid: u32,
+    /// Full-band Side scale, the product of the full-band Side gain and Width.
+    pub full_band_side: u32,
 }
 
 /// Streaming audio-thread processor with fixed buffers and background crossover replacement.
@@ -51,6 +55,10 @@ pub struct MultibandImager {
     mid_convolver: PartitionedConvolver,
     side_convolver: PartitionedConvolver,
     controls: [BandRamps; 4],
+    /// Linear Mid gain of the band sum, before output gain and Delta.
+    full_band_mid: ControlRamp,
+    /// Linear Side scale of the band sum, the full-band Side gain times the full-band Width.
+    full_band_side: ControlRamp,
     output_gain: ControlRamp,
     output_width: ControlRamp,
     delta: ControlRamp,
@@ -208,6 +216,8 @@ impl MultibandImager {
             mid_convolver,
             side_convolver,
             controls: [BandRamps::new(); 4],
+            full_band_mid: ControlRamp::new(1.0),
+            full_band_side: ControlRamp::new(1.0),
             output_gain: ControlRamp::new(1.0),
             output_width: ControlRamp::new(1.0),
             delta: ControlRamp::new(0.0),
@@ -293,6 +303,33 @@ impl MultibandImager {
             .set_target_after(width, self.ramp_samples, position + offsets.width);
         self.delta
             .set_target_after(f32::from(delta), self.ramp_samples, position + offsets.delta);
+        true
+    }
+
+    /// Sets the linear full-band Mid gain, Side gain, and Width that act on the band sum before output gain and Delta.
+    /// Side and Width both scale the summed Side, so they glide as one product over the 20 ms ramp.
+    /// Returns false for non-finite or out-of-range values, gains outside [0, 16] or Width outside [0, 2],
+    /// retaining every previous target.
+    pub fn set_full_band(&mut self, mid_gain: f32, side_gain: f32, width: f32) -> bool {
+        if !valid_full_band(mid_gain, side_gain, width) {
+            return false;
+        }
+        self.full_band_mid.set_target(mid_gain, self.ramp_samples);
+        self.full_band_side.set_target(side_gain * width, self.ramp_samples);
+        true
+    }
+
+    /// Sets full-band targets that begin to ramp at their offsets within the current host block,
+    /// with the same validation as `set_full_band`.
+    pub fn set_full_band_at(&mut self, mid_gain: f32, side_gain: f32, width: f32, offsets: &ControlOffsets) -> bool {
+        if !valid_full_band(mid_gain, side_gain, width) {
+            return false;
+        }
+        let position = self.block_position as u32;
+        self.full_band_mid
+            .set_target_after(mid_gain, self.ramp_samples, position + offsets.full_band_mid);
+        self.full_band_side
+            .set_target_after(side_gain * width, self.ramp_samples, position + offsets.full_band_side);
         true
     }
 
@@ -395,7 +432,13 @@ impl MultibandImager {
         for ramps in &mut self.controls {
             ramps.settle();
         }
-        for ramp in [&mut self.output_gain, &mut self.output_width, &mut self.delta] {
+        for ramp in [
+            &mut self.full_band_mid,
+            &mut self.full_band_side,
+            &mut self.output_gain,
+            &mut self.output_width,
+            &mut self.delta,
+        ] {
             *ramp = ControlRamp::new(ramp.final_target());
         }
         self.block_position = 0;
@@ -459,6 +502,11 @@ impl MultibandImager {
         self.worker.failed()
     }
 
+    /// Tests whether the full-band stage stays at unity through the next partition, ignoring its Side for mono input.
+    const fn full_band_neutral(&self, stereo: bool) -> bool {
+        self.full_band_mid.settled_at(1.0) && (!stereo || self.full_band_side.settled_at(1.0))
+    }
+
     /// Advances shared histories and computes the next partition with one coherent crossover handoff.
     #[expect(
         clippy::manual_midpoint,
@@ -486,6 +534,7 @@ impl MultibandImager {
             .take()
             .or_else(|| if self.offline { None } else { self.worker.take_ready() });
         let neutral = self.controls.iter().all(|ramps| ramps.neutral(stereo))
+            && self.full_band_neutral(stereo)
             && self.output_gain.settled_at(1.0)
             && (!stereo || self.output_width.settled_at(1.0))
             && (self.delta.settled_at(0.0) || self.delta.settled_at(1.0));
@@ -520,6 +569,8 @@ impl MultibandImager {
             }
             // Settled ramps stay unchanged. A retarget pending for a later partition counts down its delay.
             for _ in 0..PARTITION_SIZE {
+                self.full_band_mid.next();
+                self.full_band_side.next();
                 self.output_gain.next();
                 self.output_width.next();
                 self.delta.next();
@@ -658,7 +709,11 @@ impl MultibandImager {
     )]
     fn mix_partition(&mut self, stereo: bool, recovering: bool) {
         let centered = self.controls.iter().all(|ramps| ramps.pan.settled_at(0.0));
-        let neutral_output = self.output_gain.settled_at(1.0)
+        // A panned sum skips the full-band Mid/Side round trip only while the stage stays at unity
+        // for the whole partition, since converting a panned sum to Mid/Side and back is not bit-exact.
+        let full_band_neutral = self.full_band_neutral(stereo);
+        let neutral_output = full_band_neutral
+            && self.output_gain.settled_at(1.0)
             && (!stereo || self.output_width.settled_at(1.0))
             && (self.delta.settled_at(0.0) || self.delta.settled_at(1.0));
         for ((destination, reference), data) in self.output.iter_mut().zip(&mut self.reference).zip(&self.partition) {
@@ -716,18 +771,27 @@ impl MultibandImager {
                     right_sum += left.mul_add(to_right, right * (1.0 - to_left));
                 }
             }
+            let full_band_mid = self.full_band_mid.next();
+            let full_band_side = self.full_band_side.next();
             let gain = self.output_gain.next();
             let width = self.output_width.next();
             let delta = self.delta.next();
             *destination = if neutral_output && unsoloed && self.controls.iter().all(|ramps| ramps.neutral(stereo)) {
                 [dry_left, if stereo { dry_right } else { dry_left }]
             } else if !stereo {
-                [mid_sum; 2]
+                // Mono input has no Side, so only the full-band Mid acts. Multiplying by its unity value is exact.
+                [mid_sum * full_band_mid; 2]
             } else if centered {
-                let mid = if recovering { mid_sum + recovered_sum } else { mid_sum };
-                [mid + side_sum, mid - side_sum]
-            } else {
+                // The centred sum is already Mid and Side, and multiplying by unity full-band gains is exact.
+                let mid = (if recovering { mid_sum + recovered_sum } else { mid_sum }) * full_band_mid;
+                let side = side_sum * full_band_side;
+                [mid + side, mid - side]
+            } else if full_band_neutral {
                 [left_sum, right_sum]
+            } else {
+                let mid = (left_sum + right_sum) * 0.5 * full_band_mid;
+                let side = (left_sum - right_sum) * 0.5 * full_band_side;
+                [mid + side, mid - side]
             };
             *reference = if unsoloed {
                 [dry_left, if stereo { dry_right } else { dry_left }]
@@ -894,6 +958,14 @@ impl ControlRamp {
         };
         self.remaining == 0 && pending_starts_later && self.current.to_bits() == value.to_bits()
     }
+}
+
+/// Accepts finite full-band gains in [0, 16] and Width in [0, 2], the ranges of the band controls.
+fn valid_full_band(mid_gain: f32, side_gain: f32, width: f32) -> bool {
+    [mid_gain, side_gain, width].into_iter().all(f32::is_finite)
+        && (0.0..=16.0).contains(&mid_gain)
+        && (0.0..=16.0).contains(&side_gain)
+        && (0.0..=2.0).contains(&width)
 }
 
 /// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
