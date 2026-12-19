@@ -46,9 +46,21 @@ parse_arguments() {
     done
 }
 
+# Runs one Miri command and adds its label to FAILED_STEPS when it fails,
+# so a failing step, such as the known Clack blocker, does not skip the steps after it.
+run_step() {
+    local label="$1"
+    shift
+    if ! "$@"; then
+        FAILED_STEPS+=("$label")
+    fi
+}
+
 # Runs the selected tests under Miri with the nightly toolchain.
+# Every step runs, and the script exits nonzero with the list of failed steps when any of them fails.
 run_miri() {
     parse_arguments "$@"
+    FAILED_STEPS=()
     require_command rustup "rustup not found in path, it provides the nightly toolchain that Miri needs"
     require_command cargo-nextest "cargo-nextest not found in path, install it with: cargo install --locked cargo-nextest"
 
@@ -71,13 +83,14 @@ run_miri() {
     UI_THREAD_TESTS='test(/^instance::/) | test(/^processor::test_in_place_processing::(failed_processing_restores_owned_bus_descriptions|in_place_matches_buffered_gain_delay_and_echo|invalid_buffers_are_rejected_without_touching_audio|short_blocks_preserve_suffixes_and_owned_buffers)$/) | test(/^ui_bound::/) | test(/^thread::test_dispatcher::(another_thread_cannot_register_as_the_ui_thread|call_returns_the_result_from_the_ui_thread|post_runs_jobs_in_order)$/)'
 
     print_magenta "Running the host objects and parsers under Miri with leak checking..."
-    cargo +nightly miri nextest run --no-fail-fast -p vst3-host -p plugin-host-core -p audiobatch-test-plugin -p serato-tags --lib \
+    run_step "host objects and parsers" \
+        cargo +nightly miri nextest run --no-fail-fast -p vst3-host -p plugin-host-core -p audiobatch-test-plugin -p serato-tags --lib \
         -E "not ($UI_THREAD_TESTS)"
 
     # These tests leave the dedicated UI thread alive at process exit.
     # This flag also disables allocation leak detection, but does not relax pointer or aliasing checks.
     print_magenta "Running the process-lifetime VST3 UI thread tests under Miri..."
-    MIRIFLAGS="${MIRIFLAGS:+$MIRIFLAGS }-Zmiri-ignore-leaks" \
+    run_step "VST3 UI thread" env MIRIFLAGS="${MIRIFLAGS:+$MIRIFLAGS }-Zmiri-ignore-leaks" \
         cargo +nightly miri nextest run --no-fail-fast -p vst3-host -p plugin-host-core --lib -E "$UI_THREAD_TESTS"
 
     # In-process CLAP lifecycle tests use the same process-lifetime UI dispatcher.
@@ -85,21 +98,30 @@ run_miri() {
     # Clack 0.2.0's output-event adapters currently violate strict Stacked Borrows.
     # Keep the contracts enabled and their failures nonzero, without relaxing aliasing checks.
     print_magenta "Running strict in-process CLAP fixture contracts, known Clack 0.2.0 blocker remains a failure..."
-    cargo +nightly miri nextest run --no-fail-fast -p audiobatch-test-clap-plugin --test contracts
+    run_step "CLAP fixture contracts" \
+        cargo +nightly miri nextest run --no-fail-fast -p audiobatch-test-clap-plugin --test contracts
 
     print_magenta "Running strict in-process CLAP host contracts, known Clack 0.2.0 blocker remains a failure..."
-    MIRIFLAGS="${MIRIFLAGS:+$MIRIFLAGS }-Zmiri-ignore-leaks" \
+    run_step "CLAP host contracts" env MIRIFLAGS="${MIRIFLAGS:+$MIRIFLAGS }-Zmiri-ignore-leaks" \
         cargo +nightly miri nextest run --no-fail-fast -p clap-host --test contracts --test request_delivery
 
     # Only the core modules that decode cache blobs run, because the rest of the core decodes audio files,
     # uses SQLite, or runs minutes of DSP, none of which Miri can interpret in reasonable time.
     print_magenta "Running bounded callback admission and retirement under Miri..."
-    cargo +nightly miri nextest run --no-fail-fast -p audiobatch-playback --lib \
+    run_step "callback admission and retirement" \
+        cargo +nightly miri nextest run --no-fail-fast -p audiobatch-playback --lib \
         -E 'test(/^callback_access::/) | test(/^callback_lifecycle_tests::/) | test(/^callback_transport_tests::/)'
 
     print_magenta "Running the core cache blob readers under Miri..."
-    cargo +nightly miri nextest run --no-fail-fast -p audiobatch-core --lib --test spectrogram \
+    run_step "core cache blob readers" \
+        cargo +nightly miri nextest run --no-fail-fast -p audiobatch-core --lib --test spectrogram \
         -E '(kind(lib) & (test(/^overload::/) | test(/^waveform::/))) | (binary(spectrogram) & test(/^test_codec::/))'
+
+    if [ ${#FAILED_STEPS[@]} -gt 0 ]; then
+        local failed_list
+        failed_list=$(printf '%s, ' "${FAILED_STEPS[@]}")
+        print_error_and_exit "Failed Miri steps: ${failed_list%, }"
+    fi
 }
 
 run_miri "$@"
