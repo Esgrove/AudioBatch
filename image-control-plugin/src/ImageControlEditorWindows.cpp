@@ -90,6 +90,9 @@ void ImageControlEditor::openSettings()
     const juce::Component::SafePointer<ImageControlEditor> safeThis(this);
     const auto placement = getPeer() != nullptr ? OVERLAY_PLACEMENT : OverlayPlacement::child;
     settingsCallout = std::make_unique<SettingsCallout>(*settingsPanel, settingsButton, *this, placement);
+    // A desktop callout has no parent to inherit the editor's look and feel from,
+    // and JUCE's default scheme would draw its controls in other colours.
+    settingsCallout->setLookAndFeel(&lookAndFeel);
     tooltips.setSecondaryRoot(settingsCallout.get());
     updateSettingsBounds();
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(settingsCallout.get());

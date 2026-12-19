@@ -316,6 +316,9 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     EXPECT_EQ(callout->isOnDesktop(), OVERLAY_PLACEMENT == OverlayPlacement::desktop);
     auto* settings = editingChild<SettingsPanel>(*callout);
     ASSERT_NE(settings, nullptr);
+    // The callout draws with the editor's palette also as a desktop window, which has no parent to inherit it from.
+    EXPECT_EQ(&callout->getLookAndFeel(), &editor.getLookAndFeel());
+    EXPECT_EQ(&settings->getLookAndFeel(), &editor.getLookAndFeel());
     EXPECT_LE(settings->getHeight(), editor.getHeight() - 40);
     EXPECT_TRUE(editor.getLocalBounds().contains(boundsInEditor(editor, *callout)));
     EXPECT_EQ(editingControl(*settings, "displayControlsHelp"), nullptr);

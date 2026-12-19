@@ -14,10 +14,20 @@ namespace esgrove::image_control
 {
 namespace
 {
+/// Opacity of the keyboard focus outline of ordinary controls.
+constexpr float CONTROL_FOCUS_OUTLINE_OPACITY {0.7F};
+/// Opacity of the keyboard focus outline of glyph buttons, whose rectangle is larger than their symbol.
+constexpr float GLYPH_FOCUS_OUTLINE_OPACITY {0.3F};
+/// How long after a pointer press on a control a focus change still counts as pointer focus, in seconds.
+constexpr double POINTER_FOCUS_SECONDS {0.5};
+
 /// Uses JUCE's managed focus overlay so sliders, toggles, and drawable buttons share one restrained treatment.
 class ControlFocusOutline final : public juce::FocusOutline::OutlineWindowProperties
 {
 public:
+    /// Draws the outline at an opacity, lower for glyph buttons whose rectangle differs from their symbol.
+    explicit ControlFocusOutline(const float outlineOpacity) : opacity(outlineOpacity) {}
+
     /// Keeps the overlay inside the control so callouts and adjacent rows do not clip its border.
     juce::Rectangle<int> getOutlineBounds(juce::Component& component) override
     {
@@ -28,7 +38,6 @@ public:
     void drawOutline(juce::Graphics& graphics, const int width, const int height) override
     {
         constexpr float thickness = 1.0F;
-        constexpr float opacity = 0.7F;
         graphics.setColour(juce::Colour(palette::BLUE).withAlpha(opacity));
         graphics.drawRoundedRectangle(
             juce::Rectangle<float>(static_cast<float>(width), static_cast<float>(height)).reduced(thickness * 0.5F),
@@ -36,6 +45,10 @@ public:
             thickness
         );
     }
+
+private:
+    /// Opacity of the outline colour.
+    float opacity {CONTROL_FOCUS_OUTLINE_OPACITY};
 };
 
 /// Opacity of the slider track fill, as in AudioBatch.
@@ -100,7 +113,33 @@ juce::Colour colour(const juce::uint32 argb)
 {
     return juce::Colour(argb);
 }
+
+/// Reports whether a button shows only a glyph, such as a chevron or an icon,
+/// so a rectangular outline around its bounds does not follow the symbol's shape.
+bool isGlyphButton(const juce::Component& component)
+{
+    if (dynamic_cast<const juce::ShapeButton*>(&component) != nullptr) {
+        return true;
+    }
+    const auto* drawable = dynamic_cast<const juce::DrawableButton*>(&component);
+    return drawable != nullptr && drawable->getStyle() != juce::DrawableButton::ImageOnButtonBackground
+        && drawable->getStyle() != juce::DrawableButton::ImageOnButtonBackgroundOriginalSize;
+}
 }  // namespace
+
+/// Reports whether a component's focus came from a pointer press rather than the keyboard,
+/// like the CSS focus-visible rule: a button is still down, or the last press landed on the component moments ago.
+/// JUCE announces focus changes asynchronously, so the press may already have ended by then.
+bool focusFollowsPointerPress(const juce::Component& component)
+{
+    if (juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) {
+        return true;
+    }
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const double age = (juce::Time::getCurrentTime() - source.getLastMouseDownTime()).inSeconds();
+    return age >= 0.0 && age < POINTER_FOCUS_SECONDS
+        && component.getScreenBounds().toFloat().contains(source.getLastMouseDownPosition());
+}
 
 /// Applies AudioBatch's dark colour scheme, its slider, button, label, and text editor colours,
 /// and Roboto as the default typeface.
@@ -178,13 +217,16 @@ void ImageControlLookAndFeel::globalFocusChanged(juce::Component* focusedCompone
     }
 }
 
-/// Supplies the same subdued outline to every JUCE control that opts into keyboard focus visibility.
+/// Supplies the subdued outline to every JUCE control that opts into keyboard focus visibility,
+/// only when the keyboard moved focus there, since a click already shows which control it hit.
+/// Glyph buttons get a fainter outline, because its rectangle does not follow their symbol.
 std::unique_ptr<juce::FocusOutline> ImageControlLookAndFeel::createFocusOutlineForComponent(juce::Component& component)
 {
-    if (dynamic_cast<DisplayDisclosure*>(&component) != nullptr) {
+    if (dynamic_cast<DisplayDisclosure*>(&component) != nullptr || focusFollowsPointerPress(component)) {
         return nullptr;
     }
-    return std::make_unique<juce::FocusOutline>(std::make_unique<ControlFocusOutline>());
+    const float opacity = isGlyphButton(component) ? GLYPH_FOCUS_OUTLINE_OPACITY : CONTROL_FOCUS_OUTLINE_OPACITY;
+    return std::make_unique<juce::FocusOutline>(std::make_unique<ControlFocusOutline>(opacity));
 }
 
 /// Gives plugin sliders a stable numeric-only editor while leaving unrelated JUCE sliders unchanged.

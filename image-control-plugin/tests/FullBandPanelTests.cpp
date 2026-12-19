@@ -13,6 +13,7 @@
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
 #include "ui/FullBandPanel.h"
+#include "ui/ImageControlLookAndFeel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/StereoHistoryLane.h"
@@ -22,6 +23,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -89,39 +91,51 @@ void renderMidOnly(ImageControlProcessor& processor)
 }
 }  // namespace
 
-TEST(PeakMeter, BallisticsRiseInstantlyHoldThenReleaseFromElapsedTime)
+TEST(PeakMeter, BarFallsSmoothlyWhileTheMarkerHoldsThenReleases)
 {
-    PeakMeter meter("Mid", true);
+    PeakMeter meter("Mid", juce::Colour(palette::BLUE), true);
     EXPECT_EQ(meter.getTitle(), "Full band Mid peak");
+    EXPECT_EQ(meter.caption(), "M");
     EXPECT_EQ(meter.valueText(), "No signal");
     EXPECT_EQ(meter.readoutText(), "-inf");
     meter.push(0.5F, 0.0);
     EXPECT_NEAR(meter.levelDecibels(), HALF_DECIBELS, 1.0e-4F);
-    // Silence within the hold keeps the level, and the rest of the step releases at 12 dB per second.
-    meter.push(0.0F, 0.5);
-    EXPECT_NEAR(meter.levelDecibels(), HALF_DECIBELS, 1.0e-4F);
+    EXPECT_NEAR(meter.holdDecibels(), HALF_DECIBELS, 1.0e-4F);
+    // The bar falls on every refresh without a hold, while the marker holds for a second.
+    for (int frame = 0; frame < 72; ++frame) {
+        const float before = meter.levelDecibels();
+        meter.push(0.0F, 1.0 / 144.0);
+        EXPECT_LT(meter.levelDecibels(), before);
+    }
+    EXPECT_NEAR(meter.levelDecibels(), HALF_DECIBELS - 12.0F, 1.0e-3F);
+    EXPECT_NEAR(meter.holdDecibels(), HALF_DECIBELS, 1.0e-4F);
+    // The rest of a step past the hold releases the marker at 12 dB per second.
     meter.push(0.0F, 1.0);
-    EXPECT_NEAR(meter.levelDecibels(), HALF_DECIBELS - 6.0F, 1.0e-4F);
-    // A lower peak never pulls the level below the release, and a higher one replaces it instantly.
-    meter.push(0.25F, 0.0);
-    EXPECT_NEAR(meter.levelDecibels(), HALF_DECIBELS - 6.0F, 1.0e-4F);
+    EXPECT_NEAR(meter.holdDecibels(), HALF_DECIBELS - 6.0F, 1.0e-3F);
+    EXPECT_GE(meter.holdDecibels(), meter.levelDecibels());
+    // A lower peak never pulls the bar below its release, and a higher one replaces both instantly.
     meter.push(1.0F, 0.1);
     EXPECT_NEAR(meter.levelDecibels(), 0.0F, 1.0e-6F);
+    EXPECT_NEAR(meter.holdDecibels(), 0.0F, 1.0e-6F);
+    meter.push(0.25F, 0.25);
+    EXPECT_NEAR(meter.levelDecibels(), -6.0F, 1.0e-4F);
+    EXPECT_NEAR(meter.holdDecibels(), 0.0F, 1.0e-6F);
     EXPECT_EQ(meter.readoutText(), "0.0");
     meter.push(2.0F, std::numeric_limits<double>::quiet_NaN());
     EXPECT_EQ(meter.readoutText(), "+6.0");
     ASSERT_TRUE(meter.heldPeakDecibels().has_value());
     EXPECT_GT(meter.heldPeakDecibels().value_or(0.0F), 0.0F);
-    // A long silence releases below the scale to silent, while the held readout remains.
+    // A long silence releases the bar and the marker below the scale to silent, while the held readout remains.
     meter.push(0.0F, 10.0);
     EXPECT_TRUE(std::isinf(meter.levelDecibels()));
+    EXPECT_TRUE(std::isinf(meter.holdDecibels()));
     EXPECT_EQ(meter.valueText(), "Peak silent, held +6.0 dBFS");
     const auto handler = meter.createAccessibilityHandler();
     ASSERT_NE(handler->getValueInterface(), nullptr);
     EXPECT_TRUE(handler->getValueInterface()->isReadOnly());
     EXPECT_EQ(handler->getValueInterface()->getCurrentValueAsString(), meter.valueText());
 
-    // A left click resets the held readout, and clearing forgets the level too.
+    // A left click resets the held readout, and clearing forgets the level and the marker too.
     meter.setSize(200, 12);
     meter.mouseDown(mouseEvent(meter, {10.0F, 6.0F}, {10.0F, 6.0F}, juce::ModifierKeys::leftButtonModifier));
     EXPECT_FALSE(meter.heldPeakDecibels().has_value());
@@ -129,6 +143,7 @@ TEST(PeakMeter, BallisticsRiseInstantlyHoldThenReleaseFromElapsedTime)
     meter.push(0.5F, 0.0);
     meter.clear();
     EXPECT_TRUE(std::isinf(meter.levelDecibels()));
+    EXPECT_TRUE(std::isinf(meter.holdDecibels()));
     EXPECT_FALSE(meter.heldPeakDecibels().has_value());
 }
 
@@ -136,9 +151,9 @@ TEST(PeakMeter, BallisticsRiseInstantlyHoldThenReleaseFromElapsedTime)
 /// a level below 0 dBFS, and a level above it, without pixel comparisons, and leaves the ballistics unchanged.
 TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
 {
-    PeakMeter readoutMeter("Mid", true);
+    PeakMeter readoutMeter("Mid", juce::Colour(palette::BLUE), true);
     readoutMeter.setSize(200, 12);
-    PeakMeter railMeter("Side", false);
+    PeakMeter railMeter("Side", juce::Colour(palette::GREEN), false);
     railMeter.setSize(8, 120);
     const juce::Image image(juce::Image::ARGB, 200, 120, true);
     juce::Graphics graphics(image);
@@ -154,6 +169,49 @@ TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
     }
     EXPECT_EQ(readoutMeter.readoutText(), "+6.0");
     EXPECT_GT(railMeter.levelDecibels(), 0.0F);
+}
+
+TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
+{
+    PeakMeter horizontal("Side", juce::Colour(palette::GREEN), true);
+    horizontal.setSize(240, 14);
+    EXPECT_EQ(horizontal.caption(), "S");
+    const auto track = horizontal.trackBounds();
+    EXPECT_GT(track.getX(), 0.0F);
+    EXPECT_LT(track.getRight(), 240.0F - 40.0F);
+    EXPECT_LE(track.getHeight(), 14.0F);
+
+    PeakMeter vertical("Side", juce::Colour(palette::GREEN), false);
+    vertical.setSize(10, 160);
+    const auto column = vertical.trackBounds();
+    EXPECT_GT(column.getY(), 0.0F);
+    EXPECT_FLOAT_EQ(column.getBottom(), 160.0F);
+    EXPECT_LE(column.getWidth(), 10.0F);
+}
+
+TEST(PeakMeterScale, NumbersFitWithoutOverlapAndKeepTheEndsAndZero)
+{
+    EXPECT_EQ(peakScaleText(6.0F), "+6");
+    EXPECT_EQ(peakScaleText(0.0F), "0");
+    EXPECT_EQ(peakScaleText(-24.0F), "-24");
+    EXPECT_FLOAT_EQ(peakMeterProportion(PEAK_METER_MIN_DB), 0.0F);
+    EXPECT_FLOAT_EQ(peakMeterProportion(PEAK_METER_MAX_DB), 1.0F);
+    EXPECT_FLOAT_EQ(peakMeterProportion(-100.0F), 0.0F);
+
+    PeakMeterScale scale;
+    scale.setSize(160, 14);
+    const auto wide = scale.labelledDecibels();
+    for (const float decibels : {0.0F, PEAK_METER_MIN_DB, PEAK_METER_MAX_DB, -24.0F, -12.0F}) {
+        EXPECT_TRUE(std::ranges::contains(wide, decibels)) << decibels;
+    }
+    scale.setSize(16, 150);
+    const auto tall = scale.labelledDecibels();
+    EXPECT_TRUE(std::ranges::contains(tall, 0.0F));
+    EXPECT_TRUE(std::ranges::contains(tall, PEAK_METER_MIN_DB));
+    EXPECT_GE(tall.size(), 4U);
+    // A tiny scale drops numbers rather than overlapping them.
+    scale.setSize(30, 14);
+    EXPECT_LT(scale.labelledDecibels().size(), wide.size());
 }
 
 TEST(FullBandPanel, RailAndPanelTakeTheRightSideBesideEverySection)
@@ -368,6 +426,54 @@ TEST(FullBandPanel, ControlsAndMetersHaveAccessibleNamesInEachState)
         EXPECT_TRUE(control->isVisible()) << title;
     }
     EXPECT_FALSE(childWithTitle(editor, "Full band Mid peak, collapsed")->isVisible());
+}
+
+TEST(FullBandPanel, MeterCaptionsColoursAndScalesLineUpInEachState)
+{
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    state.setProperty(EDITOR_HEIGHT_PROPERTY, 900, nullptr);
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    for (const bool open : {false, true}) {
+        SCOPED_TRACE(open ? "open" : "rail");
+        if (panelOf(editor).isExpanded() != open) {
+            clickChevron(editor);
+        }
+        const juce::String suffix = open ? "" : ", collapsed";
+        auto* mid = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Mid peak" + suffix));
+        auto* side = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Side peak" + suffix));
+        auto* scale
+            = settingsControl<PeakMeterScale>(editor, open ? "full-band-peak-scale" : "full-band-rail-peak-scale");
+        ASSERT_NE(mid, nullptr);
+        ASSERT_NE(side, nullptr);
+        ASSERT_NE(scale, nullptr);
+        EXPECT_EQ(mid->caption(), "M");
+        EXPECT_EQ(side->caption(), "S");
+        EXPECT_NE(mid->colour(), side->colour());
+        EXPECT_TRUE(scale->isVisible());
+        const auto midTrack = (mid->trackBounds() + mid->getBoundsInParent().getPosition().toFloat()).toNearestInt();
+        const auto sideTrack = (side->trackBounds() + side->getBoundsInParent().getPosition().toFloat()).toNearestInt();
+        const auto scaleBounds = scale->getBoundsInParent();
+        if (open) {
+            // The scale sits under both horizontal tracks and spans exactly their length.
+            EXPECT_EQ(midTrack.getX(), sideTrack.getX());
+            EXPECT_EQ(midTrack.getRight(), sideTrack.getRight());
+            EXPECT_EQ(scaleBounds.getX(), sideTrack.getX());
+            EXPECT_EQ(scaleBounds.getRight(), sideTrack.getRight());
+            EXPECT_GE(scaleBounds.getY(), sideTrack.getBottom());
+        } else {
+            // The scale stands between both vertical tracks and spans exactly their height.
+            EXPECT_EQ(midTrack.getY(), sideTrack.getY());
+            EXPECT_EQ(scaleBounds.getY(), midTrack.getY());
+            EXPECT_EQ(scaleBounds.getBottom(), midTrack.getBottom());
+            EXPECT_GE(scaleBounds.getX(), midTrack.getRight());
+            EXPECT_LE(scaleBounds.getRight(), sideTrack.getX());
+            EXPECT_LE(side->getBoundsInParent().getRight(), FULL_BAND_RAIL_WIDTH);
+        }
+        EXPECT_TRUE(std::ranges::contains(scale->labelledDecibels(), 0.0F));
+    }
 }
 
 TEST(FullBandPanel, PeaksAndFullBandReadingsFlowOnlyWhileShowing)

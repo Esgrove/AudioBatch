@@ -22,6 +22,8 @@
 #include <windows.h>
 #endif
 
+#include <initializer_list>
+
 #include <thread>
 #include <utility>
 #include <vector>
@@ -490,6 +492,33 @@ TEST(CompactBands, DisclosureFocusOptOutLeavesOrdinaryButtonOutlinesEnabled)
     EXPECT_TRUE(ordinary.hasKeyboardFocus(false));
     EXPECT_TRUE(ordinary.hasFocusOutline());
     EXPECT_NE(lookAndFeel.createFocusOutlineForComponent(ordinary), nullptr);
+    root.setLookAndFeel(nullptr);
+}
+
+/// Glyph buttons keep a keyboard focus outline, which pointer presses skip, so a click never frames a small glyph.
+TEST(CompactBands, GlyphButtonsKeepKeyboardFocusOutlinesWithoutARecentPress)
+{
+    ImageControlLookAndFeel lookAndFeel;
+    juce::Component root;
+    juce::ShapeButton shape("Glyph", juce::Colours::white, juce::Colours::white, juce::Colours::white);
+    juce::DrawableButton fitted("Chevron", juce::DrawableButton::ImageFitted);
+    juce::DrawableButton framed("Framed", juce::DrawableButton::ImageOnButtonBackground);
+    root.setLookAndFeel(&lookAndFeel);
+    root.setSize(240, 80);
+    for (auto* button : std::initializer_list<juce::Button*> {&shape, &fitted, &framed}) {
+        root.addAndMakeVisible(button);
+    }
+    shape.setBounds(0, 0, 20, 20);
+    fitted.setBounds(30, 0, 20, 20);
+    framed.setBounds(60, 0, 60, 24);
+    // The root is not on the desktop, so no recent press can lie inside the buttons, as with keyboard navigation.
+    if (juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) {
+        GTEST_SKIP() << "A pointer button is held down";
+    }
+    for (auto* button : std::initializer_list<juce::Button*> {&shape, &fitted, &framed}) {
+        EXPECT_FALSE(focusFollowsPointerPress(*button)) << button->getName();
+        EXPECT_NE(lookAndFeel.createFocusOutlineForComponent(*button), nullptr) << button->getName();
+    }
     root.setLookAndFeel(nullptr);
 }
 }  // namespace esgrove::image_control::test

@@ -1,5 +1,6 @@
-/// Implements StereoHistoryLane painting, readouts, and its read-only accessibility value.
-/// Painting aggregates buckets per pixel column, so its cost follows the lane width rather than the span.
+/// Implements StereoHistoryLane painting, readouts, and its read-only accessibility value,
+/// and historyBins, which groups the buckets into bins fixed on the history clock.
+/// Painting aggregates buckets per bin of at least one pixel, so its cost follows the lane width rather than the span.
 
 #include "ui/StereoHistoryLane.h"
 
@@ -10,10 +11,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace esgrove::image_control
 {
@@ -52,47 +55,27 @@ private:
     const StereoHistoryLane& lane;
 };
 
-/// Readings of the buckets that fall into one pixel column.
-struct ColumnReadings final {
-    /// Column index from the left edge of the plot.
-    int column {0};
-    /// Lowest correlation in the column.
-    float correlationMinimum {0.0F};
-    /// Highest correlation in the column.
-    float correlationMaximum {0.0F};
-    /// Most recent correlation in the column.
-    float correlationLast {0.0F};
-    /// Lowest measured width in the column.
-    float widthMinimum {0.0F};
-    /// Highest measured width in the column.
-    float widthMaximum {0.0F};
-    /// Most recent measured width in the column.
-    float widthLast {0.0F};
-    /// Whether any bucket in the column had a correlation.
-    bool hasCorrelation {false};
-    /// Whether any bucket in the column had a width.
-    bool hasWidth {false};
-    /// Whether the column follows a time gap, so the traces do not join across it.
-    bool afterGap {false};
-};
-
-/// Areas of one lane paint that map readings to positions.
+/// Areas of one lane paint that map readings to positions, and the time to x mapping.
 struct LaneGeometry final {
     /// Plot area below the readout header.
     juce::Rectangle<float> plot;
     /// Plot area inset vertically, so the extremes of the traces stay visible.
     juce::Rectangle<float> trace;
+    /// History clock at the right edge of the plot, in seconds.
+    double nowSeconds {0.0};
+    /// Seconds of history per pixel.
+    double secondsPerPixel {1.0};
 };
 
-/// Trace paths of one lane paint, and whether each continues from the previous column.
+/// Trace paths of one lane paint, and whether each continues from the previous bin.
 struct LaneTraces final {
-    /// Path through the last correlation of each column.
+    /// Path through the last correlation of each bin.
     juce::Path correlation;
-    /// Path through the last measured width of each column.
+    /// Path through the last measured width of each bin.
     juce::Path width;
-    /// Whether the correlation path continues from the previous column.
+    /// Whether the correlation path continues from the previous bin.
     bool correlationOpen {false};
-    /// Whether the width path continues from the previous column.
+    /// Whether the width path continues from the previous bin.
     bool widthOpen {false};
 };
 
@@ -113,30 +96,26 @@ constexpr float ENVELOPE_ALPHA {0.28F};
 /// Buckets further apart than this many bucket durations leave a gap in the traces.
 constexpr double GAP_BUCKETS {1.5};
 
-/// Folds a bucket into the readings of its column.
-void accumulate(ColumnReadings& readings, const StereoHistoryBucket& bucket)
+/// Folds a bucket into the readings of its bin.
+void accumulate(HistoryBin& bin, const StereoHistoryBucket& bucket)
 {
     if (bucket.hasCorrelation) {
-        readings.correlationMinimum = readings.hasCorrelation
-            ? std::min(readings.correlationMinimum, bucket.correlationMinimum)
-            : bucket.correlationMinimum;
-        readings.correlationMaximum = readings.hasCorrelation
-            ? std::max(readings.correlationMaximum, bucket.correlationMaximum)
-            : bucket.correlationMaximum;
-        readings.correlationLast = bucket.correlationLast;
-        readings.hasCorrelation = true;
+        bin.correlationMinimum = bin.hasCorrelation ? std::min(bin.correlationMinimum, bucket.correlationMinimum)
+                                                    : bucket.correlationMinimum;
+        bin.correlationMaximum = bin.hasCorrelation ? std::max(bin.correlationMaximum, bucket.correlationMaximum)
+                                                    : bucket.correlationMaximum;
+        bin.correlationLast = bucket.correlationLast;
+        bin.hasCorrelation = true;
     }
     if (bucket.hasWidth) {
-        readings.widthMinimum
-            = readings.hasWidth ? std::min(readings.widthMinimum, bucket.widthMinimum) : bucket.widthMinimum;
-        readings.widthMaximum
-            = readings.hasWidth ? std::max(readings.widthMaximum, bucket.widthMaximum) : bucket.widthMaximum;
-        readings.widthLast = bucket.widthLast;
-        readings.hasWidth = true;
+        bin.widthMinimum = bin.hasWidth ? std::min(bin.widthMinimum, bucket.widthMinimum) : bucket.widthMinimum;
+        bin.widthMaximum = bin.hasWidth ? std::max(bin.widthMaximum, bucket.widthMaximum) : bucket.widthMaximum;
+        bin.widthLast = bucket.widthLast;
+        bin.hasWidth = true;
     }
 }
 
-/// Continues a trace to a point, or starts a new segment after a gap or a column without that reading.
+/// Continues a trace to a point, or starts a new segment after a gap or a bin without that reading.
 void extendTrace(juce::Path& trace, bool& open, const juce::Point<float> point, const bool afterGap)
 {
     if (open && !afterGap) {
@@ -145,6 +124,13 @@ void extendTrace(juce::Path& trace, bool& open, const juce::Point<float> point, 
         trace.startNewSubPath(point);
     }
     open = true;
+}
+
+/// Returns the x position of a time on the history clock, with the current time at the right edge of the plot.
+/// Fractional positions let the traces scroll smoothly between pixels.
+float timeX(const LaneGeometry& geometry, const double seconds)
+{
+    return geometry.plot.getRight() - static_cast<float>((geometry.nowSeconds - seconds) / geometry.secondsPerPixel);
 }
 
 /// Returns the vertical position of a correlation, from -1 at the bottom to +1 at the top of the trace area.
@@ -160,48 +146,82 @@ float widthY(const LaneGeometry& geometry, const float value)
         - std::min(value, HISTORY_WIDTH_DISPLAY_MAX) / HISTORY_WIDTH_DISPLAY_MAX * geometry.trace.getHeight();
 }
 
-/// Paints one column's envelopes and over-range mark, and extends the traces through its last readings.
-/// A column without a reading ends that trace, so the next reading starts a new subpath.
-void paintColumn(
-    juce::Graphics& graphics,
-    const LaneGeometry& geometry,
-    LaneTraces& traces,
-    const ColumnReadings& readings
-)
+/// Paints one bin's envelopes and over-range mark across its time,
+/// and extends the traces through its last readings at its centre,
+/// or at the current time for the newest bin that is still filling.
+/// A bin without a reading ends that trace, so the next reading starts a new subpath.
+void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces& traces, const HistoryBin& bin)
 {
     const auto blue = juce::Colour(palette::BLUE);
-    const float x = geometry.plot.getX() + static_cast<float>(readings.column) + 0.5F;
-    if (readings.hasWidth) {
-        if (readings.widthMaximum > readings.widthMinimum) {
-            const float top = widthY(geometry, readings.widthMaximum);
+    const float left = timeX(geometry, bin.startSeconds);
+    const float right = timeX(geometry, std::min(bin.endSeconds, geometry.nowSeconds));
+    const float width = std::max(1.0F, right - left);
+    const float x = timeX(geometry, std::min((bin.startSeconds + bin.endSeconds) * 0.5, geometry.nowSeconds));
+    if (bin.hasWidth) {
+        if (bin.widthMaximum > bin.widthMinimum) {
+            const float top = widthY(geometry, bin.widthMaximum);
             graphics.setColour(blue.withAlpha(ENVELOPE_ALPHA));
-            graphics.fillRect(x - 0.5F, top, 1.0F, widthY(geometry, readings.widthMinimum) - top);
+            graphics.fillRect(left, top, width, widthY(geometry, bin.widthMinimum) - top);
         }
-        if (readings.widthMaximum > HISTORY_WIDTH_DISPLAY_MAX) {
+        if (bin.widthMaximum > HISTORY_WIDTH_DISPLAY_MAX) {
             graphics.setColour(blue);
-            graphics.fillRect(x - 0.5F, geometry.plot.getY(), 1.0F, OVER_RANGE_MARKER_HEIGHT);
+            graphics.fillRect(left, geometry.plot.getY(), width, OVER_RANGE_MARKER_HEIGHT);
         }
-        extendTrace(traces.width, traces.widthOpen, {x, widthY(geometry, readings.widthLast)}, readings.afterGap);
+        extendTrace(traces.width, traces.widthOpen, {x, widthY(geometry, bin.widthLast)}, bin.afterGap);
     } else {
         traces.widthOpen = false;
     }
-    if (readings.hasCorrelation) {
-        if (readings.correlationMaximum > readings.correlationMinimum) {
-            const float top = correlationY(geometry, readings.correlationMaximum);
+    if (bin.hasCorrelation) {
+        if (bin.correlationMaximum > bin.correlationMinimum) {
+            const float top = correlationY(geometry, bin.correlationMaximum);
             graphics.setColour(juce::Colour(palette::YELLOW).withAlpha(ENVELOPE_ALPHA));
-            graphics.fillRect(x - 0.5F, top, 1.0F, correlationY(geometry, readings.correlationMinimum) - top);
+            graphics.fillRect(left, top, width, correlationY(geometry, bin.correlationMinimum) - top);
         }
         extendTrace(
-            traces.correlation,
-            traces.correlationOpen,
-            {x, correlationY(geometry, readings.correlationLast)},
-            readings.afterGap
+            traces.correlation, traces.correlationOpen, {x, correlationY(geometry, bin.correlationLast)}, bin.afterGap
         );
     } else {
         traces.correlationOpen = false;
     }
 }
 }  // namespace
+
+/// Groups the buckets of the shown span into bins of at least one pixel and at least one bucket.
+/// A bin's place is fixed on the history clock by the centre of its buckets,
+/// so a bucket stays in the same bin with the same neighbours while time advances,
+/// and the envelopes and traces only move instead of changing shape from frame to frame.
+/// Buckets separated by a time gap never share a bin.
+/// Runs on the message thread, oldest bin first.
+std::vector<HistoryBin> historyBins(
+    const StereoHistorySeries& source,
+    const double nowSeconds,
+    const double spanSeconds,
+    const int columns
+)
+{
+    std::vector<HistoryBin> bins;
+    if (columns < 1 || !(spanSeconds > 0.0)) {
+        return bins;
+    }
+    const double binSeconds = std::max(spanSeconds / static_cast<double>(columns), HISTORY_BUCKET_SECONDS);
+    std::optional<std::int64_t> currentIndex;
+    std::optional<double> previousStart;
+    for (std::size_t index = source.firstIndexWithin(nowSeconds, spanSeconds); index < source.size(); ++index) {
+        const auto& bucket = source.bucket(index);
+        const auto binIndex
+            = static_cast<std::int64_t>(std::floor((bucket.startSeconds + HISTORY_BUCKET_SECONDS * 0.5) / binSeconds));
+        const bool afterGap
+            = previousStart.has_value() && bucket.startSeconds - *previousStart > GAP_BUCKETS * HISTORY_BUCKET_SECONDS;
+        previousStart = bucket.startSeconds;
+        if (!currentIndex.has_value() || *currentIndex != binIndex || afterGap) {
+            const double start = static_cast<double>(binIndex) * binSeconds;
+            bins.push_back({.startSeconds = start, .endSeconds = start + binSeconds, .afterGap = afterGap});
+            currentIndex = binIndex;
+        }
+        accumulate(bins.back(), bucket);
+    }
+    return bins;
+}
 
 /// Names the lane for assistive technology and explains the traces in its tooltip.
 StereoHistoryLane::StereoHistoryLane(
@@ -263,23 +283,28 @@ juce::String StereoHistoryLane::valueText() const
         + (width.isEmpty() ? juce::String("unavailable") : width);
 }
 
+/// Returns the history clock the lane last repainted for, in seconds.
+double StereoHistoryLane::shownSeconds() const noexcept
+{
+    return paintedSeconds;
+}
+
 /// Returns the span the lane shows, in seconds.
 double StereoHistoryLane::spanSeconds() const noexcept
 {
     return span;
 }
 
-/// Shows the given span and repaints when the traces would move by at least one pixel,
-/// when buckets were added or cleared, or when the readouts change.
+/// Shows the given span and repaints whenever the history clock advanced while there is something to plot,
+/// so the traces scroll on every display refresh, and when the span, the buckets, or the readouts change.
+/// An empty lane repaints only when it changes, so hidden or silent history costs nothing.
 /// Runs on the message thread after the editor pushes new readings.
 void StereoHistoryLane::refresh(const double shownSpanSeconds)
 {
-    const auto plot = plotBounds();
-    const double secondsPerPixel = shownSpanSeconds / std::max(1.0, static_cast<double>(plot.getWidth()));
     const std::size_t count = history.series(series).size();
     const double now = history.nowSeconds();
     if (!juce::approximatelyEqual(shownSpanSeconds, span) || count != paintedCount
-        || std::abs(now - paintedSeconds) >= secondsPerPixel)
+        || (count > 0 && !juce::exactlyEqual(now, paintedSeconds)))
     {
         span = shownSpanSeconds;
         paintedCount = count;
@@ -308,7 +333,7 @@ std::unique_ptr<juce::AccessibilityHandler> StereoHistoryLane::createAccessibili
 }
 
 /// Paints the readouts, the plot background with its centre line, the envelopes, the traces, and the over-range marks.
-/// Correlation 0 and width 1 share the centre line.
+/// Correlation 0 and width 1 share the centre line. Bins at the left edge are clipped to the plot.
 void StereoHistoryLane::paint(juce::Graphics& graphics)
 {
     const auto yellow = juce::Colour(palette::YELLOW);
@@ -327,37 +352,23 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     graphics.fillRoundedRectangle(plot, corner_radius::CONTROL);
     graphics.setColour(juce::Colour(palette::GREY_MEDIUM));
     graphics.fillRect(plot.getX(), std::round(plot.getCentreY()), plot.getWidth(), 1.0F);
-    const auto& source = history.series(series);
     const int columns = static_cast<int>(plot.getWidth());
-    if (source.size() == 0 || columns < 1) {
+    const double now = history.nowSeconds();
+    const auto bins = historyBins(history.series(series), now, span, columns);
+    if (bins.empty()) {
         return;
     }
-    const LaneGeometry geometry {.plot = plot, .trace = plot.reduced(0.0F, TRACE_INSET)};
-    const double now = history.nowSeconds();
-    const double secondsPerPixel = span / static_cast<double>(columns);
+    const LaneGeometry geometry {
+        .plot = plot,
+        .trace = plot.reduced(0.0F, TRACE_INSET),
+        .nowSeconds = now,
+        .secondsPerPixel = span / static_cast<double>(plot.getWidth()),
+    };
+    const juce::Graphics::ScopedSaveState clip(graphics);
+    graphics.reduceClipRegion(plot.getSmallestIntegerContainer());
     LaneTraces traces;
-
-    std::optional<ColumnReadings> current;
-    std::optional<double> previousStart;
-    for (std::size_t index = source.firstIndexWithin(now, span); index < source.size(); ++index) {
-        const auto& bucket = source.bucket(index);
-        const double age = now - (bucket.startSeconds + HISTORY_BUCKET_SECONDS);
-        const int column
-            = std::clamp(columns - 1 - static_cast<int>(std::floor(age / secondsPerPixel)), 0, columns - 1);
-        const bool afterGap
-            = previousStart.has_value() && bucket.startSeconds - *previousStart > GAP_BUCKETS * HISTORY_BUCKET_SECONDS;
-        previousStart = bucket.startSeconds;
-        if (current.has_value() && (current->column != column || afterGap)) {
-            paintColumn(graphics, geometry, traces, *current);
-            current.reset();
-        }
-        if (!current.has_value()) {
-            current = ColumnReadings {.column = column, .afterGap = afterGap};
-        }
-        accumulate(*current, bucket);
-    }
-    if (current.has_value()) {
-        paintColumn(graphics, geometry, traces, *current);
+    for (const auto& bin : bins) {
+        paintBin(graphics, geometry, traces, bin);
     }
     const juce::PathStrokeType stroke(TRACE_THICKNESS, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     graphics.setColour(blue);

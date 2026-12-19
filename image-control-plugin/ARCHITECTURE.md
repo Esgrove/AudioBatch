@@ -454,8 +454,12 @@ A step that is negative, not finite, or longer than 60 s clears it, and it is ne
 The editor clears it when neither the lanes nor the full-band panel shows it,
 when metering stops, and when the monitoring generation changes.
 [`StereoHistoryLane`](src/ui/StereoHistoryLane.h) draws one series over the selected span.
-It folds the buckets of each pixel column into translucent min and max envelopes behind the traces of the last values,
-so its painting cost follows its width, and it repaints only when the traces move by a pixel or the readouts change.
+`historyBins` folds the buckets into bins of at least one pixel,
+fixed on the history clock rather than counted back from the newest reading,
+so a bucket keeps its neighbours while the lane scrolls and long spans do not shimmer.
+The lane draws each bin as translucent min and max envelopes behind the traces of the last values,
+at fractional x positions from the history clock, so its painting cost follows its width.
+It repaints on every display refresh while it has buckets, so it scrolls smoothly at the display rate.
 The editor requests measurement only while its correlation row, history lanes, or full-band panel are visible
 and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.
@@ -652,7 +656,7 @@ Its persisted `showStereoHistory` property defaults to false, leaving older proj
 and `historySeconds` holds one of the selectable spans, falling back to 10 s for any other value.
 Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.
 [`FullBandPanel`](src/ui/FullBandPanel.h) takes the right side below the header and the toolbar,
-either open at 260 pixels or as a 24-pixel rail, and everything else lays out in the remaining width.
+either open at 260 pixels or as a 36-pixel rail, and everything else lays out in the remaining width.
 Its sliders bind through `HistorySliderAttachment` like the band strips,
 so local edits enter undo history and host automation does not.
 The persisted `showFullBandPanel` property defaults to false, leaving older projects with the rail.
@@ -660,7 +664,10 @@ Opening the panel raises the minimum editor width by the difference from the rai
 and with the spectrogram hidden the fixed height also fits the panel's sliders and peak meters.
 The panel shows its correlation meter and full-band history lane only while the remaining height fits them.
 `PeakMeter` runs its ballistics on the message thread from elapsed seconds:
-instant attack, a 1 s hold, a 12 dB/s release, and a held-peak readout that a click resets.
+a bar with instant attack and a 24 dB/s release, a peak-hold marker with a 1 s hold and a 12 dB/s release,
+and a held-peak readout that a click resets.
+Its accessibility value changes only with the readout or silence, not with every frame of the falling bar.
+`PeakMeterScale` spans exactly the meter tracks, with a tick every 6 dB and the numbers that fit without overlapping.
 Compact layout and row visibility preserve the saved expanded editor height.
 `DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
 A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
@@ -668,6 +675,8 @@ Hidden sections retain labelled restore rows across the width beside the full-ba
 Hidden history instead keeps a small `History` label at the right end of the band controls action row,
 so the default layout keeps its height.
 Pointer-acquired focus stays quiet, while keyboard traversal has a local neutral outline.
+The look and feel skips the managed focus outline of a component that a recent pointer press focused,
+and draws a fainter one around glyph buttons such as chevrons, whose bounds are larger than their glyph.
 The spectrum and expanded band-controls triangles are centered on their corresponding top borders.
 The controls target occupies only the border and upper margin, clear of editable values.
 The divider grip is hidden until hover, dragging, or keyboard focus.
@@ -726,6 +735,7 @@ The native OpenGL child window covers sibling components,
 so the shown spectrogram hide action becomes a child of the view,
 and the view fills the editor background around its rounded box.
 For the same reason the tooltip bubble and the Settings callout open as desktop windows owned by the host window.
+The Settings callout takes the editor's look and feel explicitly, since a desktop window has no parent to inherit it from.
 They draw at the editor's scale, combining its transforms with the ratio of both windows'
 native scales as JUCE's popup menus do.
 An editor without a window keeps its callout as a child, since there is no native OpenGL window to avoid.

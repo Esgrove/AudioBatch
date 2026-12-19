@@ -1,4 +1,5 @@
-/// Tests the history lanes in the real editor: readouts and accessibility, the hidden default,
+/// Tests the history lanes in the real editor: readouts and accessibility, bins fixed on the history clock,
+/// a redraw on every display frame, the hidden default,
 /// column alignment and height rules, persisted settings, and metering while only the lanes are shown.
 
 #include "dsp/BandCorrelation.h"
@@ -19,6 +20,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -136,6 +138,67 @@ TEST(StereoHistoryLane, SoftwarePaintPreservesHistoryAndReadouts)
     lane.paint(graphics);
     EXPECT_EQ(history.series(0).size(), bucketCount);
     EXPECT_EQ(lane.valueText(), value);
+}
+
+TEST(StereoHistoryLane, BinsStayFixedOnTheHistoryClockWhileTimeAdvances)
+{
+    // A 30 second span over 200 columns puts three buckets in each bin.
+    constexpr double span {30.0};
+    constexpr int columns {200};
+    StereoHistory history;
+    for (int frame = 0; frame < 40 * 144; ++frame) {
+        const auto phase = static_cast<float>(frame) * 0.05F;
+        pushAll(history, std::sin(phase), 1.0F + 0.5F * std::cos(phase * 0.7F), 1.0 / 144.0);
+    }
+    auto previous = historyBins(history.series(0), history.nowSeconds(), span, columns);
+    ASSERT_GE(previous.size(), 150U);
+    for (int frame = 0; frame < 144; ++frame) {
+        pushAll(history, 0.0F, 1.0F, 1.0 / 144.0);
+        const auto now = history.nowSeconds();
+        const auto current = historyBins(history.series(0), now, span, columns);
+        ASSERT_FALSE(current.empty());
+        // Every bin fully inside both frames keeps its place and its readings, so the trace only moves.
+        for (const auto& bin : current) {
+            if (bin.startSeconds < now - span + 1.0 || bin.endSeconds > now - 1.0) {
+                continue;
+            }
+            const auto match = std::ranges::find_if(previous, [&bin](const HistoryBin& other) {
+                return juce::exactlyEqual(other.startSeconds, bin.startSeconds);
+            });
+            ASSERT_NE(match, previous.end()) << bin.startSeconds;
+            EXPECT_TRUE(juce::exactlyEqual(match->endSeconds, bin.endSeconds));
+            EXPECT_TRUE(juce::exactlyEqual(match->correlationMinimum, bin.correlationMinimum));
+            EXPECT_TRUE(juce::exactlyEqual(match->correlationMaximum, bin.correlationMaximum));
+            EXPECT_TRUE(juce::exactlyEqual(match->correlationLast, bin.correlationLast));
+            EXPECT_TRUE(juce::exactlyEqual(match->widthMinimum, bin.widthMinimum));
+            EXPECT_TRUE(juce::exactlyEqual(match->widthMaximum, bin.widthMaximum));
+            EXPECT_TRUE(juce::exactlyEqual(match->widthLast, bin.widthLast));
+        }
+        for (std::size_t index = 1; index < current.size(); ++index) {
+            EXPECT_GE(current[index].startSeconds, current[index - 1].endSeconds - 1.0e-9);
+        }
+        previous = current;
+    }
+    // Spans that fit every bucket in its own pixel keep one bucket per bin.
+    const auto fine = historyBins(history.series(0), history.nowSeconds(), 5.0, columns);
+    EXPECT_NEAR(fine.front().endSeconds - fine.front().startSeconds, HISTORY_BUCKET_SECONDS, 1.0e-12);
+    EXPECT_TRUE(historyBins(history.series(0), history.nowSeconds(), span, 0).empty());
+}
+
+TEST(StereoHistoryLane, RefreshFollowsEveryDisplayFrameWhileThereIsHistory)
+{
+    StereoHistory history;
+    StereoHistoryLane lane(history, 0, "Low");
+    lane.setSize(300, STEREO_HISTORY_HEIGHT);
+    pushAll(history, 0.5F, 1.0F, 0.0);
+    lane.refresh(60.0);
+    // At 60 seconds over a few hundred pixels one frame moves the trace by a fraction of a pixel,
+    // and the lane still redraws it for every frame.
+    for (int frame = 0; frame < 20; ++frame) {
+        pushAll(history, 0.5F, 1.0F, 1.0 / 144.0);
+        lane.refresh(60.0);
+        EXPECT_TRUE(juce::exactlyEqual(lane.shownSeconds(), history.nowSeconds()));
+    }
 }
 
 TEST(StereoHistoryEditor, HiddenByDefaultWithAHandleThatKeepsTheBandLayout)

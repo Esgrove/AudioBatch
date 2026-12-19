@@ -14,6 +14,7 @@ namespace esgrove::image_control
 namespace palette
 {
 constexpr juce::uint32 BLUE {0xff76A8DA};
+constexpr juce::uint32 GREEN {0xff69B786};
 constexpr juce::uint32 GREY_DARK {0xff121315};
 constexpr juce::uint32 GREY_LIGHT {0xffDCE0E5};
 constexpr juce::uint32 GREY_MEDIUM {0xff30343C};
@@ -41,6 +42,7 @@ constexpr float BUTTON {7.0F};
 constexpr float CALLOUT {10.0F};
 }  // namespace corner_radius
 
+[[nodiscard]] bool focusFollowsPointerPress(const juce::Component& component);
 [[nodiscard]] juce::Font monoFont(float height);
 [[nodiscard]] juce::Font semiboldMonoFont(float height);
 [[nodiscard]] juce::Font semiboldTextFont(float height);
