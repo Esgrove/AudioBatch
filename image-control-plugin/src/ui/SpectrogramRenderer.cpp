@@ -69,7 +69,7 @@ public:
     ScopedSpectrogramBindings& operator=(const ScopedSpectrogramBindings&) = delete;
     ScopedSpectrogramBindings& operator=(ScopedSpectrogramBindings&&) = delete;
 
-    /// Returns the caller's viewport for converting editor coordinates to the framebuffer's bottom-left origin.
+    /// Returns the caller's viewport for converting surface coordinates to the framebuffer's bottom-left origin.
     [[nodiscard]] const std::array<GLint, 4>& viewport() const noexcept
     {
         return savedViewport;
@@ -360,20 +360,21 @@ std::size_t SpectrogramRenderer::pendingParticleCount()
     return pending.particles.size();
 }
 
-/// Hands the time that passed, the persistence, the plot's place in the editor, and what to draw to the OpenGL thread.
+/// Hands the time that passed, the persistence, the plot's place in the component the context is attached to,
+/// and what to draw to the OpenGL thread.
 /// Called on the message thread once per display refresh.
 /// Fade times add up until the next frame takes them.
 void SpectrogramRenderer::submitFrame(
     const double fadeSeconds,
     const double persistenceSeconds,
-    const juce::Rectangle<float> plotInEditor,
+    const juce::Rectangle<float> plotInSurface,
     const SpectrogramRenderMode mode
 )
 {
     const std::scoped_lock lock(pendingMutex);
     pending.fadeSeconds = std::min(pending.fadeSeconds + fadeSeconds, MAX_PENDING_FADE_SECONDS);
     pending.persistenceSeconds = std::clamp(persistenceSeconds, MIN_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS);
-    pending.plotInEditor = plotInEditor;
+    pending.plotInSurface = plotInSurface;
     pending.mode = mode;
 }
 
@@ -476,7 +477,7 @@ void SpectrogramRenderer::openGLContextClosing()
 }
 
 /// Draws one frame: takes the pending work, fades the picture, adds the new particles, builds the glow,
-/// and composites the picture into the plot. JUCE paints the editor's components over it afterwards.
+/// and composites the picture into the plot. JUCE paints the components the context covers over it afterwards.
 void SpectrogramRenderer::renderOpenGL()
 {
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
@@ -497,9 +498,9 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         const std::scoped_lock lock(pendingMutex);
         work.fadeSeconds = std::exchange(pending.fadeSeconds, 0.0);
         work.persistenceSeconds = pending.persistenceSeconds;
-        work.plotInEditor = pending.plotInEditor;
+        work.plotInSurface = pending.plotInSurface;
         work.mode = pending.mode;
-        plot = physicalPlot.value_or((work.plotInEditor * scale).getSmallestIntegerContainer());
+        plot = physicalPlot.value_or((work.plotInSurface * scale).getSmallestIntegerContainer());
         canRender = ready && work.mode != SpectrogramRenderMode::hidden && !plot.isEmpty();
         drawing.clear();
         if (canRender) {

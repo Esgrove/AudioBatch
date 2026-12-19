@@ -167,8 +167,8 @@ struct SpectrogramContextCapabilities {
 
 /// The work submitted since the last frame, guarded by the renderer's pending-work mutex.
 struct SpectrogramPendingWork {
-    /// Plot rectangle in logical editor coordinates.
-    juce::Rectangle<float> plotInEditor;
+    /// Plot rectangle in logical coordinates of the component the context is attached to.
+    juce::Rectangle<float> plotInSurface;
     /// Particle or background rendering selected by the editor.
     SpectrogramRenderMode mode {SpectrogramRenderMode::hidden};
     /// Bounded particles accumulated since the previous render.
@@ -234,7 +234,7 @@ public:
     void submitFrame(
         double fadeSeconds,
         double persistenceSeconds,
-        juce::Rectangle<float> plotInEditor,
+        juce::Rectangle<float> plotInSurface,
         SpectrogramRenderMode mode
     );
     void submitParticles(std::span<const SpectrogramParticle> particles, bool clear);

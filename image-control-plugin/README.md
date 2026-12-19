@@ -363,7 +363,7 @@ These inputs are not a record of listening evaluations.
 ## Known issues
 
 - On Windows, resizing the editor while a numeric value field is being edited commits the entry instead of keeping it.
-  The editor's OpenGL context repositions its native child window,
+  The spectrogram's OpenGL context repositions its native child window,
   which makes JUCE's Windows window hook dismiss the modal text editor.
   macOS keeps the entry.
   `CompactLayout.InlineNamesDoNotCommitOrDismissNumericEntry` fails on Windows in Debug and Release because of this.

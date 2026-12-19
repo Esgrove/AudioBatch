@@ -1,8 +1,9 @@
 /// Implements TooltipOverlay: finding the tooltip under the pointer, the rest delay,
-/// the time-based fade and slide, the placement inside the editor, and the bubble painting.
+/// the time-based fade and slide, the placement inside the editor or in a desktop window, and the bubble painting.
 
 #include "ui/TooltipOverlay.h"
 
+#include "ui/DesktopOverlay.h"
 #include "ui/ImageControlLookAndFeel.h"
 
 #include <algorithm>
@@ -41,14 +42,24 @@ constexpr float SHADOW_ALPHA {0.55F};
 }  // namespace
 
 /// Creates a hidden overlay for the tooltips of a root component, which never takes mouse clicks.
-TooltipOverlay::TooltipOverlay(juce::Component& rootComponent) : root(rootComponent)
+/// The bubble is transparent outside its shape, and a desktop bubble joins the desktop only while it is shown.
+TooltipOverlay::TooltipOverlay(juce::Component& rootComponent, const OverlayPlacement overlayPlacement) :
+    root(rootComponent),
+    placement(overlayPlacement)
 {
+    setOpaque(false);
     setInterceptsMouseClicks(false, false);
     setVisible(false);
 }
 
 /// Releases the overlay's value-owned text and layout while its root still exists.
 TooltipOverlay::~TooltipOverlay() = default;
+
+/// Returns whether the bubble is a child of its root or its own desktop window.
+OverlayPlacement TooltipOverlay::getPlacement() const noexcept
+{
+    return placement;
+}
 
 /// Advances the tooltip by the time since the last display refresh.
 /// A tooltip appears once the pointer has rested over its control for REST_SECONDS,
@@ -88,11 +99,34 @@ void TooltipOverlay::advance(const double seconds)
     const auto step = static_cast<float>(seconds / (showing ? FADE_IN_SECONDS : FADE_OUT_SECONDS));
     const float previous = opacity;
     opacity = std::clamp(opacity + (showing ? step : -step), 0.0F, 1.0F);
-    setVisible(opacity > 0.0F);
+    if (opacity <= 0.0F) {
+        hide();
+        return;
+    }
+    setVisible(true);
     if (!juce::approximatelyEqual(previous, opacity)) {
-        setAlpha(opacity);
+        // A desktop bubble fades in paint, because transparent windows apply window alpha differently per platform.
+        if (placement == OverlayPlacement::child) {
+            setAlpha(opacity);
+        }
         repaint();
     }
+}
+
+/// Adds the tooltips of another component, such as a Settings callout in its own desktop window.
+/// The overlay keeps only a safe pointer, so the component may go away at any time.
+void TooltipOverlay::setSecondaryRoot(juce::Component* component)
+{
+    secondaryRoot = component;
+}
+
+/// Draws a desktop bubble at the root's scale, so it matches the editor inside a scaled plugin window.
+float TooltipOverlay::getDesktopScaleFactor() const
+{
+    if (placement == OverlayPlacement::desktop && isOnDesktop()) {
+        return desktopScaleMatching(*this, root) * juce::Desktop::getInstance().getGlobalScaleFactor();
+    }
+    return juce::Component::getDesktopScaleFactor();
 }
 
 /// Paints the bubble with its shadow, sliding up into place as it fades in.
@@ -101,6 +135,10 @@ void TooltipOverlay::paint(juce::Graphics& graphics)
     const float slide = (1.0F - opacity) * SLIDE_DISTANCE;
     const auto bubble = getLocalBounds().reduced(MARGIN).toFloat().translated(0.0F, slide);
 
+    const bool fadeInPaint = placement == OverlayPlacement::desktop && opacity < 1.0F;
+    if (fadeInPaint) {
+        graphics.beginTransparencyLayer(opacity);
+    }
     juce::Path outline;
     outline.addRoundedRectangle(bubble, corner_radius::PANEL);
     juce::DropShadow(juce::Colours::black.withAlpha(SHADOW_ALPHA), SHADOW_RADIUS, {0, 2})
@@ -110,17 +148,28 @@ void TooltipOverlay::paint(juce::Graphics& graphics)
     graphics.setColour(juce::Colour(palette::GREY_MEDIUM));
     graphics.strokePath(outline, juce::PathStrokeType(1.0F));
     layout.draw(graphics, bubble.reduced(static_cast<float>(PADDING)));
+    if (fadeInPaint) {
+        graphics.endTransparencyLayer();
+    }
 }
 
 /// Returns the tooltip of the component under the pointer, or of its nearest parent with one,
-/// when that component is inside the root. Returns an empty string otherwise.
+/// when that component is inside the root or the secondary root. Returns an empty string otherwise.
 juce::String TooltipOverlay::tooltipUnderPointer() const
 {
     auto* component = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
-    if (component == nullptr || (component != &root && !root.isParentOf(component))) {
+    const auto contains = [component](const juce::Component* owner) {
+        return owner != nullptr && component != nullptr && (component == owner || owner->isParentOf(component));
+    };
+    const juce::Component* owner = nullptr;
+    if (contains(&root)) {
+        owner = &root;
+    } else if (contains(secondaryRoot.getComponent())) {
+        owner = secondaryRoot.getComponent();
+    } else {
         return {};
     }
-    for (; component != nullptr && component != &root; component = component->getParentComponent()) {
+    for (; component != nullptr && component != owner; component = component->getParentComponent()) {
         if (auto* client = dynamic_cast<juce::TooltipClient*>(component)) {
             if (auto tooltip = client->getTooltip(); tooltip.isNotEmpty()) {
                 return tooltip;
@@ -130,7 +179,18 @@ juce::String TooltipOverlay::tooltipUnderPointer() const
     return {};
 }
 
+/// Hides the bubble once it has faded out.
+/// A desktop bubble also leaves the desktop, so its window never outlives the host window that owns it.
+void TooltipOverlay::hide()
+{
+    setVisible(false);
+    if (placement == OverlayPlacement::desktop && isOnDesktop()) {
+        removeFromDesktop();
+    }
+}
+
 /// Lays out the text and places the bubble below and to the right of the pointer, kept inside the root.
+/// A desktop bubble takes the same place on screen in its own window, owned by the root's window.
 void TooltipOverlay::placeNear(const juce::Point<int> pointer)
 {
     juce::AttributedString attributed;
@@ -147,6 +207,22 @@ void TooltipOverlay::placeNear(const juce::Point<int> pointer)
         // Below the pointer would cover it, so the bubble goes above it.
         bounds.setY(std::max(0, pointer.y - height - POINTER_OFFSET.y / 2));
     }
-    setBounds(bounds);
+    if (placement == OverlayPlacement::child) {
+        setBounds(bounds);
+        return;
+    }
+    if (!isOnDesktop()) {
+        // A temporary window without a taskbar entry that ignores keys and the pointer.
+        // JUCE's style flags are signed enumerators, so they combine as unsigned bits.
+        constexpr auto styleFlags = static_cast<int>(
+            static_cast<unsigned>(juce::ComponentPeer::windowIsTemporary)
+            | static_cast<unsigned>(juce::ComponentPeer::windowIgnoresKeyPresses)
+            | static_cast<unsigned>(juce::ComponentPeer::windowIgnoresMouseClicks)
+        );
+        addToDesktop(juce::DesktopWindowOptions().withStyleFlags(styleFlags).withAssociatedComponent(&root));
+    }
+    // The window's native scale follows its monitor, so it is placed again once it has moved there.
+    setBounds(desktopAreaFor(root, bounds, desktopScaleMatching(*this, root)));
+    setBounds(desktopAreaFor(root, bounds, desktopScaleMatching(*this, root)));
 }
 }  // namespace esgrove::image_control

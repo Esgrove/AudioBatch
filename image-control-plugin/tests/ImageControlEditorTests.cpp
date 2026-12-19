@@ -12,6 +12,7 @@
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
+#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/ImageControlLookAndFeel.h"
 #include "ui/RenderBenchmark.h"
@@ -293,6 +294,10 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     }
     ASSERT_NE(toggle, nullptr);
     ASSERT_NE(view, nullptr);
+    // The shown hide action is a child of the spectrogram where the spectrogram alone owns the OpenGL context.
+    if (disclosure == nullptr) {
+        disclosure = view->findChildWithID("spectrogram-disclosure");
+    }
     ASSERT_NE(disclosure, nullptr);
     const auto standard = view->getPlotBounds();
     const auto window = editor.getBounds();
@@ -311,7 +316,8 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
         const auto* action = dynamic_cast<DisplayDisclosure*>(disclosure);
         ASSERT_NE(action, nullptr);
         EXPECT_NEAR(
-            static_cast<float>(action->getY()) + action->getIndicatorBounds().getCentreY(),
+            static_cast<float>(editor.getLocalArea(action->getParentComponent(), action->getBounds()).getY())
+                + action->getIndicatorBounds().getCentreY(),
             static_cast<float>(view->getY()) + view->getPlotBounds().getY(),
             0.5F
         );
@@ -697,13 +703,21 @@ TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAn
     modal.exitModalState(0);
 }
 
+/// The context requests a core profile on the component OPENGL_SURFACE names,
+/// which on Windows is the spectrogram alone, so the editor's other components paint natively.
 TEST(ImageControlEditor, CoreProfileRequested)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
     editor.addToDesktop(0);
     editor.setVisible(true);
-    const auto* context = juce::OpenGLContext::getContextAttachedTo(editor);
+    auto* view = childOfType<SpatialSpectrogramView>(editor);
+    ASSERT_NE(view, nullptr);
+    const bool spectrogramSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram;
+    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(editor) == nullptr, spectrogramSurface);
+    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(*view) == nullptr, !spectrogramSurface);
+    const auto* context
+        = juce::OpenGLContext::getContextAttachedTo(spectrogramSurface ? static_cast<juce::Component&>(*view) : editor);
     ASSERT_NE(context, nullptr);
     EXPECT_EQ(context->getPreferredAPI(), juce::OpenGLAPI::openGL);
     EXPECT_EQ(context->getPreferredVersion(), (juce::OpenGLVersion {4, 1}));

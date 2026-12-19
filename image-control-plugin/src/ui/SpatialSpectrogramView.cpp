@@ -387,9 +387,16 @@ void SpatialSpectrogramView::setRenderingUnavailable(const bool unavailable)
 }
 
 /// The plot itself is left transparent, so the particles the GPU renderer draws under the view show through.
+/// The view also fills the editor's background around its rounded box,
+/// which matters where it owns the OpenGL context and the editor's own background lies behind the native window.
 void SpatialSpectrogramView::paint(juce::Graphics& graphics)
 {
     const auto plot = getPlotBounds();
+    {
+        const juce::Graphics::ScopedSaveState background(graphics);
+        graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
+        graphics.fillAll(juce::Colour(palette::GREY_DARK));
+    }
     juce::Path plotOutline;
     plotOutline.addRoundedRectangle(plot, SPECTROGRAM_PLOT_CORNER_RADIUS);
 

@@ -250,6 +250,8 @@ set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/BandStrip.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ControlSlider.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ControlSlider.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/DesktopOverlay.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/DesktopOverlay.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/DisplayDisclosure.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/DisplayDisclosure.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/FullBandPanel.cpp"

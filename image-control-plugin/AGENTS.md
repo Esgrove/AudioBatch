@@ -187,6 +187,10 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
 - Review lint autofixes for assumptions about iterator representation, pointer constness, and platform APIs.
 - The editor needs OpenGL 3.3. macOS uses half-float accumulation textures and Windows full-float textures.
   Audio processing and controls must keep working when the renderer is unavailable.
+- On Windows the OpenGL context covers only the spectrogram view, so the other components get sharp Direct2D text.
+  Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
+  Place a new overlay that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `src/ui/DesktopOverlay.h`,
+  or make it a child of the spectrogram view.
 - If only macOS validation is possible, state that limit rather than claiming both platforms were verified.
 
 ## Code Style

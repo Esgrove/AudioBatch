@@ -257,6 +257,31 @@ inline juce::Component* editingControl(juce::Component& parent, const juce::Stri
     return nullptr;
 }
 
+/// Returns the open Settings callout, whether it is inside the editor or in its own desktop window, or null.
+/// Windows opens it on the desktop for an editor with a window, so the native OpenGL window cannot cover it.
+/// The editor owns the result. Check it before use and do not retain it after the callout closes.
+inline juce::CallOutBox* settingsCallout(juce::Component& editor)
+{
+    constexpr auto calloutId = "display-settings-callout";
+    if (auto* child = dynamic_cast<juce::CallOutBox*>(editingControl(editor, calloutId))) {
+        return child;
+    }
+    const auto& desktop = juce::Desktop::getInstance();
+    for (int index = 0; index < desktop.getNumComponents(); ++index) {
+        auto* callout = dynamic_cast<juce::CallOutBox*>(desktop.getComponent(index));
+        if (callout != nullptr && callout->getComponentID() == calloutId) {
+            return callout;
+        }
+    }
+    return nullptr;
+}
+
+/// Returns a component's bounds in the editor's coordinates, whatever its parent or window.
+inline juce::Rectangle<int> boundsInEditor(const juce::Component& editor, const juce::Component& component)
+{
+    return editor.getLocalArea(&component, component.getLocalBounds());
+}
+
 /// Consumes asynchronous selector messages and disk results with a bounded native event pump.
 inline void pumpEditing(ProcessingToolbar& toolbar, const std::function<bool()>& done)
 {

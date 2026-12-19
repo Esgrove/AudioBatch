@@ -1,4 +1,5 @@
-/// Tests contextual display geometry, disclosure affordances, and owned Settings navigation in the real editor.
+/// Tests contextual display geometry, disclosure affordances, and owned Settings navigation in the real editor,
+/// with the overlay placement that keeps them clear of a native OpenGL window.
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
@@ -8,6 +9,7 @@
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
+#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/ProcessingToolbar.h"
@@ -35,7 +37,7 @@ TEST(EditingWorkflow, DisclosuresUseCenteredHoverOnlyIndicators)
         ASSERT_NE(disclosure, nullptr);
         // Disclosures centre on the content beside the collapsed full-band rail.
         const int contentCentre = (8 + editor.getWidth() - 8 - FULL_BAND_RAIL_WIDTH - 8) / 2;
-        EXPECT_LE(std::abs(disclosure->getBounds().getCentreX() - contentCentre), 1);
+        EXPECT_LE(std::abs(boundsInEditor(editor, *disclosure).getCentreX() - contentCentre), 1);
         EXPECT_TRUE(disclosure->getWantsKeyboardFocus());
         EXPECT_FALSE(disclosure->hasFocusOutline());
         disclosure->setRevealed(false);
@@ -69,7 +71,8 @@ TEST(EditingWorkflow, DisclosureDirectionsAndSpectrumBorderFollowLayout)
             EXPECT_FLOAT_EQ(disclosure->getIndicatorBounds().getWidth(), 36.0F);
         }
         const float plotTop = static_cast<float>(view->getY()) + view->getPlotBounds().getY();
-        const float triangleCentre = static_cast<float>(spectrum->getY()) + spectrum->getIndicatorBounds().getCentreY();
+        const float triangleCentre = static_cast<float>(boundsInEditor(editor, *spectrum).getY())
+            + spectrum->getIndicatorBounds().getCentreY();
         EXPECT_NEAR(triangleCentre, plotTop, 0.5F);
         const auto* strip = editingChild<BandStrip>(editor);
         ASSERT_NE(strip, nullptr);
@@ -214,7 +217,7 @@ TEST(EditingWorkflow, DisplayDisclosuresPreserveGeometryAndRestoreHiddenSections
                 ASSERT_NE(settings, nullptr);
                 for (const int width : {760, 939, 940, 1000, 1200}) {
                     editor.setSize(width, editor.getHeight());
-                    EXPECT_TRUE(editor.getLocalBounds().contains(spectrum->getBounds()));
+                    EXPECT_TRUE(editor.getLocalBounds().contains(boundsInEditor(editor, *spectrum)));
                     EXPECT_TRUE(editor.getLocalBounds().contains(correlation->getBounds()));
                     EXPECT_TRUE(spectrum->isVisible());
                     EXPECT_TRUE(correlation->isVisible());
@@ -250,13 +253,10 @@ TEST(EditingWorkflow, SettingsExpandsToAvailableBottomBeforeScrolling)
     auto* settings = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(settings, nullptr);
     settings->onClick();
-    auto* panel = editingChild<SettingsPanel>(editor);
-    auto* callout = dynamic_cast<juce::CallOutBox*>(editingControl(editor, "display-settings-callout"));
-    if (panel == nullptr && callout != nullptr) {
-        panel = editingChild<SettingsPanel>(*callout);
-    }
-    ASSERT_NE(panel, nullptr);
+    auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
+    auto* panel = editingChild<SettingsPanel>(*callout);
+    ASSERT_NE(panel, nullptr);
     auto* viewport = dynamic_cast<juce::Viewport*>(editingControl(*panel, "settings-viewport"));
     if (viewport == nullptr) {
         viewport = editingChild<juce::Viewport>(*panel);
@@ -266,7 +266,7 @@ TEST(EditingWorkflow, SettingsExpandsToAvailableBottomBeforeScrolling)
         editor.setSize(1000, height);
         const int available = height - settings->getBottom() - callout->getBorderSize() * 2;
         EXPECT_EQ(panel->getHeight(), std::min(available, panel->getNaturalHeight()));
-        EXPECT_TRUE(editor.getLocalBounds().contains(callout->getBounds()));
+        EXPECT_TRUE(editor.getLocalBounds().contains(boundsInEditor(editor, *callout)));
         EXPECT_EQ(viewport->getVerticalScrollBar().isVisible(), available < panel->getNaturalHeight());
     }
 }
@@ -294,7 +294,7 @@ TEST(EditingWorkflow, MinimumHeightFitsAllOptionalRows)
     }
 }
 
-/// F1 enters the bounded Settings submenu without replacing the callout or adding a desktop window.
+/// F1 enters the bounded Settings submenu without replacing the callout or adding another desktop window.
 TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
 {
     ImageControlProcessor processor;
@@ -309,12 +309,15 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     const auto& desktop = juce::Desktop::getInstance();
     const int desktopComponents = desktop.getNumComponents();
     button->onClick();
-    auto* callout = editingChild<juce::CallOutBox>(editor);
+    auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
+    // Windows opens the callout in its own window, so the native OpenGL window cannot cover it.
+    const int calloutWindows = callout->isOnDesktop() ? 1 : 0;
+    EXPECT_EQ(callout->isOnDesktop(), OVERLAY_PLACEMENT == OverlayPlacement::desktop);
     auto* settings = editingChild<SettingsPanel>(*callout);
     ASSERT_NE(settings, nullptr);
     EXPECT_LE(settings->getHeight(), editor.getHeight() - 40);
-    EXPECT_TRUE(editor.getLocalBounds().contains(callout->getBounds()));
+    EXPECT_TRUE(editor.getLocalBounds().contains(boundsInEditor(editor, *callout)));
     EXPECT_EQ(editingControl(*settings, "displayControlsHelp"), nullptr);
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
     const auto calloutBounds = callout->getBounds();
@@ -330,40 +333,40 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     EXPECT_FALSE(reference->isVisible());
     for (int activation = 0; activation < 2; ++activation) {
         EXPECT_TRUE(editor.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
-        EXPECT_EQ(editingChild<juce::CallOutBox>(editor), callout);
+        EXPECT_EQ(settingsCallout(editor), callout);
         EXPECT_EQ(editingChild<SettingsPanel>(*callout), settings);
         EXPECT_TRUE(reference->isVisible());
         EXPECT_FALSE(preferences->isVisible());
         EXPECT_FALSE(reference->isOnDesktop());
         EXPECT_EQ(callout->getBounds(), calloutBounds);
         EXPECT_EQ(settings->getBounds(), panelBounds);
-        EXPECT_EQ(desktop.getNumComponents(), desktopComponents);
+        EXPECT_EQ(desktop.getNumComponents(), desktopComponents + calloutWindows);
     }
     for (int index = 0; index < desktop.getNumComponents(); ++index) {
         EXPECT_NE(desktop.getComponent(index)->getComponentID(), "keyboard-shortcuts-window");
     }
     EXPECT_TRUE(settings->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
-    EXPECT_EQ(editingChild<juce::CallOutBox>(editor), callout);
+    EXPECT_EQ(settingsCallout(editor), callout);
     EXPECT_FALSE(reference->isVisible());
     EXPECT_TRUE(preferences->isVisible());
     EXPECT_FALSE(settings->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
     EXPECT_TRUE(callout->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
     pumpEditing(*toolbar, [&] { return safeCallout == nullptr; });
-    EXPECT_EQ(editingChild<juce::CallOutBox>(editor), nullptr);
+    EXPECT_EQ(settingsCallout(editor), nullptr);
 
     EXPECT_TRUE(editor.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
-    auto* first = editingChild<juce::CallOutBox>(editor);
+    auto* first = settingsCallout(editor);
     ASSERT_NE(first, nullptr);
     auto* openedReference = editingControl(*first, "keyboardShortcuts");
     ASSERT_NE(openedReference, nullptr);
     EXPECT_TRUE(openedReference->isVisible());
-    EXPECT_EQ(desktop.getNumComponents(), desktopComponents);
+    EXPECT_EQ(desktop.getNumComponents(), desktopComponents + calloutWindows);
     const juce::Component::SafePointer<juce::CallOutBox> safeFirst(first);
     // A rapid double activation cannot queue a replacement while dismissal is pending.
     button->onClick();
     button->onClick();
     pumpEditing(*toolbar, [&] { return safeFirst == nullptr; });
-    EXPECT_EQ(editingChild<juce::CallOutBox>(editor), nullptr);
+    EXPECT_EQ(settingsCallout(editor), nullptr);
 }
 
 /// Footer and Back navigation retain the same callout, preference scroll position, and unmodified sound.
@@ -377,7 +380,7 @@ TEST(EditingWorkflow, SettingsFooterAndBackPreserveOwnedCalloutAndPreferences)
     auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(button, nullptr);
     button->onClick();
-    auto* callout = editingChild<juce::CallOutBox>(editor);
+    auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
     auto* settings = editingChild<SettingsPanel>(*callout);
     auto* shortcuts = dynamic_cast<juce::Button*>(editingControl(*callout, "showKeyboardShortcuts"));
@@ -397,13 +400,13 @@ TEST(EditingWorkflow, SettingsFooterAndBackPreserveOwnedCalloutAndPreferences)
     const auto sound = processor.getSoundSnapshot();
     const auto bounds = callout->getBounds();
     shortcuts->onClick();
-    EXPECT_EQ(editingChild<juce::CallOutBox>(editor), callout);
+    EXPECT_EQ(settingsCallout(editor), callout);
     EXPECT_TRUE(reference->isVisible());
     EXPECT_FALSE(preferences->isVisible());
     EXPECT_TRUE(back->hasKeyboardFocus(false));
     EXPECT_EQ(callout->getBounds(), bounds);
     back->onClick();
-    EXPECT_EQ(editingChild<juce::CallOutBox>(editor), callout);
+    EXPECT_EQ(settingsCallout(editor), callout);
     EXPECT_FALSE(reference->isVisible());
     EXPECT_TRUE(preferences->isVisible());
     EXPECT_EQ(preferences->getViewPositionY(), scrollPosition);
@@ -424,7 +427,7 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
     auto* toolbar = editingChild<ProcessingToolbar>(editor);
     ASSERT_NE(toolbar, nullptr);
     EXPECT_TRUE(editor.keyPressed(juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0)));
-    auto* callout = editingChild<juce::CallOutBox>(editor);
+    auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
     auto* slider = editingChild<ControlSlider>(editor);
@@ -450,7 +453,7 @@ TEST(EditingWorkflow, OpenSettingsAndShortcutsTearDownSynchronouslyWithEditor)
         const auto key = submenu ? juce::KeyPress(juce::KeyPress::F1Key)
                                  : juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0);
         EXPECT_TRUE(editor->keyPressed(key));
-        callout = editingChild<juce::CallOutBox>(*editor);
+        callout = settingsCallout(*editor);
         ASSERT_NE(callout, nullptr);
         panel = editingChild<SettingsPanel>(*callout);
         ASSERT_NE(panel, nullptr);
@@ -464,5 +467,57 @@ TEST(EditingWorkflow, OpenSettingsAndShortcutsTearDownSynchronouslyWithEditor)
         processor = nullptr;
     }
     juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+}
+
+/// The shown spectrogram action belongs to the component
+/// that owns the OpenGL context, so its native window never covers it,
+/// and the restore handle of the hidden spectrogram returns to the editor with keyboard focus intact.
+TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    auto* view = editingChild<SpatialSpectrogramView>(editor);
+    auto* spectrum = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "spectrogram-disclosure"));
+    ASSERT_NE(view, nullptr);
+    ASSERT_NE(spectrum, nullptr);
+    const juce::Component* shownParent = OPENGL_SURFACE == OpenGLSurface::spectrogram
+        ? static_cast<const juce::Component*>(view)
+        : static_cast<const juce::Component*>(&editor);
+    EXPECT_EQ(spectrum->getParentComponent(), shownParent);
+    spectrum->grabKeyboardFocus();
+    ASSERT_TRUE(spectrum->hasKeyboardFocus(false));
+    spectrum->onClick();
+    EXPECT_EQ(spectrum->getParentComponent(), &editor);
+    EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
+    EXPECT_TRUE(editor.getLocalBounds().contains(spectrum->getBounds()));
+    spectrum->onClick();
+    EXPECT_EQ(spectrum->getParentComponent(), shownParent);
+    EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
+    const float plotTop = static_cast<float>(view->getY()) + view->getPlotBounds().getY();
+    EXPECT_NEAR(
+        static_cast<float>(boundsInEditor(editor, *spectrum).getY()) + spectrum->getIndicatorBounds().getCentreY(),
+        plotTop,
+        0.5F
+    );
+}
+
+/// A desktop overlay follows its target on screen in the target's own units, at the target's combined scale.
+TEST(EditingWorkflow, DesktopOverlayGeometryFollowsTargetScale)
+{
+    juce::Component parent;
+    juce::Component target;
+    parent.setBounds(0, 0, 400, 300);
+    parent.addAndMakeVisible(target);
+    target.setBounds(30, 40, 100, 80);
+    EXPECT_EQ(desktopAreaFor(target, {5, 6, 20, 10}, 1.0F), juce::Rectangle<int>(35, 46, 20, 10));
+    EXPECT_EQ(desktopAreaFor(target, {5, 6, 20, 10}, 2.0F), juce::Rectangle<int>(18, 23, 20, 10));
+
+    // Neither component has a window here, so only the target's transform sets the scale.
+    const juce::Component window;
+    EXPECT_FLOAT_EQ(desktopScaleMatching(window, target), 1.0F);
+    parent.setTransform(juce::AffineTransform::scale(1.5F));
+    EXPECT_FLOAT_EQ(desktopScaleMatching(window, target), 1.5F);
 }
 }  // namespace esgrove::image_control::test

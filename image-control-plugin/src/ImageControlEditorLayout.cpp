@@ -7,6 +7,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ui/BandStrip.h"
+#include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/StereoHistoryLane.h"
@@ -252,7 +253,7 @@ void ImageControlEditor::resized()
     }
 
     if (spectrogramHidden) {
-        spectrogramDisclosure.setBounds(area.removeFromTop(RESTORE_HANDLE_HEIGHT));
+        placeSpectrogramDisclosure(area.removeFromTop(RESTORE_HANDLE_HEIGHT));
         area.removeFromTop(GAP);
     }
     const int correlationHeight = meterRowsHeight();
@@ -268,11 +269,11 @@ void ImageControlEditor::resized()
         const auto dividerArea = area.removeFromBottom(GAP);
         divider.setBounds(dividerArea.expanded(0, DIVIDER_GRAB_PADDING));
         spectrogram.setBounds(area);
-        spectrogramDisclosure.setBounds(area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT));
+        spectrogramDisclosure.setSize(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT);
         const float plotTop = static_cast<float>(spectrogram.getY()) + spectrogram.getPlotBounds().getY();
-        spectrogramDisclosure.setTopLeftPosition(
-            spectrogramDisclosure.getX(),
-            juce::roundToInt(plotTop - spectrogramDisclosure.getIndicatorBounds().getCentreY())
+        placeSpectrogramDisclosure(
+            area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT)
+                .withY(juce::roundToInt(plotTop - spectrogramDisclosure.getIndicatorBounds().getCentreY()))
         );
         area = bandArea;
     }
@@ -349,6 +350,25 @@ void ImageControlEditor::layoutBandControlsDisclosure()
     );
 }
 
+/// Places the spectrogram's hide action on its top border, or its restore handle in the editor.
+/// While the spectrogram alone owns the OpenGL context, its native window covers sibling components,
+/// so the shown action becomes a child of the spectrogram and is painted with it.
+/// Moving between parents keeps keyboard focus on the action.
+void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> boundsInEditor)
+{
+    juce::Component& parent = OPENGL_SURFACE == OpenGLSurface::spectrogram && !spectrogramHidden
+        ? static_cast<juce::Component&>(spectrogram)
+        : static_cast<juce::Component&>(*this);
+    if (spectrogramDisclosure.getParentComponent() != &parent) {
+        const bool focused = spectrogramDisclosure.hasKeyboardFocus(false);
+        parent.addAndMakeVisible(spectrogramDisclosure);
+        if (focused && spectrogramDisclosure.isShowing()) {
+            spectrogramDisclosure.grabKeyboardFocus();
+        }
+    }
+    spectrogramDisclosure.setBounds(parent.getLocalArea(this, boundsInEditor));
+}
+
 /// Returns the editor height that fits the header and the band strips without the spectrogram,
 /// and at least the open full-band panel's sliders and peak meters.
 int ImageControlEditor::compactHeight() const
@@ -385,11 +405,14 @@ int ImageControlEditor::minimumEditorWidth() const
 
 /// Hides the spectrogram and shrinks the editor to the header and the band strips, with only the width resizable,
 /// or shows it again at the saved height.
+/// The hide action can live inside the spectrogram, which loses keyboard focus when it hides,
+/// so focus returns to the action once it is the restore handle.
 void ImageControlEditor::applySpectrogramHidden(const bool hidden)
 {
     const auto& editorState = imageControlProcessor.getEditorState();
     const int expandedHeight = static_cast<int>(editorState.getProperty(EDITOR_HEIGHT_PROPERTY, DEFAULT_HEIGHT));
     const int savedBandHeight = bandSectionHeight;
+    const bool disclosureFocused = spectrogramDisclosure.hasKeyboardFocus(false);
     const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
     spectrogramHidden = hidden;
     if (hidden) {
@@ -410,6 +433,9 @@ void ImageControlEditor::applySpectrogramHidden(const bool hidden)
     // Same size or not, the layout and the background change.
     resized();
     repaint();
+    if (disclosureFocused && spectrogramDisclosure.isShowing() && !spectrogramDisclosure.hasKeyboardFocus(false)) {
+        spectrogramDisclosure.grabKeyboardFocus();
+    }
 }
 
 /// Accepts restored strip geometry and cancels unfinished control edits before restored settings relayout controls.

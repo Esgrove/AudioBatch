@@ -12,6 +12,7 @@
 #include "Parameters.h"
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
+#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
@@ -55,8 +56,11 @@ struct MeterDisplayTestAccess;
 /// which drains the processor's analyzer ring and builds the particles on its own thread,
 /// advances the spectrogram's overlays and the fade by the time that passed, and asks the OpenGL context for a frame,
 /// so the particles fade smoothly at the native refresh rate of the display, such as 120 or 144 Hz.
-/// The context is attached to the whole editor: the renderer draws the particles,
-/// and JUCE paints the components over them, repainting only the regions that changed.
+/// The renderer draws the particles, and JUCE paints the components the context covers over them,
+/// repainting only the regions that changed.
+/// OPENGL_SURFACE attaches the context to the whole editor on macOS and to the spectrogram alone on Windows,
+/// where the other components paint through JUCE's native renderer for grid-fitted text.
+/// Overlays that can cover the spectrogram then open in their own windows, as OVERLAY_PLACEMENT says.
 /// The display settings live in a panel that the Settings button opens,
 /// and the editor applies them from the editor settings on every refresh.
 class ImageControlEditor final :
@@ -110,6 +114,7 @@ private:
     void measureFramesPerSecond(double elapsed);
     void openKeyboardShortcuts();
     void openSettings();
+    void placeSpectrogramDisclosure(juce::Rectangle<int> boundsInEditor);
     void refreshDisplay(double timestamp);
     void restoreSavedLayout();
     void setAnalyzeOutput(bool output);
@@ -140,7 +145,7 @@ private:
     ProcessingToolbar processingToolbar;
     /// The spatial spectrogram's box, axes, and overlays.
     SpatialSpectrogramView spectrogram;
-    /// The OpenGL context attached to the editor, detached when the editor goes away.
+    /// The OpenGL context attached to the editor or the spectrogram, detached when the editor goes away.
     juce::OpenGLContext openGLContext;
     /// Draws the spectrogram's particles in the OpenGL context.
     SpectrogramRenderer spectrogramRenderer {openGLContext};
@@ -288,7 +293,7 @@ private:
     /// Editor-owned callout is destroyed before its referenced content.
     std::unique_ptr<juce::CallOutBox> settingsCallout;
 
-    /// The tooltip bubble, kept above the other components.
+    /// The tooltip bubble, kept above the other components, or in its own window above them.
     TooltipOverlay tooltips;
 
     /// Calls refreshDisplay on every display refresh while the editor is on screen.

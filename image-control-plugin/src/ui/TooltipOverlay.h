@@ -1,9 +1,12 @@
 /// Declares TooltipOverlay, the tooltips of the ImageControl editor.
-/// It draws the tooltip of the control under the pointer as a bubble inside the editor,
+/// It draws the tooltip of the control under the pointer as a bubble at the editor's scale,
 /// fading and sliding it in after the pointer rests and fading it out when the pointer moves on,
-/// instead of JUCE's tooltip window, which pops up and vanishes without animation in a separate desktop window.
+/// instead of JUCE's tooltip window, which pops up and vanishes without animation.
+/// The bubble is a child of the editor, or its own desktop window where a native OpenGL window would cover it.
 
 #pragma once
+
+#include "ui/DesktopOverlay.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -11,11 +14,11 @@ namespace esgrove::image_control
 {
 /// A tooltip bubble that the editor advances on every display refresh.
 /// It shows the tooltip of the component under the pointer, or of its nearest parent with one,
-/// for components inside the root it belongs to, including the settings call-out.
+/// for components inside the root it belongs to or inside its secondary root, such as a desktop Settings callout.
 class TooltipOverlay final : public juce::Component
 {
 public:
-    explicit TooltipOverlay(juce::Component& rootComponent);
+    TooltipOverlay(juce::Component& rootComponent, OverlayPlacement overlayPlacement);
 
     ~TooltipOverlay() override;
 
@@ -24,16 +27,27 @@ public:
     TooltipOverlay& operator=(const TooltipOverlay&) = delete;
     TooltipOverlay& operator=(TooltipOverlay&&) = delete;
 
+    [[nodiscard]] OverlayPlacement getPlacement() const noexcept;
+
     void advance(double seconds);
+    void setSecondaryRoot(juce::Component* component);
+
+    [[nodiscard]] float getDesktopScaleFactor() const override;
+
     void paint(juce::Graphics& graphics) override;
 
 private:
     [[nodiscard]] juce::String tooltipUnderPointer() const;
 
+    void hide();
     void placeNear(juce::Point<int> pointer);
 
     /// The editor the tooltips belong to, which owns this overlay.
     juce::Component& root;
+    /// Whether the bubble is a child of the root or its own desktop window.
+    const OverlayPlacement placement;
+    /// Another component whose tooltips are shown, such as a Settings callout in its own window, or null.
+    juce::Component::SafePointer<juce::Component> secondaryRoot;
     /// Text of the bubble being shown or fading out.
     juce::String text;
     /// The laid out text of the bubble.

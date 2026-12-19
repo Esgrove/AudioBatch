@@ -4,6 +4,7 @@
 /// the display refresh that wakes the worker, advances the overlays, and sets the renderer's fade,
 /// applying the display settings with bypassing the spectrogram, measuring the frame rate,
 /// the header's history and disclosure actions, the A/B/preset toolbar, and the editing and monitoring shortcuts.
+/// The context is attached to the whole editor, or on Windows to the spectrogram alone.
 /// The layout, saved size, and row visibility are in ImageControlEditorLayout.cpp.
 
 #include "ImageControlEditor.h"
@@ -12,6 +13,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ui/BandStrip.h"
+#include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
 #include "ui/ImageControlLookAndFeel.h"
@@ -57,7 +59,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogram(owner.getParameters(), owner.getEditorState(), owner.getHistory()),
     spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer),
     layoutGeneration(owner.getHistory().generation()),
-    tooltips(*this),
+    tooltips(*this, OVERLAY_PLACEMENT),
     vblankAttachment(this, [this](const double timestamp) { refreshDisplay(timestamp); })
 {
     setLookAndFeel(&lookAndFeel);
@@ -217,7 +219,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     correlationDisclosure.toFront(false);
     historyDisclosure.toFront(false);
     bandControlsDisclosure.toFront(false);
-    addChildComponent(tooltips);
+    if (tooltips.getPlacement() == OverlayPlacement::child) {
+        addChildComponent(tooltips);
+    }
     updateBandRanges();
 
     processingToolbarShown = static_cast<bool>(editorState.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true));
@@ -247,12 +251,17 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
 
     // OpenGL 4.1 core is the newest macOS offers, and the shaders need 3.3.
     // The frames follow the editor's VBlank callback instead of a free-running render loop.
+    // The context paints the components it is attached to, and JUCE's native renderer paints the rest.
     openGLContext.setPreferredVersion({4, 1});
     openGLContext.setPreferredProfile(juce::OpenGLProfile::core);
     openGLContext.setRenderer(&spectrogramRenderer);
     openGLContext.setComponentPaintingEnabled(true);
     openGLContext.setContinuousRepainting(false);
-    openGLContext.attachTo(*this);
+    if constexpr (OPENGL_SURFACE == OpenGLSurface::spectrogram) {
+        openGLContext.attachTo(spectrogram);
+    } else {
+        openGLContext.attachTo(*this);
+    }
     setKeyboardRouting(true);
 }
 
@@ -281,7 +290,7 @@ ImageControlEditor::~ImageControlEditor()
     setLookAndFeel(nullptr);
 }
 
-/// Fills the background, leaving the plot of the spectrogram unpainted so the OpenGL picture shows through.
+/// Fills the background, leaving the plot of the spectrogram unpainted so an editor-wide OpenGL picture shows through.
 void ImageControlEditor::paint(juce::Graphics& graphics)
 {
     if (spectrogram.isVisible()) {
@@ -633,18 +642,19 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const double step = std::clamp(elapsed, 0.0, MAX_REFRESH_STEP_SECONDS);
     spectrogram.advance(step);
     tooltips.advance(step);
+    if (settingsCallout != nullptr && settingsCallout->isOnDesktop()) {
+        updateSettingsBounds();
+    }
     for (auto* disclosure :
          {&spectrogramDisclosure, &correlationDisclosure, &historyDisclosure, &bandControlsDisclosure})
     {
         disclosure->advance(step);
     }
     const auto mode = renderMode();
-    spectrogramRenderer.submitFrame(
-        step,
-        analysisSettings.persistenceSeconds,
-        spectrogram.getPlotBounds() + spectrogram.getPosition().toFloat(),
-        mode
-    );
+    const auto plotInSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram
+        ? spectrogram.getPlotBounds()
+        : spectrogram.getPlotBounds() + spectrogram.getPosition().toFloat();
+    spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode);
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;
     const bool animatingSpectrogram = isShowing() && !spectrogramRenderer.isUnavailable()

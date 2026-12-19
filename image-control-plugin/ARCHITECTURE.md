@@ -699,6 +699,7 @@ bounds any remaining scrolling content to that space, keeps focused controls vis
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
 The modal Settings callout admits pointer events only to its opener,
 so a repeat click completes the ordinary release-driven close action without reopening.
+On Windows it opens in its own window and follows the editor, as the OpenGL passes describe.
 Its Keyboard shortcuts button and F1 enter a shortcuts submenu inside the same callout.
 Below it, a footer line shows the version, the UTC date, and the short commit of the build,
 from the `BuildInfo.h` that CMake generates when it configures, and reconfigures when the commit changes.
@@ -714,6 +715,21 @@ Particles accumulate in a bounded queue, and elapsed fade is bounded until the G
 The renderer swaps vector storage for reuse instead of copying the whole queue each frame.
 
 The context requests OpenGL 4.1, and the shaders require 3.3.
+`OPENGL_SURFACE` in [`DesktopOverlay.h`](src/ui/DesktopOverlay.h) chooses the component the context is attached to.
+On macOS it is the whole editor, and JUCE paints every component in the context over the plot.
+On Windows it is `SpatialSpectrogramView` alone.
+JUCE's OpenGL renderer fills unhinted glyph outlines,
+while its native Direct2D renderer draws grid-fitted DirectWrite text,
+so the header, toolbar, strips, meters, and panel paint natively and stay sharp there.
+The spectrogram's own axis and overlay text still goes through the OpenGL renderer.
+The native OpenGL child window covers sibling components,
+so the shown spectrogram hide action becomes a child of the view,
+and the view fills the editor background around its rounded box.
+For the same reason the tooltip bubble and the Settings callout open as desktop windows owned by the host window.
+They draw at the editor's scale, combining its transforms with the ratio of both windows'
+native scales as JUCE's popup menus do.
+An editor without a window keeps its callout as a child, since there is no native OpenGL window to avoid.
+The renderer receives the plot in the coordinates of the component the context is attached to.
 The frame pipeline is:
 
 1. Size the accumulation target in physical display pixels and retain its image across a successful resize.
