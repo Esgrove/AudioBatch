@@ -21,7 +21,7 @@ flowchart LR
     vst3host["vst3-host"]
     claphost["clap-host"]
     core["core"]
-    serato["serato: serato-tags"]
+    serato["serato-tags: cli-tools-serato (git)"]
     testplugin["test-plugin"]
     testclap["test-clap-plugin"]
     fixtures["test-fixtures"]
@@ -45,7 +45,8 @@ flowchart LR
 ```
 
 - `core` decodes, analyzes, caches, and normalizes files, and sets up the log file of both binaries.
-- `serato` parses the Serato `GEOB` tags from raw frame bytes, and computes the colours of the Overview tag.
+- `serato-tags` is the `cli-tools-serato` crate from cli-tools, pinned by git revision in the root `Cargo.toml`.
+  It parses the Serato `GEOB` tags from raw frame bytes, and computes the colours of the Overview tag.
 - `playback` is the preview engine: a decode thread, a ring buffer, and the `cpal` output callback.
 - `plugin-host-core` owns the shared UI-thread token, dispatch, UI-bound lifetimes, event pump, and native windows.
   It depends on neither plugin SDK nor the application's GUI framework.

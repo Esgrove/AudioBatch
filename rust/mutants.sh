@@ -20,7 +20,7 @@ OPTIONS: All options are optional
         Display these instructions.
 
     -p | --package <name>
-        Only mutate this package, such as serato-tags. Can be given several times.
+        Only mutate this package, such as audiobatch-core. Can be given several times.
 
     -f | --file <path>
         Only mutate this file or glob, relative to the repository root. Can be given several times.

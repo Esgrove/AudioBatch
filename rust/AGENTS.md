@@ -191,8 +191,14 @@ and the coordinated `vst3` and Clack pins described below.
 - `crates/test-clap-plugin` (`audiobatch-test-clap-plugin`): a dev-only deterministic CLAP effect.
   Gain and mid/side width use plain values from 0 through 2, and latency uses integer samples from 0 through 1024.
   The in-process entry and `clap_module` library example support tests without installed plugins.
-- `crates/serato` (`serato-tags`): parsers for the Serato GEOB tags, extracted from the track-rename project.
-  They take raw frame bytes and do no terminal printing, so any tag library and front end can use them.
+- The Serato GEOB tag parsers come from the `cli-tools-serato` crate of [cli-tools](https://github.com/Esgrove/cli-tools),
+  which track-rename shares.
+  The root `Cargo.toml` pins it by git revision as `serato-tags`, so the code uses it as `serato_tags`,
+  and `fuzz/Cargo.toml` pins the same revision.
+  The parsers take raw frame bytes and do no terminal printing, so any tag library and front end can use them.
+  The C++ parser follows the same bounds and frame selection rules,
+  so moving the pin to a revision that changes parsing needs the matching C++ change.
+  Its tests and mutation testing run in cli-tools.
   `overview.rs` parses the Overview tag strictly and defines its cache representation,
   and `colouring.rs` decodes the palette indices and computes the column colours of the waveform.
   `markers.rs` parses Markers2 with the cue points, loops, and track color, `beatgrid.rs` the BeatGrid,
@@ -472,7 +478,7 @@ cargo llvm-cov nextest --workspace
 ./fuzz.sh --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 
 # Test the selected mutants of one package, or of the code changed since main
-./mutants.sh --package serato-tags --jobs 4
+./mutants.sh --package audiobatch-core --jobs 4
 ./mutants.sh --in-diff main
 
 # Check the playback and preview callbacks with RealtimeSanitizer on macOS, with nightly Rust and Homebrew LLVM
@@ -713,7 +719,7 @@ Mention the C++ application only when it matters for the implementation:
   but a file with only a few tests can keep them in a single module.
   Split a module that grows past a few hundred lines by area.
 - `miri.sh` runs `plugin-host-core`, `vst3-host`, the in-process contracts of `clap-host`,
-  `audiobatch-test-plugin`, `audiobatch-test-clap-plugin`, and `serato-tags`,
+  `audiobatch-test-plugin`, and `audiobatch-test-clap-plugin`,
   the callback admission, lifecycle, and transport tests of `audiobatch-playback`,
   and the waveform, overload, and spectrogram blob readers of the core under Miri with Stacked Borrows.
   In those crates, mark a test that needs the file system, a plugin bundle, an audio device, or SQLite,

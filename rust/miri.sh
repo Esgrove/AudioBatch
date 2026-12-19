@@ -8,7 +8,7 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Run the unsafe VST3 and CLAP hosting code, the shared host core, the test plugins,
-the Serato tag parsers, and the analysis cache blob readers under Miri, which detects undefined behaviour.
+and the analysis cache blob readers under Miri, which detects undefined behaviour.
 Requires the nightly toolchain with the miri component and cargo-nextest.
 Tests that need the file system, plugin bundles, or minutes of interpretation are ignored under Miri.
 
@@ -82,9 +82,9 @@ run_miri() {
     # Caller-supplied MIRIFLAGS still apply to every command.
     UI_THREAD_TESTS='test(/^instance::/) | test(/^processor::test_in_place_processing::(failed_processing_restores_owned_bus_descriptions|in_place_matches_buffered_gain_delay_and_echo|invalid_buffers_are_rejected_without_touching_audio|short_blocks_preserve_suffixes_and_owned_buffers)$/) | test(/^ui_bound::/) | test(/^thread::test_dispatcher::(another_thread_cannot_register_as_the_ui_thread|call_returns_the_result_from_the_ui_thread|post_runs_jobs_in_order)$/)'
 
-    print_magenta "Running the host objects and parsers under Miri with leak checking..."
-    run_step "host objects and parsers" \
-        cargo +nightly miri nextest run --no-fail-fast -p vst3-host -p plugin-host-core -p audiobatch-test-plugin -p serato-tags --lib \
+    print_magenta "Running the host objects under Miri with leak checking..."
+    run_step "host objects" \
+        cargo +nightly miri nextest run --no-fail-fast -p vst3-host -p plugin-host-core -p audiobatch-test-plugin --lib \
         -E "not ($UI_THREAD_TESTS)"
 
     # These tests leave the dedicated UI thread alive at process exit.

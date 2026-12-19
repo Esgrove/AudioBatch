@@ -18,7 +18,6 @@ APPLICATION_PACKAGE_ARGS=(
     -p build-info
     -p clap-host
     -p plugin-host-core
-    -p serato-tags
     -p test-fixtures
     -p vst3-host
 )

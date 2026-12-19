@@ -11,7 +11,6 @@ default-members = [
   "rust/crates/playback",
   "rust/crates/plugin-host-core",
   "rust/crates/plugins",
-  "rust/crates/serato",
   "rust/crates/test-clap-plugin",
   "rust/crates/test-fixtures",
   "rust/crates/test-plugin",
@@ -39,7 +38,9 @@ audiobatch-test-clap-plugin = { path = "rust/crates/test-clap-plugin" }
 build-info = { path = "rust/crates/build-info" }
 clap-host = { path = "rust/crates/clap-host" }
 plugin-host-core = { path = "rust/crates/plugin-host-core" }
-serato-tags = { path = "rust/crates/serato" }
+# The Serato tag parsers are shared with track-rename in cli-tools, pinned to a reviewed commit.
+# The C++ parser follows the same bounds and frame selection rules, so a new pin needs the matching C++ change.
+serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
 test-fixtures = { path = "rust/crates/test-fixtures" }
 vst3-host = { path = "rust/crates/vst3-host" }
 

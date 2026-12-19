@@ -43,7 +43,7 @@ const OWN_TARGET_PREFIXES: [&str; 6] = [
     "AudioBatchRs",
     "clap_host",
     "plugin_host_core",
-    "serato_tags",
+    "cli_tools_serato",
     "vst3_host",
 ];
 

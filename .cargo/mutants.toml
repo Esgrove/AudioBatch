@@ -4,7 +4,6 @@
 # benchmarks, and examples stay out, because their tests observe side effects that mutants cannot reach in a run.
 
 examine_globs = [
-  "rust/crates/serato/src/*.rs",
   "rust/crates/core/src/format.rs",
   "rust/crates/core/src/loudness/gating.rs",
   "rust/crates/core/src/normalize.rs",
@@ -17,21 +16,6 @@ examine_globs = [
 exclude_re = [
   # Debug output is for diagnostics only and carries no behavior contract.
   "<impl (fmt::|std::fmt::)?Debug for ",
-  # The packed RGB components occupy separate bits, so combining them with XOR gives the same value as OR.
-  "replace \\| with \\^ in (OverviewColour|Color)::to_rgb_u32",
-  # The cached pair only saves decoding the same two slices again, so recomputing it gives the same colours.
-  "replace match guard cached_index == left_index with false in contributions_at_cached",
-  # A column exactly one slice wide blends the same two neighbours with the same weights in both colouring modes.
-  "replace > with >= in column_colours",
-  # Cue and loop slots number themselves with separate counters, so exchanging the counters gives the same indices.
-  "replace == with != in Markers::parse_legacy",
-  # The Base64 decoder also rejects text after the padding and a single leftover symbol,
-  # so the explicit checks only make the strict contract visible.
-  "replace \\|\\| with && in decode_cleaned_base64",
-  "replace % with \\+ in decode_cleaned_base64",
-  # Multiplying the native length bounds asks the inclusive bound tests for gigabytes,
-  # which the bound value test catches but the run reports as a timeout.
-  "native\\.rs:\\d+:\\d+: replace \\+ with \\*$",
 ]
 
 test_tool = "nextest"
@@ -39,7 +23,7 @@ profile = "mutants"
 cap_lints = true
 gitignore = true
 
-# The core tests take about 25 seconds on eight cores, and the Serato tests about one,
+# The core tests take about 25 seconds on eight cores,
 # so three times the baseline with a one-minute floor separates a hang from a slow mutant.
 timeout_multiplier = 3.0
 minimum_test_timeout = 60.0

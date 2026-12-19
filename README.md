@@ -107,7 +107,7 @@ Both CLIs handle Ctrl-C and exit with status 130.
 
 Run project build and test scripts from their directories.
 Rust Cargo commands also work at the repository root, sharing [workspace dependencies](Cargo.toml) and `rust/target`.
-For example, `cargo check -p audiobatch-cli` or `cargo test -p serato-tags`.
+For example, `cargo check -p audiobatch-cli` or `cargo test -p audiobatch-core`.
 `cargo xtask` runs the checks of all three projects in parallel from the root [`xtask.toml`](xtask.toml),
 and the [xtask runner](rust/crates/xtask/README.md) describes its groups and scopes:
 

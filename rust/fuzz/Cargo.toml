@@ -18,7 +18,7 @@ audiobatch-core = { path = "../crates/core", features = ["fuzzing"] }
 audiobatch-plugins = { path = "../crates/plugins", features = ["fuzzing"] }
 clap = "4.6.10"
 libfuzzer-sys = "0.4.13"
-serato-tags = { path = "../crates/serato" }
+serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
 tempfile = "3.27.0"
 vst3-host = { path = "../crates/vst3-host", features = ["fuzzing"] }
 

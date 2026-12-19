@@ -176,11 +176,12 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Run it through uv before measuring decoding or file analysis throughput.
 - `cpp/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cpp/fuzz.sh`.
   The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `rust/fuzz/` share their input layouts,
+  `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
   and `rust/fuzz.sh` replays that corpus in place next to its own seeds in `rust/fuzz/corpus/`.
   Change a harness input layout in both projects together.
   The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
   `rust/miri.sh` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
-  the Serato parsers, playback callback admission, and cache blob readers under Miri.
+  playback callback admission, and cache blob readers under Miri.
 - `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and ImageControl,
   and the commit message conventions in `commit-messages.md`.
   Each rule's `trigger` frontmatter tells Antigravity when to apply it.

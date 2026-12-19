@@ -31,7 +31,7 @@ OPTIONS: All options are optional
 "
 
 # Application packages that the separate fuzz workspace pins in rust/fuzz/Cargo.lock.
-FUZZ_LOCKED_PACKAGES=(audiobatch-cli audiobatch-core audiobatch-plugins build-info clap-host plugin-host-core serato-tags vst3-host)
+FUZZ_LOCKED_PACKAGES=(audiobatch-cli audiobatch-core audiobatch-plugins build-info clap-host plugin-host-core vst3-host)
 
 # Handle version selection and help before checking tools or editing files.
 parse_arguments() {
@@ -140,7 +140,7 @@ update_versions() {
     fi
     # The fuzz crates form a separate workspace with their own lockfile that pins the application packages.
     if ! cargo update --manifest-path rust/fuzz/Cargo.toml "${FUZZ_LOCKED_PACKAGES[@]/#/-p=}"; then
-        print_error_and_exit "Versions were changed, but rust/fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path rust/fuzz/Cargo.toml -p audiobatch-cli -p audiobatch-core -p audiobatch-plugins -p build-info -p clap-host -p plugin-host-core -p serato-tags -p vst3-host in the repository root."
+        print_error_and_exit "Versions were changed, but rust/fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path rust/fuzz/Cargo.toml -p audiobatch-cli -p audiobatch-core -p audiobatch-plugins -p build-info -p clap-host -p plugin-host-core -p vst3-host in the repository root."
     fi
     print_green "Project versions and Rust lockfiles updated."
     if [ "$CREATE_COMMIT" = true ]; then

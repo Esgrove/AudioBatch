@@ -68,11 +68,12 @@ Analysis and normalization support multichannel audio, while playback and plugin
 - `crates/plugins`: isolated scanning, mixed-format chains and presets, batch processing, and the preview chain
 - `crates/test-plugin`: fake VST3 plugins for the tests
 - `crates/test-clap-plugin`: a deterministic development-only CLAP gain, mid/side width, and latency effect
-- `crates/serato`: parsers for the Serato GEOB tags, extracted from track-rename
 - `crates/cli`: the `audiobatch-rs` command line tool
 - `crates/gui`: the AudioBatchRs app, built on gpui-kit
 - `crates/build-info`: compile-time version and build metadata for the CLI and GUI
 - `crates/test-fixtures`: locates the shared test fixtures in `../fixtures`
+- `serato-tags`: the Serato GEOB tag parsers of the `cli-tools-serato` crate, pinned by git revision from
+  [cli-tools](https://github.com/Esgrove/cli-tools)
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the crates work together,
 with the threads, the analysis and processing pipelines, the preview, and plugin hosting.
@@ -636,7 +637,7 @@ and upload the HTML and LCOV reports as the `rust-coverage` artifact.
 
 [Miri](https://github.com/rust-lang/miri) interprets tests and reports undefined behaviour in unsafe code.
 `miri.sh` runs it with Stacked Borrows on shared host lifecycle, VST3 and in-process CLAP hosting,
-both dev test plugins, the Serato tag parsers, callback admission and retirement, and cache blob readers.
+both dev test plugins, callback admission and retirement, and cache blob readers.
 Native plugin loading and editor windows need separate native validation.
 It does not exercise the native Core Audio AAC bridge, which needs native validation.
 
@@ -737,7 +738,7 @@ Preview decoding calls the decoder directly, so one of these files can end its d
 ## Mutation Testing
 
 `mutants.sh` runs [cargo-mutants](https://mutants.rs) over the pure logic that `../.cargo/mutants.toml` selects:
-the Serato parsers, and the core formatting, sorting, normalization gain, overload, waveform, spectrogram,
+the core formatting, sorting, normalization gain, overload, waveform, spectrogram,
 and loudness gating code.
 A mutant that the tests miss is a missing test, unless it cannot change any result.
 Such equivalent mutants are excluded in the configuration with the reason beside each.
@@ -748,7 +749,7 @@ Such equivalent mutants are excluded in the configuration with the reason beside
 ./mutants.sh --list --in-diff main
 
 # Test the mutants of one package with four copies of the repository
-./mutants.sh --package serato-tags --jobs 4
+./mutants.sh --package audiobatch-core --jobs 4
 ```
 
 Each property test runs 16 cases per mutant unless `--proptest-cases` says otherwise.
