@@ -35,7 +35,7 @@ mod test_task_file {
 
     use super::runner;
 
-    /// Groups the task file defines, each of which must resolve to at least one task.
+    /// Groups the task file defines, each of which must list at least one task.
     const GROUPS: [&str; 12] = [
         "check",
         "test",
@@ -65,16 +65,54 @@ mod test_task_file {
             .unwrap_or_else(|error| panic!("{arguments:?} resolves: {error:#}"))
     }
 
+    /// Returns whether a task limited to these `platforms` runs on the current operating system.
+    /// An empty list means every platform, and `unix` covers every platform except Windows,
+    /// matching how the runner filters tasks.
+    fn runs_on_this_platform(platforms: &[String]) -> bool {
+        platforms.is_empty()
+            || platforms.iter().any(|platform| {
+                platform == std::env::consts::OS || (platform == "unix" && std::env::consts::OS != "windows")
+            })
+    }
+
     #[test]
     fn task_file_parses() {
         TaskFile::load(&task_file_path()).expect("xtask.toml parses");
     }
 
     #[test]
-    fn every_group_resolves_to_tasks() {
+    fn every_group_lists_tasks() {
+        let task_file = TaskFile::load(&task_file_path()).expect("xtask.toml parses");
         for group in GROUPS {
+            let listed = task_file
+                .groups
+                .get(group)
+                .unwrap_or_else(|| panic!("xtask.toml defines the {group} group"));
+            assert!(!listed.tasks.is_empty(), "the {group} group lists no task");
+        }
+    }
+
+    /// A group whose tasks are all limited to other platforms, such as the macOS-only fuzz group on Windows,
+    /// resolves to no task, and every other group resolves to at least one.
+    #[test]
+    fn every_group_resolves_to_the_tasks_of_this_platform() {
+        let task_file = TaskFile::load(&task_file_path()).expect("xtask.toml parses");
+        for group in GROUPS {
+            let has_task_here = task_file.groups[group].tasks.iter().any(|id| {
+                task_file
+                    .tasks
+                    .iter()
+                    .any(|task| &task.id == id && runs_on_this_platform(&task.platforms))
+            });
             let tasks = resolve(&[group]);
-            assert!(!tasks.is_empty(), "the {group} group runs no task");
+            if has_task_here {
+                assert!(!tasks.is_empty(), "the {group} group runs no task");
+            } else {
+                assert!(
+                    tasks.is_empty(),
+                    "the {group} group runs tasks of other platforms: {tasks:?}"
+                );
+            }
         }
     }
 
