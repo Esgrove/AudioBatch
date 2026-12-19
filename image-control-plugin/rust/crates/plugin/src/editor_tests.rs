@@ -830,6 +830,8 @@ fn real_preference_buttons_select_shared_state_without_sound_gestures() {
     assert_eq!(state.shared.display_preferences().color_mode, ColourMode::Frequency);
 }
 
+// Iced's null renderer, `()`, exists only with debug assertions, so release test builds skip this test.
+#[cfg(debug_assertions)]
 /// Clicks each option of a real settings radio row, laid out without measured text,
 /// and returns the messages the clicks produce, in option order.
 fn click_radio_options(element: &mut iced::core::Element<'_, Message, Theme, ()>, options: usize) -> Vec<Message> {
@@ -861,6 +863,8 @@ fn click_radio_options(element: &mut iced::core::Element<'_, Message, Theme, ()>
     messages
 }
 
+// Iced's null renderer, `()`, exists only with debug assertions, so release test builds skip this test.
+#[cfg(debug_assertions)]
 /// Every option of a settings radio row selects its own value, and the selected option stays selected when clicked.
 #[test]
 fn settings_radio_options_select_their_values_and_keep_the_selection() {
@@ -1479,6 +1483,8 @@ fn full_band_sliders_edit_in_undo_steps_and_collapsing_ends_their_drag() {
     assert_eq!(binding.events.borrow().last(), Some(&(mid, None, false)));
 }
 
+// Iced's null renderer, `()`, exists only with debug assertions, so release test builds skip this test.
+#[cfg(debug_assertions)]
 /// A click on a real peak meter resets only its own held peak, and a click beside it changes nothing.
 /// The real chevron opens the panel.
 #[test]
