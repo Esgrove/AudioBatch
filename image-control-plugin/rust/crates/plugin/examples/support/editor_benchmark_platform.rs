@@ -16,6 +16,10 @@ use vst3_host::{EditorWindow, UiThread};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 
 /// Starts only this dedicated executable's `AppKit` application, leaving other hosts untouched.
+///
+/// # Errors
+///
+/// Returns an error when called off the main thread.
 #[cfg(target_os = "macos")]
 pub fn start_application() -> Result<()> {
     let marker = MainThreadMarker::new().context("editor benchmark requires the main thread")?;
@@ -27,6 +31,10 @@ pub fn start_application() -> Result<()> {
 }
 
 /// Pins this dedicated host thread's DPI context before plugin code can change process-wide awareness.
+///
+/// # Errors
+///
+/// Returns an error when Windows rejects the per-monitor DPI awareness context.
 #[cfg(target_os = "windows")]
 #[expect(unsafe_code, reason = "dedicated benchmark thread owns its native DPI context")]
 pub fn start_application() -> Result<()> {
@@ -68,6 +76,11 @@ pub fn handle_events(ui: &UiThread) {
 }
 
 /// Reads only this host's own window, reporting maximum refresh capability separately from achieved encoding.
+///
+/// # Errors
+///
+/// Returns an error when called off the main thread, when the benchmark window or its content view is missing,
+/// or when the system clock is before the Unix epoch.
 #[cfg(target_os = "macos")]
 pub fn native_observation(_ui: &UiThread, _editor: &EditorWindow) -> Result<serde_json::Value> {
     let marker = MainThreadMarker::new().context("native observation requires main thread")?;
@@ -103,6 +116,11 @@ pub fn native_observation(_ui: &UiThread, _editor: &EditorWindow) -> Result<serd
 }
 
 /// Queries only the benchmark's owned Win32 window, without discovering other desktop windows.
+///
+/// # Errors
+///
+/// Returns an error when the host cannot observe its native window,
+/// or when the system clock is before the Unix epoch.
 #[cfg(target_os = "windows")]
 pub fn native_observation(ui: &UiThread, editor: &EditorWindow) -> Result<serde_json::Value> {
     let observation = editor

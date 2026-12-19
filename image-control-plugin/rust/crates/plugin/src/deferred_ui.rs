@@ -40,6 +40,10 @@ mod native {
     }
 
     /// Rejects worker-thread use before creating or touching Foundation run-loop objects.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when called off the macOS main thread.
     pub fn check_thread() -> io::Result<()> {
         MainThreadMarker::new()
             .map(|_| ())
@@ -47,6 +51,10 @@ mod native {
     }
 
     /// Installs a one-shot timer in common modes so tracking and modal UI loops can service it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when called off the macOS main thread.
     #[expect(
         unsafe_code,
         reason = "The private Foundation timer is confined to the main run loop"
@@ -195,6 +203,11 @@ mod native {
     }
 
     /// Creates a window-owned timer with no TIMERPROC pointer in queued messages and no thread-local registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when class identifiers are exhausted, or when the module lookup,
+    /// class registration, message window creation, or timer arming fails.
     #[expect(unsafe_code, reason = "Creates and arms an exclusively owned message-only window")]
     pub fn schedule(state: Weak<State<Timer>>, generation: u64) -> io::Result<Timer> {
         let class = WindowClass::new()?;
@@ -319,6 +332,11 @@ impl Deferred {
 
     /// Requests one future UI-run-loop callback, coalescing requests while one is already pending.
     /// Errors leave no outstanding work and allow retry. The host must continue pumping its native UI run loop.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when called off the creating thread, off the main thread on macOS,
+    /// after the request generation is exhausted, or when the native timer cannot be created.
     pub fn schedule(&self) -> io::Result<()> {
         if thread::current().id() != self.creator {
             return Err(io::Error::other("deferred UI work must stay on its creating thread"));

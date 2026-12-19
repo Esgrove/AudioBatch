@@ -61,11 +61,15 @@ struct PendingParticles {
 /// A stable identity keeps cached GPU history separate for every spectrogram using the same Iced renderer.
 #[derive(Clone)]
 struct SpectrogramProgram {
+    /// Process-unique key of this spectrogram's GPU history in the shared pipeline.
     id: u64,
+    /// Particles drained from analysis and waiting for the next GPU upload.
     pending: Arc<Mutex<PendingParticles>>,
+    /// Plugin state that provides the analysis generation, status, and display preferences.
     shared: Arc<SharedState>,
     /// A cached widget never retains the analysis owner after the editor closes.
     worker: Weak<AnalysisWorker>,
+    /// Reusable drain buffer that keeps the redraw path free of new allocations.
     scratch: Arc<Mutex<Vec<SpatialParticle>>>,
     /// Successfully encoded spectrum composites, not GPU completion or physical presentation.
     rendered_frames: Arc<AtomicU64>,

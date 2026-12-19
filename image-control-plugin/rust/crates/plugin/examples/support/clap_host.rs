@@ -85,6 +85,10 @@ pub struct Buffers {
 
 impl Deadline {
     /// Makes a blocked native callback fatal instead of allowing an indefinitely hung integration test.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the operating system cannot start the deadline thread.
     pub fn start() -> Result<Self> {
         let (finished, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -141,6 +145,10 @@ impl Buffers {
     }
 
     /// Wraps existing audio storage outside the marked native callback and processes one complete block.
+    ///
+    /// # Errors
+    ///
+    /// Returns the Clack processing error when the plugin rejects or fails the block.
     pub fn process(
         &mut self,
         processor: &mut Started,
@@ -160,6 +168,11 @@ impl Buffers {
 
 /// Requires an absolute authorized package and validates the actual platform-specific payload.
 /// Neither this resolver nor Clack searches default installed-plugin directories.
+///
+/// # Errors
+///
+/// Returns an error when the package is not an authorized build artifact or lacks the `.clap` extension,
+/// or when its layout is wrong for the platform, including a macOS binary outside its package.
 pub fn checked_bundle(path: &Path) -> Result<PathBuf> {
     let bundle = artifacts::checked_artifact(path).context("CLAP must be an explicit authorized build artifact")?;
     ensure!(
@@ -195,6 +208,12 @@ pub fn selected_bundle() -> Result<Option<PathBuf>> {
 }
 
 /// Loads the real packaged binary, validates its descriptor, and instantiates by its stable CLAP identity.
+///
+/// # Errors
+///
+/// Returns an error for an invalid package or non-UTF-8 path, a library or entry that fails to load,
+/// a missing factory, other than exactly one plugin with the expected identity, name, and vendor,
+/// or failed instantiation.
 pub fn load(bundle: &Path) -> Result<Instance> {
     let bundle = checked_bundle(bundle)?;
     #[cfg(target_os = "macos")]
@@ -220,6 +239,11 @@ pub fn load(bundle: &Path) -> Result<Instance> {
 }
 
 /// Applies matching mono/stereo ports while inactive and verifies the resulting advertised main buses.
+///
+/// # Errors
+///
+/// Returns an error for a channel count other than one or two, an active instance,
+/// a missing port extension, a rejected configuration, or advertised ports that differ from the request.
 pub fn configure(instance: &mut Instance, channels: u32) -> Result<()> {
     ensure!(channels == 1 || channels == 2, "only mono/stereo are supported");
     let mut handle = instance
@@ -270,6 +294,11 @@ pub fn configure(instance: &mut Instance, channels: u32) -> Result<()> {
 }
 
 /// Selects the CLAP rendering policy on the lifecycle thread, never from inside a marked callback.
+///
+/// # Errors
+///
+/// Returns an error when the render extension is missing, when the plugin requires realtime rendering,
+/// or when it rejects the mode.
 pub fn set_render(instance: &mut Instance, mode: RenderMode) -> Result<()> {
     let handle = instance.plugin_handle();
     let render = handle.get_extension::<PluginRender>().context("CLAP render")?;
@@ -282,6 +311,11 @@ pub fn set_render(instance: &mut Instance, mode: RenderMode) -> Result<()> {
 }
 
 /// Prepares every plugin buffer before transferring a stopped processor to its callback thread.
+///
+/// # Errors
+///
+/// Returns an error when activation fails, when the latency extension is missing,
+/// or when the reported latency differs from the expected contract.
 pub fn activate(instance: &mut Instance) -> Result<Stopped> {
     let processor = instance.activate(
         |_, ()| (),
@@ -301,6 +335,10 @@ pub fn activate(instance: &mut Instance) -> Result<Stopped> {
 }
 
 /// Sends plain-unit automation while inactive, outside audio execution and state save/restore.
+///
+/// # Errors
+///
+/// Returns an error when the instance is active or the parameter extension is missing.
 pub fn flush(instance: &mut Instance, values: &[(u32, f64)]) -> Result<()> {
     let events: Vec<_> = values.iter().map(|&(id, value)| event(id, value)).collect();
     let mut handle = instance.inactive_plugin_handle().context("inactive flush")?;

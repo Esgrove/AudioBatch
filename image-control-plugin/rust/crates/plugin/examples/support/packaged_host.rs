@@ -284,6 +284,11 @@ impl Case {
 }
 
 /// Parses --bundle and --case before native initialization. --help has no build or plugin side effects.
+///
+/// # Errors
+///
+/// Returns an error for a missing option value, a non-UTF-8 or unknown case name, an unknown argument,
+/// a missing case, or a missing or invalid bundle.
 pub fn arguments(default_case: Option<Case>) -> Result<Option<Options>> {
     let mut arguments = std::env::args_os().skip(1);
     let mut case = default_case;
@@ -320,6 +325,11 @@ IMAGE_CONTROL_OWN_BUNDLE supplies --bundle when omitted. No audio devices or ins
 
 /// Requires a real absolute bundle within the repository or explicitly selected Cargo build root.
 /// Canonical containment excludes symlink escapes and never searches installed locations.
+///
+/// # Errors
+///
+/// Returns an error when the path is relative, unresolvable, or outside the allowed build roots,
+/// or when it is not a `.vst3` bundle directory.
 pub fn checked_bundle(path: &Path) -> Result<PathBuf> {
     let path =
         artifacts::checked_artifact(path).with_context(|| format!("invalid build-tree bundle: {}", path.display()))?;
@@ -332,6 +342,11 @@ pub fn checked_bundle(path: &Path) -> Result<PathBuf> {
 }
 
 /// Executes one bounded scenario and reports success only after callback verification and native teardown.
+///
+/// # Errors
+///
+/// Returns an error when the watchdog cannot start, when a detector control returns without its fatal finding,
+/// or when native loading, setup, processing, editor, state, or teardown verification fails.
 pub fn run(options: &Options) -> Result<()> {
     let watchdog = Watchdog::start()?;
     match options.case {

@@ -152,6 +152,11 @@ pub fn on_flush(callback: std::rc::Rc<dyn Fn()>) -> FlushCallback {
 }
 
 /// Requires an absolute authorized build-tree package and a canonical binary that cannot escape its bundle.
+///
+/// # Errors
+///
+/// Returns an error when the package is not an authorized build artifact,
+/// is not a `.clap` file on Windows or `.clap` directory on macOS, or has a missing or escaping macOS binary.
 pub fn checked_bundle(path: &Path) -> Result<PathBuf> {
     let bundle = artifacts::checked_artifact(path).context("CLAP must be an explicit authorized build artifact")?;
     #[cfg(windows)]
@@ -177,6 +182,12 @@ pub fn checked_bundle(path: &Path) -> Result<PathBuf> {
 }
 
 /// Instantiates the actual packaged plugin through its dynamic factory, never an in-process Rust entry.
+///
+/// # Errors
+///
+/// Returns an error for an invalid package or non-UTF-8 path, a library or entry that fails to load,
+/// a missing factory, other than exactly one plugin with the expected identity, name, and vendor,
+/// or failed instantiation.
 pub fn load(bundle: &Path) -> Result<Instance> {
     let bundle = checked_bundle(bundle)?;
     #[cfg(target_os = "macos")]
@@ -216,6 +227,10 @@ pub fn load(bundle: &Path) -> Result<Instance> {
 }
 
 /// Services one deferred callback per native turn, with the process watchdog bounding recursive plugin requests.
+///
+/// # Errors
+///
+/// Returns an error when the plugin has closed its GUI or requested a restart.
 pub fn service_callbacks(instance: &mut Instance) -> Result<()> {
     if instance.access_shared_handler(|shared| shared.callback.swap(false, Ordering::AcqRel)) {
         instance.call_on_main_thread_callback();

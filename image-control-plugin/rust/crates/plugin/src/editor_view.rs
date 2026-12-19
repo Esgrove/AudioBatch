@@ -679,6 +679,7 @@ mod responsive_tests {
         }
     }
 
+    /// Iced's native text input state, matched by tree tag to focus fields directly.
     type NativeInputState =
         iced::widget::text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 

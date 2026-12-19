@@ -291,6 +291,7 @@ mod tests {
     /// Partial progress is supported, while zero writes, empty reads, and oversized payloads fail.
     #[test]
     fn state_streams_are_bounded_and_support_partial_progress() {
+        /// Writer that accepts one byte per call to exercise partial progress.
         struct Partial(Vec<u8>);
         impl Write for Partial {
             fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {

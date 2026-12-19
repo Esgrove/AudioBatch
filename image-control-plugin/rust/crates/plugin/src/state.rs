@@ -53,6 +53,12 @@ pub enum StateError {
 }
 
 /// Validates the entire detached document before publishing any live values.
+///
+/// # Errors
+///
+/// Returns a JSON error for a malformed document.
+/// Rejects an empty or oversized payload, an unsupported version,
+/// and invalid parameters, display preferences, geometry, layout, or comparison state as invalid.
 pub fn restore_bytes(
     bytes: &[u8],
     parameters: &Parameters,
@@ -97,6 +103,10 @@ pub fn restore_bytes(
 }
 
 /// Serializes detached authoritative values and coherent geometry without GUI work.
+///
+/// # Errors
+///
+/// Returns a JSON error when serialization fails, and rejects a document larger than the state limit as invalid.
 pub fn save_bytes(
     parameters: &Parameters,
     shared: &SharedState,

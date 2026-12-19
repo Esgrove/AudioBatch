@@ -6,6 +6,11 @@ use std::path::Path;
 use crate::{BUNDLE_ID, BuildContext, MINIMUM_MACOS_VERSION, PLUGIN_NAME, Platform, PluginFormat};
 
 /// Checks every requested source before replacing any public package, including no-build invocations.
+///
+/// # Errors
+///
+/// Returns an error when the Rust dynamic library is missing or empty for VST3 or CLAP,
+/// when an Audio Unit is requested off macOS, or when the Audio Unit inputs are missing, mismatched, or stale.
 pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Result<(), Box<dyn Error>> {
     if formats
         .iter()
@@ -23,6 +28,10 @@ pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Resu
 }
 
 /// Requires a real, nonempty regular artifact rather than a directory, symlink, or missing profile output.
+///
+/// # Errors
+///
+/// Returns an error when the path cannot be inspected, or is not a nonempty regular file.
 pub fn require_file(path: &Path, description: &str) -> Result<(), Box<dyn Error>> {
     let metadata = std::fs::symlink_metadata(path).map_err(|error| {
         format!(
@@ -37,6 +46,11 @@ pub fn require_file(path: &Path, description: &str) -> Result<(), Box<dyn Error>
 }
 
 /// Writes a clean temporary package then publishes it, keeping stale signatures and files out of new builds.
+///
+/// # Errors
+///
+/// Returns an error when the bundle path has no parent or filename, when staging, copying,
+/// or writing the package contents fails, or when the previous package cannot be replaced.
 pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path::PathBuf, Box<dyn Error>> {
     let destination = context.bundle(format);
     let parent = destination.parent().ok_or("bundle directory missing")?;

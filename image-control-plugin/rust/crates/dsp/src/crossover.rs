@@ -28,6 +28,10 @@ pub enum MultibandError {
 }
 
 /// Returns the kernel half-length, doubling above each 48 kHz rate boundary.
+///
+/// # Errors
+///
+/// Rejects non-finite rates and rates outside 1 Hz through 2.8224 MHz.
 pub fn half_length(sample_rate: f32) -> Result<usize, MultibandError> {
     if !sample_rate.is_finite() || !(1.0..=2_822_400.0).contains(&sample_rate) {
         return Err(MultibandError::InvalidRate);
@@ -66,6 +70,10 @@ pub fn same_crossovers(first: [f32; 3], second: [f32; 3]) -> bool {
 }
 
 /// Designs all ordinary and quadrature kernels together, allocating only in preparation or a designer.
+///
+/// # Errors
+///
+/// Returns a transform error when an inverse FFT of a kernel target rejects its buffers.
 pub fn design_kernels(
     crossovers: [f32; 3],
     sample_rate: f32,

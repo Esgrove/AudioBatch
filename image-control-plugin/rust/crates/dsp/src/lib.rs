@@ -80,9 +80,13 @@ pub struct Imager {
 
 /// One audio-thread linear ramp. Retargeting starts from the current value, not the previous target.
 struct Ramp {
+    /// Value of the most recent frame.
     current: f32,
+    /// Value the active ramp lands on exactly.
     target: f32,
+    /// Change per frame of the active ramp.
     step: f32,
+    /// Frames left in the active ramp.
     remaining: u32,
     /// Target, ramp length, and remaining frames before a delayed retarget starts.
     pending: Option<(f32, u32, u32)>,

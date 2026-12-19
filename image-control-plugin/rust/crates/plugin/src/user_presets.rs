@@ -89,6 +89,11 @@ impl PresetLibrary {
 
     /// Returns validated presets sorted by case-insensitive name. An absent library remains absent.
     /// Invalid or ambiguous JSON entries fail explicitly rather than silently hiding a conflicting preset.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a relative, linked, or non-directory library path, a busy or unusable lock,
+    /// a read failure, and a malformed, misnamed, or duplicate preset entry.
     pub fn list(&self) -> io::Result<Vec<UserPreset>> {
         if !check_directory(&self.directory, false)? {
             return Ok(Vec::new());
@@ -98,6 +103,11 @@ impl PresetLibrary {
     }
 
     /// Creates a new identity with an immutable identity-based filename, without overwriting any entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or reserved name, invalid sound values, an unusable library directory,
+    /// a busy lock, an unreadable library, a duplicate name, or a failed write.
     pub fn create(&self, name: &str, sound: SoundSnapshot) -> io::Result<UserPreset> {
         validate_content(name, sound)?;
         check_directory(&self.directory, true)?;
@@ -107,6 +117,11 @@ impl PresetLibrary {
 
     /// Atomically replaces only the exact accepted revision, preserving its stable identity and filename.
     /// Renaming and sound replacement form one mutation and always receive a fresh revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or reserved name, invalid sound values, a missing library, a busy lock,
+    /// a selection that is foreign or changed on disk, a duplicate name, or a failed write.
     pub fn update(&self, selection: &UserPreset, name: &str, sound: SoundSnapshot) -> io::Result<UserPreset> {
         validate_content(name, sound)?;
         self.require_directory()?;
@@ -127,6 +142,11 @@ impl PresetLibrary {
     }
 
     /// Deletes only the accepted saved revision. The caller owns confirmation and project metadata changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a missing library, a busy lock, a selection that is foreign or changed on disk,
+    /// or a failed removal.
     pub fn delete(&self, selection: &UserPreset) -> io::Result<()> {
         self.require_directory()?;
         let _lock = self.lock()?;
@@ -136,6 +156,10 @@ impl PresetLibrary {
 
     /// Explicitly accepts the current library revision for a project identity, without applying its sound.
     /// A missing identity returns `None`, while malformed identities and unreadable libraries are errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a malformed identity and for every failure of listing the library.
     pub fn reconnect(&self, id: &str) -> io::Result<Option<UserPreset>> {
         if !valid_identity(id) {
             return Err(invalid_input("The preset identity is invalid"));
@@ -145,6 +169,11 @@ impl PresetLibrary {
 
     /// Validates an external preset and saves its sound under a fresh local identity and revision.
     /// Import does not recall the sound, select the result, or preserve the source's mutation permission.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the source is not a readable regular file of a valid preset,
+    /// and for every failure of creating the local preset.
     pub fn import(&self, path: impl AsRef<Path>) -> io::Result<UserPreset> {
         let imported = read_preset(path.as_ref())?;
         self.create(&imported.name, imported.sound)
@@ -152,6 +181,11 @@ impl PresetLibrary {
 
     /// Exports the accepted saved bytes, never current edits, without overwriting an existing destination.
     /// Export does not create destination directories and leaves the library revision unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a missing library, a busy lock, a selection that is foreign or changed on disk,
+    /// an existing destination, or a failed write.
     pub fn export(&self, selection: &UserPreset, path: impl AsRef<Path>) -> io::Result<()> {
         self.require_directory()?;
         let _lock = self.lock()?;
@@ -162,6 +196,10 @@ impl PresetLibrary {
     }
 
     /// Chooses storage shared by Rust plugin formats, separate from the C++ `ImageControl` library.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error when the user application-data directory is unavailable.
     pub fn default_path() -> io::Result<PathBuf> {
         dirs::data_dir()
             .map(|directory| directory.join("esgrove").join("ImageControl RS").join("Presets"))

@@ -283,6 +283,7 @@ fn finite_text_and_formatting_cover_units_edges_and_direction() {
 
 #[test]
 fn editor_binding_reports_the_accepted_grid_value_not_the_request() {
+    /// Records the last value the editor wrote through the binding.
     #[derive(Default)]
     struct Binding(std::cell::Cell<Option<(u32, f64)>>);
     impl EditorBinding for Binding {

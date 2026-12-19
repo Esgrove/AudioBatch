@@ -21,25 +21,39 @@ const SAFETY_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Processing-thread queue endpoints and a designer joined only during stopped destruction.
 pub struct KernelWorker {
+    /// Latest crossover request and worker control flags, shared with the design thread.
     request: Arc<Request>,
+    /// Designed kernels waiting for the processing thread to swap them in.
     ready: Consumer<Box<KernelSpectra>>,
+    /// Replaced kernels sent back for destruction on the design thread.
     retired: Producer<Box<KernelSpectra>>,
+    /// A replaced kernel held back while the retirement queue is full.
     deferred_retirement: Option<Box<KernelSpectra>>,
+    /// Design thread, joined once during destruction.
     thread: Option<JoinHandle<()>>,
     /// Worker handle that the audio thread unparks after queueing work.
     waker: Thread,
+    /// Sample rate of every kernel this worker designs.
     sample_rate: f32,
+    /// Kernel half-length in samples for the prepared sample rate.
     half_length: usize,
 }
 
 /// Shared atomic request, with one processing-thread writer and one design-thread reader.
 struct Request {
+    /// Requested crossover frequencies as `f32` bits.
     values: [AtomicU32; 3],
+    /// Sequence lock counter, odd while the writer updates `values`.
     sequence: AtomicU32,
+    /// Incremented on every offline mode change, so the worker discards pending designs.
     mode_generation: AtomicU32,
+    /// Offline rendering designs synchronously, so the worker publishes nothing.
     offline: AtomicBool,
+    /// Asks the worker loop to exit before the join.
     stopping: AtomicBool,
+    /// Set when a background design fails, reported without formatting or logging in processing.
     failed: AtomicBool,
+    /// Held by the worker during a pass, and by offline entry while it discards queued kernels.
     design_barrier: Mutex<()>,
     /// Completed worker loop passes, observed by tests of idle wake-ups.
     #[cfg(test)]
@@ -48,6 +62,10 @@ struct Request {
 
 impl KernelWorker {
     /// Starts the designer after all initial kernels exist, outside callback admission.
+    ///
+    /// # Errors
+    ///
+    /// Returns a worker error when the operating system cannot start the design thread.
     pub fn new(crossovers: [f32; 3], sample_rate: f32, half_length: usize) -> Result<Self, MultibandError> {
         let request = Arc::new(Request {
             values: crossovers.map(|value| AtomicU32::new(value.to_bits())),
@@ -146,6 +164,10 @@ impl KernelWorker {
     }
 
     /// Designs deterministically on the calling offline thread, independently of background scheduling.
+    ///
+    /// # Errors
+    ///
+    /// Returns a transform error when kernel design or partition transforms reject their buffers.
     pub fn design_offline(&self, crossovers: [f32; 3]) -> Result<Box<KernelSpectra>, MultibandError> {
         design(crossovers, self.sample_rate, self.half_length)
     }
@@ -183,6 +205,10 @@ impl Request {
 
 /// Designs complete coherent ordinary/quadrature spectra off the real-time thread.
 /// Design always flushes subnormals, so the worker and offline processing produce identical kernels.
+///
+/// # Errors
+///
+/// Returns a transform error when kernel design or partition transforms reject their buffers.
 pub fn design(
     crossovers: [f32; 3],
     sample_rate: f32,

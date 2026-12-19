@@ -28,7 +28,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowPos, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WindowFromPoint,
 };
 
+/// Upper bound for the whole qualification process before the watchdog aborts it.
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time spent pumping native events so queued messages and callbacks complete.
 const SETTLE_TIME: Duration = Duration::from_millis(180);
 
 /// Keeps the initialized component alive until every view is removed and released.
@@ -98,6 +100,7 @@ struct Watchdog {
 struct CursorRestore(POINT);
 
 impl Component {
+    /// Creates and initializes the component through the packaged module's own factory export.
     fn create(library: &libloading::Library) -> Result<Self> {
         // SAFETY: this explicit ImageControl library exports the SDK factory ABI and outlives every COM reference.
         let export =
@@ -141,6 +144,7 @@ impl EditorCallbacks for Callbacks {
 }
 
 impl Evidence {
+    /// Converts a callback result to a COM result, keeping the first failure for later verification.
     fn record(&self, result: Result<()>) -> tresult {
         if let Err(error) = result {
             self.failure.borrow_mut().get_or_insert_with(|| format!("{error:#}"));
@@ -150,6 +154,7 @@ impl Evidence {
         }
     }
 
+    /// Fails when any native callback recorded an error.
     fn verify(&self) -> Result<()> {
         ensure!(
             self.failure.borrow().is_none(),
@@ -159,6 +164,7 @@ impl Evidence {
         Ok(())
     }
 
+    /// Returns the begin, perform, end, and removal attempt counts for comparison and reporting.
     const fn counts(&self) -> [usize; 4] {
         [
             self.begin.get(),
@@ -170,6 +176,8 @@ impl Evidence {
 }
 
 impl Handler {
+    /// Reenters the retained view from inside a parameter callback,
+    /// optionally pumping nested events and removing the child synchronously.
     fn reenter(&self, remove: bool) -> Result<()> {
         let host = self.host.upgrade().context("callback reached retired native host")?;
         // SAFETY: the editor retains the borrowed view until synchronous removal and callback return.
@@ -264,6 +272,7 @@ impl IComponentHandlerTrait for Handler {
 }
 
 impl Editor {
+    /// Creates the packaged view, installs the reentrant handler, and attaches it to a new native parent.
     fn open(
         ui: &UiThread,
         component: &Component,
@@ -337,6 +346,7 @@ impl Editor {
         Ok(editor)
     }
 
+    /// Returns the attached native child window of the editor.
     fn child(&self) -> Result<HWND> {
         // SAFETY: the query uses this thread's owned, live parent HWND.
         let child = unsafe { GetWindow(self.window.parent().cast(), GW_CHILD) };
@@ -344,6 +354,7 @@ impl Editor {
         Ok(child)
     }
 
+    /// Removes an attached view once and clears the borrowed view pointer.
     fn close(&mut self) -> Result<()> {
         if self.attached {
             ensure!(
@@ -368,6 +379,7 @@ impl Drop for Editor {
 }
 
 impl Watchdog {
+    /// Starts the watchdog thread that aborts the process after the timeout.
     fn start() -> Result<Self> {
         let (finished, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -404,6 +416,12 @@ impl Drop for CursorRestore {
 }
 
 /// Exercises explicit packaged attachment and native retirement before unloading the module.
+///
+/// # Errors
+///
+/// Returns an error when the watchdog or UI thread cannot be set up,
+/// when the packaged module is missing or fails to load, or when any component, editor, gesture,
+/// parameter, or child retirement check fails.
 pub fn run(bundle: &Path, nested_events: bool, synchronous_removal: bool) -> Result<()> {
     let _watchdog = Watchdog::start()?;
     let ui = UiThread::register_current()?;
@@ -482,6 +500,7 @@ pub fn run(bundle: &Path, nested_events: bool, synchronous_removal: bool) -> Res
     Ok(())
 }
 
+/// Pumps native events for the fixed settle time.
 fn settle(ui: &UiThread) {
     let deadline = Instant::now() + SETTLE_TIME;
     while Instant::now() < deadline {
@@ -489,6 +508,8 @@ fn settle(ui: &UiThread) {
     }
 }
 
+/// Drags the Output control with real Win32 pointer messages to the owned editor child.
+/// Stops early when a callback has already removed the child.
 fn native_output_drag(ui: &UiThread, editor: &Editor) -> Result<()> {
     let child = editor.child()?;
     // SAFETY: the live child belongs to this thread.

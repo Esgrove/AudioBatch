@@ -225,6 +225,12 @@ impl Drop for ReentryEditor {
 }
 
 /// Exercises native hidden attachment, visibility, resize, pending work, destroy, and two reopens.
+///
+/// # Errors
+///
+/// Returns an error when the watchdog, DPI context, UI thread, or parent window cannot be set up,
+/// when the package fails to load, or when any GUI call or native attachment, visibility, size,
+/// or teardown check fails.
 pub fn run(bundle: &Path) -> Result<()> {
     let _watchdog = Watchdog::start()?;
     let _dpi = DpiContext::enter()?;

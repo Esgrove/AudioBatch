@@ -842,6 +842,12 @@ mod native {
     }
 
     /// Executes real native event delivery, reentrant COM calls, close, and reopen against the packaged bundle.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the watchdog cannot start, when called off the macOS main thread,
+    /// when the packaged executable is missing or fails to load, or when any component, editor, geometry,
+    /// reentry, or host delegate check fails.
     pub fn run(bundle: &Path) -> Result<()> {
         let watchdog = Watchdog::start()?;
         let marker = MainThreadMarker::new().context("native editor regression requires the macOS main thread")?;

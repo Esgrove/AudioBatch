@@ -541,12 +541,15 @@ mod tests {
 
     const CROSSOVERS: [f64; 3] = [100.0, 500.0, 5000.0];
 
+    /// Returns the fixed plot bounds that every interaction test uses.
     fn bounds() -> Rectangle {
         Rectangle::with_size(Size::new(900.0, 300.0))
     }
+    /// Places an available cursor at the given x inside the plot.
     fn cursor(x: f32) -> mouse::Cursor {
         mouse::Cursor::Available(Point::new(x, 100.0))
     }
+    /// Sends one event through the interaction and returns its plot events without hover changes.
     fn send(input: &mut Interaction, event: &Event, cursor: mouse::Cursor) -> Vec<PlotEvent> {
         input
             .update(
@@ -563,17 +566,21 @@ mod tests {
             .filter(|event| !matches!(event, PlotEvent::HoverBand(_)))
             .collect()
     }
+    /// Returns a left button press.
     fn press() -> Event {
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
     }
+    /// Returns a left button release.
     fn release() -> Event {
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
     }
+    /// Returns a cursor move to the given position.
     fn motion(x: f32, y: f32) -> Event {
         Event::Mouse(mouse::Event::CursorMoved {
             position: Point::new(x, y),
         })
     }
+    /// Returns a left or right arrow key press with the given modifiers.
     fn arrow(right: bool, modifiers: Modifiers) -> Event {
         let key = Key::Named(if right { Named::ArrowRight } else { Named::ArrowLeft });
         Event::Keyboard(keyboard::Event::KeyPressed {

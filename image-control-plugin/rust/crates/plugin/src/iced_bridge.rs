@@ -304,6 +304,11 @@ impl Editor {
     /// Detaches the host's child and joins both worker owners even during a native geometry callback.
     /// An active native call may retain its window storage until it returns, without retaining the host parent.
     /// Eventual Iced state destruction is separate from synchronous worker retirement.
+    ///
+    /// # Errors
+    ///
+    /// Reports a call off the child's UI thread,
+    /// or on Windows a native child that remains under the host parent after reparenting.
     pub fn close(&self) -> Result<(), EditorError> {
         if self.closing.replace(true) {
             return Ok(());

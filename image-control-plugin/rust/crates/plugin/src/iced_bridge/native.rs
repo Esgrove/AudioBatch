@@ -104,6 +104,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "the test owns the native parent through its validated borrow")]
     fn initial_size_uses_parent_dpi_and_preserves_explicit_physical_pixels() {
+        /// Inert native window callbacks for a parent that only reports its size.
         struct Callbacks;
         impl EditorCallbacks for Callbacks {
             fn constrain(&self, size: WindowSize) -> WindowSize {

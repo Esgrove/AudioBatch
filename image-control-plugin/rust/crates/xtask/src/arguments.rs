@@ -41,6 +41,11 @@ pub enum FormatSelection {
 
 impl Options {
     /// Parses the fixed command prefix and genuine short/long options before performing any work.
+    ///
+    /// # Errors
+    ///
+    /// Returns the usage text when the command prefix is missing,
+    /// and rejects conflicting profiles, a missing, repeated, or unsupported format, and unknown arguments.
     pub fn parse(arguments: &[String]) -> Result<Option<Self>, Box<dyn Error>> {
         if arguments
             .iter()
@@ -104,6 +109,10 @@ impl FormatSelection {
     }
 
     /// Expands all to only the formats supported on the native host.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an explicit Audio Unit selection on Windows.
     pub fn select(self, platform: Platform) -> Result<Vec<PluginFormat>, Box<dyn Error>> {
         match (self, platform) {
             (Self::All, Platform::MacOs) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]),

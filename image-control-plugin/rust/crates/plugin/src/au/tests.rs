@@ -9,6 +9,7 @@ use super::*;
 struct TestInstance(*const AuInstance);
 
 impl TestInstance {
+    /// Creates one instance through the table and requires a live handle.
     fn new() -> Self {
         // SAFETY: creation has no preconditions.
         let instance = unsafe { (table().create)() };
@@ -16,6 +17,7 @@ impl TestInstance {
         Self(instance)
     }
 
+    /// Prepares the instance at 48 kHz and returns the reported preparation.
     fn prepare(&self, channels: u32, maximum_frames: u32) -> AuPrepared {
         let mut prepared = AuPrepared::default();
         // SAFETY: the handle is live and the output is writable.
@@ -24,6 +26,7 @@ impl TestInstance {
         prepared
     }
 
+    /// Renders one block through the table from channel slices and returns its status.
     fn render(&self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], events: &[AuParameterEvent]) -> i32 {
         let input_pointers: Vec<*const f32> = inputs.iter().map(|channel| channel.as_ptr()).collect();
         let frames = outputs.first().map_or(0, |channel| channel.len()) as u32;
@@ -42,6 +45,7 @@ impl TestInstance {
         }
     }
 
+    /// Reads one parameter through the table and requires success.
     fn get(&self, parameter: u32) -> f64 {
         let mut value = f64::NAN;
         // SAFETY: the handle is live and the output is writable.
@@ -50,6 +54,7 @@ impl TestInstance {
         value
     }
 
+    /// Saves the state through the table, copies it, and releases the table-owned bytes.
     fn save(&self) -> Vec<u8> {
         let mut bytes = AuBytes {
             data: std::ptr::null_mut(),
@@ -64,11 +69,13 @@ impl TestInstance {
         saved
     }
 
+    /// Restores saved bytes through the table and returns its status.
     fn restore(&self, bytes: &[u8]) -> i32 {
         // SAFETY: the handle is live and the bytes stay alive for the call.
         unsafe { (table().restore_state)(self.0, bytes.as_ptr(), bytes.len()) }
     }
 
+    /// Borrows the live instance behind the handle for direct state checks.
     fn instance(&self) -> &AuInstance {
         // SAFETY: the handle stays live until drop.
         unsafe { &*self.0 }

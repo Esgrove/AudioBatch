@@ -60,6 +60,7 @@ pub(super) enum Symbol {
 }
 
 impl Chrome {
+    /// Creates a chrome control for one glyph, with the glyph's default stable focus id.
     pub(super) fn new(symbol: Symbol, size: Size, message: Option<Message>, active: bool) -> Self {
         Self {
             symbol,

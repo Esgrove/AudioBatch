@@ -96,6 +96,11 @@ impl Case {
 }
 
 /// Reads help without touching artifacts, then runs one process-isolated case.
+///
+/// # Errors
+///
+/// Returns an error for a missing, unknown, or valueless argument, a missing case or native bundle,
+/// an invalid bundle, a deadline thread that cannot start, or a failed control or native case.
 pub fn run() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     if arguments

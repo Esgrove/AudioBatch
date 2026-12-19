@@ -95,9 +95,13 @@ struct BandSample {
 /// A retarget can wait a number of samples, so a host event's ramp starts at its own sample.
 #[derive(Clone, Copy)]
 struct ControlRamp {
+    /// Value of the most recent sample.
     current: f32,
+    /// Value the active ramp lands on exactly.
     target: f32,
+    /// Change per sample of the active ramp.
     step: f32,
+    /// Samples left in the active ramp.
     remaining: u32,
     /// Target that replaces `target` once `pending_delay` more samples have advanced.
     pending: Option<PendingTarget>,

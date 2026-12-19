@@ -342,6 +342,12 @@ impl Drop for Editor<'_> {
 }
 
 /// Runs an initial open and two independent reopen lifetimes on the same real packaged CLAP instance.
+///
+/// # Errors
+///
+/// Returns an error when the watchdog cannot start, when called off the `AppKit` main thread,
+/// when the package fails to load, or when any GUI call or native attachment, visibility, size,
+/// detachment, delegate, or key ownership check fails.
 pub fn run(bundle: &Path) -> Result<()> {
     let watchdog = Watchdog::start()?;
     let bundle = host::checked_bundle(bundle)?;

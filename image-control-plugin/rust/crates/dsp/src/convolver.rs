@@ -36,6 +36,10 @@ pub struct PartitionedConvolver {
 
 impl KernelSpectra {
     /// Transforms zero-padded kernel partitions outside the real-time callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns a transform error when a partition FFT rejects its buffers.
     pub fn new(kernels: &[Vec<f32>], crossovers: [f32; 3]) -> Result<Self, MultibandError> {
         let partitions = kernels
             .first()
