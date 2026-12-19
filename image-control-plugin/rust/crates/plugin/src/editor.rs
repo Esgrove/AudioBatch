@@ -922,6 +922,8 @@ impl iced_program::Program for EditorProgram {
         }
         let preferences = self.parameters.layout.preferences();
         self.shared.set_correlation_enabled(preferences.correlation_shown);
+        // The full-band rail and panel meter the final-output peaks whenever the editor shows.
+        self.shared.set_peak_metering_enabled(true);
         let editor_render_telemetry = editor_render_telemetry::Recorder::from_environment();
         let mut spectrogram = spectrogram::Spectrogram::new(Arc::clone(&self.shared));
         if let (Some(recorder), Ok(spectrogram)) = (&editor_render_telemetry, &mut spectrogram) {

@@ -4,7 +4,7 @@
 //! lock, wake a worker, or destroy heap-backed kernels. Explicit offline mode permits synchronous kernel design.
 
 use crate::convolver::{KernelSpectra, PartitionedConvolver};
-use crate::correlation::BandCorrelation;
+use crate::correlation::{BandCorrelation, FULL_BAND_METER};
 use crate::crossover::{DEFAULT_CROSSOVERS, PARTITION_SIZE, half_length, order_crossovers, same_crossovers};
 use crate::kernel_worker::{KernelWorker, design};
 
@@ -357,6 +357,19 @@ impl MultibandImager {
         self.correlation.widths()
     }
 
+    /// Returns the latest partition's full-band correlation after the full-band stage,
+    /// before output gain, Delta, and Mono.
+    #[must_use]
+    pub const fn full_band_correlation(&self) -> f32 {
+        self.correlation.full_band_correlation()
+    }
+
+    /// Returns the latest partition's full-band Side to Mid RMS ratio, from the same moments.
+    #[must_use]
+    pub const fn full_band_width(&self) -> f32 {
+        self.correlation.full_band_width()
+    }
+
     /// Returns a wrapping revision advanced on each measured partition and lifecycle invalidation.
     /// The processing owner can use this to publish shared atomics once per partition rather than once per frame.
     #[must_use]
@@ -646,13 +659,20 @@ impl MultibandImager {
 
     /// Observes existing filter outputs with copied control ramps, leaving the audio path's arithmetic untouched.
     /// Neutral monitoring still computes band outputs, but exact delayed PCM and ramp advancement remain independent.
+    /// The full-band meter sums the panned bands and applies the full-band stage, before output gain and Delta.
     #[expect(
         clippy::manual_midpoint,
         reason = "The meter observes the audio path's Mid/Side arithmetic order"
     )]
     fn observe_correlation(&mut self, stereo: bool, recovering: bool) {
         let mut controls = self.controls;
+        let mut full_band_mid = self.full_band_mid;
+        let mut full_band_side = self.full_band_side;
         for data in &self.partition {
+            let full_band_mid_gain = full_band_mid.next();
+            let full_band_side_gain = full_band_side.next();
+            let mut sum_left = 0.0;
+            let mut sum_right = 0.0;
             let [dry_left, dry_right] = data.dry;
             let dry_mid = if stereo { (dry_left + dry_right) * 0.5 } else { dry_left };
             let dry_side = if stereo { (dry_left - dry_right) * 0.5 } else { 0.0 };
@@ -694,7 +714,16 @@ impl MultibandImager {
                     [mid; 2]
                 };
                 self.correlation.push(band, left, right);
+                sum_left += left;
+                sum_right += right;
             }
+            let mid = (sum_left + sum_right) * 0.5 * full_band_mid_gain;
+            let side = if stereo {
+                (sum_left - sum_right) * 0.5 * full_band_side_gain
+            } else {
+                0.0
+            };
+            self.correlation.push(FULL_BAND_METER, mid + side, mid - side);
         }
         self.correlation.publish();
     }
@@ -709,8 +738,9 @@ impl MultibandImager {
     )]
     fn mix_partition(&mut self, stereo: bool, recovering: bool) {
         let centered = self.controls.iter().all(|ramps| ramps.pan.settled_at(0.0));
-        // A panned sum skips the full-band Mid/Side round trip only while the stage stays at unity
-        // for the whole partition, since converting a panned sum to Mid/Side and back is not bit-exact.
+        // A panned sum skips the full-band Mid/Side round trip only
+        // while the stage stays at unity for the whole partition,
+        // since converting a panned sum to Mid/Side and back is not bit-exact.
         let full_band_neutral = self.full_band_neutral(stereo);
         let neutral_output = full_band_neutral
             && self.output_gain.settled_at(1.0)
@@ -960,17 +990,17 @@ impl ControlRamp {
     }
 }
 
+/// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
+pub fn ramp_samples(sample_rate: f32) -> u32 {
+    (f64::from(sample_rate) * RAMP_SECONDS).floor() as u32
+}
+
 /// Accepts finite full-band gains in [0, 16] and Width in [0, 2], the ranges of the band controls.
 fn valid_full_band(mid_gain: f32, side_gain: f32, width: f32) -> bool {
     [mid_gain, side_gain, width].into_iter().all(f32::is_finite)
         && (0.0..=16.0).contains(&mid_gain)
         && (0.0..=16.0).contains(&side_gain)
         && (0.0..=2.0).contains(&width)
-}
-
-/// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
-pub fn ramp_samples(sample_rate: f32) -> u32 {
-    (f64::from(sample_rate) * RAMP_SECONDS).floor() as u32
 }
 
 /// Returns one amplitude-complementary band from the common-delay lowpass outputs.

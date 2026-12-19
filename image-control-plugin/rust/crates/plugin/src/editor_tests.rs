@@ -966,6 +966,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
         CorrelationSnapshot {
             readings: [1.0; 4],
             widths: [f32::NAN; 4],
+            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
             generation: 1,
             revision: 1,
         },
@@ -976,6 +977,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
         CorrelationSnapshot {
             readings: [-0.5; 4],
             widths: [f32::NAN; 4],
+            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
             generation: 1,
             revision: 2,
         },
@@ -994,6 +996,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
         CorrelationSnapshot {
             readings: [1.0; 4],
             widths: [f32::NAN; 4],
+            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
             generation: 2,
             revision: 3,
         },

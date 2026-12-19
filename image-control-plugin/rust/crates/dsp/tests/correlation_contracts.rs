@@ -3,7 +3,7 @@
 #[path = "../src/correlation.rs"]
 mod correlation;
 
-use correlation::BandCorrelation;
+use correlation::{BandCorrelation, FULL_BAND_METER};
 use image_control_dsp::{BandControls, MultibandImager};
 
 /// Builds validated plain-unit band controls without bypassing the production parameter ranges.
@@ -441,4 +441,33 @@ fn one_sided_bands_have_unit_width_and_silence_has_none() {
     );
     correlation.reset();
     assert!(correlation.widths().into_iter().all(f32::is_nan));
+}
+
+/// The full-band meter keeps its own moments, so it reads independently of every band and clears on its own.
+#[test]
+fn full_band_meter_is_independent_of_the_band_meters() {
+    let mut correlation = BandCorrelation::new(8000.0);
+    assert!(correlation.full_band_correlation().is_nan());
+    assert!(correlation.full_band_width().is_nan());
+    for sample in 0..48_000 {
+        let phase = std::f64::consts::TAU * 200.0 * f64::from(sample) / 8000.0;
+        let sine = phase.sin() as f32;
+        correlation.push(0, sine, sine);
+        correlation.push(FULL_BAND_METER, sine, -sine);
+    }
+    correlation.publish();
+    close(correlation.readings()[0], 1.0, 1.0e-6);
+    close(correlation.full_band_correlation(), -1.0, 1.0e-6);
+    assert_eq!(
+        correlation.full_band_width(),
+        f32::INFINITY,
+        "Side alone has infinite width"
+    );
+    correlation.push(FULL_BAND_METER, f32::NAN, 0.0);
+    correlation.publish();
+    assert!(correlation.full_band_correlation().is_nan());
+    close(correlation.readings()[0], 1.0, 1.0e-6);
+    correlation.push(FULL_BAND_METER + 1, 1.0, 1.0);
+    correlation.reset();
+    assert!(correlation.full_band_width().is_nan());
 }

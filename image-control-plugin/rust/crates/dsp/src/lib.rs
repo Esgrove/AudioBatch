@@ -28,7 +28,7 @@ pub use denormal::DenormalGuard;
 use monitoring::{AnalysisSample, Monitoring};
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DisplayConfiguration, DisplayPreferences,
-    StereoReading,
+    MidSidePeaks, StereoReading,
 };
 pub use multiband::{BandControls, ControlOffsets, MultibandError, MultibandImager};
 pub use particles::SpatialParticle;
@@ -81,6 +81,10 @@ pub struct Imager {
     multiband: Option<MultibandImager>,
     delta_blend: Ramp,
     mono_blend: Ramp,
+    /// Mid and Side peaks of this block's final output, raised into the shared atomics at the next block.
+    peaks: MidSidePeaks,
+    /// Whether an editor requested peaks when this block began.
+    peak_metering: bool,
     channels: u8,
     offline: bool,
 }
@@ -288,6 +292,8 @@ impl Imager {
             multiband: None,
             delta_blend: Ramp::new(0.0),
             mono_blend: Ramp::new(0.0),
+            peaks: MidSidePeaks::default(),
+            peak_metering: false,
             channels: 2,
             offline: false,
         }
@@ -447,6 +453,9 @@ impl Imager {
                 }
             }
         }
+        if self.peak_metering {
+            self.record_peaks(output);
+        }
         if !self.offline && monitoring::capture_enabled(source) {
             let _ = self.producer.push(AnalysisSample {
                 frame: monitoring::select_frame(source, frame, output),
@@ -473,6 +482,14 @@ impl Imager {
                     }
                     self.shared
                         .monitoring
+                        .full_band_correlation
+                        .store(multiband.full_band_correlation().to_bits(), Ordering::Relaxed);
+                    self.shared
+                        .monitoring
+                        .full_band_width
+                        .store(multiband.full_band_width().to_bits(), Ordering::Relaxed);
+                    self.shared
+                        .monitoring
                         .correlation_published_generation
                         .store(self.correlation_generation, Ordering::Release);
                     self.shared
@@ -485,8 +502,40 @@ impl Imager {
         output
     }
 
+    /// Folds one final output frame into this block's Mid and Side peaks.
+    /// Kept out of line, so the frame path without an editor request stays one predicted branch.
+    #[inline(never)]
+    #[expect(clippy::manual_midpoint, reason = "Match the C++ Mid/Side peak arithmetic")]
+    fn record_peaks(&mut self, [left, right]: [f32; 2]) {
+        self.peaks.mid = self.peaks.mid.max(((left + right) * 0.5).abs());
+        if self.channels == 2 {
+            self.peaks.side = self.peaks.side.max(((left - right) * 0.5).abs());
+        }
+    }
+
+    /// Raises the shared Mid and Side peaks to the previous block's final output, then samples the editor request.
+    /// The processing thread is the only writer, so a load and a store raise each peak without a compare loop.
+    /// A request withdrawn since the block began discards its peaks rather than republishing them.
+    fn publish_peaks(&mut self) {
+        let monitoring = &self.shared.monitoring;
+        let requested = monitoring.peak_metering_enabled.load(Ordering::Relaxed);
+        if self.peak_metering && requested {
+            for (slot, peak) in [
+                (&monitoring.mid_peak, self.peaks.mid),
+                (&monitoring.side_peak, self.peaks.side),
+            ] {
+                if peak > f32::from_bits(slot.load(Ordering::Relaxed)) {
+                    slot.store(peak.to_bits(), Ordering::Relaxed);
+                }
+            }
+        }
+        self.peaks = MidSidePeaks::default();
+        self.peak_metering = requested;
+    }
+
     /// Applies the block's targets, with event offsets when the host supplied them.
     fn begin(&mut self, offsets: Option<&ControlOffsets>) {
+        self.publish_peaks();
         let parameters = self.shared.parameters();
         let bypass = self.shared.bypass.load(Ordering::Relaxed);
         self.gain

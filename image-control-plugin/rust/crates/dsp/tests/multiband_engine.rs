@@ -100,6 +100,8 @@ fn low_level_monitoring_api_publishes_unavailable_until_power_exists() {
     }
     assert!(imager.correlation_readings().iter().all(|value| value.is_nan()));
     assert!(imager.correlation_widths().iter().all(|value| value.is_nan()));
+    assert!(imager.full_band_correlation().is_nan());
+    assert!(imager.full_band_width().is_nan());
     assert!(imager.correlation_revision() > 0);
 }
 
@@ -211,4 +213,64 @@ fn private_module_public_api_supports_warm_processing_and_offline_replacement() 
     assert!(!imager.kernel_worker_failed());
     assert!(imager.set_channels(1));
     assert!(imager.process_mono(0.5).is_finite());
+}
+
+/// Feeds independent, equal-power Mid and Side tones spread over all four bands.
+/// The meter moments restart after 100 ms, once the 20 ms control ramps have settled,
+/// so the following second measures only the current settings.
+fn feed_full_band(imager: &mut MultibandImager) {
+    for sample in 0..52_928_u32 {
+        if sample == 4800 {
+            imager.set_correlation_enabled(false);
+            imager.set_correlation_enabled(true);
+        }
+        let (mid, side) = [55.0, 330.0, 2200.0, 9000.0]
+            .into_iter()
+            .fold((0.0, 0.0), |(mid, side), frequency| {
+                let phase = std::f64::consts::TAU * frequency * f64::from(sample) / 48_000.0;
+                (phase.cos().mul_add(0.1, mid), phase.sin().mul_add(0.1, side))
+            });
+        let _ = imager.process_frame([(mid + side) as f32, (mid - side) as f32]);
+    }
+}
+
+/// The full-band meter reads the band sum after the full-band stage:
+/// equal Mid and Side power measures width 1 and no correlation,
+/// Width 0 leaves Mid alone with correlation 1 and width 0,
+/// and a muted Mid leaves Side alone with correlation -1 and infinite width.
+/// The band meters observe the bands before the stage, so the stage never changes them.
+#[test]
+fn full_band_meter_reads_the_band_sum_after_the_full_band_stage() {
+    let mut imager = MultibandImager::new(48_000.0).expect("imager");
+    imager.set_correlation_enabled(true);
+    feed_full_band(&mut imager);
+    let bands = imager.correlation_widths();
+    assert!(
+        (imager.full_band_width() - 1.0).abs() < 0.02,
+        "{}",
+        imager.full_band_width()
+    );
+    assert!(
+        imager.full_band_correlation().abs() < 0.02,
+        "{}",
+        imager.full_band_correlation()
+    );
+
+    assert!(imager.set_full_band(1.0, 1.0, 0.0));
+    feed_full_band(&mut imager);
+    assert!(
+        (imager.full_band_correlation() - 1.0).abs() < 1.0e-5,
+        "correlation {} width {}",
+        imager.full_band_correlation(),
+        imager.full_band_width()
+    );
+    assert!(imager.full_band_width() < 1.0e-3);
+    for (band, width) in imager.correlation_widths().into_iter().zip(bands) {
+        assert!((band - width).abs() < 0.02, "band width {band} changed from {width}");
+    }
+
+    assert!(imager.set_full_band(0.0, 1.0, 1.0));
+    feed_full_band(&mut imager);
+    assert!((imager.full_band_correlation() + 1.0).abs() < 1.0e-5);
+    assert_eq!(imager.full_band_width(), f32::INFINITY);
 }

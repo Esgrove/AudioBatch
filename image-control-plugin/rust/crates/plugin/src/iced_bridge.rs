@@ -286,6 +286,7 @@ impl Editor {
         }
         self.open.set(false);
         self.shared.set_correlation_enabled(false);
+        self.shared.set_peak_metering_enabled(false);
         self.shared.set_analysis_enabled(false);
         // Retire admission before native removal or host gesture cleanup can reenter the retained program.
         let shutdowns = std::mem::take(&mut *self.shutdowns.borrow_mut());

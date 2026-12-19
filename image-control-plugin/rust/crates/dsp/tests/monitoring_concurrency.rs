@@ -124,3 +124,48 @@ fn correlation_invalidation_does_not_require_access_to_processing_history() {
             .all(|value| value.is_nan())
     );
 }
+
+/// A reader taking peaks while the processing thread raises them sees each interval's exact peak or nothing,
+/// never a torn or stale value, and the processing thread never waits for it.
+#[test]
+fn peaks_taken_during_processing_are_exact_or_empty() {
+    let mut imager = Imager::new();
+    let shared = imager.shared();
+    shared.set_peak_metering_enabled(true);
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let mut observed = 0_usize;
+            while !done.load(Ordering::Acquire) {
+                let peaks = shared.take_mid_side_peaks();
+                assert!(
+                    [0.0_f32, 0.125].map(f32::to_bits).contains(&peaks.mid.to_bits()),
+                    "mid {}",
+                    peaks.mid
+                );
+                assert!(
+                    [0.0_f32, 0.375].map(f32::to_bits).contains(&peaks.side.to_bits()),
+                    "side {}",
+                    peaks.side
+                );
+                observed += usize::from(peaks.mid > 0.0);
+                std::thread::yield_now();
+            }
+            observed
+        });
+        for _ in 0..4096 {
+            imager.begin_block();
+            for _ in 0..64 {
+                let _ = imager.process_frame([0.5, -0.25]);
+            }
+        }
+        imager.begin_block();
+        done.store(true, Ordering::Release);
+        let observed = reader.join().expect("reader");
+        let remaining = shared.take_mid_side_peaks();
+        assert!(
+            observed > 0 || remaining.mid.to_bits() == 0.125_f32.to_bits(),
+            "the reader or the final read sees the peaks"
+        );
+    });
+}

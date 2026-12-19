@@ -6,14 +6,21 @@
 const CORRELATION_SECONDS: f64 = 0.15;
 /// Minimum centered power in each channel, equivalent to -100 dBFS RMS.
 const MIN_CORRELATION_POWER: f64 = 1.0e-10;
+/// Number of processed bands, each with its own meter.
+const BAND_COUNT: usize = 4;
+/// Index of the full-band meter, after the band meters.
+pub const FULL_BAND_METER: usize = BAND_COUNT;
+/// Number of independent meters: one per band and one for the full-band sum.
+const METER_COUNT: usize = BAND_COUNT + 1;
 
-/// Fixed four-band correlation and width state accessed exclusively by the processing thread.
+/// Fixed correlation and width state of the four bands and the full-band sum,
+/// accessed exclusively by the processing thread.
 /// A NaN correlation denotes insufficient power in either channel, not zero correlation.
 /// A NaN width denotes insufficient Mid and Side power, and infinity a band with Side power alone.
 pub struct BandCorrelation {
-    moments: [CorrelationMoments; 4],
-    readings: [f32; 4],
-    widths: [f32; 4],
+    moments: [CorrelationMoments; METER_COUNT],
+    readings: [f32; METER_COUNT],
+    widths: [f32; METER_COUNT],
     sample_weight: f64,
     revision: u64,
 }
@@ -32,9 +39,9 @@ impl BandCorrelation {
     /// Precomputes one sample's weight from a validated preparation rate and starts every band unavailable.
     pub fn new(sample_rate: f32) -> Self {
         Self {
-            moments: [CorrelationMoments::default(); 4],
-            readings: [f32::NAN; 4],
-            widths: [f32::NAN; 4],
+            moments: [CorrelationMoments::default(); METER_COUNT],
+            readings: [f32::NAN; METER_COUNT],
+            widths: [f32::NAN; METER_COUNT],
             sample_weight: -(-1.0 / (f64::from(sample_rate) * CORRELATION_SECONDS)).exp_m1(),
             revision: 0,
         }
@@ -48,18 +55,19 @@ impl BandCorrelation {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    /// Accumulates one processed stereo band before global output, Delta, and Mono controls.
-    /// A non-finite sample clears only its own band's history, permitting recovery on subsequent finite samples.
-    pub fn push(&mut self, band: usize, left: f32, right: f32) {
-        let Some(state) = self.moments.get_mut(band) else {
+    /// Accumulates one processed stereo band, or the full-band sum at [`FULL_BAND_METER`],
+    /// before output gain, Delta, and Mono.
+    /// A non-finite sample clears only its own meter's history, permitting recovery on subsequent finite samples.
+    pub fn push(&mut self, meter: usize, left: f32, right: f32) {
+        let Some(state) = self.moments.get_mut(meter) else {
             return;
         };
         if !left.is_finite() || !right.is_finite() {
             *state = CorrelationMoments::default();
-            if let Some(reading) = self.readings.get_mut(band) {
+            if let Some(reading) = self.readings.get_mut(meter) {
                 *reading = f32::NAN;
             }
-            if let Some(width) = self.widths.get_mut(band) {
+            if let Some(width) = self.widths.get_mut(meter) {
                 *width = f32::NAN;
             }
             return;
@@ -110,14 +118,30 @@ impl BandCorrelation {
 
     /// Returns the latest independent per-band readings from processing-thread-owned storage.
     #[must_use]
-    pub const fn readings(&self) -> [f32; 4] {
-        self.readings
+    pub const fn readings(&self) -> [f32; BAND_COUNT] {
+        let [low, low_mid, high_mid, high, _] = self.readings;
+        [low, low_mid, high_mid, high]
+    }
+
+    /// Returns the latest full-band correlation after the full-band stage, published with the band readings.
+    #[must_use]
+    pub const fn full_band_correlation(&self) -> f32 {
+        let [.., full_band] = self.readings;
+        full_band
+    }
+
+    /// Returns the latest full-band Side to Mid RMS ratio after the full-band stage.
+    #[must_use]
+    pub const fn full_band_width(&self) -> f32 {
+        let [.., full_band] = self.widths;
+        full_band
     }
 
     /// Returns the latest per-band Side to Mid RMS ratios, published with the correlations.
     #[must_use]
-    pub const fn widths(&self) -> [f32; 4] {
-        self.widths
+    pub const fn widths(&self) -> [f32; BAND_COUNT] {
+        let [low, low_mid, high_mid, high, _] = self.widths;
+        [low, low_mid, high_mid, high]
     }
 
     /// Identifies partition publications and invalidations so a caller need not republish every output frame.

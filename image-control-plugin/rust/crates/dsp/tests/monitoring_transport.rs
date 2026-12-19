@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use image_control_dsp::{AnalysisStatus, AnalysisTap, AnalysisWorker, DisplayPreferences, Imager};
+use image_control_dsp::{AnalysisStatus, AnalysisTap, AnalysisWorker, DisplayPreferences, Imager, MidSidePeaks};
 
 /// Waits for a bounded worker status without consuming its audio queue from another thread.
 fn await_status(shared: &image_control_dsp::SharedState, expected: AnalysisStatus) {
@@ -307,5 +307,93 @@ fn widths_travel_with_the_correlations_and_clear_with_their_lifecycle() {
     assert!(
         shared.correlation_snapshot().widths.iter().all(|value| value.is_nan()),
         "a partition of the old generation does not publish widths"
+    );
+}
+
+/// The full-band reading measures the band sum after the full-band stage
+/// and clears with the band readings when metering stops.
+#[test]
+fn full_band_reading_follows_the_full_band_stage_and_clears_with_the_bands() {
+    let mut imager = Imager::new();
+    assert!(imager.prepare(48_000.0));
+    let shared = imager.shared();
+    shared.set_correlation_enabled(true);
+    shared.set_full_band_parameter(2, 0.0);
+    imager.begin_block();
+    for index in 0..48_128 {
+        let phase = index as f32 * 0.05;
+        let _ = imager.process_frame([phase.sin() * 0.5, (phase * 1.7).cos() * 0.5]);
+    }
+    let snapshot = shared.correlation_snapshot();
+    assert!(snapshot.full_band.correlation > 0.999, "Width 0 leaves Mid alone");
+    assert!(snapshot.full_band.width < 0.02, "Width 0 leaves no Side");
+    assert!(
+        snapshot.widths.iter().any(|width| *width > 0.5),
+        "the bands are measured before the stage"
+    );
+
+    shared.set_correlation_enabled(false);
+    let snapshot = shared.correlation_snapshot();
+    assert!(snapshot.full_band.correlation.is_nan() && snapshot.full_band.width.is_nan());
+}
+
+/// Peaks measure the half sum and half difference of the final output after Mono,
+/// are raised at the next block, read once, and never measured or kept while no editor requests them.
+#[test]
+fn mid_side_peaks_follow_the_final_output_and_clear_when_taken_or_disabled() {
+    let mut imager = Imager::new();
+    let shared = imager.shared();
+    let render = |imager: &mut Imager, frames: usize| {
+        imager.begin_block();
+        for _ in 0..frames {
+            let _ = imager.process_frame([0.5, -0.25]);
+        }
+        imager.begin_block();
+    };
+    render(&mut imager, 16);
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks::default(),
+        "disabled metering measures nothing"
+    );
+
+    shared.set_peak_metering_enabled(true);
+    render(&mut imager, 16);
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks {
+            mid: 0.125,
+            side: 0.375
+        }
+    );
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks::default(),
+        "a read starts the next interval"
+    );
+
+    shared.set_mono(true);
+    render(&mut imager, 2048);
+    let _ = shared.take_mid_side_peaks();
+    render(&mut imager, 16);
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks { mid: 0.125, side: 0.0 },
+        "Mono folds the Side away before metering"
+    );
+
+    shared.set_mono(false);
+    render(&mut imager, 2048);
+    shared.set_peak_metering_enabled(false);
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks::default(),
+        "disabling clears held peaks"
+    );
+    imager.begin_block();
+    assert_eq!(
+        shared.take_mid_side_peaks(),
+        MidSidePeaks::default(),
+        "a block measured before the request ended is discarded"
     );
 }

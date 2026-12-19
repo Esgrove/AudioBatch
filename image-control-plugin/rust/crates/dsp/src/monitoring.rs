@@ -68,10 +68,21 @@ pub struct CorrelationSnapshot {
     pub readings: [f32; 4],
     /// Latest Side to Mid RMS ratios, with NaN for silence and infinity for Side alone.
     pub widths: [f32; 4],
+    /// Full-band correlation and width after the full-band stage, before output gain, Delta, and Mono.
+    pub full_band: StereoReading,
     /// Lifecycle identity used to discard old presentation history.
     pub generation: u64,
     /// Audio callback progress, used for UI-side stale-reading expiry.
     pub revision: u64,
+}
+
+/// Highest absolute Mid and Side samples of the final output since the previous read, as linear amplitudes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MidSidePeaks {
+    /// Peak of the half sum of the output channels.
+    pub mid: f32,
+    /// Peak of the half difference of the output channels, zero for mono output.
+    pub side: f32,
 }
 
 /// One copyable queue item. Source identity is captured before selecting its audio tap.
@@ -104,6 +115,11 @@ pub struct Monitoring {
     pub(crate) correlation_published_generation: AtomicU64,
     pub(crate) readings: [AtomicU32; 4],
     pub(crate) widths: [AtomicU32; 4],
+    pub(crate) full_band_correlation: AtomicU32,
+    pub(crate) full_band_width: AtomicU32,
+    pub(crate) peak_metering_enabled: AtomicBool,
+    pub(crate) mid_peak: AtomicU32,
+    pub(crate) side_peak: AtomicU32,
     processing_active: AtomicBool,
     maximum_block_frames: AtomicU32,
 }
@@ -246,6 +262,11 @@ impl Monitoring {
             correlation_published_generation: AtomicU64::new(u64::MAX),
             readings: std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())),
             widths: std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())),
+            full_band_correlation: AtomicU32::new(f32::NAN.to_bits()),
+            full_band_width: AtomicU32::new(f32::NAN.to_bits()),
+            peak_metering_enabled: AtomicBool::new(false),
+            mid_peak: AtomicU32::new(0.0_f32.to_bits()),
+            side_peak: AtomicU32::new(0.0_f32.to_bits()),
             processing_active: AtomicBool::new(true),
             maximum_block_frames: AtomicU32::new(0),
         }
@@ -282,7 +303,12 @@ impl Monitoring {
     /// Publishes unavailable meter values without accessing audio-owned moments.
     pub(crate) fn invalidate_correlation(&self) {
         self.correlation_generation.fetch_add(1, Ordering::AcqRel);
-        for reading in self.readings.iter().chain(&self.widths) {
+        for reading in self
+            .readings
+            .iter()
+            .chain(&self.widths)
+            .chain([&self.full_band_correlation, &self.full_band_width])
+        {
             reading.store(f32::NAN.to_bits(), Ordering::Relaxed);
         }
     }
@@ -443,19 +469,44 @@ impl crate::SharedState {
             .widths
             .each_ref()
             .map(|value| f32::from_bits(value.load(Ordering::Relaxed)));
-        if generation != self.monitoring.correlation_generation.load(Ordering::Acquire)
+        let full_band = StereoReading {
+            correlation: f32::from_bits(self.monitoring.full_band_correlation.load(Ordering::Relaxed)),
+            width: f32::from_bits(self.monitoring.full_band_width.load(Ordering::Relaxed)),
+        };
+        let stale = generation != self.monitoring.correlation_generation.load(Ordering::Acquire)
             || generation != published_generation
             || !self.monitoring.correlation_enabled.load(Ordering::Acquire)
-            || !self.monitoring.processing_active.load(Ordering::Acquire)
-        {
+            || !self.monitoring.processing_active.load(Ordering::Acquire);
+        if stale {
             readings.fill(f32::NAN);
             widths.fill(f32::NAN);
         }
         CorrelationSnapshot {
             readings,
             widths,
+            full_band: if stale { StereoReading::UNAVAILABLE } else { full_band },
             generation,
             revision: self.monitoring.correlation_revision.load(Ordering::Acquire),
+        }
+    }
+
+    /// Lets an open editor request the final-output Mid and Side peaks. Disabling clears any held peak.
+    pub fn set_peak_metering_enabled(&self, enabled: bool) {
+        self.monitoring.peak_metering_enabled.store(enabled, Ordering::Relaxed);
+        if !enabled {
+            self.monitoring.mid_peak.store(0.0_f32.to_bits(), Ordering::Relaxed);
+            self.monitoring.side_peak.store(0.0_f32.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Returns the Mid and Side peaks since the previous read and starts the next interval at zero.
+    /// Each peak is independent of the other.
+    /// A raise racing the exchange can drop that one block's peak, which a display refreshed every frame tolerates.
+    #[must_use]
+    pub fn take_mid_side_peaks(&self) -> MidSidePeaks {
+        MidSidePeaks {
+            mid: f32::from_bits(self.monitoring.mid_peak.swap(0.0_f32.to_bits(), Ordering::Relaxed)),
+            side: f32::from_bits(self.monitoring.side_peak.swap(0.0_f32.to_bits(), Ordering::Relaxed)),
         }
     }
 
