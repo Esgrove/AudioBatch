@@ -427,7 +427,11 @@ TEST(HostContracts, FullBandParametersAppendAfterRecoverWithStableMetadata)
         const auto* gain = processor.getParameters().getParameter(gainId);
         EXPECT_FLOAT_EQ(gain->getNormalisableRange().start, BAND_GAIN_MIN_DB);
         EXPECT_FLOAT_EQ(gain->getNormalisableRange().end, BAND_GAIN_MAX_DB);
-        EXPECT_FLOAT_EQ(gain->convertFrom0to1(gain->getDefaultValue()), 0.0F);
+        // Optimized builds round the normalized default a few ulps away from 0 dB,
+        // which the processor still applies as exactly unity gain.
+        const float defaultDecibels = gain->convertFrom0to1(gain->getDefaultValue());
+        EXPECT_NEAR(defaultDecibels, 0.0F, 1.0e-5F);
+        EXPECT_TRUE(juce::exactlyEqual(bandGainFromDecibels(defaultDecibels), 1.0F));
         EXPECT_EQ(gain->getLabel(), "dB");
     }
     const auto* width = processor.getParameters().getParameter(FULL_WIDTH_ID);
@@ -456,8 +460,12 @@ TEST(HostContracts, StatesWithoutFullBandRestoreNeutralDefaultsRatherThanCurrent
     setPlain(processor, FULL_SIDE_ID, 6.0F);
     setPlain(processor, FULL_WIDTH_ID, 0.0F);
     processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_MID_ID)), 0.0F);
-    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_SIDE_ID)), 0.0F);
+    // The restored gains may sit a few ulps from 0 dB in optimized builds, and still apply exactly unity gain.
+    for (const auto* gainId : {FULL_MID_ID, FULL_SIDE_ID}) {
+        const float restored = plainValue(*processor.getParameters().getParameter(gainId));
+        EXPECT_NEAR(restored, 0.0F, 1.0e-5F);
+        EXPECT_TRUE(juce::exactlyEqual(bandGainFromDecibels(restored), 1.0F));
+    }
     EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_WIDTH_ID)), 1.0F);
     EXPECT_NEAR(plainValue(*processor.getParameters().getParameter(midGainParameterId(2))), -9.0F, 0.01F);
 }
