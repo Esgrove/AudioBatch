@@ -224,8 +224,9 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   From the repository root, check the scripts with `uv run ruff format`, `uv run ruff check --fix`,
   and `uv run ty check`.
 - `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `image-control-plugin/`,
-  cargo fmt and cargo clippy on the Rust workspace, ruff and ty on the Python scripts,
+  rsorder, cargo fmt, and cargo clippy on the Rust workspace, ruff and ty on the Python scripts,
   shfmt and shellcheck on the shell scripts, actionlint on the GitHub workflows,
+  `slb --fix` on the prose of comments, docstrings, and Markdown,
   and basic file checks through [prek](https://prek.j178.dev).
 - CI builds, tests, lints, format-checks, sanitizes, fuzzes, and measures coverage of the applications and plugins.
   It runs no benchmarks and no tests of the scripts themselves.
@@ -370,6 +371,13 @@ Keep exceptions narrow, and revisit them when their technical constraints change
 
 ### Repository work
 
+- Always run the automatic fixers on the changed files after making code or prose changes,
+  before checking the guidelines by hand.
+  Run `rsorder --fix` on changed Rust code, which moves items into the order `rust/AGENTS.md` describes,
+  then `slb --fix`, which reflows comments, docstrings, and Markdown with semantic line breaks
+  and lists the violations it cannot fix.
+  Fix those and the `rsorder` warnings, such as missing docstrings and `# Errors` sections, by hand.
+  The prek hooks run the same tools on every commit.
 - The repository-root `Cargo.toml` and `Cargo.lock` define the shared Rust workspace for AudioBatch
   and primary ImageControl.
   Shared dependencies and Rust lints belong there. ImageControl-only dependencies stay in its own crate manifests.

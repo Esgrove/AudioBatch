@@ -413,6 +413,8 @@ Use explicit application packages for scoped Cargo work, because root `--workspa
 After making code changes, always run:
 
 ```shell
+rsorder --fix
+slb --fix
 ./lint.sh
 ./format.sh
 ./test.sh --unit
@@ -562,6 +564,11 @@ Order the items of a source file like this:
 6. Private functions.
 7. Root-level test modules.
 
+`rsorder --fix` moves items into this order, including the order within `impl` blocks below.
+Run it before checking the order by hand.
+Plain `rsorder` only reports misplaced items,
+and also warns about missing docstrings, `# Errors` sections, and field docs, and about files past 1000 non-test lines.
+
 Within an `impl` block:
 
 - Constructors and factories come first.
@@ -643,7 +650,7 @@ Target about 120 characters per line, but prefer a clean sentence break over a s
 Avoid dashes and semicolons in prose. Use commas and periods to separate ideas.
 Quote literal user input values, for example "y" and "n".
 Do not wrap prose by splitting a sentence at an arbitrary point in the middle.
-Run `slb` in `rust/` to check the prose, and `slb --fix` to reformat it.
+Run `slb --fix` in `rust/` to reformat the prose and list what it cannot fix, or `slb` to only check it.
 
 Comments, docstrings, and documentation describe the current behaviour and why it is so.
 They contain no development history and no notes about porting,

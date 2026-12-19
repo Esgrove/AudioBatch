@@ -633,6 +633,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 ## Formatting
 
 - After changing any C++ source or header file, run `clang-format -i --style=file` on each changed file before finishing.
+- After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
+  It lists the violations it cannot fix, which need fixing by hand.
 - For repo-wide or multi-file formatting, use `./format.sh`.
   `./format.sh --check` only verifies formatting without changing files.
 - C++ formatting is configured by `.clang-format`.
@@ -645,8 +647,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   the sources, CMake files, and scripts of `../test-plugin/`, and `../fixtures/generate.sh`,
   and also checks the prose under `cpp/` with `slb` when it is installed.
   Check the prose in `../test-plugin/` and `../.agents/` separately.
-- `../.pre-commit-config.yaml` at the repository root runs clang-format, cmake-format, cargo fmt, ruff,
-  shfmt, shellcheck, and basic file checks through [prek](https://prek.j178.dev).
+- `../.pre-commit-config.yaml` at the repository root runs clang-format, cmake-format, rsorder, cargo fmt, ruff,
+  shfmt, shellcheck, `slb --fix`, and basic file checks through [prek](https://prek.j178.dev).
 - CI runs the root `../format.sh --check`, which includes this directory, in `../.github/workflows/format.yml`.
 
 ## Linting

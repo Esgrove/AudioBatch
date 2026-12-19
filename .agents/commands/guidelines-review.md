@@ -49,6 +49,16 @@ State the scope and whether fixes or check-only mode are selected.
 Use written rules and existing domain boundaries as authority. Do not invent new conventions or edit rules to fit code.
 Preserve unrelated work. Do not stage, commit, clean build directories, or run destructive Git commands.
 
+## Automatic fixers first
+
+Before the manual checklist, run the automatic fixers over the selected paths from the repository root:
+`rsorder --fix <paths>` for the Rust item order, then `slb --fix <paths>` for the prose,
+which also lists the prose violations it cannot fix.
+In check-only mode, run `rsorder <paths>` and `slb <paths>` without fixing.
+Treat the remaining `slb` violations and the `rsorder` warnings as findings,
+such as missing docstrings, `# Errors` sections, and field docs, and files past 1000 non-test lines.
+Review every automatic edit like a manual one, and run the fixers again after the manual edits.
+
 ## Lightweight checklist
 
 ### Organization and boundaries
@@ -136,7 +146,8 @@ After edits, the required project validation still applies. A lightweight review
   Formatting or comment-only edits need not trigger unrelated sanitizer, fuzz, coverage, or benchmark campaigns.
 - Check changed Python with `uv run --frozen ruff format --check <paths>`,
   `uv run --frozen ruff check <paths>`, and `uv run --frozen ty check` from the repository root.
-  Format changed shell files with shfmt and prose with slb when available.
+  Format changed shell files with shfmt.
+- Run `rsorder --fix` on changed Rust files, then `slb --fix` on every changed file, as the last edits.
 - Escalate to the existing sanitizers or Miri when a change affects ownership, threading,
   unsafe code, or buffer handling, following the project instructions.
   Such a change is no longer merely cosmetic.

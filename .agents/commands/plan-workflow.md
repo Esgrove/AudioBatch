@@ -72,9 +72,10 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - Prefer fast scoped checks run from each project's own directory,
   such as `cpp/test.sh --unit`, `rust/test.sh --unit` or `cargo test -p <package>`,
   and `image-control-plugin/build.sh --test`.
+- After every code change, and before the manual guideline checks,
+  run `rsorder --fix` on touched Rust code, then `slb --fix` on every touched file.
 - Check touched shell scripts with shfmt and `shellcheck -x`,
-  Python scripts with `uv run ruff format`, `uv run ruff check --fix`, and `uv run ty check`,
-  and touched prose with `slb`.
+  and Python scripts with `uv run ruff format`, `uv run ruff check --fix`, and `uv run ty check`.
 - Require running the repository pre-commit hooks (`prek`, configured in `.pre-commit-config.yaml`) for each commit.
 
 ## Coding guidelines

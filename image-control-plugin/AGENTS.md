@@ -388,12 +388,17 @@ It requires both installed formats, so it is not a routine check.
 ## Formatting
 
 - After changing any C++ source or header, run `clang-format -i --style=file` on each changed file.
+- After changing Rust code under `rust/`, run `rsorder --fix` on it,
+  which moves its items into the order that `../rust/AGENTS.md` describes.
+- After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
+  It lists the violations it cannot fix, which need fixing by hand.
 - `./format.sh` formats the plugin's C++ sources and headers, its CMake files, its shell scripts,
   its Python scripts with ruff, and its prose with slb when installed.
   `./format.sh --check` only verifies them.
 - The root `../format.sh image-control` runs the same script,
   and the root `../format.sh --check` that CI runs includes it.
-- The pre-commit hooks in `../.pre-commit-config.yaml` also format the plugin's C++, CMake, and shell files,
+- The pre-commit hooks in `../.pre-commit-config.yaml` also format the plugin's C++, CMake, Rust, and shell files,
+  order its Rust items with rsorder, reflow its prose with slb,
   and check its shell scripts with shellcheck.
 
 ## Linting

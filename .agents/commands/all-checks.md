@@ -82,7 +82,10 @@ or the root `./format.sh <project> --check` with `cpp`, `rust`, or `image-contro
 The C++ script also covers the test plugin that both applications load.
 
 The format scripts can skip optional tools such as shfmt and slb when absent.
-Record those omissions explicitly. Check `.agents/commands/` and `.agents/rules/` with slb when available.
+Record those omissions explicitly.
+From the repository root, run `slb` over the whole repository, including `.agents/`,
+and `rsorder rust image-control-plugin/rust` for the Rust item order and documentation warnings.
+In fix mode, run `rsorder --fix` and `slb --fix` with the same paths instead, which also list what they cannot fix.
 From the repository root, run `uv run --frozen ruff format --check`, `uv run --frozen ruff check`,
 and `uv run --frozen ty check` for Python.
 Check shared JSON with the root formatter's jq two-space formatting contract.
