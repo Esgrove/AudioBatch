@@ -68,6 +68,8 @@ private:
     juce::Label frequencyLabel;
     /// History span choice caption.
     juce::Label historySpanLabel;
+    /// History traces choice caption.
+    juce::Label historyTracesLabel;
     /// Pan-edge slider caption.
     juce::Label panEdgeLabel;
     /// Pan-midpoint slider caption.
@@ -85,6 +87,8 @@ private:
     RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
     /// Selects logarithmic or mel frequency spacing.
     RadioChoice frequencyChoice {{"Logarithmic", "Mel"}};
+    /// Selects whether the history graphs plot correlation, measured width, or both.
+    RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
     /// Selects particles or solid-layer rendering.
     RadioChoice renderingChoice {{"Particles", "Solid layers"}};
 

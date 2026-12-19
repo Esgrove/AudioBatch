@@ -132,6 +132,8 @@ constexpr std::array<double, 4> HISTORY_SPAN_CHOICES {5.0, 10.0, 30.0, 60.0};
 constexpr double DEFAULT_HISTORY_SECONDS {10.0};
 /// Longest selectable history span, which bounds the retained history, in seconds.
 constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
+/// Name of the editor setting that selects which readings the history graphs plot.
+constexpr auto HISTORY_TRACES_PROPERTY {"historyTraces"};
 /// Shortest particle-fade and correlation-trend time constant, also the shortest correlation range window, in seconds.
 constexpr double MIN_PERSISTENCE_SECONDS {0.05};
 /// Longest particle-fade and correlation-trend time constant, also the longest correlation range window, in seconds.
@@ -175,6 +177,14 @@ using BandRecoveries = std::array<float, BAND_COUNT>;
 /// Whether each band is soloed, from the lowest band to the highest.
 using BandSolos = std::array<bool, BAND_COUNT>;
 
+/// Readings that the history graphs plot, saved by name in HISTORY_TRACES_PROPERTY.
+/// States without the setting, or with an unknown name, plot both.
+enum class HistoryTraces {
+    both,
+    correlation,
+    width,
+};
+
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 [[nodiscard]] juce::Identifier linkPropertyName(std::size_t band);
 [[nodiscard]] juce::NormalisableRange<float> crossoverRange();
@@ -200,6 +210,8 @@ using BandSolos = std::array<bool, BAND_COUNT>;
 [[nodiscard]] bool sameCrossovers(const Crossovers& first, const Crossovers& second);
 
 [[nodiscard]] double historySpanSetting(const juce::ValueTree& editorState);
+[[nodiscard]] HistoryTraces historyTracesSetting(const juce::ValueTree& editorState);
+[[nodiscard]] juce::String historyTracesName(HistoryTraces traces);
 
 [[nodiscard]] float bandGainFromDecibels(float decibels);
 [[nodiscard]] float outputGainFromDecibels(float decibels);

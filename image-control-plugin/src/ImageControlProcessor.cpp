@@ -93,6 +93,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(SHOW_STEREO_HISTORY_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, false, nullptr);
     defaults.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
+    defaults.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
     return defaults;
 }
 

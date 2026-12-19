@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -44,6 +45,8 @@ constexpr float SECTION_FONT_HEIGHT {18.0F};
 /// Settings use their persisted precision rather than arbitrary keyboard-only increments.
 constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
+/// History trace selections in the order of the History shows options.
+constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
 
 /// Gives a control a stable automation-test identity and a complete accessible name.
 void identifyControl(juce::Component& control, const juce::String& identifier, const juce::String& title)
@@ -144,8 +147,9 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(frequencyLabel, "Frequency scale");
     configureLabel(renderingLabel, "Rendering");
     configureLabel(historySpanLabel, "History span");
+    configureLabel(historyTracesLabel, "History shows");
     // Choice captions share their row with the choice, so they centre on it like the option text.
-    for (auto* label : {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel}) {
+    for (auto* label : {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel, &historyTracesLabel}) {
         label->setJustificationType(juce::Justification::centredLeft);
     }
     for (auto* label :
@@ -162,6 +166,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &frequencyLabel,
              &renderingLabel,
              &historySpanLabel,
+             &historyTracesLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -231,8 +236,15 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     };
     identifyControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
     historySpanChoice.setTooltip("How many seconds of correlation and width the history graphs show.");
+    historyTracesChoice.onChange = [this](const std::size_t index) {
+        if (index < HISTORY_TRACE_CHOICES.size()) {
+            state.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HISTORY_TRACE_CHOICES.at(index)), nullptr);
+        }
+    };
+    identifyControl(historyTracesChoice, HISTORY_TRACES_PROPERTY, "History graph readings");
+    historyTracesChoice.setTooltip("Plot correlation, Side to Mid width, or both in the history graphs.");
     content.addAndMakeVisible(historySpanChoice);
-    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice}) {
+    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice}) {
         content.addAndMakeVisible(*choice);
     }
 
@@ -309,7 +321,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     identifyControl(resetAppearanceButton, "resetDisplayAppearance", "Reset display appearance");
     resetAppearanceButton.setTooltip(
         "Reset colours, frequency scale, rendering, contrast, display position, Persistence, "
-        "frame-rate readout, smooth correlation numbers, and history span. "
+        "frame-rate readout, smooth correlation numbers, and history span and readings. "
         "Keep sound, Link, presets, visibility, layout, and stopped analysis."
     );
     resetAppearanceButton.onClick = [this] { resetDisplayAppearance(); };
@@ -350,6 +362,7 @@ SettingsPanel::~SettingsPanel()
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
+    historyTracesChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
     for (auto* slider : {&persistenceSlider, &contrastSlider, &panMidpointSlider, &panEdgeSlider}) {
@@ -377,6 +390,7 @@ void SettingsPanel::resetDisplayAppearance()
     state.setProperty(SHOW_FPS_PROPERTY, false, nullptr);
     state.setProperty(SMOOTH_CORRELATION_READOUT_PROPERTY, true, nullptr);
     state.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
+    state.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
 }
 
 /// Replaces preferences with the nested shortcuts reference inside the existing callout.
@@ -448,6 +462,10 @@ void SettingsPanel::syncChoices()
     renderingChoice.setSelectedIndex(
         booleanSetting(state, SOLID_RENDERING_PROPERTY) ? 1 : 0, juce::dontSendNotification
     );
+    const auto traces = std::ranges::find(HISTORY_TRACE_CHOICES, historyTracesSetting(state));
+    historyTracesChoice.setSelectedIndex(
+        static_cast<std::size_t>(std::distance(HISTORY_TRACE_CHOICES.begin(), traces)), juce::dontSendNotification
+    );
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
@@ -461,7 +479,8 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
 {
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
         || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
-        || property == juce::Identifier(HISTORY_SECONDS_PROPERTY))
+        || property == juce::Identifier(HISTORY_SECONDS_PROPERTY)
+        || property == juce::Identifier(HISTORY_TRACES_PROPERTY))
     {
         syncChoices();
     }
@@ -531,6 +550,9 @@ void SettingsPanel::layoutPreferences(const int width)
     auto historyRow = takeRow(ROW_HEIGHT).reduced(0, 2);
     historySpanLabel.setBounds(historyRow.removeFromLeft(CHOICE_LABEL_WIDTH));
     historySpanChoice.setBounds(historyRow);
+    auto tracesRow = takeRow(ROW_HEIGHT).reduced(0, 2);
+    historyTracesLabel.setBounds(tracesRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    historyTracesChoice.setBounds(tracesRow);
     showFullBandPanelButton.setBounds(takeRow(ROW_HEIGHT));
     placeHeading(displayLabel);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));

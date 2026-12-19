@@ -3,6 +3,7 @@
 
 #include "Parameters.h"
 
+#include <initializer_list>
 #include <string_view>
 
 #include <algorithm>
@@ -572,6 +573,34 @@ double historySpanSetting(const juce::ValueTree& editorState)
         return juce::approximatelyEqual(choice, seconds);
     });
     return selectable ? seconds : DEFAULT_HISTORY_SECONDS;
+}
+
+/// Returns the readings the history graphs plot, both for a missing or unknown name,
+/// so a hand-edited value never hides every trace.
+/// Reads the live editor state, so it runs on the message thread.
+HistoryTraces historyTracesSetting(const juce::ValueTree& editorState)
+{
+    const auto name = editorState.getProperty(HISTORY_TRACES_PROPERTY).toString();
+    for (const auto traces : {HistoryTraces::correlation, HistoryTraces::width}) {
+        if (name == historyTracesName(traces)) {
+            return traces;
+        }
+    }
+    return HistoryTraces::both;
+}
+
+/// Returns the name that HISTORY_TRACES_PROPERTY saves for a trace selection.
+juce::String historyTracesName(const HistoryTraces traces)
+{
+    switch (traces) {
+        case HistoryTraces::both:
+            return "both";
+        case HistoryTraces::correlation:
+            return "correlation";
+        case HistoryTraces::width:
+            return "width";
+    }
+    return "both";
 }
 
 /// Orders requested crossover frequencies so the bands keep their order and a minimum width.

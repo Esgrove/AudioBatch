@@ -198,7 +198,7 @@ with the newest reading at the right edge and the latest values in each lane's h
 Wider readings sit on the top edge with a marker, and silence leaves gaps.
 Open them with the `History` handle at the right above the band controls,
 or `Show correlation and width history` in Display settings.
-`History span` selects 5, 10, 30, or 60 seconds.
+`History span` selects 5, 10, 30, or 60 seconds, and `History shows` plots correlation, width, or both.
 The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
 
 The full-band panel on the right holds the full-band Mid, Side, and Width sliders,

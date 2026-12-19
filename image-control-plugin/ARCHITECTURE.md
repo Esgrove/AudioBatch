@@ -656,6 +656,8 @@ Both draw across their full column, so their tracks and plots line up with the s
 and every row leaves the same gap between bands.
 Its persisted `showStereoHistory` property defaults to false, leaving older projects without the lanes,
 and `historySeconds` holds one of the selectable spans, falling back to 10 s for any other value.
+`historyTraces` names the readings the lanes plot, `both`, `correlation`, or `width`,
+and a missing or unknown name plots both.
 Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.
 [`FullBandPanel`](src/ui/FullBandPanel.h) takes the right side below the header and the toolbar,
 either open at 260 pixels or as a 36-pixel rail, and everything else lays out in the remaining width.

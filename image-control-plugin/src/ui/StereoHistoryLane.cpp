@@ -55,7 +55,7 @@ private:
     const StereoHistoryLane& lane;
 };
 
-/// Areas of one lane paint that map readings to positions, and the time to x mapping.
+/// Areas of one lane paint that map readings to positions, the time to x mapping, and the readings it plots.
 struct LaneGeometry final {
     /// Plot area below the readout header.
     juce::Rectangle<float> plot;
@@ -65,6 +65,10 @@ struct LaneGeometry final {
     double nowSeconds {0.0};
     /// Seconds of history per pixel.
     double secondsPerPixel {1.0};
+    /// Whether the paint plots correlation.
+    bool correlationShown {true};
+    /// Whether the paint plots measured width.
+    bool widthShown {true};
 };
 
 /// Trace paths of one lane paint, and whether each continues from the previous bin.
@@ -157,7 +161,7 @@ void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces
     const float right = timeX(geometry, std::min(bin.endSeconds, geometry.nowSeconds));
     const float width = std::max(1.0F, right - left);
     const float x = timeX(geometry, std::min((bin.startSeconds + bin.endSeconds) * 0.5, geometry.nowSeconds));
-    if (bin.hasWidth) {
+    if (geometry.widthShown && bin.hasWidth) {
         if (bin.widthMaximum > bin.widthMinimum) {
             const float top = widthY(geometry, bin.widthMaximum);
             graphics.setColour(blue.withAlpha(ENVELOPE_ALPHA));
@@ -171,7 +175,7 @@ void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces
     } else {
         traces.widthOpen = false;
     }
-    if (bin.hasCorrelation) {
+    if (geometry.correlationShown && bin.hasCorrelation) {
         if (bin.correlationMaximum > bin.correlationMinimum) {
             const float top = correlationY(geometry, bin.correlationMaximum);
             graphics.setColour(juce::Colour(palette::YELLOW).withAlpha(ENVELOPE_ALPHA));
@@ -241,7 +245,7 @@ StereoHistoryLane::StereoHistoryLane(
         "Recent correlation in yellow, from -1 at the bottom to +1 at the top, "
         "and measured Side to Mid width in blue, from mono at the bottom to 2 at the top. "
         "The newest reading is on the right, wider readings are marked on the top edge, and silence leaves gaps. "
-        "Choose the span in Settings"
+        "Choose the span and the readings in Settings"
     );
     shownValue = valueText();
 }
@@ -271,16 +275,32 @@ juce::String StereoHistoryLane::widthText() const
     return std::isinf(value) ? juce::String("Side only") : juce::String(value, 2);
 }
 
-/// Returns the accessible summary of the latest values.
+/// Returns the accessible summary of the latest values of the plotted readings.
 juce::String StereoHistoryLane::valueText() const
 {
-    const auto correlation = correlationText();
-    const auto width = widthText();
+    const bool correlationShown = traces != HistoryTraces::width;
+    const bool widthShown = traces != HistoryTraces::correlation;
+    const auto correlation = correlationShown ? correlationText() : juce::String();
+    const auto width = widthShown ? widthText() : juce::String();
     if (correlation.isEmpty() && width.isEmpty()) {
         return "Unavailable";
     }
-    return "Correlation " + (correlation.isEmpty() ? juce::String("unavailable") : correlation) + ", width "
-        + (width.isEmpty() ? juce::String("unavailable") : width);
+    const auto describe = [](const juce::String& name, const juce::String& value) {
+        return name + " " + (value.isEmpty() ? juce::String("unavailable") : value);
+    };
+    if (!widthShown) {
+        return describe("Correlation", correlation);
+    }
+    if (!correlationShown) {
+        return describe("Width", width);
+    }
+    return describe("Correlation", correlation) + ", " + describe("width", width);
+}
+
+/// Returns the readings the lane plots.
+HistoryTraces StereoHistoryLane::shownTraces() const noexcept
+{
+    return traces;
 }
 
 /// Returns the history clock the lane last repainted for, in seconds.
@@ -321,6 +341,24 @@ void StereoHistoryLane::refresh(const double shownSpanSeconds)
     }
 }
 
+/// Selects the readings the lane plots and reads out, and repaints when they change.
+/// Runs on the message thread when the editor applies its settings.
+void StereoHistoryLane::setTraces(const HistoryTraces shown)
+{
+    if (shown == traces) {
+        return;
+    }
+    traces = shown;
+    repaint();
+    auto value = valueText();
+    if (value != shownValue) {
+        shownValue = std::move(value);
+        if (const auto* handler = getAccessibilityHandler()) {
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        }
+    }
+}
+
 /// Exposes a named, read-only text value without actions.
 std::unique_ptr<juce::AccessibilityHandler> StereoHistoryLane::createAccessibilityHandler()
 {
@@ -340,12 +378,22 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     const auto blue = juce::Colour(palette::BLUE);
     const auto header = getLocalBounds().reduced(0, LANE_VERTICAL_MARGIN).removeFromTop(HEADER_HEIGHT);
     graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
-    const auto correlation = correlationText();
-    const auto width = widthText();
-    graphics.setColour(correlation.isEmpty() ? juce::Colour(palette::GREY_MIDDLE) : yellow);
-    graphics.drawText("Correlation " + correlation, header, juce::Justification::centredLeft);
-    graphics.setColour(width.isEmpty() ? juce::Colour(palette::GREY_MIDDLE) : blue);
-    graphics.drawText("Width " + width, header, juce::Justification::centredRight);
+    const bool correlationShown = traces != HistoryTraces::width;
+    const bool widthShown = traces != HistoryTraces::correlation;
+    if (correlationShown) {
+        const auto correlation = correlationText();
+        graphics.setColour(correlation.isEmpty() ? juce::Colour(palette::GREY_MIDDLE) : yellow);
+        graphics.drawText("Correlation " + correlation, header, juce::Justification::centredLeft);
+    }
+    if (widthShown) {
+        const auto width = widthText();
+        graphics.setColour(width.isEmpty() ? juce::Colour(palette::GREY_MIDDLE) : blue);
+        graphics.drawText(
+            "Width " + width,
+            header,
+            correlationShown ? juce::Justification::centredRight : juce::Justification::centredLeft
+        );
+    }
 
     const auto plot = plotBounds();
     graphics.setColour(juce::Colour(palette::GREY_MEDIUM_DARK));
@@ -363,18 +411,20 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
         .trace = plot.reduced(0.0F, TRACE_INSET),
         .nowSeconds = now,
         .secondsPerPixel = span / static_cast<double>(plot.getWidth()),
+        .correlationShown = correlationShown,
+        .widthShown = widthShown,
     };
     const juce::Graphics::ScopedSaveState clip(graphics);
     graphics.reduceClipRegion(plot.getSmallestIntegerContainer());
-    LaneTraces traces;
+    LaneTraces paths;
     for (const auto& bin : bins) {
-        paintBin(graphics, geometry, traces, bin);
+        paintBin(graphics, geometry, paths, bin);
     }
     const juce::PathStrokeType stroke(TRACE_THICKNESS, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     graphics.setColour(blue);
-    graphics.strokePath(traces.width, stroke);
+    graphics.strokePath(paths.width, stroke);
     graphics.setColour(yellow);
-    graphics.strokePath(traces.correlation, stroke);
+    graphics.strokePath(paths.correlation, stroke);
 }
 
 /// Returns the plot area below the readout header, across the full width of the lane.

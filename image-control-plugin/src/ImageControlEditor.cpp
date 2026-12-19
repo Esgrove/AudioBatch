@@ -350,6 +350,11 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
     }
     fullBandPanel->setSmoothedReadout(smoothCorrelationReadout);
     historySeconds = historySpanSetting(editorState);
+    const auto historyTraces = historyTracesSetting(editorState);
+    for (const auto& lane : historyLanes) {
+        lane->setTraces(historyTraces);
+    }
+    fullBandPanel->setHistoryTraces(historyTraces);
     const bool bypassRendering = booleanSetting(editorState, BYPASS_RENDERING_PROPERTY);
     if (shownRenderingBypassed != bypassRendering) {
         shownRenderingBypassed = bypassRendering;

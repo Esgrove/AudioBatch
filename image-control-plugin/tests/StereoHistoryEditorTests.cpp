@@ -1,5 +1,5 @@
 /// Tests the history lanes in the real editor: readouts and accessibility, bins fixed on the history clock,
-/// a redraw on every display frame, their alignment with the strips, the hidden default,
+/// a redraw on every display frame, the readings they plot, their alignment with the strips, the hidden default,
 /// column alignment and height rules, persisted settings, and metering while only the lanes are shown.
 
 #include "dsp/BandCorrelation.h"
@@ -11,6 +11,7 @@
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/DisplayDisclosure.h"
+#include "ui/RadioChoice.h"
 #include "ui/SettingsPanel.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -25,6 +26,8 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace esgrove::image_control::test
 {
@@ -201,6 +204,28 @@ TEST(StereoHistoryLane, RefreshFollowsEveryDisplayFrameWhileThereIsHistory)
     }
 }
 
+TEST(StereoHistoryLane, TracesSelectWhichReadingsTheLaneReadsOut)
+{
+    StereoHistory history;
+    StereoHistoryLane lane(history, 0, "Low");
+    EXPECT_EQ(lane.shownTraces(), HistoryTraces::both);
+    pushAll(history, 0.5F, 1.25F, 0.0);
+    lane.refresh(DEFAULT_HISTORY_SECONDS);
+    EXPECT_EQ(lane.valueText(), "Correlation +0.50, width 1.25");
+    lane.setTraces(HistoryTraces::correlation);
+    EXPECT_EQ(lane.shownTraces(), HistoryTraces::correlation);
+    EXPECT_EQ(lane.valueText(), "Correlation +0.50");
+    lane.setTraces(HistoryTraces::width);
+    EXPECT_EQ(lane.valueText(), "Width 1.25");
+    // A hidden reading never makes the lane report an unavailable one.
+    pushAll(history, 0.25F, UNAVAILABLE, 0.1);
+    EXPECT_EQ(lane.valueText(), "Unavailable");
+    lane.setTraces(HistoryTraces::correlation);
+    EXPECT_EQ(lane.valueText(), "Correlation +0.25");
+    lane.setTraces(HistoryTraces::both);
+    EXPECT_EQ(lane.valueText(), "Correlation +0.25, width unavailable");
+}
+
 TEST(StereoHistoryEditor, MetersAndLanesSpanTheirStripsSoTheGapsBetweenBandsMatch)
 {
     ImageControlProcessor processor;
@@ -232,6 +257,70 @@ TEST(StereoHistoryEditor, MetersAndLanesSpanTheirStripsSoTheGapsBetweenBandsMatc
         EXPECT_FLOAT_EQ(plot.getX(), static_cast<float>(strip->getX()));
         EXPECT_FLOAT_EQ(plot.getRight(), static_cast<float>(strip->getRight()));
     }
+}
+
+TEST(StereoHistoryEditor, SettingsChooseTheReadingsOfEveryLaneAndOlderStatesPlotBoth)
+{
+    ImageControlProcessor source;
+    juce::MemoryBlock saved;
+    source.getStateInformation(saved);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_NE(xml, nullptr);
+    auto* editorState = xml->getChildByName("EditorState");
+    ASSERT_NE(editorState, nullptr);
+    editorState->removeAttribute(HISTORY_TRACES_PROPERTY);
+    juce::AudioProcessor::copyXmlToBinary(*xml, saved);
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    state.setProperty(HISTORY_TRACES_PROPERTY, "width", nullptr);
+    processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_EQ(historyTracesSetting(state), HistoryTraces::both);
+    state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, true, nullptr);
+    state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
+    state.setProperty(EDITOR_HEIGHT_PROPERTY, 900, nullptr);
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    std::vector<StereoHistoryLane*> lanes;
+    for (const auto* name : {"Low", "Low Mid", "High Mid", "High", "Full band"}) {
+        auto* lane = dynamic_cast<StereoHistoryLane*>(childWithTitle(editor, juce::String(name) + " stereo history"));
+        ASSERT_NE(lane, nullptr) << name;
+        lanes.push_back(lane);
+    }
+
+    SettingsPanel settings(state);
+    auto* choice = settingsControl<RadioChoice>(settings, HISTORY_TRACES_PROPERTY);
+    ASSERT_NE(choice, nullptr);
+    ASSERT_EQ(choice->optionCount(), 3U);
+    EXPECT_EQ(choice->option(0).getButtonText(), "Both");
+    EXPECT_EQ(choice->option(1).getButtonText(), "Correlation");
+    EXPECT_EQ(choice->option(2).getButtonText(), "Width");
+    EXPECT_EQ(choice->selectedIndex(), 0U);
+    // Each option index selects its readings, in the order the options show.
+    const std::array selections {
+        std::pair<std::size_t, HistoryTraces> {1, HistoryTraces::correlation},
+        std::pair<std::size_t, HistoryTraces> {2, HistoryTraces::width},
+        std::pair<std::size_t, HistoryTraces> {0, HistoryTraces::both},
+    };
+    for (const auto& [index, traces] : selections) {
+        choice->option(index).setToggleState(true, juce::sendNotificationSync);
+        EXPECT_EQ(historyTracesSetting(state), traces);
+        access.refresh(0.0);
+        for (const auto* lane : lanes) {
+            EXPECT_EQ(lane->shownTraces(), traces) << lane->getTitle();
+        }
+    }
+
+    // State recalls move the selection without writing back, unknown names plot both, and the reset restores both.
+    state.setProperty(HISTORY_TRACES_PROPERTY, "correlation", nullptr);
+    EXPECT_EQ(choice->selectedIndex(), 1U);
+    EXPECT_TRUE(choice->option(1).getToggleState());
+    state.setProperty(HISTORY_TRACES_PROPERTY, "sideways", nullptr);
+    EXPECT_EQ(historyTracesSetting(state), HistoryTraces::both);
+    EXPECT_EQ(choice->selectedIndex(), 0U);
+    state.setProperty(HISTORY_TRACES_PROPERTY, "width", nullptr);
+    settings.resetDisplayAppearance();
+    EXPECT_EQ(historyTracesSetting(state), HistoryTraces::both);
 }
 
 TEST(StereoHistoryEditor, HiddenByDefaultWithAHandleThatKeepsTheBandLayout)

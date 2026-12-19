@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "Parameters.h"
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
 #include "ui/HistoryAttachments.h"
@@ -139,6 +140,7 @@ public:
     void refreshHistory(double spanSeconds);
     void setCorrelation(float value, double elapsedSeconds, double persistenceSeconds);
     void setExpanded(bool expanded);
+    void setHistoryTraces(HistoryTraces traces);
     void setSmoothedReadout(bool smoothed);
     void setToggleCallback(std::function<void()> callback);
 

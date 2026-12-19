@@ -686,6 +686,12 @@ void FullBandPanel::setExpanded(const bool expanded)
     repaint();
 }
 
+/// Selects the readings the history lane plots, as the band lanes do.
+void FullBandPanel::setHistoryTraces(const HistoryTraces traces)
+{
+    historyLane.setTraces(traces);
+}
+
 /// Selects trend or live numbers for the correlation meter, as the band meters do.
 void FullBandPanel::setSmoothedReadout(const bool smoothed)
 {

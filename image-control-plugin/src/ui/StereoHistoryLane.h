@@ -54,7 +54,7 @@ struct HistoryBin final {
     int columns
 );
 
-/// Plots correlation in yellow on -1 to +1 and measured width in blue on 0 to 2,
+/// Plots correlation in yellow on -1 to +1 and measured width in blue on 0 to 2, or only one of them,
 /// scrolling with the newest reading at the right edge.
 /// The plot spans the lane's full width, so it lines up with the band strip or panel content below it.
 /// When one bin covers several buckets, a translucent envelope shows their minima and maxima.
@@ -76,9 +76,11 @@ public:
     [[nodiscard]] juce::String correlationText() const;
     [[nodiscard]] juce::String valueText() const;
     [[nodiscard]] juce::String widthText() const;
+    [[nodiscard]] HistoryTraces shownTraces() const noexcept;
     [[nodiscard]] double shownSeconds() const noexcept;
     [[nodiscard]] double spanSeconds() const noexcept;
     void refresh(double shownSpanSeconds);
+    void setTraces(HistoryTraces shown);
 
     [[nodiscard]] std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     void paint(juce::Graphics& graphics) override;
@@ -98,5 +100,7 @@ private:
     double paintedSeconds {0.0};
     /// Shown span, one of HISTORY_SPAN_CHOICES, in seconds.
     double span {DEFAULT_HISTORY_SECONDS};
+    /// Readings the lane plots and reads out.
+    HistoryTraces traces {HistoryTraces::both};
 };
 }  // namespace esgrove::image_control
