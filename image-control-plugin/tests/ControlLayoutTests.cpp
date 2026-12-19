@@ -9,6 +9,7 @@
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/ControlSlider.h"
 #include "ui/ImageControlLookAndFeel.h"
+#include "ui/RadioChoice.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SplitDivider.h"
 
@@ -158,14 +159,46 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
         ASSERT_NE(accessibility, nullptr);
         EXPECT_EQ(accessibility->getTitle(), control->getTitle());
     }
+    // Two-option settings show both options as radio buttons, so neither hides behind a menu.
     for (const auto* property : {PHASE_COLOURS_PROPERTY, MEL_SCALE_PROPERTY, SOLID_RENDERING_PROPERTY}) {
-        auto* choice = settingsControl<juce::ComboBox>(panel, property);
+        SCOPED_TRACE(property);
+        auto* choice = settingsControl<RadioChoice>(panel, property);
         ASSERT_NE(choice, nullptr);
-        EXPECT_EQ(choice->getNumItems(), 2);
-        EXPECT_EQ(choice->getSelectedId(), 1);
+        ASSERT_EQ(choice->optionCount(), 2U);
+        auto& first = choice->option(0);
+        auto& second = choice->option(1);
+        for (const auto* option : {&first, &second}) {
+            EXPECT_TRUE(option->isVisible());
+            EXPECT_GE(
+                option->getWidth(),
+                juce::GlyphArrangement::getStringWidthInt(
+                    juce::Font(juce::FontOptions {14.0F}), option->getButtonText()
+                )
+            );
+            EXPECT_TRUE(choice->getLocalBounds().contains(option->getBounds()));
+        }
+        EXPECT_FALSE(first.getBounds().intersects(second.getBounds()));
+        EXPECT_TRUE(first.getToggleState());
+        EXPECT_FALSE(second.getToggleState());
+        for (auto* option : {&first, &second}) {
+            auto* handler = option->getAccessibilityHandler();
+            ASSERT_NE(handler, nullptr);
+            EXPECT_EQ(handler->getRole(), juce::AccessibilityRole::radioButton);
+            EXPECT_TRUE(option->getWantsKeyboardFocus());
+        }
         state.setProperty(property, true, nullptr);
-        EXPECT_EQ(choice->getSelectedId(), 2);
-        choice->setSelectedId(1, juce::sendNotificationSync);
+        EXPECT_EQ(choice->selectedIndex(), 1U);
+        EXPECT_FALSE(first.getToggleState());
+        EXPECT_TRUE(second.getToggleState());
+        first.triggerClick();
+        dispatchControlChanges();
+        EXPECT_FALSE(static_cast<bool>(state.getProperty(property)));
+        EXPECT_TRUE(first.getToggleState());
+        EXPECT_FALSE(second.getToggleState());
+        // Clicking the selected option keeps it selected.
+        first.triggerClick();
+        dispatchControlChanges();
+        EXPECT_TRUE(first.getToggleState());
         EXPECT_FALSE(static_cast<bool>(state.getProperty(property)));
     }
     EXPECT_EQ(

@@ -5,6 +5,7 @@
 
 #include "ui/ControlSlider.h"
 #include "ui/KeyboardShortcutsPanel.h"
+#include "ui/RadioChoice.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -77,14 +78,15 @@ private:
     juce::Label renderingLabel;
     /// Stereo-position section heading.
     juce::Label stereoPositionLabel;
-    /// Selects frequency or phase-coherence colours.
-    juce::ComboBox colourChoice;
-    /// Selects logarithmic or mel frequency spacing.
-    juce::ComboBox frequencyChoice;
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
+
+    /// Selects frequency or phase-coherence colours.
+    RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
+    /// Selects logarithmic or mel frequency spacing.
+    RadioChoice frequencyChoice {{"Logarithmic", "Mel"}};
     /// Selects particles or solid-layer rendering.
-    juce::ComboBox renderingChoice;
+    RadioChoice renderingChoice {{"Particles", "Solid layers"}};
 
     /// Spectrogram contrast slider.
     ControlSlider contrastSlider;

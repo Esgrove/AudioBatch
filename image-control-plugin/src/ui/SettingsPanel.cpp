@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "ui/ControlSlider.h"
 #include "ui/ImageControlLookAndFeel.h"
+#include "ui/RadioChoice.h"
 
 #include <algorithm>
 #include <array>
@@ -106,20 +107,12 @@ void configureSlider(
     slider.getValueObject().referTo(value);
 }
 
-/// Offers both alternatives explicitly instead of making the default an unlabeled unchecked state.
-void configureChoice(
-    juce::ComboBox& choice,
-    const juce::String& first,
-    const juce::String& second,
-    juce::ValueTree& state,
-    const juce::Identifier& property
-)
+/// Binds a two-option radio choice to a boolean setting, the first option for false and the second for true,
+/// so both alternatives stay visible instead of making the default an unlabeled unchecked state.
+void configureChoice(RadioChoice& choice, juce::ValueTree& state, const juce::Identifier& property)
 {
-    choice.addItem(first, 1);
-    choice.addItem(second, 2);
-    choice.setSelectedId(static_cast<bool>(state.getProperty(property)) ? 2 : 1, juce::dontSendNotification);
-    choice.onChange
-        = [&choice, &state, property] { state.setProperty(property, choice.getSelectedId() == 2, nullptr); };
+    choice.setSelectedIndex(static_cast<bool>(state.getProperty(property)) ? 1 : 0, juce::dontSendNotification);
+    choice.onChange = [&state, property](const std::size_t index) { state.setProperty(property, index == 1, nullptr); };
 }
 }  // namespace
 
@@ -151,6 +144,10 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(frequencyLabel, "Frequency scale");
     configureLabel(renderingLabel, "Rendering");
     configureLabel(historySpanLabel, "History span");
+    // Choice captions share their row with the choice, so they centre on it like the option text.
+    for (auto* label : {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel}) {
+        label->setJustificationType(juce::Justification::centredLeft);
+    }
     for (auto* label :
          {
              &appearanceLabel,
@@ -208,9 +205,9 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         "Turn off to restore the outside-axis layout. Window size and sound stay unchanged."
     );
 
-    configureChoice(colourChoice, "Frequency", "Phase coherence", state, PHASE_COLOURS_PROPERTY);
-    configureChoice(frequencyChoice, "Logarithmic", "Mel", state, MEL_SCALE_PROPERTY);
-    configureChoice(renderingChoice, "Particles", "Solid layers", state, SOLID_RENDERING_PROPERTY);
+    configureChoice(colourChoice, state, PHASE_COLOURS_PROPERTY);
+    configureChoice(frequencyChoice, state, MEL_SCALE_PROPERTY);
+    configureChoice(renderingChoice, state, SOLID_RENDERING_PROPERTY);
     identifyControl(colourChoice, PHASE_COLOURS_PROPERTY, "Spectrogram colour");
     identifyControl(frequencyChoice, MEL_SCALE_PROPERTY, "Spectrogram frequency scale");
     identifyControl(renderingChoice, SOLID_RENDERING_PROPERTY, "Spectrogram rendering");
@@ -234,7 +231,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     };
     identifyControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
     historySpanChoice.setTooltip("How many seconds of correlation and width the history graphs show.");
-    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historySpanChoice}) {
+    content.addAndMakeVisible(historySpanChoice);
+    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice}) {
         content.addAndMakeVisible(*choice);
     }
 
@@ -445,14 +443,10 @@ void SettingsPanel::revealControl(juce::Component& control)
 /// Reflects live state recalls in explicit choices without writing those updates back into the tree.
 void SettingsPanel::syncChoices()
 {
-    colourChoice.setSelectedId(
-        static_cast<bool>(state.getProperty(PHASE_COLOURS_PROPERTY)) ? 2 : 1, juce::dontSendNotification
-    );
-    frequencyChoice.setSelectedId(
-        static_cast<bool>(state.getProperty(MEL_SCALE_PROPERTY)) ? 2 : 1, juce::dontSendNotification
-    );
-    renderingChoice.setSelectedId(
-        static_cast<bool>(state.getProperty(SOLID_RENDERING_PROPERTY)) ? 2 : 1, juce::dontSendNotification
+    colourChoice.setSelectedIndex(booleanSetting(state, PHASE_COLOURS_PROPERTY) ? 1 : 0, juce::dontSendNotification);
+    frequencyChoice.setSelectedIndex(booleanSetting(state, MEL_SCALE_PROPERTY) ? 1 : 0, juce::dontSendNotification);
+    renderingChoice.setSelectedIndex(
+        booleanSetting(state, SOLID_RENDERING_PROPERTY) ? 1 : 0, juce::dontSendNotification
     );
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
@@ -514,9 +508,9 @@ void SettingsPanel::layoutPreferences(const int width)
     placeHeading(appearanceLabel);
     for (const auto& [label, choice] :
          std::array {
-             std::pair<juce::Label*, juce::ComboBox*> {&colourLabel, &colourChoice},
-             std::pair<juce::Label*, juce::ComboBox*> {&frequencyLabel, &frequencyChoice},
-             std::pair<juce::Label*, juce::ComboBox*> {&renderingLabel, &renderingChoice},
+             std::pair<juce::Label*, RadioChoice*> {&colourLabel, &colourChoice},
+             std::pair<juce::Label*, RadioChoice*> {&frequencyLabel, &frequencyChoice},
+             std::pair<juce::Label*, RadioChoice*> {&renderingLabel, &renderingChoice},
          })
     {
         auto row = takeRow(ROW_HEIGHT).reduced(0, 2);

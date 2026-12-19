@@ -708,6 +708,7 @@ It retains numeric editing after a changed value. Substep and clamped events pre
 `SettingsPanel` uses natural content height up to the editor's available bottom edge,
 bounds any remaining scrolling content to that space, keeps focused controls visible,
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
+Choices with two or three options are `RadioChoice` rows of radio buttons, so every option stays visible.
 The modal Settings callout admits pointer events only to its opener,
 so a repeat click completes the ordinary release-driven close action without reopening.
 On Windows it opens in its own window and follows the editor, as the OpenGL passes describe.

@@ -262,6 +262,8 @@ set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ProcessingToolbar.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ProcessingToolbarContent.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ProcessingToolbarPresets.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/RadioChoice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/RadioChoice.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ImageControlLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/ImageControlLookAndFeel.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/SettingsPanel.cpp"
