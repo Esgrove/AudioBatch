@@ -157,8 +157,12 @@ protected:
     void logMessage(const juce::String& message) override;
 
 private:
+    /// Guards the captured messages against concurrent worker logging.
     juce::CriticalSection lock;
+    /// Logger installed before this capture, restored on destruction.
+    /// Whoever installed it owns it. It can be null, and it must outlive this capture.
     juce::Logger* previousLogger;
+    /// Messages logged while this capture is installed.
     juce::StringArray messages;
 };
 
@@ -212,10 +216,10 @@ std::optional<Value> tagValue(const serato::TagReadResult& result)
     return value != nullptr ? std::optional<Value>(*value) : std::nullopt;
 }
 
-bool writeFloatWav(const juce::File& file, const juce::AudioBuffer<float>& samples);
 bool deleteInsteadOfTrash(const juce::File& file);
 bool executeSql(juce::UnitTest& test, const juce::File& databaseFile, const char* sql);
 bool startHelperProcess(juce::ChildProcess& process, const juce::StringArray& helperArguments);
+bool writeFloatWav(const juce::File& file, const juce::AudioBuffer<float>& samples);
 
 double peakDecibels(const AudioAnalysisRecord& record);
 

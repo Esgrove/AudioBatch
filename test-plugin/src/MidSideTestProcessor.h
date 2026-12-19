@@ -69,8 +69,11 @@ private:
     /// Owns the parameters before the references below bind to them.
     juce::AudioProcessorValueTreeState parameters;
 
+    /// Current linear gain, owned by the parameter tree.
     std::atomic<float>& gain;
+    /// Current latency in samples, owned by the parameter tree and read when the plugin is prepared.
     std::atomic<float>& latency;
+    /// Current stereo width, owned by the parameter tree.
     std::atomic<float>& width;
 
     /// Position in the ring buffers of the oldest delayed sample.

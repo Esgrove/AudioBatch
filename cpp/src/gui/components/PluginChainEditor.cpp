@@ -187,10 +187,10 @@ void PluginChainEditor::rebuildRows()
     rows.clear();
 
     const auto slotIds = liveChain.getSlotIds();
-    const auto numSlots = static_cast<int>(slotIds.size());
+    const auto slotCount = static_cast<int>(slotIds.size());
     rows.reserve(slotIds.size());
 
-    for (int position = 0; position < numSlots; ++position) {
+    for (int position = 0; position < slotCount; ++position) {
         auto row = std::make_unique<PluginChainSlotRow>(
             liveChain,
             slotIds[static_cast<std::size_t>(position)],
@@ -201,11 +201,11 @@ void PluginChainEditor::rebuildRows()
             },
             [this](const PluginChainSlotRow& droppedRow, const int targetIndex) { rowDropped(droppedRow, targetIndex); }
         );
-        row->updateMoveButtonStates(numSlots);
+        row->updateMoveButtonStates(slotCount);
         rowContainer.addAndMakeVisible(row.get());
         rows.push_back(std::move(row));
     }
-    clearChainButton.setEnabled(numSlots > 0);
+    clearChainButton.setEnabled(slotCount > 0);
 
     updateHintLabel();
     updateLatencyLabels();

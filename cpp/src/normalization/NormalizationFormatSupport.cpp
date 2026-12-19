@@ -45,20 +45,20 @@ juce::AudioFormatWriterOptions buildProbeWriterOptions(juce::AudioFormat& format
 {
     const auto sampleRates = format.getPossibleSampleRates();
     const auto bitDepths = format.getPossibleBitDepths();
-    int numChannels = 0;
+    int channelCount = 0;
     if (format.canDoStereo()) {
-        numChannels = 2;
+        channelCount = 2;
     } else if (format.canDoMono()) {
-        numChannels = 1;
+        channelCount = 1;
     }
 
-    if (sampleRates.isEmpty() || bitDepths.isEmpty() || numChannels <= 0) {
+    if (sampleRates.isEmpty() || bitDepths.isEmpty() || channelCount <= 0) {
         return {};
     }
 
     return juce::AudioFormatWriterOptions()
         .withSampleRate(sampleRates[0])
-        .withNumChannels(numChannels)
+        .withNumChannels(channelCount)
         .withBitsPerSample(bitDepths[0]);
 }
 

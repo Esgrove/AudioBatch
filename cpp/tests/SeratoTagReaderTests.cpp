@@ -634,7 +634,7 @@ void SeratoTagReaderTests::testIndependentOverviewContract()
     expectStatus(serato::readTag(alias), serato::ReadStatus::present);
 }
 
-/// Preserves existing Overview container and outcome regression coverage.
+/// Checks the Overview tag lookups in each container and the distinct read outcomes.
 void SeratoTagReaderTests::testOverview()
 {
     const auto payload = readerPayload();

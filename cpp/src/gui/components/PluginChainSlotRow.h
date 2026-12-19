@@ -44,7 +44,7 @@ public:
     }
 
     void updateLatency();
-    void updateMoveButtonStates(int numRows);
+    void updateMoveButtonStates(int rowCount);
 
     // juce::Component
     void mouseDown(const juce::MouseEvent& event) override;
@@ -65,12 +65,13 @@ private:
     juce::Label latencyLabel;
     /// Position, manufacturer, name and format.
     juce::Label nameLabel;
-    /// Reorder controls, labelled with arrows in the constructor.
+    /// Moves the slot later in the chain, labelled with a down arrow in the constructor.
     juce::TextButton downButton;
     /// Opens the processor editor.
     juce::TextButton editButton {"Edit"};
     /// Removes the slot.
     juce::TextButton removeButton {"X"};
+    /// Moves the slot earlier in the chain, labelled with an up arrow in the constructor.
     juce::TextButton upButton;
     /// Enables or disables the slot.
     juce::ToggleButton enabledToggle;

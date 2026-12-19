@@ -181,10 +181,15 @@ private:
 
     /// Borrows a panel owned by the enclosing workspace, which outlives this divider.
     juce::Component& panel;
+    /// Returns the current workspace column width of the panel.
     std::function<int()> getPanelWidth;
+    /// Saves the width preference after a completed resize or reset.
     std::function<void()> onCommit;
+    /// Restores the default width preference of the panel.
     std::function<void()> onReset;
+    /// Applies a requested column width to the width preference.
     std::function<void(int)> onResize;
+    /// Difference between the column width and the panel width, captured when a pointer resize starts.
     int columnInset {0};
 };
 

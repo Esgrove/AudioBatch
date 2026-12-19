@@ -273,6 +273,9 @@ constexpr int MAXIMUM_NULL_TEST_LAG {256};
 /// Scale from a float sample to a 16-bit sample value.
 constexpr float PCM16_SCALE {32'768.0f};
 
+/// Longest time a helper process waits for its parent before giving up, in milliseconds.
+constexpr juce::uint32 HELPER_TIMEOUT_MILLISECONDS {30'000};
+
 /// Reads a file as 16-bit sample values, or returns nothing when it cannot be read.
 /// The float samples of a 16-bit file are exact multiples of one step, so rounding loses nothing.
 std::optional<NullTestSamples> readIntegerSamples(const juce::File& file)
@@ -305,9 +308,6 @@ std::optional<NullTestSamples> readIntegerSamples(const juce::File& file)
     }
     return samples;
 }
-
-/// Longest time a helper process waits for its parent before giving up, in milliseconds.
-constexpr juce::uint32 HELPER_TIMEOUT_MILLISECONDS {30'000};
 
 /// Posts a message that stops the message loop, runs the loop, and returns 0 once the message was dispatched.
 /// Stopping the loop ends it for the rest of the process, so this only runs in a helper process.

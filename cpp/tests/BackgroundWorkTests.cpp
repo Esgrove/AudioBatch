@@ -35,41 +35,55 @@ namespace
 class WorkListener final : public BackgroundWorkListener
 {
 public:
+    /// Ignores analysis delivery, which these tests do not observe.
     void analysisCompleted(const AnalyzingWork& /*run*/, int /*totalFiles*/) override {}
+    /// Ignores analysis delivery, which these tests do not observe.
     void analysisPlanReceived(const AnalysisPlan& /*plan*/, const AnalyzingWork& /*run*/) override {}
+    /// Ignores analysis delivery, which these tests do not observe.
     void analysisResultsReceived(std::vector<AudioAnalysisRecord> /*records*/) override {}
 
+    /// Counts a completed normalization pass.
     void normalizeCompleted(const NormalizingWork& /*pass*/, int /*totalFiles*/) override
     {
         ++completions;
     }
 
+    /// Counts the delivered normalization results.
     void normalizeResultsReceived(std::vector<AudioNormalizationResult> results) override
     {
         receivedResults += static_cast<int>(results.size());
     }
 
+    /// Keeps the completed processing pass and counts its completion.
     void processingCompleted(const ProcessingWork& pass, int /*totalFiles*/) override
     {
         completedProcessing = pass;
         ++completions;
     }
 
+    /// Keeps the delivered processing results in delivery order.
     void processingResultsReceived(std::vector<PluginProcessingResult> results) override
     {
         processingResults.insert(processingResults.end(), results.begin(), results.end());
     }
+
+    /// Keeps the error of a processing pass that failed to start.
     void processingStartFailed(const juce::String& errorMessage) override
     {
         startErrors.add(errorMessage);
     }
 
+    /// Errors of processing passes that failed to start.
     juce::StringArray startErrors;
 
+    /// Latest completed processing pass.
     std::optional<ProcessingWork> completedProcessing;
+    /// Processing results in delivery order.
     std::vector<PluginProcessingResult> processingResults;
 
+    /// Number of completed normalization and processing passes.
     int completions {0};
+    /// Number of delivered normalization results.
     int receivedResults {0};
 };
 

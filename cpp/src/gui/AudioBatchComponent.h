@@ -100,11 +100,9 @@ public:
         return *liveChain;
     }
 
+    [[nodiscard]] bool areOverloadLinesVisible() const noexcept;
     [[nodiscard]] bool hasSelectedRecords() const;
     [[nodiscard]] bool isAlbumArtworkEnabled() const noexcept;
-    [[nodiscard]] bool isSampleOverloadVisible() const noexcept;
-    [[nodiscard]] bool isTruePeakOverloadVisible() const noexcept;
-    [[nodiscard]] bool areOverloadLinesVisible() const noexcept;
     [[nodiscard]] bool isBackgroundWorkRunning() const noexcept;
     [[nodiscard]] bool isContinuePreviewPlaybackEnabled() const noexcept;
     [[nodiscard]] bool isCustomGainEstimatesEnabled() const noexcept;
@@ -114,7 +112,9 @@ public:
     [[nodiscard]] bool isPluginPreviewEnabled() const noexcept;
     [[nodiscard]] bool isPreviewLatencyCompensated() const noexcept;
     [[nodiscard]] bool isPreviewSectionExpanded() const noexcept;
+    [[nodiscard]] bool isSampleOverloadVisible() const noexcept;
     [[nodiscard]] bool isSeratoWaveformColouringEnabled() const noexcept;
+    [[nodiscard]] bool isTruePeakOverloadVisible() const noexcept;
 
     void addFiles();
     void addRootFolder();
@@ -128,8 +128,8 @@ public:
     void moveSelectedRecordsToTrash(bool promptForConfirmation);
     void normalizeAllRecords();
     void normalizeSelectedRecords();
-    void openSelectedParentFolders();
     void openPaths(const juce::StringArray& paths, bool appendToRoots);
+    void openSelectedParentFolders();
     void processAllRecords();
     void processSelectedRecords();
     void reanalyzeSelectedRecords();
@@ -137,23 +137,23 @@ public:
     void rescanCurrentRoot();
     void revealSelectedRecord();
     void selectAllRecords();
-    void stopPlayback();
     void setPreviewViewMode(PreviewViewMode mode);
     void setViewOptionsChangedCallback(std::function<void()> callback);
     void showAudioSettingsWindow();
     void showSupportedNormalizationFormats();
+    void stopPlayback();
     void toggleAlbumArtwork();
     void toggleContinuePreviewPlayback();
     void toggleCustomGainEstimates();
     void toggleLoudnessGraph();
-    void toggleSampleOverloads();
-    void toggleTruePeakOverloads();
     void toggleOverloadLines();
     void togglePlayFromFirstCuePoint();
     void togglePluginPreview();
     void togglePreviewLatencyCompensation();
     void togglePreviewSection();
+    void toggleSampleOverloads();
     void toggleSeratoWaveformColouring();
+    void toggleTruePeakOverloads();
 
     // juce::Component
     bool keyPressed(const juce::KeyPress& key) override;
@@ -243,8 +243,8 @@ private:
     void releasePreviewPlayback();
     void removeRecordsByPath(const juce::StringArray& removedPaths, int fallbackRow);
     void repaintStatusColumn();
-    void reportFolderLimit(int skippedFolders);
     void replaceRecordsAfterOperation(const std::vector<CommittedOutput>& outputs);
+    void reportFolderLimit(int skippedFolders);
     void requestArtwork(const juce::File& file, bool forceRefresh = false);
     void requestSeratoPreview();
     void restoreSelectionByPaths(const juce::StringArray& selectedPaths);

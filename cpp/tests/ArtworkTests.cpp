@@ -30,42 +30,6 @@ namespace audiobatch::tests
 {
 namespace
 {
-/// Views the bytes of a buffer for ArtworkLoader::decodeThumbnail.
-std::span<const std::byte> asBytes(const void* data, const std::size_t size)
-{
-    return {static_cast<const std::byte*>(data), size};
-}
-
-/// Encodes a solid colour image of the given size as PNG.
-juce::MemoryBlock encodePng(const int width, const int height, const juce::Colour colour)
-{
-    juce::Image image(juce::Image::ARGB, width, height, true);
-    image.clear(image.getBounds(), colour);
-    juce::MemoryOutputStream stream;
-    juce::PNGImageFormat format;
-    static_cast<void>(format.writeImageToStream(image, stream));
-    return stream.getMemoryBlock();
-}
-
-/// Embeds the pictures into a FLAC file as native picture blocks.
-bool addFlacPictures(
-    const juce::File& file,
-    const std::vector<std::pair<juce::MemoryBlock, TagLib::FLAC::Picture::Type>>& pictures
-)
-{
-    TagLib::FLAC::File tagged(utils::tagLibFileName(file.getFullPathName()), false);
-    for (const auto& [data, type] : pictures) {
-        auto picture = std::make_unique<TagLib::FLAC::Picture>();
-        picture->setMimeType("image/png");
-        picture->setType(type);
-        picture->setData(
-            TagLib::ByteVector(static_cast<const char*>(data.getData()), static_cast<unsigned int>(data.getSize()))
-        );
-        tagged.addPicture(picture.release());
-    }
-    return tagged.save();
-}
-
 /// One delivered artwork result, retaining the callback's designated initialization order.
 struct ArtworkCompletionEntry {
     /// File version requested by the worker.
@@ -106,6 +70,42 @@ struct CompletionLog {
     std::mutex mutex;
     std::vector<ArtworkCompletionEntry> entries;
 };
+
+/// Views the bytes of a buffer for ArtworkLoader::decodeThumbnail.
+std::span<const std::byte> asBytes(const void* data, const std::size_t size)
+{
+    return {static_cast<const std::byte*>(data), size};
+}
+
+/// Encodes a solid colour image of the given size as PNG.
+juce::MemoryBlock encodePng(const int width, const int height, const juce::Colour colour)
+{
+    juce::Image image(juce::Image::ARGB, width, height, true);
+    image.clear(image.getBounds(), colour);
+    juce::MemoryOutputStream stream;
+    juce::PNGImageFormat format;
+    static_cast<void>(format.writeImageToStream(image, stream));
+    return stream.getMemoryBlock();
+}
+
+/// Embeds the pictures into a FLAC file as native picture blocks.
+bool addFlacPictures(
+    const juce::File& file,
+    const std::vector<std::pair<juce::MemoryBlock, TagLib::FLAC::Picture::Type>>& pictures
+)
+{
+    TagLib::FLAC::File tagged(utils::tagLibFileName(file.getFullPathName()), false);
+    for (const auto& [data, type] : pictures) {
+        auto picture = std::make_unique<TagLib::FLAC::Picture>();
+        picture->setMimeType("image/png");
+        picture->setType(type);
+        picture->setData(
+            TagLib::ByteVector(static_cast<const char*>(data.getData()), static_cast<unsigned int>(data.getSize()))
+        );
+        tagged.addPicture(picture.release());
+    }
+    return tagged.save();
+}
 }  // namespace
 
 /// Checks artwork reading and decoding on temporary fixture copies, without a GUI.

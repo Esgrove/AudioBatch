@@ -53,6 +53,7 @@ std::atomic<float>& getParameterValue(
     jassert(value != nullptr);
     return *value;
 }
+
 /// Returns the samples of one channel of a buffer.
 std::span<float> channelSamples(juce::AudioBuffer<float>& buffer, const int channel)
 {

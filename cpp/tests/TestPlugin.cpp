@@ -89,9 +89,9 @@ void TestPlugin::fillInPluginDescription(juce::PluginDescription& description) c
 }
 
 /// Saves the current gain as the plugin state.
-void TestPlugin::getStateInformation(juce::MemoryBlock& destData)
+void TestPlugin::getStateInformation(juce::MemoryBlock& destinationData)
 {
-    destData.replaceAll(&currentGain, sizeof(currentGain));
+    destinationData.replaceAll(&currentGain, sizeof(currentGain));
 }
 
 /// Reports the latency and clears the delay history.

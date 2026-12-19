@@ -56,11 +56,11 @@ public:
     GuiDriver& operator=(const GuiDriver&) = delete;
     GuiDriver& operator=(GuiDriver&&) = delete;
 
+    [[nodiscard]] static juce::String roleName(juce::AccessibilityRole role);
     [[nodiscard]] static bool dispatchUntil(
         const std::function<bool()>& complete,
         std::chrono::milliseconds timeout = std::chrono::seconds(10)
     );
-    [[nodiscard]] static juce::String roleName(juce::AccessibilityRole role);
 
     static void settle();
 
@@ -103,10 +103,13 @@ private:
     void sendButton(juce::Point<float> position, juce::ModifierKeys buttons, juce::ModifierKeys modifiers);
     void sendMove(juce::Point<float> position, juce::ModifierKeys modifiers);
 
+    /// Driven root component, owned by the test, which must outlive the driver.
     juce::Component& component;
+    /// Timestamp of the latest synthesized event in milliseconds, advanced so JUCE sees increasing event times.
     juce::int64 eventTime {0};
     /// Pause after each action while the window is visible, or zero for the default transparent window.
     int visibleStepDelayMilliseconds {0};
+    /// True when the environment requests an on-screen window instead of the transparent one.
     bool visible {false};
 };
 }  // namespace audiobatch::tests

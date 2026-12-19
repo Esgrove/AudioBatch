@@ -139,10 +139,10 @@ void PluginChainSlotRow::mouseUp(const juce::MouseEvent& event)
 }
 
 /// Disables moves beyond either end of the chain.
-void PluginChainSlotRow::updateMoveButtonStates(const int numRows)
+void PluginChainSlotRow::updateMoveButtonStates(const int rowCount)
 {
     upButton.setEnabled(chainPosition > 0);
-    downButton.setEnabled(chainPosition < numRows - 1);
+    downButton.setEnabled(chainPosition < rowCount - 1);
 }
 
 /// Moves from the slot's current position, which may differ from the position when the row was built.

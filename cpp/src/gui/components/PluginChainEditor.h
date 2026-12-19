@@ -72,6 +72,7 @@ private:
 
     /// Explains how to add or scan plugins while empty.
     juce::Label hintLabel;
+    /// Caption of the preset list.
     juce::Label presetLabel {{}, "Preset"};
     /// The rate at which the latencies were measured.
     juce::Label processingRateLabel;
@@ -80,8 +81,11 @@ private:
 
     /// Appends a plugin and scrolls with the rows.
     juce::TextButton addButton {"+"};
+    /// Removes every plugin from the chain, enabled while the chain has slots.
     juce::TextButton clearChainButton {"Clear Chain"};
+    /// Deletes the selected preset, enabled while a preset is selected.
     juce::TextButton deletePresetButton {"Delete"};
+    /// Saves the chain as a new preset, enabled while the chain has slots.
     juce::TextButton savePresetButton {"Save As..."};
     /// Saves over the loaded preset without asking.
     juce::TextButton updatePresetButton {"Update"};

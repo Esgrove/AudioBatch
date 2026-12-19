@@ -33,6 +33,11 @@ namespace audiobatch::tests
 {
 namespace
 {
+/// Width of the preview in the tests, in logical pixels.
+constexpr int PREVIEW_WIDTH {260};
+/// Height of the preview in the tests, in logical pixels.
+constexpr int PREVIEW_HEIGHT {104};
+
 /// Creates one second of complete mono or stereo peaks in JUCE's unchanged cache format.
 juce::MemoryBlock previewPeaks(juce::AudioFormatManager& formats, const int channels)
 {
@@ -55,10 +60,6 @@ juce::MemoryBlock previewPeaks(juce::AudioFormatManager& formats, const int chan
     return result;
 }
 
-/// Width of the preview in the tests, in logical pixels.
-constexpr int PREVIEW_WIDTH {260};
-/// Height of the preview in the tests, in logical pixels.
-constexpr int PREVIEW_HEIGHT {104};
 /// Returns the horizontal position of a time using the actual waveform plot, excluding its axis gutters.
 float expectedCuePosition(
     const ThumbnailComponent& thumbnail,

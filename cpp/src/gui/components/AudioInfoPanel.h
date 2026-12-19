@@ -170,9 +170,9 @@ private:
 
     void timerCallback() override;
 
-    void updateLoudnessPreview(const AudioAnalysisRecord& record, bool enabled);
-    void showLoudnessPreview();
     void setDetails(const AudioInfoDetails& details);
+    void showLoudnessPreview();
+    void updateLoudnessPreview(const AudioAnalysisRecord& record, bool enabled);
 
     /// Details parent outlives the viewport and its text components.
     juce::Component detailsContent;
@@ -223,9 +223,11 @@ private:
         AudioInfoText {"Comment", true},
     };
 
-    /// Latest selected request, retained on failure to avoid retrying on every unrelated UI refresh.
+    /// File of the latest selected request, retained on failure to avoid retrying on every unrelated UI refresh.
     std::optional<utils::FileIdentity> loudnessIdentity;
+    /// Custom gain of the latest selected request, retained with its file identity.
     std::optional<Decibels> loudnessGain;
+    /// Transient gain-adjusted measurement of the latest request, empty until its worker finishes.
     std::optional<GainAdjustedLoudness> adjustedLoudness;
     /// Source text is never replaced by the transient model result.
     std::array<juce::String, 2> sourceLoudness;

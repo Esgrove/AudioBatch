@@ -64,6 +64,7 @@ private:
     juce::AudioDeviceSelectorComponent deviceSelector;
     /// Parent content outlives its borrowing viewport.
     juce::Component content;
+    /// Framed sections of the device, overload indicator, and preview settings.
     juce::GroupComponent deviceGroup {"deviceSettings", "Audio interface and playback"};
     juce::GroupComponent overloadGroup {"overloadSettings", "Source overload indicators"};
     juce::GroupComponent previewGroup {"previewSettings", "Preview preferences"};
@@ -82,6 +83,7 @@ private:
     juce::TextEditor loudnessMaximum;
     juce::TextEditor loudnessMinimum;
 
+    /// Preview preference toggles, each showing one field of the displayed preferences.
     juce::ToggleButton coloursToggle {"Serato waveform colours"};
     juce::ToggleButton compensationToggle {"Compensate plugin latency"};
     juce::ToggleButton continuationToggle {"Continue playback when changing files"};

@@ -91,9 +91,11 @@ private:
     );
 
     void expectKnownAnswer(const KnownAnswerCase& testCase, double sampleRate);
+    void expectSignalMetrics(const AudioAnalysisRecord& record, const juce::var& oracle);
     void expectSpectrogram(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference);
-    void expectWaveform(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference);
     void expectSpectrogramPcm(const juce::AudioBuffer<float>& samples, const AudioAnalysisRecord& reference);
+    void expectWaveform(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference);
+
     void runChunkOverloadTests();
     void runChunkTests();
     void runKnownAnswerTests();
@@ -101,7 +103,6 @@ private:
     void runPcmTests();
     void runPersistenceTests();
     void runSignalMetricsTests();
-    void expectSignalMetrics(const AudioAnalysisRecord& record, const juce::var& oracle);
 };
 
 /// Runs chunking, PCM roundtrip, and initialization failure checks.

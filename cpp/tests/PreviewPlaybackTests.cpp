@@ -30,39 +30,6 @@ namespace
 constexpr double PREVIEW_TEST_RATE {8000.0};
 constexpr int PREVIEW_TEST_BLOCK_SIZE {64};
 
-/// Stores the application settings of a test in the given temporary directory, so the user's settings stay untouched.
-void useTemporarySettings(juce::ApplicationProperties& properties, const TemporaryDirectory& temporary)
-{
-    juce::PropertiesFile::Options options;
-    options.applicationName = "PreviewChainTests";
-    options.filenameSuffix = ".xml";
-    options.folderName = temporary.getChildFile("properties").getFullPathName();
-    options.osxLibrarySubFolder = "Application Support";
-    options.storageFormat = juce::PropertiesFile::storeAsXML;
-    properties.setStorageParameters(options);
-}
-
-/// Stores a chain of disabled slots for plugins that are not installed, one slot per name, each with the given state.
-void storeUnavailableChain(
-    juce::PropertiesFile& settings,
-    const juce::StringArray& pluginNames,
-    const juce::MemoryBlock& savedState
-)
-{
-    juce::XmlElement chainXml("PLUGIN_CHAIN");
-    for (const auto& name : pluginNames) {
-        juce::PluginDescription description;
-        description.name = name;
-        description.pluginFormatName = "Unavailable test format";
-        description.fileOrIdentifier = "not-installed";
-        auto* slotXml = chainXml.createNewChildElement("SLOT");
-        slotXml->setAttribute("enabled", 0);
-        slotXml->setAttribute("state", juce::Base64::toBase64(savedState.getData(), savedState.getSize()));
-        slotXml->addChildElement(description.createXml().release());
-    }
-    settings.setValue("pluginChain", chainXml.toString());
-}
-
 /// Editable behavior shared by the test processor and its simulated editor.
 struct PreviewTestSettings {
     bool invalid {false};
@@ -222,6 +189,39 @@ private:
     double rate {PREVIEW_TEST_RATE};
     int historyPosition {0};
 };
+
+/// Stores the application settings of a test in the given temporary directory, so the user's settings stay untouched.
+void useTemporarySettings(juce::ApplicationProperties& properties, const TemporaryDirectory& temporary)
+{
+    juce::PropertiesFile::Options options;
+    options.applicationName = "PreviewChainTests";
+    options.filenameSuffix = ".xml";
+    options.folderName = temporary.getChildFile("properties").getFullPathName();
+    options.osxLibrarySubFolder = "Application Support";
+    options.storageFormat = juce::PropertiesFile::storeAsXML;
+    properties.setStorageParameters(options);
+}
+
+/// Stores a chain of disabled slots for plugins that are not installed, one slot per name, each with the given state.
+void storeUnavailableChain(
+    juce::PropertiesFile& settings,
+    const juce::StringArray& pluginNames,
+    const juce::MemoryBlock& savedState
+)
+{
+    juce::XmlElement chainXml("PLUGIN_CHAIN");
+    for (const auto& name : pluginNames) {
+        juce::PluginDescription description;
+        description.name = name;
+        description.pluginFormatName = "Unavailable test format";
+        description.fileOrIdentifier = "not-installed";
+        auto* slotXml = chainXml.createNewChildElement("SLOT");
+        slotXml->setAttribute("enabled", 0);
+        slotXml->setAttribute("state", juce::Base64::toBase64(savedState.getData(), savedState.getSize()));
+        slotXml->addChildElement(description.createXml().release());
+    }
+    settings.setValue("pluginChain", chainXml.toString());
+}
 
 /// Collects callback output until the renderer finishes, including any trailing zero padding in the final callback.
 std::vector<float> renderPreview(PluginPreviewSource& source, const int blockSize = PREVIEW_TEST_BLOCK_SIZE)

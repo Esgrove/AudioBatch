@@ -298,7 +298,9 @@ private:
 
     /// Whether the current file's completion callback ran.
     bool hasNotifiedFullyLoaded {false};
+    /// Shows the short-term loudness graph and its axis in the preview.
     bool loudnessGraphEnabled {false};
+    /// Colours the waveform from the Serato overview when the file has one.
     bool seratoWaveformColouringEnabled {true};
     /// Optional lane tints for either overload kind, retained across source changes.
     bool showOverloadLines {true};

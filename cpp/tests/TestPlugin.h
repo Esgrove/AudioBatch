@@ -65,7 +65,7 @@ public:
 
     void changeProgramName(int index, const juce::String& newName) override;
     void fillInPluginDescription(juce::PluginDescription& description) const override;
-    void getStateInformation(juce::MemoryBlock& destData) override;
+    void getStateInformation(juce::MemoryBlock& destinationData) override;
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void releaseResources() override;

@@ -72,11 +72,17 @@ private:
     /// The rows of the table, owned by the component that owns this model and declared before it.
     const ResultsModel& records;
 
+    /// Returns the animation phase of the activity indicators, or is empty for a static indicator.
     std::function<float()> activityPhaseProvider;
+    /// Returns the operation message shown for a row, or is empty for no message.
     std::function<OperationMessage(const AudioAnalysisRecord& record)> operationMessageProvider;
+    /// Returns the active operation of a row, or is empty when the table shows no activity.
     std::function<std::optional<FileActivityState>(const AudioAnalysisRecord& record)> activityStateProvider;
+    /// Called with the clicked row when a popup menu click asks for the file context menu.
     std::function<void(int row, const juce::MouseEvent& event)> contextMenuRequested;
+    /// Called with the last selected row whenever the selection changes.
     std::function<void(int row)> selectionChanged;
+    /// Called with the new sort column and direction, or no column when sorting is cleared.
     std::function<void(std::optional<AudioFileTableColumn> column, bool isForwards)> sortChanged;
 };
 }  // namespace audiobatch

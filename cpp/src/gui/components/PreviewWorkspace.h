@@ -87,10 +87,13 @@ public:
     /// Width interaction state stays public with this component's existing all-public UI facade.
     /// Shared application settings outlive the workspace. Reads are deferred until storage is configured.
     juce::ApplicationProperties& properties;
-    /// Dividers are destroyed before the controls they observe.
+    /// Divider of the secondary controls column, destroyed before the controls it observes.
     std::unique_ptr<PreviewWidthDivider> controlsWidthDivider;
+    /// Divider of the information column, destroyed before the panel it observes.
     std::unique_ptr<PreviewWidthDivider> informationWidthDivider;
+    /// Persisted width preference of the secondary controls column in the wide layout.
     double controlsWidthScale {layout::previewWidths::DEFAULT_CONTROLS_SCALE};
+    /// Persisted width preference of the information column in the wide layout.
     double informationWidthScale {layout::previewWidths::DEFAULT_INFORMATION_SCALE};
 
 private:
