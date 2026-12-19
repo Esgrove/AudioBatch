@@ -1,6 +1,7 @@
 /// Tests SettingsPanel's coupled pan curve controls and SplitDivider's incremental screen-space movement.
 /// These tests inspect control values and layout bounds without desktop automation or pixel assertions.
 
+#include "BuildInfo.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
@@ -336,8 +337,11 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
         auto* reset = settingsControl<juce::TextButton>(panel, "resetDisplayAppearance");
         ASSERT_NE(shortcuts, nullptr);
         ASSERT_NE(reset, nullptr);
+        auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
+        ASSERT_NE(buildInfo, nullptr);
         EXPECT_GE(shortcuts->getY() - reset->getBottom(), 8);
-        EXPECT_EQ(panel.getNaturalHeight() - shortcuts->getBottom(), shortcuts->getX());
+        EXPECT_GE(buildInfo->getY() - shortcuts->getBottom(), 8);
+        EXPECT_EQ(panel.getNaturalHeight() - buildInfo->getBottom(), buildInfo->getX());
         viewport->setViewPosition(0, content->getHeight());
         if (maximumHeight < content->getHeight()) {
             EXPECT_GT(viewport->getViewPositionY(), 0);
@@ -353,6 +357,24 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
             EXPECT_EQ(panel.getHeight(), content->getHeight());
         }
     }
+}
+
+/// The footer names the configured version, build date, and commit on one line, without becoming a tab stop.
+TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
+{
+    ImageControlProcessor processor;
+    const SettingsPanel panel(processor.getEditorState());
+    auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
+    ASSERT_NE(buildInfo, nullptr);
+    const auto text = buildInfo->getText();
+    EXPECT_TRUE(text.startsWith("v" + juce::String(build_info::VERSION)));
+    EXPECT_TRUE(text.contains(juce::String(build_info::BUILD_DATE)));
+    EXPECT_FALSE(text.contains(":"));
+    EXPECT_TRUE(text.endsWith(build_info::COMMIT));
+    EXPECT_FALSE(juce::String(build_info::COMMIT).isEmpty());
+    EXPECT_FALSE(buildInfo->getWantsKeyboardFocus());
+    const auto font = buildInfo->getFont();
+    EXPECT_LE(juce::GlyphArrangement::getStringWidthInt(font, text), buildInfo->getWidth());
 }
 
 /// Growing and shrinking the real viewport crosses the scroll threshold exactly at the measured natural height.

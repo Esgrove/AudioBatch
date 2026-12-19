@@ -2,6 +2,7 @@
 
 #include "ui/SettingsPanel.h"
 
+#include "BuildInfo.h"
 #include "Parameters.h"
 #include "ui/ControlSlider.h"
 #include "ui/ImageControlLookAndFeel.h"
@@ -28,6 +29,9 @@ constexpr int SECTION_TOP_GAP {12};
 constexpr int SECTION_BOTTOM_GAP {8};
 constexpr int SLIDER_LABEL_HEIGHT {18};
 constexpr int FOOTER_GAP {8};
+/// The build information footer is a single short line of secondary text.
+constexpr int BUILD_INFO_HEIGHT {16};
+constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Value boxes leave enough room for the explicit units.
 constexpr int VALUE_BOX_WIDTH {76};
 constexpr int VALUE_BOX_HEIGHT {22};
@@ -71,6 +75,15 @@ double settingValueFromText(const juce::String& text, const juce::String& suffix
     }
     const auto number = token.toStdString();
     return parseFiniteDouble(number, true).value_or(currentValue);
+}
+
+/// Joins the version, build date, and commit into one compact footer line,
+/// such as "v1.0.2 · 2026-12-19 · 1a2b3c4d".
+juce::String buildInfoText()
+{
+    const juce::String separator {juce::CharPointer_UTF8(" \xc2\xb7 ")};
+    return "v" + juce::String(build_info::VERSION) + separator + build_info::BUILD_DATE + separator
+        + build_info::COMMIT;
 }
 
 /// Binds a numeric setting while keeping JUCE's inline text editor strict and unit-aware.
@@ -308,6 +321,16 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     keyboardShortcutsButton.setTooltip("Open the keyboard and pointer shortcuts submenu. F1.");
     keyboardShortcutsButton.onClick = [this] { showKeyboardShortcuts(); };
     content.addAndMakeVisible(keyboardShortcutsButton);
+
+    buildInfoLabel.setText(buildInfoText(), juce::dontSendNotification);
+    buildInfoLabel.setFont(textFont(BUILD_INFO_FONT_HEIGHT));
+    buildInfoLabel.setColour(juce::Label::textColourId, juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    buildInfoLabel.setBorderSize({});
+    buildInfoLabel.setJustificationType(juce::Justification::centredLeft);
+    identifyControl(buildInfoLabel, "buildInfo", "Version, build date, and commit");
+    buildInfoLabel.setHasFocusOutline(false);
+    content.addAndMakeVisible(buildInfoLabel);
+
     identifyControl(backButton, "keyboardShortcutsBack", "Back to Display Settings");
     backButton.onClick = [this] { showPreferences(); };
     addChildComponent(backButton);
@@ -336,10 +359,11 @@ SettingsPanel::~SettingsPanel()
     }
 }
 
-/// Measures the laid-out footer plus the bottom inset, so the preferred height always matches the real controls.
+/// Measures the laid-out build information footer plus the bottom inset,
+/// so the preferred height always matches the real controls.
 int SettingsPanel::getNaturalHeight() const
 {
-    return keyboardShortcutsButton.getBottom() + MARGIN;
+    return buildInfoLabel.getBottom() + MARGIN;
 }
 
 /// Resets display appearance only, leaving sound, links, presets, visibility, layout, and analysis enablement intact.
@@ -525,5 +549,7 @@ void SettingsPanel::layoutPreferences(const int width)
     resetAppearanceButton.setBounds(takeRow(ROW_HEIGHT));
     nextY += FOOTER_GAP;
     keyboardShortcutsButton.setBounds(takeRow(ROW_HEIGHT));
+    nextY += FOOTER_GAP;
+    buildInfoLabel.setBounds(takeRow(BUILD_INFO_HEIGHT));
 }
 }  // namespace esgrove::image_control

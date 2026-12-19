@@ -699,7 +699,9 @@ bounds any remaining scrolling content to that space, keeps focused controls vis
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
 The modal Settings callout admits pointer events only to its opener,
 so a repeat click completes the ordinary release-driven close action without reopening.
-Its footer and F1 enter a shortcuts submenu inside the same callout.
+Its Keyboard shortcuts button and F1 enter a shortcuts submenu inside the same callout.
+Below it, a footer line shows the version, the UTC date, and the short commit of the build,
+from the `BuildInfo.h` that CMake generates when it configures, and reconfigures when the commit changes.
 Back or Escape returns to preferences without losing their scroll position or changing sound.
 The stereo-position overlay starts at the plot's right edge, leaving the centre-to-edge mapping visible beside Settings.
 

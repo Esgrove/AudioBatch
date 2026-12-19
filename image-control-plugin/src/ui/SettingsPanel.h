@@ -53,6 +53,8 @@ private:
 
     /// Appearance section heading.
     juce::Label appearanceLabel;
+    /// Footer with the plugin version, build date, and commit.
+    juce::Label buildInfoLabel;
     /// Colour choice caption.
     juce::Label colourLabel;
     /// Contrast slider caption.

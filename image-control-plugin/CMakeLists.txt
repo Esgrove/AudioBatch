@@ -41,6 +41,50 @@ add_compile_definitions(
     "IMAGE_CONTROL_BUILD_NATIVE_CPU=$<IF:$<AND:$<CONFIG:Release>,$<BOOL:${use_native}>>,1,0>"
 )
 
+# The settings panel footer shows the version, the configure date, and the short commit hash.
+# Missing git information shows as "unknown" instead of failing the build.
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE IMAGE_CONTROL_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+)
+if(NOT IMAGE_CONTROL_GIT_COMMIT)
+    set(IMAGE_CONTROL_GIT_COMMIT "unknown")
+endif()
+string(TIMESTAMP IMAGE_CONTROL_BUILD_DATE "%Y-%m-%d" UTC)
+
+# The commit is only read when CMake configures, so reconfigure when HEAD moves or the current branch gets a commit.
+# The paths come from git, so they also resolve in a worktree, where .git is a file.
+execute_process(
+    COMMAND git symbolic-ref -q HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE IMAGE_CONTROL_GIT_HEAD_REF
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+)
+foreach(git_path HEAD packed-refs ${IMAGE_CONTROL_GIT_HEAD_REF})
+    execute_process(
+        COMMAND git rev-parse --path-format=absolute --git-path ${git_path}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE git_file
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+    )
+    if(git_file
+       AND EXISTS "${git_file}"
+       AND NOT IS_DIRECTORY "${git_file}"
+    )
+        set_property(
+            DIRECTORY
+            APPEND
+            PROPERTY CMAKE_CONFIGURE_DEPENDS "${git_file}"
+        )
+    endif()
+endforeach()
+
+# A generated header instead of compile definitions, so a new commit or date only rebuilds the files that include it.
+set(IMAGE_CONTROL_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file("src/BuildInfo.h.in" "${IMAGE_CONTROL_GENERATED_DIR}/BuildInfo.h" @ONLY)
+
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/JUCE" JUCE)
 
 # VST3 everywhere, and an Audio Unit on macOS from the same code.
@@ -249,7 +293,9 @@ endif()
 
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_sources(${plugin_target} PRIVATE ${IMAGE_CONTROL_SOURCES})
-    target_include_directories(${plugin_target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_include_directories(
+        ${plugin_target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${IMAGE_CONTROL_GENERATED_DIR}"
+    )
 
     target_compile_definitions(
         ${plugin_target}
