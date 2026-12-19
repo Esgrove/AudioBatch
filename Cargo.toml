@@ -111,11 +111,11 @@ gpui_platform = { version = "=0.3.0", features = ["test-support"] }
 vst3 = "=0.3.0"
 
 # Opt-in native frame scheduling and keyboard event status, keeping the upstream package and license identity.
-# Windows keeps timer-driven polling and requests composition-paced paints with ImageControl's DwmFlush pacer.
-# Its baseview dependency is the Esgrove/baseview fork that ImageControl also pins,
-# which forwards ignored keys to the host window on Windows.
+# Its baseview dependency is the Esgrove/baseview fork that ImageControl also pins.
+# On Windows, the fork forwards ignored keys to the host window
+# and paces native draws to the desktop composition instead of a 15 ms timer.
 [patch.crates-io]
-iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "c442fd6a4ba581ef14da76d143dddf4d5f9ee88f" }
+iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "de2cff2eeb62be5519e8fee63cf2813d1999098d" }
 
 [profile.dev]
 incremental = true

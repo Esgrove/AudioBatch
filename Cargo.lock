@@ -955,7 +955,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "baseview"
 version = "0.4.2"
-source = "git+https://github.com/Esgrove/baseview.git?rev=434d2d62a93362da55d374bbb0d1af28206ca5c0#434d2d62a93362da55d374bbb0d1af28206ca5c0"
+source = "git+https://github.com/Esgrove/baseview.git?rev=876008ee923df8417d327172395816b51339cefb#876008ee923df8417d327172395816b51339cefb"
 dependencies = [
  "block2 0.6.2",
  "bytemuck",
@@ -4395,7 +4395,7 @@ dependencies = [
 [[package]]
 name = "iced_baseview"
 version = "0.6.0"
-source = "git+https://github.com/Esgrove/iced_baseview.git?rev=c442fd6a4ba581ef14da76d143dddf4d5f9ee88f#c442fd6a4ba581ef14da76d143dddf4d5f9ee88f"
+source = "git+https://github.com/Esgrove/iced_baseview.git?rev=de2cff2eeb62be5519e8fee63cf2813d1999098d#de2cff2eeb62be5519e8fee63cf2813d1999098d"
 dependencies = [
  "baseview",
  "crossbeam-utils",

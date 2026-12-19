@@ -400,13 +400,13 @@ Ordinary polling emits application updates only for changed values, active prese
 The retained spectrogram drains completed analysis directly on native redraws,
 and retained correlation widgets sample publications and advance history without rebuilding the control tree.
 The worker wakes from the display cadence with bounded fallback draining when frames pause.
-On macOS, the pinned Iced/baseview integration forwards redraw requests to baseview's existing view-bound display link.
+The pinned Iced/baseview integration forwards redraw requests to baseview's native frame source on both platforms.
 Polling and resize request native frames rather than presenting through a competing timer.
-Windows keeps compatibility scheduling because baseview's own redraw source is a coarse `WM_TIMER`.
-[`frame_pacer.rs`](crates/plugin/src/iced_bridge/frame_pacer.rs) instead waits on `DwmFlush`
+On macOS, that source is the view-bound display link.
+On Windows, the pinned baseview fork waits on `DwmFlush` in a per-window worker
 and invalidates the editor child once per desktop composition,
-so baseview's `WM_PAINT` handler renders at the display refresh rate on the UI thread.
-The poll interval stretches to 100 ms while the pacer runs, and `close` stops the worker before the child is destroyed.
+so its `WM_PAINT` handler renders at the display refresh rate on the UI thread.
+Baseview stops that worker before it destroys the child.
 CI exercises dedicated spectrogram resource, invalidation, resize, and multi-widget contracts without timing samples.
 Benchmark executables and Criterion targets may be compiled there, but all performance execution remains local.
 Whole-pixel header allocation matches the C++ compression order and anchors monitoring and Output to the right.

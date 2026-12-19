@@ -506,9 +506,11 @@ The offscreen tier excludes the full editor, analyzer, audio processing, swap, a
 Each capture observes one build-tree VST3 editor for six seconds after two seconds of warmup.
 At the default 1000×764 logical size, C++ observes about 120 frames/s,
 and Rust encodes 120.0 frames/s with p50 and p95 frame gaps of 8.33 and 8.42 ms.
-On macOS, the Rust editor follows the view's display link through the pinned Iced/baseview fork.
-On Windows, a `DwmFlush` worker paces redraws to the desktop composition.
-It measured 153 frames/s on a 144 Hz display, including the background poll.
+The Rust editor follows baseview's native frame source through the pinned Iced/baseview fork:
+the view's display link on macOS, and one paint per desktop composition on Windows.
+On a 144 Hz Windows display, Rust encodes 143.8 frames/s.
+Its p50, p95, and p99 frame gaps are 6.95, 7.24, and 7.37 ms.
+The background poll no longer adds frames between refreshes.
 
 A ten-second 1728×1000 capture records 119.4 encoded frames/s for Rust and 119.6 for C++.
 Rust's p95 and p99 gaps are 9.26 and 13.05 ms, and C++ observes 9.99 and 10.32 ms.

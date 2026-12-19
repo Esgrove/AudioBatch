@@ -7,8 +7,6 @@
 //! and rearms the notifier after each refresh. No parameter or audio callback sends messages into this bridge.
 
 mod child;
-#[cfg(target_os = "windows")]
-mod frame_pacer;
 mod native;
 
 use baseview::dpi::NativeSize;
@@ -30,11 +28,6 @@ use crate::params::{EditorBinding, Parameters};
 
 /// Main-thread polling cadence for host atomics and completed analysis, not a second timer thread.
 const DISPLAY_INTERVAL: Duration = Duration::from_millis(16);
-
-/// Windows background polling while composition-paced paints already poll before each draw.
-/// Each poll also draws in compatibility scheduling, so a slow cadence avoids off-refresh duplicates.
-#[cfg(target_os = "windows")]
-const PACED_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Owns an embedded Iced window and its message endpoint on the parent's native UI thread.
 /// Drop it before releasing the host parent. This type is deliberately neither Send nor Sync.
@@ -61,9 +54,6 @@ pub struct Editor {
     executor: RefCell<crate::iced_executor::Shutdown>,
     /// Joins detached file operations even during reentrant removal while Iced state remains borrowed.
     shutdowns: Rc<RefCell<Vec<crate::params::EditorShutdown>>>,
-    /// Requests composition-paced paints, stopped before the child can be destroyed.
-    #[cfg(target_os = "windows")]
-    frame_pacer: RefCell<Option<frame_pacer::FramePacer>>,
 }
 
 /// Gives Iced controls logical resize coordinates while preserving native coordinates at the VST3 boundary.
@@ -148,17 +138,6 @@ impl Editor {
         let editor_shutdowns = Rc::clone(&shutdowns);
         let open = Rc::new(Cell::new(true));
         let notifier = PollSubNotifier::new();
-        // A failed worker start keeps the timer cadence rather than failing attachment.
-        #[cfg(target_os = "windows")]
-        let frame_pacer = frame_pacer::FramePacer::start().ok();
-        #[cfg(target_os = "windows")]
-        let poll_interval = if frame_pacer.is_some() {
-            PACED_POLL_INTERVAL
-        } else {
-            DISPLAY_INTERVAL
-        };
-        #[cfg(not(target_os = "windows"))]
-        let poll_interval = DISPLAY_INTERVAL;
         // Keys the editor handles stay in the editor, and baseview passes every other key to the host.
         let shortcuts = Arc::new(crate::editor::SharedShortcutState::default());
         let claim_shortcuts = Arc::clone(&shortcuts);
@@ -176,13 +155,11 @@ impl Editor {
                 f64::from(crate::editor_geometry::MAX_EDITOR_SIZE.0),
                 f64::from(crate::editor_geometry::MAX_EDITOR_SIZE.1),
             )))
-            .with_poll_interval(poll_interval)
+            .with_poll_interval(DISPLAY_INTERVAL)
             .with_key_claim(move |key, modifiers| crate::editor::claims_key(key, modifiers, claim_shortcuts.load()))
-            // macOS uses baseview's existing NSView display link.
-            // Windows keeps compatibility scheduling because baseview's native redraw source is a fixed 15 ms timer.
-            // The frame pacer instead requests one WM_PAINT per desktop composition.
-            .with_native_frame_scheduling(cfg!(target_os = "macos"))
-            .with_always_redraw(!cfg!(target_os = "macos"));
+            // Baseview paces native draws with the NSView display link on macOS
+            // and with one WM_PAINT per desktop composition on Windows.
+            .with_native_frame_scheduling(true);
         let host = Host::new().with_callbacks(EditorHost {
             binding: Rc::clone(&binding),
             open: Rc::clone(&open),
@@ -232,13 +209,7 @@ impl Editor {
             owner_thread: std::thread::current().id(),
             executor: RefCell::new(executor),
             shutdowns: editor_shutdowns,
-            #[cfg(target_os = "windows")]
-            frame_pacer: RefCell::new(frame_pacer),
         };
-        #[cfg(target_os = "windows")]
-        if let Some(pacer) = editor.frame_pacer.borrow().as_ref() {
-            pacer.attach(editor.child.hwnd());
-        }
         editor.window()?.show()?;
         Ok(editor)
     }
@@ -314,10 +285,6 @@ impl Editor {
             return Ok(());
         }
         self.open.set(false);
-        #[cfg(target_os = "windows")]
-        if let Some(mut pacer) = self.frame_pacer.borrow_mut().take() {
-            pacer.stop();
-        }
         self.shared.set_correlation_enabled(false);
         self.shared.set_analysis_enabled(false);
         // Retire admission before native removal or host gesture cleanup can reenter the retained program.
