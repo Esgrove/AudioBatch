@@ -106,7 +106,7 @@ pub struct PreparedRenderer {
 
 /// Decoded and hashed immutable workload, never parsed inside the measured frame loop.
 struct Workload {
-    frames: Vec<Vec<[f32; ATTRIBUTE_COUNT]>>,
+    frames: Vec<Vec<[f32; crate::spectrogram::PARTICLE_ATTRIBUTES]>>,
     particles_per_frame: usize,
     step_seconds: f32,
     persistence: f32,
@@ -402,7 +402,8 @@ impl Workload {
                         "particle attributes are non-finite or outside production domains",
                     ));
                 }
-                frame.push(attributes);
+                // The shared ICRB0001 layout predates the haze, so its particles draw only cores and halos.
+                frame.push([x, y, spread, red, green, blue, size, emphasis, 0.0]);
             }
             frames.push(frame);
         }
@@ -1038,7 +1039,7 @@ mod tests {
                 .and_then(|frame| frame.first())
                 .expect("particle")
                 .map(f32::to_bits),
-            [0.25_f32, 0.75, 0.01, 2.0, 3.0, 4.0, 1.5, 0.5].map(f32::to_bits)
+            [0.25_f32, 0.75, 0.01, 2.0, 3.0, 4.0, 1.5, 0.5, 0.0].map(f32::to_bits)
         );
         assert_eq!(
             sha256_hex(b"abc"),

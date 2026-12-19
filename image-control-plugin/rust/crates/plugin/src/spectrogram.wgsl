@@ -13,6 +13,9 @@ const CORE_SIGMA_PIXELS: f32 = 1.3;
 const MAX_SIGMA_PIXELS: f32 = 6.0;
 const HALO_SIGMA_PIXELS: f32 = 4.0;
 const HALO_WEIGHT: f32 = 0.2;
+// Spread of the haze of content below the display range, wide and coreless,
+// so faint content shows as a dim cloud rather than as dots.
+const HAZE_SIGMA_PIXELS: f32 = 3.5;
 const SPRITE_REACH_SIGMAS: f32 = 3.0;
 const EXPOSURE: f32 = 1.2;
 // Five additive blur levels share the reference's total glow strength of 0.8.
@@ -64,6 +67,8 @@ struct ParticleVertex {
     @location(2) @interpolate(flat) halo: vec2<f32>,
     @location(3) @interpolate(flat) color: vec3<f32>,
     @location(4) @interpolate(flat) emphasis: f32,
+    @location(5) @interpolate(flat) haze_spread: vec2<f32>,
+    @location(6) @interpolate(flat) haze: f32,
 };
 
 @vertex
@@ -74,6 +79,7 @@ fn particle_vertex(
     @location(2) color: vec3<f32>,
     @location(3) size: f32,
     @location(4) emphasis: f32,
+    @location(5) haze: f32,
 ) -> ParticleVertex {
     let corners = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
@@ -83,17 +89,24 @@ fn particle_vertex(
     let sized_halo = HALO_SIGMA_PIXELS * parameters.display_scale * size;
     let core = vec2<f32>(clamp(spread * parameters.size.x, sized_core, MAX_SIGMA_PIXELS * parameters.display_scale), sized_core);
     let halo = vec2<f32>(max(core.x, sized_halo), sized_halo);
-    let offset = corners[index] * halo * SPRITE_REACH_SIGMAS;
+    let haze_sigma = HAZE_SIGMA_PIXELS * parameters.display_scale;
+    let haze_spread = vec2<f32>(max(core.x, haze_sigma), haze_sigma);
+    // A particle with haze also draws the wide haze Gaussian, so the sprite then covers that too.
+    let extent = select(halo, max(halo, haze_spread), haze > 0.0);
+    let offset = corners[index] * extent * SPRITE_REACH_SIGMAS;
     let point = position * parameters.size + offset;
     let clip = point / parameters.size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
-    return ParticleVertex(vec4<f32>(clip, 0.0, 1.0), offset, core, halo, color, emphasis);
+    return ParticleVertex(vec4<f32>(clip, 0.0, 1.0), offset, core, halo, color, emphasis, haze_spread, haze);
 }
 
 @fragment
 fn particle_fragment(input: ParticleVertex) -> @location(0) vec4<f32> {
     let core = input.offset / input.core;
     let halo = input.offset / input.halo;
-    let weight = exp(-0.5 * dot(core, core)) + HALO_WEIGHT * input.emphasis * exp(-0.5 * dot(halo, halo));
+    let haze = input.offset / input.haze_spread;
+    let sprite = exp(-0.5 * dot(core, core)) + HALO_WEIGHT * input.emphasis * exp(-0.5 * dot(halo, halo));
+    // The haze share of the weight draws as a wide, coreless Gaussian instead of the core and halo.
+    let weight = mix(sprite, exp(-0.5 * dot(haze, haze)), input.haze);
     return vec4<f32>(input.color * weight, 0.0);
 }
 

@@ -17,6 +17,23 @@ const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
 const FLASH_SECONDS: f64 = 0.04;
 const PALETTE_STEPS: usize = 1024;
 const MIN_PARTICLE_WEIGHT: f32 = 1.0e-4;
+/// Level range below the display range over which faint content fades out as haze, in dB.
+/// Content this far below the bottom of the display range draws nothing.
+const HAZE_RANGE_DB: f32 = 24.0;
+/// Share of the display range above its bottom over which the haze crossfades into the particle cores,
+/// so the faintest drawn cores, which the contrast curve keeps dark, do not leave a gap above the haze.
+const HAZE_FADE_SHARE: f32 = 0.25;
+/// Weight of the haze at the bottom of the display range, relative to the full weight of the loudest particle.
+/// The haze spreads over a much larger area than a core, so it stays dim even where many bins overlap.
+const HAZE_BRIGHTNESS: f32 = 0.006;
+/// Rec. 709 relative luminance weights of the linear red, green, and blue primaries.
+const LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
+/// Luminance the particle frequency colours are brightened towards.
+/// The red bass and the blue highs are much darker than the yellow and green mids,
+/// so their particles get a gain of up to `MAX_LUMINANCE_GAIN`, which keeps their hues.
+const TARGET_LUMINANCE: f32 = 0.45;
+/// Largest brightness gain of a particle frequency colour, which keeps the compensation partial.
+const MAX_LUMINANCE_GAIN: f32 = 1.6;
 const FREQUENCY_STOPS: [(f64, [f32; 3]); 11] = [
     (20.0, [1.0, 0.06, 0.04]),
     (50.0, [1.0, 0.1, 0.04]),
@@ -48,6 +65,7 @@ pub struct SpatialParticle {
     emphasis: f32,
     spread: f32,
     size: f32,
+    haze: f32,
 }
 
 /// Worker-owned particle builder. No graphics context, locks, or host/plugin interfaces are involved.
@@ -178,6 +196,13 @@ impl SpatialParticle {
     pub const fn size(self) -> f32 {
         self.size
     }
+
+    /// Returns the share of the weight drawn as a wide, dim haze instead of the core and halo, from 0 to 1.
+    /// Content below the display range draws only haze, so faint content stays distinguishable from silence.
+    #[must_use]
+    pub const fn haze(self) -> f32 {
+        self.haze
+    }
 }
 
 impl Default for ParticleBuilder {
@@ -196,7 +221,11 @@ impl ParticleBuilder {
             collected: Vec::with_capacity(MAXIMUM_PARTICLES),
             projected: Vec::with_capacity(MAXIMUM_FRAME_POINTS),
             frequency_colors: (0..PALETTE_STEPS)
-                .map(|step| frequency_color(20.0 * 1000.0_f64.powf(step as f64 / (PALETTE_STEPS - 1) as f64)))
+                .map(|step| {
+                    even_luminance(frequency_color(
+                        20.0 * 1000.0_f64.powf(step as f64 / (PALETTE_STEPS - 1) as f64),
+                    ))
+                })
                 .collect(),
             pending: std::array::from_fn(|_| PendingFrame {
                 points: Vec::with_capacity(MAXIMUM_FRAME_POINTS),
@@ -322,12 +351,14 @@ impl ParticleBuilder {
                 * (DEFAULT_PERSISTENCE_SECONDS / self.settings.persistence_seconds).sqrt())
                 as f32;
             for &(point, decibels) in &frame.points {
-                let share =
-                    ((decibels - (self.reference_decibels - DISPLAY_RANGE_DB)) / DISPLAY_RANGE_DB).clamp(0.0, 1.0);
+                let range_share = (decibels - (self.reference_decibels - DISPLAY_RANGE_DB)) / DISPLAY_RANGE_DB;
+                let share = range_share.clamp(0.0, 1.0);
                 let high_ramp = (point.frequency() / 1000.0).log2() * 0.25;
                 let contrast = 0.25_f32.mul_add(high_ramp.clamp(0.0, 1.0), self.settings.contrast);
                 let emphasis = contrast_curve(share, contrast);
-                let weight = emphasis * flash;
+                let core_weight = emphasis * flash;
+                let haze_weight = haze_level(range_share) * HAZE_BRIGHTNESS * flash;
+                let weight = core_weight + haze_weight;
                 if weight < MIN_PARTICLE_WEIGHT {
                     continue;
                 }
@@ -362,6 +393,7 @@ impl ParticleBuilder {
                     color: color.map(|channel| channel * weight),
                     size: 0.5_f32.mul_add(emphasis, 0.5),
                     emphasis,
+                    haze: haze_weight / weight,
                 });
             }
             let excess = (self.collected.len() + self.projected.len()).saturating_sub(MAXIMUM_PARTICLES);
@@ -425,6 +457,27 @@ pub fn contrast_curve(share: f32, contrast: f32) -> f32 {
     let rising = share.powf(exponent);
     let falling = (pivot * (1.0 - share) / (1.0 - pivot)).powf(exponent);
     rising / (rising + falling)
+}
+
+/// Returns how much of the haze a point draws from its unclamped share of the display range:
+/// none `HAZE_RANGE_DB` below the range, rising linearly in dB to all of it at the bottom of the range,
+/// and fading out again over the bottom `HAZE_FADE_SHARE` of the range as the particle cores take over.
+fn haze_level(share: f32) -> f32 {
+    if share < 0.0 {
+        share.mul_add(DISPLAY_RANGE_DB / HAZE_RANGE_DB, 1.0).clamp(0.0, 1.0)
+    } else {
+        (1.0 - share / HAZE_FADE_SHARE).clamp(0.0, 1.0)
+    }
+}
+
+/// Brightens a linear palette colour partially towards an even luminance, keeping its hue,
+/// so the dark red bass and blue highs are not much fainter than the mids at the same weight.
+fn even_luminance(color: [f32; 3]) -> [f32; 3] {
+    let [red, green, blue] = color;
+    let [red_weight, green_weight, blue_weight] = LUMINANCE_WEIGHTS;
+    let luminance = blue_weight.mul_add(blue, red_weight.mul_add(red, green_weight * green));
+    let gain = (TARGET_LUMINANCE / luminance).sqrt().clamp(1.0, MAX_LUMINANCE_GAIN);
+    color.map(|channel| channel * gain)
 }
 
 /// Computes the display-only 3 dB-per-octave tilt without changing source power or reassignment.

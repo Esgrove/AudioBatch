@@ -198,7 +198,9 @@ fn flash_persistence_phase_colors_and_contrast_match_reference_equations() {
             let odds = (pivot * (1.0 - share) / (1.0 - pivot)).powf(exponent);
             let expected = share.powf(exponent) / (share.powf(exponent) + odds);
             let weight = 1.0 - (-0.25_f32).exp();
-            if expected * weight < 1.0e-4 {
+            // The bottom quarter of the range also draws haze, so a faint core can still show.
+            let haze = (1.0 - share / 0.25).clamp(0.0, 1.0) * 0.006;
+            if (expected + haze) * weight < 1.0e-4 {
                 assert_eq!(builder.particles().len(), 1, "sub-threshold particles are culled");
             } else {
                 let actual = builder
@@ -253,12 +255,110 @@ fn frequency_palette_is_linear_light_with_reference_quantization() {
                 ((value + 0.055) / 1.055).powf(2.4)
             }
         };
+        let colour: Vec<f64> = low
+            .into_iter()
+            .zip(high)
+            .map(|(low, high)| (linear(high) - linear(low)).mul_add(blend, linear(low)))
+            .collect();
+        // The palette is brightened towards an even Rec. 709 luminance of 0.45, by a gain from 1 to 1.6,
+        // so the red bass and blue highs keep their hues but are not much fainter than the mids.
+        let luminance = 0.0722f64.mul_add(colour[2], 0.7152f64.mul_add(colour[1], 0.2126 * colour[0]));
+        let gain = (0.45 / luminance).sqrt().clamp(1.0, 1.6);
         let weight = 1.0 - (-0.25_f64).exp();
-        for ((actual, low), high) in particle.color().into_iter().zip(low).zip(high) {
-            let expected = (linear(high) - linear(low)).mul_add(blend, linear(low)) * weight;
-            assert!((f64::from(actual) - expected).abs() < 1.0e-6);
+        for (actual, expected) in particle.color().into_iter().zip(colour) {
+            let expected = expected * gain * weight;
+            assert!(
+                (f64::from(actual) - expected).abs() < 1.0e-6,
+                "frequency={frequency}, actual={actual}, expected={expected}"
+            );
         }
     }
+}
+
+#[test]
+fn the_palette_gain_lifts_the_dark_ends_without_changing_hues() {
+    let colour = |frequency: f32| {
+        let mut builder = ParticleBuilder::new();
+        builder.add_frame(&[point(frequency, frequency, 0.5, 1.0, 1.0)], frame(0, 0.01, true));
+        builder.particles().first().expect("particle").color()
+    };
+    let luminance = |[red, green, blue]: [f32; 3]| 0.0722f32.mul_add(blue, 0.7152f32.mul_add(green, 0.2126 * red));
+    let flash = 1.0 - (-0.25_f32).exp();
+    // The red bass and the blue highs are lifted by up to 1.6, keeping their channel ratios,
+    // and the bright green mids are left unchanged.
+    let bass = colour(20.0);
+    assert!((1.4..1.6).contains(&(bass[0] / flash)), "{bass:?}");
+    let mids = colour(1000.0);
+    assert!((mids[1] / flash - 1.0).abs() < 1.0e-5, "{mids:?}");
+    assert!(luminance(mids) / flash > 0.45);
+    let highs = colour(8000.0);
+    assert!(luminance(highs) / flash > 0.3, "{highs:?}");
+}
+
+/// Returns the power of a 1 kHz point, where the tilt is 0 dB,
+/// at a share of the 36 dB display range below a 0 dB reference.
+/// Negative shares are below the display range.
+fn power_at_share(share: f32) -> f32 {
+    10.0_f32.powf((share - 1.0) * 36.0 / 10.0)
+}
+
+#[test]
+fn faint_content_draws_as_haze_crossfading_into_the_cores() {
+    let flash = 1.0 - (-0.25_f32).exp();
+    let in_phase = [0.1_f32, 0.45, 1.0];
+    let build = |share: f32| {
+        let mut builder = ParticleBuilder::new();
+        builder.set_settings(
+            DisplaySettings::new(ColorMode::Phase, FrequencyScale::Logarithmic, 0.3, 0.6).expect("settings"),
+        );
+        builder.add_frame(
+            &[
+                point(1000.0, 1000.0, 0.0, 1.0, 1.0),
+                point(1000.0, 1000.0, 1.0, power_at_share(share), 1.0),
+            ],
+            frame(0, 0.01, true),
+        );
+        assert!(builder.reference_level().abs() < 1.0e-4);
+        builder.particles().get(1).copied()
+    };
+    // The reference itself and content above the bottom quarter of the range draw no haze.
+    for share in [1.0_f32, 0.5, 0.25] {
+        let particle = build(share).expect("core");
+        assert!(
+            particle.haze().abs() < 1.0e-5,
+            "share={share}, haze={}",
+            particle.haze()
+        );
+    }
+    // Inside the crossfade the haze takes a growing part of the weight.
+    let crossfade = build(0.125).expect("crossfade");
+    let emphasis = crossfade.emphasis();
+    let haze_weight = 0.5 * 0.006;
+    let expected = haze_weight / (emphasis + haze_weight);
+    assert!(
+        (crossfade.haze() - expected).abs() < 1.0e-4,
+        "{} {expected}",
+        crossfade.haze()
+    );
+    for (actual, colour) in crossfade.color().into_iter().zip(in_phase) {
+        assert!(f32::mul_add(colour * (emphasis + haze_weight), -flash, actual).abs() < 1.0e-6);
+    }
+    // At the bottom of the range and below it, the content draws only haze, fading out linearly in dB.
+    for (share, level) in [(0.0_f32, 1.0_f32), (-12.0 / 36.0, 0.5), (-18.0 / 36.0, 0.25)] {
+        let particle = build(share).expect("haze");
+        assert!((particle.haze() - 1.0).abs() < 1.0e-6, "share={share}");
+        assert!(particle.emphasis().abs() < 1.0e-6);
+        for (actual, colour) in particle.color().into_iter().zip(in_phase) {
+            let expected = colour * level * 0.006 * flash;
+            assert!(
+                (actual - expected).abs() < 1.0e-6,
+                "share={share}, actual={actual}, expected={expected}"
+            );
+        }
+    }
+    // Content 24 dB or more below the range draws nothing.
+    assert_eq!(build(-24.0 / 36.0), None);
+    assert_eq!(build(-30.0 / 36.0), None);
 }
 
 #[test]

@@ -23,7 +23,9 @@ use image_control_dsp::{
 mod rendering_tests;
 
 const MAX_PARTICLES: usize = 65_536;
-const PARTICLE_STRIDE: u64 = 32;
+/// Number of `f32` instance attributes of a particle: position, spread, colour, size, emphasis, and haze share.
+pub const PARTICLE_ATTRIBUTES: usize = 9;
+const PARTICLE_STRIDE: u64 = PARTICLE_ATTRIBUTES as u64 * 4;
 const MAX_TEXTURE_DIMENSION: u32 = 4096;
 /// Each level contributes one blurred copy, shared by the reference's total 0.8 glow strength.
 const BLOOM_LEVEL_COUNT: usize = 5;
@@ -267,7 +269,7 @@ impl BenchmarkRenderer {
     }
 
     /// Serializes already validated normalized attributes without widening the DSP particle API.
-    pub(crate) fn prepare(&mut self, particles: &[[f32; 8]]) {
+    pub(crate) fn prepare(&mut self, particles: &[[f32; PARTICLE_ATTRIBUTES]]) {
         self.history.upload.clear();
         for attributes in particles {
             for value in attributes {
@@ -929,15 +931,16 @@ impl GpuHistory {
 }
 
 /// Validates only instance attributes, never rasterizes observations on the CPU.
-fn particle_attributes(point: SpatialParticle) -> Option<[f32; 8]> {
+fn particle_attributes(point: SpatialParticle) -> Option<[f32; PARTICLE_ATTRIBUTES]> {
     let [x, y] = point.position();
     let [red, green, blue] = point.color();
     let spread = point.spread();
     let size = point.size();
     let emphasis = point.emphasis();
-    let values = [x, y, spread, red, green, blue, size, emphasis];
+    let haze = point.haze();
+    let values = [x, y, spread, red, green, blue, size, emphasis, haze];
     (values.iter().all(|value| value.is_finite())
-        && [x, y, emphasis].iter().all(|value| (0.0..=1.0).contains(value))
+        && [x, y, emphasis, haze].iter().all(|value| (0.0..=1.0).contains(value))
         && [spread, red, green, blue, size].iter().all(|value| *value >= 0.0))
     .then_some(values)
 }
@@ -1053,7 +1056,14 @@ fn render_pipeline(
     format: wgpu::TextureFormat,
     particles: bool,
 ) -> wgpu::RenderPipeline {
-    let attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Float32x3, 3 => Float32, 4 => Float32];
+    let attributes = wgpu::vertex_attr_array![
+        0 => Float32x2,
+        1 => Float32,
+        2 => Float32x3,
+        3 => Float32,
+        4 => Float32,
+        5 => Float32
+    ];
     let buffers = [wgpu::VertexBufferLayout {
         array_stride: PARTICLE_STRIDE,
         step_mode: wgpu::VertexStepMode::Instance,
@@ -1477,12 +1487,13 @@ mod tests {
                 green,
                 blue,
                 particle.size(),
-                particle.emphasis()
+                particle.emphasis(),
+                particle.haze()
             ]
             .map(f32::to_bits)
         );
         assert!(particle.color().into_iter().any(|energy| energy > 1.0));
-        assert_eq!(super::PARTICLE_STRIDE, 32);
+        assert_eq!(super::PARTICLE_STRIDE, 36);
     }
 
     #[test]
