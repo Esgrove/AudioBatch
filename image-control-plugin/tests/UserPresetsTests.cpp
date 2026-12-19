@@ -431,7 +431,7 @@ TEST_F(UserPresetsTest, UnknownCorruptAndFutureDocumentsAreRejectedWithoutChangi
     }
     {
         const auto xml = std::make_unique<juce::XmlElement>(*parsed);
-        xml->getChildElement(0)->setAttribute("version", "2");
+        xml->getChildElement(0)->setAttribute("version", "3");
         invalid.add(xml->toString());
     }
     {

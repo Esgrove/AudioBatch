@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -31,6 +32,13 @@ enum class SnapshotDamage {
     belowRange,
     aboveRange,
 };
+
+/// Full-band parameters that version-two sound states add, with the neutral plain values version one implies.
+const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {{
+    {FULL_MID_ID, 0.0F},
+    {FULL_SIDE_ID, 0.0F},
+    {FULL_WIDTH_ID, 1.0F},
+}};
 
 /// Captures public state APIs once from the first synchronous parameter notification during host restore.
 class RestoreSnapshotListener final : public juce::AudioProcessorValueTreeState::Listener
@@ -267,9 +275,12 @@ TEST(ProcessingState, SoundScopeExcludesAuditionAndIncludesMonoAndOutput)
     ImageControlProcessor processor;
     const auto sound = captureProcessingState(processor.getParameters());
     const auto all = captureProcessingState(processor.getParameters(), false);
-    EXPECT_EQ(sound.size(), 25U);
-    EXPECT_EQ(all.size(), 31U);
+    EXPECT_EQ(sound.size(), 28U);
+    EXPECT_EQ(all.size(), 34U);
     EXPECT_TRUE(sound.contains(MONO_ID));
+    for (const auto* parameterId : {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID}) {
+        EXPECT_TRUE(sound.contains(parameterId));
+    }
     EXPECT_TRUE(sound.contains(OUTPUT_GAIN_ID));
     EXPECT_FALSE(sound.contains(BYPASS_ID));
     EXPECT_FALSE(sound.contains(DELTA_ID));
@@ -329,9 +340,11 @@ TEST(ProcessingState, RejectsIncompleteUnknownDuplicateNonFiniteAndOutOfRangeDat
     xml = processingStateToXml(sound);
     xml->removeChildElement(xml->getFirstChildElement(), true);
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
-    xml = processingStateToXml(sound);
-    xml->setAttribute("version", 2);
-    EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
+    for (const auto* unsupported : {"0", "3", "2.0", ""}) {
+        xml = processingStateToXml(sound);
+        xml->setAttribute("version", unsupported);
+        EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
+    }
     xml = processingStateToXml(sound);
     xml->setAttribute("plugin", "other.plugin");
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
@@ -388,6 +401,62 @@ TEST(ProcessingStateProperties, OneDamagedEntryRejectsTheWholeSnapshot)
                 break;
         }
         RC_ASSERT(!processingStateFromXml(*xml, parameters).has_value());
+    }));
+}
+
+/// Writes a version-one sound state by hand, the format saved before the full-band stage, and reads it as version two.
+TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
+{
+    ImageControlProcessor processor;
+    auto sound = captureProcessingState(processor.getParameters());
+    sound.at(midGainParameterId(1)) = -6.0F;
+    sound.at(widthParameterId(2)) = 0.4F;
+    auto xml = processingStateToXml(sound);
+    ASSERT_NE(xml, nullptr);
+    EXPECT_EQ(xml->getStringAttribute("version"), "2");
+    for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
+        xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+    }
+    xml->setAttribute("version", 1);
+    const auto parsed = processingStateFromXml(*xml, processor.getParameters());
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(parsed->size(), sound.size());
+    for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
+        EXPECT_TRUE(juce::exactlyEqual(parsed->at(parameterId), neutral));
+    }
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(midGainParameterId(1)), -6.0F));
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(widthParameterId(2)), 0.4F));
+
+    // Version two must carry every full-band parameter, and version one may carry none of them.
+    xml->setAttribute("version", 2);
+    EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
+    auto mixed = processingStateToXml(sound);
+    mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_SIDE_ID), true);
+    mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_WIDTH_ID), true);
+    mixed->setAttribute("version", 1);
+    EXPECT_FALSE(processingStateFromXml(*mixed, processor.getParameters()));
+}
+
+/// Any legal version-one snapshot loads unchanged, with the full-band parameters at their neutral values.
+TEST(ProcessingStateProperties, VersionOneSnapshotsMigrateToNeutralFullBandValues)
+{
+    ImageControlProcessor processor;
+    const auto& parameters = processor.getParameters();
+    EXPECT_TRUE(rc::check([&parameters] {
+        auto snapshot = generateLegalSnapshot(parameters);
+        auto xml = processingStateToXml(snapshot);
+        RC_ASSERT(xml != nullptr);
+        for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
+            xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+            snapshot.at(parameterId) = neutral;
+        }
+        xml->setAttribute("version", 1);
+        const auto parsed = processingStateFromXml(*xml, parameters);
+        RC_ASSERT(parsed.has_value());
+        RC_ASSERT(parsed->size() == snapshot.size());
+        for (const auto& [parameterId, value] : snapshot) {
+            RC_ASSERT(juce::exactlyEqual(parsed->at(parameterId), value));
+        }
     }));
 }
 }  // namespace esgrove::image_control::test

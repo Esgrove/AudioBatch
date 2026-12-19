@@ -51,7 +51,11 @@ constexpr std::array<Crossovers, 2> AUTOMATED_CROSSOVERS {
     Crossovers {160.0F, 900.0F, 7200.0F},
     Crossovers {70.0F, 350.0F, 3200.0F},
 };
-constexpr std::array<Mode, 10> MODES {
+/// Full-band settings of the full-band modes, away from unity so the stage runs.
+constexpr float FULL_BAND_MID_DB {-1.5F};
+constexpr float FULL_BAND_SIDE_DB {2.0F};
+constexpr float FULL_BAND_WIDTH {0.8F};
+constexpr std::array<Mode, 12> MODES {
     Mode::neutral,
     Mode::centred,
     Mode::panned,
@@ -62,6 +66,8 @@ constexpr std::array<Mode, 10> MODES {
     Mode::narrowed,
     Mode::recoveryPartial,
     Mode::recoveryAll,
+    Mode::fullBandCentred,
+    Mode::fullBandPanned,
 };
 
 /// A zero fixed size selects the irregular block sequence.
@@ -209,7 +215,7 @@ void configureProcessor(ImageControlProcessor& processor, const Mode mode, const
         setParameter(
             processor, sideGainParameterId(band), neutral ? 0.0F : juce::Decibels::gainToDecibels(SIDE_GAINS[band])
         );
-        const bool pan = mode != Mode::neutral && mode != Mode::centred;
+        const bool pan = mode != Mode::neutral && mode != Mode::centred && mode != Mode::fullBandCentred;
         setParameter(processor, panParameterId(band), pan ? PANS[band] * PAN_MAX_PERCENT : 0.0F);
         const bool solo = (mode == Mode::solo || mode == Mode::soloDelta) && band == 1;
         setParameter(processor, soloParameterId(band), solo ? 1.0F : 0.0F);
@@ -218,6 +224,11 @@ void configureProcessor(ImageControlProcessor& processor, const Mode mode, const
     setParameter(processor, BYPASS_ID, mode == Mode::bypass ? 1.0F : 0.0F);
     setParameter(processor, DELTA_ID, mode == Mode::delta || mode == Mode::soloDelta ? 1.0F : 0.0F);
     setParameter(processor, MONO_ID, mode == Mode::mono ? 1.0F : 0.0F);
+    // The full-band modes keep the band workload and add the stage, which needs the panned path's conversion.
+    const bool fullBand = mode == Mode::fullBandCentred || mode == Mode::fullBandPanned;
+    setParameter(processor, FULL_MID_ID, fullBand ? FULL_BAND_MID_DB : 0.0F);
+    setParameter(processor, FULL_SIDE_ID, fullBand ? FULL_BAND_SIDE_DB : 0.0F);
+    setParameter(processor, FULL_WIDTH_ID, fullBand ? FULL_BAND_WIDTH : 1.0F);
     processor.setCorrelationEnabled(meters);
 }
 
@@ -594,6 +605,10 @@ std::string_view modeName(const Mode mode)
             return "solo";
         case Mode::soloDelta:
             return "solo-delta";
+        case Mode::fullBandCentred:
+            return "full-band-centred";
+        case Mode::fullBandPanned:
+            return "full-band-panned";
     }
     throw std::logic_error("Unknown processing mode");
 }

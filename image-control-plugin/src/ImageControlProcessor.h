@@ -48,6 +48,12 @@ struct ProcessingControlValues final {
     BandRecoveries recoveries {};
     /// Solo switches before their combined audible-band conversion.
     BandSolos solos {};
+    /// Full-band Mid gain, in dB for raw controls and linear amplitude for converted targets.
+    float fullMid {0.0F};
+    /// Full-band Side gain, in dB for raw controls and linear amplitude for converted targets.
+    float fullSide {0.0F};
+    /// Full-band Width multiplier.
+    float fullWidth {1.0F};
     /// Output gain, in dB for raw controls and linear amplitude for converted targets.
     float output {0.0F};
     /// Effective Delta switch.
@@ -218,6 +224,12 @@ private:
     std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> soloValues;
     /// Raw Width values, owned by the parameter tree and valid for this processor's lifetime.
     std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> widthValues;
+    /// Raw full-band Mid gain, owned by the parameter tree and valid for this processor's lifetime.
+    std::atomic<float>& fullMidValue;
+    /// Raw full-band Side gain, owned by the parameter tree and valid for this processor's lifetime.
+    std::atomic<float>& fullSideValue;
+    /// Raw full-band Width, owned by the parameter tree and valid for this processor's lifetime.
+    std::atomic<float>& fullWidthValue;
     /// Raw output gain, owned by the parameter tree and valid for this processor's lifetime.
     std::atomic<float>& outputGainValue;
     /// Raw bypass value, owned by the parameter tree and valid for this processor's lifetime.

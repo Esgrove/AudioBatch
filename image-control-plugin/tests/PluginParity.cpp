@@ -189,38 +189,6 @@ std::unique_ptr<juce::AudioPluginInstance> load(
     return instance;
 }
 
-/// Discovers all names once per instance, asserts a one-to-one 31-control map, and retains no nullable parameters.
-ParameterMap mapParameters(
-    const juce::AudioPluginInstance& instance,
-    const std::vector<ParameterSpec>& specs,
-    const bool rust
-)
-{
-    require(instance.getParameters().size() == PARAMETER_COUNT, "Expected exactly 31 exposed sound parameters");
-    ParameterMap result;
-    for (const auto& spec : specs) {
-        const auto& name = rust ? spec.rustName : spec.cppName;
-        int matches = 0;
-        for (auto* parameter : instance.getParameters()) {
-            if (parameter->getName(100).toStdString() == name) {
-                result.emplace_back(*parameter);
-                ++matches;
-            }
-        }
-        require(matches == 1, fmt::format("Expected one parameter named {}", name));
-    }
-    return result;
-}
-
-/// Produces unambiguous host text, avoiding any assumed normalized-to-plain range for hosted parameters.
-juce::String targetText(const ParameterSpec& spec, const double value)
-{
-    if (spec.kind == Kind::toggle) {
-        return value >= 0.5 ? "On" : "Off";
-    }
-    return {value, 6};
-}
-
 /// Parses the actual readback independently, including both implementations' units and muted gain spelling.
 double readPlain(const juce::String& text, const Kind kind)
 {
@@ -245,6 +213,59 @@ double readPlain(const juce::String& text, const Kind kind)
         result = -std::abs(result);
     }
     return result;
+}
+
+/// Discovers all names once per instance, asserts a one-to-one 31-control map, and retains no nullable parameters.
+/// The C++ plugin also exposes full-band controls without a Rust counterpart,
+/// which must exist once each and stay at their neutral defaults, so they cannot change the compared sound.
+ParameterMap mapParameters(
+    const juce::AudioPluginInstance& instance,
+    const std::vector<ParameterSpec>& specs,
+    const bool rust
+)
+{
+    const int expected = PARAMETER_COUNT + (rust ? 0 : static_cast<int>(CPP_ONLY_PARAMETERS.size()));
+    require(
+        instance.getParameters().size() == expected, fmt::format("Expected exactly {} exposed parameters", expected)
+    );
+    if (!rust) {
+        for (const auto& extra : CPP_ONLY_PARAMETERS) {
+            int matches = 0;
+            for (auto* parameter : instance.getParameters()) {
+                if (parameter->getName(100).toStdString() == extra.name) {
+                    const auto plain = readPlain(parameter->getCurrentValueAsText(), Kind::gain);
+                    require(
+                        std::abs(plain - extra.neutral) < 1.0e-6,
+                        fmt::format("{} is not at its neutral default", extra.name)
+                    );
+                    ++matches;
+                }
+            }
+            require(matches == 1, fmt::format("Expected one parameter named {}", extra.name));
+        }
+    }
+    ParameterMap result;
+    for (const auto& spec : specs) {
+        const auto& name = rust ? spec.rustName : spec.cppName;
+        int matches = 0;
+        for (auto* parameter : instance.getParameters()) {
+            if (parameter->getName(100).toStdString() == name) {
+                result.emplace_back(*parameter);
+                ++matches;
+            }
+        }
+        require(matches == 1, fmt::format("Expected one parameter named {}", name));
+    }
+    return result;
+}
+
+/// Produces unambiguous host text, avoiding any assumed normalized-to-plain range for hosted parameters.
+juce::String targetText(const ParameterSpec& spec, const double value)
+{
+    if (spec.kind == Kind::toggle) {
+        return value >= 0.5 ? "On" : "Off";
+    }
+    return {value, 6};
 }
 
 /// Applies a value through the real controller and records quantization/domain failures instead of silently clamping.

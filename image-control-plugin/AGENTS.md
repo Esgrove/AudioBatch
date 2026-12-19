@@ -104,7 +104,7 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
 
 - **Parameter ids and version hints are persistence and automation contracts.**
   Never rename, remove, reorder, or re-hint an existing parameter.
-  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 8,
+  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 9,
   and give it a default that keeps older projects sounding the same.
 - **Every parameter is a `FiniteParameter`.**
   It rejects non-finite values and invalid text while keeping the previous value.

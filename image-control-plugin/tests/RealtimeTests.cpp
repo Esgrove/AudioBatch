@@ -134,7 +134,8 @@ void setPlain(ImageControlProcessor& processor, const juce::String& identifier, 
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
 }
 
-/// Activates gain conversion, recovery, panning, Width, solos, and output gain before a cold callback.
+/// Activates gain conversion, recovery, panning, Width, solos, the full-band stage, and output gain
+/// before a cold callback.
 void activate(ImageControlProcessor& processor)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
@@ -145,6 +146,9 @@ void activate(ImageControlProcessor& processor)
         setPlain(processor, recoverParameterId(band), 75.0F);
     }
     setPlain(processor, soloParameterId(1), 1.0F);
+    setPlain(processor, FULL_MID_ID, -1.0F);
+    setPlain(processor, FULL_SIDE_ID, 1.5F);
+    setPlain(processor, FULL_WIDTH_ID, 0.8F);
     setPlain(processor, OUTPUT_GAIN_ID, -2.0F);
 }
 

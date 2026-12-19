@@ -88,6 +88,7 @@ public:
     void setCorrelationEnabled(bool enabled) noexcept;
     void setCrossovers(const Crossovers& crossovers, bool offline);
     void setDelta(bool delta);
+    void setFullBand(float midGain, float sideGain, float width);
     void setGains(const BandGains& midGains, const BandGains& sideGains, float outputGain);
     void setPans(const BandPans& pans);
     void setRecoveries(const BandRecoveries& recoveries);
@@ -99,6 +100,7 @@ private:
 
     [[nodiscard]] bool isCentred() const;
     [[nodiscard]] bool isDeltaSettled(float target) const;
+    [[nodiscard]] bool isFullBandNeutral() const;
     [[nodiscard]] bool isNeutral() const;
     [[nodiscard]] bool isRecoveryActive() const;
     [[nodiscard]] bool isUnsoloed() const;
@@ -186,6 +188,10 @@ private:
     std::array<SmoothedGain, BAND_COUNT> widthSmoothers;
     /// Amount of narrowed Side to phase-rotate into Mid, from zero to RECOVER_MAX.
     std::array<SmoothedGain, BAND_COUNT> recoverySmoothers;
+    /// Glide of the full-band Mid gain applied to the band sum.
+    SmoothedGain fullBandMidSmoother;
+    /// Glide of the full-band Side gain times the full-band Width, applied to the band sum.
+    SmoothedGain fullBandSideSmoother;
     /// Glide of the output gain.
     SmoothedGain outputGainSmoother;
     /// Glide of the delta mix, from 0 for the processed output to 1 for the output minus the delayed input.

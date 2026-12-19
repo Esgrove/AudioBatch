@@ -52,6 +52,16 @@ bool isSettledAtUnity(const SmoothedGain& gain)
     return !gain.isSmoothing() && juce::approximatelyEqual(gain.getCurrentValue(), 1.0F);
 }
 
+/// Applies the full-band Mid and Side gains to one summed stereo sample.
+/// Converting a panned sum to Mid/Side and back is not bit-exact, so callers skip it while the stage is neutral.
+void applyFullBand(float& left, float& right, const float midGain, const float sideGain)
+{
+    const float mid = (left + right) * 0.5F * midGain;
+    const float side = (left - right) * 0.5F * sideGain;
+    left = mid + side;
+    right = mid - side;
+}
+
 /// Compares raw crossover values without treating nearby automation as an unchanged request.
 bool exactCrossovers(const Crossovers& first, const Crossovers& second)
 {
@@ -192,6 +202,8 @@ MultibandImager::MultibandImager()
     for (auto& recovery : recoverySmoothers) {
         recovery.setCurrentAndTargetValue(0.0F);
     }
+    fullBandMidSmoother.setCurrentAndTargetValue(1.0F);
+    fullBandSideSmoother.setCurrentAndTargetValue(1.0F);
     outputGainSmoother.setCurrentAndTargetValue(1.0F);
     deltaSmoother.setCurrentAndTargetValue(0.0F);
 }
@@ -315,6 +327,10 @@ void MultibandImager::prepare(const double newSampleRate, const int newChannelCo
         recovery.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
         recovery.setCurrentAndTargetValue(recovery.getTargetValue());
     }
+    for (auto* fullBand : {&fullBandMidSmoother, &fullBandSideSmoother}) {
+        fullBand->reset(sampleRate, GAIN_SMOOTHING_SECONDS);
+        fullBand->setCurrentAndTargetValue(fullBand->getTargetValue());
+    }
     outputGainSmoother.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
     outputGainSmoother.setCurrentAndTargetValue(outputGainSmoother.getTargetValue());
     deltaSmoother.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
@@ -373,6 +389,8 @@ void MultibandImager::reset() noexcept
     for (auto& solo : soloSmoothers) {
         solo.setCurrentAndTargetValue(solo.getTargetValue());
     }
+    fullBandMidSmoother.setCurrentAndTargetValue(fullBandMidSmoother.getTargetValue());
+    fullBandSideSmoother.setCurrentAndTargetValue(fullBandSideSmoother.getTargetValue());
     outputGainSmoother.setCurrentAndTargetValue(outputGainSmoother.getTargetValue());
     deltaSmoother.setCurrentAndTargetValue(deltaSmoother.getTargetValue());
 }
@@ -428,6 +446,17 @@ void MultibandImager::setCrossovers(const Crossovers& crossovers, const bool off
 void MultibandImager::setDelta(const bool delta)
 {
     deltaSmoother.setTargetValueAfter(delta ? 1.0F : 0.0F, blockPosition);
+}
+
+/// Sets the linear full-band Mid gain, Side gain, and Width that act on the band sum before output gain and Delta.
+/// Side and Width both scale the summed Side, so they glide as one product over GAIN_SMOOTHING_SECONDS.
+/// Non-finite values fall back to unity, and Width is clamped to its parameter range.
+void MultibandImager::setFullBand(const float midGain, const float sideGain, const float width)
+{
+    const float clampedWidth = std::isfinite(width) ? std::clamp(width, 0.0F, WIDTH_MAX) : 1.0F;
+    const float sideTarget = (std::isfinite(sideGain) ? sideGain : 1.0F) * clampedWidth;
+    fullBandMidSmoother.setTargetValueAfter(std::isfinite(midGain) ? midGain : 1.0F, blockPosition);
+    fullBandSideSmoother.setTargetValueAfter(sideTarget, blockPosition);
 }
 
 /// Sets the linear target gains of the mid and side of each band and of the output.
@@ -547,12 +576,18 @@ bool MultibandImager::isDeltaSettled(const float target) const
     return !deltaSmoother.isSmoothing() && juce::exactlyEqual(deltaSmoother.getCurrentValue(), target);
 }
 
+/// Returns whether the full-band stage has settled at unity, ignoring its Side for mono input.
+bool MultibandImager::isFullBandNeutral() const
+{
+    return isSettledAtUnity(fullBandMidSmoother) && (channelCount == 1 || isSettledAtUnity(fullBandSideSmoother));
+}
+
 /// Returns whether every audible control is neutral, ignoring Side, Width, Recover, and Pan for mono input.
 /// Recover has no contribution at settled unity Width, so its amount does not prevent exact stereo pass-through.
 bool MultibandImager::isNeutral() const
 {
     return std::ranges::all_of(midGainSmoothers, isSettledAtUnity) && isSettledAtUnity(outputGainSmoother)
-        && isUnsoloed()
+        && isUnsoloed() && isFullBandNeutral()
         && (channelCount == 1
             || (std::ranges::all_of(sideGainSmoothers, isSettledAtUnity)
                 && std::ranges::all_of(widthSmoothers, isSettledAtUnity) && isCentred()));
@@ -667,8 +702,8 @@ void MultibandImager::mixPartition(const int channels)
     }
     const bool anySmoothing = anyBandSmoothing(midGainSmoothers) || anyBandSmoothing(sideGainSmoothers)
         || anyBandSmoothing(widthSmoothers) || (recovering && anyBandSmoothing(recoverySmoothers))
-        || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers) || outputGainSmoother.isSmoothing()
-        || deltaSmoother.isSmoothing();
+        || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers) || fullBandMidSmoother.isSmoothing()
+        || fullBandSideSmoother.isSmoothing() || outputGainSmoother.isSmoothing() || deltaSmoother.isSmoothing();
     if (anySmoothing) {
         mixSmoothingPartition(stereo, centred, unsoloed, recovering, needsSoloDry);
         return;
@@ -714,10 +749,13 @@ void MultibandImager::mixSettledMonoPartition(
 {
     const auto delayedLeft = channelSamples(delayedBlock, 0);
     const auto outputLeft = channelSamples(outputBlock, 0);
+    // Mono input has no Side, so only the full-band Mid acts. Multiplying by its unity value is exact.
+    const float fullBandMid = fullBandMidSmoother.getCurrentValue();
     for (std::size_t sample = 0; sample < outputLeft.size(); ++sample) {
         const float dry
             = needsSoloDry ? sumBands(solos, midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
-        outputLeft[sample] = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * outputGain - delta * dry;
+        outputLeft[sample]
+            = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain - delta * dry;
     }
 }
 
@@ -739,6 +777,9 @@ void MultibandImager::mixSettledStereoPartition(
     const auto delayedRight = channelSamples(delayedBlock, 1);
     const auto outputLeft = channelSamples(outputBlock, 0);
     const auto outputRight = channelSamples(outputBlock, 1);
+    const float fullBandMid = fullBandMidSmoother.getCurrentValue();
+    const float fullBandSide = fullBandSideSmoother.getCurrentValue();
+    const bool fullBandActive = !isFullBandNeutral();
     if (centred) {
         for (std::size_t sample = 0; sample < outputLeft.size(); ++sample) {
             const float delayedMid = (delayedLeft[sample] + delayedRight[sample]) * 0.5F;
@@ -753,8 +794,9 @@ void MultibandImager::mixSettledStereoPartition(
             }
             const float recoveredMid
                 = recoveredMidSum(recovering, recoveryGains, quadratureLowpassed, quadratureFull, sample);
-            const float mid = sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid;
-            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide);
+            // The centred sum is already Mid and Side, and multiplying by unity full-band gains is exact.
+            const float mid = (sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
+            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide) * fullBandSide;
             outputLeft[sample] = (mid + side) * outputGain - delta * dryLeft;
             outputRight[sample] = (mid - side) * outputGain - delta * dryRight;
         }
@@ -787,6 +829,9 @@ void MultibandImager::mixSettledStereoPartition(
             left += bandLeft * (1.0F - toRight) + bandRight * toLeft;
             right += bandRight * (1.0F - toLeft) + bandLeft * toRight;
         }
+        if (fullBandActive) {
+            applyFullBand(left, right, fullBandMid, fullBandSide);
+        }
         outputLeft[sample] = left * outputGain - delta * dryLeft;
         outputRight[sample] = right * outputGain - delta * dryRight;
     }
@@ -810,6 +855,8 @@ void MultibandImager::mixSmoothingPartition(
     BandGains recoveryGains {};
     BandGains solos {};
     BandPans pans {};
+    // A panned sum skips the full-band conversion only while the stage stays at unity for the whole partition.
+    const bool fullBandActive = !isFullBandNeutral();
     for (std::size_t sample = 0; sample < outputLeft.size(); ++sample) {
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
             midGains[band] = midGainSmoothers[band].getNextValue();
@@ -824,13 +871,16 @@ void MultibandImager::mixSmoothingPartition(
         if (!unsoloed) {
             applySoloGains(midGains, sideGains, recoveryGains, solos);
         }
+        const float fullBandMid = fullBandMidSmoother.getNextValue();
+        const float fullBandSide = fullBandSideSmoother.getNextValue();
         const float outputGain = outputGainSmoother.getNextValue();
         const float delta = deltaSmoother.getNextValue();
         if (!stereo) {
             const float dry
                 = needsSoloDry ? sumBands(solos, midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
             outputLeft[sample]
-                = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * outputGain - delta * dry;
+                = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain
+                - delta * dry;
             continue;
         }
         const float delayedMid = (delayedLeft[sample] + delayedRight[sample]) * 0.5F;
@@ -847,8 +897,9 @@ void MultibandImager::mixSmoothingPartition(
         if (centred) {
             const float recoveredMid
                 = recoveredMidSum(recovering, recoveryGains, quadratureLowpassed, quadratureFull, sample);
-            const float mid = sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid;
-            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide);
+            // The centred sum is already Mid and Side, and multiplying by unity full-band gains is exact.
+            const float mid = (sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
+            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide) * fullBandSide;
             outputLeft[sample] = (mid + side) * outputGain - delta * dryLeft;
             outputRight[sample] = (mid - side) * outputGain - delta * dryRight;
             continue;
@@ -869,6 +920,9 @@ void MultibandImager::mixSmoothingPartition(
             const float toLeft = std::max(-pans[band], 0.0F);
             left += bandLeft * (1.0F - toRight) + bandRight * toLeft;
             right += bandRight * (1.0F - toLeft) + bandLeft * toRight;
+        }
+        if (fullBandActive) {
+            applyFullBand(left, right, fullBandMid, fullBandSide);
         }
         outputLeft[sample] = left * outputGain - delta * dryLeft;
         outputRight[sample] = right * outputGain - delta * dryRight;
@@ -990,6 +1044,7 @@ void MultibandImager::copyNeutralPartition()
         for (auto& pan : panSmoothers) {
             pan.skip(PARTITION_SIZE);
         }
+        fullBandSideSmoother.skip(PARTITION_SIZE);
     }
     for (auto& recovery : recoverySmoothers) {
         recovery.skip(PARTITION_SIZE);

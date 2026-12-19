@@ -330,7 +330,7 @@ TEST(HostContracts, WidthAndRecoverAppendAfterEveryExistingParameterWithStableMe
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 31);
+    ASSERT_EQ(hostParameters.size(), 34);
     EXPECT_EQ(hostParameters[19], processor.getParameters().getParameter(OUTPUT_GAIN_ID));
     EXPECT_EQ(hostParameters[20], processor.getParameters().getParameter(BYPASS_ID));
     EXPECT_EQ(hostParameters[21], processor.getParameters().getParameter(DELTA_ID));
@@ -405,6 +405,61 @@ TEST(HostContracts, StatesWithoutWidthAndRecoverRestoreNeutralDefaultsRatherThan
     }
     EXPECT_NEAR(plainValue(*processor.getParameters().getParameter(midGainParameterId(0))), -12.0F, 0.01F);
     EXPECT_NEAR(plainValue(*processor.getParameters().getParameter(sideGainParameterId(0))), 6.0F, 0.01F);
+}
+
+TEST(HostContracts, FullBandParametersAppendAfterRecoverWithStableMetadata)
+{
+    ImageControlProcessor processor;
+    const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
+    ASSERT_EQ(hostParameters.size(), 34);
+    const std::array<const char*, 3> ids {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID};
+    const std::array<const char*, 3> names {"Full Band: Mid", "Full Band: Side", "Full Band: Width"};
+    for (std::size_t index = 0; index < ids.size(); ++index) {
+        auto* parameter = processor.getParameters().getParameter(ids.at(index));
+        ASSERT_NE(parameter, nullptr);
+        EXPECT_EQ(hostParameters[31 + static_cast<int>(index)], parameter);
+        EXPECT_EQ(parameter->getVersionHint(), 8);
+        EXPECT_EQ(parameter->getName(100), names.at(index));
+        EXPECT_TRUE(parameter->isAutomatable());
+        EXPECT_FALSE(parameter->isBoolean());
+    }
+    for (const auto* gainId : {FULL_MID_ID, FULL_SIDE_ID}) {
+        const auto* gain = processor.getParameters().getParameter(gainId);
+        EXPECT_FLOAT_EQ(gain->getNormalisableRange().start, BAND_GAIN_MIN_DB);
+        EXPECT_FLOAT_EQ(gain->getNormalisableRange().end, BAND_GAIN_MAX_DB);
+        EXPECT_FLOAT_EQ(gain->convertFrom0to1(gain->getDefaultValue()), 0.0F);
+        EXPECT_EQ(gain->getLabel(), "dB");
+    }
+    const auto* width = processor.getParameters().getParameter(FULL_WIDTH_ID);
+    EXPECT_FLOAT_EQ(width->getNormalisableRange().start, 0.0F);
+    EXPECT_FLOAT_EQ(width->getNormalisableRange().end, WIDTH_MAX);
+    EXPECT_FLOAT_EQ(width->getNormalisableRange().interval, 0.01F);
+    EXPECT_FLOAT_EQ(width->convertFrom0to1(width->getDefaultValue()), 1.0F);
+    EXPECT_EQ(width->getCurrentValueAsText(), "1.00");
+}
+
+TEST(HostContracts, StatesWithoutFullBandRestoreNeutralDefaultsRatherThanCurrentEdits)
+{
+    ImageControlProcessor processor;
+    setPlain(processor, midGainParameterId(2), -9.0F);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    ASSERT_NE(xml, nullptr);
+    for (const auto* parameterId : {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID}) {
+        auto* child = xml->getChildByAttribute("id", parameterId);
+        ASSERT_NE(child, nullptr);
+        xml->removeChildElement(child, true);
+    }
+    juce::AudioProcessor::copyXmlToBinary(*xml, state);
+    setPlain(processor, FULL_MID_ID, -12.0F);
+    setPlain(processor, FULL_SIDE_ID, 6.0F);
+    setPlain(processor, FULL_WIDTH_ID, 0.0F);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_MID_ID)), 0.0F);
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_SIDE_ID)), 0.0F);
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_WIDTH_ID)), 1.0F);
+    EXPECT_NEAR(plainValue(*processor.getParameters().getParameter(midGainParameterId(2))), -9.0F, 0.01F);
 }
 
 TEST(Mono, FoldsAfterAllBandProcessingSolosOutputGainAndDelta)

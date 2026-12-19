@@ -13,6 +13,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
   Width 0 removes Side, 1 leaves it unchanged, and 2 doubles it after the source trim.
   Recover defaults to 0% and adds a quadrature-rotated share of removed Side to Mid only below Width 1.
 - Per-band Pan, applied after Width/Recover, so even a narrowed band can be placed to one side.
+- Full-band Mid, Side, and Width on the band sum, before output gain and Delta.
 - Combinable band solos, output gain, Delta monitoring, click-free bypass, and automatable Mono output.
 - A spatial spectrogram for inspecting the input or processed output, with optional per-band correlation meters.
 - Plugin-local undo/redo, persistent A/B comparisons, and a portable user preset library.
@@ -25,6 +26,7 @@ Recover sits beneath Width, ranges up to 200% in whole-percent steps, and uses a
 Side Off prevents recovery, while Mid Off leaves recovered content audible.
 Width remains editable with Mid Off, and Link affects only gain edits.
 Older states retain their existing gains with Width 1 and Recover Off, without a gain-derived migration.
+Older states, presets, and A/B slots load with the full-band controls at 0 dB and Width 1.
 See [Parameters.h](src/Parameters.h) for parameter ids, ranges, and defaults.
 
 ## Editing and presets
@@ -44,7 +46,7 @@ Compact controls give their space to the spectrogram without resizing its window
 
 A and B hold independently editable sound settings, with a copy action for the other slot.
 Both slots and the selected slot are saved with the host project.
-A/B and presets recall crossovers, Mid, Side, Width, Recover, Pan, output gain, and Mono.
+A/B and presets recall crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, and Mono.
 Solo, Delta, Bypass, Link, and display preferences stay unchanged.
 Switching A/B, copying a slot, and loading a preset each form one undo step.
 
@@ -123,7 +125,7 @@ Mid gain edits follow the band's Link setting, while Side gain edits leave Mid u
 
 Linear-phase crossovers split the signal into complementary bands that sum back to the delayed input.
 At neutral settings the output is the input delayed by the plugin latency, bit for bit.
-Gain, Width, Recover, pan, solo, Delta, Mono, and bypass changes are smoothed to avoid clicks.
+Gain, Width, Recover, pan, solo, full-band, Delta, Mono, and bypass changes are smoothed to avoid clicks.
 Crossover filters are redesigned off the audio thread and crossfaded into place.
 
 Delta monitors only what the processing changes, with the dry reference aligned to the output.
@@ -148,7 +150,7 @@ The plugin reports this to the host for compensation,
 making it better suited to mixing and offline processing than latency-sensitive live monitoring.
 Exact filter lengths and convolution details are in [CrossoverDesign.h](src/dsp/CrossoverDesign.h)
 and [PartitionedConvolver.h](src/dsp/PartitionedConvolver.h).
-[ImagerTests.cpp](tests/ImagerTests.cpp), [RecoveryTests.cpp](tests/RecoveryTests.cpp),
+[ImagerTests.cpp](tests/ImagerTests.cpp), [RecoveryTests.cpp](tests/RecoveryTests.cpp), [FullBandTests.cpp](tests/FullBandTests.cpp),
 and [ProcessorTests.cpp](tests/ProcessorTests.cpp) cover transparency and processing behavior.
 The [recovery DSP section](ARCHITECTURE.md#finite-quadrature-recovery) explains the filter design and its limitations.
 

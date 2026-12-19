@@ -46,6 +46,8 @@ constexpr int MONO_PARAMETER_VERSION {5};
 constexpr int WIDTH_PARAMETER_VERSION {6};
 /// Version hint of the Recover parameters, appended after every Width parameter.
 constexpr int RECOVER_PARAMETER_VERSION {7};
+/// Version hint of the full-band Mid, Side, and Width parameters, appended after every Recover parameter.
+constexpr int FULL_BAND_PARAMETER_VERSION {8};
 /// Step of the independent linear side multiplier.
 constexpr float WIDTH_STEP {0.01F};
 /// Step of the host-facing recovery amount, in percent.
@@ -339,16 +341,17 @@ float gainFromDecibels(const float decibels, const float minusInfinityDecibels)
     return juce::Decibels::decibelsToGain(decibels, minusInfinityDecibels);
 }
 
-/// Creates a gain parameter in dB with a 0 dB default.
+/// Creates a gain parameter in dB with a 0 dB default and the given host version hint.
 std::unique_ptr<FiniteParameter> makeGainParameter(
     const juce::String& parameterId,
     const juce::String& name,
     const float minDecibels,
-    const float maxDecibels
+    const float maxDecibels,
+    const int version = PARAMETER_VERSION
 )
 {
     return std::make_unique<FiniteParameter>(
-        juce::ParameterID {parameterId, PARAMETER_VERSION},
+        juce::ParameterID {parameterId, version},
         name,
         gainRange(minDecibels, maxDecibels),
         0.0F,
@@ -456,6 +459,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             )
         );
     }
+    layout.add(
+        makeGainParameter(
+            FULL_MID_ID, "Full Band: Mid", BAND_GAIN_MIN_DB, BAND_GAIN_MAX_DB, FULL_BAND_PARAMETER_VERSION
+        ),
+        makeGainParameter(
+            FULL_SIDE_ID, "Full Band: Side", BAND_GAIN_MIN_DB, BAND_GAIN_MAX_DB, FULL_BAND_PARAMETER_VERSION
+        ),
+        std::make_unique<FiniteParameter>(
+            juce::ParameterID {FULL_WIDTH_ID, FULL_BAND_PARAMETER_VERSION},
+            "Full Band: Width",
+            juce::NormalisableRange<float>(0.0F, WIDTH_MAX, WIDTH_STEP),
+            1.0F,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction(formatWidthValue),
+            ParameterKind::width
+        )
+    );
     return layout;
 }
 

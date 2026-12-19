@@ -216,6 +216,9 @@ ImageControlProcessor::ImageControlProcessor() :
     sideGainValues(getRawValues(parameters, sideGainParameterId, std::make_index_sequence<BAND_COUNT> {})),
     soloValues(getRawValues(parameters, soloParameterId, std::make_index_sequence<BAND_COUNT> {})),
     widthValues(getRawValues(parameters, widthParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    fullMidValue(getRawValue(parameters, FULL_MID_ID)),
+    fullSideValue(getRawValue(parameters, FULL_SIDE_ID)),
+    fullWidthValue(getRawValue(parameters, FULL_WIDTH_ID)),
     outputGainValue(getRawValue(parameters, OUTPUT_GAIN_ID)),
     bypassValue(getRawValue(parameters, BYPASS_ID)),
     deltaValue(getRawValue(parameters, DELTA_ID)),
@@ -822,9 +825,13 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
             raw.widths[band] = widthValues[band].get().load(std::memory_order_relaxed);
             raw.recoveries[band] = recoverValues[band].get().load(std::memory_order_relaxed);
         }
+        raw.fullMid = fullMidValue.load(std::memory_order_relaxed);
+        raw.fullSide = fullSideValue.load(std::memory_order_relaxed);
+        raw.fullWidth = fullWidthValue.load(std::memory_order_relaxed);
         raw.output = outputGainValue.load(std::memory_order_relaxed);
         raw.delta = deltaValue.load(std::memory_order_relaxed) >= 0.5F;
     }
+    bool fullBandChanged = false;
     bool gainsChanged = false;
     bool pansChanged = false;
     bool widthsChanged = false;
@@ -868,6 +875,27 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
             recoveryScale
         );
     }
+    fullBandChanged |= updateCachedControl(
+        raw.fullMid,
+        cachedRawControls.fullMid,
+        cachedProcessingTargets.fullMid,
+        processingControlsValid,
+        bandGainFromDecibels
+    );
+    fullBandChanged |= updateCachedControl(
+        raw.fullSide,
+        cachedRawControls.fullSide,
+        cachedProcessingTargets.fullSide,
+        processingControlsValid,
+        bandGainFromDecibels
+    );
+    fullBandChanged |= updateCachedControl(
+        raw.fullWidth,
+        cachedRawControls.fullWidth,
+        cachedProcessingTargets.fullWidth,
+        processingControlsValid,
+        unchangedScale
+    );
     gainsChanged |= updateCachedControl(
         raw.output,
         cachedRawControls.output,
@@ -877,6 +905,11 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
     );
     if (gainsChanged) {
         imager.setGains(cachedProcessingTargets.mid, cachedProcessingTargets.side, cachedProcessingTargets.output);
+    }
+    if (fullBandChanged) {
+        imager.setFullBand(
+            cachedProcessingTargets.fullMid, cachedProcessingTargets.fullSide, cachedProcessingTargets.fullWidth
+        );
     }
     if (pansChanged) {
         imager.setPans(cachedProcessingTargets.pans);

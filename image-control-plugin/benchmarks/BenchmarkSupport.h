@@ -34,6 +34,8 @@ enum class Mode : std::uint8_t {
     recoveryAll,
     solo,
     soloDelta,
+    fullBandCentred,
+    fullBandPanned,
 };
 
 /// The settled pointer state selects which software overlay paths are exercised without a desktop peer.

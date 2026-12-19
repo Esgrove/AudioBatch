@@ -21,7 +21,9 @@ namespace esgrove::image_control
 namespace
 {
 /// Version and identity of the portable sound format, independent of host state XML.
-constexpr int SOUND_STATE_VERSION {1};
+constexpr int SOUND_STATE_VERSION {2};
+/// Version of sound states written before the full-band stage, which lack its parameters.
+constexpr int SOUND_STATE_VERSION_WITHOUT_FULL_BAND {1};
 constexpr auto SOUND_STATE_TAG {"SoundState"};
 constexpr auto PLUGIN_IDENTITY {"com.esgrove.imagecontrol"};
 /// Optional host-state siblings have independent version contracts.
@@ -33,6 +35,29 @@ constexpr int UUID_HEX_CHARACTER_COUNT {32};
 /// Comparison slots carry only their index, while provenance slots also carry preset identity and name.
 constexpr int COMPARISON_SLOT_ATTRIBUTE_COUNT {1};
 constexpr int PROVENANCE_SLOT_ATTRIBUTE_COUNT {3};
+
+/// One parameter that a newer sound state version adds, with the value that keeps older sounds unchanged.
+struct AddedSoundParameter final {
+    /// Stable parameter id.
+    const char* id;
+    /// Plain value that makes the parameter neutral.
+    float neutralValue;
+};
+
+/// Full-band parameters that version-one sound states lack, with the unity gains and Width that leave them unchanged.
+constexpr std::array<AddedSoundParameter, 3> FULL_BAND_SOUND_PARAMETERS {
+    {{.id = FULL_MID_ID, .neutralValue = 0.0F},
+     {.id = FULL_SIDE_ID, .neutralValue = 0.0F},
+     {.id = FULL_WIDTH_ID, .neutralValue = 1.0F}}
+};
+
+/// Reports whether a parameter id first appears in version-two sound states.
+bool isFullBandSoundParameter(const juce::String& parameterId)
+{
+    return std::ranges::any_of(FULL_BAND_SOUND_PARAMETERS, [&parameterId](const AddedSoundParameter& added) {
+        return parameterId == added.id;
+    });
+}
 
 /// Finds exactly one root sibling, rejecting duplicates rather than choosing an arbitrary metadata revision.
 const juce::XmlElement* uniqueChild(const juce::XmlElement& root, const juce::String& tag)
@@ -124,14 +149,18 @@ std::unique_ptr<juce::XmlElement> processingStateToXml(const ProcessingSnapshot&
     return xml;
 }
 
-/// Accepts only a complete known sound set in the current format, rejecting duplicates and unknown data.
+/// Accepts only a complete known sound set, rejecting duplicates and unknown data.
 /// Range checks precede float conversion, so a slightly out-of-range double cannot round into the legal range.
+/// A version-one state must be complete without the full-band parameters, which it cannot contain,
+/// and those then take their neutral values, so older presets and comparison slots sound the same.
 std::optional<ProcessingSnapshot> processingStateFromXml(
     const juce::XmlElement& xml,
     const juce::AudioProcessorValueTreeState& parameters
 )
 {
-    if (!xml.hasTagName(SOUND_STATE_TAG) || xml.getStringAttribute("version") != juce::String(SOUND_STATE_VERSION)
+    const auto version = xml.getStringAttribute("version");
+    const bool withoutFullBand = version == juce::String(SOUND_STATE_VERSION_WITHOUT_FULL_BAND);
+    if (!xml.hasTagName(SOUND_STATE_TAG) || (version != juce::String(SOUND_STATE_VERSION) && !withoutFullBand)
         || xml.getStringAttribute("plugin") != PLUGIN_IDENTITY || xml.getNumAttributes() != 2)
     {
         return std::nullopt;
@@ -146,7 +175,9 @@ std::optional<ProcessingSnapshot> processingStateFromXml(
         }
         const auto parameterId = child->getStringAttribute("id");
         const auto value = parseValue(child->getStringAttribute("value"));
-        if (!known.contains(parameterId) || !value.has_value()) {
+        if (!known.contains(parameterId) || !value.has_value()
+            || (withoutFullBand && isFullBandSoundParameter(parameterId)))
+        {
             return std::nullopt;
         }
         const auto* parameter = parameters.getParameter(parameterId);
@@ -158,6 +189,11 @@ std::optional<ProcessingSnapshot> processingStateFromXml(
             || !snapshot.emplace(parameterId, static_cast<float>(*value)).second)
         {
             return std::nullopt;
+        }
+    }
+    if (withoutFullBand) {
+        for (const auto& added : FULL_BAND_SOUND_PARAMETERS) {
+            snapshot.emplace(added.id, added.neutralValue);
         }
     }
     if (snapshot.size() != known.size()) {

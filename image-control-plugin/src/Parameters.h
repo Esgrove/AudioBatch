@@ -70,6 +70,12 @@ constexpr auto BYPASS_ID {"bypass"};
 constexpr auto DELTA_ID {"delta"};
 /// Id of the mono parameter, which folds the final processed output equally into both channels.
 constexpr auto MONO_ID {"mono"};
+/// Id of the full-band Mid gain parameter, applied to the band sum before output gain and Delta.
+constexpr auto FULL_MID_ID {"full_mid"};
+/// Id of the full-band Side gain parameter, applied to the band sum before output gain and Delta.
+constexpr auto FULL_SIDE_ID {"full_side"};
+/// Id of the full-band Width parameter, an independent Side multiplier of the band sum.
+constexpr auto FULL_WIDTH_ID {"full_width"};
 
 /// Name of the editor setting that selects the analyzer tap: true for the output, false for the input.
 constexpr auto ANALYZE_OUTPUT_PROPERTY {"analyzeOutput"};

@@ -87,11 +87,13 @@ Neither worker uses timeout-based forcible termination.
 ## Host parameters and controls
 
 APVTS owns three crossover parameters and each band's Mid, Side, Width, Recover, Pan, and Solo parameters,
-plus output gain, Bypass, Delta, and Mono.
+plus output gain, Bypass, Delta, Mono, and the full-band Mid, Side, and Width.
 Version hints distinguish parameter generations for hosts that use ordering hints, including Audio Unit hosts.
 Existing IDs and version hints are persistence and automation contracts, not refactoring details.
 The Width parameters append with version hint 6 after the existing Mono generation at hint 5,
 then the Recover parameters append with hint 7.
+`full_mid`, `full_side`, and `full_width` append last with hint 8, after every Recover parameter.
+Their gains share the band gain range and default to 0 dB, and Width ranges from 0 to 2 and defaults to 1.
 Width ranges from 0 to 2 and defaults to 1. Recover ranges from 0% to 200% and defaults to 0%.
 `widthParameterId(band)` and `recoverParameterId(band)` name `band1_width` through `band4_width`
 and `band1_recover` through `band4_recover`.
@@ -134,7 +136,10 @@ Gesture ownership is captured at pointer-down so Link changes or teardown cannot
 
 `ProcessingState.*` represents detached plain-unit parameter snapshots using stable IDs.
 Its versioned XML codec validates sound settings before applying them.
-Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, output gain, and Mono.
+Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, and Mono.
+Sound states are version 2.
+Version-1 states must be complete without the full-band parameters, which then load at 0 dB and Width 1,
+so older presets, A/B slots, and provenance baselines keep their sound.
 Solo, Delta, and Bypass remain live audition controls. Editor settings, including Link, stay outside sound snapshots.
 
 `ParameterHistory.*` belongs to the processor, survives editor replacement, and is never serialized.
@@ -207,7 +212,8 @@ $$
 
 Each signal is divided into four complementary bands.
 Source Mid and Side gains are applied before Width/Recover, followed by reconstruction into left and right,
-then per-band Pan and Solo contribution, summation, output gain, Delta, the global Mono fold, and the Post tap.
+then per-band Pan and Solo contribution, summation, the full-band stage, output gain, Delta,
+the global Mono fold, and the Post tap.
 For a band with source trims $g_M$ and $g_S$, Width $w$, and linear Recover $r$,
 
 $$
@@ -241,7 +247,14 @@ Leftward pan mirrors this operation.
 A fully panned shared signal can therefore peak 6 dB higher in the receiving channel.
 The processor neither limits nor clips floating-point output to prevent that boost.
 
-Gain, Width, Recover, Pan, Solo, output gain, Delta, and Mono transitions use linear 20 ms ramps.
+The full-band stage scales the Mid of the band sum by its gain and the Side by its gain times its Width.
+Side and Width glide as one product. Mono input has no Side, so only the full-band Mid acts on it.
+With centred Pans the sum is already Mid and Side, and unity gains multiply exactly.
+A panned sum is converted to Mid and Side only while the stage is away from unity,
+because that round trip is not bit-exact, so neutral full-band settings keep the exact pass-through.
+Delta subtracts the delayed input after the stage, so it carries what the full-band controls change too.
+
+Gain, Width, Recover, Pan, Solo, full-band, output gain, Delta, and Mono transitions use linear 20 ms ramps.
 Preparation and reset read the current parameter targets before settling the imager smoothers,
 so saved recovery applies even to the first FIR pre-ring rather than starting a fresh callback ramp.
 When all Pans are centered, the mixer sums Mid and Side bands separately and reconstructs once.
