@@ -107,11 +107,13 @@ TEST(StereoHistory, SpanChangesReselectRetainedBucketsWithoutClearing)
     const auto& series = history.series(1);
     const std::size_t retained = series.size();
     for (const double span : HISTORY_SPAN_CHOICES) {
-        const std::size_t shown = retained - series.firstIndexWithin(span);
+        const std::size_t shown = retained - series.firstIndexWithin(history.nowSeconds(), span);
         EXPECT_NEAR(static_cast<double>(shown) * HISTORY_BUCKET_SECONDS, span, 2.0 * HISTORY_BUCKET_SECONDS) << span;
         EXPECT_EQ(series.size(), retained);
     }
-    EXPECT_EQ(series.firstIndexWithin(0.0), retained);
+    // The newest bucket still contains the current time, and a time after every bucket selects none.
+    EXPECT_EQ(series.firstIndexWithin(history.nowSeconds(), 0.0), retained - 1);
+    EXPECT_EQ(series.firstIndexWithin(history.nowSeconds() + 1.0, 0.0), retained);
 }
 
 TEST(StereoHistory, InvalidStepsAndExplicitClearsForgetEverything)

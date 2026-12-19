@@ -69,6 +69,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     addAndMakeVisible(titleLabel);
     spectrogramDisclosure.setComponentID("spectrogram-disclosure");
     correlationDisclosure.setComponentID("correlation-disclosure");
+    historyDisclosure.setComponentID("history-disclosure");
     bandControlsDisclosure.setComponentID("band-controls-disclosure");
     bandControlsDisclosure.onClick = [this] {
         auto& state = imageControlProcessor.getEditorState();
@@ -85,8 +86,14 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         state.setProperty(SHOW_BAND_CORRELATION_PROPERTY, !correlationShown, nullptr);
         applyViewSettings();
     };
+    historyDisclosure.onClick = [this] {
+        auto& state = imageControlProcessor.getEditorState();
+        state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, !historyShown, nullptr);
+        applyViewSettings();
+    };
     addAndMakeVisible(spectrogramDisclosure);
     addAndMakeVisible(correlationDisclosure);
+    addAndMakeVisible(historyDisclosure);
     addAndMakeVisible(bandControlsDisclosure);
     configureHeaderIcons();
     undoButton.onClick = [this] {
@@ -192,10 +199,13 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         addAndMakeVisible(*bandStrips.at(band));
         correlationMeters.at(band) = std::make_unique<BandCorrelationMeter>(bandName(band));
         addAndMakeVisible(*correlationMeters.at(band));
+        historyLanes.at(band) = std::make_unique<StereoHistoryLane>(stereoHistory, band, bandName(band));
+        addChildComponent(*historyLanes.at(band));
     }
     addAndMakeVisible(divider);
     spectrogramDisclosure.toFront(false);
     correlationDisclosure.toFront(false);
+    historyDisclosure.toFront(false);
     bandControlsDisclosure.toFront(false);
     addChildComponent(tooltips);
     updateBandRanges();
@@ -209,6 +219,10 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     correlationShown = static_cast<bool>(editorState.getProperty(SHOW_BAND_CORRELATION_PROPERTY, true));
     for (const auto& meter : correlationMeters) {
         meter->setVisible(correlationShown);
+    }
+    historyShown = booleanSetting(editorState, SHOW_STEREO_HISTORY_PROPERTY);
+    for (const auto& lane : historyLanes) {
+        lane->setVisible(historyShown);
     }
 
     restoreSavedLayout();
@@ -310,6 +324,7 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
     for (const auto& meter : correlationMeters) {
         meter->setSmoothedReadout(smoothCorrelationReadout);
     }
+    historySeconds = historySpanSetting(editorState);
     const bool bypassRendering = booleanSetting(editorState, BYPASS_RENDERING_PROPERTY);
     if (shownRenderingBypassed != bypassRendering) {
         shownRenderingBypassed = bypassRendering;
@@ -403,6 +418,7 @@ void ImageControlEditor::updateDisplayDisclosures()
 {
     spectrogramDisclosure.setExpanded(!spectrogramHidden);
     correlationDisclosure.setExpanded(correlationShown);
+    historyDisclosure.setExpanded(historyShown);
     const juce::String bandAction
         = compactBandControls ? "Expand band controls" : "Collapse band controls to Mid, Side, Width, and Pan";
     if (bandControlsDisclosure.getToggleState() == compactBandControls
@@ -416,6 +432,11 @@ void ImageControlEditor::updateDisplayDisclosures()
     const auto pointer = getMouseXYRelative();
     const bool available
         = isShowing() && getLocalBounds().contains(pointer) && juce::Component::getNumCurrentlyModalComponents() == 0;
+    // The collapsed history handle is a text label without a hover triangle.
+    historyDisclosure.setRevealed(
+        available && historyShown
+        && historyDisclosure.getActivationBounds().contains(historyDisclosure.getLocalPoint(this, pointer).toFloat())
+    );
     for (auto* disclosure : {&spectrogramDisclosure, &correlationDisclosure, &bandControlsDisclosure}) {
         if (available) {
             disclosure->setPointerPosition(disclosure->getLocalPoint(this, pointer).toFloat());
@@ -469,10 +490,10 @@ void ImageControlEditor::updateSpectrogramMonitoring()
     }
 }
 
-/// Disables optional metering and clears presentation history synchronously when its view is hidden.
+/// Disables optional metering and clears presentation history synchronously when every view of it is hidden.
 void ImageControlEditor::updateCorrelationMonitoring()
 {
-    const bool enabled = correlationShown && isShowing();
+    const bool enabled = (correlationShown || historyShown) && isShowing();
     if (correlationMonitoringEnabled == enabled) {
         return;
     }
@@ -484,6 +505,43 @@ void ImageControlEditor::updateCorrelationMonitoring()
             if (meter != nullptr) {
                 meter->clearHistory();
             }
+        }
+        stereoHistory.clear();
+        for (const auto& lane : historyLanes) {
+            if (lane != nullptr) {
+                lane->refresh(historySeconds);
+            }
+        }
+    }
+}
+
+/// Feeds the latest correlation and width readings to the shown meters and history lanes,
+/// clearing their presentation history first when the processor's monitoring generation changed.
+/// Runs on the message thread once per display refresh with the seconds since the previous refresh.
+void ImageControlEditor::updateCorrelationDisplays(const double elapsed)
+{
+    if ((!correlationShown && !historyShown) || !isShowing()) {
+        return;
+    }
+    const auto snapshot = imageControlProcessor.getBandCorrelationSnapshot();
+    if (shownCorrelationGeneration != snapshot.generation) {
+        for (const auto& meter : correlationMeters) {
+            meter->clearHistory();
+        }
+        stereoHistory.clear();
+        shownCorrelationGeneration = snapshot.generation;
+    }
+    if (correlationShown) {
+        for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+            correlationMeters.at(band)->setCorrelation(
+                snapshot.readings.at(band), elapsed, analysisSettings.persistenceSeconds
+            );
+        }
+    }
+    if (historyShown) {
+        stereoHistory.push(snapshot.readings, snapshot.widths, snapshot.fullBand, elapsed);
+        for (const auto& lane : historyLanes) {
+            lane->refresh(historySeconds);
         }
     }
 }
@@ -529,25 +587,14 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     }
 
     applyViewSettings();
-    if (correlationShown && isShowing()) {
-        const auto snapshot = imageControlProcessor.getBandCorrelationSnapshot();
-        if (shownCorrelationGeneration != snapshot.generation) {
-            for (const auto& meter : correlationMeters) {
-                meter->clearHistory();
-            }
-            shownCorrelationGeneration = snapshot.generation;
-        }
-        for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-            correlationMeters.at(band)->setCorrelation(
-                snapshot.readings.at(band), elapsed, analysisSettings.persistenceSeconds
-            );
-        }
-    }
+    updateCorrelationDisplays(elapsed);
     spectrogramWorker.wake();
     const double step = std::clamp(elapsed, 0.0, MAX_REFRESH_STEP_SECONDS);
     spectrogram.advance(step);
     tooltips.advance(step);
-    for (auto* disclosure : {&spectrogramDisclosure, &correlationDisclosure, &bandControlsDisclosure}) {
+    for (auto* disclosure :
+         {&spectrogramDisclosure, &correlationDisclosure, &historyDisclosure, &bandControlsDisclosure})
+    {
         disclosure->advance(step);
     }
     const auto mode = renderMode();

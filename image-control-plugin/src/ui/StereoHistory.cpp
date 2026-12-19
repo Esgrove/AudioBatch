@@ -39,15 +39,12 @@ const StereoHistoryBucket& StereoHistorySeries::bucket(const std::size_t index) 
     return buckets.at((begin + index) % CAPACITY);
 }
 
-/// Returns the index of the oldest bucket that overlaps the trailing span ending at the newest bucket's clock.
+/// Returns the index of the oldest bucket that overlaps the trailing span ending at the given clock time,
+/// or size() when none does.
 /// Every span reads the same retained buckets, so changing the span reselects data without clearing it.
-std::size_t StereoHistorySeries::firstIndexWithin(const double spanSeconds) const noexcept
+std::size_t StereoHistorySeries::firstIndexWithin(const double nowSeconds, const double spanSeconds) const noexcept
 {
-    if (count == 0) {
-        return 0;
-    }
-    const auto& newest = buckets[(begin + count - 1) % CAPACITY];
-    const double oldestShown = newest.startSeconds + HISTORY_BUCKET_SECONDS - spanSeconds;
+    const double oldestShown = nowSeconds - spanSeconds;
     std::size_t index = 0;
     while (index < count && buckets[(begin + index) % CAPACITY].startSeconds + HISTORY_BUCKET_SECONDS <= oldestShown) {
         ++index;

@@ -61,6 +61,8 @@ constexpr int CORRELATION_ACTION_HEIGHT {20};
 /// A full-height hover target separates correlation from the controls without covering either.
 constexpr int CONTROLS_ACTION_HEIGHT {12};
 constexpr int SECTION_ACTION_WIDTH {48};
+/// The collapsed history handle fits its label at the right end of the band controls action row.
+constexpr int HISTORY_HANDLE_WIDTH {56};
 
 /// Distributes narrow-header pressure in whole pixels without rounding any slot backwards during resizing.
 void compressHeaderWidths(const std::span<int> widths, const int minimum, int& pressure)
@@ -95,7 +97,7 @@ void ImageControlEditor::restoreSavedLayout()
     const int savedBandSectionHeight = bandSectionHeight;
 
     setResizable(true, true);
-    setResizeLimits(MIN_EDITOR_WIDTH, MIN_EDITOR_HEIGHT, MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+    setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
     bandSectionHeight = savedBandSectionHeight;
     setSize(savedWidth, savedHeight);
     layoutRestored = true;
@@ -248,8 +250,7 @@ void ImageControlEditor::resized()
         spectrogramDisclosure.setBounds(area.removeFromTop(RESTORE_HANDLE_HEIGHT));
         area.removeFromTop(GAP);
     }
-    const int correlationHeight
-        = (correlationShown ? BAND_CORRELATION_HEIGHT : RESTORE_HANDLE_HEIGHT) + CONTROLS_ACTION_HEIGHT;
+    const int correlationHeight = meterRowsHeight();
     int controlsHeight = compactBandControls ? BAND_STRIP_COMPACT_HEIGHT : bandSectionHeight;
     if (!spectrogramHidden) {
         const int maxBandSectionHeight
@@ -283,13 +284,27 @@ void ImageControlEditor::resized()
             correlationArea.getY() - juce::roundToInt(correlationDisclosure.getIndicatorBounds().getY())
         );
     }
-    area.removeFromTop(CONTROLS_ACTION_HEIGHT);
+    auto historyArea = historyShown ? area.removeFromTop(STEREO_HISTORY_HEIGHT) : juce::Rectangle<int> {};
+    auto actionArea = area.removeFromTop(CONTROLS_ACTION_HEIGHT);
+    if (historyShown) {
+        historyDisclosure.setBounds(
+            historyArea.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT).withY(historyArea.getY())
+        );
+        historyDisclosure.setTopLeftPosition(
+            historyDisclosure.getX(),
+            historyArea.getY() - juce::roundToInt(historyDisclosure.getIndicatorBounds().getY())
+        );
+    } else {
+        historyDisclosure.setBounds(actionArea.removeFromRight(HISTORY_HANDLE_WIDTH));
+    }
     const int stripWidth = (area.getWidth() - GAP * static_cast<int>(BAND_COUNT - 1)) / static_cast<int>(BAND_COUNT);
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         bandStrips.at(band)->setBounds(area.removeFromLeft(stripWidth));
         correlationMeters.at(band)->setBounds(correlationArea.removeFromLeft(stripWidth));
+        historyLanes.at(band)->setBounds(historyArea.removeFromLeft(stripWidth));
         area.removeFromLeft(GAP);
         correlationArea.removeFromLeft(GAP);
+        historyArea.removeFromLeft(GAP);
     }
     updateBandHeadingLayout();
     layoutBandControlsDisclosure();
@@ -324,7 +339,22 @@ int ImageControlEditor::compactHeight() const
         + (processingToolbarShown && !processingToolbarInline ? PROCESSING_TOOLBAR_HEIGHT + GAP : 0)
         + RESTORE_HANDLE_HEIGHT + GAP
         + (compactBandControls ? BAND_STRIP_COMPACT_HEIGHT : std::max(bandSectionHeight, BAND_STRIP_MIN_HEIGHT))
-        + (correlationShown ? BAND_CORRELATION_HEIGHT : RESTORE_HANDLE_HEIGHT) + CONTROLS_ACTION_HEIGHT;
+        + meterRowsHeight();
+}
+
+/// Returns the height of the correlation row or its restore handle, the shown history lanes,
+/// and the band controls action row, which together sit above the band strips.
+int ImageControlEditor::meterRowsHeight() const
+{
+    return (correlationShown ? BAND_CORRELATION_HEIGHT : RESTORE_HANDLE_HEIGHT)
+        + (historyShown ? STEREO_HISTORY_HEIGHT : 0) + CONTROLS_ACTION_HEIGHT;
+}
+
+/// Returns the smallest resizable editor height, which grows by the history lanes while they are shown,
+/// so the spectrogram keeps its minimum height above the band strips.
+int ImageControlEditor::minimumEditorHeight() const
+{
+    return MIN_EDITOR_HEIGHT + (historyShown ? STEREO_HISTORY_HEIGHT : 0);
 }
 
 /// Hides the spectrogram and shrinks the editor to the header and the band strips, with only the width resizable,
@@ -347,9 +377,9 @@ void ImageControlEditor::applySpectrogramHidden(const bool hidden)
         setResizeLimits(MIN_EDITOR_WIDTH, height, MAX_EDITOR_WIDTH, height);
         setSize(getWidth(), height);
     } else {
-        setResizeLimits(MIN_EDITOR_WIDTH, MIN_EDITOR_HEIGHT, MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+        setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
         bandSectionHeight = savedBandHeight;
-        setSize(getWidth(), expandedHeight);
+        setSize(getWidth(), std::max(expandedHeight, minimumEditorHeight()));
     }
     // Same size or not, the layout and the background change.
     resized();
@@ -397,6 +427,21 @@ void ImageControlEditor::applyLayoutSettings()
         correlationShown = showCorrelation;
         for (const auto& meter : correlationMeters) {
             meter->setVisible(showCorrelation);
+            if (!showCorrelation) {
+                meter->clearHistory();
+            }
+        }
+    }
+    const bool showHistory = booleanSetting(editorState, SHOW_STEREO_HISTORY_PROPERTY);
+    const bool historyChanged = historyShown != showHistory;
+    if (historyChanged) {
+        historyShown = showHistory;
+        if (!showHistory) {
+            stereoHistory.clear();
+        }
+        for (const auto& lane : historyLanes) {
+            lane->setVisible(showHistory);
+            lane->refresh(historySeconds);
         }
     }
     const bool compact = booleanSetting(editorState, COMPACT_BAND_CONTROLS_PROPERTY);
@@ -421,13 +466,20 @@ void ImageControlEditor::applyLayoutSettings()
     if (shownHidden != hidden) {
         shownHidden = hidden;
         applySpectrogramHidden(hidden);
-    } else if (toolbarChanged || correlationChanged || controlsChanged || maximizedChanged || restored) {
+    } else if (
+        toolbarChanged || correlationChanged || historyChanged || controlsChanged || maximizedChanged || restored
+    )
+    {
         if (hidden) {
             // Compact mode's fixed height follows the visible rows without replacing the saved expanded height.
             const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
             const int height = compactHeight();
             setResizeLimits(MIN_EDITOR_WIDTH, height, MAX_EDITOR_WIDTH, height);
             setSize(getWidth(), height);
+        } else if (historyChanged) {
+            // Showing the lanes grows a window shorter than the raised minimum, and that size is saved.
+            setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+            setSize(getWidth(), std::max(getHeight(), minimumEditorHeight()));
         }
         resized();
         repaint();

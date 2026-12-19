@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -136,6 +137,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(colourLabel, "Colour");
     configureLabel(frequencyLabel, "Frequency scale");
     configureLabel(renderingLabel, "Rendering");
+    configureLabel(historySpanLabel, "History span");
     for (auto* label :
          {
              &appearanceLabel,
@@ -149,6 +151,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &colourLabel,
              &frequencyLabel,
              &renderingLabel,
+             &historySpanLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -157,6 +160,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     const std::array toggles {
         std::pair<juce::ToggleButton*, const char*> {&showFpsButton, SHOW_FPS_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {&showBandCorrelationButton, SHOW_BAND_CORRELATION_PROPERTY},
+        std::pair<juce::ToggleButton*, const char*> {&showStereoHistoryButton, SHOW_STEREO_HISTORY_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {
             &smoothCorrelationReadoutButton, SMOOTH_CORRELATION_READOUT_PROPERTY
         },
@@ -171,6 +175,9 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     }
     showFpsButton.setTooltip("Show the spectrogram refresh rate. This diagnostic does not measure audio performance.");
     showBandCorrelationButton.setTooltip("Show each processed band's correlation, independently of the spectrogram.");
+    showStereoHistoryButton.setTooltip(
+        "Show recent correlation and Side to Mid width of each processed band below the correlation row."
+    );
     smoothCorrelationReadoutButton.setTooltip(
         "Use shared Persistence for correlation numbers. Off shows live numbers, without changing markers or audio."
     );
@@ -195,7 +202,22 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     );
     frequencyChoice.setTooltip("Logarithmic gives equal room to octaves. Mel devotes relatively less room to bass.");
     renderingChoice.setTooltip("Choose individual particles or stacked translucent solid layers with outlines.");
-    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice}) {
+    for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
+        historySpanChoice.addItem(
+            juce::String(juce::roundToInt(HISTORY_SPAN_CHOICES.at(index))) + " s", static_cast<int>(index) + 1
+        );
+    }
+    historySpanChoice.onChange = [this] {
+        const int selected = historySpanChoice.getSelectedId();
+        if (selected >= 1 && selected <= static_cast<int>(HISTORY_SPAN_CHOICES.size())) {
+            state.setProperty(
+                HISTORY_SECONDS_PROPERTY, HISTORY_SPAN_CHOICES.at(static_cast<std::size_t>(selected - 1)), nullptr
+            );
+        }
+    };
+    identifyControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
+    historySpanChoice.setTooltip("How many seconds of correlation and width the history graphs show.");
+    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historySpanChoice}) {
         content.addAndMakeVisible(*choice);
     }
 
@@ -272,7 +294,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     identifyControl(resetAppearanceButton, "resetDisplayAppearance", "Reset display appearance");
     resetAppearanceButton.setTooltip(
         "Reset colours, frequency scale, rendering, contrast, display position, Persistence, "
-        "frame-rate readout, and smooth correlation numbers. "
+        "frame-rate readout, smooth correlation numbers, and history span. "
         "Keep sound, Link, presets, visibility, layout, and stopped analysis."
     );
     resetAppearanceButton.onClick = [this] { resetDisplayAppearance(); };
@@ -287,6 +309,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     addChildComponent(backButton);
     addChildComponent(shortcutsPanel);
 
+    syncChoices();
     state.addListener(this);
     juce::Desktop::getInstance().addFocusChangeListener(this);
     layoutPreferences(PANEL_WIDTH);
@@ -301,6 +324,7 @@ SettingsPanel::~SettingsPanel()
     colourChoice.onChange = nullptr;
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
+    historySpanChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
     for (auto* slider : {&persistenceSlider, &contrastSlider, &panMidpointSlider, &panEdgeSlider}) {
@@ -326,6 +350,7 @@ void SettingsPanel::resetDisplayAppearance()
     state.setProperty(SOLID_RENDERING_PROPERTY, false, nullptr);
     state.setProperty(SHOW_FPS_PROPERTY, false, nullptr);
     state.setProperty(SMOOTH_CORRELATION_READOUT_PROPERTY, true, nullptr);
+    state.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
 }
 
 /// Replaces preferences with the nested shortcuts reference inside the existing callout.
@@ -401,13 +426,20 @@ void SettingsPanel::syncChoices()
     renderingChoice.setSelectedId(
         static_cast<bool>(state.getProperty(SOLID_RENDERING_PROPERTY)) ? 2 : 1, juce::dontSendNotification
     );
+    const double span = historySpanSetting(state);
+    for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
+        if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
+            historySpanChoice.setSelectedId(static_cast<int>(index) + 1, juce::dontSendNotification);
+        }
+    }
 }
 
 /// State callbacks are message-thread-only, matching the processor's live editor-tree ownership contract.
 void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const juce::Identifier& property)
 {
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
-        || property == juce::Identifier(SOLID_RENDERING_PROPERTY))
+        || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
+        || property == juce::Identifier(HISTORY_SECONDS_PROPERTY))
     {
         syncChoices();
     }
@@ -473,6 +505,10 @@ void SettingsPanel::layoutPreferences(const int width)
     placeHeading(correlationLabel);
     showBandCorrelationButton.setBounds(takeRow(ROW_HEIGHT));
     smoothCorrelationReadoutButton.setBounds(takeRow(ROW_HEIGHT));
+    showStereoHistoryButton.setBounds(takeRow(ROW_HEIGHT));
+    auto historyRow = takeRow(ROW_HEIGHT).reduced(0, 2);
+    historySpanLabel.setBounds(historyRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    historySpanChoice.setBounds(historyRow);
     placeHeading(displayLabel);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(ROW_HEIGHT));

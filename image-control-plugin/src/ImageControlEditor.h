@@ -2,7 +2,8 @@
 /// A header holds the settings button and the analyzer tap on the left,
 /// local undo/redo in the middle, and mono, delta, bypass, output gain, and a disclosure chevron on the right.
 /// The collapsible second row holds A/B comparisons and user presets.
-/// The spatial spectrogram fills the middle, with the correlation row and four band strips below it,
+/// The spatial spectrogram fills the middle, with the correlation row, the optional history lanes,
+/// and four band strips below it,
 /// and a divider between them resizes the two.
 
 #pragma once
@@ -20,6 +21,8 @@
 #include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include "ui/SplitDivider.h"
+#include "ui/StereoHistory.h"
+#include "ui/StereoHistoryLane.h"
 #include "ui/TooltipOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -42,7 +45,8 @@ struct ImageControlEditorBenchmarkAccess;
 namespace test
 {
 struct ImageControlEditorTestAccess;
-}
+struct StereoHistoryEditorTestAccess;
+}  // namespace test
 
 /// The ImageControl editor.
 /// A VBlankAttachment wakes the analysis worker on every display refresh,
@@ -76,10 +80,13 @@ public:
 private:
     friend struct benchmark::ImageControlEditorBenchmarkAccess;
     friend struct test::ImageControlEditorTestAccess;
+    friend struct test::StereoHistoryEditorTestAccess;
 
     [[nodiscard]] SpectrogramRenderMode renderMode() const;
     [[nodiscard]] std::optional<std::size_t> bandUnderPointer() const;
     [[nodiscard]] int compactHeight() const;
+    [[nodiscard]] int meterRowsHeight() const;
+    [[nodiscard]] int minimumEditorHeight() const;
     [[nodiscard]] int settingsPanelHeight() const;
     [[nodiscard]] bool synchronizeRestoredLayout();
     [[nodiscard]] double persistenceSeconds() const;
@@ -100,6 +107,7 @@ private:
     void setKeyboardRouting(bool enabled);
     void updateBandHeadingLayout();
     void updateBandRanges();
+    void updateCorrelationDisplays(double elapsed);
     void updateCorrelationMonitoring();
     void updateDisplayDisclosures();
     void updateHistoryButtons();
@@ -141,6 +149,8 @@ private:
     DisplayDisclosure spectrogramDisclosure {"Spectrogram"};
     /// Local correlation hide action, or its labelled restore handle.
     DisplayDisclosure correlationDisclosure {"Correlation", true, true};
+    /// Local history hide action, or its small labelled restore handle beside the band controls action.
+    DisplayDisclosure historyDisclosure {"History", true, true};
     /// Collapses full band strips to values without adding a toolbar row.
     DisplayDisclosure bandControlsDisclosure {"Band controls", false, true};
     /// Toggles the bypass parameter.
@@ -178,6 +188,10 @@ private:
     std::array<std::unique_ptr<BandStrip>, BAND_COUNT> bandStrips;
     /// Independent read-only meter row aligned with the four band strips.
     std::array<std::unique_ptr<BandCorrelationMeter>, BAND_COUNT> correlationMeters;
+    /// Recent per-band and full-band readings, declared before the lanes that reference it.
+    StereoHistory stereoHistory;
+    /// Read-only per-band history lanes aligned with the four band strips.
+    std::array<std::unique_ptr<StereoHistoryLane>, BAND_COUNT> historyLanes;
 
     /// Retains the processor-owned live settings identity and its message-thread invalidation listener.
     juce::ValueTree observedEditorState;
@@ -227,6 +241,8 @@ private:
     bool layoutTransition {false};
     /// Whether the correlation row is shown, independently of the spectrogram settings.
     bool correlationShown {true};
+    /// Whether the per-band history lanes are shown, independently of the correlation row.
+    bool historyShown {false};
     /// Whether the A/B and user-preset toolbar row is shown, independently of analysis visibility.
     bool processingToolbarShown {true};
     /// Automatic inline placement never overwrites the user's second-row visibility preference.
@@ -243,6 +259,8 @@ private:
 
     /// Time of the previous display refresh, in seconds, or 0 before the first.
     double lastRefreshTimestamp {0.0};
+    /// Span the history lanes show, one of HISTORY_SPAN_CHOICES, in seconds.
+    double historySeconds {DEFAULT_HISTORY_SECONDS};
     /// Time since the frame rate was last measured, in seconds.
     double frameRateClock {0.0};
     /// The most recently measured rate of drawn frames.

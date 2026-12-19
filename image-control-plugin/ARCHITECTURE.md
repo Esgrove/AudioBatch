@@ -447,7 +447,11 @@ and retains the longest selectable span, 60 s, whatever span is shown, so changi
 Time advances by the elapsed seconds between refreshes, not by frame counts.
 Unavailable readings add nothing and leave gaps.
 A step that is negative, not finite, or longer than 60 s clears it, and it is never serialized.
-The editor requests measurement only while its correlation row is visible and the editor is showing.
+The editor clears it when the lanes are hidden, when metering stops, and when the monitoring generation changes.
+[`StereoHistoryLane`](src/ui/StereoHistoryLane.h) draws one series over the selected span.
+It folds the buckets of each pixel column into translucent min and max envelopes behind the traces of the last values,
+so its painting cost follows its width, and it repaints only when the traces move by a pixel or the readouts change.
+The editor requests measurement only while its correlation row or history lanes are visible and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.
 Lifecycle transitions invalidate published values, and callback timestamps expire stale readings
 when a host stops calling without releasing resources.
@@ -636,10 +640,16 @@ Solo fits 16-unit artwork inside its unchanged 20-unit hit and focus target.
 `ImageControlLookAndFeel.h` centralizes surface radii,
 including the 8-unit panels and 6-unit plot mask shared by the CPU cutout and GPU composite.
 The independent `BandCorrelationMeter` components occupy columns aligned with those strips.
+The optional `StereoHistoryLane` row below them uses the same columns.
+Its persisted `showStereoHistory` property defaults to false, leaving older projects without the lanes,
+and `historySeconds` holds one of the selectable spans, falling back to 10 s for any other value.
+Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.
 Compact layout and row visibility preserve the saved expanded editor height.
 `DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
 A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
 Hidden sections retain full-width labelled restore rows, without adding a display toolbar.
+Hidden history instead keeps a small `History` label at the right end of the band controls action row,
+so the default layout keeps its height.
 Pointer-acquired focus stays quiet, while keyboard traversal has a local neutral outline.
 The spectrum and expanded band-controls triangles are centered on their corresponding top borders.
 The controls target occupies only the border and upper margin, clear of editable values.

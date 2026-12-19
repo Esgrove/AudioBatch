@@ -120,6 +120,16 @@ constexpr auto MAXIMIZE_SPECTROGRAM_PROPERTY {"maximizeSpectrogram"};
 constexpr auto SHOW_PROCESSING_TOOLBAR_PROPERTY {"showProcessingToolbar"};
 /// Name of the editor setting that replaces full band strips with compact Mid, Side, Width, and Pan values.
 constexpr auto COMPACT_BAND_CONTROLS_PROPERTY {"compactBandControls"};
+/// Name of the editor setting that shows the per-band correlation and width history lanes.
+constexpr auto SHOW_STEREO_HISTORY_PROPERTY {"showStereoHistory"};
+/// Name of the editor setting that holds the span of the history graphs, in seconds.
+constexpr auto HISTORY_SECONDS_PROPERTY {"historySeconds"};
+/// Selectable history spans in seconds, from the shortest to the longest.
+constexpr std::array<double, 4> HISTORY_SPAN_CHOICES {5.0, 10.0, 30.0, 60.0};
+/// History span of new states and of states without a valid choice, in seconds.
+constexpr double DEFAULT_HISTORY_SECONDS {10.0};
+/// Longest selectable history span, which bounds the retained history, in seconds.
+constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
 /// Shortest particle-fade and correlation-trend time constant, also the shortest correlation range window, in seconds.
 constexpr double MIN_PERSISTENCE_SECONDS {0.05};
 /// Longest particle-fade and correlation-trend time constant, also the longest correlation range window, in seconds.
@@ -186,6 +196,8 @@ using BandSolos = std::array<bool, BAND_COUNT>;
 [[nodiscard]] std::optional<float> parseFiniteFloat(std::string_view token, bool allowLeadingPlus = false);
 [[nodiscard]] bool booleanSetting(const juce::ValueTree& editorState, const char* property);
 [[nodiscard]] bool sameCrossovers(const Crossovers& first, const Crossovers& second);
+
+[[nodiscard]] double historySpanSetting(const juce::ValueTree& editorState);
 
 [[nodiscard]] float bandGainFromDecibels(float decibels);
 [[nodiscard]] float outputGainFromDecibels(float decibels);

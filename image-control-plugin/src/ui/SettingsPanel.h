@@ -63,6 +63,8 @@ private:
     juce::Label displayLabel;
     /// Frequency-scale choice caption.
     juce::Label frequencyLabel;
+    /// History span choice caption.
+    juce::Label historySpanLabel;
     /// Pan-edge slider caption.
     juce::Label panEdgeLabel;
     /// Pan-midpoint slider caption.
@@ -77,6 +79,8 @@ private:
     juce::ComboBox colourChoice;
     /// Selects logarithmic or mel frequency spacing.
     juce::ComboBox frequencyChoice;
+    /// Selects the span of the history graphs.
+    juce::ComboBox historySpanChoice;
     /// Selects particles or solid-layer rendering.
     juce::ComboBox renderingChoice;
 
@@ -104,6 +108,8 @@ private:
     juce::ToggleButton showBandCorrelationButton {"Show band correlation"};
     /// Shows or hides the diagnostic frame-rate readout.
     juce::ToggleButton showFpsButton {"Show frame rate"};
+    /// Shows or hides the per-band correlation and width history lanes.
+    juce::ToggleButton showStereoHistoryButton {"Show correlation and width history"};
     /// Selects smoothed or live correlation readout numbers.
     juce::ToggleButton smoothCorrelationReadoutButton {"Smooth correlation numbers"};
 

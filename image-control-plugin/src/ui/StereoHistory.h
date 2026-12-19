@@ -5,18 +5,13 @@
 #pragma once
 
 #include "dsp/BandCorrelation.h"
+#include "Parameters.h"
 
 #include <array>
 #include <cstddef>
 
 namespace esgrove::image_control
 {
-/// Selectable history spans in seconds, from the shortest to the longest.
-constexpr std::array<double, 4> HISTORY_SPAN_CHOICES {5.0, 10.0, 30.0, 60.0};
-/// History span of new and older editor states, in seconds.
-constexpr double DEFAULT_HISTORY_SECONDS {10.0};
-/// Longest selectable history span, which bounds the retained buckets, in seconds.
-constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
 /// Duration of one history bucket, fine enough that the shortest span keeps a smooth trace, in seconds.
 constexpr double HISTORY_BUCKET_SECONDS {0.05};
 
@@ -51,7 +46,7 @@ public:
     static constexpr std::size_t CAPACITY {static_cast<std::size_t>(MAX_HISTORY_SECONDS / HISTORY_BUCKET_SECONDS) + 2};
 
     [[nodiscard]] const StereoHistoryBucket& bucket(std::size_t index) const;
-    [[nodiscard]] std::size_t firstIndexWithin(double spanSeconds) const noexcept;
+    [[nodiscard]] std::size_t firstIndexWithin(double nowSeconds, double spanSeconds) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
     void add(StereoReading reading, double nowSeconds) noexcept;
     void clear() noexcept;

@@ -90,6 +90,8 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(MAXIMIZE_SPECTROGRAM_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true, nullptr);
     defaults.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, false, nullptr);
+    defaults.setProperty(SHOW_STEREO_HISTORY_PROPERTY, false, nullptr);
+    defaults.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
     return defaults;
 }
 

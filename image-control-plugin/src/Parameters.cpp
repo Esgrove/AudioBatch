@@ -559,6 +559,21 @@ bool booleanSetting(const juce::ValueTree& editorState, const char* property)
     return static_cast<bool>(editorState.getProperty(property));
 }
 
+/// Returns the saved history span when it is one of the selectable choices, and the default span otherwise,
+/// so a missing or hand-edited value never selects an unsupported span.
+double historySpanSetting(const juce::ValueTree& editorState)
+{
+    const auto& value = editorState.getProperty(HISTORY_SECONDS_PROPERTY);
+    if (value.isVoid()) {
+        return DEFAULT_HISTORY_SECONDS;
+    }
+    const auto seconds = static_cast<double>(value);
+    const bool selectable = std::ranges::any_of(HISTORY_SPAN_CHOICES, [seconds](const double choice) {
+        return juce::approximatelyEqual(choice, seconds);
+    });
+    return selectable ? seconds : DEFAULT_HISTORY_SECONDS;
+}
+
 /// Orders requested crossover frequencies so the bands keep their order and a minimum width.
 /// Each crossover stays within the frequency range and at least MIN_CROSSOVER_RATIO above the one below it,
 /// leaving room for the crossovers above it.

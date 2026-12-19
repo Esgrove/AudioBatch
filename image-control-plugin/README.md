@@ -190,6 +190,15 @@ Turn off `Smooth correlation numbers` in Display settings for live numbers witho
 `Persistence` controls both trend smoothing and the range duration, as well as the spectrogram fade.
 `Show band correlation` in Display settings controls the row independently of spectrogram visibility.
 
+The optional History lanes below the correlation row plot each band's recent correlation in yellow, from -1 to +1,
+and its measured Side to Mid width in blue, from mono at 0 to twice as wide as Mid at 2,
+with the newest reading at the right edge and the latest values in each lane's header.
+Wider readings sit on the top edge with a marker, and silence leaves gaps.
+Open them with the `History` handle at the right above the band controls,
+or `Show correlation and width history` in Display settings.
+`History span` selects 5, 10, 30, or 60 seconds.
+The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
+
 ## Build and install
 
 Requires the JUCE submodule in `../cpp/JUCE`, CMake 4.2 or newer, and a C++23 compiler.

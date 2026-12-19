@@ -234,6 +234,8 @@ set(IMAGE_CONTROL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/SplitDivider.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/StereoHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/StereoHistory.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/StereoHistoryLane.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/StereoHistoryLane.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/TooltipOverlay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/TooltipOverlay.h"
 )
@@ -663,6 +665,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/SpectrogramWorkerTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/StateThreadingTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/StereoSampleFifoTests.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/StereoHistoryEditorTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/StereoHistoryTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cpp"
     )
