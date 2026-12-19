@@ -122,6 +122,8 @@ constexpr auto SHOW_PROCESSING_TOOLBAR_PROPERTY {"showProcessingToolbar"};
 constexpr auto COMPACT_BAND_CONTROLS_PROPERTY {"compactBandControls"};
 /// Name of the editor setting that shows the per-band correlation and width history lanes.
 constexpr auto SHOW_STEREO_HISTORY_PROPERTY {"showStereoHistory"};
+/// Name of the editor setting that opens the full-band panel instead of its collapsed rail.
+constexpr auto SHOW_FULL_BAND_PANEL_PROPERTY {"showFullBandPanel"};
 /// Name of the editor setting that holds the span of the history graphs, in seconds.
 constexpr auto HISTORY_SECONDS_PROPERTY {"historySeconds"};
 /// Selectable history spans in seconds, from the shortest to the longest.

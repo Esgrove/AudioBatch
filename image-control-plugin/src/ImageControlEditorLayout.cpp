@@ -97,7 +97,7 @@ void ImageControlEditor::restoreSavedLayout()
     const int savedBandSectionHeight = bandSectionHeight;
 
     setResizable(true, true);
-    setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+    setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
     bandSectionHeight = savedBandSectionHeight;
     setSize(savedWidth, savedHeight);
     layoutRestored = true;
@@ -233,11 +233,14 @@ void ImageControlEditor::resized()
             processingToolbar.setBounds({});
         }
     }
+    // The panel or its rail takes the right side of everything below the header and the toolbar.
+    fullBandPanel->setBounds(area.removeFromRight(fullBandPanelShown ? FULL_BAND_PANEL_WIDTH : FULL_BAND_RAIL_WIDTH));
+    area.removeFromRight(GAP);
     if (spectrogramHidden && !layoutTransition) {
         const int height = compactHeight();
         if (getHeight() != height) {
             const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
-            setResizeLimits(MIN_EDITOR_WIDTH, height, MAX_EDITOR_WIDTH, height);
+            setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
             setSize(getWidth(), height);
             if (layoutRestored) {
                 imageControlProcessor.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, getWidth(), nullptr);
@@ -321,25 +324,28 @@ void ImageControlEditor::resized()
     editorState.setProperty(BAND_SECTION_HEIGHT_PROPERTY, bandSectionHeight, nullptr);
 }
 
-/// Centers the triangle on the band-box top border while keeping its pointer target clear of editable values.
+/// Centers the triangle over the band strips on their top border while keeping its pointer target clear of editable
+/// values.
 void ImageControlEditor::layoutBandControlsDisclosure()
 {
     bandControlsDisclosure.setBounds(
-        (getWidth() - SECTION_ACTION_WIDTH) / 2,
+        (bandStrips.front()->getX() + bandStrips.back()->getRight() - SECTION_ACTION_WIDTH) / 2,
         bandStrips.front()->getY() - (compactBandControls ? CONTROLS_ACTION_HEIGHT : CONTROLS_ACTION_HEIGHT / 2),
         SECTION_ACTION_WIDTH,
         CONTROLS_ACTION_HEIGHT
     );
 }
 
-/// Returns the editor height that fits the header and the band strips without the spectrogram.
+/// Returns the editor height that fits the header and the band strips without the spectrogram,
+/// and at least the open full-band panel's sliders and peak meters.
 int ImageControlEditor::compactHeight() const
 {
-    return HEADER_HEIGHT + GAP * 2
-        + (processingToolbarShown && !processingToolbarInline ? PROCESSING_TOOLBAR_HEIGHT + GAP : 0)
-        + RESTORE_HANDLE_HEIGHT + GAP
+    const int top = HEADER_HEIGHT + GAP * 2
+        + (processingToolbarShown && !processingToolbarInline ? PROCESSING_TOOLBAR_HEIGHT + GAP : 0);
+    const int rows = RESTORE_HANDLE_HEIGHT + GAP
         + (compactBandControls ? BAND_STRIP_COMPACT_HEIGHT : std::max(bandSectionHeight, BAND_STRIP_MIN_HEIGHT))
         + meterRowsHeight();
+    return top + std::max(rows, fullBandPanelShown ? FULL_BAND_PANEL_MIN_HEIGHT : 0);
 }
 
 /// Returns the height of the correlation row or its restore handle, the shown history lanes,
@@ -355,6 +361,13 @@ int ImageControlEditor::meterRowsHeight() const
 int ImageControlEditor::minimumEditorHeight() const
 {
     return MIN_EDITOR_HEIGHT + (historyShown ? STEREO_HISTORY_HEIGHT : 0);
+}
+
+/// Returns the smallest resizable editor width, which grows by the open full-band panel beyond its rail,
+/// so the band strips keep the width they have beside the rail at the minimum size.
+int ImageControlEditor::minimumEditorWidth() const
+{
+    return MIN_EDITOR_WIDTH + (fullBandPanelShown ? FULL_BAND_PANEL_WIDTH - FULL_BAND_RAIL_WIDTH : 0);
 }
 
 /// Hides the spectrogram and shrinks the editor to the header and the band strips, with only the width resizable,
@@ -374,12 +387,12 @@ void ImageControlEditor::applySpectrogramHidden(const bool hidden)
     spectrogramWorker.requestClear();
     if (hidden) {
         const int height = compactHeight();
-        setResizeLimits(MIN_EDITOR_WIDTH, height, MAX_EDITOR_WIDTH, height);
-        setSize(getWidth(), height);
+        setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+        setSize(std::max(getWidth(), minimumEditorWidth()), height);
     } else {
-        setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+        setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
         bandSectionHeight = savedBandHeight;
-        setSize(getWidth(), std::max(expandedHeight, minimumEditorHeight()));
+        setSize(std::max(getWidth(), minimumEditorWidth()), std::max(expandedHeight, minimumEditorHeight()));
     }
     // Same size or not, the layout and the background change.
     resized();
@@ -400,6 +413,7 @@ bool ImageControlEditor::synchronizeRestoredLayout()
     for (const auto& strip : bandStrips) {
         strip->discardPendingEdits();
     }
+    fullBandPanel->discardPendingEdits();
     const auto& state = imageControlProcessor.getEditorState();
     bandSectionHeight = std::max(
         BAND_STRIP_MIN_HEIGHT,
@@ -436,13 +450,27 @@ void ImageControlEditor::applyLayoutSettings()
     const bool historyChanged = historyShown != showHistory;
     if (historyChanged) {
         historyShown = showHistory;
-        if (!showHistory) {
-            stereoHistory.clear();
-        }
         for (const auto& lane : historyLanes) {
             lane->setVisible(showHistory);
+        }
+    }
+    const bool showPanel = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
+    const bool panelChanged = fullBandPanelShown != showPanel;
+    if (panelChanged) {
+        fullBandPanelShown = showPanel;
+        fullBandPanel->setExpanded(showPanel);
+        if (!showPanel) {
+            fullBandPanel->clearCorrelation();
+        }
+    }
+    if ((historyChanged || panelChanged) && !historyShown && !fullBandPanelShown) {
+        stereoHistory.clear();
+    }
+    if (historyChanged || panelChanged) {
+        for (const auto& lane : historyLanes) {
             lane->refresh(historySeconds);
         }
+        fullBandPanel->refreshHistory(historySeconds);
     }
     const bool compact = booleanSetting(editorState, COMPACT_BAND_CONTROLS_PROPERTY);
     const bool controlsChanged = compactBandControls != compact;
@@ -467,19 +495,20 @@ void ImageControlEditor::applyLayoutSettings()
         shownHidden = hidden;
         applySpectrogramHidden(hidden);
     } else if (
-        toolbarChanged || correlationChanged || historyChanged || controlsChanged || maximizedChanged || restored
+        toolbarChanged || correlationChanged || historyChanged || panelChanged || controlsChanged || maximizedChanged
+        || restored
     )
     {
         if (hidden) {
             // Compact mode's fixed height follows the visible rows without replacing the saved expanded height.
             const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
             const int height = compactHeight();
-            setResizeLimits(MIN_EDITOR_WIDTH, height, MAX_EDITOR_WIDTH, height);
-            setSize(getWidth(), height);
-        } else if (historyChanged) {
-            // Showing the lanes grows a window shorter than the raised minimum, and that size is saved.
-            setResizeLimits(MIN_EDITOR_WIDTH, minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
-            setSize(getWidth(), std::max(getHeight(), minimumEditorHeight()));
+            setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+            setSize(std::max(getWidth(), minimumEditorWidth()), height);
+        } else if (historyChanged || panelChanged) {
+            // Showing the lanes or the panel grows a window smaller than the raised minimum, and that size is saved.
+            setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+            setSize(std::max(getWidth(), minimumEditorWidth()), std::max(getHeight(), minimumEditorHeight()));
         }
         resized();
         repaint();

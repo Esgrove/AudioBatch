@@ -161,6 +161,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         std::pair<juce::ToggleButton*, const char*> {&showFpsButton, SHOW_FPS_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {&showBandCorrelationButton, SHOW_BAND_CORRELATION_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {&showStereoHistoryButton, SHOW_STEREO_HISTORY_PROPERTY},
+        std::pair<juce::ToggleButton*, const char*> {&showFullBandPanelButton, SHOW_FULL_BAND_PANEL_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {
             &smoothCorrelationReadoutButton, SMOOTH_CORRELATION_READOUT_PROPERTY
         },
@@ -175,6 +176,9 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     }
     showFpsButton.setTooltip("Show the spectrogram refresh rate. This diagnostic does not measure audio performance.");
     showBandCorrelationButton.setTooltip("Show each processed band's correlation, independently of the spectrogram.");
+    showFullBandPanelButton.setTooltip(
+        "Open the right-side panel with full-band Mid, Side, and Width, their peak meters, and full-band correlation."
+    );
     showStereoHistoryButton.setTooltip(
         "Show recent correlation and Side to Mid width of each processed band below the correlation row."
     );
@@ -509,6 +513,7 @@ void SettingsPanel::layoutPreferences(const int width)
     auto historyRow = takeRow(ROW_HEIGHT).reduced(0, 2);
     historySpanLabel.setBounds(historyRow.removeFromLeft(CHOICE_LABEL_WIDTH));
     historySpanChoice.setBounds(historyRow);
+    showFullBandPanelButton.setBounds(takeRow(ROW_HEIGHT));
     placeHeading(displayLabel);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(ROW_HEIGHT));

@@ -71,6 +71,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   `SpectrogramOverlayTests.cpp` owns CPU-only overlay geometry and response-cache tests,
   and `ImageControlEditorTests.cpp` owns editor layout and analysis lifecycle tests.
   Processor correlation lifecycle tests live in `CorrelationTests.cpp`,
+  the history lane and full-band panel editor tests share `MeterDisplayTestSupport.h`,
   and non-finite parameter notification tests live in `HostContractsTests.cpp`.
   Particle projection and band-strip gestures have their own topic suites.
   Compact band geometry and input, compact editing workflows, processor state, and preset results have separate files,

@@ -7,6 +7,7 @@
 #include "ProcessingState.h"
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
+#include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SplitDivider.h"
 
@@ -565,7 +566,8 @@ TEST(CompactLayout, CollapsedAnalysisRowsRestoreAcrossTheirFullWidth)
         for (const int width : {760, 1000, 1200}) {
             editor.setSize(width, editor.getHeight());
             EXPECT_EQ(disclosure->getX(), 8);
-            EXPECT_EQ(disclosure->getRight(), width - 8);
+            // The collapsed full-band rail and its gap take the right edge of the content area.
+            EXPECT_EQ(disclosure->getRight(), width - 8 - FULL_BAND_RAIL_WIDTH - 8);
             const auto right = juce::Point<int> {disclosure->getRight() - 2, disclosure->getBounds().getCentreY()};
             EXPECT_EQ(editor.getComponentAt(right), disclosure);
             const auto centre = disclosure->getBounds().getCentre();

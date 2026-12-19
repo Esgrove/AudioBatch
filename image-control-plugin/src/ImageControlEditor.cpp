@@ -202,6 +202,14 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         historyLanes.at(band) = std::make_unique<StereoHistoryLane>(stereoHistory, band, bandName(band));
         addChildComponent(*historyLanes.at(band));
     }
+    fullBandPanel = std::make_unique<FullBandPanel>(parameters, owner.getHistory(), stereoHistory);
+    fullBandPanel->setComponentID("full-band-panel");
+    fullBandPanel->onToggle = [this] {
+        auto& state = imageControlProcessor.getEditorState();
+        state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, !fullBandPanelShown, nullptr);
+        applyViewSettings();
+    };
+    addAndMakeVisible(*fullBandPanel);
     addAndMakeVisible(divider);
     spectrogramDisclosure.toFront(false);
     correlationDisclosure.toFront(false);
@@ -224,6 +232,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     for (const auto& lane : historyLanes) {
         lane->setVisible(historyShown);
     }
+    fullBandPanelShown = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
+    fullBandPanel->setExpanded(fullBandPanelShown);
 
     restoreSavedLayout();
     // After the first size, so hiding the spectrogram can shrink the editor from it.
@@ -254,6 +264,7 @@ ImageControlEditor::~ImageControlEditor()
     settingsCallout.reset();
     settingsPanel.reset();
     imageControlProcessor.setCorrelationEnabled(false);
+    imageControlProcessor.setPeakMeteringEnabled(false);
     outputSlider.endDrag();
     spectrogramWorker.stop();
     openGLContext.detach();
@@ -324,6 +335,7 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
     for (const auto& meter : correlationMeters) {
         meter->setSmoothedReadout(smoothCorrelationReadout);
     }
+    fullBandPanel->setSmoothedReadout(smoothCorrelationReadout);
     historySeconds = historySpanSetting(editorState);
     const bool bypassRendering = booleanSetting(editorState, BYPASS_RENDERING_PROPERTY);
     if (shownRenderingBypassed != bypassRendering) {
@@ -493,7 +505,15 @@ void ImageControlEditor::updateSpectrogramMonitoring()
 /// Disables optional metering and clears presentation history synchronously when every view of it is hidden.
 void ImageControlEditor::updateCorrelationMonitoring()
 {
-    const bool enabled = (correlationShown || historyShown) && isShowing();
+    const bool peaks = isShowing();
+    if (peakMonitoringEnabled != peaks) {
+        peakMonitoringEnabled = peaks;
+        imageControlProcessor.setPeakMeteringEnabled(peaks);
+        if (!peaks && fullBandPanel != nullptr) {
+            fullBandPanel->clearPeaks();
+        }
+    }
+    const bool enabled = (correlationShown || historyShown || fullBandPanelShown) && isShowing();
     if (correlationMonitoringEnabled == enabled) {
         return;
     }
@@ -507,6 +527,10 @@ void ImageControlEditor::updateCorrelationMonitoring()
             }
         }
         stereoHistory.clear();
+        if (fullBandPanel != nullptr) {
+            fullBandPanel->clearCorrelation();
+            fullBandPanel->refreshHistory(historySeconds);
+        }
         for (const auto& lane : historyLanes) {
             if (lane != nullptr) {
                 lane->refresh(historySeconds);
@@ -515,12 +539,18 @@ void ImageControlEditor::updateCorrelationMonitoring()
     }
 }
 
-/// Feeds the latest correlation and width readings to the shown meters and history lanes,
+/// Feeds the final-output peaks to the full-band meters, then the latest correlation and width readings
+/// to the shown meters and history lanes,
 /// clearing their presentation history first when the processor's monitoring generation changed.
 /// Runs on the message thread once per display refresh with the seconds since the previous refresh.
-void ImageControlEditor::updateCorrelationDisplays(const double elapsed)
+void ImageControlEditor::updateMeterDisplays(const double elapsed)
 {
-    if ((!correlationShown && !historyShown) || !isShowing()) {
+    if (!isShowing()) {
+        return;
+    }
+    const auto peaks = imageControlProcessor.takeMidSidePeaks();
+    fullBandPanel->pushPeaks(peaks.mid, peaks.side, elapsed);
+    if (!correlationShown && !historyShown && !fullBandPanelShown) {
         return;
     }
     const auto snapshot = imageControlProcessor.getBandCorrelationSnapshot();
@@ -528,6 +558,7 @@ void ImageControlEditor::updateCorrelationDisplays(const double elapsed)
         for (const auto& meter : correlationMeters) {
             meter->clearHistory();
         }
+        fullBandPanel->clearCorrelation();
         stereoHistory.clear();
         shownCorrelationGeneration = snapshot.generation;
     }
@@ -538,11 +569,17 @@ void ImageControlEditor::updateCorrelationDisplays(const double elapsed)
             );
         }
     }
-    if (historyShown) {
+    if (historyShown || fullBandPanelShown) {
         stereoHistory.push(snapshot.readings, snapshot.widths, snapshot.fullBand, elapsed);
+    }
+    if (historyShown) {
         for (const auto& lane : historyLanes) {
             lane->refresh(historySeconds);
         }
+    }
+    if (fullBandPanelShown) {
+        fullBandPanel->setCorrelation(snapshot.fullBand.correlation, elapsed, analysisSettings.persistenceSeconds);
+        fullBandPanel->refreshHistory(historySeconds);
     }
 }
 
@@ -587,7 +624,7 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     }
 
     applyViewSettings();
-    updateCorrelationDisplays(elapsed);
+    updateMeterDisplays(elapsed);
     spectrogramWorker.wake();
     const double step = std::clamp(elapsed, 0.0, MAX_REFRESH_STEP_SECONDS);
     spectrogram.advance(step);

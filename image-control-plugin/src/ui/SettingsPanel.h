@@ -106,6 +106,8 @@ private:
     juce::ToggleButton maximizeSpectrogramButton {"Maximize spectrogram"};
     /// Shows or hides the per-band correlation row.
     juce::ToggleButton showBandCorrelationButton {"Show band correlation"};
+    /// Opens the full-band panel or collapses it to its rail.
+    juce::ToggleButton showFullBandPanelButton {"Show full band controls"};
     /// Shows or hides the diagnostic frame-rate readout.
     juce::ToggleButton showFpsButton {"Show frame rate"};
     /// Shows or hides the per-band correlation and width history lanes.

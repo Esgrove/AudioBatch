@@ -5,6 +5,7 @@
 /// The spatial spectrogram fills the middle, with the correlation row, the optional history lanes,
 /// and four band strips below it,
 /// and a divider between them resizes the two.
+/// The full-band panel, or its collapsed rail, runs down the right side below the header and the toolbar.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
 #include "ui/DisplayDisclosure.h"
+#include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
 #include "ui/ImageControlLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
@@ -45,7 +47,7 @@ struct ImageControlEditorBenchmarkAccess;
 namespace test
 {
 struct ImageControlEditorTestAccess;
-struct StereoHistoryEditorTestAccess;
+struct MeterDisplayTestAccess;
 }  // namespace test
 
 /// The ImageControl editor.
@@ -80,13 +82,14 @@ public:
 private:
     friend struct benchmark::ImageControlEditorBenchmarkAccess;
     friend struct test::ImageControlEditorTestAccess;
-    friend struct test::StereoHistoryEditorTestAccess;
+    friend struct test::MeterDisplayTestAccess;
 
     [[nodiscard]] SpectrogramRenderMode renderMode() const;
     [[nodiscard]] std::optional<std::size_t> bandUnderPointer() const;
     [[nodiscard]] int compactHeight() const;
     [[nodiscard]] int meterRowsHeight() const;
     [[nodiscard]] int minimumEditorHeight() const;
+    [[nodiscard]] int minimumEditorWidth() const;
     [[nodiscard]] int settingsPanelHeight() const;
     [[nodiscard]] bool synchronizeRestoredLayout();
     [[nodiscard]] double persistenceSeconds() const;
@@ -107,10 +110,10 @@ private:
     void setKeyboardRouting(bool enabled);
     void updateBandHeadingLayout();
     void updateBandRanges();
-    void updateCorrelationDisplays(double elapsed);
     void updateCorrelationMonitoring();
     void updateDisplayDisclosures();
     void updateHistoryButtons();
+    void updateMeterDisplays(double elapsed);
     void updateSettingsBounds();
     void updateSpectrogramMonitoring();
 
@@ -192,6 +195,8 @@ private:
     StereoHistory stereoHistory;
     /// Read-only per-band history lanes aligned with the four band strips.
     std::array<std::unique_ptr<StereoHistoryLane>, BAND_COUNT> historyLanes;
+    /// Full-band Mid, Side, and Width inspector, declared after the history its lane references.
+    std::unique_ptr<FullBandPanel> fullBandPanel;
 
     /// Retains the processor-owned live settings identity and its message-thread invalidation listener.
     juce::ValueTree observedEditorState;
@@ -203,6 +208,8 @@ private:
     std::optional<std::uint32_t> shownCorrelationGeneration;
     /// Effective metering request last synchronized, empty until the initial settings application.
     std::optional<bool> correlationMonitoringEnabled;
+    /// Peak metering request last synchronized, empty until the initial settings application.
+    std::optional<bool> peakMonitoringEnabled;
     /// Property-derived controls and worker settings need applying initially and after live-tree changes.
     bool viewSettingsDirty {true};
     /// Worker settings need publication initially and after property or sample-rate changes.
@@ -243,6 +250,8 @@ private:
     bool correlationShown {true};
     /// Whether the per-band history lanes are shown, independently of the correlation row.
     bool historyShown {false};
+    /// Whether the full-band panel is open rather than its collapsed rail.
+    bool fullBandPanelShown {false};
     /// Whether the A/B and user-preset toolbar row is shown, independently of analysis visibility.
     bool processingToolbarShown {true};
     /// Automatic inline placement never overwrites the user's second-row visibility preference.

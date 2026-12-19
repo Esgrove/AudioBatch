@@ -4,6 +4,8 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "tests/ControlLayoutTestSupport.h"
+#include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/DisplayDisclosure.h"
@@ -24,70 +26,12 @@
 
 namespace esgrove::image_control::test
 {
-/// Reaches the editor's history and its display update without a display refresh or OpenGL context.
-struct StereoHistoryEditorTestAccess {
-    /// Selects the real editor under observation.
-    explicit StereoHistoryEditorTestAccess(ImageControlEditor& observed) : editor(observed) {}
-
-    /// Leaves component destruction to the observed editor.
-    ~StereoHistoryEditorTestAccess() = default;
-
-    StereoHistoryEditorTestAccess(const StereoHistoryEditorTestAccess&) = delete;
-    StereoHistoryEditorTestAccess(StereoHistoryEditorTestAccess&&) = delete;
-    StereoHistoryEditorTestAccess& operator=(const StereoHistoryEditorTestAccess&) = delete;
-    StereoHistoryEditorTestAccess& operator=(StereoHistoryEditorTestAccess&&) = delete;
-
-    /// Reads the editor-owned history the lanes draw.
-    [[nodiscard]] const StereoHistory& history() const
-    {
-        return editor.stereoHistory;
-    }
-
-    /// Detaches graphics and VBlank, so the test drives every refresh itself.
-    void disableDisplayCallbacks()
-    {
-        editor.openGLContext.detach();
-        editor.vblankAttachment = juce::VBlankAttachment {};
-    }
-
-    /// Applies settings and feeds the meters and lanes as one display refresh does.
-    void refresh(const double elapsed)
-    {
-        editor.applyViewSettings();
-        editor.updateCorrelationDisplays(elapsed);
-    }
-
-    /// Editor under observation, which outlives this accessor.
-    ImageControlEditor& editor;
-};
-
 namespace
 {
 /// Unavailable reading, as the processor reports silence.
 constexpr float UNAVAILABLE {std::numeric_limits<float>::quiet_NaN()};
 /// Band names in the order of the lanes.
 constexpr std::array BAND_NAMES {"Low", "Low Mid", "High Mid", "High"};
-
-/// Finds a component by its component id, or null when absent.
-/// The hierarchy owns the result, which must be checked and used only while that hierarchy retains it.
-juce::Component* childWithId(const juce::Component& parent, const juce::String& identifier)
-{
-    std::vector<juce::Component*> pending;
-    for (auto* child : parent.getChildren()) {
-        pending.push_back(child);
-    }
-    while (!pending.empty()) {
-        auto* child = pending.back();
-        pending.pop_back();
-        if (child->getComponentID() == identifier) {
-            return child;
-        }
-        for (auto* nested : child->getChildren()) {
-            pending.push_back(nested);
-        }
-    }
-    return nullptr;
-}
 
 /// Returns the strip that holds a band's Mid slider.
 juce::Component* stripOf(const ImageControlEditor& editor, const std::size_t band)
@@ -157,10 +101,10 @@ TEST(StereoHistoryEditor, HiddenByDefaultWithAHandleThatKeepsTheBandLayout)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    StereoHistoryEditorTestAccess access(editor);
+    MeterDisplayTestAccess access(editor);
     access.disableDisplayCallbacks();
     EXPECT_FALSE(booleanSetting(processor.getEditorState(), SHOW_STEREO_HISTORY_PROPERTY));
-    auto* handle = dynamic_cast<DisplayDisclosure*>(childWithId(editor, "history-disclosure"));
+    auto* handle = settingsControl<DisplayDisclosure>(editor, "history-disclosure");
     ASSERT_NE(handle, nullptr);
     EXPECT_EQ(handle->getTitle(), "Show History");
     EXPECT_TRUE(handle->isVisible());
@@ -195,10 +139,10 @@ TEST(StereoHistoryEditor, ShowingAlignsLanesWithStripsRaisesTheMinimumHeightAndP
         state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, false, nullptr);
         state.setProperty(EDITOR_HEIGHT_PROPERTY, 600, nullptr);
         ImageControlEditor editor(processor);
-        StereoHistoryEditorTestAccess access(editor);
+        MeterDisplayTestAccess access(editor);
         access.disableDisplayCallbacks();
         ASSERT_EQ(editor.getHeight(), 600);
-        auto* handle = dynamic_cast<DisplayDisclosure*>(childWithId(editor, "history-disclosure"));
+        auto* handle = settingsControl<DisplayDisclosure>(editor, "history-disclosure");
         ASSERT_NE(handle, nullptr);
         handle->onClick();
         EXPECT_TRUE(booleanSetting(state, SHOW_STEREO_HISTORY_PROPERTY));
@@ -243,7 +187,7 @@ TEST(StereoHistoryEditor, HiddenSpectrogramHeightIncludesTheLanesAndKeepsTheSave
         state.setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
         state.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, compact, nullptr);
         ImageControlEditor editor(processor);
-        StereoHistoryEditorTestAccess access(editor);
+        MeterDisplayTestAccess access(editor);
         access.disableDisplayCallbacks();
         const int withoutHistory = editor.getHeight();
         state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, true, nullptr);
@@ -299,7 +243,7 @@ TEST(StereoHistoryEditor, SettingsBindVisibilityAndSpanAndTheAppearanceResetRest
     auto& state = processor.getEditorState();
     SettingsPanel settings(state);
     auto* show = buttonWithText(settings, "Show correlation and width history");
-    auto* span = dynamic_cast<juce::ComboBox*>(childWithId(settings, HISTORY_SECONDS_PROPERTY));
+    auto* span = settingsControl<juce::ComboBox>(settings, HISTORY_SECONDS_PROPERTY);
     ASSERT_NE(show, nullptr);
     ASSERT_NE(span, nullptr);
     EXPECT_EQ(span->getTitle(), "History span");
@@ -328,7 +272,7 @@ TEST(StereoHistoryEditor, LanesAloneKeepMeteringAndClearWhenHidden)
     state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, true, nullptr);
     {
         ImageControlEditor editor(processor);
-        StereoHistoryEditorTestAccess access(editor);
+        MeterDisplayTestAccess access(editor);
         access.disableDisplayCallbacks();
         editor.addToDesktop(0);
         editor.setVisible(true);

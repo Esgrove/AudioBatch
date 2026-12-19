@@ -15,7 +15,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
 - Per-band Pan, applied after Width/Recover, so even a narrowed band can be placed to one side.
 - Full-band Mid, Side, and Width on the band sum, before output gain and Delta.
 - Combinable band solos, output gain, Delta monitoring, click-free bypass, and automatable Mono output.
-- A spatial spectrogram for inspecting the input or processed output, with optional per-band correlation meters.
+- A spatial spectrogram for inspecting the input or processed output, with optional per-band correlation meters
+  and correlation and width history.
+- A collapsible full-band panel with Mid and Side peak meters of the final output.
 - Plugin-local undo/redo, persistent A/B comparisons, and a portable user preset library.
 
 Crossover frequencies stay ordered and at least a third of an octave apart.
@@ -198,6 +200,15 @@ Open them with the `History` handle at the right above the band controls,
 or `Show correlation and width history` in Display settings.
 `History span` selects 5, 10, 30, or 60 seconds.
 The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
+
+The full-band panel on the right holds the full-band Mid, Side, and Width sliders,
+a peak meter of the final Mid and Side output under each gain, the full-band correlation,
+and the full-band history when the window is tall enough.
+The peak bars rise instantly, hold for a second, and fall at 12 dB per second on a -48 to +6 dBFS scale.
+Each readout keeps the highest peak, highlighted above 0 dBFS, until you click it.
+Closed, the panel is a narrow rail with a chevron and two small live peak meters.
+Open it with the chevron or `Show full band controls` in Display settings.
+It takes its width from the spectrogram and band strips, widening only a window narrower than its new minimum.
 
 ## Build and install
 

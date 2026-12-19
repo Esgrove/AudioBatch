@@ -9,6 +9,7 @@
 #include "ui/BandStrip.h"
 #include "ui/ControlSlider.h"
 #include "ui/DisplayDisclosure.h"
+#include "ui/FullBandPanel.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -32,7 +33,9 @@ TEST(EditingWorkflow, DisclosuresUseCenteredHoverOnlyIndicators)
     for (const auto* identifier : {"spectrogram-disclosure", "correlation-disclosure", "band-controls-disclosure"}) {
         auto* disclosure = dynamic_cast<DisplayDisclosure*>(editingControl(editor, identifier));
         ASSERT_NE(disclosure, nullptr);
-        EXPECT_LE(std::abs(disclosure->getBounds().getCentreX() - editor.getWidth() / 2), 1);
+        // Disclosures centre on the content beside the collapsed full-band rail.
+        const int contentCentre = (8 + editor.getWidth() - 8 - FULL_BAND_RAIL_WIDTH - 8) / 2;
+        EXPECT_LE(std::abs(disclosure->getBounds().getCentreX() - contentCentre), 1);
         EXPECT_TRUE(disclosure->getWantsKeyboardFocus());
         EXPECT_FALSE(disclosure->hasFocusOutline());
         disclosure->setRevealed(false);

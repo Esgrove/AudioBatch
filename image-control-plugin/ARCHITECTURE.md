@@ -439,6 +439,7 @@ Each callback raises an atomic per-signal maximum, which only the processing thr
 and the editor reads and clears it with an exchange once per refresh.
 A raise racing that exchange can drop one block's peak, which a display refreshed every frame tolerates.
 Peaks are measured only while an editor requests them, and disabling clears the held values.
+The editor requests them whenever it is showing, because the collapsed rail also shows live peaks.
 
 [`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band and the full band
 on the message thread for the history graphs.
@@ -644,6 +645,16 @@ The optional `StereoHistoryLane` row below them uses the same columns.
 Its persisted `showStereoHistory` property defaults to false, leaving older projects without the lanes,
 and `historySeconds` holds one of the selectable spans, falling back to 10 s for any other value.
 Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.
+[`FullBandPanel`](src/ui/FullBandPanel.h) takes the right side below the header and the toolbar,
+either open at 260 pixels or as a 24-pixel rail, and everything else lays out in the remaining width.
+Its sliders bind through `HistorySliderAttachment` like the band strips,
+so local edits enter undo history and host automation does not.
+The persisted `showFullBandPanel` property defaults to false, leaving older projects with the rail.
+Opening the panel raises the minimum editor width by the difference from the rail and widens only a narrower window,
+and with the spectrogram hidden the fixed height also fits the panel's sliders and peak meters.
+The panel shows its correlation meter and full-band history lane only while the remaining height fits them.
+`PeakMeter` runs its ballistics on the message thread from elapsed seconds:
+instant attack, a 1 s hold, a 12 dB/s release, and a held-peak readout that a click resets.
 Compact layout and row visibility preserve the saved expanded editor height.
 `DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
 A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
