@@ -92,15 +92,22 @@ pub struct DecodeFailureTracker {
 
 /// Decodes one audio file into planar `f32` samples, packet by packet.
 pub struct AudioFileDecoder {
+    /// Span naming the file, entered while decoding so log messages from worker threads name it.
     log_span: tracing::Span,
+    /// Symphonia container reader that supplies the packets.
     format: Box<dyn FormatReader>,
+    /// Symphonia codec decoder, absent when the native AAC decoder handles the stream.
     decoder: Option<Box<dyn AudioDecoder>>,
+    /// Core Audio decoder for single-track AAC-LC MP4, used instead of Symphonia when present.
     #[cfg(target_os = "macos")]
     native_aac: Option<native_aac::NativeAacDecoder>,
+    /// Id of the decoded audio track, so packets of other tracks are skipped.
     track_id: u32,
+    /// Stream properties reported to callers.
     info: StreamInfo,
     /// Samples of the most recent packet, one vector per channel.
     planar: Vec<Vec<f32>>,
+    /// Packet failure counts of the current pass, which decide when decoding must stop.
     failures: DecodeFailureTracker,
     /// Frames produced so far, including silence for failed packets.
     position: u64,

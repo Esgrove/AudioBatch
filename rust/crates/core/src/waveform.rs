@@ -42,8 +42,11 @@ pub(crate) struct QuantizedPeak {
 /// Bounded min and max overview of a decoded file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaveformOverview {
+    /// Sample rate of the decoded source, which converts the length to seconds.
     sample_rate: u32,
+    /// Channel count, the number of peaks stored in each bucket.
     channels: u32,
+    /// Decoded length of the source in frames, the time span the buckets cover.
     length_in_frames: u64,
     /// The finest level first, each following level with half the buckets of the previous one.
     levels: Vec<WaveformLevel>,

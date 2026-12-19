@@ -139,12 +139,19 @@ pub struct SettingsSnapshot {
 
 /// The content of the Audio Settings window.
 pub struct SettingsView {
+    /// Keyboard focus of the window content.
     focus_handle: FocusHandle,
+    /// Choice of the output device.
     device_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the output sample rate.
     rate_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the output buffer size.
     buffer_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the preview view mode.
     preview_view_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Field for the bottom of the loudness graph axis in LUFS.
     minimum_input: Entity<InputState>,
+    /// Field for the top of the loudness graph axis in LUFS.
     maximum_input: Entity<InputState>,
     /// Sample rates in the order of the rate choice.
     sample_rates: Vec<u32>,
@@ -152,8 +159,11 @@ pub struct SettingsView {
     buffer_sizes: Vec<Option<u32>>,
     /// Sample rate used to show the buffer sizes as durations.
     output_rate: Option<u32>,
+    /// The settings the window shows, the base of each requested change.
     settings: GuiSettings,
+    /// Notice shown while the typed loudness range is not valid.
     range_error: Option<SharedString>,
+    /// Keeps the subscriptions to the controls, the window size, and the reduce motion setting alive.
     _subscriptions: Vec<Subscription>,
 }
 

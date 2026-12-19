@@ -121,17 +121,6 @@ impl ProcessorHandle {
         self.process_block(frames, true)
     }
 
-    /// Advances idle DSP through one silent block without advancing the stopped song transport.
-    pub(crate) fn process_silence(&mut self) -> Result<(), ProcessError> {
-        let storage = self.storage_mut();
-        for port in &mut storage.inputs {
-            for channel in port {
-                channel.fill(0.0);
-            }
-        }
-        self.process_block(self.max_block_frames(), false)
-    }
-
     /// Adapts borrowed main-channel slices through preallocated disjoint CLAP buffers.
     /// Copying avoids illegally aliasing ports for plugins that do not advertise in-place support.
     ///
@@ -183,6 +172,17 @@ impl ProcessorHandle {
     /// Changes song position without resetting the monotonic CLAP steady-time clock or DSP history.
     pub fn set_position(&mut self, position: i64) {
         self.storage_mut().position = position;
+    }
+
+    /// Advances idle DSP through one silent block without advancing the stopped song transport.
+    pub(crate) fn process_silence(&mut self) -> Result<(), ProcessError> {
+        let storage = self.storage_mut();
+        for port in &mut storage.inputs {
+            for channel in port {
+                channel.fill(0.0);
+            }
+        }
+        self.process_block(self.max_block_frames(), false)
     }
 
     /// Allocates complete processing storage before activation, never while a renderer holds a lease.
@@ -393,6 +393,7 @@ mod test_request_delivery {
     use super::*;
     use crate::{InstanceError, Module, PluginInstance, ProcessMode, UiDispatcher, UiThread, service_main_thread};
 
+    /// Dispatcher of the one UI thread that owns every plugin lifecycle call in these tests.
     static DISPATCHER: OnceLock<UiDispatcher> = OnceLock::new();
 
     /// Runs each isolated fixture on the one registered lifecycle thread.

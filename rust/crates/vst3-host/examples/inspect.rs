@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use anyhow::Result;
 use vst3_host::{Module, UiThread, default_search_folders, find_bundles, read_module_info};
 
+/// Prints the module information and classes of each given bundle, or of every bundle in the default folders.
+///
+/// A bundle that fails to load prints its error and does not stop the remaining bundles.
 fn main() -> Result<()> {
     let ui = UiThread::register_current()?;
     let arguments: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();

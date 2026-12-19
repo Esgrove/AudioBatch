@@ -10,6 +10,7 @@ use clap_host::{
     service_main_thread,
 };
 
+/// Dispatcher of the one UI thread that owns every plugin lifecycle call in this test process.
 static DISPATCHER: OnceLock<UiDispatcher> = OnceLock::new();
 
 /// Runs a bounded operation on the common lifecycle thread.

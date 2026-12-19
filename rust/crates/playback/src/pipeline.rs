@@ -32,21 +32,29 @@ pub struct Frame {
 
 /// Decodes one file into tagged stereo frames at the output rate.
 pub struct FramePipeline {
+    /// Shared core decoder that supplies the source samples packet by packet.
     decoder: AudioFileDecoder,
+    /// Load or seek generation that every produced frame is tagged with.
     generation: u32,
     /// Source position of the next decoded frame.
     position: u64,
     /// Decoded frames before this source position are dropped, for sample-accurate seeks.
     skip_until: u64,
+    /// Rate conversion to the device rate, absent when the file already has the device rate.
     resampler: Option<ResamplerStage>,
+    /// True once the decoder reached the end and the resampler was flushed, until the next seek.
     finished: bool,
 }
 
 /// Sample rate conversion from the file rate to the device rate.
 struct ResamplerStage {
+    /// Stereo FFT resampler with a fixed input chunk size.
     resampler: Fft<f32>,
+    /// Preallocated left and right input chunks that collect source frames until a chunk is full.
     input: Vec<Vec<f32>>,
+    /// Preallocated left and right output buffers sized for the largest resampled chunk.
     output: Vec<Vec<f32>>,
+    /// Frames collected in the current input chunk.
     filled: usize,
     /// Source position where resampling started after the last open or seek.
     start_position: u64,

@@ -435,6 +435,7 @@ impl LiveChain {
     /// Services pending CLAP audio work only after the owner retired the playback insert.
     ///
     /// # Errors
+    ///
     /// Returns the first plugin failure, preserving requests for subsequent retry.
     pub fn service_idle(&self, ui: &UiThread) -> Result<()> {
         for slot in &self.slots {

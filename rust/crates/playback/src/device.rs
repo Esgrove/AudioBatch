@@ -133,6 +133,11 @@ pub fn device_capabilities(device_name: Option<&str>) -> Result<DeviceCapabiliti
 }
 
 /// Finds the named output device, or the host default, which is the first ASIO output on Windows.
+///
+/// # Errors
+///
+/// Returns `NotFound` when no output has the given name, `NoOutput` when there is no default output,
+/// or the error of listing the outputs.
 pub fn find_device(device_name: Option<&str>) -> Result<Device, DeviceError> {
     if let Some(name) = device_name {
         output_devices()?
@@ -151,6 +156,11 @@ pub fn find_device(device_name: Option<&str>) -> Result<Device, DeviceError> {
 
 /// Lists outputs from the playback host.
 /// ASIO discovery is cached after the first nonempty result, so menus can query it during playback.
+///
+/// # Errors
+///
+/// Returns `InitializeHost` when the ASIO host cannot be initialized on Windows,
+/// or `ListOutputs` when the host cannot list its outputs.
 pub fn output_devices() -> Result<Vec<Device>, DeviceError> {
     #[cfg(windows)]
     {

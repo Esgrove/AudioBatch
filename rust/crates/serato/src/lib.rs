@@ -601,6 +601,7 @@ mod test_serato_data {
 
 #[cfg(test)]
 mod test_parser_properties {
+    use base64::Engine as _;
     use proptest::prelude::*;
 
     use super::*;
@@ -629,7 +630,6 @@ mod test_parser_properties {
         #[test]
         #[cfg_attr(miri, ignore = "property cases multiply the run time under Miri")]
         fn markers2_envelopes_of_arbitrary_bodies_return(body in prop::collection::vec(any::<u8>(), 0..512)) {
-            use base64::Engine as _;
             let mut payload = vec![0x01, 0x01];
             payload.extend(body);
             let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(&payload);

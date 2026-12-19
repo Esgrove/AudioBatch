@@ -225,6 +225,10 @@ impl AppView {
     /// Captures the settings of the live instances into the chain.
     /// The chain is detached and all processors retired before draining edits, even during playback.
     /// A failed capture keeps the previous saved settings and is reported to the operation that requested it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error off the UI thread, or when any instance cannot be captured.
     pub(super) fn capture_plugin_states(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let ui = UiThread::current().ok_or_else(|| anyhow::anyhow!("Plugin settings require the UI thread"))?;
         let attached = self.plugins.preview.is_attached();
@@ -241,6 +245,10 @@ impl AppView {
     /// It waits up to `LIVE_CAPTURE_TIMEOUT` for the preview's processors to receive every edit,
     /// which a running stream does within one audio block,
     /// and otherwise captures with the chain taken out of the player, like `capture_plugin_states`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error off the UI thread, or when any instance cannot be captured.
     pub(super) fn capture_plugin_states_live(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let ui = UiThread::current().ok_or_else(|| anyhow::anyhow!("Plugin settings require the UI thread"))?;
         let deadline = Instant::now() + LIVE_CAPTURE_TIMEOUT;

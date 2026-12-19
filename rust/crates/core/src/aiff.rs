@@ -21,10 +21,15 @@ const COMM_BYTES: u32 = 18;
 
 /// Streams planar float samples into an AIFF file.
 pub struct AiffWriter<W: Write + Seek> {
+    /// Output stream, which the header patch in `finish` seeks back to the start of.
     writer: W,
+    /// Channel count written in the `COMM` chunk, which every block must match.
     channels: u16,
+    /// Sample rate written in the `COMM` chunk.
     sample_rate: u32,
+    /// PCM bit depth of the written samples, 16 or 24.
     bits_per_sample: u16,
+    /// Frames written so far, which `finish` writes into the header sizes.
     frames_written: u64,
     /// Interleaved bytes of the block being written, kept to avoid an allocation per block.
     scratch: Vec<u8>,

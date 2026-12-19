@@ -208,6 +208,7 @@ impl GuiSettings {
     /// Writes the settings to a file, replacing it atomically and creating its directory when needed.
     ///
     /// # Errors
+    ///
     /// Returns an error when the directory or the file cannot be written.
     pub fn save_to(&self, path: &Path) -> Result<()> {
         Ok(write_atomically(path, serde_json::to_string_pretty(self)?.as_bytes())?)

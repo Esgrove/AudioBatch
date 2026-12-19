@@ -286,12 +286,6 @@ impl<'a> SourceBlocks<'a> {
     }
 }
 
-/// Returns the output path for the source, the same `<name>.aif` that normalization writes.
-#[must_use]
-pub(crate) fn processing_output_path(source: &Path) -> std::path::PathBuf {
-    normalization_output_path(source)
-}
-
 /// Renders a file through the chain into a 16-bit AIFF file, commits it, and analyzes the result.
 ///
 /// Runs on a worker thread. Plugin setup and release run on the UI thread through the chain's dispatcher,
@@ -314,6 +308,12 @@ pub fn process_file(
         Ok(result) => result,
         Err(error) => OperationResult::failure(source, error.to_string()),
     }
+}
+
+/// Returns the output path for the source, the same `<name>.aif` that normalization writes.
+#[must_use]
+pub(crate) fn processing_output_path(source: &Path) -> std::path::PathBuf {
+    normalization_output_path(source)
 }
 
 /// Processes a file, returning the user-facing error of a failure that left the original untouched.

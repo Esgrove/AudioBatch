@@ -27,6 +27,10 @@ pub struct CppArtifacts {
 }
 
 /// Exports the C++ executable paths, or skips the dependent tasks when they have not been built.
+///
+/// # Errors
+///
+/// Returns an error when the note cannot be written to the task log.
 pub fn run(context: &TaskContext, log_path: &Path) -> Result<TaskActionResult> {
     let artifacts = release_artifacts(&context.repo_root);
     context.set_variable(CLI_VARIABLE, vec![artifacts.cli.display().to_string()]);

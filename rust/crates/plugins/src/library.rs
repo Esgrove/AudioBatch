@@ -372,12 +372,6 @@ impl KnownPlugins {
         self.plugins.iter().find(|plugin| plugin.class_id == *class_id)
     }
 
-    /// Returns true when a bundle is blacklisted.
-    #[must_use]
-    pub(crate) fn is_blacklisted(&self, bundle: &Path) -> bool {
-        self.blacklist.iter().any(|entry| entry == bundle)
-    }
-
     /// Removes a bundle from the blacklist, so the next scan tries it again. Returns true when it was listed.
     pub fn remove_from_blacklist(&mut self, bundle: &Path) -> bool {
         let count = self.blacklist.len();
@@ -395,6 +389,12 @@ impl KnownPlugins {
         });
         self.blacklist.sort();
         self.blacklist.dedup();
+    }
+
+    /// Returns true when a bundle is blacklisted.
+    #[must_use]
+    pub(crate) fn is_blacklisted(&self, bundle: &Path) -> bool {
+        self.blacklist.iter().any(|entry| entry == bundle)
     }
 }
 

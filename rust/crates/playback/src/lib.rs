@@ -93,14 +93,19 @@ pub struct PlayheadHandle {
 
 /// Plays audio files through an output device.
 pub struct Player {
+    /// Transport and position state shared lock-free with the decode thread and the audio callback.
     shared: Arc<SharedState>,
+    /// Sends load, seek, unload, and shutdown commands to the decode thread.
     commands: Sender<Command>,
+    /// Receives the events of the decode thread and of failed stream opens, drained on the control thread.
     events: Receiver<PlayerEvent>,
     /// Reports a stream that could not be opened, the same way the decode thread reports its errors.
     event_sender: Sender<PlayerEvent>,
     /// Errors from the stream error callback, formatted on the GUI thread instead of the audio thread.
     stream_errors: Receiver<cpal::Error>,
+    /// Bounded sender cloned into each stream's error callback, so the callback never allocates to report.
     stream_error_sender: Sender<cpal::Error>,
+    /// Decode thread that fills the ring buffer, joined on drop after the shutdown command.
     decode_thread: Option<JoinHandle<()>>,
     /// Owner pin for renderer resources, explicitly retired on this thread before backend stream disposal.
     renderer: Arc<RendererAccess>,
@@ -110,13 +115,19 @@ pub struct Player {
     stream: Option<Stream>,
     /// When playback was first seen stopped with the stream open.
     idle_since: Option<Instant>,
+    /// Output device that each new stream opens on.
     device: Device,
+    /// Stream configuration chosen for the device, reused for every stream.
     config: StreamConfig,
+    /// Sample format of the device, which selects the callback's sample conversion.
     sample_format: SampleFormat,
+    /// Display name of the device for menus and settings.
     device_name: String,
+    /// Device sample rate in hertz, which the decode thread resamples to.
     output_rate: u32,
     /// Buffer size in frames the stream was opened with, or `None` for the device default.
     buffer_size: Option<u32>,
+    /// File most recently loaded, or `None` when nothing is loaded, so play and seek do nothing then.
     loaded_path: Option<PathBuf>,
     /// Hands preview inserts to the audio callback and takes back the ones it replaced.
     insert: InsertControl,

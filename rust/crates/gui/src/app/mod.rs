@@ -107,12 +107,18 @@ pub struct LaunchOptions {
 
 /// The root view of the main window.
 pub struct AppView {
+    /// Keyboard focus of the main window, the context of its actions.
     focus_handle: FocusHandle,
+    /// The in-window menu bar that Windows shows in place of a native one.
     #[cfg(target_os = "windows")]
     menu_bar: Entity<AppMenuBar>,
+    /// The results table of the listed files.
     table: Entity<TableState<ResultsDelegate>>,
+    /// The waveform preview of the selected file.
     waveform: Entity<WaveformView>,
+    /// Waveform zoom slider.
     zoom_slider: Entity<SliderState>,
+    /// Custom gain slider of the selected files.
     gain_slider: Entity<SliderState>,
     /// Stable semantic focus for zoom, gain, and the active normalization target.
     slider_focus: [FocusHandle; 3],
@@ -120,6 +126,7 @@ pub struct AppView {
     peak_target_slider: Entity<SliderState>,
     /// Target slider of loudness normalization in LUFS.
     loudness_target_slider: Entity<SliderState>,
+    /// Analyzes files in the background and owns the shared analysis cache.
     coordinator: Option<Arc<AnalysisCoordinator>>,
     /// Normalizes files in the background, sharing the cache of the analysis coordinator.
     normalize_coordinator: Option<Arc<NormalizeCoordinator>>,
@@ -150,17 +157,21 @@ pub struct AppView {
     manager_window: Option<PluginWindow<ManagerView>>,
     /// The secondary windows that are still opening.
     opening_windows: OpeningWindows,
+    /// The preview player, or none when no output device opens.
     player: Option<Player>,
     /// macOS output-list discovery never owns or reopens the playback device.
     #[cfg(target_os = "macos")]
     device_refresh: preferences::DeviceRefresh,
+    /// The output device enumeration in progress, which updates the device menu when it completes.
     #[cfg(target_os = "macos")]
     device_refresh_task: Option<Task<()>>,
     /// Folders and files the list is built from.
     roots: Vec<PathBuf>,
     /// Files removed from the list, which later scans of the same folders leave out.
     excluded: HashSet<PathBuf>,
+    /// Progress of the current or last analysis run.
     run: Option<RunProgress>,
+    /// Path of the selected file shown in the preview.
     selected: Option<PathBuf>,
     /// Captured source version and generation shared by playback, presentation, and metadata reads.
     preview_source: preview::PreviewSource,
@@ -190,6 +201,7 @@ pub struct AppView {
     shown_output: SharedString,
     /// Last formatted source time, avoiding whole-window redraws at every player poll.
     shown_playback_time: Option<String>,
+    /// Check marks and labels of the menu items.
     menu_state: MenuState,
     /// Preferences saved between launches.
     settings: GuiSettings,
@@ -201,6 +213,7 @@ pub struct AppView {
     settings_window: Option<SettingsWindow>,
     /// User-resized Audio Settings dimensions, retained only for this app session.
     settings_window_size: Option<Size<Pixels>>,
+    /// Last title set on the window, so it is only set again when it changes.
     window_title: String,
     /// Height the expanded preview starts at, the height that fits its controls in the opening window.
     preview_height: f32,
@@ -236,10 +249,13 @@ pub struct AppView {
     gain_prediction: gain_loudness::GainPrediction,
     /// Drains the sole prediction worker even after cooperative cancellation.
     gain_prediction_task: Option<Task<()>>,
+    /// Keeps the subscriptions to the child entities, the reduce motion setting, and app quit alive.
     _subscriptions: Vec<Subscription>,
+    /// Polls player events for the life of the view.
     _player_poll_task: Task<()>,
     /// Opens the paths that later launches of the app hand over, when this launch is the running app.
     launch_task: Option<Task<()>>,
+    /// Runs the plugin housekeeping for the life of the view.
     _plugin_tick_task: Task<()>,
     /// Removes cache rows of deleted files once after startup, stopping at quit through its flag.
     cache_prune: Option<(Arc<AtomicBool>, Task<()>)>,

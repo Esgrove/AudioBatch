@@ -67,6 +67,14 @@ pub struct Shared<'a> {
     pub(crate) state: Arc<ParameterState<'a>>,
 }
 
+/// Main-thread-only configuration and state access, never used by the audio callback.
+pub struct MainThread<'a> {
+    pub(crate) state: Arc<ParameterState<'a>>,
+    pub(crate) host: HostMainThreadHandle<'a>,
+    pub(crate) channels: Cell<u32>,
+    pub(crate) render_mode: Cell<RenderMode>,
+}
+
 /// Lock-free parameter values and a host handle, without references to Clack's owning wrapper.
 pub(crate) struct ParameterState<'a> {
     pub(crate) host: HostSharedHandle<'a>,
@@ -77,14 +85,6 @@ pub(crate) struct ParameterState<'a> {
     pub(crate) active: AtomicBool,
     pub(crate) fail: AtomicBool,
     pub(crate) sleep: AtomicBool,
-}
-
-/// Main-thread-only configuration and state access, never used by the audio callback.
-pub struct MainThread<'a> {
-    pub(crate) state: Arc<ParameterState<'a>>,
-    pub(crate) host: HostMainThreadHandle<'a>,
-    pub(crate) channels: Cell<u32>,
-    pub(crate) render_mode: Cell<RenderMode>,
 }
 
 impl Plugin for MidSidePlugin {
@@ -141,6 +141,8 @@ impl DefaultPluginFactory for MidSidePlugin {
 }
 
 impl<'a> PluginShared<'a> for Shared<'a> {}
+
+impl<'a> PluginMainThread<'a, Shared<'a>> for MainThread<'a> {}
 
 impl ParameterState<'_> {
     /// Applies finite plain parameter values, requesting reactivation for a changed active latency.
@@ -199,8 +201,6 @@ impl ParameterState<'_> {
         }
     }
 }
-
-impl<'a> PluginMainThread<'a, Shared<'a>> for MainThread<'a> {}
 
 /// Loads the fixture in process using only Clack's safe host and plugin interfaces.
 /// No plugin installation, file access, or audio device is needed.

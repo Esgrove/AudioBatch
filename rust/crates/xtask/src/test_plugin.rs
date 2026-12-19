@@ -12,6 +12,10 @@ use cli_tools_xtask::{CommandSpec, TaskActionResult, TaskContext};
 pub const BUILTIN_NAME: &str = "test-plugin";
 
 /// Builds the test plugin with `test-plugin/build.sh` unless its bundle already exists.
+///
+/// # Errors
+///
+/// Returns an error when the build fails, produces no bundle, or the note cannot be written to the task log.
 pub fn run(context: &TaskContext, log_path: &Path) -> Result<TaskActionResult> {
     let bundle = bundle_path(&context.repo_root);
     if bundle.exists() {

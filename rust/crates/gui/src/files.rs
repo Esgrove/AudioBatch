@@ -31,6 +31,7 @@ pub const OPEN_PARENT_FOLDER_LABEL: &str = "Open Parent Folder";
 /// Returns the number of folders left out because of the limit.
 ///
 /// # Errors
+///
 /// Returns an error when the file manager cannot be started.
 pub fn reveal_in_file_manager(paths: &[PathBuf]) -> io::Result<usize> {
     let FolderGroups {
@@ -47,6 +48,7 @@ pub fn reveal_in_file_manager(paths: &[PathBuf]) -> io::Result<usize> {
 /// Returns the number of folders left out because of the limit.
 ///
 /// # Errors
+///
 /// Returns an error when the file manager cannot be started.
 pub fn open_parent_folders(paths: &[PathBuf]) -> io::Result<usize> {
     let FolderGroups {
@@ -62,6 +64,7 @@ pub fn open_parent_folders(paths: &[PathBuf]) -> io::Result<usize> {
 /// Opens a folder in the platform file manager.
 ///
 /// # Errors
+///
 /// Returns an error when the file manager cannot be started.
 pub fn open_folder(folder: &Path) -> io::Result<()> {
     let program = if cfg!(target_os = "macos") {

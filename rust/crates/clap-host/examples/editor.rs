@@ -72,6 +72,10 @@ mod native {
 
     impl Application {
         /// Initializes the shared native application without application data or audio initialization.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error when `NSApplication` cannot be initialized.
         pub fn start() -> Result<Self> {
             let pool = Pool::new();
             // SAFETY: main calls this on the process main thread, with a live autorelease pool.
@@ -104,6 +108,10 @@ mod native {
     }
 
     /// Finds only this process's uniquely titled host window and reads its actual content hierarchy.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the matching window has no content view.
     pub fn inspect(title: &str) -> Result<Option<NativeState>> {
         let _pool = Pool::new();
         // SAFETY: AppKit owns these objects for the synchronous main-thread inspection.
@@ -219,6 +227,10 @@ mod native {
 
     impl Application {
         /// Provides the same fallible startup interface as `AppKit` without accessing native state.
+        ///
+        /// # Errors
+        ///
+        /// Never fails, the `Result` only matches the `AppKit` startup interface.
         #[expect(clippy::unnecessary_wraps, reason = "matches fallible AppKit initialization")]
         pub const fn start() -> Result<Self> {
             Ok(Self)
@@ -226,6 +238,10 @@ mod native {
     }
 
     /// Reads the current thread's uniquely titled editor and counts its real immediate child HWNDs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the OS error when the client rectangle of the matching window cannot be read.
     pub fn inspect(title: &str) -> Result<Option<NativeState>> {
         let title: Vec<_> = title.encode_utf16().collect();
         let mut search = Search {

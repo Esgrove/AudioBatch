@@ -58,11 +58,6 @@ impl ChainSignal {
         self.channels.get(channel).map(Vec::as_slice)
     }
 
-    /// Borrows both channel buffers, including the scratch channel of a mono signal.
-    pub(crate) fn channels_mut(&mut self) -> [&mut [f32]; MAXIMUM_SIGNAL_CHANNELS] {
-        self.channels.each_mut().map(Vec::as_mut_slice)
-    }
-
     /// Runs the first `frames` frames of the block through every processor in order.
     /// `frames` is limited to the block length.
     ///
@@ -122,6 +117,11 @@ impl ChainSignal {
     pub fn fit_to(&mut self, width: usize) {
         let frames = self.channels[0].len();
         self.fit_to_frames(width, frames);
+    }
+
+    /// Borrows both channel buffers, including the scratch channel of a mono signal.
+    pub(crate) fn channels_mut(&mut self) -> [&mut [f32]; MAXIMUM_SIGNAL_CHANNELS] {
+        self.channels.each_mut().map(Vec::as_mut_slice)
     }
 
     /// Changes the number of channels carrying signal over the active `frames` prefix.

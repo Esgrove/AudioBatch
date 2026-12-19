@@ -140,13 +140,18 @@ pub struct ChainSnapshot {
 
 /// The content of the Plugin Chain window.
 pub struct ChainView {
+    /// Keyboard focus of the window content.
     focus_handle: FocusHandle,
+    /// The chain and plugin state the window shows.
     snapshot: ChainSnapshot,
+    /// Choice of the saved preset to load.
     preset_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Name field for saving the chain as a preset.
     preset_name: Entity<InputState>,
     /// Bottom edge of the Add Plugin button from its last prepaint,
     /// so its menu can grow down to the bottom of the window.
     add_plugin_bottom: Rc<Cell<Option<Pixels>>>,
+    /// Keeps the subscriptions to the preset controls and the reduce motion setting alive.
     _subscriptions: Vec<Subscription>,
 }
 

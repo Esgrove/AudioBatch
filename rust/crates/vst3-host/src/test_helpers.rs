@@ -63,6 +63,10 @@ pub fn class_id(kind: Kind) -> ClassId {
 }
 
 /// Creates an instance of a fake plugin, configured for `channels` channels, set up and activated.
+///
+/// # Errors
+///
+/// Returns the error of creating the instance, configuring its buses, setting it up, or activating it.
 pub fn active_instance(ui: &UiThread, kind: Kind, channels: usize) -> Result<PluginInstance> {
     let module = test_module(ui);
     let mut instance = PluginInstance::create(ui, &module, class_id(kind), Some(dispatcher().clone()))?;

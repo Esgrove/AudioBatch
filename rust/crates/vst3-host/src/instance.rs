@@ -57,6 +57,18 @@ pub struct PluginState {
     pub controller: Vec<u8>,
 }
 
+/// A plugin instance.
+pub struct PluginInstance {
+    /// The parts shared with processor handles.
+    core: Arc<InstanceCore>,
+    /// The class this instance was created from.
+    class_id: ClassId,
+    /// The bus layout after `configure_main_buses`.
+    layout: Option<BusLayout>,
+    /// The setup after `setup`.
+    setup: Option<ProcessingSetup>,
+}
+
 /// The processing setup a processor handle is built for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ProcessingSetup {
@@ -85,18 +97,6 @@ pub(crate) struct InstanceCore {
     /// Number of edits a processor handle took from the queue but could not deliver yet.
     /// The handle stores it before its processing call ends, so `live_state` can tell that edits are in flight.
     carried_edits: AtomicUsize,
-}
-
-/// A plugin instance.
-pub struct PluginInstance {
-    /// The parts shared with processor handles.
-    core: Arc<InstanceCore>,
-    /// The class this instance was created from.
-    class_id: ClassId,
-    /// The bus layout after `configure_main_buses`.
-    layout: Option<BusLayout>,
-    /// The setup after `setup`.
-    setup: Option<ProcessingSetup>,
 }
 
 /// The COM objects of an instance.
@@ -239,89 +239,6 @@ enum BusDirection {
     Output,
 }
 
-impl InstanceCore {
-    /// Returns the audio processor.
-    pub(crate) fn processor(&self) -> &ComPtr<IAudioProcessor> {
-        &self.parts.processor
-    }
-
-    /// Returns the queue of parameter edits.
-    pub(crate) const fn edits(&self) -> &Arc<ArrayQueue<ParameterEdit>> {
-        &self.edits
-    }
-
-    /// Returns the edit controller, if the plugin has one.
-    pub(crate) fn controller(&self) -> Option<&ComPtr<IEditController>> {
-        self.parts.controller.as_ref()
-    }
-
-    /// Returns the UI-thread dispatcher used for off-thread teardown, when configured.
-    #[cfg_attr(
-        not(any(feature = "editor", test)),
-        expect(dead_code, reason = "only editor plug frames clone the UI dispatcher")
-    )]
-    pub(crate) fn dispatcher(&self) -> Option<UiDispatcher> {
-        self.dispatcher.clone()
-    }
-
-    /// Records that a processor handle was created.
-    pub(crate) fn processor_created(&self) {
-        self.live_processors.fetch_add(1, Ordering::AcqRel);
-    }
-
-    /// Records that a processor handle was dropped.
-    pub(crate) fn processor_dropped(&self) {
-        self.live_processors.fetch_sub(1, Ordering::AcqRel);
-    }
-
-    /// Marks the instance as inside a processing call, and returns false when another handle already is.
-    /// Lock-free, so it may run in an audio callback.
-    pub(crate) fn try_begin_processing(&self) -> bool {
-        self.processing
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .is_ok()
-    }
-
-    /// Clears the mark of `try_begin_processing`.
-    pub(crate) fn end_processing(&self) {
-        self.processing.store(false, Ordering::Release);
-    }
-
-    /// Records how many edits a processor handle carries to its next block.
-    /// Lock-free, so it may run in an audio callback.
-    pub(crate) fn set_carried_edits(&self, count: usize) {
-        self.carried_edits.store(count, Ordering::SeqCst);
-    }
-
-    /// Returns true when no queued or carried edit waits for a processor, and no processing call is delivering one.
-    /// The queue is read first and the carried count last,
-    /// so an edit a processing call took from the queue is seen either as processing or as carried.
-    fn edits_delivered(&self) -> bool {
-        self.edits.is_empty()
-            && !self.processing.load(Ordering::SeqCst)
-            && self.carried_edits.load(Ordering::SeqCst) == 0
-    }
-}
-
-impl Drop for InstanceCore {
-    fn drop(&mut self) {
-        // SAFETY: `parts` is taken exactly once, here, and never used afterwards.
-        let parts = unsafe { ManuallyDrop::take(&mut self.parts) };
-        let active = *self.active.get_mut();
-        if let Some(ui) = UiThread::current() {
-            parts.teardown(&ui, active);
-            return;
-        }
-        // The parts stay in ManuallyDrop until they reach the UI thread.
-        // Without a dispatcher, or when the UI thread has stopped and drops the job without running it,
-        // they are leaked, since releasing them here would run plugin destructors on the wrong thread.
-        let parts = ManuallyDrop::new(parts);
-        if let Some(dispatcher) = self.dispatcher.take() {
-            dispatcher.post(move |ui| ManuallyDrop::into_inner(parts).teardown(ui, active));
-        }
-    }
-}
-
 impl PluginInstance {
     /// Creates and initializes an instance of a class of the module.
     ///
@@ -430,12 +347,6 @@ impl PluginInstance {
     #[must_use]
     pub fn has_processor_handles(&self) -> bool {
         self.core.live_processors.load(Ordering::Acquire) > 0
-    }
-
-    /// Returns true while the plugin is active.
-    #[must_use]
-    pub(crate) fn is_active(&self) -> bool {
-        self.core.active.load(Ordering::Acquire)
     }
 
     /// Reads the current channel count of every audio bus.
@@ -860,6 +771,12 @@ impl PluginInstance {
         Ok(ProcessorHandle::new(Arc::clone(&self.core), &layout, setup))
     }
 
+    /// Returns true while the plugin is active.
+    #[must_use]
+    pub(crate) fn is_active(&self) -> bool {
+        self.core.active.load(Ordering::Acquire)
+    }
+
     /// Returns the parts shared with processor handles and editor windows.
     #[cfg_attr(
         not(any(feature = "editor", test)),
@@ -1014,6 +931,89 @@ impl std::fmt::Debug for PluginInstance {
             .field("active", &self.is_active())
             .field("layout", &self.layout)
             .finish_non_exhaustive()
+    }
+}
+
+impl InstanceCore {
+    /// Returns the audio processor.
+    pub(crate) fn processor(&self) -> &ComPtr<IAudioProcessor> {
+        &self.parts.processor
+    }
+
+    /// Returns the queue of parameter edits.
+    pub(crate) const fn edits(&self) -> &Arc<ArrayQueue<ParameterEdit>> {
+        &self.edits
+    }
+
+    /// Returns the edit controller, if the plugin has one.
+    pub(crate) fn controller(&self) -> Option<&ComPtr<IEditController>> {
+        self.parts.controller.as_ref()
+    }
+
+    /// Returns the UI-thread dispatcher used for off-thread teardown, when configured.
+    #[cfg_attr(
+        not(any(feature = "editor", test)),
+        expect(dead_code, reason = "only editor plug frames clone the UI dispatcher")
+    )]
+    pub(crate) fn dispatcher(&self) -> Option<UiDispatcher> {
+        self.dispatcher.clone()
+    }
+
+    /// Records that a processor handle was created.
+    pub(crate) fn processor_created(&self) {
+        self.live_processors.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Records that a processor handle was dropped.
+    pub(crate) fn processor_dropped(&self) {
+        self.live_processors.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Marks the instance as inside a processing call, and returns false when another handle already is.
+    /// Lock-free, so it may run in an audio callback.
+    pub(crate) fn try_begin_processing(&self) -> bool {
+        self.processing
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    /// Clears the mark of `try_begin_processing`.
+    pub(crate) fn end_processing(&self) {
+        self.processing.store(false, Ordering::Release);
+    }
+
+    /// Records how many edits a processor handle carries to its next block.
+    /// Lock-free, so it may run in an audio callback.
+    pub(crate) fn set_carried_edits(&self, count: usize) {
+        self.carried_edits.store(count, Ordering::SeqCst);
+    }
+
+    /// Returns true when no queued or carried edit waits for a processor, and no processing call is delivering one.
+    /// The queue is read first and the carried count last,
+    /// so an edit a processing call took from the queue is seen either as processing or as carried.
+    fn edits_delivered(&self) -> bool {
+        self.edits.is_empty()
+            && !self.processing.load(Ordering::SeqCst)
+            && self.carried_edits.load(Ordering::SeqCst) == 0
+    }
+}
+
+impl Drop for InstanceCore {
+    fn drop(&mut self) {
+        // SAFETY: `parts` is taken exactly once, here, and never used afterwards.
+        let parts = unsafe { ManuallyDrop::take(&mut self.parts) };
+        let active = *self.active.get_mut();
+        if let Some(ui) = UiThread::current() {
+            parts.teardown(&ui, active);
+            return;
+        }
+        // The parts stay in ManuallyDrop until they reach the UI thread.
+        // Without a dispatcher, or when the UI thread has stopped and drops the job without running it,
+        // they are leaked, since releasing them here would run plugin destructors on the wrong thread.
+        let parts = ManuallyDrop::new(parts);
+        if let Some(dispatcher) = self.dispatcher.take() {
+            dispatcher.post(move |ui| ManuallyDrop::into_inner(parts).teardown(ui, active));
+        }
     }
 }
 

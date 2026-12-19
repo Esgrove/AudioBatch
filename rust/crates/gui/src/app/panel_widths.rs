@@ -73,6 +73,7 @@ pub(super) struct PreviewWidths {
     pub gap: f32,
     /// Whether the unchanged responsive breakpoint selects the wide content layout.
     pub wide: bool,
+    /// True when the preferred columns did not fit and were shrunk, so explicit width edits are refused.
     constrained: bool,
 }
 

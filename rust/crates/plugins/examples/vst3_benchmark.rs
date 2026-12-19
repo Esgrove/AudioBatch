@@ -297,7 +297,7 @@ fn compare(cpp_path: &Path, rust_path: &Path) -> Result<()> {
             .iter()
             .flatten()
             .zip(other_input.iter().flatten())
-            .all(|(a, b)| a.to_bits() == b.to_bits()),
+            .all(|(sample, other_sample)| sample.to_bits() == other_sample.to_bits()),
         "Decoded inputs differ between hosts"
     );
     let reference = expected(&input, first);

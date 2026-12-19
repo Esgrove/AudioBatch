@@ -176,13 +176,6 @@ impl PresetStore {
         &self.folder
     }
 
-    /// Returns the path of the named preset, or `None` when the name has no usable characters.
-    #[must_use]
-    pub(crate) fn path_for(&self, name: &str) -> Option<PathBuf> {
-        let name = sanitize_preset_name(name);
-        (!name.is_empty()).then(|| self.folder.join(format!("{name}.{PRESET_EXTENSION}")))
-    }
-
     /// Returns true when a preset with the name exists.
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
@@ -280,6 +273,13 @@ impl PresetStore {
             Err(source) => Err(PresetError::Delete { path, source }),
         }
     }
+
+    /// Returns the path of the named preset, or `None` when the name has no usable characters.
+    #[must_use]
+    pub(crate) fn path_for(&self, name: &str) -> Option<PathBuf> {
+        let name = sanitize_preset_name(name);
+        (!name.is_empty()).then(|| self.folder.join(format!("{name}.{PRESET_EXTENSION}")))
+    }
 }
 
 /// Turns a preset name into one that is valid as a file name on every platform.
@@ -327,26 +327,6 @@ pub fn load_preset_file_strict(path: &Path) -> Result<ChainPreset, PresetError> 
     load_preset_file_with_policy(path, true)
 }
 
-/// Applies the requested recovery policy before a preset can be used.
-fn load_preset_file_with_policy(path: &Path, strict: bool) -> Result<ChainPreset, PresetError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(PresetError::Missing {
-                path: path.to_path_buf(),
-                source: error,
-            });
-        }
-        Err(source) => {
-            return Err(PresetError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    parse_preset_text(&text, path, strict)
-}
-
 /// Parses the text of a preset file under the requested recovery policy.
 /// The strict policy rejects a preset with a damaged slot, which the lenient one skips.
 ///
@@ -385,6 +365,26 @@ pub(crate) fn parse_preset_text(text: &str, path: &Path, strict: bool) -> Result
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Applies the requested recovery policy before a preset can be used.
+fn load_preset_file_with_policy(path: &Path, strict: bool) -> Result<ChainPreset, PresetError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(PresetError::Missing {
+                path: path.to_path_buf(),
+                source: error,
+            });
+        }
+        Err(source) => {
+            return Err(PresetError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    parse_preset_text(&text, path, strict)
 }
 
 /// Orders preset names naturally, ignoring case, and by the exact name when they differ only in case.

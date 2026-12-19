@@ -7,6 +7,7 @@ use audiobatch_test_clap_plugin::{
 };
 use clap_host::{InstanceError, Module, PluginInstance, ProcessMode, UiDispatcher, UiThread, service_main_thread};
 
+/// Dispatcher of the one UI thread that owns every plugin lifecycle call in this test process.
 static DISPATCHER: OnceLock<UiDispatcher> = OnceLock::new();
 
 /// Runs fixture lifecycle work on the sole registered UI thread.

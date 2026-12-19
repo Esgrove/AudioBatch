@@ -38,6 +38,10 @@ pub enum CorpusState {
 }
 
 /// Exports whether the tests must require the complete corpus, and warns when they cannot.
+///
+/// # Errors
+///
+/// Returns an error when the corpus cannot be read or the note cannot be written to the task log.
 pub fn run(context: &TaskContext, log_path: &Path) -> Result<TaskActionResult> {
     let state = corpus_state(&context.repo_root.join(CORPUS_DIRECTORY))?;
     let required = state == CorpusState::Materialized;

@@ -24,6 +24,9 @@ const AUDIO_MODULE_CATEGORY: &str = "Audio Module Class";
 /// How long one pass of the event loop waits for an event.
 const EVENT_WAIT: Duration = Duration::from_millis(50);
 
+/// Opens the editor of the selected effect on an active instance and pumps events until the window closes.
+///
+/// Returns an error when the arguments, the bundle, the instance setup, the editor, or the state capture fails.
 fn main() -> Result<()> {
     let ui = UiThread::register_current()?;
     let mut arguments = std::env::args_os().skip(1);

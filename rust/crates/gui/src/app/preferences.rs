@@ -450,6 +450,7 @@ impl AppView {
     /// When the configuration cannot be opened, the previous one is opened again.
     ///
     /// # Errors
+    ///
     /// Returns the error of the configuration that could not be opened.
     fn reopen_player(&mut self, output: &OutputConfig, cx: &mut Context<Self>) -> anyhow::Result<()> {
         #[cfg(target_os = "macos")]
@@ -498,6 +499,7 @@ impl AppView {
 /// first of the same device and then of the system.
 ///
 /// # Errors
+///
 /// Returns an error when no output device can be opened at all.
 pub(super) fn open_player(output: &OutputConfig) -> anyhow::Result<Player> {
     Ok(Player::with_config(output)

@@ -15,14 +15,21 @@ const MAXIMUM_RESERVED_BLOCKS: usize = 65_536;
 
 /// Streaming loudness for aligned 100 ms planes, with a final partial update.
 pub struct LoudnessMeter {
+    /// K-weighting filter whose state carries across blocks.
     filter: KWeighting,
+    /// Frames in one 100 ms block, rounded to the nearest frame and at least one.
     block_size: usize,
+    /// Ring of the weighted energies of the last thirty complete blocks, the three-second short-term window.
     energies: [f64; 30],
     /// Weighted squared energy, one value per frame, used only for the final fractional window boundary.
     boundary_energy: Vec<f64>,
+    /// Ring index that the next complete block overwrites.
     next: usize,
+    /// Complete blocks measured so far, so integrated gating starts once four blocks fill a 400 ms window.
     complete_blocks: u64,
+    /// Mean energies of the 400 ms gating blocks admitted by the absolute gate, for the relative gate at the end.
     integrated: Vec<f64>,
+    /// Sum of the admitted gating block energies, whose mean sets the relative gate threshold.
     admitted_sum: f64,
 }
 
