@@ -83,7 +83,7 @@ See the [architecture](../ARCHITECTURE.md) for signal flow, ownership, and detai
 
 ### State and user data
 
-Rust host state and presets use independent version-1 JSON schemas.
+Rust host state and presets use independent version-2 JSON schemas, which load version-1 data with a neutral full band.
 They do not import C++ XML or promise compatibility with prototype Rust state or normalized automation.
 The detached state codec validates the full document before publishing values.
 Invalid or unsupported state is rejected without partially changing the live instance.
@@ -212,7 +212,8 @@ AU diagnostic mode verifies known dependency reports as `BLOCKED`, not clean cal
 ### Cross-implementation and performance evidence
 
 The separate `ImageControlParity` host loads explicit C++ and Rust build-tree VST3 bundles.
-Its deterministic 264-case matrix covers formats, sample rates, block sizes, controls, automation,
+Its deterministic matrix covers formats, sample rates, block sizes, every shared control including the full band,
+automation,
 latency, and full tail drains. The test compares outputs against independent expectations.
 Peak residual is bounded by `1e-5` full scale and RMS residual by `1e-6` full scale.
 Exact neutral and silent-Delta expectations remain exact.

@@ -18,19 +18,25 @@ The C++ plugin remains the supported implementation.
 ## Features
 
 - Four complementary linear-phase FIR bands with independent Mid, Side, Width, Recover, Pan, and Solo controls.
-- Output trim, latency-aligned Delta, latency-preserving bypass, and a final Mono fold, with 20 ms control ramps.
+- A full-band Mid, Side, and Width stage on the band sum, then output trim, latency-aligned Delta,
+  latency-preserving bypass, and a final Mono fold, with 20 ms control ramps.
 - Bit-exact delayed input at settled neutral settings, with warm convolution history for processing changes.
 - Background crossover-kernel design for realtime use and synchronous deterministic design for offline rendering.
 - Six-tier spatial spectral analysis with frequency reassignment, stereo position, and phase coherence.
 - GPU particles or solid density contours, persistent energy, five-level bloom, and history-preserving resize,
   with Logarithmic/Mel frequency axes, frequency/phase coloring, and adjustable stereo-position curves.
+  Content up to 24 dB below the display range draws as a dim haze, so faint bass and air differ from silence.
 - Consistent Iced controls, embedded font weights, compact numeric editing, and modal display settings.
   Plot gestures move crossovers or whole bands, adjust source gains, and support reset and keyboard shortcuts.
 - Local Undo/Redo, independently editable A/B sounds with copy, and a per-user Rust JSON preset library.
 - An embedded resize grip with host-approved logical window sizes retained across close/reopen and saved projects.
 - Pre/Post analysis, persistence and contrast, correlation trends and fading range fields,
-  hide/stop analysis controls, frame-rate diagnostics, and shortcut help.
-- Thirty-one stable automatable sound parameters and independent versioned state for sound, comparisons,
+  hide/stop analysis controls, frame-rate diagnostics, and shortcut help with the C++ tooltips.
+- Per-band and full-band history lanes of correlation, measured Side to Mid width, or both,
+  over a 5–60 s span.
+- A collapsible full-band panel with its sliders, Mid and Side peak meters of the final output with C++ ballistics
+  and a resettable held peak, and the full-band correlation meter and history lane.
+- Thirty-four stable automatable sound parameters and independent versioned state for sound, comparisons,
   preset origins, complete editor layout, display preferences, and window geometry.
 
 At 48 kHz, processing latency is 4352 samples and the conservative tail beyond compensation is 4096 samples.
@@ -50,7 +56,8 @@ Stale selections are rejected rather than silently overwriting another instance'
 Crossovers use a true logarithmic `f64` mapping, with useful plain-unit snapping for stepped controls,
 not JUCE float emulation. Parameter IDs remain stable, but older RS normalized automation is not promised compatibility.
 The current implementation is the first supported iteration.
-Parameter/project-state and preset schemas both start at version 1.
+Parameter/project-state and preset schemas are at version 2, which adds the full-band controls.
+Version-1 data loads with a neutral full band.
 Prototype data has no compatibility guarantee and is not migrated.
 Before using it with existing data, move aside prototype preset files.
 Their library is `~/Library/Application Support/esgrove/ImageControl RS/Presets` on macOS

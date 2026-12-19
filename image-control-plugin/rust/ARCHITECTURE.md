@@ -37,7 +37,7 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 logical geometry, and exclusively admitted DSP used by each host adapter.
 Stopped preparation installs saved targets and allocates processing state before callbacks begin.
 [`host/component.rs`](crates/plugin/src/host/component.rs) implements the VST3 interfaces on one COM object.
-The 31 sound-parameter IDs, conversions, defaults, and metadata live in [`params.rs`](crates/plugin/src/params.rs).
+The 34 sound-parameter IDs, conversions, defaults, and metadata live in [`params.rs`](crates/plugin/src/params.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
 Gain steps are 0.01 dB, Width steps are 0.01, and Recover/Pan steps are one percentage point.
@@ -151,13 +151,15 @@ Side Off suppresses both ordinary and recovered Side.
 Pan transfers signal into the receiving channel rather than merely attenuating the opposite channel.
 Mono input uses the Mid path and ignores stereo-only controls.
 
-The mixed result passes through output gain, latency-aligned Delta, and the final Mono fold.
+The mixed result passes through the full-band stage, output gain, latency-aligned Delta, and the final Mono fold.
+The full-band stage scales the Mid of the band sum by its gain and the Side by its gain times its Width,
+as in the C++ imager. Side and Width glide as one product, and neutral settings keep the exact delayed-input shortcut.
 Delta uses an ordinary dry reference with the same Solo selection and partition history as the heard signal.
 Settled Mono assigns the same computed midpoint to both channels.
 Bypass supplies neutral effective imaging controls and disables Delta through the normal ramps,
 without changing saved controls, FIR latency, or the independent final Mono choice.
 
-Gain, Width, Recover, Pan, Solo, output, Delta, and Mono transitions use 20 ms linear ramps.
+Gain, Width, Recover, Pan, Solo, full-band, output, Delta, and Mono transitions use 20 ms linear ramps.
 Their length is the floor of the double-precision sample-rate/time product, matching the native reference.
 Output trim and Delta advance while computing the next partition, alongside the band controls.
 Each ramp starts at the sample of the host event that changed it, or at its block's first sample without one,
@@ -194,6 +196,10 @@ That non-realtime exception may allocate and lock, and must not be selected for 
 second moments, and cross moments with a sample-rate-derived 150 ms time constant.
 Centered covariance divided by the geometric mean of centered variances gives a bounded correlation value.
 Insufficient power in either channel produces unavailable NaN, not a zero reading.
+The same centered moments give each band's measured width, the Side to Mid RMS ratio,
+NaN without Mid or Side power and infinity for Side alone, with no extra filtering.
+A fifth meter sums the panned bands in the same pass and applies the full-band stage,
+before output gain, Delta, and Mono.
 
 Measurement observes processed bands after trims, Width/Recover, Solo, and Pan,
 before global output, Delta, and Mono controls.
@@ -211,6 +217,22 @@ There is no audio-thread clock call.
 [`correlation_display.rs`](crates/plugin/src/correlation_display.rs) owns transient display-only trend smoothing,
 recent extrema, and a fading range field. Numeric smoothing is optional and does not change measurement or audio.
 Correlation presentation history is not serialized.
+
+Mid and Side peaks of the final output, after Mono, are measured only while an editor requests them.
+The callback raises them into single-writer atomics, and the editor reads and clears them once per frame.
+[`peak_meter.rs`](crates/plugin/src/peak_meter.rs) models the C++ ballistics on a -48 to +6 dBFS scale:
+the bar rises instantly and falls at 24 dB per second, the marker holds for one second
+and then falls at 12 dB per second, and the held-peak readout lasts until it is clicked.
+
+[`stereo_history.rs`](crates/plugin/src/stereo_history.rs) records the correlation and width of every band
+and the full band on the UI thread in 50 ms buckets of minimum, maximum, and last values,
+bounded to the longest selectable 60 s span, so a shorter span reselects retained data.
+Unavailable readings leave gaps, hiding every lane clears the history, and nothing is serialized.
+The history lanes plot the readings that Settings chooses over the chosen span, advancing once per native frame.
+[`full_band_panel.rs`](crates/plugin/src/full_band_panel.rs) lays out the open 260-pixel panel,
+with the full-band sliders, peak meters, correlation meter, and history lane where the height fits them,
+and the 36-pixel rail that keeps the chevron and live vertical peak meters while it is closed.
+Opening the panel widens only a narrower window, and a host that refuses the resize keeps the rail.
 
 ## Analyzer transport and stream identity
 
@@ -298,6 +320,11 @@ Release is independent of tier count, arrival order, input chunking, and UI refr
 Projection supplies normalized position, bin-spacing-derived spread, linear-light weighted color, size, and emphasis.
 Frequency colors or phase-coherence colors share duration weighting and persistence compensation.
 The editor selects logarithmic or Mel frequency projection, shared by particles, axes, and crossover interaction.
+Content up to 24 dB below the display range becomes haze,
+a share that crossfades from the particle cores over the bottom quarter of the range.
+The sprite shader mixes its core with a coreless 3.5-pixel Gaussian by that share.
+The palette is brightened partially towards an even Rec. 709 luminance, by a gain of up to 1.6,
+so the red bass and blue highs keep their hues without looking much fainter.
 Validated midpoint/edge level-difference preferences configure the stereo-position curve.
 
 [`spectrogram.rs`](crates/plugin/src/spectrogram.rs) owns the Iced shader primitive and per-widget GPU history.
@@ -336,16 +363,18 @@ CLAP streams use the same bounded codec.
 The AU stores the same bytes under one key of the SDK's class-info dictionary.
 Save and restore work before initialization, and a rejected restore returns an error.
 State saved by clap-wrapper builds of this AU does not load.
-Parameter and project-state persistence starts at schema 1 for the first supported iteration.
+Parameter and project-state persistence is at schema 2, which adds the full-band controls.
+Schema-1 documents load with a neutral full band, including the sounds of their comparison slots and preset origins.
 Its detached envelope uses `Snapshot` for normalized parameters,
 `AnalysisTap` for Pre/Post, and `DisplayPreferences` directly, without duplicate mirrors or migration codecs.
 It also stores A/B sounds and preset origins, complete layout preferences, and host-accepted logical window dimensions.
-Layout includes Link, toolbar/correlation visibility, compact bands, retained band height, spectrogram hiding,
+Layout includes Link, toolbar/correlation/history/full-band panel visibility,
+compact bands, retained band height, spectrogram hiding,
 the independent stop-analysis choice, and maximized plot geometry.
 Maximizing uses the two-unit panel inset with inside-axis labels,
 without changing control visibility or window dimensions.
 Display includes persistence, contrast, palette, Mel/solid modes, stereo-position curve,
-correlation numeric smoothing, and frame-rate visibility.
+correlation numeric smoothing, history span and readings, and frame-rate visibility.
 Absent current-schema fields use fixed defaults rather than the current instance's choices.
 Unsupported schemas, malformed fields, invalid values, and impossible stream progress are rejected.
 The complete detached document, including comparisons and origins, is validated before publishing live values.
@@ -380,7 +409,8 @@ A continuing UI operation cannot overwrite a newer recall, including a restore i
 The independent state format does not imply C++ project migration.
 
 [`user_presets.rs`](crates/plugin/src/user_presets.rs) owns the independent, bounded RS JSON preset codec and library.
-Preset schema 1 stores the current logarithmic parameter mapping.
+Preset schema 2 stores the current logarithmic parameter mapping with the full-band controls,
+and schema-1 presets load with a neutral full band.
 Prototype presets and host state are outside this baseline and are not migrated,
 including prototype files that happen to carry the same version number.
 Rust formats share per-user application-data storage under `esgrove/ImageControl RS/Presets`, not the C++ XML library.
@@ -437,7 +467,7 @@ and focus loss commits valid text or discards invalid text.
 Unchanged drafts and typing reverted to its starting text never overwrite newer automation.
 The editor rechecks binding lifetime after reentrant host callbacks before publishing any parameter changes.
 Units, muted gain, and centered pan use the registry domains without admitting non-finite parameter values.
-The 31 sound parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
+The 34 sound parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
 Undo/Redo, A/B selection/copy, and preset commands use the shared non-audio editing service.
 Display settings expose analysis hiding/stopping, frame-rate diagnostics, and modal shortcut help.
 The top-right FPS number counts successful spectrum command encoding over a half-second window.
@@ -507,7 +537,7 @@ and the bundle exports only its factory.
   and a contended reset or offline switch returns an error instead of waiting.
 - **Offline rendering:** `kAudioUnitProperty_OfflineRender` switches the Rust DSP to synchronous kernel design,
   so offline bounces with crossover changes do not depend on the block size.
-- **Parameters:** the 31 shared parameters keep their ids and plain-unit ranges.
+- **Parameters:** the 34 shared parameters keep their ids and plain-unit ranges.
   `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
   and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
   The host's bypass property sets the latency-preserving Bypass parameter.
