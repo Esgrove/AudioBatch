@@ -895,6 +895,10 @@ if(BUILD_TESTING)
     set(RC_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     set(RC_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(rapidcheck)
+    if(MSVC)
+        # RapidCheck compiles its random generator with /O2, which MSVC rejects together with Debug runtime checks.
+        set_property(TARGET rapidcheck PROPERTY MSVC_RUNTIME_CHECKS "")
+    endif()
 
     # The VST3 test plugin shared with the Rust tests, which sets AUDIOBATCH_TEST_PLUGIN_BUNDLE to its bundle path.
     add_subdirectory(../test-plugin test-plugin)
