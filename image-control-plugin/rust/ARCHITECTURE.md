@@ -92,8 +92,8 @@ with handler locks released before invoking host code, including COM reference-c
 Handler slots retain an `Arc` around the COM reference, so cloning under the lock cannot reenter a host `AddRef`.
 UI-only `IComponentHandler2::setDirty` notifications cover persistent non-sound choices and accepted size changes
 without inventing sound-parameter gestures.
-[`host/notifications.rs`](crates/plugin/src/host/notifications.rs) coalesces VST3 latency changes
-into `restartComponent(kLatencyChanged)` calls from SDK-defined UI-thread `setupProcessing`
+[`host/notifications.rs`](crates/plugin/src/host/notifications.rs) coalesces VST3 latency changes.
+It reports them through `restartComponent(kLatencyChanged)` calls from the SDK-defined UI-thread `setupProcessing`
 and `setComponentHandler` entries.
 Delivery retains pending work without a handler, releases all plugin locks and DSP admission before calling the host,
 and bounds reentrant follow-up delivery. It does not rely on an editor or the component construction thread.
