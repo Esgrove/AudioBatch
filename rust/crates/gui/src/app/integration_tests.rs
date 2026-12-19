@@ -1837,17 +1837,20 @@ async fn integration_device_refresh_updates_an_already_open_settings_window(cx: 
             .update(cx, |view, cx| view.open_settings_window(window, cx));
     })
     .expect("open production Settings while discovery is pending");
+    // The test executor runs the enumerator on this thread, so the release must be queued before it runs.
+    // Discovery and the asynchronous window opening may then finish in either order.
+    release.send(()).expect("finish discovery");
+    cx.wait_for(workflow.window, Duration::from_secs(2), |_, cx| {
+        let view = workflow.view.read(cx);
+        !view.device_refresh_active() && view.settings_window.is_some()
+    })
+    .await;
     let settings_window = cx.read(|cx| {
         cx.windows()
             .into_iter()
             .find(|window| *window != workflow.window)
             .expect("Audio Settings window")
     });
-    release.send(()).expect("finish discovery");
-    cx.wait_for(workflow.window, Duration::from_secs(2), |_, cx| {
-        !workflow.view.read(cx).device_refresh_active()
-    })
-    .await;
     let settings_view = cx.read(|cx| workflow.view.read(cx).test_settings_view());
     cx.update_window(settings_window, |_, window, cx| {
         settings_view.update(cx, |view, cx| {
