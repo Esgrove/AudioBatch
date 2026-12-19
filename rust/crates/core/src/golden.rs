@@ -6,6 +6,9 @@
 //! and fail when any value differs, printing the old and the new line.
 //! Windows x86-64 uses overrides in `tests/golden/windows-x86_64/` only where platform math differs.
 //! macOS AAC measurement snapshots use the native reconstruction independently verified against Core Audio and C++.
+//! Core Audio rounds the last bits of that reconstruction in one of two ways, depending on the machine,
+//! so a native AAC override may hold an alternate exact snapshot after `ALTERNATE_SEPARATOR`.
+//! Every snapshot still matches exactly, and `test_alternate_snapshots` bounds how far the alternates may differ.
 //! These are measurement regressions, not implementation-specific expected PCM or a relaxed parity oracle.
 //! All other outputs use the shared snapshots, and input identities remain shared on every platform.
 //! Running the tests with `UPDATE_GOLDEN=1` updates snapshots.
@@ -29,6 +32,12 @@ use crate::signals::SignalKind;
 
 /// Environment variable that rewrites the golden files instead of comparing against them.
 const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
+
+/// Directory of the macOS native AAC overrides, the only snapshots that may hold alternates.
+const NATIVE_AAC_DIRECTORY: &str = "macos-native-aac";
+
+/// Line that separates the exact alternate snapshots of one native AAC input.
+const ALTERNATE_SEPARATOR: &str = "--- alternate Core Audio rounding ---\n";
 
 /// Only targets with independently validated numerical baselines may select overrides.
 const PLATFORM_DIRECTORY: Option<&str> = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
@@ -148,22 +157,34 @@ impl GoldenText {
             && (name == "fixtures/sine_stereo_44100_aac.m4a"
                 || name == "normalization/m4a_stereo_44100_aac_256k_tagged_20s.m4a")
         {
-            Some("macos-native-aac")
+            Some(NATIVE_AAC_DIRECTORY)
         } else {
             PLATFORM_DIRECTORY
         };
+        let path = golden_path(&directory, name, platform);
+        let expected = read_golden(&path);
+        let alternates = platform == Some(NATIVE_AAC_DIRECTORY);
         if std::env::var_os(UPDATE_VARIABLE).is_some() {
-            write_golden(&directory, name, platform, &self.text);
+            if !(alternates
+                && expected
+                    .as_deref()
+                    .is_some_and(|expected| matches_alternate(expected, &self.text)))
+            {
+                write_golden(&directory, name, platform, &self.text);
+            }
             return None;
         }
-        let path = golden_path(&directory, name, platform);
-        let Some(expected) = read_golden(&path) else {
+        let Some(expected) = expected else {
             return Some(format!(
                 "{name}: no golden file at {}, run with {UPDATE_VARIABLE}=1 to create it",
                 path.display()
             ));
         };
-        difference(name, &expected, &self.text)
+        if alternates && matches_alternate(&expected, &self.text) {
+            return None;
+        }
+        let primary = expected.split(ALTERNATE_SEPARATOR).next().unwrap_or_default();
+        difference(name, if alternates { primary } else { &expected }, &self.text)
     }
 }
 
@@ -267,6 +288,11 @@ pub fn diagnostic_signals() -> impl Iterator<Item = DiagnosticSignal> {
             channels,
             seconds: 0.45,
         }))
+}
+
+/// Tells whether the text equals any of the exact snapshots in a native AAC override.
+fn matches_alternate(expected: &str, actual: &str) -> bool {
+    expected.split(ALTERNATE_SEPARATOR).any(|snapshot| snapshot == actual)
 }
 
 /// Selects an existing platform override, otherwise the shared snapshot.
@@ -387,5 +413,147 @@ mod test_platform_goldens {
             )
             .is_some()
         );
+    }
+}
+
+#[cfg(test)]
+mod test_alternate_snapshots {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::{ALTERNATE_SEPARATOR, NATIVE_AAC_DIRECTORY, matches_alternate};
+
+    /// Largest relative difference between alternate roundings, far above Core Audio's last-bit changes
+    /// and far below any change of decoded content.
+    const ALTERNATE_RELATIVE_BOUND: f64 = 1.0e-6;
+
+    /// Lists every snapshot file below a directory.
+    fn snapshot_files(directory: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(directory).expect("lists the golden directory") {
+            let path = entry.expect("reads a golden directory entry").path();
+            if path.is_dir() {
+                files.extend(snapshot_files(&path));
+            } else {
+                files.push(path);
+            }
+        }
+        files
+    }
+
+    /// Reads the numbers of one value, as the decimal before its bits or as a series row of `f32` bits.
+    /// Values of other lines, such as counts, have no bound and must match exactly.
+    fn numbers(name: &str, value: &str) -> Option<Vec<f64>> {
+        if let Some((decimal, _)) = value.split_once(" [") {
+            return decimal.parse().ok().map(|number| vec![number]);
+        }
+        if !name.ends_with(']') {
+            return None;
+        }
+        value
+            .split_whitespace()
+            .map(|bits| {
+                u32::from_str_radix(bits, 16)
+                    .ok()
+                    .map(|bits| f64::from(f32::from_bits(bits)))
+            })
+            .collect()
+    }
+
+    /// Tells whether two lines hold the same value within the alternate bound.
+    fn within_bound(expected: &str, actual: &str) -> bool {
+        let (Some((expected_name, expected_value)), Some((actual_name, actual_value))) =
+            (expected.split_once(" = "), actual.split_once(" = "))
+        else {
+            return false;
+        };
+        if expected_name != actual_name {
+            return false;
+        }
+        if let (Some((expected_bytes, _)), Some((actual_bytes, _))) = (
+            expected_value.split_once(" bytes ["),
+            actual_value.split_once(" bytes ["),
+        ) {
+            return expected_bytes == actual_bytes;
+        }
+        let (Some(expected_numbers), Some(actual_numbers)) = (
+            numbers(expected_name, expected_value),
+            numbers(actual_name, actual_value),
+        ) else {
+            return false;
+        };
+        expected_numbers.len() == actual_numbers.len()
+            && expected_numbers.iter().zip(&actual_numbers).all(|(expected, actual)| {
+                (expected - actual).abs() <= ALTERNATE_RELATIVE_BOUND * expected.abs().max(1.0)
+            })
+    }
+
+    #[test]
+    fn either_alternate_matches_only_exactly() {
+        let expected = format!(
+            "level = 1.0 [3ff0000000000000]\n{ALTERNATE_SEPARATOR}level = 1.0000000000000002 [3ff0000000000001]\n"
+        );
+        assert!(matches_alternate(&expected, "level = 1.0 [3ff0000000000000]\n"));
+        assert!(matches_alternate(
+            &expected,
+            "level = 1.0000000000000002 [3ff0000000000001]\n"
+        ));
+        assert!(!matches_alternate(
+            &expected,
+            "level = 1.0000000000000004 [3ff0000000000002]\n"
+        ));
+    }
+
+    #[test]
+    fn bound_rejects_changed_content() {
+        assert!(within_bound(
+            "level = 0.5 [3fe0000000000000]",
+            "level = 0.5000001 [3fe0000035af98d7]"
+        ));
+        assert!(!within_bound(
+            "level = 0.5 [3fe0000000000000]",
+            "level = 0.501 [3fe0083126e978d5]"
+        ));
+        assert!(!within_bound(
+            "waveform.blob = 8 bytes [00]",
+            "waveform.blob = 16 bytes [00]"
+        ));
+        assert!(!within_bound("channels = 2", "channels = 1"));
+        assert!(!within_bound(
+            "left = 0.5 [3fe0000000000000]",
+            "right = 0.5 [3fe0000000000000]"
+        ));
+    }
+
+    #[test]
+    fn committed_alternates_differ_only_in_the_last_bits() {
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let mut alternates = 0;
+        for path in snapshot_files(&golden) {
+            let text = fs::read_to_string(&path).expect("reads a golden file");
+            let snapshots: Vec<&str> = text.split(ALTERNATE_SEPARATOR).collect();
+            if snapshots.len() == 1 {
+                continue;
+            }
+            assert!(
+                path.starts_with(golden.join(NATIVE_AAC_DIRECTORY)),
+                "{} holds alternates outside the native AAC overrides",
+                path.display()
+            );
+            let primary: Vec<&str> = snapshots[0].lines().collect();
+            for snapshot in &snapshots[1..] {
+                let lines: Vec<&str> = snapshot.lines().collect();
+                assert_eq!(lines.len(), primary.len(), "{}", path.display());
+                for (expected, actual) in primary.iter().zip(&lines) {
+                    assert!(
+                        expected == actual || within_bound(expected, actual),
+                        "{}: {expected} and {actual} differ beyond the alternate bound",
+                        path.display()
+                    );
+                }
+                alternates += 1;
+            }
+        }
+        assert!(alternates > 0, "the native AAC overrides hold no alternate snapshot");
     }
 }
