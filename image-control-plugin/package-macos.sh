@@ -57,6 +57,7 @@ ENVIRONMENT (with placeholder defaults):
     APPLE_APP_SPECIFIC_PASSWORD App-specific password when not using APPLE_NOTARY_PROFILE
 "
 
+# Selects the packaged plugin formats from a comma separated list or "all".
 parse_formats() {
     local raw
     raw=$(echo "$1" | tr '[:upper:]' '[:lower:]')
@@ -90,6 +91,7 @@ parse_formats() {
     fi
 }
 
+# Parses the packaging options before any build or packaging work.
 parse_arguments() {
     OUTPUT_DIR="$REPO_ROOT/dist/macos"
     FORMATS_SPEC="all"
@@ -168,6 +170,7 @@ parse_arguments() {
     export CCACHE_DIR="$BUILD_DIR/ccache"
 }
 
+# Configures and builds the selected signed plugin formats for the Apple Silicon distribution baseline.
 build_dist_plugins() {
     require_command cmake
     if [ ! -f "$REPO_ROOT/cpp/JUCE/CMakeLists.txt" ]; then
@@ -211,6 +214,8 @@ build_dist_plugins() {
     cmake --build "$BUILD_DIR" --config Release --target "${build_targets[@]}"
 }
 
+# Writes the productbuild distribution file with a choice for each selected format.
+# The arguments are the destination file and the version.
 write_distribution_xml() {
     local destination="$1"
     local version="$2"
@@ -281,6 +286,7 @@ EOF
     } > "$destination"
 }
 
+# Builds the selected formats and packages them into the macOS installer.
 package_plugin_macos() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then

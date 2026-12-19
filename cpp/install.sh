@@ -43,6 +43,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the install options and validates their combinations before building.
 parse_arguments() {
     INSTALL_CLI=true
     INSTALL_APP=true
@@ -103,6 +104,7 @@ parse_arguments() {
     fi
 }
 
+# Prints the path of the built CLI binary, preferring the project folder over the build directory.
 find_cli_binary() {
     # Check repo root first, then build directory
     if [ -f "$REPO/$CLI_BINARY_NAME" ]; then
@@ -120,6 +122,7 @@ find_cli_binary() {
     fi
 }
 
+# Prints the path of the built macOS app bundle, preferring the project folder over the build directory.
 find_gui_app() {
     # Check repo root first, then build directory
     if [ -d "$REPO/$GUI_APP_BUNDLE" ]; then
@@ -132,6 +135,7 @@ find_gui_app() {
     fi
 }
 
+# Prints the path of the built Windows GUI executable, preferring the project folder over the build directory.
 find_windows_gui_executable() {
     # Check repo root first, then build directory.
     if [ -f "$REPO/AudioBatchApp.exe" ]; then
@@ -144,6 +148,7 @@ find_windows_gui_executable() {
     fi
 }
 
+# Moves the built CLI into the install directory, signing it on macOS, and installs its shell completions.
 install_cli() {
     local cli_source
     cli_source=$(find_cli_binary)
@@ -170,6 +175,7 @@ install_cli() {
     install_shell_completions "$INSTALL_DIR/$CLI_BINARY_NAME" true
 }
 
+# Copies the GUI executable into the per-user programs folder and creates its Start Menu shortcut.
 install_windows_gui_app() {
     local app_source
     app_source=$(find_windows_gui_executable)
@@ -222,6 +228,7 @@ install_windows_gui_app() {
     echo "Created Start Menu shortcut at: $windows_shortcut_destination"
 }
 
+# Moves the app bundle into /Applications, replacing an existing one and notarizing it when requested.
 install_gui_app() {
     local app_source
     app_source=$(find_gui_app)
@@ -276,6 +283,7 @@ install_artifacts() {
     fi
 }
 
+# Parses the options, builds the release artifacts, and installs the selected ones.
 install_project() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ] && [ "$BASH_PLATFORM" != windows ]; then

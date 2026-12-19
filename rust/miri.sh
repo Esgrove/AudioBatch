@@ -23,6 +23,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before running Miri.
 parse_arguments() {
     INSTALL=false
     while [ $# -gt 0 ]; do
@@ -45,10 +46,11 @@ parse_arguments() {
     done
 }
 
+# Runs the selected tests under Miri with the nightly toolchain.
 run_miri() {
     parse_arguments "$@"
     require_command rustup "rustup not found in path, it provides the nightly toolchain that Miri needs"
-    require_command cargo-nextest "cargo-nextest not found in path, install it with: cargo install cargo-nextest"
+    require_command cargo-nextest "cargo-nextest not found in path, install it with: cargo install --locked cargo-nextest"
 
     cd "$REPO"
 

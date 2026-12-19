@@ -91,7 +91,9 @@ def fit_model(
 ) -> dict:
     """Fit all points and independently refit four times with one whole track withheld."""
     source, gain, clipped, measured, track = observations.T
-    fitted = least_squares(lambda p: model(p, source, gain, clipped) - measured, initial, bounds=bounds)
+    fitted = least_squares(
+        lambda coefficients: model(coefficients, source, gain, clipped) - measured, initial, bounds=bounds
+    )
     predicted = model(fitted.x, source, gain, clipped)
     held_out = np.empty_like(measured)
     folds = []
@@ -99,7 +101,9 @@ def fit_model(
         test = track == index
         train = ~test
         fit = least_squares(
-            lambda p, train=train: model(p, source[train], gain[train], clipped[train]) - measured[train],
+            lambda coefficients, train=train: (
+                model(coefficients, source[train], gain[train], clipped[train]) - measured[train]
+            ),
             initial,
             bounds=bounds,
         )

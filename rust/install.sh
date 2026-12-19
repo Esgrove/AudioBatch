@@ -38,6 +38,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the install options and validates their combinations before building.
 parse_arguments() {
     INSTALL_CLI=true
     INSTALL_APP=true
@@ -84,6 +85,7 @@ parse_arguments() {
     fi
 }
 
+# Copies the GUI executable into the per-user programs folder and creates its Start Menu shortcut.
 install_windows_gui_app() {
     if [ -z "${LOCALAPPDATA:-}" ] || [ -z "${APPDATA:-}" ]; then
         print_error_and_exit "LOCALAPPDATA and APPDATA must be set to install the Windows GUI app."
@@ -129,6 +131,7 @@ install_windows_gui_app() {
     echo "Created Start Menu shortcut at: $windows_shortcut_destination"
 }
 
+# Builds and installs the CLI and, unless only the CLI was selected, the GUI app.
 install_application() {
     parse_arguments "$@"
     if [ "$NOTARIZE" = true ]; then

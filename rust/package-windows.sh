@@ -48,6 +48,7 @@ ENVIRONMENT:
 # The Windows target triple, which keeps the dist build apart from the native Release build.
 DIST_TARGET="x86_64-pc-windows-msvc"
 
+# Parses the shared Windows packaging options and resolves the absolute Cargo target directory.
 parse_arguments() {
     parse_windows_package_arguments "$@"
     DIST_TARGET_ROOT="${CARGO_TARGET_DIR:-$REPO/target}"
@@ -74,6 +75,7 @@ build_dist_binaries() {
         --target-dir "$DIST_TARGET_ROOT" -p audiobatch-cli -p audiobatch-gui --bins
 }
 
+# Builds the distribution binaries and packages them into the Windows installer.
 package_rust_windows() {
     parse_arguments "$@"
     require_inno_compiler

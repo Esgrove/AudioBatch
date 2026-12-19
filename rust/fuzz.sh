@@ -56,6 +56,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the fuzzing options before any build work.
 parse_arguments() {
     # The selected target group. The default preserves complete local runs, including decoder findings.
     TARGET_GROUP=all
@@ -150,13 +151,14 @@ parse_arguments() {
     fi
 }
 
+# Builds the selected fuzz targets, then replays their corpora and fuzzes them as requested.
 run_fuzzing() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" = windows ]; then
         print_error_and_exit "cargo-fuzz does not support Windows."
     fi
     require_command rustup "rustup not found in path, it provides the nightly toolchain that cargo-fuzz needs"
-    require_command cargo-fuzz "cargo-fuzz not found in path, install it with: cargo install cargo-fuzz"
+    require_command cargo-fuzz "cargo-fuzz not found in path, install it with: cargo install --locked cargo-fuzz"
 
     cd "$REPO/fuzz"
 
@@ -202,6 +204,7 @@ set_dictionary() {
     fi
 }
 
+# Builds the selected fuzz targets unless --no-build is given.
 build_targets() {
     if [ "$NO_BUILD" != true ]; then
         print_magenta "Building $TARGET_GROUP fuzz targets..."
@@ -215,6 +218,7 @@ build_targets() {
     fi
 }
 
+# Replays and fuzzes each selected target with its built executable.
 run_targets() {
     # cargo fuzz run always rebuilds, so the built targets run directly, like the C++ harnesses.
     HOST=$(rustc +nightly -vV | awk '/^host:/ { print $2 }')

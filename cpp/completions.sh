@@ -25,6 +25,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before looking for the installed CLI.
 parse_arguments() {
     SILENT=false
 
@@ -59,6 +60,7 @@ find_installed_cli() {
     fi
 }
 
+# Installs the shell completions that the installed CLI generates.
 install_completions() {
     parse_arguments "$@"
     find_installed_cli

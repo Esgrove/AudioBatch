@@ -32,6 +32,7 @@ OPTIONS:
         Use existing benchmark executables without building them.
 "
 
+# Parses the benchmark options before any build work.
 parse_arguments() {
     ITERATIONS=10
     RUNS=20
@@ -65,6 +66,7 @@ parse_arguments() {
     done
 }
 
+# Builds both benchmark hosts unless disabled, checks them, and runs the benchmarks.
 run_vst3_benchmark() {
     parse_arguments "$@"
     ROOT="$REPO_ROOT"
@@ -105,6 +107,7 @@ native_path() {
     fi
 }
 
+# Runs each benchmark case with both hosts in alternating order and writes the reports into a new directory.
 run_benchmarks() {
     mkdir -p "$DIR/target/vst3-benchmark"
     RESULTS=$(mktemp -d "$DIR/target/vst3-benchmark/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")

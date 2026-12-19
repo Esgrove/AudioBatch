@@ -23,6 +23,7 @@ OPTIONS:
         Display these instructions.
 "
 
+# Parses the mode, the snapshot path, and the input paths before running the CLI.
 parse_arguments() {
     COMMAND=""
     SNAPSHOT_PATH=""
@@ -64,6 +65,7 @@ parse_arguments() {
     fi
 }
 
+# Saves the CLI output snapshot of the inputs, or compares the current output against it.
 run_snapshot() {
     parse_arguments "$@"
     FIXTURES_DIR=$(cd "$REPO_ROOT/fixtures" && pwd)
@@ -139,6 +141,7 @@ take_snapshot() {
     rm -rf "$WORK_DIR/analyze"
 }
 
+# Compares the current output of each mode with the snapshot and returns a failure on any difference.
 compare_snapshot() {
     STATUS=0
     for name in analyze peak lufs; do

@@ -48,6 +48,7 @@ OPTIONS: All options are optional
 
 Arguments after -- are passed to clang-tidy as is."
 
+# Parses the lint options and the clang-tidy arguments before preparing any workspace.
 parse_arguments() {
     CHECK=false
     # Which sources to lint: all, changed, or staged.
@@ -196,7 +197,7 @@ prepare_lint_workspace() {
     fi
     BUILD_DIR="${REQUESTED_BUILD_DIR:-$(plugin_build_dir Debug "$USE_NINJA")}"
     require_command cmake
-    if [ ! -d "$DIR/../cpp/JUCE/modules" ]; then
+    if [ ! -d "$REPO_ROOT/cpp/JUCE/modules" ]; then
         print_error_and_exit "JUCE submodule not found, run: git submodule update --init cpp/JUCE"
     fi
     if [ "$USE_NINJA" = true ]; then
@@ -294,6 +295,7 @@ run_clang_tidy() {
             >> "$OUTPUT" 2>> "$ERRORS"
 }
 
+# Runs clang-tidy on the plugin, test, and realtime probe sources, recording any failure.
 run_lint_checks() {
     print_magenta "Running clang-tidy on $((${#PROJECT_SOURCES[@]} + ${#TEST_SOURCES[@]} + ${#REALTIME_SOURCES[@]})) source files with up to $JOBS parallel jobs..."
     TIDY_STATUS=0
@@ -305,6 +307,7 @@ run_lint_checks() {
     fi
 }
 
+# Prints the clang-tidy output and exits with an error on failures, or on warnings with --check.
 report_lint_results() {
     if [ "$TIDY_STATUS" -ne 0 ]; then
         cat "$OUTPUT"
@@ -324,6 +327,7 @@ report_lint_results() {
     fi
 }
 
+# Prepares the tools, workspace, and sources, then runs clang-tidy and reports its findings.
 lint_plugin() {
     parse_arguments "$@"
     prepare_lint_tools

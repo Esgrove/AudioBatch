@@ -186,6 +186,7 @@ def serato_markers() -> bytes:
     entries = bytearray([0x01, 0x01])
 
     def entry(name: str, body: bytes) -> None:
+        """Appends one named Markers2 entry with its big-endian length prefix."""
         entries.extend(name.encode() + b"\x00" + struct.pack(">I", len(body)) + body)
 
     entry("BPMLOCK", b"\x01")
@@ -290,6 +291,7 @@ def id3_tagger(version: int, title: str, serato: bool = False, pictures: bool = 
     """Returns a tagger that writes an ID3v2 tag of the given version onto an MP3, AIFF, or WAV file."""
 
     def tag_file(path: Path) -> None:
+        """Writes the ID3v2 tag onto the file."""
         if path.suffix == ".mp3":
             tag = ID3()
         else:
@@ -349,6 +351,7 @@ def flac_tagger(title: str, serato: bool = False, pictures: bool = True) -> Tagg
     """Returns a tagger that writes Vorbis comments, picture blocks, and optionally native Serato fields."""
 
     def tag_file(path: Path) -> None:
+        """Writes the Vorbis comments and pictures onto the FLAC file."""
         audio = FLAC(path)
         for key, values in vorbis_fields(title).items():
             audio[key] = values
@@ -367,6 +370,7 @@ def mp4_tagger(title: str) -> Tagger:
     """Returns a tagger that writes iTunes atoms, a cover, and freeform fields onto an M4A file."""
 
     def tag_file(path: Path) -> None:
+        """Writes the iTunes atoms and the cover onto the M4A file."""
         audio = MP4(path)
         audio["\xa9nam"] = [title]
         audio["\xa9ART"] = ["AudioBatch"]

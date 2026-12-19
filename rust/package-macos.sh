@@ -53,6 +53,7 @@ ENVIRONMENT (with placeholder defaults):
     APPLE_APP_SPECIFIC_PASSWORD App-specific password when not using APPLE_NOTARY_PROFILE
 "
 
+# Parses the packaging options before any build or packaging work.
 parse_arguments() {
     OUTPUT_DIR="$REPO_ROOT/dist/macos"
     TARGET_CPU="apple-m1"
@@ -124,6 +125,7 @@ parse_arguments() {
     DIST_TARGET_DIR="${DIST_TARGET_ROOT}/aarch64-apple-darwin/dist"
 }
 
+# Builds the distribution binaries for the Apple Silicon baseline.
 build_dist_binaries() {
     require_command cargo "Cargo not found in path. Maybe install rustup?"
     print_magenta "Building Rust AudioBatchRs dist profile (apple-m1, aarch64-apple-darwin, macOS 15.0)..."
@@ -134,6 +136,8 @@ build_dist_binaries() {
         --target-dir "$DIST_TARGET_ROOT" -p audiobatch-cli -p audiobatch-gui --bins
 }
 
+# Writes the productbuild distribution file with the App and CLI choices and the macOS version check.
+# The arguments are the destination file and the version.
 write_distribution_xml() {
     local destination="$1"
     local version="$2"
@@ -185,6 +189,7 @@ write_distribution_xml() {
 EOF
 }
 
+# Builds the distribution binaries and packages them into the macOS installer.
 package_rust_macos() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then

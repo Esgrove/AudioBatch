@@ -22,6 +22,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before formatting any file.
 parse_arguments() {
     CHECK=false
 
@@ -125,6 +126,7 @@ format_shell_scripts() {
     fi
 }
 
+# Formats or checks the prose under cpp/ with slb when it is installed.
 format_prose() {
     if [ -n "$(command -v slb)" ]; then
         if [ "$CHECK" = true ]; then
@@ -137,6 +139,7 @@ format_prose() {
     fi
 }
 
+# Formats or checks every file type of the C++ project.
 format_project() {
     parse_arguments "$@"
     cd "$REPO"

@@ -63,6 +63,7 @@ OPTIONS: All options are optional
 Arguments after -- are passed to clang-tidy as is.
 "
 
+# Parses the lint options and the clang-tidy arguments before preparing any workspace.
 parse_arguments() {
     CHECK=false
     PREPARE=false
@@ -608,6 +609,7 @@ report_lint_results() {
     fi
 }
 
+# Prepares the tools, workspace, and sources, then runs clang-tidy and reports its findings.
 lint_project() {
     parse_arguments "$@"
     prepare_lint_tools

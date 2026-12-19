@@ -45,6 +45,7 @@ OPTIONS: Choose at most one test tier
         Display commands being executed.
 "
 
+# Parses the test tier and its options before any build work.
 parse_arguments() {
     TIER=""
     ARTIFACTS=""
@@ -120,6 +121,7 @@ EOF
         check advisories bans licenses sources
 }
 
+# Builds and runs the selected test tier.
 run_tests() {
     parse_arguments "$@"
     cd "$REPO"
@@ -162,7 +164,7 @@ run_tests() {
             cli_binary="$target_directory/debug/$(executable_name "$CLI_BINARY_NAME")"
             # The suite resolves paths, but an absolute binary also works from any subprocess directory.
             cli_binary="$(cd "$(dirname "$cli_binary")" && pwd)/$(basename "$cli_binary")"
-            uv run --script ../tests/cli_integration.py --cli "$cli_binary" \
+            uv run --script "$REPO_ROOT/tests/cli_integration.py" --cli "$cli_binary" \
                 --artifacts "${ARTIFACTS:-target/integration-artifacts/cli}"
             ;;
     esac

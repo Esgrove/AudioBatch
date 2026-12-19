@@ -40,6 +40,7 @@ OPTIONS:
         Use the existing Rust target/release CLI instead of building it.
 "
 
+# Parses the benchmark options before any build work.
 parse_arguments() {
     JOBS=""
     RUNS=5
@@ -84,9 +85,10 @@ parse_arguments() {
     fi
 }
 
+# Checks the tools, prepares the inputs and both CLIs, runs the benchmarks, and writes the report.
 run_cli_benchmark() {
     parse_arguments "$@"
-    require_command hyperfine "hyperfine is required. Install it with brew install hyperfine or cargo install hyperfine."
+    require_command hyperfine "hyperfine is required. Install it with brew install hyperfine or cargo install --locked hyperfine."
     require_command uv "uv is required for benchmark preparation and validation. Install it from https://docs.astral.sh/uv/."
     BENCHMARK_SHELL=bash
     if [ "$BASH_PLATFORM" = windows ]; then
@@ -130,6 +132,7 @@ quote_command() {
     printf '%q ' "$@"
 }
 
+# Times each mode of both CLIs in alternating single-run pairs for each worker count.
 run_benchmarks() {
     WORKER_COUNTS=(1)
     if [ "$JOBS" -ne 1 ]; then WORKER_COUNTS+=("$JOBS"); fi

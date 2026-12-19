@@ -44,6 +44,7 @@ ENVIRONMENT:
     WINDOWS_TIMESTAMP_URL      RFC 3161 timestamp server (default: http://timestamp.digicert.com)
 "
 
+# Parses the shared Windows packaging options and selects the distribution build directory.
 parse_arguments() {
     parse_windows_package_arguments "$@"
     BUILD_DIR="$REPO/cmake-build-windows-dist"
@@ -78,6 +79,7 @@ build_dist_plugin() {
     cmake --build "$BUILD_DIR" --config Release --target ImageControl_VST3
 }
 
+# Builds the VST3 and packages it into the Windows installer.
 package_plugin_windows() {
     parse_arguments "$@"
     require_inno_compiler

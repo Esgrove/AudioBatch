@@ -200,8 +200,10 @@ def compare_rows(name: str, cpp: dict, rust: dict, tolerance: float) -> list[str
         first = first if isinstance(first, list) else [first]
         second = second if isinstance(second, list) else [second]
         if len(first) != len(second) or any(
-            not math.isfinite(a) or not math.isfinite(b) or abs(a - b) > SOURCE_STATISTIC_TOLERANCE
-            for a, b in zip(first, second, strict=False)
+            not math.isfinite(first_value)
+            or not math.isfinite(second_value)
+            or abs(first_value - second_value) > SOURCE_STATISTIC_TOLERANCE
+            for first_value, second_value in zip(first, second, strict=False)
         ):
             differences.append(f"{name}: {field} C++ {first} Rust {second}")
     return differences

@@ -45,6 +45,7 @@ Built formats are under repository-root rust/target/bundled/ unless CARGO_TARGET
 The installed plugins are named ImageControl RS, separate from C++ ImageControl.
 macOS installation restarts the Audio Unit registry. Local builds are ad-hoc signed, not Developer ID notarized.
 "
+# Parses the install options and collects the options passed on to build.sh.
 parse_arguments() {
     BUILD_OPTIONS=()
     NO_BUILD=false
@@ -84,6 +85,7 @@ parse_arguments() {
     done
 }
 
+# Resolves the platform's default plugin folders for the destinations not given as options.
 resolve_destinations() {
     case "$BASH_PLATFORM" in
         mac)
@@ -112,6 +114,7 @@ resolve_destinations() {
     fi
 }
 
+# Builds the bundles unless disabled and checks that each installed path can be safely replaced.
 prepare_bundles() {
     if [ "$NO_BUILD" = false ]; then
         "$SCRIPT_DIR/build.sh" "${BUILD_OPTIONS[@]}"
@@ -194,6 +197,8 @@ stage_bundles() {
     done
 }
 
+# Moves each staged bundle into place, keeping the previous one in its staging directory,
+# and verifies the installed copy.
 publish_bundles() {
     local index source staging installed
     for ((index = 0; index < ${#SOURCES[@]}; index++)); do
@@ -270,6 +275,7 @@ validate_audio_unit() {
     run_auval -strict -v aufx Egir Esgr
 }
 
+# Builds, stages, and publishes the bundles, then validates them when requested.
 install_plugin() {
     parse_arguments "$@"
     image_control_resolve_target_directory

@@ -46,6 +46,7 @@ OPTIONS:
     -A | --artifacts <directory>
         Parent for a unique run directory. Default: target/benchmark/ beside this script.
 "
+# Parses the benchmark options before any build work.
 parse_arguments() {
     BUILD=true
     BUNDLE=
@@ -100,6 +101,7 @@ check_integer() {
     fi
 }
 
+# Rejects unknown signals, cases, and sample rates, and counts outside their supported ranges.
 validate_options() {
     case "$SIGNAL" in
         tones | moving-noise | decaying-tail) ;;
@@ -119,6 +121,7 @@ validate_options() {
     esac
 }
 
+# Checks the required tools and resolves the bundle, the benchmark host, and the hyperfine shell.
 prepare_tools() {
     case "$BASH_PLATFORM" in
         mac | windows) ;;
@@ -140,6 +143,7 @@ prepare_tools() {
     fi
 }
 
+# Validates the bundle path, builds the bundle and host unless disabled, and creates a new timestamped result directory.
 prepare_artifacts() {
     # Validate the selected path before any build, including repository and symlink-escape policy.
     uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" validate-bundle "$REPO_ROOT" "$BUNDLE" \
@@ -173,6 +177,7 @@ quote_command() {
     printf '%q ' "$@"
 }
 
+# Times the complete host process with hyperfine and checks the output of its last run.
 run_measurements() {
     local command
     command=$(quote_command "$HOST" "${OPTIONS[@]}")
@@ -186,6 +191,7 @@ run_measurements() {
         "$RESULT_DIR" "$RESULT_DIR"
 }
 
+# Validates the options, prepares the artifacts, and runs the preflight check and the measurements.
 benchmark_plugin() {
     parse_arguments "$@"
     validate_options

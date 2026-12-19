@@ -59,6 +59,7 @@ OPTIONS: All options are optional
     -v | --verbose
         Display commands being executed."
 
+# Parses the install options and collects the options passed on to build.sh.
 parse_arguments() {
     INSTALL_AUV3=false
     VALIDATE=false
@@ -265,6 +266,7 @@ $ps_body"
     rm -f "$log_file"
 }
 
+# Installs the VST3 into the plugin folder, retrying in an elevated PowerShell after a safe failure on Windows.
 install_vst3() {
     local verify_signature=false
     if [ "$BASH_PLATFORM" = "windows" ]; then
@@ -291,6 +293,7 @@ install_vst3() {
     print_green "Installed: $VST3_DIR/ImageControl.vst3"
 }
 
+# Installs the Audio Unit into the user's Components folder and restarts the component registry.
 install_audio_unit() {
     local components_dir="$HOME/Library/Audio/Plug-Ins/Components"
     install_replacement "$AU_BUNDLE" "$components_dir/ImageControl.component" true
@@ -335,6 +338,7 @@ validate_audio_unit() {
     auval -strict -v $code
 }
 
+# Builds the plugin, then installs and optionally validates the selected formats.
 install_plugin() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != "mac" ] && [ "$BASH_PLATFORM" != "windows" ]; then

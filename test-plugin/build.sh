@@ -24,6 +24,7 @@ OPTIONS: All options are optional
     -d | --debug
         Build Debug into cmake-build-debug/ instead of Release into cmake-build-release/."
 
+# Parses the build options before any build work.
 parse_arguments() {
     PRINT_ONLY=false
     BUILD_TYPE="Release"
@@ -52,6 +53,7 @@ parse_arguments() {
     BUNDLE="$BUILD_DIR/AudioBatchTestPlugin_artefacts/$BUILD_TYPE/VST3/AudioBatch Test MS.vst3"
 }
 
+# Prints the bundle path, or builds the test plugin.
 build_test_plugin() {
     parse_arguments "$@"
     if [ "$PRINT_ONLY" = true ]; then
@@ -59,7 +61,7 @@ build_test_plugin() {
         return 0
     fi
     require_command cmake
-    if [ ! -f "$DIR/../cpp/JUCE/CMakeLists.txt" ]; then
+    if [ ! -f "$REPO_ROOT/cpp/JUCE/CMakeLists.txt" ]; then
         print_error_and_exit "JUCE submodule not found, run: git submodule update --init cpp/JUCE"
     fi
 

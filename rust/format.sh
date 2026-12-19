@@ -21,6 +21,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before formatting any file.
 parse_arguments() {
     CHECK=false
 
@@ -44,6 +45,7 @@ parse_arguments() {
     done
 }
 
+# Formats or checks the Rust sources, shell scripts, and prose of the application.
 format_sources() {
     parse_arguments "$@"
     require_command cargo "Cargo not found in path. Maybe install rustup?"

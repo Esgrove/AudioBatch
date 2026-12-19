@@ -18,6 +18,7 @@ OPTIONS:
     -e | --executable <path>    Built ImageControlParity executable, required.
 "
 
+# Parses the bundle and executable options before any comparison.
 parse_arguments() {
     CPP_BUNDLE="${IMAGE_CONTROL_CPP_BUNDLE:-}"
     RUST_BUNDLE="${IMAGE_CONTROL_OWN_BUNDLE:-}"
@@ -52,6 +53,7 @@ parse_arguments() {
     done
 }
 
+# Exits with an error when a bundle or the parity executable is missing.
 check_artifacts() {
     [ -n "$CPP_BUNDLE" ] || print_error_and_exit "Give --cpp <build-tree.vst3>."
     [ -n "$EXECUTABLE" ] || print_error_and_exit "Give --executable <ImageControlParity>."
@@ -60,6 +62,7 @@ check_artifacts() {
     [ -f "$EXECUTABLE" ] || print_error_and_exit "Parity executable is missing: $EXECUTABLE"
 }
 
+# Resolves the bundles and runs the parity executable on the C++ and Rust plugins.
 compare_plugins() {
     parse_arguments "$@"
     image_control_resolve_target_directory

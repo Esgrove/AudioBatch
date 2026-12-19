@@ -24,6 +24,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before looking for the installed CLI.
 parse_arguments() {
     SILENT=false
 
@@ -47,6 +48,7 @@ parse_arguments() {
     done
 }
 
+# Installs the shell completions that the installed CLI generates.
 install_completions() {
     parse_arguments "$@"
     require_command "$CLI_BINARY_NAME" "$CLI_BINARY_NAME not found in path. Run install.sh first."

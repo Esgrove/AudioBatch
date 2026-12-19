@@ -32,6 +32,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the report options before any build work.
 parse_arguments() {
     CLEAN=false
     LCOV=false
@@ -71,6 +72,7 @@ parse_arguments() {
     fi
 }
 
+# Runs the instrumented tests unless only a report was requested, then reports their coverage.
 run_coverage() {
     parse_arguments "$@"
     require_command cargo "Cargo not found in path. Maybe install rustup?"
@@ -131,6 +133,7 @@ run_cli_coverage() {
         --artifacts target/integration-artifacts/cli-coverage
 }
 
+# Prints the coverage summary and writes the requested LCOV and HTML reports.
 report_coverage() {
     cargo llvm-cov report "${APPLICATION_PACKAGE_ARGS[@]}" --summary-only
 

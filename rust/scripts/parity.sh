@@ -49,6 +49,7 @@ OPTIONS: All options are optional
         Build and run the Rust CLI in release mode, which is faster on large folders.
 "
 
+# Parses the options and the input paths before running either CLI.
 parse_arguments() {
     TOLERANCE="0.05"
     RECURSE=()
@@ -115,6 +116,8 @@ parse_arguments() {
     done
 }
 
+# Builds the Rust CLI, finds the C++ CLI, prepares separate input copies when normalizing,
+# and compares the results of both.
 run_parity() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" = windows ]; then
@@ -237,6 +240,7 @@ run_timed_cli() {
     printf '%s\n' "$cli_status" > "$WORK_DIR/$implementation.status"
 }
 
+# Runs both CLIs with timing and compares their reported levels and written files.
 compare_results() {
     TIMEFORMAT='%R'
     export LC_NUMERIC=C

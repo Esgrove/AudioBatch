@@ -18,6 +18,7 @@ OPTIONS:
     -o | --open       Generate and open the HTML report.
     -v | --verbose    Display commands being executed."
 
+# Parses the report options before any build work.
 parse_arguments() {
     LCOV=false
     OPEN=false
@@ -88,6 +89,7 @@ report_coverage() {
     print_green "ImageControl coverage run passed."
 }
 
+# Builds the instrumented tests, runs them, and reports their coverage.
 measure_plugin_coverage() {
     parse_arguments "$@"
     prepare_coverage_build

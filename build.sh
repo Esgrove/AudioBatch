@@ -34,6 +34,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Split the optional project name from the options passed on to the project scripts.
 parse_arguments() {
     parse_project_arguments build.sh false "$@"
 }

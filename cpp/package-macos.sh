@@ -53,6 +53,7 @@ ENVIRONMENT (with placeholder defaults):
     APPLE_APP_SPECIFIC_PASSWORD App-specific password when not using APPLE_NOTARY_PROFILE
 "
 
+# Parses the packaging options before any build or packaging work.
 parse_arguments() {
     OUTPUT_DIR="$REPO_ROOT/dist/macos"
     TARGET_CPU="apple-m1"
@@ -121,6 +122,7 @@ parse_arguments() {
     export CCACHE_DIR="$BUILD_DIR/ccache"
 }
 
+# Initializes the JUCE submodule when it is missing.
 check_juce_submodule() {
     if [ ! -f "$REPO/JUCE/CMakeLists.txt" ]; then
         print_yellow "JUCE submodule not found, initializing..."
@@ -128,6 +130,7 @@ check_juce_submodule() {
     fi
 }
 
+# Configures and builds the signed app and the CLI for the Apple Silicon distribution baseline.
 build_dist_artifacts() {
     require_command cmake
     require_command ninja "Ninja not found in path. Install it with: brew install ninja"
@@ -157,6 +160,8 @@ build_dist_artifacts() {
     cmake --build "$BUILD_DIR" --target AudioBatchSign AudioBatchCli
 }
 
+# Writes the productbuild distribution file with the App and CLI choices and the macOS version check.
+# The arguments are the destination file and the version.
 write_distribution_xml() {
     local destination="$1"
     local version="$2"
@@ -208,6 +213,7 @@ write_distribution_xml() {
 EOF
 }
 
+# Builds the distribution artifacts and packages them into the macOS installer.
 package_cpp_macos() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then

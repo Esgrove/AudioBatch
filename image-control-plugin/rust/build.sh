@@ -27,6 +27,7 @@ OPTIONS:
         Run the plugin and DSP tests plus packaged-format contracts after building.
 "
 
+# Parses the build options before any build work.
 parse_arguments() {
     BUILD_PROFILE=(--release)
     VALIDATE=false
@@ -46,6 +47,7 @@ parse_arguments() {
     done
 }
 
+# Bundles the plugin formats, adds the third party notices, and ad hoc signs the bundles on macOS.
 build_bundles() {
     cargo run --manifest-path "$PRIMARY_MANIFEST" -p image-control-xtask -- bundle image-control-plugin-rs "${BUILD_PROFILE[@]}"
     image_control_check_bundles "$BUNDLE" "$CLAP_BUNDLE" "$AU_BUNDLE"
@@ -85,12 +87,14 @@ add_third_party_notices() {
     done
 }
 
+# Runs the plugin tests against the bundles just built.
 run_tests() {
     IMAGE_CONTROL_OWN_BUNDLE="$BUNDLE" IMAGE_CONTROL_CLAP_BUNDLE="$CLAP_BUNDLE" IMAGE_CONTROL_AU_BUNDLE="$AU_BUNDLE" \
         cargo test --manifest-path "$PRIMARY_MANIFEST" -p image-control-dsp -p image-control-plugin-rs \
         -p image-control-xtask "${BUILD_PROFILE[@]}" --all-features
 }
 
+# Validates the VST3 and CLAP bundles with --validate, and the Audio Unit on macOS with --test or --validate.
 validate_formats() {
     if [ "$VALIDATE" = true ]; then
         plugin_validate_vst3 "$BUNDLE" 5
@@ -108,6 +112,7 @@ validate_formats() {
     fi
 }
 
+# Builds the bundles, then runs the requested tests and validation.
 build_plugin() {
     parse_arguments "$@"
     image_control_resolve_target_directory

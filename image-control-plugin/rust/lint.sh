@@ -19,6 +19,7 @@ OPTIONS:
     -c | --check
         Check all primary plugin targets and features without fixes.
 "
+# Parses the options before running clippy.
 parse_arguments() {
     CHECK=false
     while [ $# -gt 0 ]; do
@@ -34,6 +35,7 @@ parse_arguments() {
     done
 }
 
+# Runs clippy on the plugin's Rust packages, applying its fixes unless --check is given.
 lint_rust() {
     if [ "$CHECK" = true ]; then
         cargo clippy --manifest-path "$REPO_ROOT/Cargo.toml" "${PACKAGES[@]}" --all-targets --all-features -- -D warnings
@@ -42,6 +44,7 @@ lint_rust() {
     fi
 }
 
+# Lints the Rust plugin packages.
 lint_plugin() {
     parse_arguments "$@"
     cd "$SCRIPT_DIR"

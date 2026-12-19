@@ -60,6 +60,7 @@ OPTIONS: All options are optional
     -v | --verbose
         Display commands being executed."
 
+# Parses the build options before any build work.
 parse_arguments() {
     BUILD_AUV3=false
     PRINT_ONLY=false
@@ -151,7 +152,7 @@ parse_arguments() {
 # Prepares the selected targets and preserves configure/reuse/clean ordering.
 prepare_plugin_build() {
     require_command cmake
-    if [ ! -f "$DIR/../cpp/JUCE/CMakeLists.txt" ]; then
+    if [ ! -f "$REPO_ROOT/cpp/JUCE/CMakeLists.txt" ]; then
         print_error_and_exit "JUCE submodule not found, run: git submodule update --init cpp/JUCE"
     fi
 
@@ -231,6 +232,7 @@ build_plugin_formats() {
     fi
 }
 
+# Prints the bundle path, or builds the plugin and runs the requested tests and validation.
 build_plugin() {
     parse_arguments "$@"
     if [ "$PRINT_ONLY" = true ]; then

@@ -45,6 +45,8 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Split the optional project name from the application options,
+# and collect the options that the C++ ImageControl installer also accepts.
 parse_arguments() {
     parse_project_arguments install.sh true "$@"
     PLUGIN_INSTALL_ARGUMENTS=()

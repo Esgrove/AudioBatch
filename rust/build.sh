@@ -30,6 +30,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the build options before any build work.
 parse_arguments() {
     CLI_ONLY=false
     BUILD_PROFILE="release"
@@ -63,6 +64,7 @@ parse_arguments() {
     done
 }
 
+# Builds the selected binaries and moves them, or the macOS app bundle, into the project folder.
 build_app() {
     parse_arguments "$@"
     require_command cargo "Cargo not found in path. Maybe install rustup?"

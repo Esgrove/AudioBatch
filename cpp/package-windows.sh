@@ -45,11 +45,13 @@ ENVIRONMENT:
     WINDOWS_TIMESTAMP_URL      RFC 3161 timestamp server (default: http://timestamp.digicert.com)
 "
 
+# Parses the shared Windows packaging options and selects the distribution build directory.
 parse_arguments() {
     parse_windows_package_arguments "$@"
     BUILD_DIR="$REPO/cmake-build-windows-dist"
 }
 
+# Initializes the JUCE submodule when it is missing.
 check_juce_submodule() {
     if [ ! -f "$REPO/JUCE/CMakeLists.txt" ]; then
         print_yellow "JUCE submodule not found, initializing..."
@@ -88,6 +90,7 @@ build_dist_artifacts() {
     cmake --build "$BUILD_DIR" --target AudioBatch AudioBatchCli
 }
 
+# Builds the distribution artifacts and packages them into the Windows installer.
 package_cpp_windows() {
     parse_arguments "$@"
     require_inno_compiler

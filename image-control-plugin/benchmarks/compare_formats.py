@@ -219,7 +219,11 @@ def compare(first: Path, second: Path) -> tuple[int, int, int]:
     if first_metadata != second_metadata:
         message = f"{first.name}: incompatible COMM metadata: {first_metadata} versus {second_metadata}"
         raise ValueError(message)
-    differences = [abs(a - b) for a, b in zip(first_audio.samples, second_audio.samples, strict=True) if a != b]
+    differences = [
+        abs(first_sample - second_sample)
+        for first_sample, second_sample in zip(first_audio.samples, second_audio.samples, strict=True)
+        if first_sample != second_sample
+    ]
     return len(first_audio.samples), len(differences), max(differences, default=0)
 
 

@@ -101,6 +101,7 @@ serato_swell() {
     uv run --quiet --script serato_overview.py "$output"
 }
 
+# Generates the rainbow Serato Overview fixture in each Serato container format.
 generate_serato_fixtures() {
     serato_swell -id3v2_version 0 -c:a libmp3lame -b:a 128k serato_rainbow_stereo_44100_128k.mp3
     serato_swell -c:a pcm_s16be serato_rainbow_stereo_44100_16.aif

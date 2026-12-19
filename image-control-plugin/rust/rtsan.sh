@@ -42,6 +42,7 @@ ENVIRONMENT:
     AUDIOBATCH_RTSAN_TOOLCHAIN  Installed nightly toolchain, default nightly.
     AUDIOBATCH_RTSAN_CLANG      Matching clang executable, default Homebrew LLVM.
 "
+# Parses the realtime check options before any build work.
 parse_arguments() {
     BUNDLE=""
     USE_DEFAULT_BUNDLE=true
@@ -98,6 +99,7 @@ check_bundle() {
     BUNDLE=$(cd "$BUNDLE" && pwd)
 }
 
+# Resolves the nightly toolchain, a clang with the same LLVM version, and the RealtimeSanitizer runtime.
 configure_toolchain() {
     TOOLCHAIN=${AUDIOBATCH_RTSAN_TOOLCHAIN:-nightly}
     CLANG=${AUDIOBATCH_RTSAN_CLANG:-$(brew --prefix llvm)/bin/clang}
@@ -171,6 +173,7 @@ build_audio_unit() {
     fi
 }
 
+# Builds the realtime host example for the current format and records its executable.
 build_realtime_host() {
     local example=realtime_host
     [ "$CURRENT_FORMAT" != clap ] || example=clap_host
@@ -180,6 +183,8 @@ build_realtime_host() {
     [ -x "$EXECUTABLE" ] || print_error_and_exit "No packaged realtime host was built"
 }
 
+# Runs one named realtime case of the current format through the shared sanitizer runner.
+# The remaining arguments go to the runner.
 run_case() {
     local name="$1"
     shift
@@ -188,6 +193,7 @@ run_case() {
         --argument=--case --argument="$name" --argument=--bundle --argument="$BUNDLE" "$@"
 }
 
+# Runs every realtime case of the current format.
 run_cases() {
     local name
     if [ "$CURRENT_FORMAT" = au ]; then
@@ -221,6 +227,7 @@ run_cases() {
     esac
 }
 
+# Builds or reuses the bundles and runs the realtime cases of each selected format.
 audit_plugin() {
     parse_arguments "$@"
     [ "$BASH_PLATFORM" = mac ] || print_error_and_exit "Native realtime checks require macOS."

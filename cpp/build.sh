@@ -53,6 +53,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the build options and validates their combinations before any build work.
 parse_arguments() {
     BUILD_TYPE="Release"
     USE_NINJA=false
@@ -185,6 +186,7 @@ parse_arguments() {
     export CCACHE_DIR="$CMAKE_BUILD_DIR/ccache"
 }
 
+# Resets the ccache statistics so the following build reports only its own cache use.
 ccache_zero_stats() {
     if [ -n "$(command -v ccache)" ]; then
         echo "ccache: $(ccache --zero-stats)"
@@ -193,6 +195,7 @@ ccache_zero_stats() {
     fi
 }
 
+# Prints the ccache statistics of the build that just finished.
 ccache_show_stats() {
     if [ -n "$(command -v ccache)" ]; then
         echo "ccache:"
@@ -202,6 +205,7 @@ ccache_show_stats() {
     fi
 }
 
+# Exits with an error when the given build artifact does not exist.
 require_path() {
     if [ ! -e "$1" ]; then
         print_error_and_exit "Expected build artifact not found: $1"
@@ -223,6 +227,7 @@ ensure_cached_build_type() {
     fi
 }
 
+# Builds the selected targets and copies them to the project folder with the platform's build steps.
 build_app() {
     print_magenta "Building $APP_NAME..."
     if [ "$BASH_PLATFORM" = "mac" ]; then
@@ -234,6 +239,8 @@ build_app() {
     fi
 }
 
+# Builds the macOS targets, replaces the app bundle and the signed CLI in the project folder,
+# and prints the CLI version as a smoke test.
 build_mac_app() {
     GUI_APP_BUNDLE="AudioBatch.app"
     GUI_APP_DESTINATION="$REPO/$GUI_APP_BUNDLE"
@@ -278,6 +285,7 @@ build_mac_app() {
     "$CLI_APP_DESTINATION" --version
 }
 
+# Builds the Windows targets, copies the executables to the project folder, and prints the CLI version as a smoke test.
 build_windows_app() {
     GUI_EXE="AudioBatch.exe"
     CLI_EXE="$CLI_BINARY_NAME.exe"
@@ -314,6 +322,7 @@ build_windows_app() {
     "$CLI_EXECUTABLE" --version
 }
 
+# Initializes or updates the JUCE submodule when it is missing or differs from the recorded commit.
 check_juce_submodule() {
     # Update JUCE submodule if needed.
     # The git commands need to run inside the repository, whatever directory the script was started from.
@@ -333,6 +342,8 @@ check_juce_submodule() {
     fi
 }
 
+# Configures the CMake build directory with the selected generator,
+# deleting the directory and configuring it again once when configuration fails.
 export_cmake_project() {
     cd "$REPO" || print_error_and_exit "Failed to cd to repo root"
 
@@ -422,6 +433,7 @@ prepare_build_directory() {
     fi
 }
 
+# Parses the options, prepares the workspace, and builds, opens, or tests the project.
 build_project() {
     parse_arguments "$@"
     prepare_toolchain

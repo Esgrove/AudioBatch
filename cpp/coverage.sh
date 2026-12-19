@@ -31,6 +31,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the report options before any build work.
 parse_arguments() {
     CLEAN=false
     LCOV=false
@@ -132,6 +133,7 @@ report_coverage() {
     print_green "Coverage run passed."
 }
 
+# Builds the instrumented tests, runs them, and reports their coverage.
 measure_coverage() {
     parse_arguments "$@"
     prepare_coverage

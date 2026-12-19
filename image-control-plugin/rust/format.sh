@@ -18,6 +18,7 @@ OPTIONS:
     -c | --check
         Check formatting without changing files.
 "
+# Parses the options before formatting any file.
 parse_arguments() {
     CHECK=false
     while [ $# -gt 0 ]; do
@@ -33,6 +34,7 @@ parse_arguments() {
     done
 }
 
+# Formats or checks the plugin's Rust packages with cargo fmt.
 format_rust() {
     if [ "$CHECK" = true ]; then
         cargo fmt --manifest-path "$REPO_ROOT/Cargo.toml" "${PACKAGES[@]}" --check
@@ -41,6 +43,7 @@ format_rust() {
     fi
 }
 
+# Formats or checks the scripts in this directory with shfmt when it is installed.
 format_shell_scripts() {
     if command -v shfmt > /dev/null 2>&1; then
         if [ "$CHECK" = true ]; then
@@ -51,6 +54,7 @@ format_shell_scripts() {
     fi
 }
 
+# Formats or checks the plugin's prose with slb when it is installed.
 format_prose() {
     if command -v slb > /dev/null 2>&1; then
         if [ "$CHECK" = true ]; then
@@ -78,6 +82,7 @@ format_audio_unit_sources() {
     fi
 }
 
+# Formats or checks every file type of the Rust plugin.
 format_plugin() {
     parse_arguments "$@"
     cd "$SCRIPT_DIR"

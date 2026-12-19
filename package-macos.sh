@@ -42,10 +42,12 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Split the optional project name from the options passed on to the project scripts.
 parse_arguments() {
     parse_project_arguments package-macos.sh true "$@"
 }
 
+# Package the selected projects, then ImageControl unless a single application was named.
 package_projects() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then

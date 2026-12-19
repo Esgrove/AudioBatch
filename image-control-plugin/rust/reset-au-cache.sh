@@ -21,6 +21,7 @@ OPTIONS:
         Print what would be removed without changing anything.
 "
 
+# Parses the options before removing any cache.
 parse_arguments() {
     DRY_RUN=false
     while [ $# -gt 0 ]; do
@@ -63,6 +64,7 @@ clean_reaper_cache() {
     echo "Cleaned: $cache"
 }
 
+# Removes the Audio Unit caches of the system and the Apple hosts.
 reset_caches() {
     parse_arguments "$@"
     [ "$BASH_PLATFORM" = mac ] || print_error_and_exit "Audio Unit caches exist only on macOS."

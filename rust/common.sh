@@ -227,7 +227,7 @@ compile_icon_composer_icon() {
 create_mac_app_bundle() {
     local executable="$1"
     local bundle="$2"
-    local assets="$REPO/../assets"
+    local assets="$REPO_ROOT/assets"
     local contents="$bundle/Contents"
     local icon_name_entry=""
 

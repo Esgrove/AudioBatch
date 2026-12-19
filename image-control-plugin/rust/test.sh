@@ -21,6 +21,7 @@ OPTIONS:
     -l | --licenses
         Audit the primary plugin's dependency licenses with cargo-deny.
 "
+# Parses the test mode before any build work.
 parse_arguments() {
     MODE=native
     local mode_selected=false
@@ -44,6 +45,7 @@ parse_arguments() {
     done
 }
 
+# Runs the native tests and the editor lifecycle check against the built bundles.
 run_native_tests() {
     local BUNDLE="${IMAGE_CONTROL_OWN_BUNDLE:-$CARGO_TARGET_DIR/bundled/ImageControl RS.vst3}"
     local CLAP_BUNDLE="${IMAGE_CONTROL_CLAP_BUNDLE:-$CARGO_TARGET_DIR/bundled/ImageControl RS.clap}"
@@ -57,6 +59,7 @@ run_native_tests() {
     fi
 }
 
+# Runs the selected Miri tests with the nightly toolchain.
 run_miri_tests() {
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --test parameters --test controller_contracts
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --lib -- host::component::component_tests::admission_releases_after_nested_rejection_and_unwind
@@ -69,6 +72,7 @@ run_miri_tests() {
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-dsp --lib -- test_processing::malformed_controls_and_rate_are_rejected
 }
 
+# Runs the selected test mode.
 test_plugin() {
     parse_arguments "$@"
     image_control_resolve_target_directory

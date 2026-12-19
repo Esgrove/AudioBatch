@@ -25,6 +25,7 @@ Environment:
     AUDIOBATCH_TEST_VST3        Build-tree native bundle, default AudioBatch Test MS.
 "
 
+# Parses the options before any build work.
 parse_arguments() {
     ARTIFACTS="$DIR/target/rtsan/artifacts"
     DIAGNOSTIC=false
@@ -48,6 +49,7 @@ parse_arguments() {
     done
 }
 
+# Checks the nightly toolchain and matching clang, builds the realtime test executables, and runs their cases.
 run_realtime_checks() {
     parse_arguments "$@"
     cd "$DIR"
@@ -133,6 +135,7 @@ run_case() {
         --argument=--exact --argument="$name" --argument=--nocapture --argument=--test-threads=1 ${completion[@]+"${completion[@]}"} "$@"
 }
 
+# Runs the detector controls and the clean playback callback cases.
 run_contracts() {
     run_case "$PLAYBACK" realtime_tests::clean_control
     run_case "$PLAYBACK" realtime_tests::rust_allocation_control --control --expect malloc --stack rust_allocation_region
@@ -172,7 +175,7 @@ run_contracts() {
     fi
 
     if [ "$NATIVE" = true ]; then
-        export AUDIOBATCH_TEST_VST3="${AUDIOBATCH_TEST_VST3:-$DIR/../test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3}"
+        export AUDIOBATCH_TEST_VST3="${AUDIOBATCH_TEST_VST3:-$REPO_ROOT/test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3}"
         [ -d "$AUDIOBATCH_TEST_VST3" ] || print_error_and_exit "Build the native fixture with test-plugin/build.sh, or supply its build-tree AUDIOBATCH_TEST_VST3"
         run_case "$PREVIEW" preview_native_loaded_runtime_identity \
             --require-output 'AUDIOBATCH_RTSAN_RUNTIME_LOADED phase=before-plugin count=1' \

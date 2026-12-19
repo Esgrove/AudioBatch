@@ -25,6 +25,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before running clippy.
 parse_arguments() {
     CHECK=false
     APPLICATION_ONLY=false
@@ -52,6 +53,7 @@ parse_arguments() {
     done
 }
 
+# Runs clippy on the application packages, applying its fixes unless --check is given.
 lint_sources() {
     parse_arguments "$@"
     require_command cargo "Cargo not found in path. Maybe install rustup?"

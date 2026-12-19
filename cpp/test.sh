@@ -201,6 +201,7 @@ prepare_test_targets() {
     fi
 }
 
+# Builds the selected test tier and runs it with CTest unless only a build was requested.
 run_tests() {
     parse_arguments "$@"
     select_test_workspace

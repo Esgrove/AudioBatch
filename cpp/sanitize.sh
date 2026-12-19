@@ -36,6 +36,7 @@ OPTIONS: All options are optional
         Use clang-cl and LLVM AddressSanitizer. Only supported on Windows.
 "
 
+# Parses the sanitizer options before any build work.
 parse_arguments() {
     THREAD_SANITIZER=false
     REALTIME_SANITIZER=false
@@ -138,6 +139,7 @@ run_sanitizer_tests() {
     fi
 }
 
+# Builds and runs the tests under the selected sanitizer.
 sanitize_project() {
     parse_arguments "$@"
     select_sanitizer_build

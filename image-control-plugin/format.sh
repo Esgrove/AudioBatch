@@ -23,6 +23,7 @@ OPTIONS: All options are optional
         Display commands being executed.
 "
 
+# Parses the options before formatting any file.
 parse_arguments() {
     CHECK=false
 
@@ -73,6 +74,7 @@ format_cpp_sources() {
     fi
 }
 
+# Formats or checks the CMake files with an installed cmake-format or one fetched through uvx.
 format_cmake_files() {
     # Use an installed cmake-format, or fetch it on demand with uvx.
     # PyYAML is needed to read .cmake-format.yaml.
@@ -100,6 +102,7 @@ format_cmake_files() {
     fi
 }
 
+# Formats or checks the plugin's shell scripts with shfmt when it is installed.
 format_shell_scripts() {
     if [ -n "$(command -v shfmt)" ]; then
         SHELL_FILES=(./*.sh)
@@ -129,6 +132,7 @@ format_python_scripts() {
     fi
 }
 
+# Formats or checks the plugin's prose with slb when it is installed.
 format_prose() {
     if [ -n "$(command -v slb)" ]; then
         if [ "$CHECK" = true ]; then
@@ -141,6 +145,7 @@ format_prose() {
     fi
 }
 
+# Formats or checks every file type of the plugin.
 format_plugin() {
     parse_arguments "$@"
     cd "$REPO"
