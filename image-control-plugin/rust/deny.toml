@@ -10,6 +10,8 @@ allow = ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "Zlib", "Unicode-3.0", "BSL
 exceptions = [
     { name = "image-control-plugin-rs", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     { name = "image-control-dsp", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    # Build-time version text for the settings panel, from the repository's own build-info crate.
+    { name = "build-info", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     # Host test support only, never a runtime dependency of the distributed effect.
     { name = "audiobatch-test-plugin", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     { name = "vst3-host", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
