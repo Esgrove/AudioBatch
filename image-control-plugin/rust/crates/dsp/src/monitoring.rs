@@ -52,11 +52,22 @@ pub struct DisplayConfiguration {
     projection_epoch: Arc<()>,
 }
 
+/// One meter's correlation and measured width, read independently rather than as a synchronized pair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StereoReading {
+    /// Signed correlation, or NaN when unavailable.
+    pub correlation: f32,
+    /// Side to Mid RMS ratio, NaN when unavailable and infinity when only Side has power.
+    pub width: f32,
+}
+
 /// Independent meter observations with lifecycle identity and callback progress.
 #[derive(Clone, Copy, Debug)]
 pub struct CorrelationSnapshot {
-    /// Latest values, with NaN representing unavailable signal power.
+    /// Latest correlations, with NaN representing unavailable signal power.
     pub readings: [f32; 4],
+    /// Latest Side to Mid RMS ratios, with NaN for silence and infinity for Side alone.
+    pub widths: [f32; 4],
     /// Lifecycle identity used to discard old presentation history.
     pub generation: u64,
     /// Audio callback progress, used for UI-side stale-reading expiry.
@@ -92,6 +103,7 @@ pub struct Monitoring {
     pub(crate) correlation_revision: AtomicU64,
     pub(crate) correlation_published_generation: AtomicU64,
     pub(crate) readings: [AtomicU32; 4],
+    pub(crate) widths: [AtomicU32; 4],
     processing_active: AtomicBool,
     maximum_block_frames: AtomicU32,
 }
@@ -197,6 +209,25 @@ impl std::ops::Deref for DisplayConfiguration {
     }
 }
 
+impl StereoReading {
+    /// A reading with neither measurement available.
+    pub const UNAVAILABLE: Self = Self {
+        correlation: f32::NAN,
+        width: f32::NAN,
+    };
+}
+
+impl CorrelationSnapshot {
+    /// Returns one band's correlation and width, or an unavailable reading for an index past the last band.
+    #[must_use]
+    pub fn reading(&self, band: usize) -> StereoReading {
+        match (self.readings.get(band), self.widths.get(band)) {
+            (Some(&correlation), Some(&width)) => StereoReading { correlation, width },
+            _ => StereoReading::UNAVAILABLE,
+        }
+    }
+}
+
 impl Monitoring {
     /// Allocates the initial immutable display record off audio, with optional measurements disabled.
     pub(crate) fn new() -> Self {
@@ -214,6 +245,7 @@ impl Monitoring {
             correlation_revision: AtomicU64::new(0),
             correlation_published_generation: AtomicU64::new(u64::MAX),
             readings: std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())),
+            widths: std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())),
             processing_active: AtomicBool::new(true),
             maximum_block_frames: AtomicU32::new(0),
         }
@@ -250,7 +282,7 @@ impl Monitoring {
     /// Publishes unavailable meter values without accessing audio-owned moments.
     pub(crate) fn invalidate_correlation(&self) {
         self.correlation_generation.fetch_add(1, Ordering::AcqRel);
-        for reading in &self.readings {
+        for reading in self.readings.iter().chain(&self.widths) {
             reading.store(f32::NAN.to_bits(), Ordering::Relaxed);
         }
     }
@@ -406,15 +438,22 @@ impl crate::SharedState {
             .readings
             .each_ref()
             .map(|value| f32::from_bits(value.load(Ordering::Relaxed)));
+        let mut widths = self
+            .monitoring
+            .widths
+            .each_ref()
+            .map(|value| f32::from_bits(value.load(Ordering::Relaxed)));
         if generation != self.monitoring.correlation_generation.load(Ordering::Acquire)
             || generation != published_generation
             || !self.monitoring.correlation_enabled.load(Ordering::Acquire)
             || !self.monitoring.processing_active.load(Ordering::Acquire)
         {
             readings.fill(f32::NAN);
+            widths.fill(f32::NAN);
         }
         CorrelationSnapshot {
             readings,
+            widths,
             generation,
             revision: self.monitoring.correlation_revision.load(Ordering::Acquire),
         }

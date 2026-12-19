@@ -7,11 +7,13 @@ const CORRELATION_SECONDS: f64 = 0.15;
 /// Minimum centered power in each channel, equivalent to -100 dBFS RMS.
 const MIN_CORRELATION_POWER: f64 = 1.0e-10;
 
-/// Fixed four-band correlation state accessed exclusively by the processing thread.
-/// A NaN reading denotes insufficient power in either channel, not zero correlation.
+/// Fixed four-band correlation and width state accessed exclusively by the processing thread.
+/// A NaN correlation denotes insufficient power in either channel, not zero correlation.
+/// A NaN width denotes insufficient Mid and Side power, and infinity a band with Side power alone.
 pub struct BandCorrelation {
     moments: [CorrelationMoments; 4],
     readings: [f32; 4],
+    widths: [f32; 4],
     sample_weight: f64,
     revision: u64,
 }
@@ -32,6 +34,7 @@ impl BandCorrelation {
         Self {
             moments: [CorrelationMoments::default(); 4],
             readings: [f32::NAN; 4],
+            widths: [f32::NAN; 4],
             sample_weight: -(-1.0 / (f64::from(sample_rate) * CORRELATION_SECONDS)).exp_m1(),
             revision: 0,
         }
@@ -41,6 +44,7 @@ impl BandCorrelation {
     pub fn reset(&mut self) {
         self.moments.fill(CorrelationMoments::default());
         self.readings.fill(f32::NAN);
+        self.widths.fill(f32::NAN);
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -54,6 +58,9 @@ impl BandCorrelation {
             *state = CorrelationMoments::default();
             if let Some(reading) = self.readings.get_mut(band) {
                 *reading = f32::NAN;
+            }
+            if let Some(width) = self.widths.get_mut(band) {
+                *width = f32::NAN;
             }
             return;
         }
@@ -72,12 +79,16 @@ impl BandCorrelation {
             .mul_add(left.mul_add(right, -state.cross_power), state.cross_power);
     }
 
-    /// Computes bounded centered covariance once per completed partition, without touching audio controls.
+    /// Computes bounded centered covariance and the Side to Mid RMS ratio once per completed partition,
+    /// without touching audio controls.
+    /// Correlation needs power in both channels, while width needs power in Mid or Side,
+    /// so a one-sided band has width 1 and no correlation.
     pub fn publish(&mut self) {
-        for (state, reading) in self.moments.iter().zip(&mut self.readings) {
+        for ((state, reading), width) in self.moments.iter().zip(&mut self.readings).zip(&mut self.widths) {
             let left_variance = state.left_mean.mul_add(-state.left_mean, state.left_power);
             let right_variance = state.right_mean.mul_add(-state.right_mean, state.right_power);
             let covariance = state.left_mean.mul_add(-state.right_mean, state.cross_power);
+            *width = measured_width(left_variance.max(0.0), right_variance.max(0.0), covariance);
             *reading = if left_variance.is_finite()
                 && right_variance.is_finite()
                 && left_variance > MIN_CORRELATION_POWER
@@ -103,9 +114,32 @@ impl BandCorrelation {
         self.readings
     }
 
+    /// Returns the latest per-band Side to Mid RMS ratios, published with the correlations.
+    #[must_use]
+    pub const fn widths(&self) -> [f32; 4] {
+        self.widths
+    }
+
     /// Identifies partition publications and invalidations so a caller need not republish every output frame.
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+}
+
+/// Returns the Side to Mid RMS ratio from centered channel variances and their covariance.
+/// Mid and Side are the half sum and half difference of the channels, so their variances are quarter sums.
+/// Returns positive infinity when only Side has power, and NaN when neither Mid nor Side has it.
+fn measured_width(left_variance: f64, right_variance: f64, covariance: f64) -> f32 {
+    let channel_power = left_variance + right_variance;
+    let mid_variance = (2.0_f64.mul_add(covariance, channel_power) * 0.25).max(0.0);
+    let side_variance = ((-2.0_f64).mul_add(covariance, channel_power) * 0.25).max(0.0);
+    if mid_variance > MIN_CORRELATION_POWER {
+        let width = (side_variance / mid_variance).sqrt();
+        if width.is_finite() { width as f32 } else { f32::NAN }
+    } else if side_variance > MIN_CORRELATION_POWER {
+        f32::INFINITY
+    } else {
+        f32::NAN
     }
 }

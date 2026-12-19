@@ -384,3 +384,61 @@ fn enabled_disabled_and_toggled_meters_preserve_every_audio_and_reference_bit() 
         }
     }
 }
+
+/// Feeds one band at the given rate with analytical Mid and Side signals of the given amplitudes.
+/// The Mid is a sine and the Side a cosine of the same frequency, so their covariance vanishes over whole periods.
+fn feed_mid_side(correlation: &mut BandCorrelation, band: usize, mid: f64, side: f64) {
+    for sample in 0..48_000 {
+        let phase = std::f64::consts::TAU * 200.0 * f64::from(sample) / 8000.0;
+        let mid_value = mid * phase.sin();
+        let side_value = side * phase.cos();
+        correlation.push(band, (mid_value + side_value) as f32, (mid_value - side_value) as f32);
+    }
+}
+
+#[test]
+fn width_is_the_side_to_mid_rms_ratio_of_the_centered_moments() {
+    let mut correlation = BandCorrelation::new(8000.0);
+    assert!(correlation.widths().into_iter().all(f32::is_nan));
+    feed_mid_side(&mut correlation, 0, 0.5, 0.0);
+    feed_mid_side(&mut correlation, 1, 0.5, 0.25);
+    feed_mid_side(&mut correlation, 2, 0.25, 0.5);
+    feed_mid_side(&mut correlation, 3, 0.0, 0.5);
+    correlation.publish();
+    let [pure_mid, half, double, pure_side] = correlation.widths();
+    close(pure_mid, 0.0, 1.0e-6);
+    close(half, 0.5, 0.005);
+    close(double, 2.0, 0.02);
+    assert_eq!(pure_side, f32::INFINITY, "Side alone is infinitely wide");
+}
+
+#[test]
+fn one_sided_bands_have_unit_width_and_silence_has_none() {
+    let mut correlation = BandCorrelation::new(8000.0);
+    for sample in 0..8000 {
+        let value = if sample % 2 == 0 { 0.5 } else { -0.5 };
+        correlation.push(0, value, 0.0);
+        correlation.push(1, 0.0, value);
+        correlation.push(2, 0.0, 0.0);
+        correlation.push(3, value * 1.0e-6, value * 1.0e-6);
+    }
+    correlation.publish();
+    let [left, right, silent, low] = correlation.widths();
+    close(left, 1.0, 1.0e-6);
+    close(right, 1.0, 1.0e-6);
+    assert!(silent.is_nan() && low.is_nan(), "no Mid or Side power is unavailable");
+    let [left_correlation, ..] = correlation.readings();
+    assert!(
+        left_correlation.is_nan(),
+        "a one-sided band has width but no correlation"
+    );
+
+    correlation.push(0, f32::NAN, 0.0);
+    correlation.publish();
+    assert!(
+        correlation.widths()[0].is_nan(),
+        "a non-finite sample clears the band's width"
+    );
+    correlation.reset();
+    assert!(correlation.widths().into_iter().all(f32::is_nan));
+}

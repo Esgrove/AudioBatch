@@ -965,6 +965,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
     meter.observe(
         CorrelationSnapshot {
             readings: [1.0; 4],
+            widths: [f32::NAN; 4],
             generation: 1,
             revision: 1,
         },
@@ -974,6 +975,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
     meter.observe(
         CorrelationSnapshot {
             readings: [-0.5; 4],
+            widths: [f32::NAN; 4],
             generation: 1,
             revision: 2,
         },
@@ -991,6 +993,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
     meter.observe(
         CorrelationSnapshot {
             readings: [1.0; 4],
+            widths: [f32::NAN; 4],
             generation: 2,
             revision: 3,
         },

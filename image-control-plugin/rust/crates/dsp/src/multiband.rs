@@ -313,6 +313,13 @@ impl MultibandImager {
         self.correlation.readings()
     }
 
+    /// Returns the latest partition's processed-band Side to Mid RMS ratios,
+    /// with NaN for silence and infinity for Side alone, from the same moments as the correlations.
+    #[must_use]
+    pub const fn correlation_widths(&self) -> [f32; 4] {
+        self.correlation.widths()
+    }
+
     /// Returns a wrapping revision advanced on each measured partition and lifecycle invalidation.
     /// The processing owner can use this to publish shared atomics once per partition rather than once per frame.
     #[must_use]

@@ -95,6 +95,7 @@ fn low_level_monitoring_api_publishes_unavailable_until_power_exists() {
         let _ = imager.process_frame([0.0; 2]);
     }
     assert!(imager.correlation_readings().iter().all(|value| value.is_nan()));
+    assert!(imager.correlation_widths().iter().all(|value| value.is_nan()));
     assert!(imager.correlation_revision() > 0);
 }
 

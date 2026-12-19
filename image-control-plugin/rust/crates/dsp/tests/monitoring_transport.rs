@@ -274,3 +274,38 @@ fn malformed_preferences_are_transactionally_rejected() {
         assert_eq!(shared.analysis_generation(), generation);
     }
 }
+
+#[test]
+fn widths_travel_with_the_correlations_and_clear_with_their_lifecycle() {
+    let mut imager = Imager::new();
+    assert!(imager.prepare(48_000.0));
+    let shared = imager.shared();
+    shared.set_correlation_enabled(true);
+    imager.begin_block();
+    for index in 0..16_384 {
+        let sample = (index as f32 * 0.1).sin() * 0.5;
+        let _ = imager.process_frame([sample, sample]);
+    }
+    let snapshot = shared.correlation_snapshot();
+    let measured = (0..4)
+        .map(|band| snapshot.reading(band))
+        .find(|reading| reading.correlation.is_finite())
+        .expect("a band with power");
+    assert!(
+        measured.width.abs() < 1.0e-6,
+        "identical channels have no Side, got {}",
+        measured.width
+    );
+
+    shared.set_correlation_enabled(false);
+    let snapshot = shared.correlation_snapshot();
+    assert!(snapshot.widths.iter().all(|value| value.is_nan()));
+    shared.set_correlation_enabled(true);
+    for _ in 0..256 {
+        let _ = imager.process_frame([0.25; 2]);
+    }
+    assert!(
+        shared.correlation_snapshot().widths.iter().all(|value| value.is_nan()),
+        "a partition of the old generation does not publish widths"
+    );
+}

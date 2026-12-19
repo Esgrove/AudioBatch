@@ -28,6 +28,7 @@ pub use denormal::DenormalGuard;
 use monitoring::{AnalysisSample, Monitoring};
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DisplayConfiguration, DisplayPreferences,
+    StereoReading,
 };
 pub use multiband::{BandControls, ControlOffsets, MultibandError, MultibandImager};
 pub use particles::SpatialParticle;
@@ -441,6 +442,9 @@ impl Imager {
                         .zip(multiband.correlation_readings())
                     {
                         slot.store(reading.to_bits(), Ordering::Relaxed);
+                    }
+                    for (slot, width) in self.shared.monitoring.widths.iter().zip(multiband.correlation_widths()) {
+                        slot.store(width.to_bits(), Ordering::Relaxed);
                     }
                     self.shared
                         .monitoring
