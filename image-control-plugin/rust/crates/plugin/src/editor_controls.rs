@@ -274,7 +274,15 @@ pub(super) fn settings(
             Some(Message::Shortcuts),
             false,
             theme::BLUE,
-        ));
+        ))
+        .push(Space::new().height(8.0))
+        .push(
+            text(build_info_text())
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT)
+                .color(theme::GREY_MIDDLE_LIGHT)
+                .height(16.0),
+        );
     container(scrollable(container(preferences).padding(iced::Padding {
         top: 4.0,
         right: 12.0,
@@ -481,6 +489,15 @@ pub(super) fn format_frequency(frequency: f64) -> String {
     } else {
         format!("{:.1} kHz", frequency * 0.001)
     }
+}
+
+/// Joins the version, build date, and commit into one compact settings footer line,
+/// such as "v1.0.0 · 2026-12-19 · 1a2b3c4d".
+/// The build script records the UTC time as "YYYY-MM-DD_HH:MM:SS", and the footer shows only its date.
+pub(super) fn build_info_text() -> String {
+    let build_time = env!("BUILD_TIME");
+    let build_date = build_time.split_once('_').map_or(build_time, |(date, _)| date);
+    format!("v{} · {build_date} · {}", env!("CARGO_PKG_VERSION"), env!("GIT_COMMIT"))
 }
 
 /// Groups appearance choices without changing their order or retained widget geometry.

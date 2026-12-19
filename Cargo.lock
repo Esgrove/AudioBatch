@@ -4775,6 +4775,7 @@ dependencies = [
  "atomic_refcell",
  "baseview",
  "block2 0.6.2",
+ "build-info",
  "clack-extensions",
  "clack-host",
  "clack-plugin",

@@ -7,7 +7,7 @@ use iced::{Rectangle, Theme};
 use image_control_dsp::{AnalysisStatus, CorrelationSnapshot};
 
 use super::chrome::{Chrome, Symbol};
-use super::controls::{analysis_status_text, control_input, parameter_input};
+use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 
@@ -1153,4 +1153,16 @@ fn shortcut_state_tracks_dialogs_drafts_and_hover() {
     assert_eq!(shared.load(), ShortcutState::default());
     shared.store(state.shortcut_state());
     assert_eq!(shared.load(), state.shortcut_state());
+}
+
+/// The settings footer names the package version, the UTC build date, and the commit on one line.
+#[test]
+fn settings_footer_shows_version_build_date_and_commit() {
+    let text = build_info_text();
+    let fields: Vec<&str> = text.split(" · ").collect();
+    assert_eq!(fields.len(), 3, "{text}");
+    assert_eq!(fields[0], format!("v{}", env!("CARGO_PKG_VERSION")));
+    assert!(env!("BUILD_TIME").starts_with(fields[1]), "{text}");
+    assert_eq!(fields[1].len(), "YYYY-MM-DD".len(), "{text}");
+    assert_eq!(fields[2], env!("GIT_COMMIT"));
 }
