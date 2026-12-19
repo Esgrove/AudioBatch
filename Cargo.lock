@@ -1504,7 +1504,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 [[package]]
 name = "cli-tools-common"
 version = "16.0.0"
-source = "git+https://github.com/Esgrove/cli-tools?rev=a3e6deaac783a753229d9bb531e5c61dce635c4f#a3e6deaac783a753229d9bb531e5c61dce635c4f"
+source = "git+https://github.com/Esgrove/cli-tools?rev=31a05305c5eb20d856e72045be155142a5dd9606#31a05305c5eb20d856e72045be155142a5dd9606"
 dependencies = [
  "anyhow",
  "clap",
@@ -1528,7 +1528,7 @@ dependencies = [
 [[package]]
 name = "cli-tools-version"
 version = "16.0.0"
-source = "git+https://github.com/Esgrove/cli-tools?rev=a3e6deaac783a753229d9bb531e5c61dce635c4f#a3e6deaac783a753229d9bb531e5c61dce635c4f"
+source = "git+https://github.com/Esgrove/cli-tools?rev=31a05305c5eb20d856e72045be155142a5dd9606#31a05305c5eb20d856e72045be155142a5dd9606"
 dependencies = [
  "jiff 1.1.1",
 ]
@@ -1536,7 +1536,7 @@ dependencies = [
 [[package]]
 name = "cli-tools-xtask"
 version = "16.0.0"
-source = "git+https://github.com/Esgrove/cli-tools?rev=a3e6deaac783a753229d9bb531e5c61dce635c4f#a3e6deaac783a753229d9bb531e5c61dce635c4f"
+source = "git+https://github.com/Esgrove/cli-tools?rev=31a05305c5eb20d856e72045be155142a5dd9606#31a05305c5eb20d856e72045be155142a5dd9606"
 dependencies = [
  "anyhow",
  "clap",
