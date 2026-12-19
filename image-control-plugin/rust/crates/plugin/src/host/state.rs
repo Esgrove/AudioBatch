@@ -114,6 +114,8 @@ mod tests {
             pan_edge_db: 50.0,
             smooth_correlation: false,
             show_fps: true,
+            history_seconds: 5.0,
+            history_traces: image_control_dsp::HistoryTraces::Width,
         };
         assert!(shared.set_display_preferences(display));
         let remembered = LogicalSize::default().acknowledged(1501, 1201, 1.5);
@@ -123,6 +125,8 @@ mod tests {
         assert_eq!(json.get("version"), Some(&serde_json::Value::from(STATE_VERSION)));
         assert_eq!(json["tap"], "Pre");
         assert_eq!(json["display"]["color_mode"], "Phase");
+        assert_eq!(json["display"]["history_seconds"], 5.0);
+        assert_eq!(json["display"]["history_traces"], "Width");
         shared.set_analysis_tap(AnalysisTap::Post);
         geometry.publish(LogicalSize::default());
         assert!(shared.set_display_preferences(DisplayPreferences::default()));
@@ -198,6 +202,8 @@ mod tests {
             br#"{"version":1,"parameters":{"gain":0.25},"display":{"contrast":1.01}}"#.as_slice(),
             br#"{"version":1,"parameters":{"gain":0.25},"tap":"middle"}"#.as_slice(),
             br#"{"version":1,"parameters":{"gain":0.25},"display":{"color_mode":"random"}}"#.as_slice(),
+            br#"{"version":1,"parameters":{"gain":0.25},"display":{"history_seconds":15}}"#.as_slice(),
+            br#"{"version":1,"parameters":{"gain":0.25},"display":{"history_traces":"Neither"}}"#.as_slice(),
             br#"{"version":1,"parameters":{"gain":0.25},"display":{"contrast":null}}"#.as_slice(),
             br#"{"version":1,"parameters":{"gain":0.25},"display":{"unknown":true}}"#.as_slice(),
             br#"{"version":1,"parameters":{"gain":0.25},"tap":null}"#.as_slice(),

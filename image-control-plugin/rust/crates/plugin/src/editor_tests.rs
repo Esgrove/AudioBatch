@@ -206,6 +206,7 @@ fn editor() -> (EditorState, Rc<RecordingBinding>) {
         linked: [false; 4],
         toolbar_shown: true,
         correlation_shown: true,
+        history_shown: false,
         input_held: false,
         input_cancelled: false,
         band_height: layout::BAND_HEIGHT,
@@ -1171,4 +1172,60 @@ fn settings_footer_shows_version_build_date_and_commit() {
     assert!(env!("BUILD_TIME").starts_with(fields[1]), "{text}");
     assert_eq!(fields[1].len(), "YYYY-MM-DD".len(), "{text}");
     assert_eq!(fields[2], env!("GIT_COMMIT"));
+}
+
+/// The history lanes start hidden, persist their toggle, and keep the band meters requested while either display shows.
+#[test]
+fn history_toggle_persists_and_keeps_metering_while_either_display_shows() {
+    let (mut state, binding) = editor();
+    let parameters = Arc::clone(&state.parameters);
+    assert!(!parameters.layout.preferences().history_shown);
+    assert!(!state.history_shown);
+    let _ = state.update(Message::History);
+    assert!(state.history_shown);
+    assert!(parameters.layout.preferences().history_shown);
+    assert!(state.shared.correlation_enabled());
+    // Hiding the correlation row keeps metering for the lanes, and hiding both stops it.
+    let _ = state.update(Message::Correlation);
+    assert!(!state.correlation_shown);
+    assert!(state.shared.correlation_enabled());
+    let _ = state.update(Message::History);
+    assert!(!state.shared.correlation_enabled());
+    let _ = state.update(Message::History);
+    assert!(state.shared.correlation_enabled());
+    assert!(binding.events.borrow().is_empty());
+    let shared = Arc::clone(&state.shared);
+    drop(state);
+    shared.set_correlation_enabled(false);
+    let state = EditorState::for_host_test(Arc::clone(&parameters), Arc::clone(&shared), binding);
+    assert!(state.history_shown);
+    assert!(!state.correlation_shown);
+}
+
+/// Settings changes the span and readings, the appearance reset restores 10 s and both readings,
+/// and none of them touch sound or the layout preferences.
+#[test]
+fn history_span_and_traces_follow_settings_and_reset_with_the_appearance() {
+    let (mut state, binding) = editor();
+    let _ = state.update(Message::HistorySeconds(60.0));
+    let layout = state.parameters.layout.preferences();
+    let _ = state.update(Message::HistoryTraces(image_control_dsp::HistoryTraces::Width));
+    let display = state.shared.display_preferences();
+    assert_eq!(display.history_seconds.to_bits(), 60.0_f32.to_bits());
+    assert_eq!(display.history_traces, image_control_dsp::HistoryTraces::Width);
+    // A span outside the choices is rejected and keeps the previous one.
+    let _ = state.update(Message::HistorySeconds(15.0));
+    assert_eq!(
+        state.shared.display_preferences().history_seconds.to_bits(),
+        60.0_f32.to_bits()
+    );
+    let _ = state.update(Message::ResetAppearance);
+    let display = state.shared.display_preferences();
+    assert_eq!(
+        display.history_seconds.to_bits(),
+        image_control_dsp::DEFAULT_HISTORY_SECONDS.to_bits()
+    );
+    assert_eq!(display.history_traces, image_control_dsp::HistoryTraces::Both);
+    assert_eq!(state.parameters.layout.preferences(), layout);
+    assert!(binding.events.borrow().is_empty());
 }

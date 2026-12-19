@@ -280,6 +280,7 @@ mod tests {
             linked: [false, true, false, true],
             toolbar_shown: false,
             correlation_shown: false,
+            history_shown: true,
             compact_bands: true,
             band_height: 350.5,
             spectrogram_hidden: true,

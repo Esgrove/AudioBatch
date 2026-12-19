@@ -97,6 +97,7 @@ pub struct EditorState {
     linked: [bool; 4],
     toolbar_shown: bool,
     correlation_shown: bool,
+    history_shown: bool,
     input_held: bool,
     input_cancelled: bool,
     band_height: f32,
@@ -198,6 +199,9 @@ pub enum Message {
     Link(usize, bool),
     Toolbar,
     Correlation,
+    History,
+    HistorySeconds(f32),
+    HistoryTraces(image_control_dsp::HistoryTraces),
     Settings,
     Tap(AnalysisTap),
     Persistence(f32),
@@ -279,6 +283,7 @@ impl EditorState {
             linked: preferences.linked,
             toolbar_shown: preferences.toolbar_shown,
             correlation_shown: preferences.correlation_shown,
+            history_shown: preferences.history_shown,
             input_held: false,
             input_cancelled: false,
             band_height: preferences.band_height,
@@ -329,6 +334,8 @@ impl EditorState {
             | Message::Persistence(_)
             | Message::Contrast(_)
             | Message::Colour(_)
+            | Message::HistorySeconds(_)
+            | Message::HistoryTraces(_)
             | Message::ResetAppearance => self.update_display(&message),
             Message::DividerNudge(_)
             | Message::HideSpectrogram
@@ -339,6 +346,7 @@ impl EditorState {
             | Message::CloseSettings
             | Message::Toolbar
             | Message::Correlation
+            | Message::History
             | Message::Settings
             | Message::Tap(_) => self.update_layout(&message),
             Message::Plot(event) => self.update_plot(event),
@@ -439,6 +447,7 @@ impl EditorState {
             linked: self.linked,
             toolbar_shown: self.toolbar_shown,
             correlation_shown: self.correlation_shown,
+            history_shown: self.history_shown,
             compact_bands: self.compact_bands,
             band_height: self.band_height.clamp(layout::MIN_BAND_HEIGHT, 4096.0),
             spectrogram_hidden: self.spectrogram_hidden,
@@ -525,12 +534,13 @@ impl EditorState {
         self.linked = preferences.linked;
         self.toolbar_shown = preferences.toolbar_shown;
         self.correlation_shown = preferences.correlation_shown;
+        self.history_shown = preferences.history_shown;
         self.compact_bands = preferences.compact_bands;
         self.band_height = preferences.band_height;
         self.spectrogram_hidden = preferences.spectrogram_hidden;
         self.maximize_spectrogram = preferences.maximize_spectrogram;
         self.analysis_stopped = preferences.analysis_stopped;
-        self.shared.set_correlation_enabled(self.correlation_shown);
+        self.shared.set_correlation_enabled(preferences.metering_shown());
         self.shared
             .set_analysis_enabled(!self.analysis_stopped && !self.spectrogram_hidden);
         self.numeric_draft = None;
@@ -921,7 +931,7 @@ impl iced_program::Program for EditorProgram {
             notifier.notify();
         }
         let preferences = self.parameters.layout.preferences();
-        self.shared.set_correlation_enabled(preferences.correlation_shown);
+        self.shared.set_correlation_enabled(preferences.metering_shown());
         // The full-band rail and panel meter the final-output peaks whenever the editor shows.
         self.shared.set_peak_metering_enabled(true);
         let editor_render_telemetry = editor_render_telemetry::Recorder::from_environment();
@@ -950,6 +960,7 @@ impl iced_program::Program for EditorProgram {
                 linked: preferences.linked,
                 toolbar_shown: preferences.toolbar_shown,
                 correlation_shown: preferences.correlation_shown,
+                history_shown: preferences.history_shown,
                 input_held: false,
                 input_cancelled: false,
                 band_height: preferences.band_height,

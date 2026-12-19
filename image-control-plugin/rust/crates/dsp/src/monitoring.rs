@@ -18,6 +18,11 @@ const RATE_UNSTABLE_FLAG: u64 = 4;
 /// Generation increment preserving the source flags.
 const GENERATION_STEP: u64 = 8;
 
+/// Selectable spans of the correlation and width history lanes, in seconds.
+pub const HISTORY_SPAN_CHOICES: [f32; 4] = [5.0, 10.0, 30.0, 60.0];
+/// History span for new instances, states without one, and the appearance reset, in seconds.
+pub const DEFAULT_HISTORY_SECONDS: f32 = 10.0;
+
 /// Validated, detached preferences safe to serialize off the audio thread.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -40,6 +45,10 @@ pub struct DisplayPreferences {
     pub smooth_correlation: bool,
     /// Shows the UI refresh-rate diagnostic, not an audio-performance measurement.
     pub show_fps: bool,
+    /// Span of the correlation and width history lanes, one of [`HISTORY_SPAN_CHOICES`], in seconds.
+    pub history_seconds: f32,
+    /// Readings the history lanes plot and read out.
+    pub history_traces: HistoryTraces,
 }
 
 /// Coherently published live preferences and a retained projection epoch, loaded exclusively off audio.
@@ -150,6 +159,18 @@ pub enum AnalysisStatus {
     Failed,
 }
 
+/// Readings that the history lanes plot, read out, and name in their accessible values.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum HistoryTraces {
+    /// Correlation and measured width.
+    #[default]
+    Both,
+    /// Correlation only.
+    Correlation,
+    /// Measured width only.
+    Width,
+}
+
 /// Choice of linear-light particle palette, independent of sound parameters.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ColourMode {
@@ -172,6 +193,8 @@ impl Default for DisplayPreferences {
             pan_edge_db: 32.0,
             smooth_correlation: true,
             show_fps: false,
+            history_seconds: DEFAULT_HISTORY_SECONDS,
+            history_traces: HistoryTraces::Both,
         }
     }
 }
@@ -196,6 +219,9 @@ impl DisplayPreferences {
             && self.pan_edge_db.is_finite()
             && (12.0..=60.0).contains(&self.pan_edge_db)
             && f64::from(self.pan_edge_db) >= f64::from(self.pan_midpoint_db) + 3.0
+            && HISTORY_SPAN_CHOICES
+                .iter()
+                .any(|choice| choice.to_bits() == self.history_seconds.to_bits())
     }
 }
 
@@ -374,6 +400,33 @@ impl Monitoring {
     }
 }
 
+impl HistoryTraces {
+    /// Every choice in the order Settings lists them.
+    pub const ALL: [Self; 3] = [Self::Both, Self::Correlation, Self::Width];
+
+    /// Returns the label Settings shows for the choice.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Both => "Both",
+            Self::Correlation => "Correlation",
+            Self::Width => "Width",
+        }
+    }
+
+    /// Reports whether the lanes plot correlation.
+    #[must_use]
+    pub const fn shows_correlation(self) -> bool {
+        matches!(self, Self::Both | Self::Correlation)
+    }
+
+    /// Reports whether the lanes plot measured width.
+    #[must_use]
+    pub const fn shows_width(self) -> bool {
+        matches!(self, Self::Both | Self::Width)
+    }
+}
+
 impl crate::SharedState {
     /// Returns the exact source identity used for queue and GPU clear validation.
     #[must_use]
@@ -445,6 +498,12 @@ impl crate::SharedState {
     /// Allocates and retires immutable display snapshots. Call only from UI or non-audio state callbacks.
     pub fn set_display_preferences(&self, preferences: DisplayPreferences) -> bool {
         self.monitoring.set_preferences(preferences)
+    }
+
+    /// Reports whether an editor currently requests the optional correlation and width meters.
+    #[must_use]
+    pub fn correlation_enabled(&self) -> bool {
+        self.monitoring.correlation_enabled.load(Ordering::Acquire)
     }
 
     /// Requests optional meters. Only the processing owner changes their accumulated moments.
@@ -549,7 +608,7 @@ mod tests {
     use serde::Deserialize;
     use serde::de::value::{Error, MapDeserializer};
 
-    use super::{DisplayPreferences, GENERATION_STEP};
+    use super::{DEFAULT_HISTORY_SECONDS, DisplayPreferences, GENERATION_STEP, HISTORY_SPAN_CHOICES, HistoryTraces};
     use crate::Imager;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -591,6 +650,42 @@ mod tests {
         assert_eq!(preferences.pan_edge_db.to_bits(), 32.0_f32.to_bits());
         assert!(preferences.smooth_correlation);
         assert!(!preferences.show_fps);
+        assert_eq!(preferences.history_seconds.to_bits(), DEFAULT_HISTORY_SECONDS.to_bits());
+        assert_eq!(preferences.history_traces, HistoryTraces::Both);
+    }
+
+    #[test]
+    fn history_choices_are_valid_and_other_spans_are_rejected() {
+        for history_seconds in HISTORY_SPAN_CHOICES {
+            for history_traces in HistoryTraces::ALL {
+                assert!(
+                    DisplayPreferences {
+                        history_seconds,
+                        history_traces,
+                        ..DisplayPreferences::default()
+                    }
+                    .is_valid()
+                );
+            }
+        }
+        for history_seconds in [0.0, -0.0, 7.5, 9.999, 120.0, f32::NAN, f32::INFINITY] {
+            assert!(
+                !DisplayPreferences {
+                    history_seconds,
+                    ..DisplayPreferences::default()
+                }
+                .is_valid(),
+                "{history_seconds}"
+            );
+        }
+        assert_eq!(
+            HistoryTraces::ALL.map(|traces| [traces.shows_correlation(), traces.shows_width()]),
+            [[true, true], [true, false], [false, true]]
+        );
+        assert_eq!(
+            HistoryTraces::ALL.map(HistoryTraces::label),
+            ["Both", "Correlation", "Width"]
+        );
     }
 
     #[test]

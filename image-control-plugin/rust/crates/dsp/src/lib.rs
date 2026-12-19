@@ -27,8 +27,8 @@ pub use crossover::order_crossovers;
 pub use denormal::DenormalGuard;
 use monitoring::{AnalysisSample, Monitoring};
 pub use monitoring::{
-    AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DisplayConfiguration, DisplayPreferences,
-    MidSidePeaks, StereoReading,
+    AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayConfiguration,
+    DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, MidSidePeaks, StereoReading,
 };
 pub use multiband::{BandControls, ControlOffsets, MultibandError, MultibandImager};
 pub use particles::SpatialParticle;

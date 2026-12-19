@@ -8,7 +8,10 @@ use iced::advanced::text::Paragraph as _;
 use iced::widget::{Column, Row, Space, button, checkbox, container, pick_list, pin, scrollable, slider, text};
 use iced::{Alignment, Element, Length, Rectangle, Size, Theme};
 use iced_baseview as iced;
-use image_control_dsp::{AnalysisStatus, ColourMode, CorrelationSnapshot, DisplayPreferences};
+use image_control_dsp::{
+    AnalysisStatus, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayPreferences, HISTORY_SPAN_CHOICES,
+    HistoryTraces,
+};
 
 use super::presets::Action;
 use super::{Message, layout, theme};
@@ -204,6 +207,7 @@ pub(super) fn at<'a>(content: impl Into<Element<'a, Message>>, bounds: Rectangle
 pub(super) fn settings(
     display: DisplayPreferences,
     correlation_shown: bool,
+    history_shown: bool,
     hidden: bool,
     stopped: bool,
     maximized: bool,
@@ -224,6 +228,13 @@ pub(super) fn settings(
             display.smooth_correlation,
             Some(Message::SmoothCorrelation),
         ))
+        .push(settings_check(
+            "Show correlation and width history",
+            history_shown,
+            Some(Message::History),
+        ))
+        .push(history_span_choice(display.history_seconds))
+        .push(history_traces_choice(display.history_traces))
         .push(Space::new().height(12.0))
         .push(settings_heading("Display behavior"))
         .push(
@@ -624,6 +635,75 @@ fn colour_choice(colour: &str) -> Element<'_, Message> {
             .width(Length::Fill)
             .style(theme::choice),
         )
+        .height(28.0)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// Chooses how many seconds the history lanes show, from the fixed span choices.
+fn history_span_choice(seconds: f32) -> Element<'static, Message> {
+    let labels = HISTORY_SPAN_CHOICES.map(history_span_label);
+    let selected = HISTORY_SPAN_CHOICES
+        .iter()
+        .position(|choice| choice.to_bits() == seconds.to_bits())
+        .and_then(|index| labels.get(index).cloned());
+    labeled_choice(
+        "History span",
+        pick_list(labels, selected, |label: String| {
+            Message::HistorySeconds(
+                HISTORY_SPAN_CHOICES
+                    .into_iter()
+                    .find(|choice| history_span_label(*choice) == label)
+                    .unwrap_or(DEFAULT_HISTORY_SECONDS),
+            )
+        })
+        .text_size(theme::LABEL_SIZE)
+        .padding([3.0, 8.0])
+        .width(Length::Fill)
+        .style(theme::choice)
+        .into(),
+    )
+}
+
+/// Formats one history span choice, such as "10 s".
+fn history_span_label(seconds: f32) -> String {
+    format!("{seconds:.0} s")
+}
+
+/// Chooses which readings the history lanes plot.
+fn history_traces_choice(traces: HistoryTraces) -> Element<'static, Message> {
+    labeled_choice(
+        "History shows",
+        pick_list(
+            HistoryTraces::ALL.map(HistoryTraces::label),
+            Some(traces.label()),
+            |label| {
+                Message::HistoryTraces(
+                    HistoryTraces::ALL
+                        .into_iter()
+                        .find(|traces| traces.label() == label)
+                        .unwrap_or_default(),
+                )
+            },
+        )
+        .text_size(theme::LABEL_SIZE)
+        .padding([3.0, 8.0])
+        .width(Length::Fill)
+        .style(theme::choice)
+        .into(),
+    )
+}
+
+/// Places a settings choice after its fixed-width label on one row.
+fn labeled_choice<'a>(label: &'a str, choice: Element<'a, Message>) -> Element<'a, Message> {
+    Row::new()
+        .push(
+            text(label)
+                .size(theme::LABEL_SIZE)
+                .line_height(theme::LINE_HEIGHT)
+                .width(112.0),
+        )
+        .push(choice)
         .height(28.0)
         .align_y(Alignment::Center)
         .into()

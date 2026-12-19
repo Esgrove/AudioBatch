@@ -63,6 +63,8 @@ fn display_records_remain_coherent_under_multiple_non_audio_writers() {
         pan_edge_db: 60.0,
         smooth_correlation: false,
         show_fps: true,
+        history_seconds: 30.0,
+        history_traces: image_control_dsp::HistoryTraces::Correlation,
     };
     std::thread::scope(|scope| {
         for preferences in [first, second] {

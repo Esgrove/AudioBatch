@@ -62,6 +62,8 @@ impl EditorState {
             Message::Persistence(seconds) => display.persistence_seconds = seconds,
             Message::Contrast(contrast) => display.contrast = contrast,
             Message::Colour(color_mode) => display.color_mode = color_mode,
+            Message::HistorySeconds(seconds) => display.history_seconds = seconds,
+            Message::HistoryTraces(traces) => display.history_traces = traces,
             Message::ResetAppearance => display = image_control_dsp::DisplayPreferences::default(),
             _ => return,
         }
@@ -122,7 +124,13 @@ impl EditorState {
             }
             Message::Correlation => {
                 self.correlation_shown = !self.correlation_shown;
-                self.shared.set_correlation_enabled(self.correlation_shown);
+                self.shared
+                    .set_correlation_enabled(self.correlation_shown || self.history_shown);
+            }
+            Message::History => {
+                self.history_shown = !self.history_shown;
+                self.shared
+                    .set_correlation_enabled(self.correlation_shown || self.history_shown);
             }
             Message::Settings => {
                 if self.prepare_command().is_none() {

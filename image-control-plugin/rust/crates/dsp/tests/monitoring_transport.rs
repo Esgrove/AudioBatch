@@ -201,6 +201,8 @@ fn complete_preferences_round_trip_and_no_op_publication_preserves_generation() 
         pan_edge_db: 18.0,
         smooth_correlation: false,
         show_fps: true,
+        history_seconds: 60.0,
+        history_traces: image_control_dsp::HistoryTraces::Width,
     };
     let initial_generation = shared.analysis_generation();
     assert!(shared.set_display_preferences(preferences));
@@ -266,6 +268,10 @@ fn malformed_preferences_are_transactionally_rejected() {
         DisplayPreferences {
             pan_midpoint_db: 24.0,
             pan_edge_db: 26.99,
+            ..initial
+        },
+        DisplayPreferences {
+            history_seconds: 15.0,
             ..initial
         },
     ] {

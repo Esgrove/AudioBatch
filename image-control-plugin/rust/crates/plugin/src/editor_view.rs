@@ -230,6 +230,7 @@ impl EditorState {
                     settings(
                         self.shared.display_preferences(),
                         self.correlation_shown,
+                        self.history_shown,
                         self.spectrogram_hidden,
                         self.analysis_stopped,
                         self.maximize_spectrogram,
