@@ -28,6 +28,13 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// Linear full-band gains and width that one full-band meter case applies to the imager.
+struct FullBandSetting {
+    float mid;
+    float side;
+    float width;
+};
+
 /// Fills and processes a coherent stereo high-frequency signal that yields a valid High-band reading.
 void publishCorrelation(ImageControlProcessor& processor)
 {
@@ -610,12 +617,7 @@ TEST(FullBandMeter, ReadingsFollowTheFullBandStageWithoutChangingPcm)
 {
     const auto left = makeNoise(0.25F, 28'672, 95);
     const auto right = makeNoise(0.25F, 28'672, 96);
-    struct Setting {
-        float mid;
-        float side;
-        float width;
-    };
-    constexpr std::array<Setting, 3> settings {
+    constexpr std::array<FullBandSetting, 3> settings {
         {
             {.mid = 1.0F, .side = 1.0F, .width = 1.0F},
             {.mid = 1.0F, .side = 1.0F, .width = 0.5F},

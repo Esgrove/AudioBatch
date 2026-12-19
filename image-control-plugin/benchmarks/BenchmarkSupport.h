@@ -69,11 +69,16 @@ struct Distribution {
     double max {0.0};
 };
 
+/// Largest callback block, in samples, that the probes prepare for and process.
 inline constexpr int MAXIMUM_BLOCK_SIZE {512};
+/// Simulated display refresh rate in Hz, which paces editor refreshes against the audio.
 inline constexpr int REFRESH_RATE {120};
+/// Size of the simulated spectrogram view in logical pixels.
 inline constexpr int VIEW_WIDTH {1000};
 inline constexpr int VIEW_HEIGHT {420};
+/// Converts microseconds of callback work to milliseconds for per-second load reports.
 inline constexpr double MICROSECONDS_PER_MILLISECOND {1000.0};
+/// Band settings of the non-neutral callback modes, as linear gains, pans, widths, and recovery amounts.
 inline constexpr BandGains MID_GAINS {0.9F, 1.0F, 1.1F, 0.8F};
 inline constexpr BandGains SIDE_GAINS {0.5F, 1.2F, 1.4F, 0.7F};
 inline constexpr BandPans PANS {0.0F, -0.3F, 0.2F, 0.5F};
@@ -82,6 +87,7 @@ inline constexpr BandWidths UNITY_WIDTHS {1.0F, 1.0F, 1.0F, 1.0F};
 inline constexpr BandWidths NARROW_WIDTHS {0.0F, 0.25F, 0.5F, 0.75F};
 inline constexpr BandRecoveries RECOVERY_OFF {};
 inline constexpr BandRecoveries ALL_RECOVERY {1.0F, 0.75F, 0.5F, 1.0F};
+/// Linear output gain of the non-neutral callback modes.
 inline constexpr float OUTPUT_GAIN {0.9F};
 
 std::vector<float> makeNoise(std::size_t samples, unsigned seed);

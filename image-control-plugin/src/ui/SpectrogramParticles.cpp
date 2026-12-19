@@ -105,27 +105,6 @@ constexpr double MEL_LOGARITHM_BASE {10.0};
 /// Ratio between the upper and lower frequency bounds on the logarithmic axis.
 constexpr double LOG_FREQUENCY_RATIO {static_cast<double>(MAX_FREQUENCY) / static_cast<double>(MIN_FREQUENCY)};
 
-/// Cached natural logarithm of LOG_FREQUENCY_RATIO, initialized once at first axis query.
-double logFrequencySpan()
-{
-    static const double span = std::log(LOG_FREQUENCY_RATIO);
-    return span;
-}
-
-/// Cached HTK mel value of MIN_FREQUENCY.
-double minimumMel()
-{
-    static const double lowest = frequencyToMel(static_cast<double>(MIN_FREQUENCY));
-    return lowest;
-}
-
-/// Cached HTK mel span between MIN_FREQUENCY and MAX_FREQUENCY.
-double melSpan()
-{
-    static const double span = frequencyToMel(static_cast<double>(MAX_FREQUENCY)) - minimumMel();
-    return span;
-}
-
 /// A colour of the frequency palette at a frequency, as sRGB channels from 0 to 1.
 struct FrequencyColourStop {
     float frequency {0.0F};
@@ -150,6 +129,27 @@ constexpr std::array FREQUENCY_COLOUR_STOPS {
     FrequencyColourStop {.frequency = 13'000.0F, .red = 0.6F, .green = 0.3F, .blue = 1.0F},
     FrequencyColourStop {.frequency = 20'000.0F, .red = 0.95F, .green = 0.3F, .blue = 1.0F},
 };
+
+/// Cached natural logarithm of LOG_FREQUENCY_RATIO, initialized once at first axis query.
+double logFrequencySpan()
+{
+    static const double span = std::log(LOG_FREQUENCY_RATIO);
+    return span;
+}
+
+/// Cached HTK mel value of MIN_FREQUENCY.
+double minimumMel()
+{
+    static const double lowest = frequencyToMel(static_cast<double>(MIN_FREQUENCY));
+    return lowest;
+}
+
+/// Cached HTK mel span between MIN_FREQUENCY and MAX_FREQUENCY.
+double melSpan()
+{
+    static const double span = frequencyToMel(static_cast<double>(MAX_FREQUENCY)) - minimumMel();
+    return span;
+}
 
 /// Returns an sRGB channel value from 0 to 1 in linear light.
 float srgbToLinear(const float value)

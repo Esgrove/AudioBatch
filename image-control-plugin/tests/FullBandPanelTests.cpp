@@ -30,6 +30,18 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// One full-band slider edit and the value that undoing it restores.
+struct FullBandSliderEdit final {
+    /// Accessible title of the slider.
+    const char* title;
+    /// Parameter the slider edits.
+    const char* parameter;
+    /// Value the edit sets.
+    double value;
+    /// Default the undo restores.
+    float neutral;
+};
+
 /// Level of a linear peak of one half, in dBFS.
 const float HALF_DECIBELS {20.0F * std::log10(0.5F)};
 
@@ -214,21 +226,11 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
     MeterDisplayTestAccess access(editor);
     access.disableDisplayCallbacks();
     auto& history = processor.getHistory();
-    struct Edit final {
-        /// Accessible title of the slider.
-        const char* title;
-        /// Parameter the slider edits.
-        const char* parameter;
-        /// Value the edit sets.
-        double value;
-        /// Default the undo restores.
-        float neutral;
-    };
     for (const auto& [title, parameter, value, neutral] :
          {
-             Edit {.title = "Full band Mid", .parameter = FULL_MID_ID, .value = -3.0, .neutral = 0.0F},
-             Edit {.title = "Full band Side", .parameter = FULL_SIDE_ID, .value = 4.5, .neutral = 0.0F},
-             Edit {.title = "Full band Width", .parameter = FULL_WIDTH_ID, .value = 0.6, .neutral = 1.0F},
+             FullBandSliderEdit {.title = "Full band Mid", .parameter = FULL_MID_ID, .value = -3.0, .neutral = 0.0F},
+             FullBandSliderEdit {.title = "Full band Side", .parameter = FULL_SIDE_ID, .value = 4.5, .neutral = 0.0F},
+             FullBandSliderEdit {.title = "Full band Width", .parameter = FULL_WIDTH_ID, .value = 0.6, .neutral = 1.0F},
          })
     {
         SCOPED_TRACE(title);

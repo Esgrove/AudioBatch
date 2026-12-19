@@ -291,6 +291,8 @@ void ImageControlEditor::paint(juce::Graphics& graphics)
     graphics.fillAll(juce::Colour(palette::GREY_DARK));
 }
 
+/// Returns the band under the mouse pointer, from the visible spectrogram first and then the band strips,
+/// or nothing when the pointer is over neither.
 std::optional<std::size_t> ImageControlEditor::bandUnderPointer() const
 {
     if (spectrogram.isVisible()) {

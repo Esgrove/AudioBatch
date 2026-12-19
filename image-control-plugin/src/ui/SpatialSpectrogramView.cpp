@@ -24,23 +24,6 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Binds indexed parameters required by the fixed layout for the lifetime of the owning parameter tree.
-template<std::size_t... Indices>
-std::array<std::reference_wrapper<juce::RangedAudioParameter>, sizeof...(Indices)> getViewParameters(
-    const juce::AudioProcessorValueTreeState& parameters,
-    juce::String (&parameterId)(std::size_t),
-    std::index_sequence<Indices...> /*indices*/
-)
-{
-    const auto requiredParameter = [&parameters](const juce::String& identifier) -> juce::RangedAudioParameter& {
-        // JUCE owns this nullable lookup result. The fixed layout guarantees it exists and outlives the view.
-        auto* parameter = parameters.getParameter(identifier);
-        jassert(parameter != nullptr);
-        return *parameter;
-    };
-    return {requiredParameter(parameterId(Indices))...};
-}
-
 /// Smallest highlight change that still counts as animating. Closer to the target, the highlight snaps to it.
 constexpr float HIGHLIGHT_SNAP {0.002F};
 
@@ -178,6 +161,23 @@ constexpr float CURVE_STEP_PIXELS {2.0F};
 
 /// Space around the plot inside the box, in pixels.
 constexpr float BOX_PADDING {6.0F};
+
+/// Binds indexed parameters required by the fixed layout for the lifetime of the owning parameter tree.
+template<std::size_t... Indices>
+std::array<std::reference_wrapper<juce::RangedAudioParameter>, sizeof...(Indices)> getViewParameters(
+    const juce::AudioProcessorValueTreeState& parameters,
+    juce::String (&parameterId)(std::size_t),
+    std::index_sequence<Indices...> /*indices*/
+)
+{
+    const auto requiredParameter = [&parameters](const juce::String& identifier) -> juce::RangedAudioParameter& {
+        // JUCE owns this nullable lookup result. The fixed layout guarantees it exists and outlives the view.
+        auto* parameter = parameters.getParameter(identifier);
+        jassert(parameter != nullptr);
+        return *parameter;
+    };
+    return {requiredParameter(parameterId(Indices))...};
+}
 
 /// Returns the colour of a band: the frequency colour at its centre on the logarithmic axis.
 juce::Colour bandColour(const std::size_t band, const Crossovers& crossovers)

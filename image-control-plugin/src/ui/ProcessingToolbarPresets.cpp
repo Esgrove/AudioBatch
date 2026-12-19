@@ -29,14 +29,6 @@ constexpr int CANCEL_RESULT {0};
 /// Rejected-file diagnostics remain bounded even for an unexpectedly large directory.
 constexpr std::size_t MAX_VISIBLE_ISSUES {8};
 
-/// Combines the chooser's open or save mode with file selection.
-int fileChooserFlags(const juce::FileBrowserComponent::FileChooserFlags mode)
-{
-    return static_cast<int>(
-        static_cast<unsigned int>(mode) | static_cast<unsigned int>(juce::FileBrowserComponent::canSelectFiles)
-    );
-}
-
 /// Keeps non-rendering workflow alerts out of desktop activation as well as painting.
 class PresetAlertWindow final : public juce::AlertWindow
 {
@@ -70,6 +62,14 @@ private:
     /// Per-instance presentation is never inherited from environment variables or another plugin instance.
     const PresetDialogPresentation presentation;
 };
+
+/// Combines the chooser's open or save mode with file selection.
+int fileChooserFlags(const juce::FileBrowserComponent::FileChooserFlags mode)
+{
+    return static_cast<int>(
+        static_cast<unsigned int>(mode) | static_cast<unsigned int>(juce::FileBrowserComponent::canSelectFiles)
+    );
+}
 
 /// Names filesystem work for the selector and preset-menu tooltips.
 juce::String describeProgress(const PresetOperation operation)
