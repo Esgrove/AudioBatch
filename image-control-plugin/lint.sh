@@ -282,9 +282,16 @@ run_clang_tidy() {
     if [ $# -eq 0 ]; then
         return 0
     fi
+    local standard=()
+    if [ "$BASH_PLATFORM" = "windows" ]; then
+        # clang-tidy's cl driver ignores the -std:c++23 that current MSVC toolsets record and falls back to C++14,
+        # so pass the language standard to the Clang frontend directly.
+        standard=(--extra-arg=/clang:-std=c++23)
+    fi
     printf '%s\0' "$@" |
         xargs -0 -P "$JOBS" -n 1 "$CLANG_TIDY" -p "$database" --quiet --config-file="$config" \
-            --extra-arg=-Wno-unused-command-line-argument "${CLANG_TIDY_ARGS[@]}" >> "$OUTPUT" 2>> "$ERRORS"
+            --extra-arg=-Wno-unused-command-line-argument "${standard[@]}" "${CLANG_TIDY_ARGS[@]}" \
+            >> "$OUTPUT" 2>> "$ERRORS"
 }
 
 run_lint_checks() {
