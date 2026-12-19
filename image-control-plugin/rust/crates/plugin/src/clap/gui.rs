@@ -11,7 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use clack_extensions::gui::{
     AspectRatioStrategy, GuiApiType, GuiConfiguration, GuiResizeHints, GuiSize, HostGui, PluginGuiImpl, Window,
@@ -50,7 +50,7 @@ pub(super) struct EditQueue {
     /// Restore generation at which each folded value was set.
     folded_generations: [AtomicU64; PARAMETER_COUNT],
     /// One bit per parameter whose folded value has not been reported.
-    folded: AtomicU32,
+    folded: AtomicU64,
 }
 
 /// Borrowed instance/host references remain lifetime-checked except inside the explicitly closed UI binding.
@@ -72,7 +72,7 @@ struct Binding {
     /// Native view lifetime and deferred geometry are retained only weakly by Iced.
     ui: Weak<UiState>,
     /// One bit owns each open host gesture, including interrupted teardown.
-    gestures: Cell<u32>,
+    gestures: Cell<u64>,
     /// An old retained Iced program cannot become live when another editor is created.
     open: Cell<bool>,
     /// Creation identity rejects callbacks that span a reentrant destroy/recreate.
@@ -128,7 +128,7 @@ impl EditQueue {
             retry: ArrayQueue::new(1),
             folded_values: std::array::from_fn(|_| AtomicU64::new(0)),
             folded_generations: std::array::from_fn(|_| AtomicU64::new(0)),
-            folded: AtomicU32::new(0),
+            folded: AtomicU64::new(0),
         }
     }
 
@@ -183,12 +183,12 @@ impl EditQueue {
         };
         slot.store(value.to_bits(), Ordering::Relaxed);
         slot_generation.store(generation, Ordering::Relaxed);
-        self.folded.fetch_or(1 << id, Ordering::Release);
+        self.folded.fetch_or(1_u64 << id, Ordering::Release);
     }
 
     /// Removes one parameter's unreported folded value and its restore generation.
     fn take_folded(&self, id: u32) -> Option<Edit> {
-        let bit = 1_u32.checked_shl(id)?;
+        let bit = 1_u64.checked_shl(id)?;
         if self.folded.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
             return None;
         }
@@ -262,14 +262,14 @@ impl EditorBinding for Binding {
 
     /// Reserves enough queue space to balance every accepted begin even under host backpressure.
     fn begin_edit(&self, id: u32) {
-        if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1 << id) != 0 {
+        if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1_u64 << id) != 0 {
             return;
         }
         if self.edits.queue.len() >= ADMISSION_LIMIT {
             return;
         }
         if self.edits.queue.push(Edit::Begin(id)).is_ok() {
-            self.gestures.set(self.gestures.get() | (1 << id));
+            self.gestures.set(self.gestures.get() | (1_u64 << id));
             self.request_flush();
         }
     }
@@ -280,7 +280,7 @@ impl EditorBinding for Binding {
         if !self.is_open()
             || !normalized.is_finite()
             || id as usize >= PARAMETER_COUNT
-            || self.gestures.get() & (1 << id) == 0
+            || self.gestures.get() & (1_u64 << id) == 0
         {
             return;
         }
@@ -308,7 +308,7 @@ impl EditorBinding for Binding {
         if !self.is_open()
             || !normalized.is_finite()
             || id as usize >= PARAMETER_COUNT
-            || self.gestures.get() & (1 << id) == 0
+            || self.gestures.get() & (1_u64 << id) == 0
         {
             return false;
         }
@@ -318,10 +318,10 @@ impl EditorBinding for Binding {
 
     /// Consumes the reserved slots for exactly one matching end, reporting a folded value first.
     fn end_edit(&self, id: u32) {
-        if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1 << id) == 0 {
+        if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1_u64 << id) == 0 {
             return;
         }
-        self.gestures.set(self.gestures.get() & !(1 << id));
+        self.gestures.set(self.gestures.get() & !(1_u64 << id));
         if let Some(folded) = self.edits.take_folded(id) {
             let _ = self.edits.queue.push(folded);
         }

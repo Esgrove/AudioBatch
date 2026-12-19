@@ -1,4 +1,4 @@
-//! Stable 31-parameter host/UI registry and detached sound snapshots using independent normalized atomics.
+//! Stable 34-parameter host/UI registry and detached sound snapshots using independent normalized atomics.
 //!
 //! Only the exclusive audio owner publishes values to DSP. State callbacks never touch mutable DSP or editor state.
 
@@ -19,8 +19,14 @@ pub const BYPASS_PARAMETER: u32 = 28;
 pub const DELTA_PARAMETER: u32 = 29;
 /// Final mono fold id.
 pub const MONO_PARAMETER: u32 = 30;
-/// Number of automatable sound controls. There is no global Width parameter.
-pub const PARAMETER_COUNT: usize = 31;
+/// Full-band Mid gain id, applied to the band sum before output gain and Delta.
+pub const FULL_BAND_MID_PARAMETER: u32 = 31;
+/// Full-band Side gain id, applied to the band sum before output gain and Delta.
+pub const FULL_BAND_SIDE_PARAMETER: u32 = 32;
+/// Full-band Width id, an independent Side multiplier of the band sum.
+pub const FULL_BAND_WIDTH_PARAMETER: u32 = 33;
+/// Number of automatable sound controls. The full-band Width is the only Width outside the bands.
+pub const PARAMETER_COUNT: usize = 34;
 /// Fields per band, ordered Mid, Side, Width, Recover, Pan, Solo.
 pub const BAND_CONTROL_COUNT: usize = 6;
 /// Number of crossover parameters.
@@ -128,11 +134,25 @@ pub struct Snapshot {
     pub delta: f64,
     /// Normalized final mono fold switch.
     pub mono: f64,
+    /// Full-band Mid, Side, and Width of the band sum, neutral in states saved before they existed.
+    pub full_band: FullBandSnapshot,
+}
+
+/// Detached normalized full-band controls, independent of every live instance.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FullBandSnapshot {
+    /// Normalized full-band Mid gain on the band gain range.
+    pub mid: f64,
+    /// Normalized full-band Side gain on the band gain range.
+    pub side: f64,
+    /// Normalized full-band Width.
+    pub width: f64,
 }
 
 /// Frame offset of each parameter's last host event within the current block, zero without an event.
 /// Built on the audio thread from the block's events without allocation.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParameterOffsets([u32; PARAMETER_COUNT]);
 
 /// Authoritative per-parameter atomics shared with host interfaces and the editor.
@@ -456,7 +476,8 @@ impl Snapshot {
             std::iter::once(self.gain)
                 .chain(self.crossovers)
                 .chain(self.bands.into_iter().flat_map(BandSnapshot::values))
-                .chain([self.bypass, self.delta, self.mono]),
+                .chain([self.bypass, self.delta, self.mono])
+                .chain(self.full_band.values()),
         ) {
             *slot = value;
         }
@@ -473,7 +494,31 @@ impl Default for Snapshot {
             bypass: 0.0,
             delta: 0.0,
             mono: 0.0,
+            full_band: FullBandSnapshot::default(),
         }
+    }
+}
+
+impl FullBandSnapshot {
+    /// Returns values in the stable Mid, Side, Width order without allocation.
+    const fn values(self) -> [f64; 3] {
+        [self.mid, self.side, self.width]
+    }
+}
+
+impl Default for FullBandSnapshot {
+    fn default() -> Self {
+        Self {
+            mid: NEUTRAL_BAND_GAIN,
+            side: NEUTRAL_BAND_GAIN,
+            width: NEUTRAL,
+        }
+    }
+}
+
+impl Default for ParameterOffsets {
+    fn default() -> Self {
+        Self([0; PARAMETER_COUNT])
     }
 }
 
@@ -494,6 +539,7 @@ impl ParameterOffsets {
     /// Maps parameter offsets to the DSP controls they drive.
     /// Bypass switches every band and output control, so a later bypass event moves their start too.
     /// Solo of any band changes every band's audibility, so the latest Solo event applies to all.
+    /// The full-band Side and Width glide as one Side scale, so the later of their events moves it.
     #[must_use]
     pub fn control_offsets(&self) -> ControlOffsets {
         let bypass = self.get(BYPASS_PARAMETER);
@@ -505,8 +551,11 @@ impl ParameterOffsets {
             width: bypass,
             delta: self.get(DELTA_PARAMETER).max(bypass),
             mono: self.get(MONO_PARAMETER),
-            full_band_mid: bypass,
-            full_band_side: bypass,
+            full_band_mid: self.get(FULL_BAND_MID_PARAMETER).max(bypass),
+            full_band_side: self
+                .get(FULL_BAND_SIDE_PARAMETER)
+                .max(self.get(FULL_BAND_WIDTH_PARAMETER))
+                .max(bypass),
         }
     }
 }
@@ -521,7 +570,7 @@ impl Parameters {
                 .map(|value| AtomicU64::new(value.to_bits())),
             restore_generation: AtomicU64::new(0),
             restore_sequence: AtomicU64::new(0),
-            editing: std::sync::Mutex::new(crate::editing::EditingState::new(Snapshot::default())),
+            editing: std::sync::Mutex::new(crate::editing::EditingState::new(&Snapshot::default())),
             layout: crate::editor_geometry::EditorGeometry::default(),
         }
     }
@@ -567,6 +616,11 @@ impl Parameters {
             bypass: read(BYPASS_PARAMETER),
             delta: read(DELTA_PARAMETER),
             mono: read(MONO_PARAMETER),
+            full_band: FullBandSnapshot {
+                mid: read(FULL_BAND_MID_PARAMETER),
+                side: read(FULL_BAND_SIDE_PARAMETER),
+                width: read(FULL_BAND_WIDTH_PARAMETER),
+            },
         }
     }
 
@@ -577,8 +631,8 @@ impl Parameters {
             return false;
         }
         let mut editing = self.editing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.restore_values(snapshot);
-        editing.synchronize(self.restore_generation(), snapshot);
+        self.restore_values(&snapshot);
+        editing.synchronize(self.restore_generation(), &snapshot);
         drop(editing);
         true
     }
@@ -586,7 +640,7 @@ impl Parameters {
     /// Publishes validated restore values while the non-audio editing owner excludes stale local transactions.
     /// Callers hold that owner, so restores never overlap each other.
     /// The sequence is odd while the values change, which marks a concurrent audio read as torn.
-    pub(crate) fn restore_values(&self, snapshot: Snapshot) {
+    pub(crate) fn restore_values(&self, snapshot: &Snapshot) {
         self.restore_sequence.fetch_add(1, Ordering::Relaxed);
         fence(Ordering::Release);
         for (slot, value) in self.values.iter().zip(snapshot.values()) {
@@ -629,6 +683,9 @@ impl Parameters {
             if let Some(spec) = parameter_spec(CROSSOVER_PARAMETER_START + index as u32) {
                 shared.set_crossover(index, spec.normalized_to_plain(normalized) as f32);
             }
+        }
+        for (field, normalized) in snapshot.full_band.values().into_iter().enumerate() {
+            shared.set_full_band_parameter(field, normalized as f32);
         }
         shared.set_bypass(snapshot.bypass >= 0.5);
         shared.set_delta(snapshot.delta >= 0.5);
@@ -743,6 +800,9 @@ pub fn parameter_spec(id: u32) -> Option<ParameterSpec> {
         BYPASS_PARAMETER => ("Bypass", "", ParameterKind::Switch, 0.0),
         DELTA_PARAMETER => ("Delta", "", ParameterKind::Switch, 0.0),
         MONO_PARAMETER => ("Mono", "", ParameterKind::Switch, 0.0),
+        FULL_BAND_MID_PARAMETER => ("Full Band: Mid", "dB", ParameterKind::BandGain, NEUTRAL_BAND_GAIN),
+        FULL_BAND_SIDE_PARAMETER => ("Full Band: Side", "dB", ParameterKind::BandGain, NEUTRAL_BAND_GAIN),
+        FULL_BAND_WIDTH_PARAMETER => ("Full Band: Width", "", ParameterKind::Width, NEUTRAL),
         _ => return None,
     };
     Some(ParameterSpec {
@@ -787,6 +847,11 @@ mod tests {
             bypass: value,
             delta: value,
             mono: value,
+            full_band: super::FullBandSnapshot {
+                mid: value,
+                side: value,
+                width: value,
+            },
         }
     }
 
@@ -795,14 +860,14 @@ mod tests {
     #[cfg_attr(miri, ignore = "the race needs many native iterations")]
     fn published_controls_never_mix_two_restores() {
         let parameters = Arc::new(Parameters::new());
-        parameters.restore_values(uniform(0.25));
+        parameters.restore_values(&uniform(0.25));
         let stop = Arc::new(AtomicBool::new(false));
         let writer = {
             let parameters = Arc::clone(&parameters);
             let stop = Arc::clone(&stop);
             std::thread::spawn(move || {
                 for iteration in 0..200_000 {
-                    parameters.restore_values(uniform(if iteration % 2 == 0 { 0.75 } else { 0.25 }));
+                    parameters.restore_values(&uniform(if iteration % 2 == 0 { 0.75 } else { 0.25 }));
                 }
                 stop.store(true, Ordering::Release);
             })
@@ -858,7 +923,7 @@ mod tests {
         parameters.restore_sequence.fetch_add(1, Ordering::Relaxed);
         assert!(parameters.coherent_snapshot().is_none());
         parameters.restore_sequence.fetch_add(1, Ordering::Relaxed);
-        parameters.restore_values(uniform(0.75));
+        parameters.restore_values(&uniform(0.75));
         let snapshot = parameters.coherent_snapshot().expect("no restore in progress");
         assert!(
             snapshot

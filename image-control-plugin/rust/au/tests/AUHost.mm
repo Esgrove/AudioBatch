@@ -32,7 +32,7 @@ namespace esgrove::image_control::test
 namespace
 {
 
-constexpr UInt32 PARAMETER_COUNT {31};
+constexpr UInt32 PARAMETER_COUNT {34};
 constexpr UInt32 BLOCK_FRAMES {256};
 constexpr UInt32 LATENCY_FRAMES {4352};
 constexpr UInt32 SIGNAL_FRAMES {16'384};
@@ -49,12 +49,12 @@ constexpr AudioComponentDescription DESCRIPTION {
     .componentFlagsMask = 0,
 };
 constexpr std::array<std::string_view, PARAMETER_COUNT> PARAMETER_NAMES {
-    "Output Gain",  "Crossover 1",    "Crossover 2", "Crossover 3", "Band 1 Mid", "Band 1 Side",
-    "Band 1 Width", "Band 1 Recover", "Band 1 Pan",  "Band 1 Solo", "Band 2 Mid", "Band 2 Side",
-    "Band 2 Width", "Band 2 Recover", "Band 2 Pan",  "Band 2 Solo", "Band 3 Mid", "Band 3 Side",
-    "Band 3 Width", "Band 3 Recover", "Band 3 Pan",  "Band 3 Solo", "Band 4 Mid", "Band 4 Side",
-    "Band 4 Width", "Band 4 Recover", "Band 4 Pan",  "Band 4 Solo", "Bypass",     "Delta",
-    "Mono",
+    "Output Gain",  "Crossover 1",    "Crossover 2",     "Crossover 3",      "Band 1 Mid", "Band 1 Side",
+    "Band 1 Width", "Band 1 Recover", "Band 1 Pan",      "Band 1 Solo",      "Band 2 Mid", "Band 2 Side",
+    "Band 2 Width", "Band 2 Recover", "Band 2 Pan",      "Band 2 Solo",      "Band 3 Mid", "Band 3 Side",
+    "Band 3 Width", "Band 3 Recover", "Band 3 Pan",      "Band 3 Solo",      "Band 4 Mid", "Band 4 Side",
+    "Band 4 Width", "Band 4 Recover", "Band 4 Pan",      "Band 4 Solo",      "Bypass",     "Delta",
+    "Mono",         "Full Band: Mid", "Full Band: Side", "Full Band: Width",
 };
 
 /// Releases an owned Core Foundation object off the rendering path.
@@ -239,7 +239,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &bytes, &writable),
         "ParameterList size"
     );
-    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 31 sound parameters");
+    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 34 sound parameters");
     std::array<AudioUnitParameterID, PARAMETER_COUNT> ids {};
     check(
         AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids.data(), &bytes),

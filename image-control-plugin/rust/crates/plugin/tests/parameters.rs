@@ -3,17 +3,25 @@
 use image_control_dsp::Imager;
 use image_control_plugin_rs::params::{
     BAND_CONTROL_COUNT, BAND_PARAMETER_START, BYPASS_PARAMETER, CROSSOVER_PARAMETER_START, DELTA_PARAMETER,
-    EditorBinding, GAIN_PARAMETER, MONO_PARAMETER, NEUTRAL_GAIN, PARAMETER_COUNT, Parameters, Snapshot,
-    band_parameter_id, parameter_spec,
+    EditorBinding, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER,
+    MONO_PARAMETER, NEUTRAL_GAIN, PARAMETER_COUNT, Parameters, Snapshot, band_parameter_id, parameter_spec,
 };
 
 #[test]
-fn registry_is_exactly_31_stable_parameters_with_no_global_width() {
-    assert_eq!(PARAMETER_COUNT, 31);
+fn registry_is_exactly_34_stable_parameters_with_the_full_band_stage_appended() {
+    assert_eq!(PARAMETER_COUNT, 34);
     assert_eq!(GAIN_PARAMETER, 0);
     assert_eq!(CROSSOVER_PARAMETER_START, 1);
     assert_eq!(BAND_PARAMETER_START, 4);
     assert_eq!([BYPASS_PARAMETER, DELTA_PARAMETER, MONO_PARAMETER], [28, 29, 30]);
+    assert_eq!(
+        [
+            FULL_BAND_MID_PARAMETER,
+            FULL_BAND_SIDE_PARAMETER,
+            FULL_BAND_WIDTH_PARAMETER
+        ],
+        [31, 32, 33]
+    );
     let parameters = Parameters::new();
     for id in 0..PARAMETER_COUNT as u32 {
         let spec = parameter_spec(id).expect("declared parameter");
@@ -24,8 +32,15 @@ fn registry_is_exactly_31_stable_parameters_with_no_global_width() {
         );
         assert!(spec.title != "Width", "there is no global width");
     }
-    assert!(parameter_spec(31).is_none());
-    assert!(parameters.get(31).is_none());
+    for (id, title) in [
+        (FULL_BAND_MID_PARAMETER, "Full Band: Mid"),
+        (FULL_BAND_SIDE_PARAMETER, "Full Band: Side"),
+        (FULL_BAND_WIDTH_PARAMETER, "Full Band: Width"),
+    ] {
+        assert_eq!(parameter_spec(id).expect("full-band parameter").title, title);
+    }
+    assert!(parameter_spec(34).is_none());
+    assert!(parameters.get(34).is_none());
     for band in 0..4 {
         for field in 0..BAND_CONTROL_COUNT {
             assert_eq!(band_parameter_id(band, field), Some(4 + (band * 6 + field) as u32));
@@ -45,6 +60,9 @@ fn plain_ranges_defaults_and_text_are_processing_units() {
         (7, 0.0, 0.0, 200.0),
         (8, -100.0, 0.0, 100.0),
         (9, 0.0, 0.0, 1.0),
+        (FULL_BAND_MID_PARAMETER, -60.0, 0.0, 12.0),
+        (FULL_BAND_SIDE_PARAMETER, -60.0, 0.0, 12.0),
+        (FULL_BAND_WIDTH_PARAMETER, 0.0, 1.0, 2.0),
     ] {
         let spec = parameter_spec(id).expect("spec");
         assert_eq!(spec.normalized_to_plain(0.0), minimum);
@@ -66,6 +84,10 @@ fn plain_ranges_defaults_and_text_are_processing_units() {
         (7, "200%", 200.0),
         (8, "40L", -40.0),
         (8, "C", 0.0),
+        (FULL_BAND_MID_PARAMETER, "-6 dB", -6.0),
+        (FULL_BAND_SIDE_PARAMETER, "+3.5 dB", 3.5),
+        (FULL_BAND_WIDTH_PARAMETER, "1.25", 1.25),
+        (FULL_BAND_WIDTH_PARAMETER, "150%", 1.5),
     ] {
         let spec = parameter_spec(id).expect("spec");
         assert!((spec.normalized_to_plain(spec.parse(text).expect("valid text")) - plain).abs() < 1e-10);

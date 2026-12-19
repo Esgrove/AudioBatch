@@ -20,8 +20,10 @@ use serde::{Deserialize, Serialize};
 use crate::BUNDLE_ID;
 use crate::editing::{SoundSnapshot, valid_identity, valid_name};
 
-/// First supported sound-preset schema, independent of the host-state envelope.
-const PRESET_VERSION: u32 = 1;
+/// Current sound-preset schema with the full-band controls, independent of the host-state envelope.
+const PRESET_VERSION: u32 = 2;
+/// First sound-preset schema, from before the full-band controls, loaded with them at their neutral defaults.
+const LEGACY_PRESET_VERSION: u32 = 1;
 /// Limit both allocation and reads, including files that grow after their metadata is inspected.
 const MAXIMUM_PRESET_BYTES: usize = 64 * 1024;
 /// This file must remain in place so every instance locks the same filesystem object.
@@ -421,7 +423,10 @@ fn read_preset(path: &Path) -> io::Result<UserPreset> {
         return Err(invalid_data("The preset is empty or exceeds the 64 KiB size limit"));
     }
     let document: PresetDocument = serde_json::from_slice(&bytes).map_err(invalid_data)?;
-    if document.version != PRESET_VERSION
+    let legacy = document.version == LEGACY_PRESET_VERSION;
+    if (document.version != PRESET_VERSION && !legacy)
+        // A version-1 preset predates the full-band controls, so it can only describe them as neutral.
+        || (legacy && !document.sound.has_neutral_full_band())
         || document.plugin != BUNDLE_ID
         || !valid_identity(&document.id)
         || !valid_identity(&document.revision)
@@ -628,7 +633,7 @@ mod tests {
     /// Gives every sound value a finite independent off-grid value to catch codec rounding or omissions.
     fn sound() -> SoundSnapshot {
         SoundSnapshot {
-            values: std::array::from_fn(|index| (index as f64 + 0.123_456_789) / 26.0),
+            values: std::array::from_fn(|index| (index as f64 + 0.123_456_789) / 29.0),
         }
     }
 
@@ -657,21 +662,24 @@ mod tests {
         assert_ne!(first.id, first.revision);
         assert_sound_bits(first.sound, first_sound);
         let document: serde_json::Value = serde_json::from_slice(&first.fingerprint).expect("JSON");
-        assert_eq!(document["version"], 1, "first supported preset format");
+        assert_eq!(
+            document["version"], 2,
+            "current preset format with the full-band controls"
+        );
         assert_eq!(document["plugin"], BUNDLE_ID);
         assert!(document.get("path").is_none());
         assert!(document.get("comparison").is_none());
-        assert_eq!(document["sound"]["values"].as_array().expect("values").len(), 25);
+        assert_eq!(document["sound"]["values"].as_array().expect("values").len(), 28);
 
         let second = library
-            .create("alpha", SoundSnapshot { values: [0.0; 25] })
+            .create("alpha", SoundSnapshot { values: [0.0; 28] })
             .expect("second");
         let listed = library.list().expect("list");
         assert_eq!(
             listed.iter().map(|preset| preset.name.as_str()).collect::<Vec<_>>(),
             ["alpha", "Wide"]
         );
-        let changed = SoundSnapshot { values: [0.375; 25] };
+        let changed = SoundSnapshot { values: [0.375; 28] };
         let updated = library.update(&first, "Renamed", changed).expect("update");
         assert_eq!(updated.id, first.id);
         assert_eq!(updated.path, first.path);
@@ -759,7 +767,7 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
             assert!(
                 library
-                    .create("Invalid", SoundSnapshot { values: [value; 25] })
+                    .create("Invalid", SoundSnapshot { values: [value; 28] })
                     .is_err()
             );
         }
@@ -782,7 +790,7 @@ mod tests {
         tampered.name = "Pretend".to_owned();
         assert!(library.delete(&tampered).is_err());
         tampered = renamed;
-        tampered.sound = SoundSnapshot { values: [0.75; 25] };
+        tampered.sound = SoundSnapshot { values: [0.75; 28] };
         assert!(library.update(&tampered, "Pretend", sound()).is_err());
         assert_eq!(library.list().expect("intact").len(), 2);
     }
@@ -904,6 +912,8 @@ mod tests {
             ("name", serde_json::json!("CON")),
             ("sound", serde_json::json!({"values": [0.5]})),
             ("sound", serde_json::json!({"values": vec![2.0; 25]})),
+            // A version-1 preset cannot carry full-band settings.
+            ("version", serde_json::json!(LEGACY_PRESET_VERSION)),
         ] {
             let mut document = base.clone();
             document[key] = value;
@@ -912,6 +922,26 @@ mod tests {
             assert!(library.import(&source).is_err(), "accepted {key}");
         }
         assert!(!library.directory.exists());
+    }
+
+    /// Version-1 presets hold 25 values and import with the full-band controls at their neutral defaults.
+    #[test]
+    fn version_one_presets_import_with_neutral_full_band_controls() {
+        let (temporary, library) = isolated();
+        let root = temporary.path().canonicalize().expect("root");
+        let origin = PresetLibrary::new(root.join("Origin"));
+        let saved = origin.create("Legacy", sound()).expect("source");
+        let mut document: serde_json::Value = serde_json::from_slice(&saved.fingerprint).expect("document");
+        let legacy: Vec<f64> = sound().values[..25].to_vec();
+        document["version"] = serde_json::json!(LEGACY_PRESET_VERSION);
+        document["sound"] = serde_json::json!({"values": legacy});
+        let source = root.join("legacy.json");
+        fs::write(&source, serde_json::to_vec(&document).expect("encode")).expect("write");
+        let imported = library.import(&source).expect("version-1 import");
+        assert_eq!(imported.sound.values[..25], legacy[..]);
+        assert!(imported.sound.has_neutral_full_band());
+        let rewritten: serde_json::Value = serde_json::from_slice(&imported.fingerprint).expect("imported document");
+        assert_eq!(rewritten["version"], PRESET_VERSION);
     }
 
     #[test]
@@ -1033,5 +1063,37 @@ mod tests {
         assert!(library.delete(&saved).is_err());
         assert!(!external.exists());
         assert_eq!(fs::read(&saved.path).expect("original preserved"), saved.fingerprint);
+    }
+
+    use crate::editing::SOUND_PARAMETER_COUNT;
+
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(32))]
+
+        /// Any valid sound, including the full-band controls, survives a preset save and list bit for bit,
+        /// and any out-of-range value rejects the preset without creating the library.
+        #[test]
+        #[cfg_attr(miri, ignore = "property sweeps use the real filesystem natively")]
+        fn arbitrary_preset_sounds_round_trip_and_invalid_values_are_rejected(
+            values in proptest::collection::vec(0.0..=1.0_f64, SOUND_PARAMETER_COUNT),
+            index in 0..SOUND_PARAMETER_COUNT,
+            invalid in proptest::prop_oneof![-1.0e6..-1.0e-9_f64, 1.000_000_001..1.0e6_f64],
+        ) {
+            let (_temporary, library) = isolated();
+            let mut sound = SoundSnapshot { values: [0.0; SOUND_PARAMETER_COUNT] };
+            sound.values.copy_from_slice(&values);
+            let mut rejected = sound;
+            if let Some(value) = rejected.values.get_mut(index) {
+                *value = invalid;
+            }
+            proptest::prop_assert!(library.create("Invalid", rejected).is_err());
+            proptest::prop_assert!(!library.directory.exists());
+            library.create("Property", sound).expect("valid preset");
+            let listed = library.list().expect("list");
+            let [preset] = listed.as_slice() else {
+                return Err(proptest::test_runner::TestCaseError::fail("one preset"));
+            };
+            proptest::prop_assert_eq!(preset.sound.values.map(f64::to_bits), sound.values.map(f64::to_bits));
+        }
     }
 }

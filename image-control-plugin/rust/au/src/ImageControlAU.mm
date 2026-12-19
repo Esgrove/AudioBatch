@@ -24,7 +24,7 @@ namespace esgrove::image_control::au
 namespace
 {
 /// Number of stable parameters, which is also the capacity of the per-render event slots.
-constexpr UInt32 PARAMETER_COUNT {31};
+constexpr UInt32 PARAMETER_COUNT {34};
 /// Bypass parameter, which also follows the host's bypass property so latency never changes.
 constexpr UInt32 BYPASS_PARAMETER {28};
 /// The only supported layouts: matching mono and matching stereo.

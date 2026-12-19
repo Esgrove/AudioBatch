@@ -6,12 +6,15 @@ use thiserror::Error;
 
 use crate::editing::{ComparisonState, SoundSnapshot};
 use crate::editor_geometry::{EditorGeometry, LogicalSize};
-use crate::params::{Parameters, Snapshot};
+use crate::params::{FullBandSnapshot, Parameters, Snapshot};
 
 /// Largest accepted state payload, independently of its host transport.
 pub const MAXIMUM_STATE_BYTES: usize = 16_384;
-/// First supported parameter and project-state schema. Unsupported generations are not reinterpreted.
-pub const STATE_VERSION: u32 = 1;
+/// Current parameter and project-state schema, which adds the full-band controls.
+/// Unsupported generations are not reinterpreted.
+pub const STATE_VERSION: u32 = 2;
+/// First project-state schema, from before the full-band controls, loaded with them at their neutral defaults.
+const LEGACY_STATE_VERSION: u32 = 1;
 
 /// Detached envelope that never retains a live editor or DSP reference.
 #[derive(Deserialize, Serialize)]
@@ -69,7 +72,15 @@ pub fn restore_bytes(
         return Err(StateError::Invalid);
     }
     let state: State = serde_json::from_slice(bytes)?;
-    if state.version != STATE_VERSION
+    let legacy = state.version == LEGACY_STATE_VERSION;
+    if (state.version != STATE_VERSION && !legacy)
+        // A version-1 document predates the full-band controls, so it can only describe them as neutral.
+        || (legacy
+            && (state.parameters.full_band != FullBandSnapshot::default()
+                || state
+                    .comparison
+                    .as_ref()
+                    .is_some_and(|comparison| !comparison.has_neutral_full_band())))
         || !state.parameters.is_valid()
         || !state.display.is_valid()
         || !state.geometry.is_valid()
@@ -80,7 +91,7 @@ pub fn restore_bytes(
     let sound = state.parameters;
     let comparison = state
         .comparison
-        .unwrap_or_else(|| ComparisonState::from_sound(SoundSnapshot::capture(sound)));
+        .unwrap_or_else(|| ComparisonState::from_sound(SoundSnapshot::capture(&sound)));
     if !comparison.is_valid() {
         return Err(StateError::Invalid);
     }
@@ -93,8 +104,8 @@ pub fn restore_bytes(
         .editing
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    parameters.restore_values(sound);
-    editing.synchronize(parameters.restore_generation(), sound);
+    parameters.restore_values(&sound);
+    editing.synchronize(parameters.restore_generation(), &sound);
     editing.restore_comparison(comparison);
     drop(editing);
     geometry.publish(state.geometry);
@@ -112,7 +123,7 @@ pub fn save_bytes(
     shared: &SharedState,
     geometry: &EditorGeometry,
 ) -> Result<Vec<u8>, StateError> {
-    let (snapshot, comparison) = parameters.with_editing(|editing, snapshot| (snapshot, editing.comparison(snapshot)));
+    let (snapshot, comparison) = parameters.with_editing(|editing, snapshot| (*snapshot, editing.comparison(snapshot)));
     let bytes = serde_json::to_vec(&State {
         version: STATE_VERSION,
         parameters: snapshot,
@@ -131,12 +142,18 @@ pub fn save_bytes(
 #[cfg(test)]
 mod tests {
     use super::{MAXIMUM_STATE_BYTES, STATE_VERSION, restore_bytes, save_bytes};
+    use proptest::strategy::Strategy as _;
+
+    use crate::params::FullBandSnapshot;
     use crate::runtime::Instance;
 
     /// Detached recall preserves every accepted normalized bit without snapping or plain-unit conversion.
     #[test]
     fn current_sound_precision_survives_repeated_saves_and_recalls() {
-        assert_eq!(STATE_VERSION, 1, "first supported parameter and project-state format");
+        assert_eq!(
+            STATE_VERSION, 2,
+            "current parameter and project-state format with the full-band controls"
+        );
         let instance = Instance::new();
         let document = serde_json::json!({
             "version": STATE_VERSION,
@@ -373,6 +390,150 @@ mod tests {
                 save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("unchanged state"),
                 before
             );
+        }
+    }
+
+    /// Restores one document into a fresh instance, returning it when the document is accepted.
+    fn restored(document: &serde_json::Value) -> Option<Instance> {
+        let instance = Instance::new();
+        let bytes = serde_json::to_vec(document).expect("document");
+        restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry)
+            .ok()
+            .map(|()| instance)
+    }
+
+    /// Version-1 documents predate the full-band controls, so they load with them neutral,
+    /// including the 25-value sounds of their comparison slots and preset baselines.
+    #[test]
+    fn version_one_documents_load_with_neutral_full_band_controls() {
+        let legacy_sound: Vec<f64> = (0..25).map(|index| f64::from(index) / 32.0).collect();
+        let document = serde_json::json!({
+            "version": 1,
+            "parameters": {"gain": 0.25, "mono": 1.0},
+            "comparison": {
+                "slots": [{"values": legacy_sound}, {"values": legacy_sound}],
+                "active": 1,
+                "origins": [null, {"id": "0123456789abcdef0123456789abcdef", "name": "Legacy", "baseline": {"values": legacy_sound}}]
+            }
+        });
+        let instance = restored(&document).expect("version-1 state");
+        let snapshot = instance.parameters.snapshot();
+        assert_eq!(snapshot.full_band, FullBandSnapshot::default());
+        assert_eq!(snapshot.gain.to_bits(), 0.25_f64.to_bits());
+        let comparison = instance
+            .parameters
+            .with_editing(|editing, snapshot| editing.comparison(snapshot));
+        assert!(comparison.has_neutral_full_band());
+        let [inactive, _] = &comparison.slots;
+        assert_eq!(inactive.values[..25], legacy_sound[..]);
+
+        for invalid in [
+            serde_json::json!({"version": 1, "parameters": {"full_band": {"mid": 0.5}}}),
+            serde_json::json!({"version": 1, "parameters": {},
+                "comparison": {"slots": [{"values": vec![0.5; 28]}, {"values": legacy_sound}], "active": 0,
+                               "origins": [null, null]}}),
+            serde_json::json!({"version": 3, "parameters": {}}),
+            serde_json::json!({"version": 0, "parameters": {}}),
+            serde_json::json!({"version": 2, "parameters": {},
+                "comparison": {"slots": [{"values": vec![0.5; 26]}, {"values": vec![0.5; 28]}], "active": 0,
+                               "origins": [null, null]}}),
+        ] {
+            assert!(restored(&invalid).is_none(), "{invalid}");
+        }
+    }
+
+    /// Version-2 documents round-trip non-neutral full-band controls through the parameters and A/B slots.
+    #[test]
+    fn version_two_full_band_controls_round_trip() {
+        let document = serde_json::json!({
+            "version": STATE_VERSION,
+            "parameters": {"full_band": {"mid": 0.25, "side": 0.75, "width": 0.875}}
+        });
+        let instance = restored(&document).expect("version-2 state");
+        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        let value: serde_json::Value = serde_json::from_slice(&saved).expect("JSON");
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["parameters"]["full_band"], document["parameters"]["full_band"]);
+        assert_eq!(
+            value["comparison"]["slots"][0]["values"].as_array().map(Vec::len),
+            Some(28)
+        );
+        let reloaded = restored(&value).expect("saved state");
+        assert_eq!(
+            reloaded.parameters.snapshot().full_band,
+            FullBandSnapshot {
+                mid: 0.25,
+                side: 0.75,
+                width: 0.875
+            }
+        );
+    }
+
+    /// Normalized sound values, including both endpoints.
+    fn normalized() -> impl proptest::strategy::Strategy<Value = f64> {
+        proptest::prop_oneof![
+            proptest::strategy::Just(0.0),
+            proptest::strategy::Just(1.0),
+            0.0..=1.0_f64
+        ]
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        /// Any valid full-band and band sound survives save and restore bit for bit.
+        #[test]
+        #[cfg_attr(miri, ignore = "property sweeps run natively")]
+        fn arbitrary_sounds_round_trip_exactly(
+            full_band in proptest::array::uniform3(normalized()),
+            band in proptest::array::uniform6(normalized()),
+            gain in normalized(),
+        ) {
+            let [mid, side, width] = full_band;
+            let document = serde_json::json!({
+                "version": STATE_VERSION,
+                "parameters": {
+                    "gain": gain,
+                    "bands": [{"mid": band[0], "side": band[1], "width": band[2],
+                               "recover": band[3], "pan": band[4], "solo": band[5]}, {}, {}, {}],
+                    "full_band": {"mid": mid, "side": side, "width": width}
+                }
+            });
+            let instance = restored(&document).expect("valid state");
+            let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+            let reloaded = restored(&serde_json::from_slice(&saved).expect("JSON")).expect("saved state");
+            let snapshot = reloaded.parameters.snapshot();
+            proptest::prop_assert_eq!(
+                [snapshot.full_band.mid, snapshot.full_band.side, snapshot.full_band.width].map(f64::to_bits),
+                full_band.map(f64::to_bits)
+            );
+            proptest::prop_assert_eq!(snapshot.gain.to_bits(), gain.to_bits());
+            proptest::prop_assert_eq!(
+                save_bytes(&reloaded.parameters, &reloaded.shared, &reloaded.geometry).expect("stable"),
+                saved
+            );
+        }
+
+        /// A full-band value outside the normalized range, or a sound of another length, rejects the whole state.
+        #[test]
+        #[cfg_attr(miri, ignore = "property sweeps run natively")]
+        fn malformed_full_band_documents_are_rejected(
+            field in proptest::sample::select(vec!["mid", "side", "width"]),
+            value in proptest::prop_oneof![-1.0e6..-1.0e-9_f64, 1.000_000_001..1.0e6_f64],
+            length in (0_usize..40).prop_filter("not a sound length", |length| *length != 25 && *length != 28),
+        ) {
+            let out_of_range = serde_json::json!({
+                "version": STATE_VERSION,
+                "parameters": {"full_band": {field: value}}
+            });
+            proptest::prop_assert!(restored(&out_of_range).is_none());
+            let wrong_length = serde_json::json!({
+                "version": STATE_VERSION,
+                "parameters": {},
+                "comparison": {"slots": [{"values": vec![0.5; length]}, {"values": vec![0.5; 28]}],
+                               "active": 0, "origins": [null, null]}
+            });
+            proptest::prop_assert!(restored(&wrong_length).is_none());
         }
     }
 }

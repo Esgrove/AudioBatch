@@ -27,7 +27,7 @@ const USAGE: &str = "Usage: processing_benchmark [OPTIONS]
   -h, --help                Show help without loading a plugin
   -b, --bundle PATH         Absolute build-tree ImageControl RS.vst3 (required)
     -i, --implementation NAME rust|cpp [rust]; exact ImageControl class identity
-  -C, --case NAME           neutral|width|pan|gains|recover|delta|bypass|mono|solo|mono-input [recover]
+  -C, --case NAME           neutral|width|pan|gains|recover|delta|bypass|mono|solo|mono-input|full-band [recover]
   -S, --sample-rate HZ      44100|48000|96000|192000 [48000]
   -k, --block FRAMES        1..4096, or irregular (1,17,257,511) [irregular]
   -f, --frames COUNT        Measured audio frames, 4096..4000000 [96000]
@@ -302,6 +302,13 @@ fn configure(
     instance.set_parameter(ui, parameter(28, "Bypass")?, f64::from(scenario == Scenario::Bypass))?;
     instance.set_parameter(ui, parameter(29, "Delta")?, f64::from(scenario == Scenario::Delta))?;
     instance.set_parameter(ui, parameter(30, "Mono")?, f64::from(scenario == Scenario::Mono))?;
+    for (index, (title, value)) in ["Full Band: Mid", "Full Band: Side", "Full Band: Width"]
+        .into_iter()
+        .zip(scenario.full_band())
+        .enumerate()
+    {
+        instance.set_parameter(ui, parameter(31 + u32::try_from(index)?, title)?, value)?;
+    }
     instance.flush_parameter_edits(ui)?;
     Ok(())
 }

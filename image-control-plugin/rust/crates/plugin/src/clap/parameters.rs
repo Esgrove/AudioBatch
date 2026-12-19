@@ -211,7 +211,7 @@ mod tests {
     /// Every id's plain metadata and default come from the one stable registry.
     #[test]
     fn metadata_is_stable_plain_units_and_switches_are_stepped() {
-        for id in 0..31 {
+        for id in 0..PARAMETER_COUNT as u32 {
             let spec = parameter_spec(id).expect("stable id");
             let metadata = info(spec);
             assert_eq!(metadata.id.get(), id);
@@ -271,7 +271,7 @@ mod tests {
         );
         let before = parameters.get(0);
         assert!(!apply_plain(&parameters, 0, f64::INFINITY));
-        assert!(!apply_plain(&parameters, 31, 0.0));
+        assert!(!apply_plain(&parameters, PARAMETER_COUNT as u32, 0.0));
         assert_eq!(parameters.get(0), before);
         let events = vec![event(0, 0, -24.0); MAXIMUM_INPUT_EVENTS + 1];
         let mut events = events;

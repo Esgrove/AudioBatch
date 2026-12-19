@@ -102,7 +102,7 @@ fn abi_layout_matches_the_c_header() {
     assert_eq!(table.magic, TABLE_MAGIC);
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
-    assert_eq!(table.parameter_count, 31);
+    assert_eq!(table.parameter_count, 34);
     assert_eq!(size_of::<AuTable>(), 160);
     assert_eq!(offset_of!(AuTable, create), 16);
     assert_eq!(offset_of!(AuTable, render), 72);
@@ -128,7 +128,7 @@ fn parameter_metadata_uses_plain_units() {
         step: 0.0,
         kind: u32::MAX,
     };
-    for parameter in 0..31 {
+    for parameter in 0..34 {
         // SAFETY: the output is writable.
         assert_eq!(unsafe { (table().parameter_info)(parameter, &raw mut info) }, STATUS_OK);
         let spec = parameter_spec(parameter).expect("stable id");
@@ -146,7 +146,7 @@ fn parameter_metadata_uses_plain_units() {
     assert_eq!(unsafe { (table().parameter_info)(1, &raw mut info) }, STATUS_OK);
     assert_eq!(info.kind, PARAMETER_KIND_HERTZ);
     // SAFETY: an unknown id is rejected before the output is written.
-    let status = unsafe { (table().parameter_info)(31, &raw mut info) };
+    let status = unsafe { (table().parameter_info)(34, &raw mut info) };
     assert_eq!(status, STATUS_INVALID_ARGUMENT);
 }
 
@@ -161,7 +161,7 @@ fn plain_parameters_round_trip_and_reject_invalid_values() {
             (table().set_parameter)(instance.0, 0, f64::NAN),
             STATUS_INVALID_ARGUMENT
         );
-        assert_eq!((table().set_parameter)(instance.0, 31, 0.0), STATUS_INVALID_ARGUMENT);
+        assert_eq!((table().set_parameter)(instance.0, 34, 0.0), STATUS_INVALID_ARGUMENT);
     }
     assert!((instance.get(0) + 6.0).abs() < 1.0e-9);
 }

@@ -29,7 +29,7 @@ OPTIONS:
         Exact build-tree ImageControl RS.vst3 inside the repository or explicit CARGO_TARGET_DIR.
         Default: shared target/bundled/ImageControl RS.vst3. Relative targets use the invocation directory.
     -C | --case <name>
-        neutral|width|pan|gains|recover|delta|bypass|mono|solo|mono-input. Default: recover.
+        neutral|width|pan|gains|recover|delta|bypass|mono|solo|mono-input|full-band. Default: recover.
     -a | --signal <name>
         tones|moving-noise|decaying-tail. Default: tones. Moving noise has six independently enveloped, panned bands.
         Decaying tail repeats a fade of the moving noise through the f32 subnormal range.
@@ -116,7 +116,7 @@ validate_options() {
         *) print_error_and_exit "--sample-rate must be 44100, 48000, 96000, or 192000." ;;
     esac
     case "$CASE" in
-        neutral | width | pan | gains | recover | delta | bypass | mono | solo | mono-input) ;;
+        neutral | width | pan | gains | recover | delta | bypass | mono | solo | mono-input | full-band) ;;
         *) print_error_and_exit "Unknown --case: $CASE." ;;
     esac
 }

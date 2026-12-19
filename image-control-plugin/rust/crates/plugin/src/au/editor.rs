@@ -35,7 +35,7 @@ struct Binding {
     /// Accepted editor geometry, shared with state saving.
     geometry: Arc<EditorGeometry>,
     /// One bit per parameter with an open gesture.
-    gestures: Cell<u32>,
+    gestures: Cell<u64>,
     /// Cleared when the editor closes, so a retained Iced program cannot report edits.
     open: Cell<bool>,
 }
@@ -77,10 +77,10 @@ impl EditorBinding for Binding {
     }
 
     fn begin_edit(&self, id: u32) {
-        if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1 << id) != 0 {
+        if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1_u64 << id) != 0 {
             return;
         }
-        self.gestures.set(self.gestures.get() | (1 << id));
+        self.gestures.set(self.gestures.get() | (1_u64 << id));
         self.gesture(id, true);
     }
 
@@ -102,10 +102,10 @@ impl EditorBinding for Binding {
     }
 
     fn end_edit(&self, id: u32) {
-        if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1 << id) == 0 {
+        if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1_u64 << id) == 0 {
             return;
         }
-        self.gestures.set(self.gestures.get() & !(1 << id));
+        self.gestures.set(self.gestures.get() & !(1_u64 << id));
         self.gesture(id, false);
     }
 

@@ -19,8 +19,12 @@ fn signal(length: usize) -> Vec<[f32; 2]> {
     (0..length)
         .map(|sample| {
             let time = sample as f32 / RATE;
-            let mid = (std::f32::consts::TAU * 1500.0 * time).sin().mul_add(0.2, (std::f32::consts::TAU * 60.0 * time).sin() * 0.3);
-            let side = (std::f32::consts::TAU * 9000.0 * time).sin().mul_add(0.1, (std::f32::consts::TAU * 330.0 * time).cos() * 0.15);
+            let mid = (std::f32::consts::TAU * 1500.0 * time)
+                .sin()
+                .mul_add(0.2, (std::f32::consts::TAU * 60.0 * time).sin() * 0.3);
+            let side = (std::f32::consts::TAU * 9000.0 * time)
+                .sin()
+                .mul_add(0.1, (std::f32::consts::TAU * 330.0 * time).cos() * 0.15);
             [mid + side, mid - side]
         })
         .collect()
@@ -206,7 +210,10 @@ fn width_folds_to_mono_at_zero_and_doubles_side_at_two() {
 
 #[test]
 fn mono_input_uses_only_the_full_band_mid() {
-    let input: Vec<[f32; 2]> = signal(imager_length()).into_iter().map(|[left, _]| [left, 0.0]).collect();
+    let input: Vec<[f32; 2]> = signal(imager_length())
+        .into_iter()
+        .map(|[left, _]| [left, 0.0])
+        .collect();
     let mut neutral = MultibandImager::new(RATE).expect("supported rate");
     assert!(neutral.set_channels(1));
     assert!(neutral.set_full_band(1.0, 0.0, 0.0));

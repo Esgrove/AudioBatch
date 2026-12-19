@@ -108,7 +108,7 @@ impl<Message> PlotOverlay<Message> {
 
     /// Projects every guide and gesture on the particle axis and reads independent Width and Solo targets.
     /// Snapshot crossovers are normalized and are deliberately not used in place of new's plain-Hz readback.
-    pub(super) fn display(mut self, mel_scale: bool, snapshot: Snapshot) -> Self {
+    pub(super) fn display(mut self, mel_scale: bool, snapshot: &Snapshot) -> Self {
         self.scale = if mel_scale {
             FrequencyScale::Mel
         } else {

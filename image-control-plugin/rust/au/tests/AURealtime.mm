@@ -42,7 +42,7 @@ constexpr UInt32 BLOCK_FRAMES {256};
 constexpr UInt32 LATENCY_FRAMES {4352};
 constexpr UInt32 SIGNAL_FRAMES {16'384};
 constexpr UInt32 TOTAL_FRAMES {SIGNAL_FRAMES + LATENCY_FRAMES};
-constexpr UInt32 PARAMETER_COUNT {31};
+constexpr UInt32 PARAMETER_COUNT {34};
 constexpr double SAMPLE_RATE {48'000.0};
 constexpr unsigned int PROCESS_TIMEOUT_SECONDS {40};
 constexpr AudioComponentDescription DESCRIPTION {
@@ -415,7 +415,9 @@ float neutralValue(AudioUnitParameterID parameterId)
     if (parameterId >= 1 && parameterId <= 3) {
         return crossoverDefaults[parameterId - 1];
     }
-    return parameterId >= 4 && parameterId < 28 && (parameterId - 4) % 6 == 2 ? 1.0F : 0.0F;
+    constexpr AudioUnitParameterID fullBandWidth {33};
+    const bool bandWidth = parameterId >= 4 && parameterId < 28 && (parameterId - 4) % 6 == 2;
+    return bandWidth || parameterId == fullBandWidth ? 1.0F : 0.0F;
 }
 
 /// Prepares descriptors off the marked path, including every block's host-owned noninterleaved output storage.
@@ -455,7 +457,7 @@ void checkNeutral(const StereoBuffers& buffers, const Input& input, UInt32 offse
 }
 
 /// Renders and drains real nonzero audio with no allocation inside the marked native call.
-/// Cold automation writes all 31 neutral targets before the first render on this fresh thread.
+/// Cold automation writes all 34 neutral targets before the first render on this fresh thread.
 void renderNeutral(AudioUnit unit, Input& input, bool automation)
 {
     std::array<std::array<float, BLOCK_FRAMES>, 2> output {};
@@ -480,14 +482,20 @@ void renderNeutral(AudioUnit unit, Input& input, bool automation)
     }
 }
 
-/// Delivers an audible gain change and verifies settled samples,
+/// Delivers audible output and non-neutral full-band Mid and Side gain changes and verifies settled samples,
 /// rather than trusting parameter readback alone.
+/// Equal full-band Mid and Side gains scale mono and stereo input alike.
 void renderAutomation(AudioUnit unit, Input& input)
 {
     constexpr float gainDb = -6.0F;
+    constexpr AudioUnitParameterID fullBandMid {31};
+    constexpr AudioUnitParameterID fullBandSide {32};
     constexpr UInt32 settlingFrames = 2048;
-    const float gain = std::pow(10.0F, gainDb * 0.05F);
+    const float stageGain = std::pow(10.0F, gainDb * 0.05F);
+    const float gain = stageGain * stageGain;
     check(au_set_parameter_region(unit, 0, gainDb), "marked output automation");
+    check(au_set_parameter_region(unit, fullBandMid, gainDb), "marked full-band Mid automation");
+    check(au_set_parameter_region(unit, fullBandSide, gainDb), "marked full-band Side automation");
     std::array<std::array<float, BLOCK_FRAMES>, 2> output {};
     UInt32 checked = 0;
     for (UInt32 offset = 0; offset < TOTAL_FRAMES; offset += BLOCK_FRAMES) {

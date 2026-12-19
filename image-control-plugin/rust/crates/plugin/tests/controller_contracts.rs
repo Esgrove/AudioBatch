@@ -60,7 +60,7 @@ fn class_identity_and_all_parameter_metadata_match_registry() {
             PLUGIN_NAME
         );
         let controller = controller();
-        assert_eq!(controller.getParameterCount(), 31);
+        assert_eq!(controller.getParameterCount(), 34);
         for id in 0..PARAMETER_COUNT as u32 {
             let spec = parameter_spec(id).expect("registry");
             let mut info: ParameterInfo = std::mem::zeroed();
@@ -79,7 +79,7 @@ fn class_identity_and_all_parameter_metadata_match_registry() {
             assert_ne!(info.flags & ParameterFlags_::kCanAutomate, 0);
             assert_eq!(info.flags & ParameterFlags_::kIsBypass != 0, id == BYPASS_PARAMETER);
         }
-        assert_eq!(controller.getParameterInfo(31, std::ptr::null_mut()), kInvalidArgument);
+        assert_eq!(controller.getParameterInfo(34, std::ptr::null_mut()), kInvalidArgument);
         assert_eq!(controller.getParameterInfo(-1, std::ptr::null_mut()), kInvalidArgument);
         assert_eq!(controller.getParameterInfo(0, std::ptr::null_mut()), kInvalidArgument);
     }

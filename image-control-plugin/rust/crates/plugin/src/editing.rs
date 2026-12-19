@@ -11,14 +11,17 @@ use crate::params::{BYPASS_PARAMETER, DELTA_PARAMETER, PARAMETER_COUNT, Paramete
 mod replay_tests;
 
 /// Sound controls exclude four Solo switches and the global Bypass and Delta audition switches.
-pub const SOUND_PARAMETER_COUNT: usize = 25;
+pub const SOUND_PARAMETER_COUNT: usize = 28;
+/// Sound controls of version-1 documents, which end before the three full-band controls.
+const LEGACY_SOUND_PARAMETER_COUNT: usize = 25;
 /// Bounded local history is transient and never included in saved projects.
 #[cfg(any(feature = "editor", test))]
 const HISTORY_CAPACITY: usize = 128;
 
 /// Independent Rust sound schema, in stable host-id order with audition controls omitted.
+/// A version-1 sound of 25 values loads with the appended full-band controls at their neutral defaults.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, try_from = "SoundDocument")]
 pub struct SoundSnapshot {
     /// Exact normalized values preserve accepted readback and legacy off-grid settings.
     pub values: [f64; SOUND_PARAMETER_COUNT],
@@ -92,6 +95,14 @@ pub struct EditingState {
     rejected_replay: Option<ReplayTicket>,
 }
 
+/// Serialized sound of either schema length, converted into a complete current sound.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoundDocument {
+    /// The 25 version-1 values or the 28 current values, in stable host-id order.
+    values: Vec<f64>,
+}
+
 /// One in-flight replay retains its rollback metadata until all host callbacks have returned.
 #[cfg(any(feature = "editor", test))]
 struct ReplayTicket {
@@ -113,7 +124,7 @@ struct ReplayTicket {
 
 impl SoundSnapshot {
     /// Captures all sound values, leaving live audition settings outside the detached sound.
-    pub fn capture(snapshot: Snapshot) -> Self {
+    pub fn capture(snapshot: &Snapshot) -> Self {
         let mut values = [0.0; SOUND_PARAMETER_COUNT];
         for (target, id) in values.iter_mut().zip(sound_ids()) {
             *target = snapshot_value(snapshot, id);
@@ -126,6 +137,15 @@ impl SoundSnapshot {
         self.values
             .iter()
             .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+    }
+
+    /// Reports whether the full-band controls are at their neutral defaults,
+    /// the only full-band sound a version-1 document can describe.
+    pub fn has_neutral_full_band(self) -> bool {
+        let neutral = crate::params::FullBandSnapshot::default();
+        self.values
+            .get(LEGACY_SOUND_PARAMETER_COUNT..)
+            .is_some_and(|values| values == [neutral.mid, neutral.side, neutral.width])
     }
 
     /// Lists exact target values without including Solo, Delta, Bypass, or editor choices.
@@ -146,11 +166,29 @@ impl SoundSnapshot {
 
     /// Retains normalization readback only for ids owned by this replay, never the whole live sound.
     #[cfg(any(feature = "editor", test))]
-    fn accept_replay(&mut self, changes: &[(u32, f64, f64)], snapshot: Snapshot) {
+    fn accept_replay(&mut self, changes: &[(u32, f64, f64)], snapshot: &Snapshot) {
         for (value, id) in self.values.iter_mut().zip(sound_ids()) {
             if changes.iter().any(|(changed, _, _)| *changed == id) {
                 *value = snapshot_value(snapshot, id);
             }
+        }
+    }
+}
+
+impl TryFrom<SoundDocument> for SoundSnapshot {
+    type Error = &'static str;
+
+    /// Accepts the current sound, or a version-1 sound with the full-band controls appended at neutral.
+    fn try_from(document: SoundDocument) -> Result<Self, Self::Error> {
+        let mut values = Self::capture(&Snapshot::default()).values;
+        match document.values.len() {
+            SOUND_PARAMETER_COUNT | LEGACY_SOUND_PARAMETER_COUNT => {
+                for (value, loaded) in values.iter_mut().zip(document.values) {
+                    *value = loaded;
+                }
+                Ok(Self { values })
+            }
+            _ => Err("a sound holds 25 version-1 or 28 current values"),
         }
     }
 }
@@ -163,6 +201,16 @@ impl ComparisonState {
             active: 0,
             origins: [None, None],
         }
+    }
+
+    /// Reports whether every slot and preset baseline leaves the full-band controls neutral,
+    /// as every sound of a version-1 document does.
+    pub fn has_neutral_full_band(&self) -> bool {
+        self.slots.iter().all(|sound| sound.has_neutral_full_band())
+            && self.origins.iter().flatten().all(|origin| {
+                origin.baseline.has_neutral_full_band()
+                    && origin.effective.is_none_or(SoundSnapshot::has_neutral_full_band)
+            })
     }
 
     /// Validates all metadata before a host restore publishes any values.
@@ -180,7 +228,7 @@ impl ComparisonState {
 
 impl EditingState {
     /// Allocates the non-audio service before exposing the parameter allocation to a host.
-    pub fn new(snapshot: Snapshot) -> Self {
+    pub fn new(snapshot: &Snapshot) -> Self {
         Self {
             generation: 0,
             interaction_epoch: 0,
@@ -203,7 +251,7 @@ impl EditingState {
     }
 
     /// Lazily clears transient edits after host recall, without imposing a history lock on audio automation.
-    pub fn synchronize(&mut self, generation: u64, snapshot: Snapshot) {
+    pub fn synchronize(&mut self, generation: u64, snapshot: &Snapshot) {
         if self.generation != generation {
             self.generation = generation;
             self.interaction_epoch = self.interaction_epoch.wrapping_add(1);
@@ -227,7 +275,7 @@ impl EditingState {
     }
 
     /// Captures live automation for the active slot without treating it as a local history action.
-    pub fn comparison(&self, snapshot: Snapshot) -> ComparisonState {
+    pub fn comparison(&self, snapshot: &Snapshot) -> ComparisonState {
         let mut comparison = self.comparison.clone();
         *comparison
             .slots
@@ -256,7 +304,7 @@ impl EditingState {
 
     /// Closes the outer command using actual readback, with no host callbacks while ownership is borrowed.
     #[cfg(any(feature = "editor", test))]
-    pub fn end(&mut self, snapshot: Snapshot) {
+    pub fn end(&mut self, snapshot: &Snapshot) {
         if self.depth == 0 {
             return;
         }
@@ -289,7 +337,7 @@ impl EditingState {
 
     /// Publishes comparison metadata before parameter callbacks can reenter project save.
     #[cfg(any(feature = "editor", test))]
-    pub fn switch(&mut self, slot: usize, snapshot: Snapshot) -> Option<SoundSnapshot> {
+    pub fn switch(&mut self, slot: usize, snapshot: &Snapshot) -> Option<SoundSnapshot> {
         if slot >= 2 || slot == self.comparison.active {
             return None;
         }
@@ -304,7 +352,7 @@ impl EditingState {
 
     /// Copies sound only into the other slot, preserving that slot's selected-preset identity and baseline.
     #[cfg(any(feature = "editor", test))]
-    pub fn copy(&mut self, snapshot: Snapshot) {
+    pub fn copy(&mut self, snapshot: &Snapshot) {
         let before = self.comparison(snapshot);
         self.metadata_before = Some(before.clone());
         self.comparison = before;
@@ -314,7 +362,7 @@ impl EditingState {
 
     /// Selects a preset before recall, retaining its baseline independently from a transient library binding.
     #[cfg(feature = "editor")]
-    pub fn select_preset(&mut self, origin: PresetOrigin, snapshot: Snapshot) {
+    pub fn select_preset(&mut self, origin: PresetOrigin, snapshot: &Snapshot) {
         self.interaction_epoch = self.interaction_epoch.wrapping_add(1);
         let before = self.comparison(snapshot);
         self.metadata_before = Some(before.clone());
@@ -328,7 +376,7 @@ impl EditingState {
 
     /// Updates only the selected source name, preserving sound, identity, and modified baseline.
     #[cfg(feature = "editor")]
-    pub fn rename_origin(&mut self, id: &str, name: String, snapshot: Snapshot) {
+    pub fn rename_origin(&mut self, id: &str, name: String, snapshot: &Snapshot) {
         let before = self.comparison(snapshot);
         if let Some(Some(origin)) = self.comparison.origins.get_mut(self.comparison.active)
             && origin.id == id
@@ -368,7 +416,7 @@ impl EditingState {
     /// Rejection restores cursor and metadata without pretending partially accepted audio writes were rolled back.
     /// The caller reports that failure and may retry the same direction with the original intended targets.
     #[cfg(any(feature = "editor", test))]
-    pub fn complete_replay(&mut self, undo: bool, snapshot: Snapshot, success: bool) {
+    pub fn complete_replay(&mut self, undo: bool, snapshot: &Snapshot, success: bool) {
         if self.replay.as_ref().is_none_or(|ticket| ticket.undo != undo) {
             return;
         }
@@ -426,7 +474,7 @@ impl EditingState {
     /// Captures rollback ownership and publishes narrow metadata before callbacks can reenter project save.
     /// The returned command is applied only after releasing the editing mutex, then completed with its acceptance.
     #[cfg(any(feature = "editor", test))]
-    pub fn begin_replay(&mut self, undo: bool, snapshot: Snapshot) -> Option<Command> {
+    pub fn begin_replay(&mut self, undo: bool, snapshot: &Snapshot) -> Option<Command> {
         if (undo && !self.can_undo()) || (!undo && !self.can_redo()) {
             return None;
         }
@@ -516,11 +564,11 @@ impl EditingState {
 
 impl Parameters {
     /// Runs a short non-audio editing operation. Host callbacks must happen after this returns.
-    pub(crate) fn with_editing<T>(&self, operation: impl FnOnce(&mut EditingState, Snapshot) -> T) -> T {
+    pub(crate) fn with_editing<T>(&self, operation: impl FnOnce(&mut EditingState, &Snapshot) -> T) -> T {
         let mut editing = self.editing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let snapshot = self.snapshot();
-        editing.synchronize(self.restore_generation(), snapshot);
-        let result = operation(&mut editing, snapshot);
+        editing.synchronize(self.restore_generation(), &snapshot);
+        let result = operation(&mut editing, &snapshot);
         drop(editing);
         result
     }
@@ -555,7 +603,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// Reads a validated id from a detached snapshot without constructing a temporary live parameter allocation.
-fn snapshot_value(snapshot: Snapshot, id: u32) -> f64 {
+fn snapshot_value(snapshot: &Snapshot, id: u32) -> f64 {
     match id {
         0 => snapshot.gain,
         1..=3 => *snapshot.crossovers.get((id - 1) as usize).expect("crossover"),
@@ -574,6 +622,9 @@ fn snapshot_value(snapshot: Snapshot, id: u32) -> f64 {
         28 => snapshot.bypass,
         29 => snapshot.delta,
         30 => snapshot.mono,
+        31 => snapshot.full_band.mid,
+        32 => snapshot.full_band.side,
+        33 => snapshot.full_band.width,
         _ => 0.0,
     }
 }
@@ -591,7 +642,7 @@ mod tests {
 
     #[test]
     fn sound_omits_audition_but_keeps_mono_and_all_imaging_controls() {
-        let before = SoundSnapshot::capture(Snapshot::default());
+        let before = SoundSnapshot::capture(&Snapshot::default());
         let mut snapshot = Snapshot {
             bypass: 1.0,
             delta: 1.0,
@@ -600,39 +651,39 @@ mod tests {
         for band in &mut snapshot.bands {
             band.solo = 1.0;
         }
-        assert_eq!(SoundSnapshot::capture(snapshot), before);
+        assert_eq!(SoundSnapshot::capture(&snapshot), before);
         snapshot.mono = 1.0;
-        assert_ne!(SoundSnapshot::capture(snapshot), before);
+        assert_ne!(SoundSnapshot::capture(&snapshot), before);
         assert_eq!(sound_ids().count(), SOUND_PARAMETER_COUNT);
     }
 
     #[test]
     fn touched_history_is_nested_bounded_and_noops_keep_redo() {
         let mut snapshot = Snapshot::default();
-        let mut state = EditingState::new(snapshot);
+        let mut state = EditingState::new(&snapshot);
         state.begin();
         state.begin();
         state.touch(0, snapshot.gain);
         snapshot.gain = 0.25;
-        state.end(snapshot);
+        state.end(&snapshot);
         assert!(!state.can_undo());
-        state.end(snapshot);
+        state.end(&snapshot);
         assert!(state.can_undo());
-        let undo = state.begin_replay(true, snapshot).expect("undo");
+        let undo = state.begin_replay(true, &snapshot).expect("undo");
         assert_eq!(undo.changes, vec![(0, Snapshot::default().gain, 0.25)]);
         snapshot.gain = Snapshot::default().gain;
-        state.complete_replay(true, snapshot, true);
+        state.complete_replay(true, &snapshot, true);
         state.begin();
-        state.end(snapshot);
+        state.end(&snapshot);
         assert!(state.can_redo());
-        state.synchronize(1, snapshot);
+        state.synchronize(1, &snapshot);
         assert!(!state.can_undo());
         assert!(!state.can_redo());
         for index in 0..200 {
             state.begin();
             state.touch(0, snapshot.gain);
             snapshot.gain = f64::from(index) / 200.0;
-            state.end(snapshot);
+            state.end(&snapshot);
         }
         assert_eq!(state.history.len(), HISTORY_CAPACITY);
     }
@@ -640,26 +691,26 @@ mod tests {
     #[test]
     fn comparisons_capture_automation_and_copy_is_undoable_metadata() {
         let mut snapshot = Snapshot::default();
-        let mut state = EditingState::new(snapshot);
+        let mut state = EditingState::new(&snapshot);
         snapshot.gain = 0.25;
         state.begin();
-        let target = state.switch(1, snapshot).expect("switch B");
-        assert_eq!(target, SoundSnapshot::capture(Snapshot::default()));
+        let target = state.switch(1, &snapshot).expect("switch B");
+        assert_eq!(target, SoundSnapshot::capture(&Snapshot::default()));
         state.touch(0, snapshot.gain);
         snapshot.gain = Snapshot::default().gain;
-        state.end(snapshot);
+        state.end(&snapshot);
         assert_eq!(state.comparison.active, 1);
         assert_eq!(state.comparison.slots[0].values[0], 0.25);
-        state.begin_replay(true, snapshot).expect("undo switch");
+        state.begin_replay(true, &snapshot).expect("undo switch");
         snapshot.gain = 0.25;
-        state.complete_replay(true, snapshot, true);
+        state.complete_replay(true, &snapshot, true);
         assert_eq!(state.comparison.active, 0);
         state.begin();
-        state.copy(snapshot);
-        state.end(snapshot);
-        assert_eq!(state.comparison.slots[1], SoundSnapshot::capture(snapshot));
-        state.begin_replay(true, snapshot).expect("undo copy");
-        state.complete_replay(true, snapshot, true);
-        assert_eq!(state.comparison.slots[1], SoundSnapshot::capture(Snapshot::default()));
+        state.copy(&snapshot);
+        state.end(&snapshot);
+        assert_eq!(state.comparison.slots[1], SoundSnapshot::capture(&snapshot));
+        state.begin_replay(true, &snapshot).expect("undo copy");
+        state.complete_replay(true, &snapshot, true);
+        assert_eq!(state.comparison.slots[1], SoundSnapshot::capture(&Snapshot::default()));
     }
 }

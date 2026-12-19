@@ -1,8 +1,9 @@
 //! In-process production host contracts for all bands, state, neutral bits, latency, and cold callbacks.
 
 use image_control_plugin_rs::{
-    BAND_PARAMETER_START, BYPASS_PARAMETER, COMPONENT_ID, CROSSOVER_PARAMETER_START, DELTA_PARAMETER, GAIN_PARAMETER,
-    MONO_PARAMETER, PARAMETER_COUNT, factory,
+    BAND_PARAMETER_START, BYPASS_PARAMETER, COMPONENT_ID, CROSSOVER_PARAMETER_START, DELTA_PARAMETER,
+    FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, MONO_PARAMETER,
+    PARAMETER_COUNT, factory,
 };
 use serde_json::Value;
 use vst3_host::{ClassId, Module, PluginInstance, PluginState, ProcessMode, ProcessorHandle, UiThread};
@@ -26,6 +27,7 @@ fn production_in_process_host_contracts() {
     display_preferences_roundtrip_without_sound_changes(&ui);
     geometry_roundtrips_across_components_with_fixed_missing_defaults(&ui);
     independent_multiband_automation(&ui);
+    full_band_automation(&ui);
     cold_callbacks_and_mono_reset(&ui);
 }
 
@@ -136,12 +138,12 @@ fn restore_json(instance: &mut PluginInstance, ui: &UiThread, json: &[u8]) -> bo
         .expect("restore result")
 }
 
-/// Captures all 31 independently edited controls and verifies defaults do not depend on destination edits.
+/// Captures all 34 independently edited controls and verifies defaults do not depend on destination edits.
 fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     for id in 0..PARAMETER_COUNT as u32 {
         instance
-            .set_parameter(ui, id, f64::from(id + 1) / 32.0)
+            .set_parameter(ui, id, f64::from(id + 1) / 35.0)
             .expect("distinct parameter edit");
     }
     for band in 0..4 {
@@ -158,7 +160,17 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
         defaults.pointer("/parameters/width").is_none(),
         "no global width in state"
     );
-    assert_eq!(defaults.get("version").expect("version"), 1);
+    assert_eq!(defaults.get("version").expect("version"), 2);
+    for (field, expected) in [("mid", 5.0 / 6.0), ("side", 5.0 / 6.0), ("width", 0.5)] {
+        let value = defaults
+            .pointer(&format!("/parameters/full_band/{field}"))
+            .and_then(Value::as_f64)
+            .expect("full-band default");
+        assert!(
+            (value - expected).abs() < 1e-15,
+            "version-1 state loads neutral full-band {field}"
+        );
+    }
     assert!(
         (defaults
             .pointer("/parameters/gain")
@@ -211,7 +223,7 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     assert_eq!(partial.pointer("/parameters/bands/0/width").expect("Width"), 0.5);
 }
 
-/// Drives the production host codec with independently authored appearance state and retains all 31 sound values.
+/// Drives the production host codec with independently authored appearance state and retains all 34 sound values.
 fn display_preferences_roundtrip_without_sound_changes(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     instance.deactivate(ui).expect("stop");
@@ -271,7 +283,10 @@ fn malformed_state_is_transactional(ui: &UiThread) {
         vec![0, 0, 0, 0],
         u32::MAX.to_le_bytes().to_vec(),
         framed(br#"{"version":99,"parameters":{}}"#),
-        framed(br#"{"version":2,"parameters":{}}"#),
+        framed(br#"{"version":3,"parameters":{}}"#),
+        framed(br#"{"version":1,"parameters":{"full_band":{"mid":0.5}}}"#),
+        framed(br#"{"version":2,"parameters":{"full_band":{"width":1.5}}}"#),
+        framed(br#"{"version":2,"parameters":{"full_band":{"unknown":0.5}}}"#),
         framed(br#"{"version":1,"parameters":{"gain":0.25},"geometry":{"width":1200,"height":599}}"#),
         framed(br#"{"version":1,"parameters":{"gain":0.25},"geometry":{"width":4097,"height":900}}"#),
         framed(br#"{"version":1,"parameters":{"gain":0.25},"geometry":{"width":1200,"height":null}}"#),
@@ -436,6 +451,55 @@ fn independent_multiband_automation(ui: &UiThread) {
         let output = settled_constant(&mut processor, [0.5, 0.5]);
         assert!((output[0] + 0.5).abs() < 1e-6);
         assert!((output[1] - 0.5).abs() < 1e-6);
+    }
+}
+
+/// Delivers full-band automation in both modes
+/// and checks its analytical Mid, Side, and Width laws on settled constant input, before output gain, Delta, and Mono.
+fn full_band_automation(ui: &UiThread) {
+    for mode in [ProcessMode::Realtime, ProcessMode::Offline] {
+        let instance = instance(ui, 2, mode);
+        let mut processor = instance.processor(ui).expect("processor");
+        instance
+            .set_parameter(ui, FULL_BAND_MID_PARAMETER, 0.0)
+            .expect("full-band Mid Off");
+        for sample in settled_constant(&mut processor, [0.5, 0.5]) {
+            assert!(sample.abs() < 1e-6, "muted full-band Mid silences a centred signal");
+        }
+        let side = settled_constant(&mut processor, [0.5, -0.5]);
+        assert!(
+            (side[0] - 0.5).abs() < 1e-6 && (side[1] + 0.5).abs() < 1e-6,
+            "Side passes"
+        );
+        instance
+            .set_parameter(ui, FULL_BAND_MID_PARAMETER, 5.0 / 6.0)
+            .expect("full-band Mid unity");
+        instance
+            .set_parameter(ui, FULL_BAND_WIDTH_PARAMETER, 0.0)
+            .expect("full-band Width zero");
+        for sample in settled_constant(&mut processor, [0.5, -0.25]) {
+            assert!((sample - 0.125).abs() < 1e-6, "Width 0 folds to mono");
+        }
+        instance
+            .set_parameter(ui, FULL_BAND_WIDTH_PARAMETER, 1.0)
+            .expect("full-band Width two");
+        let doubled = settled_constant(&mut processor, [0.5, -0.25]);
+        assert!(
+            (doubled[0] - 0.875).abs() < 1e-6 && (doubled[1] + 0.625).abs() < 1e-6,
+            "Width 2 doubles Side"
+        );
+        instance
+            .set_parameter(ui, FULL_BAND_SIDE_PARAMETER, 0.0)
+            .expect("full-band Side Off");
+        for sample in settled_constant(&mut processor, [0.5, -0.25]) {
+            assert!((sample - 0.125).abs() < 1e-6, "Side Off removes the Side");
+        }
+        instance.set_parameter(ui, BYPASS_PARAMETER, 1.0).expect("bypass");
+        let bypassed = settled_constant(&mut processor, [0.5, -0.25]);
+        assert!(
+            (bypassed[0] - 0.5).abs() < 1e-6 && (bypassed[1] + 0.25).abs() < 1e-6,
+            "bypass ignores the stage"
+        );
     }
 }
 

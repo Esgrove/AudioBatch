@@ -92,7 +92,13 @@ fn independent_native_shutdown_joins_file_worker_before_retained_program_drop() 
     assert!(editor.worker.is_closed());
     // Permanent admission cannot reopen even if a late binding incorrectly reports itself open.
     binding.closed.set(false);
-    editor.start(Action::Refresh, 0, 0, SoundSnapshot::capture(Snapshot::default()), None);
+    editor.start(
+        Action::Refresh,
+        0,
+        0,
+        SoundSnapshot::capture(&Snapshot::default()),
+        None,
+    );
     assert!(!editor.busy());
     assert!(
         !editor
@@ -112,7 +118,13 @@ fn registration_reentry_closes_admission_before_first_file_operation() {
     let mut editor = PresetEditor::with_binding(binding.clone());
     assert!(editor.worker.is_closed());
     binding.closed.set(false);
-    editor.start(Action::Refresh, 0, 0, SoundSnapshot::capture(Snapshot::default()), None);
+    editor.start(
+        Action::Refresh,
+        0,
+        0,
+        SoundSnapshot::capture(&Snapshot::default()),
+        None,
+    );
     assert!(!editor.busy());
 }
 
@@ -169,7 +181,7 @@ fn restore_during_gesture_end_cancels_following_sound_and_file_commands() {
         state.parameters.with_editing(|editing, snapshot| {
             let comparison = editing.comparison(snapshot);
             assert_eq!(comparison.active, 0);
-            assert_eq!(comparison.slots, [SoundSnapshot::capture(restored); 2]);
+            assert_eq!(comparison.slots, [SoundSnapshot::capture(&restored); 2]);
             assert!(!editing.can_undo());
         });
         assert!(!state.presets.busy());
@@ -225,7 +237,7 @@ fn saved_completion_dirty_close_cannot_spawn_followup_refresh() {
     let directory = tempfile::tempdir().expect("isolated library");
     let library = crate::user_presets::PresetLibrary::new(directory.path().canonicalize().expect("physical library"));
     let (mut state, binding) = editor();
-    let sound = SoundSnapshot::capture(state.parameters.snapshot());
+    let sound = SoundSnapshot::capture(&state.parameters.snapshot());
     let preset = library.create("Saved sound", sound).expect("isolated preset");
     let (sender, receiver) = std::sync::mpsc::channel();
     state.presets.receiver = Some(receiver);

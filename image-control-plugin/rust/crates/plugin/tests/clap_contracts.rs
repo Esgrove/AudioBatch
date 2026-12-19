@@ -113,6 +113,18 @@ const fn expected_parameter(id: u32) -> ExpectedParameter {
                 stepped: true,
             },
         },
+        31 | 32 => ExpectedParameter {
+            minimum: -60.0,
+            maximum: 12.0,
+            default: 0.0,
+            stepped: false,
+        },
+        33 => ExpectedParameter {
+            minimum: 0.0,
+            maximum: 2.0,
+            default: 1.0,
+            stepped: false,
+        },
         _ => ExpectedParameter {
             minimum: 0.0,
             maximum: 1.0,
@@ -139,10 +151,10 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         ensure!(!has_gui, "headless CLAP must not advertise a native editor");
     }
     let params = handle.get_extension::<PluginParams>().context("CLAP params")?;
-    ensure!(params.count(&handle) == 31, "exact append-only 31-parameter contract");
+    ensure!(params.count(&handle) == 34, "exact append-only 34-parameter contract");
     let mut scratch = ParamInfoBuffer::new();
     let mut text = [0; 128];
-    for id in 0..31 {
+    for id in 0..34 {
         let info = params
             .get_info(&handle, id, &mut scratch)
             .context("parameter metadata")?;
@@ -211,11 +223,11 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         );
     }
     ensure!(
-        params.get_info(&handle, 31, &mut scratch).is_none(),
+        params.get_info(&handle, 34, &mut scratch).is_none(),
         "out-of-range metadata accepted"
     );
     ensure!(
-        params.get_value(&handle, ClapId::new(31)).is_none(),
+        params.get_value(&handle, ClapId::new(34)).is_none(),
         "out-of-range id accepted"
     );
     verify_plain_automation(&mut instance)?;
@@ -229,9 +241,30 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
         .plugin_handle()
         .get_extension::<PluginParams>()
         .context("CLAP params")?;
-    host::flush(instance, &[(0, -6.0), (6, 1.25), (7, 200.0), (8, -25.0), (28, 1.0)])?;
+    host::flush(
+        instance,
+        &[
+            (0, -6.0),
+            (6, 1.25),
+            (7, 200.0),
+            (8, -25.0),
+            (28, 1.0),
+            (31, -3.0),
+            (32, 4.5),
+            (33, 0.4),
+        ],
+    )?;
     let handle = instance.plugin_handle();
-    for (id, expected) in [(0, -6.0), (6, 1.25), (7, 200.0), (8, -25.0), (28, 1.0)] {
+    for (id, expected) in [
+        (0, -6.0),
+        (6, 1.25),
+        (7, 200.0),
+        (8, -25.0),
+        (28, 1.0),
+        (31, -3.0),
+        (32, 4.5),
+        (33, 0.4),
+    ] {
         let value = params
             .get_value(&handle, ClapId::new(id))
             .context("plain automation readback")?;
@@ -240,7 +273,10 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
             "plain automation interpreted as normalized for {id}"
         );
     }
-    host::flush(instance, &[(0, f64::NAN), (6, f64::INFINITY), (31, 1.0)])?;
+    host::flush(
+        instance,
+        &[(0, f64::NAN), (6, f64::INFINITY), (33, f64::NAN), (34, 1.0)],
+    )?;
     let handle = instance.plugin_handle();
     ensure!(
         params.get_value(&handle, ClapId::new(0)) == Some(-6.0),
@@ -249,6 +285,10 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
     ensure!(
         params.get_value(&handle, ClapId::new(6)) == Some(1.25),
         "non-finite automation changed width"
+    );
+    ensure!(
+        params.get_value(&handle, ClapId::new(33)) == Some(0.4),
+        "non-finite automation changed the full-band width"
     );
     Ok(())
 }
@@ -376,7 +416,9 @@ fn packaged_state_partial_streams_and_transactional_rejection() -> Result<()> {
         vec![b' '; 16_385],
         b"{".to_vec(),
         br#"{"version":99,"parameters":{"gain":0.75}}"#.to_vec(),
-        br#"{"version":2,"parameters":{"gain":0.75}}"#.to_vec(),
+        br#"{"version":3,"parameters":{"gain":0.75}}"#.to_vec(),
+        br#"{"version":1,"parameters":{"full_band":{"side":0.5}}}"#.to_vec(),
+        br#"{"version":2,"parameters":{"full_band":{"mid":1.5}}}"#.to_vec(),
         br#"{"version":1,"parameters":{"gain":1.1}}"#.to_vec(),
         br#"{"version":1,"parameters":{"gain":1e999}}"#.to_vec(),
         br#"{"version":1,"parameters":{"gain":0.75},"geometry":{"width":1200,"height":599}}"#.to_vec(),

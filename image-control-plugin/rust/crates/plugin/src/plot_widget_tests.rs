@@ -458,7 +458,7 @@ fn real_widget_draws_solo_veil_width_and_response_without_pixel_assertions() {
     let size = Size::new(932.0, 340.0);
     let bounds = plot_bounds(Rectangle::with_size(size));
     let cursor = mouse::Cursor::Available(Point::new(frequency_x(250.0, bounds, FrequencyScale::Mel), 100.0));
-    let mut driver = Driver::new(overlay().display(true, snapshot), size);
+    let mut driver = Driver::new(overlay().display(true, &snapshot), size);
     let now = Instant::now();
     driver.settle_hover(cursor, now);
     let mut renderer = EventRenderer::default();
@@ -513,7 +513,7 @@ fn real_widget_draws_solo_veil_width_and_response_without_pixel_assertions() {
     assert_eq!(renderer.frame_builds.get(), 2);
     snapshot.bands[1].width = 0.5;
     snapshot.bands[0].solo = 0.0;
-    driver.rebuild(overlay().display(true, snapshot));
+    driver.rebuild(overlay().display(true, &snapshot));
     driver.element.as_widget().draw(
         &driver.tree,
         &mut renderer,

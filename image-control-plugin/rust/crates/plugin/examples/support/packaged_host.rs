@@ -425,7 +425,8 @@ fn native_case(bundle: &Path, case: Case) -> Result<()> {
     application.verify_delegate()
 }
 
-/// Queues every stable normalized ID, including all six independent controls in every band.
+/// Queues every stable normalized ID, including all six independent controls in every band
+/// and the non-neutral full-band stage.
 fn queue_automation(ui: &UiThread, instance: &PluginInstance, stage: usize) -> Result<()> {
     for id in 0..u32::try_from(PARAMETER_COUNT)? {
         let normalized = match id {
@@ -461,7 +462,23 @@ fn queue_automation(ui: &UiThread, instance: &PluginInstance, stage: usize) -> R
             },
             28 => f64::from(stage % 4 == 1),
             29 => f64::from(stage % 4 == 2),
-            _ => f64::from(stage % 4 == 3),
+            30 => f64::from(stage % 4 == 3),
+            // Non-neutral full-band Mid, Side, and Width run the Mid/Side round trip of the panned band sum.
+            31 => {
+                if stage.is_multiple_of(2) {
+                    0.7
+                } else {
+                    0.8
+                }
+            }
+            32 => 0.9,
+            _ => {
+                if stage.is_multiple_of(2) {
+                    0.3
+                } else {
+                    0.75
+                }
+            }
         };
         instance.set_parameter(ui, id, normalized)?;
     }

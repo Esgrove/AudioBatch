@@ -84,7 +84,7 @@ struct Binding {
     /// Weak owner prevents a program/window cycle while tracking host callback depth.
     updates: std::rc::Weak<ViewUpdates>,
     /// Fixed parameter set bounds close-time gesture balancing without borrowing Iced state.
-    gestures: Cell<u32>,
+    gestures: Cell<u64>,
 }
 
 impl PlugView {
@@ -415,7 +415,7 @@ impl EditorBinding for Binding {
         if parameter_spec(id).is_some()
             && let Some(handler) = self.handler()
         {
-            let bit = 1_u32 << id;
+            let bit = 1_u64 << id;
             if self.gestures.get() & bit != 0 {
                 return;
             }
@@ -447,7 +447,7 @@ impl EditorBinding for Binding {
         if parameter_spec(id).is_some()
             && let Some(handler) = self.handler()
         {
-            let bit = 1_u32 << id;
+            let bit = 1_u64 << id;
             if self.gestures.get() & bit == 0 {
                 return;
             }
@@ -472,7 +472,7 @@ impl EditorBinding for Binding {
         let gestures = self.gestures.replace(0);
         if let Some(handler) = self.handler() {
             for id in 0..crate::PARAMETER_COUNT as u32 {
-                if gestures & (1_u32 << id) != 0 {
+                if gestures & (1_u64 << id) != 0 {
                     // SAFETY: this is the UI owner's retained handler and each bit owns exactly one open gesture.
                     unsafe { handler.endEdit(id) };
                 }

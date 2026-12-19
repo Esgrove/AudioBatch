@@ -95,7 +95,7 @@ impl EditorState {
                 .height(Length::Fill),
             plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
                 .maximized(self.maximize_spectrogram)
-                .display(self.shared.display_preferences().mel_scale, self.parameters.snapshot())
+                .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
                 .enabled(!self.settings_shown && !self.presets.shown)
                 .position_curve(

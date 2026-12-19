@@ -154,7 +154,7 @@ impl EditorState {
                         "{}{}",
                         origin.name,
                         if origin.effective.unwrap_or(origin.baseline)
-                            == crate::editing::SoundSnapshot::capture(self.parameters.snapshot())
+                            == crate::editing::SoundSnapshot::capture(&self.parameters.snapshot())
                         {
                             ""
                         } else {
@@ -190,14 +190,14 @@ impl EditorState {
                 self.presets.error = None;
             }
             Ok(presets::Outcome::Loaded(preset)) => {
-                if completion.before == crate::editing::SoundSnapshot::capture(self.parameters.snapshot()) {
+                if completion.before == crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()) {
                     self.recall_preset(preset);
                 } else {
                     self.presets.error = Some("Sound changed before preset loading completed. Select it again".into());
                 }
             }
             Ok(presets::Outcome::Saved(preset)) => {
-                if completion.before != crate::editing::SoundSnapshot::capture(self.parameters.snapshot()) {
+                if completion.before != crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()) {
                     self.presets.error = Some("The saved preset is in the library, but sound changed before it could be selected. Refresh to select it".into());
                     return;
                 }
@@ -442,7 +442,7 @@ impl EditorState {
             action,
             generation,
             comparison.active,
-            crate::editing::SoundSnapshot::capture(self.parameters.snapshot()),
+            crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()),
             identity,
         );
     }
