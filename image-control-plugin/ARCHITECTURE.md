@@ -441,18 +441,20 @@ A raise racing that exchange can drop one block's peak, which a display refreshe
 Peaks are measured only while an editor requests them, and disabling clears the held values.
 The editor requests them whenever it is showing, because the collapsed rail also shows live peaks.
 
-[`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band and the full band
-on the message thread for the history graphs.
+[`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band
+and the full band on the message thread for the history graphs.
 It aggregates them into 50 ms buckets holding each value's minimum, maximum, and last reading,
 and retains the longest selectable span, 60 s, whatever span is shown, so changing the span needs no reset.
 Time advances by the elapsed seconds between refreshes, not by frame counts.
 Unavailable readings add nothing and leave gaps.
 A step that is negative, not finite, or longer than 60 s clears it, and it is never serialized.
-The editor clears it when the lanes are hidden, when metering stops, and when the monitoring generation changes.
+The editor clears it when neither the lanes nor the full-band panel shows it,
+when metering stops, and when the monitoring generation changes.
 [`StereoHistoryLane`](src/ui/StereoHistoryLane.h) draws one series over the selected span.
 It folds the buckets of each pixel column into translucent min and max envelopes behind the traces of the last values,
 so its painting cost follows its width, and it repaints only when the traces move by a pixel or the readouts change.
-The editor requests measurement only while its correlation row or history lanes are visible and the editor is showing.
+The editor requests measurement only while its correlation row, history lanes, or full-band panel are visible
+and the editor is showing.
 Generation counters reject results from a callback finishing after its view was hidden or closed.
 Lifecycle transitions invalidate published values, and callback timestamps expire stale readings
 when a host stops calling without releasing resources.
@@ -616,7 +618,8 @@ The resulting relative display is not an absolute output-level meter.
 
 `ImageControlEditor` uses `juce::VBlankAttachment` rather than an always-running GL repaint loop.
 Every refresh applies changed display settings, wakes analysis, advances hover/tooltip animations,
-updates correlation components, submits plot geometry and elapsed fade time, and requests a GL frame.
+updates the correlation, history, and peak meter components,
+submits plot geometry and elapsed fade time, and requests a GL frame.
 Message-thread ValueTree notifications mark property-derived settings dirty.
 Unchanged frames reuse their derived controls and worker settings, while visibility, bypass, and diagnostics remain live.
 Effective analysis enablement also follows host/ancestor visibility and renderer availability.
@@ -658,7 +661,7 @@ instant attack, a 1 s hold, a 12 dB/s release, and a held-peak readout that a cl
 Compact layout and row visibility preserve the saved expanded editor height.
 `DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
 A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
-Hidden sections retain full-width labelled restore rows, without adding a display toolbar.
+Hidden sections retain labelled restore rows across the width beside the full-band panel, without adding a display toolbar.
 Hidden history instead keeps a small `History` label at the right end of the band controls action row,
 so the default layout keeps its height.
 Pointer-acquired focus stays quiet, while keyboard traversal has a local neutral outline.
