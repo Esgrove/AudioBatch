@@ -16,6 +16,7 @@ use image_control_dsp::{
 use super::presets::Action;
 use super::{Message, layout, theme};
 use crate::params::{ParameterKind, ParameterSpec, parameter_spec};
+use crate::stereo_history::METER_COUNT;
 
 #[path = "correlation_widget.rs"]
 mod correlation_widget;
@@ -25,7 +26,8 @@ use interaction::FocusSafeSlider;
 
 /// Tracks the last observed publication on the UI thread, without audio-thread clock calls.
 pub(super) struct CorrelationObservation {
-    readings: [f32; 4],
+    /// Correlations of the bands, then the full band at [`crate::stereo_history::FULL_BAND_METER`].
+    readings: [f32; METER_COUNT],
     generation: u64,
     revision: u64,
     updated: Option<Instant>,
@@ -35,7 +37,7 @@ impl Default for CorrelationObservation {
     /// Starts without an audio publication so inactive meters cannot fabricate a correlation reading.
     fn default() -> Self {
         Self {
-            readings: [f32::NAN; 4],
+            readings: [f32::NAN; METER_COUNT],
             generation: u64::MAX,
             revision: 0,
             updated: None,
@@ -47,26 +49,27 @@ impl CorrelationObservation {
     /// Only a fresh audio publication restarts expiry. GUI refreshes never fabricate meter activity.
     pub(super) const fn observe(&mut self, snapshot: CorrelationSnapshot, now: Instant) {
         if snapshot.generation != self.generation {
-            self.readings = [f32::NAN; 4];
+            self.readings = [f32::NAN; METER_COUNT];
             self.updated = None;
             self.generation = snapshot.generation;
             self.revision = snapshot.revision;
             return;
         }
         if snapshot.revision != self.revision {
-            self.readings = snapshot.readings;
+            let [low, low_mid, high_mid, high] = snapshot.readings;
+            self.readings = [low, low_mid, high_mid, high, snapshot.full_band.correlation];
             self.revision = snapshot.revision;
             self.updated = Some(now);
         }
     }
 
     /// Returns unavailable values after two maximum host blocks, with a 250 ms minimum.
-    pub(super) fn readings(&self, now: Instant, expiry: Duration) -> [Option<f32>; 4] {
+    pub(super) fn readings(&self, now: Instant, expiry: Duration) -> [Option<f32>; METER_COUNT] {
         if self
             .updated
             .is_none_or(|updated| now.saturating_duration_since(updated) >= expiry.max(Duration::from_millis(250)))
         {
-            return [None; 4];
+            return [None; METER_COUNT];
         }
         self.readings
             .map(|value| value.is_finite().then(|| value.clamp(-1.0, 1.0)))
@@ -208,6 +211,7 @@ pub(super) fn settings(
     display: DisplayPreferences,
     correlation_shown: bool,
     history_shown: bool,
+    full_band_open: bool,
     hidden: bool,
     stopped: bool,
     maximized: bool,
@@ -235,6 +239,11 @@ pub(super) fn settings(
         ))
         .push(history_span_choice(display.history_seconds))
         .push(history_traces_choice(display.history_traces))
+        .push(settings_check(
+            "Show full band controls",
+            full_band_open,
+            Some(Message::FullBandPanel),
+        ))
         .push(Space::new().height(12.0))
         .push(settings_heading("Display behavior"))
         .push(

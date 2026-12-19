@@ -18,10 +18,6 @@ pub const MAX_HISTORY_SECONDS: f64 = 60.0;
 /// Number of processed bands, each with its own series.
 pub const BAND_COUNT: usize = 4;
 /// Index of the full-band series, after the band series.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "The full-band panel of the next change reads it")
-)]
 pub const FULL_BAND_METER: usize = BAND_COUNT;
 /// Number of series: one per band and one for the full-band sum.
 pub const METER_COUNT: usize = BAND_COUNT + 1;

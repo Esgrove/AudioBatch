@@ -281,6 +281,7 @@ mod tests {
             toolbar_shown: false,
             correlation_shown: false,
             history_shown: true,
+            full_band_panel_shown: true,
             compact_bands: true,
             band_height: 350.5,
             spectrogram_hidden: true,

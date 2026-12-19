@@ -20,6 +20,13 @@ pub const TOOLBAR_HEIGHT: f32 = 32.0;
 pub const CORRELATION_HEIGHT: f32 = 48.0;
 /// Height of the correlation and width history lanes with their readout headers and margins.
 pub const HISTORY_HEIGHT: f32 = 72.0;
+/// Width of the open full-band panel.
+pub const FULL_BAND_PANEL_WIDTH: f32 = 260.0;
+/// Width of the collapsed full-band rail, which fits two captioned meters around a numbered scale.
+pub const FULL_BAND_RAIL_WIDTH: f32 = 36.0;
+/// Smallest height that fits the panel's title, captioned sliders, and peak meters with their scale.
+#[cfg(test)]
+pub const FULL_BAND_PANEL_MIN_HEIGHT: f32 = 230.0;
 /// Width of the History handle at the right end of the band controls action row while the lanes are hidden.
 pub const HISTORY_HANDLE_WIDTH: f32 = 56.0;
 pub const CONTROLS_ACTION_HEIGHT: f32 = 12.0;
@@ -64,6 +71,23 @@ pub struct Header {
     pub processing_toolbar: Option<Rectangle>,
 }
 
+/// Persisted section choices that decide the editor layout, independent of the window size.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Visibility {
+    /// The processing toolbar shows, on its own row when the header cannot hold it.
+    pub toolbar: bool,
+    /// The correlation row shows instead of its restore handle.
+    pub correlation: bool,
+    /// The history lanes show between the correlation row and the band controls.
+    pub history: bool,
+    /// The full-band panel is open instead of its rail.
+    pub full_band_open: bool,
+    /// The band controls are compact.
+    pub compact: bool,
+    /// The spectrogram is hidden behind its restore row.
+    pub hidden: bool,
+}
+
 /// Section bounds include the separate twelve-pixel controls-disclosure margin.
 #[derive(Clone, Copy, Debug)]
 pub struct Sections {
@@ -73,6 +97,8 @@ pub struct Sections {
     /// History lanes row, empty and at the top of the action row while the lanes are hidden.
     pub history: Rectangle,
     pub bands: Rectangle,
+    /// Full-band panel or rail at the right of everything below the header and the toolbar.
+    pub full_band: Rectangle,
     pub band: f32,
     pub band_row: f32,
     pub band_header_gap: f32,
@@ -182,25 +208,31 @@ impl Sections {
     /// Resolves current C++ section allocation, retaining full-strip height while compact values release plot space.
     #[cfg(test)]
     pub fn new(size: Size, toolbar: bool, correlation: bool, requested_band_height: f32, compact: bool) -> Self {
-        Self::with_visibility(size, toolbar, correlation, false, requested_band_height, compact, false)
+        Self::with_visibility(
+            size,
+            Visibility {
+                toolbar,
+                correlation,
+                compact,
+                ..Visibility::default()
+            },
+            requested_band_height,
+        )
     }
 
     /// A hidden plot keeps a full-width restore row and releases its allocation to the sound controls.
     /// Shown history lanes sit between the correlation row and the band controls action row,
     /// and take their height from the plot.
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "Each flag is an independent persisted section choice"
-    )]
-    pub fn with_visibility(
-        size: Size,
-        toolbar: bool,
-        correlation: bool,
-        history: bool,
-        requested_band_height: f32,
-        compact: bool,
-        hidden: bool,
-    ) -> Self {
+    /// The full-band panel or its rail takes the right side of everything below the header and the toolbar.
+    pub fn with_visibility(size: Size, visibility: Visibility, requested_band_height: f32) -> Self {
+        let Visibility {
+            toolbar,
+            correlation,
+            history,
+            full_band_open,
+            compact,
+            hidden,
+        } = visibility;
         let toolbar_row = toolbar && Header::new(size.width).processing_toolbar.is_none();
         let top = GAP + HEADER_HEIGHT + GAP + if toolbar_row { TOOLBAR_HEIGHT + GAP } else { 0.0 };
         let correlation_height = if correlation {
@@ -221,7 +253,12 @@ impl Sections {
         let bands_y = size.height - GAP - band;
         let history_y = bands_y - CONTROLS_ACTION_HEIGHT - history_height;
         let correlation_y = history_y - correlation_height;
-        let width = GAP.mul_add(-2.0, size.width);
+        let panel_width = if full_band_open {
+            FULL_BAND_PANEL_WIDTH
+        } else {
+            FULL_BAND_RAIL_WIDTH
+        };
+        let width = (GAP.mul_add(-3.0, size.width) - panel_width).max(0.0);
         let inner = BAND_HEADER_HEIGHT.mul_add(-2.0, BAND_INSET.mul_add(-2.0, band));
         let band_header_gap = 5.0_f32
             .mul_add(-(SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT), inner)
@@ -232,6 +269,12 @@ impl Sections {
             correlation: rect(GAP, correlation_y, width, correlation_height),
             history: rect(GAP, history_y, width, history_height),
             bands: rect(GAP, bands_y, width, band),
+            full_band: rect(
+                GAP.mul_add(2.0, width),
+                top,
+                panel_width,
+                (size.height - GAP - top).max(0.0),
+            ),
             band,
             band_row: ((inner - band_header_gap) / 5.0).floor(),
             band_header_gap,
@@ -271,6 +314,17 @@ pub fn minimum_height(history: bool) -> f32 {
     MIN_SIZE.1 + if history { HISTORY_HEIGHT } else { 0.0 }
 }
 
+/// Returns the smallest editor width, which grows by the open full-band panel beyond its rail,
+/// so the band strips keep the width they have beside the rail at the minimum size.
+pub fn minimum_width(full_band_open: bool) -> f32 {
+    MIN_SIZE.0
+        + if full_band_open {
+            FULL_BAND_PANEL_WIDTH - FULL_BAND_RAIL_WIDTH
+        } else {
+            0.0
+        }
+}
+
 /// Constructs a rectangle without positional tuples at layout call sites.
 pub const fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
     Rectangle::new(Point::new(x, y), Size::new(width, height))
@@ -283,10 +337,10 @@ mod tests {
     #[test]
     fn default_bounds_match_independently_calculated_cpp_coordinates() {
         let sections = Sections::new(Size::new(1000.0, 764.0), true, true, 304.0, false);
-        assert_eq!(sections.plot, rect(8.0, 84.0, 984.0, 300.0));
-        assert_eq!(sections.correlation, rect(8.0, 392.0, 984.0, 48.0));
-        assert_eq!(sections.bands, rect(8.0, 452.0, 984.0, 304.0));
-        assert_eq!(sections.strip_width, 240.0);
+        assert_eq!(sections.plot, rect(8.0, 84.0, 940.0, 300.0));
+        assert_eq!(sections.correlation, rect(8.0, 392.0, 940.0, 48.0));
+        assert_eq!(sections.bands, rect(8.0, 452.0, 940.0, 304.0));
+        assert_eq!(sections.strip_width, 229.0);
         assert_eq!(sections.band_row, 47.0);
         assert_eq!(sections.band_header_gap, 8.0);
         let header = Header::new(1000.0);
@@ -299,8 +353,8 @@ mod tests {
     #[test]
     fn minimum_editor_uses_cpp_compression_and_complete_slider_rows() {
         let sections = Sections::new(Size::new(760.0, 600.0), true, true, 304.0, false);
-        assert_eq!(sections.plot, rect(8.0, 84.0, 744.0, 160.0));
-        assert_eq!(sections.bands, rect(8.0, 312.0, 744.0, 280.0));
+        assert_eq!(sections.plot, rect(8.0, 84.0, 700.0, 160.0));
+        assert_eq!(sections.bands, rect(8.0, 312.0, 700.0, 280.0));
         assert_eq!(sections.band_row, 44.0);
         let header = Header::new(760.0);
         assert_eq!(header.output, rect(536.0, 8.0, 190.0, 28.0));
@@ -310,11 +364,33 @@ mod tests {
     #[test]
     fn history_lanes_sit_between_the_correlation_row_and_the_band_controls() {
         let size = Size::new(1000.0, 764.0 + HISTORY_HEIGHT);
-        let hidden = Sections::with_visibility(size, true, true, false, BAND_HEIGHT, false, false);
-        let shown = Sections::with_visibility(size, true, true, true, BAND_HEIGHT, false, false);
+        let hidden = Sections::with_visibility(
+            size,
+            Visibility {
+                toolbar: true,
+                correlation: true,
+                history: false,
+                compact: false,
+                hidden: false,
+                ..Visibility::default()
+            },
+            BAND_HEIGHT,
+        );
+        let shown = Sections::with_visibility(
+            size,
+            Visibility {
+                toolbar: true,
+                correlation: true,
+                history: true,
+                compact: false,
+                hidden: false,
+                ..Visibility::default()
+            },
+            BAND_HEIGHT,
+        );
         assert_eq!(hidden.history.height, 0.0);
         assert_eq!(shown.bands, hidden.bands);
-        assert_eq!(shown.history, rect(8.0, 440.0, 984.0, HISTORY_HEIGHT));
+        assert_eq!(shown.history, rect(8.0, 440.0, 940.0, HISTORY_HEIGHT));
         assert_eq!(shown.correlation.y + shown.correlation.height, shown.history.y);
         assert_eq!(
             shown.history.y + shown.history.height + CONTROLS_ACTION_HEIGHT,
@@ -322,7 +398,18 @@ mod tests {
         );
         assert_eq!(hidden.plot.height - shown.plot.height, HISTORY_HEIGHT);
         // A hidden correlation row keeps its restore handle above the lanes.
-        let restore = Sections::with_visibility(size, true, false, true, BAND_HEIGHT, false, false);
+        let restore = Sections::with_visibility(
+            size,
+            Visibility {
+                toolbar: true,
+                correlation: false,
+                history: true,
+                compact: false,
+                hidden: false,
+                ..Visibility::default()
+            },
+            BAND_HEIGHT,
+        );
         assert_eq!(restore.correlation.height, RESTORE_HEIGHT);
         assert_eq!(restore.correlation.y + RESTORE_HEIGHT, restore.history.y);
     }
@@ -334,12 +421,13 @@ mod tests {
         for history in [false, true] {
             let sections = Sections::with_visibility(
                 Size::new(MIN_SIZE.0, minimum_height(history)),
-                true,
-                true,
-                history,
+                Visibility {
+                    toolbar: true,
+                    correlation: true,
+                    history,
+                    ..Visibility::default()
+                },
                 BAND_HEIGHT,
-                false,
-                false,
             );
             assert_eq!(sections.plot.height, MIN_PLOT_HEIGHT);
             assert_eq!(sections.band, MIN_BAND_HEIGHT);
@@ -349,8 +437,8 @@ mod tests {
     #[test]
     fn compact_values_keep_window_dimensions_and_release_plot_space() {
         let compact = Sections::new(Size::new(1000.0, 764.0), true, true, 304.0, true);
-        assert_eq!(compact.bands, rect(8.0, 728.0, 984.0, 28.0));
-        assert_eq!(compact.plot, rect(8.0, 84.0, 984.0, 576.0));
+        assert_eq!(compact.bands, rect(8.0, 728.0, 940.0, 28.0));
+        assert_eq!(compact.plot, rect(8.0, 84.0, 940.0, 576.0));
         assert_eq!(FIELD_NAMES, ["Mid", "Side", "Width", "Recover", "Pan"]);
     }
 

@@ -6,6 +6,7 @@ use iced::{Border, Color, Font, Theme};
 use iced_baseview as iced;
 
 pub const BLUE: Color = rgb(0x76_a8_da);
+pub const GREEN: Color = rgb(0x69_b7_86);
 pub const GREY_DARK: Color = rgb(0x12_13_15);
 pub const GREY_LIGHT: Color = rgb(0xdc_e0_e5);
 pub const GREY_MEDIUM: Color = rgb(0x30_34_3c);

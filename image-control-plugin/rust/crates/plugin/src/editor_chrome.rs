@@ -53,6 +53,8 @@ pub(super) enum Symbol {
     Undo,
     Redo,
     Chevron(bool),
+    /// Horizontal chevron of the full-band panel, pointing right to collapse it and left to open it.
+    SideChevron(bool),
     Headphones,
     Disclosure(bool),
     Divider,
@@ -365,6 +367,7 @@ impl Symbol {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Chevron(_) => "processing-toolbar-disclosure",
+            Self::SideChevron(_) => "full-band-chevron",
             Self::Headphones => "solo",
             Self::Disclosure(_) => "section-disclosure",
             Self::Divider => "split-divider",
@@ -410,6 +413,15 @@ fn draw_symbol<Renderer: geometry::Renderer>(
                 path.move_to(Point::new(center.x - 3.5, sign.mul_add(-1.5, center.y)));
                 path.line_to(Point::new(center.x, sign.mul_add(1.5, center.y)));
                 path.line_to(Point::new(center.x + 3.5, sign.mul_add(-1.5, center.y)));
+            });
+            frame.stroke(&path, icon_stroke(color, 1.0));
+        }
+        Symbol::SideChevron(points_right) => {
+            let sign: f32 = if points_right { 1.0 } else { -1.0 };
+            let path = Path::new(|path| {
+                path.move_to(Point::new(sign.mul_add(-1.5, center.x), center.y - 3.5));
+                path.line_to(Point::new(sign.mul_add(1.5, center.x), center.y));
+                path.line_to(Point::new(sign.mul_add(-1.5, center.x), center.y + 3.5));
             });
             frame.stroke(&path, icon_stroke(color, 1.0));
         }

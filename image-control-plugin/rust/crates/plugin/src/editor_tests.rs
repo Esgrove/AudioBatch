@@ -208,7 +208,9 @@ fn editor() -> (EditorState, Rc<RecordingBinding>) {
         toolbar_shown: true,
         correlation_shown: true,
         history_shown: false,
+        full_band_open: false,
         history: Rc::new(RefCell::new(history_lane::HistoryFeed::new(Arc::clone(&shared)))),
+        peaks: Rc::new(RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(&shared)))),
         input_held: false,
         input_cancelled: false,
         band_height: layout::BAND_HEIGHT,
@@ -689,7 +691,7 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
     assert!(state.compact_bands);
     assert_eq!(
         state.sections(state.size()).bands,
-        layout::rect(8.0, 728.0, 984.0, 28.0)
+        layout::rect(8.0, 728.0, 940.0, 28.0)
     );
     assert_eq!(
         serde_json::to_vec(&state.parameters.snapshot()).expect("sound"),
@@ -975,25 +977,28 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
         },
         now,
     );
-    assert_eq!(meter.readings(now, Duration::ZERO), [None; 4]);
+    assert_eq!(meter.readings(now, Duration::ZERO), [None; 5]);
     meter.observe(
         CorrelationSnapshot {
             readings: [-0.5; 4],
             widths: [f32::NAN; 4],
-            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
+            full_band: image_control_dsp::StereoReading {
+                correlation: -0.5,
+                width: f32::NAN,
+            },
             generation: 1,
             revision: 2,
         },
         now,
     );
-    assert_eq!(meter.readings(now, Duration::ZERO), [Some(-0.5); 4]);
+    assert_eq!(meter.readings(now, Duration::ZERO), [Some(-0.5); 5]);
     assert_eq!(
         meter.readings(now + Duration::from_millis(250), Duration::ZERO),
-        [None; 4]
+        [None; 5]
     );
     assert_eq!(
         meter.readings(now + Duration::from_millis(300), Duration::from_secs(1)),
-        [Some(-0.5); 4]
+        [Some(-0.5); 5]
     );
     meter.observe(
         CorrelationSnapshot {
@@ -1005,7 +1010,7 @@ fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
         },
         now,
     );
-    assert_eq!(meter.readings(now, Duration::from_secs(1)), [None; 4]);
+    assert_eq!(meter.readings(now, Duration::from_secs(1)), [None; 5]);
 }
 
 #[test]
@@ -1259,6 +1264,191 @@ fn shown_lanes_lay_out_their_row_and_raise_the_resize_minimum() {
         Some(&Size::new(layout::MIN_SIZE.0, layout::MIN_SIZE.1))
     );
     assert!(binding.events.borrow().is_empty());
+}
+
+/// The panel persists closed by default, keeps metering while it is open, and survives reopening the editor.
+#[test]
+fn full_band_panel_toggle_persists_and_keeps_metering_while_open() {
+    let (mut state, binding) = editor();
+    let parameters = Arc::clone(&state.parameters);
+    assert!(!parameters.layout.preferences().full_band_panel_shown);
+    let _ = state.update(Message::Correlation);
+    assert!(!state.shared.correlation_enabled());
+    let rail = state.sections(state.size());
+    assert_eq!(rail.full_band.width, layout::FULL_BAND_RAIL_WIDTH);
+    let _ = state.update(Message::FullBandPanel);
+    // The default editor is wide enough, so opening the panel needs no resize.
+    assert!(binding.resizes.borrow().is_empty());
+    assert!(state.full_band_open);
+    assert!(parameters.layout.preferences().full_band_panel_shown);
+    assert!(state.shared.correlation_enabled());
+    let sections = state.sections(state.size());
+    assert_eq!(sections.full_band.width, layout::FULL_BAND_PANEL_WIDTH);
+    assert_eq!(sections.full_band.y, sections.plot.y);
+    assert_eq!(
+        sections.full_band.x + sections.full_band.width + layout::GAP,
+        state.size().width
+    );
+    assert_eq!(
+        sections.bands.x + sections.bands.width + layout::GAP,
+        sections.full_band.x
+    );
+    assert_eq!(
+        rail.bands.width - sections.bands.width,
+        layout::FULL_BAND_PANEL_WIDTH - layout::FULL_BAND_RAIL_WIDTH
+    );
+    let shared = Arc::clone(&state.shared);
+    drop(state);
+    let state = EditorState::for_host_test(Arc::clone(&parameters), Arc::clone(&shared), binding);
+    assert!(state.full_band_open);
+    drop(state);
+    let (mut state, _) = editor();
+    let _ = state.update(Message::Correlation);
+    let _ = state.update(Message::FullBandPanel);
+    let _ = state.update(Message::FullBandPanel);
+    assert!(!state.full_band_open);
+    assert!(!state.shared.correlation_enabled());
+    assert!(!state.parameters.layout.preferences().full_band_panel_shown);
+}
+
+/// Opening widens only a window narrower than the open minimum, and a refused resize keeps the rail.
+/// The resize-drag clamp follows the open panel.
+#[test]
+fn opening_the_panel_widens_narrow_windows_and_keeps_the_rail_when_refused() {
+    let narrow = Size::new(layout::MIN_SIZE.0, layout::MIN_SIZE.1);
+    let open_minimum = layout::MIN_SIZE.0 + layout::FULL_BAND_PANEL_WIDTH - layout::FULL_BAND_RAIL_WIDTH;
+    assert_eq!(layout::minimum_width(true), open_minimum);
+    assert_eq!(layout::minimum_width(false), layout::MIN_SIZE.0);
+    let (mut state, binding) = editor();
+    state.toggle_full_band_panel(narrow);
+    assert_eq!(*binding.resizes.borrow(), [Size::new(open_minimum, narrow.height)]);
+    assert!(state.full_band_open);
+    // Collapsing keeps the wider window.
+    state.toggle_full_band_panel(Size::new(open_minimum, narrow.height));
+    assert_eq!(binding.resizes.borrow().len(), 1);
+    assert!(!state.full_band_open);
+
+    let parameters = Arc::new(Parameters::new());
+    let rejecting = Rc::new(RejectingBinding::default());
+    let mut state = EditorState::for_host_test(
+        Arc::clone(&parameters),
+        image_control_dsp::Imager::new().shared(),
+        rejecting,
+    );
+    state.toggle_full_band_panel(narrow);
+    state.remember_layout();
+    assert!(!state.full_band_open);
+    assert!(!parameters.layout.preferences().full_band_panel_shown);
+
+    let (mut state, binding) = editor();
+    let _ = state.update(Message::FullBandPanel);
+    let _ = state.update(Message::ResizeStart(Point::new(992.0, 754.0)));
+    let _ = state.update(Message::Pointer(Point::new(0.0, 0.0)));
+    assert_eq!(
+        binding.resizes.borrow().last(),
+        Some(&Size::new(open_minimum, layout::MIN_SIZE.1))
+    );
+    // The open panel fits at the smallest window height.
+    let sections = layout::Sections::with_visibility(
+        Size::new(open_minimum, layout::MIN_SIZE.1),
+        layout::Visibility {
+            toolbar: true,
+            correlation: true,
+            history: true,
+            full_band_open: true,
+            ..layout::Visibility::default()
+        },
+        layout::MIN_BAND_HEIGHT,
+    );
+    assert!(sections.full_band.height >= layout::FULL_BAND_PANEL_MIN_HEIGHT);
+}
+
+/// The full-band sliders edit their parameters as single undo steps, and collapsing ends an unfinished drag.
+#[test]
+fn full_band_sliders_edit_in_undo_steps_and_collapsing_ends_their_drag() {
+    let (mut state, binding) = editor();
+    let _ = state.update(Message::FullBandPanel);
+    let width = crate::params::FULL_BAND_WIDTH_PARAMETER;
+    let before = state.parameters.get(width).expect("full-band width");
+    let _ = state.update(Message::Change(width, 0.75));
+    let _ = state.update(Message::Change(width, 0.8));
+    let _ = state.update(Message::EndGesture);
+    assert_eq!(state.parameters.get(width), Some(0.8));
+    let _ = state.update(Message::Undo);
+    assert_eq!(state.parameters.get(width).map(f64::to_bits), Some(before.to_bits()));
+    let _ = state.update(Message::Redo);
+    assert_eq!(state.parameters.get(width), Some(0.8));
+    let mid = crate::params::FULL_BAND_MID_PARAMETER;
+    let _ = state.update(Message::Change(mid, 0.25));
+    assert!(state.gesture.is_some());
+    let _ = state.update(Message::FullBandPanel);
+    assert!(state.gesture.is_none());
+    assert_eq!(binding.events.borrow().last(), Some(&(mid, None, false)));
+}
+
+/// A click on a real peak meter resets only its own held peak, and a click beside it changes nothing.
+/// The real chevron opens the panel.
+#[test]
+fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
+    let mut imager = image_control_dsp::Imager::new();
+    assert!(imager.prepare(48_000.0));
+    let shared = imager.shared();
+    shared.set_peak_metering_enabled(true);
+    imager.begin_block();
+    for _ in 0..8192 {
+        let _ = imager.process_frame([0.5, 0.25]);
+    }
+    imager.begin_block();
+    let feed = Rc::new(RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(&shared))));
+    feed.borrow_mut().advance(Instant::now());
+    let bounds = layout::rect(10.0, 200.0, 240.0, 14.0);
+    let mut element: iced::core::Element<'_, Message, Theme, ()> =
+        full_band_panel::PeakMeterWidget::new(Rc::clone(&feed), full_band_panel::PeakSignal::Mid, true).into();
+    let mut tree = iced::advanced::widget::Tree::new(&element);
+    let node = iced::advanced::layout::Node::new(bounds.size()).move_to(bounds.position());
+    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    let mut click = |point: Point| {
+        let mut messages = Vec::new();
+        element.as_widget_mut().update(
+            &mut tree,
+            &press,
+            iced::advanced::Layout::new(&node),
+            iced::mouse::Cursor::Available(point),
+            &(),
+            &mut iced::advanced::clipboard::Null,
+            &mut iced::advanced::Shell::new(&mut messages),
+            &iced::Rectangle::with_size(Size::new(4096.0, 4096.0)),
+        );
+        assert_eq!(messages.len(), 0);
+    };
+    let held = |signal| feed.borrow().meter(signal).held_peak();
+    assert!(held(full_band_panel::PeakSignal::Mid).is_some());
+    click(Point::new(100.0, 190.0));
+    assert!(held(full_band_panel::PeakSignal::Mid).is_some());
+    click(Point::new(100.0, 207.0));
+    assert_eq!(held(full_band_panel::PeakSignal::Mid), None);
+    assert!(held(full_band_panel::PeakSignal::Side).is_some());
+
+    let (mut state, _) = editor();
+    let chevron = layout::rect(968.0, 94.0, 22.0, 22.0);
+    let cursor = iced::mouse::Cursor::Available(chevron.center());
+    drive_chrome(
+        &mut state,
+        Symbol::SideChevron(false),
+        Message::FullBandPanel,
+        chevron,
+        &[
+            (
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                cursor,
+            ),
+            (
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
+                cursor,
+            ),
+        ],
+    );
+    assert!(state.full_band_open);
 }
 
 /// Hiding the lanes forgets their readings, so showing them again starts a fresh history.

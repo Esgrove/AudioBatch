@@ -28,10 +28,6 @@ mod iced_bridge;
 mod iced_executor;
 pub mod params;
 #[cfg(feature = "editor")]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "The full-band panel of the next change draws it")
-)]
 mod peak_meter;
 #[cfg(feature = "render-benchmark")]
 pub mod render_benchmark;

@@ -17,6 +17,8 @@ mod commands;
 mod controls;
 #[path = "editor_render_telemetry.rs"]
 pub mod editor_render_telemetry;
+#[path = "full_band_panel.rs"]
+mod full_band_panel;
 #[path = "history_lane.rs"]
 mod history_lane;
 #[path = "layout.rs"]
@@ -100,8 +102,11 @@ pub struct EditorState {
     toolbar_shown: bool,
     correlation_shown: bool,
     history_shown: bool,
+    full_band_open: bool,
     /// Readings the history lanes draw, shared by the lanes that advance it from their redraws.
     history: Rc<std::cell::RefCell<history_lane::HistoryFeed>>,
+    /// Mid and Side peak ballistics that the full-band panel and rail draw.
+    peaks: Rc<std::cell::RefCell<full_band_panel::PeakFeed>>,
     input_held: bool,
     input_cancelled: bool,
     band_height: f32,
@@ -203,6 +208,7 @@ pub enum Message {
     Link(usize, bool),
     Toolbar,
     Correlation,
+    FullBandPanel,
     History,
     HistorySeconds(f32),
     HistoryTraces(image_control_dsp::HistoryTraces),
@@ -275,6 +281,7 @@ impl EditorState {
         let history = Rc::new(std::cell::RefCell::new(history_lane::HistoryFeed::new(Arc::clone(
             &shared,
         ))));
+        let shared_for_peaks = Arc::clone(&shared);
         Self {
             restore_generation: parameters.restore_generation(),
             parameters,
@@ -291,7 +298,11 @@ impl EditorState {
             toolbar_shown: preferences.toolbar_shown,
             correlation_shown: preferences.correlation_shown,
             history_shown: preferences.history_shown,
+            full_band_open: preferences.full_band_panel_shown,
             history,
+            peaks: Rc::new(std::cell::RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(
+                &shared_for_peaks,
+            )))),
             input_held: false,
             input_cancelled: false,
             band_height: preferences.band_height,
@@ -354,6 +365,7 @@ impl EditorState {
             | Message::CloseSettings
             | Message::Toolbar
             | Message::Correlation
+            | Message::FullBandPanel
             | Message::History
             | Message::Settings
             | Message::Tap(_) => self.update_layout(&message),
@@ -456,6 +468,7 @@ impl EditorState {
             toolbar_shown: self.toolbar_shown,
             correlation_shown: self.correlation_shown,
             history_shown: self.history_shown,
+            full_band_panel_shown: self.full_band_open,
             compact_bands: self.compact_bands,
             band_height: self.band_height.clamp(layout::MIN_BAND_HEIGHT, 4096.0),
             spectrogram_hidden: self.spectrogram_hidden,
@@ -543,6 +556,7 @@ impl EditorState {
         self.toolbar_shown = preferences.toolbar_shown;
         self.correlation_shown = preferences.correlation_shown;
         self.history_shown = preferences.history_shown;
+        self.full_band_open = preferences.full_band_panel_shown;
         self.compact_bands = preferences.compact_bands;
         self.band_height = preferences.band_height;
         self.spectrogram_hidden = preferences.spectrogram_hidden;
@@ -631,7 +645,7 @@ impl EditorState {
         if let Some(drag) = &self.resize_drag {
             let width = (drag.size.width + pointer.x - drag.pointer.x)
                 .round()
-                .clamp(layout::MIN_SIZE.0, layout::MAX_SIZE.0);
+                .clamp(layout::minimum_width(self.full_band_open), layout::MAX_SIZE.0);
             let height = (drag.size.height + pointer.y - drag.pointer.y)
                 .round()
                 .clamp(layout::minimum_height(self.history_shown), layout::MAX_SIZE.1);
@@ -649,16 +663,24 @@ impl EditorState {
             })
     }
 
+    /// Reports whether a shown display reads the band meters, so the editor requests metering.
+    const fn metering_shown(&self) -> bool {
+        self.correlation_shown || self.history_shown || self.full_band_open
+    }
+
     /// Resolves view-only section choices against the current host-approved logical size.
     fn sections(&self, size: Size) -> layout::Sections {
         layout::Sections::with_visibility(
             size,
-            self.toolbar_shown,
-            self.correlation_shown,
-            self.history_shown,
+            layout::Visibility {
+                toolbar: self.toolbar_shown,
+                correlation: self.correlation_shown,
+                history: self.history_shown,
+                full_band_open: self.full_band_open,
+                compact: self.compact_bands,
+                hidden: self.spectrogram_hidden,
+            },
             self.band_height,
-            self.compact_bands,
-            self.spectrogram_hidden,
         )
     }
 
@@ -970,7 +992,11 @@ impl iced_program::Program for EditorProgram {
                 toolbar_shown: preferences.toolbar_shown,
                 correlation_shown: preferences.correlation_shown,
                 history_shown: preferences.history_shown,
+                full_band_open: preferences.full_band_panel_shown,
                 history: Rc::new(std::cell::RefCell::new(history_lane::HistoryFeed::new(Arc::clone(
+                    &self.shared,
+                )))),
+                peaks: Rc::new(std::cell::RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(
                     &self.shared,
                 )))),
                 input_held: false,

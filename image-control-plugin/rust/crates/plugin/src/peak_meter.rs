@@ -75,6 +75,7 @@ impl PeakBallistics {
     }
 
     /// Returns the highest peak since the last reset, in dBFS.
+    #[cfg(test)]
     pub const fn held_peak(&self) -> Option<f32> {
         self.held_peak
     }
@@ -90,26 +91,6 @@ impl PeakBallistics {
             || "-inf".into(),
             |peak| format!("{}{peak:.1}", if peak > 0.0 { "+" } else { "" }),
         )
-    }
-
-    /// Returns the accessible summary of the current level and the held peak.
-    pub fn value_text(&self) -> String {
-        if self.held_peak.is_none() {
-            return "No signal".into();
-        }
-        let current = if self.level.is_finite() {
-            format!("{:.1} dBFS", self.level)
-        } else {
-            "silent".into()
-        };
-        format!("Peak {current}, held {} dBFS", self.readout_text())
-    }
-
-    /// Forgets the level, the hold, and the held peak, as when metering stops.
-    pub fn clear(&mut self) -> PeakChange {
-        let before = *self;
-        *self = Self::new();
-        self.change_from(&before)
     }
 
     /// Advances the ballistics by real elapsed seconds and folds in the linear peak measured since the previous frame.
@@ -315,7 +296,6 @@ mod tests {
     fn the_held_peak_keeps_the_highest_peak_until_reset_and_highlights_above_zero() {
         let mut meter = PeakBallistics::new();
         assert_eq!(meter.readout_text(), "-inf");
-        assert_eq!(meter.value_text(), "No signal");
         let _ = meter.push(gain(-12.0), 0.0);
         let _ = meter.push(gain(-20.0), 0.1);
         assert_eq!(meter.readout_text(), "-12.0");
@@ -323,7 +303,6 @@ mod tests {
         let _ = meter.push(gain(1.5), 0.1);
         assert_eq!(meter.readout_text(), "+1.5");
         assert!(meter.over());
-        assert_eq!(meter.value_text(), "Peak 1.5 dBFS, held +1.5 dBFS");
         let change = meter.reset_hold();
         assert!(change.announce);
         assert_eq!(meter.held_peak(), None);
@@ -331,10 +310,7 @@ mod tests {
         let _ = meter.push(gain(-30.0), 0.1);
         assert_eq!(meter.readout_text(), "-30.0");
         let _ = meter.push(0.0, 20.0);
-        assert_eq!(meter.value_text(), "Peak silent, held -30.0 dBFS");
-        let change = meter.clear();
-        assert!(change.announce);
-        assert_eq!(meter, PeakBallistics::new());
+        assert_eq!(meter.readout_text(), "-30.0");
     }
 
     #[test]

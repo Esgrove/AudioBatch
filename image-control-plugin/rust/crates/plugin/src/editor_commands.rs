@@ -124,13 +124,12 @@ impl EditorState {
             }
             Message::Correlation => {
                 self.correlation_shown = !self.correlation_shown;
-                self.shared
-                    .set_correlation_enabled(self.correlation_shown || self.history_shown);
+                self.shared.set_correlation_enabled(self.metering_shown());
             }
+            Message::FullBandPanel => self.toggle_full_band_panel(self.size()),
             Message::History => {
                 self.history_shown = !self.history_shown;
-                self.shared
-                    .set_correlation_enabled(self.correlation_shown || self.history_shown);
+                self.shared.set_correlation_enabled(self.metering_shown());
                 // Hidden lanes forget their readings, so showing them again starts a fresh history.
                 self.history.borrow_mut().clear();
                 let size = self.size();
@@ -152,6 +151,23 @@ impl EditorState {
             }
             _ => {}
         }
+    }
+
+    /// Opens the full-band panel, widening only a window narrower than the open panel's minimum,
+    /// or collapses it to the rail, ending any edit of its sliders.
+    /// A host that refuses the wider window keeps the rail rather than overflowing the layout.
+    pub(super) fn toggle_full_band_panel(&mut self, size: iced_baseview::Size) {
+        if self.full_band_open {
+            self.finish_numeric();
+            self.end_gesture();
+        } else {
+            let minimum = layout::minimum_width(true);
+            if size.width < minimum && !self.binding.request_resize(minimum as u32, size.height as u32) {
+                return;
+            }
+        }
+        self.full_band_open = !self.full_band_open;
+        self.shared.set_correlation_enabled(self.metering_shown());
     }
 
     /// Derives modified status from the source baseline rather than serializing a stale derived flag.

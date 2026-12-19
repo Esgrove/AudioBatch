@@ -21,6 +21,8 @@ pub struct LayoutPreferences {
     pub correlation_shown: bool,
     /// User preference for showing the correlation and width history lanes, hidden by default.
     pub history_shown: bool,
+    /// User preference for opening the full-band panel instead of its rail, closed by default.
+    pub full_band_panel_shown: bool,
     /// Compact band-controls presentation without changing the retained expanded height.
     pub compact_bands: bool,
     /// Retained expanded band-controls height in logical units.
@@ -37,7 +39,7 @@ impl LayoutPreferences {
     /// Reports whether a shown display reads the band meters, so the editor requests metering.
     #[must_use]
     pub const fn metering_shown(self) -> bool {
-        self.correlation_shown || self.history_shown
+        self.correlation_shown || self.history_shown || self.full_band_panel_shown
     }
 
     /// Validates detached values before state or UI publication, without clamping or mutating them.
@@ -54,6 +56,7 @@ impl Default for LayoutPreferences {
             toolbar_shown: true,
             correlation_shown: true,
             history_shown: false,
+            full_band_panel_shown: false,
             compact_bands: false,
             band_height: DEFAULT_BAND_HEIGHT,
             spectrogram_hidden: false,
@@ -74,6 +77,7 @@ mod tests {
         assert!(preferences.toolbar_shown);
         assert!(preferences.correlation_shown);
         assert!(!preferences.history_shown);
+        assert!(!preferences.full_band_panel_shown);
         assert!(!preferences.compact_bands);
         assert_eq!(preferences.band_height.to_bits(), 304.0_f32.to_bits());
         assert!(!preferences.spectrogram_hidden);
@@ -110,6 +114,7 @@ mod tests {
             toolbar_shown: false,
             correlation_shown: false,
             history_shown: true,
+            full_band_panel_shown: true,
             compact_bands: true,
             band_height: 304.125,
             spectrogram_hidden: true,
@@ -134,6 +139,7 @@ mod tests {
             r#"{"correlation_shown":"true"}"#,
             r#"{"compact_bands":null}"#,
             r#"{"history_shown":1}"#,
+            r#"{"full_band_panel_shown":"true"}"#,
             r#"{"band_height":"304"}"#,
             r#"{"spectrogram_hidden":0}"#,
             r#"{"analysis_stopped":[]}"#,
@@ -149,13 +155,15 @@ mod tests {
 
     #[test]
     fn either_correlation_display_requests_metering() {
-        for (correlation_shown, history_shown) in [(false, false), (true, false), (false, true), (true, true)] {
+        for shown in 0..8_u8 {
+            let [correlation_shown, history_shown, full_band_panel_shown] = [1, 2, 4].map(|bit| shown & bit != 0);
             let preferences = LayoutPreferences {
                 correlation_shown,
                 history_shown,
+                full_band_panel_shown,
                 ..LayoutPreferences::default()
             };
-            assert_eq!(preferences.metering_shown(), correlation_shown || history_shown);
+            assert_eq!(preferences.metering_shown(), shown != 0);
         }
     }
 

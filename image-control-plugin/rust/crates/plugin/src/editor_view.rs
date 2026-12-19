@@ -10,11 +10,14 @@ use super::controls::{
     analysis_status_text, at, compact_text_width, control, control_button, correlation_meter, format_compact_value,
     format_frequency, format_value, parameter_input, processing_toolbar, settings,
 };
+use super::full_band_panel::{PanelLayout, PeakMeterWidget, PeakScale, PeakSignal, RailLayout};
 use super::{EditorState, Message, history_lane, layout, numeric_input, plot_message, plot_overlay, theme};
 use crate::params::{
-    BYPASS_PARAMETER, DELTA_PARAMETER, GAIN_PARAMETER, MONO_PARAMETER, band_parameter_id, parameter_spec,
+    BYPASS_PARAMETER, DELTA_PARAMETER, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER,
+    GAIN_PARAMETER, MONO_PARAMETER, band_parameter_id, parameter_spec,
 };
 use crate::spectrogram;
+use crate::stereo_history::FULL_BAND_METER;
 
 impl EditorState {
     /// Positions retained controls with the reference section bounds.
@@ -81,7 +84,104 @@ impl EditorState {
                 layout::rect(x, sections.bands.y, sections.strip_width, sections.band),
             ));
         }
+        content = content.push(at(self.full_band_panel(sections.full_band.size()), sections.full_band));
         self.with_settings(self.with_disclosures(content, size, sections).into(), size)
+    }
+
+    /// Composes the open full-band panel or its rail, with positions relative to the panel.
+    fn full_band_panel(&self, size: Size) -> Element<'_, Message> {
+        let action = if self.full_band_open {
+            "Hide full band controls"
+        } else {
+            "Show full band controls"
+        };
+        let chevron = |bounds: iced::Rectangle| {
+            at(
+                chrome_action(
+                    Chrome::new(
+                        Symbol::SideChevron(self.full_band_open),
+                        bounds.size(),
+                        Some(Message::FullBandPanel),
+                        false,
+                    ),
+                    action,
+                ),
+                bounds,
+            )
+        };
+        let meter = |signal, readout, bounds| {
+            at(
+                PeakMeterWidget::new(std::rc::Rc::clone(&self.peaks), signal, readout),
+                bounds,
+            )
+        };
+        let mut panel = Stack::new().width(Length::Fill).height(Length::Fill);
+        if !self.full_band_open {
+            let rail = RailLayout::new(size);
+            return container(
+                panel
+                    .push(chevron(rail.chevron))
+                    .push(meter(PeakSignal::Mid, false, rail.mid_meter))
+                    .push(meter(PeakSignal::Side, false, rail.side_meter))
+                    .push(at(PeakScale, rail.scale)),
+            )
+            .style(theme::panel)
+            .into();
+        }
+        let areas = PanelLayout::new(size);
+        panel = panel
+            .push(at(
+                text("Full band")
+                    .font(theme::SEMIBOLD)
+                    .size(theme::SECTION_TITLE_SIZE)
+                    .line_height(theme::LINE_HEIGHT)
+                    .height(Length::Fill)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .color(theme::GREY_SUPER_LIGHT),
+                areas.title,
+            ))
+            .push(chevron(areas.chevron));
+        let rows = [
+            (FULL_BAND_MID_PARAMETER, "Mid"),
+            (FULL_BAND_SIDE_PARAMETER, "Side"),
+            (FULL_BAND_WIDTH_PARAMETER, "Width"),
+        ];
+        for (row, (id, label)) in areas.sliders.into_iter().zip(rows) {
+            panel = panel
+                .push(at(
+                    text(label)
+                        .size(theme::LABEL_SIZE)
+                        .line_height(theme::LINE_HEIGHT)
+                        .height(Length::Fill)
+                        .align_y(iced::alignment::Vertical::Bottom)
+                        .color(theme::GREY_LIGHT),
+                    row.label,
+                ))
+                .push(at(self.parameter_slider(id, layout::VALUE_WIDTH), row.slider));
+        }
+        panel = panel
+            .push(meter(PeakSignal::Mid, true, areas.mid_meter))
+            .push(meter(PeakSignal::Side, true, areas.side_meter))
+            .push(at(PeakScale, areas.scale));
+        if let Some(bounds) = areas.correlation {
+            panel = panel.push(at(
+                correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
+                bounds,
+            ));
+        }
+        if let Some(bounds) = areas.history {
+            let display = self.shared.display_preferences();
+            panel = panel.push(at(
+                history_lane::HistoryLane::new(
+                    std::rc::Rc::clone(&self.history),
+                    FULL_BAND_METER,
+                    display.history_traces,
+                    f64::from(display.history_seconds),
+                ),
+                bounds,
+            ));
+        }
+        container(panel).style(theme::panel).into()
     }
 
     /// Composes the shader and plot guides without creating a second analysis image.
@@ -175,7 +275,7 @@ impl EditorState {
                 sections.correlation,
             ));
         }
-        let correlation_action = layout::rect((size.width - 72.0) * 0.5, sections.correlation.y - 6.0, 72.0, 20.0);
+        let correlation_action = centred_action(sections.bands, sections.correlation.y - 6.0, Size::new(72.0, 20.0));
         content = content.push(at(
             chrome_action(
                 Chrome::new(
@@ -190,7 +290,7 @@ impl EditorState {
             correlation_action,
         ));
         content = if self.history_shown {
-            let history_action = layout::rect((size.width - 72.0) * 0.5, sections.history.y - 6.0, 72.0, 20.0);
+            let history_action = centred_action(sections.bands, sections.history.y - 6.0, Size::new(72.0, 20.0));
             content.push(at(
                 chrome_action(
                     Chrome::new(
@@ -232,11 +332,10 @@ impl EditorState {
                 handle,
             ))
         };
-        let band_action = layout::rect(
-            (size.width - 48.0) * 0.5,
+        let band_action = centred_action(
+            sections.bands,
             sections.bands.y - if self.compact_bands { 12.0 } else { 6.0 },
-            48.0,
-            12.0,
+            Size::new(48.0, 12.0),
         );
         content = content.push(at(
             chrome_action(
@@ -286,6 +385,7 @@ impl EditorState {
                         self.shared.display_preferences(),
                         self.correlation_shown,
                         self.history_shown,
+                        self.full_band_open,
                         self.spectrogram_hidden,
                         self.analysis_stopped,
                         self.maximize_spectrogram,
@@ -702,6 +802,11 @@ impl EditorState {
 }
 
 /// Names custom vector actions without changing their retained focus or pointer behavior.
+/// Centres a row disclosure over the band controls, which stop short of the full-band panel or rail.
+fn centred_action(bands: iced::Rectangle, y: f32, size: Size) -> iced::Rectangle {
+    layout::rect(size.width.mul_add(-0.5, bands.center_x()), y, size.width, size.height)
+}
+
 fn chrome_action(chrome: Chrome, action: &'static str) -> Element<'static, Message> {
     tooltip(chrome, text(action).size(theme::LABEL_SIZE), tooltip::Position::Bottom).into()
 }
