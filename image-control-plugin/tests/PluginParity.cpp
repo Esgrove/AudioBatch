@@ -215,35 +215,17 @@ double readPlain(const juce::String& text, const Kind kind)
     return result;
 }
 
-/// Discovers all names once per instance, asserts a one-to-one 31-control map, and retains no nullable parameters.
-/// The C++ plugin also exposes full-band controls without a Rust counterpart,
-/// which must exist once each and stay at their neutral defaults, so they cannot change the compared sound.
+/// Discovers all names once per instance, asserts a one-to-one 34-control map, and retains no nullable parameters.
 ParameterMap mapParameters(
     const juce::AudioPluginInstance& instance,
     const std::vector<ParameterSpec>& specs,
     const bool rust
 )
 {
-    const int expected = PARAMETER_COUNT + (rust ? 0 : static_cast<int>(CPP_ONLY_PARAMETERS.size()));
     require(
-        instance.getParameters().size() == expected, fmt::format("Expected exactly {} exposed parameters", expected)
+        instance.getParameters().size() == PARAMETER_COUNT,
+        fmt::format("Expected exactly {} exposed parameters", PARAMETER_COUNT)
     );
-    if (!rust) {
-        for (const auto& extra : CPP_ONLY_PARAMETERS) {
-            int matches = 0;
-            for (const auto* parameter : instance.getParameters()) {
-                if (parameter->getName(100).toStdString() == extra.name) {
-                    const auto plain = readPlain(parameter->getCurrentValueAsText(), Kind::gain);
-                    require(
-                        std::abs(plain - extra.neutral) < 1.0e-6,
-                        fmt::format("{} is not at its neutral default", extra.name)
-                    );
-                    ++matches;
-                }
-            }
-            require(matches == 1, fmt::format("Expected one parameter named {}", extra.name));
-        }
-    }
     ParameterMap result;
     for (const auto& spec : specs) {
         const auto& name = rust ? spec.rustName : spec.cppName;

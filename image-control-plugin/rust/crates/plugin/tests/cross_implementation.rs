@@ -45,6 +45,36 @@ fn assert_recover_endpoint(report: &serde_json::Value) {
     })));
 }
 
+/// Requires every full-band workload to run, with the Rust package accepting its Width endpoint.
+fn assert_full_band_cases(report: &serde_json::Value) {
+    let cases = report["cases"].as_array().expect("case list");
+    for scenario in [
+        "full_band_gain",
+        "full_band_width_zero",
+        "full_band_active",
+        "full_band_automation",
+    ] {
+        assert!(
+            cases.iter().any(|case| case["scenario"] == scenario),
+            "missing parity scenario {scenario}"
+        );
+    }
+    assert!(cases.iter().any(|case| {
+        case["scenario"] == "full_band_width_zero"
+            && case
+                .pointer("/rust/parameters")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|parameters| {
+                    parameters.iter().any(|parameter| {
+                        parameter["parameter"] == "Full Band: Width"
+                            && parameter["requested"] == 0.0
+                            && parameter["normalized"] == 0.0
+                            && parameter["accepted"] == true
+                    })
+                })
+    }));
+}
+
 /// Runs actual packaged processing when the paired fixtures are selected and makes absent local fixtures explicit.
 #[test]
 fn packaged_plugins_match_independent_signal_contracts() {
@@ -119,6 +149,7 @@ fn packaged_plugins_match_independent_signal_contracts() {
     let report: serde_json::Value = serde_json::from_str(&text).expect("valid parity report JSON");
     assert_eq!(report["schema_version"], 1);
     assert_recover_endpoint(&report);
+    assert_full_band_cases(&report);
     assert_eq!(report["quick"], false, "integration must execute the full matrix");
     assert!(report["cases"].as_array().is_some_and(|cases| !cases.is_empty()));
     let failures: Vec<_> = report["cases"]

@@ -2,33 +2,16 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace esgrove::image_control::test
 {
-/// One exposed C++ control without a Rust counterpart, with the plain value that leaves the sound unchanged.
-struct CppOnlyParameter {
-    /// Host-visible C++ parameter name.
-    const char* name;
-    /// Plain neutral value, read back through the parameter text.
-    double neutral;
-};
-
 /// Both implementations map normalized automation onto the same Recover percentage range.
 inline constexpr double RECOVER_COMMON_MAX_PERCENT {200.0};
 /// Number of semantic sound controls, independent of either plugin's exposed host index order.
-inline constexpr int PARAMETER_COUNT {31};
-/// C++-only full-band controls, which the parity host requires at their neutral defaults: unity gains and Width.
-inline constexpr std::array<CppOnlyParameter, 3> CPP_ONLY_PARAMETERS {
-    {
-        {.name = "Full Band: Mid", .neutral = 0.0},
-        {.name = "Full Band: Side", .neutral = 0.0},
-        {.name = "Full Band: Width", .neutral = 1.0},
-    },
-};
+inline constexpr int PARAMETER_COUNT {34};
 
 /// The independently specified shared plain-unit parameter domain.
 enum class Kind : std::uint8_t { frequency, gain, width, recover, pan, toggle };

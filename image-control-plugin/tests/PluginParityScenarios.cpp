@@ -20,6 +20,9 @@ constexpr int OUTPUT_GAIN {27};
 constexpr int BYPASS {28};
 constexpr int DELTA {29};
 constexpr int MONO {30};
+constexpr int FULL_BAND_MID {31};
+constexpr int FULL_BAND_SIDE {32};
+constexpr int FULL_BAND_WIDTH {33};
 
 /// Returns the semantic band field index without using either plugin's exposed host indices.
 constexpr int bandParameter(const int band, const int field)
@@ -60,7 +63,7 @@ Scenario::Scenario(
     signal(source)
 {}
 
-/// Defines all 31 semantic controls independently of production parameter registries.
+/// Defines all 34 semantic controls independently of production parameter registries.
 std::vector<ParameterSpec> parameterSpecs()
 {
     std::vector<ParameterSpec> result;
@@ -92,8 +95,13 @@ std::vector<ParameterSpec> parameterSpecs()
     result.push_back({.cppName = "Bypass", .rustName = "Bypass", .kind = Kind::toggle, .neutral = 0.0});
     result.push_back({.cppName = "Delta", .rustName = "Delta", .kind = Kind::toggle, .neutral = 0.0});
     result.push_back({.cppName = "Mono", .rustName = "Mono", .kind = Kind::toggle, .neutral = 0.0});
+    result.push_back({.cppName = "Full Band: Mid", .rustName = "Full Band: Mid", .kind = Kind::gain, .neutral = 0.0});
+    result.push_back({.cppName = "Full Band: Side", .rustName = "Full Band: Side", .kind = Kind::gain, .neutral = 0.0});
+    result.push_back(
+        {.cppName = "Full Band: Width", .rustName = "Full Band: Width", .kind = Kind::width, .neutral = 1.0}
+    );
     if (result.size() != PARAMETER_COUNT) {
-        throw std::runtime_error("Internal semantic parameter count must be 31");
+        throw std::runtime_error("Internal semantic parameter count must be 34");
     }
     return result;
 }
@@ -196,6 +204,28 @@ std::vector<Scenario> scenarios()
           {.parameter = 5, .value = 0.2},
           {.parameter = 6, .value = 100.0},
           {.parameter = 19, .value = -35.0},},},
+        {"full_band_gain",
+         {{.parameter = FULL_BAND_MID, .value = -6.0}, {.parameter = FULL_BAND_SIDE, .value = -6.0}},
+         {},
+         Oracle::gain},
+        {"full_band_width_zero", {{.parameter = FULL_BAND_WIDTH, .value = 0.0}}, {}, Oracle::mono},
+        {"full_band_active",
+         {{.parameter = FULL_BAND_MID, .value = -3.0},
+          {.parameter = FULL_BAND_SIDE, .value = 4.0},
+          {.parameter = FULL_BAND_WIDTH, .value = 1.5},
+          {.parameter = bandParameter(1, 2), .value = 0.5},
+          {.parameter = bandParameter(2, 4), .value = -40.0},},},
+        {"full_band_automation",
+         {},
+         {{.frame = 4096,
+           .settings = {{.parameter = FULL_BAND_MID, .value = -9.0}, {.parameter = FULL_BAND_WIDTH, .value = 0.5}}},
+          {.frame = 8192,
+           .settings = {{.parameter = FULL_BAND_SIDE, .value = 6.0}, {.parameter = FULL_BAND_WIDTH, .value = 2.0}}},
+          {.frame = 12'288,
+           .settings
+           = {{.parameter = FULL_BAND_MID, .value = 0.0},
+              {.parameter = FULL_BAND_SIDE, .value = 0.0},
+              {.parameter = FULL_BAND_WIDTH, .value = 1.0},},},},},
     };
     for (auto& scenario : result) {
         if (scenario.name.starts_with("recover_") || scenario.name.ends_with("_off_recovery")) {
