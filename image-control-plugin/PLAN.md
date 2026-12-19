@@ -1,7 +1,7 @@
 # ImageControl: remaining macOS checks for the stereo history and full-band panel
 
 The per-band history lanes, the full-band Mid, Side, and Width stage,
-and the full-band inspector panel are committed on `main`, from `efe10891` to `511536e5`.
+and the full-band inspector panel are committed and pushed on `main`, from `0451db0e` to `d7b1ba06`.
 They passed every check that runs on Windows,
 except the known Windows failure `CompactLayout.InlineNamesDoNotCommitOrDismissNumericEntry`.
 The checks below need a Mac with Homebrew LLVM and Ninja.
@@ -10,12 +10,6 @@ Run them from `image-control-plugin/` unless a step says otherwise.
 Fix each failure in its own `image-control:` commit, staged with explicit paths.
 For a bug, write a test that reproduces it first.
 CI runs most of these steps too, so a green `image-control.yml` run on macOS covers the same ground.
-
-## 0. Get the commits onto the Mac
-
-The Windows checkout of `main` is 16 commits ahead of `origin/main` and 2 behind,
-so it needs the two remote commits before it can be pushed.
-Then pull `main` on the Mac.
 
 ## 1. Build and run the unit tests
 
