@@ -38,7 +38,7 @@ OPTIONS: All options are optional
 "
 
 CMAKE_FILE="$REPO/CMakeLists.txt"
-CARGO_FILE="$REPO/image-control/rust/crates/plugin/Cargo.toml"
+CARGO_FILE="$REPO/image-control-rs/crates/plugin/Cargo.toml"
 RUST_PACKAGE="image-control-plugin-rs"
 
 # Handle the options and help before checking tools or editing files.
@@ -141,7 +141,7 @@ commit_versions() {
         tags+=("image-control-v$CPP_VERSION")
     fi
     if [ "$BUMP_RUST" = true ]; then
-        version_files+=(plugins/image-control/rust/crates/plugin/Cargo.toml Cargo.lock)
+        version_files+=(plugins/image-control-rs/crates/plugin/Cargo.toml Cargo.lock)
         if [ "$BUMP_CPP" = true ]; then
             summary="$summary, Rust version $RUST_VERSION"
         else

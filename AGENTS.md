@@ -72,11 +72,11 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
 - `build.sh`, `install.sh`, `format.sh`, and `lint.sh` run the scripts of the same name in both applications,
 or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
 Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the ImageControl script after both applications.
-`install.sh` then runs `plugins/image-control/rust/install.sh`, including with `--cli-only`.
+`install.sh` then runs `plugins/image-control-rs/install.sh`, including with `--cli-only`.
 A `plugins` first argument, or its `image-control` alias,
 runs only the plugin scripts, both C++ and Rust for `install.sh`.
 `install.sh plugins` does not forward root installer options,
-so run `plugins/install.sh` or `plugins/image-control/rust/install.sh` directly for plugin-specific options.
+so run `plugins/install.sh` or `plugins/image-control-rs/install.sh` directly for plugin-specific options.
 `format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
 runs ruff on the Python scripts through uv,
 and formats tracked and non-ignored new JSON files with jq using two-space indentation.
@@ -146,7 +146,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   `plugins/build.sh` builds it with the JUCE submodule in `cpp/JUCE`,
   and runs its GoogleTest unit tests with `--test`.
   `plugins/install.sh` builds it with `build.sh` and installs it into the plugin folders.
-  `plugins/image-control/rust/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
+  `plugins/image-control-rs/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
   with shared processing in `crates/dsp` and packaging in `crates/xtask`, all in the root Cargo workspace.
   Its scripts run from that directory and produce `ImageControl RS`, without replacing C++ `ImageControl`.
   `plugins/format.sh` formats it,

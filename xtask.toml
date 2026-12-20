@@ -824,8 +824,8 @@ scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [
-  { argv = ["bash", "format.sh", "--check"], cwd = "plugins/image-control/rust" },
-  { argv = ["bash", "lint.sh", "--check"], cwd = "plugins/image-control/rust" },
+  { argv = ["bash", "format.sh", "--check"], cwd = "plugins/image-control-rs" },
+  { argv = ["bash", "lint.sh", "--check"], cwd = "plugins/image-control-rs" },
 ]
 
 [tasks.image-control-rust-test]
@@ -834,4 +834,4 @@ priority = 4
 scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [{ argv = ["bash", "test.sh"], cwd = "plugins/image-control/rust" }]
+commands = [{ argv = ["bash", "test.sh"], cwd = "plugins/image-control-rs" }]

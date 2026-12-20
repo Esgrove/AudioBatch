@@ -73,7 +73,7 @@ and the main workspace crates inherit them with `.workspace = true`.
 AudioBatch dependency versions remain in its `[workspace.dependencies]` table.
 ImageControl reuses shared entries but declares plugin-only dependencies in its own crate manifests.
 The application and primary ImageControl crates share the root lockfile and `rust/target` artifact directory.
-ImageControl's own VST3/Iced adapter lives in `plugins/image-control/rust/crates/plugin` and uses no GPUI patches.
+ImageControl's own VST3/Iced adapter lives in `plugins/image-control-rs/crates/plugin` and uses no GPUI patches.
 The excluded `fuzz/` workspace declares its own dependencies.
 Write ordinary versions as full `major.minor.patch` versions, so compatible updates are picked up.
 Possible breaking changes are not a reason to add an exact pin.

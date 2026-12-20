@@ -26,21 +26,21 @@ Read the architecture section of the area you change before changing DSP, state,
 
 ## Rust experiment
 
-`image-control/rust/` contains one independent DSP/editor implementation in the repository-root Cargo workspace.
+`image-control-rs/` contains one independent DSP/editor implementation in the repository-root Cargo workspace.
 It exports VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
-`image-control/rust/crates/dsp` owns framework-independent processing,
-`image-control/rust/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
-and `image-control/rust/crates/xtask` the bundler.
-`image-control/rust/au/` owns the native AU build and isolated qualification host.
-The AU component calls Rust through the versioned table in `image-control/rust/crates/plugin/src/au.rs`,
+`image-control-rs/crates/dsp` owns framework-independent processing,
+`image-control-rs/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
+and `image-control-rs/crates/xtask` the bundler.
+`image-control-rs/au/` owns the native AU build and isolated qualification host.
+The AU component calls Rust through the versioned table in `image-control-rs/crates/plugin/src/au.rs`,
 with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
-Keep that table and `image-control/rust/au/include/ImageControlAUTable.h` in lockstep,
+Keep that table and `image-control-rs/au/include/ImageControlAUTable.h` in lockstep,
 and bump its version on any layout change.
 Do not generalize VST3 or CLAP realtime evidence to the AU.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.
-Run `build.sh`, `test.sh`, `lint.sh --check`, and `format.sh --check` from `image-control/rust/` for this experiment.
+Run `build.sh`, `test.sh`, `lint.sh --check`, and `format.sh --check` from `image-control-rs/` for this experiment.
 Use root Rust lints and formatting, narrow documented unsafe ABI boundaries, and the plugin realtime contracts below.
 For all Rust plugin code, including test helpers, benchmarks, and examples,
 return domain-specific structs with named fields for values with distinct meanings instead of raw tuples,
@@ -52,9 +52,8 @@ and tuples required by external traits when their positional meaning is clear.
 Preserve external interfaces and serialized formats when improving internal return types.
 Treat Rust state/class identities separately from the C++ persistence contracts.
 Cross-implementation state migration is not implied.
-The evaluation
-and remaining platform/lifecycle gates are documented in
-[`image-control/rust/docs/rust-evaluation.md`](image-control/rust/docs/rust-evaluation.md).
+The evaluation and remaining platform/lifecycle gates are documented in
+[`image-control-rs/docs/rust-evaluation.md`](image-control-rs/docs/rust-evaluation.md).
 The C++-specific organization, JUCE, and OpenGL instructions below apply to the C++ implementation.
 
 ## Layout
@@ -405,7 +404,7 @@ It requires both installed formats, so it is not a routine check.
 ## Formatting
 
 - After changing any C++ source or header, run `clang-format -i --style=file` on each changed file.
-- After changing Rust code under `image-control/rust/`, run `rsorder --fix` on it,
+- After changing Rust code under `image-control-rs/`, run `rsorder --fix` on it,
   which moves its items into the order that `../rust/AGENTS.md` describes.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
@@ -461,7 +460,7 @@ Example:
   Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
 - `bump-version.sh` bumps the C++ version in `CMakeLists.txt`
-  and the Rust version in `image-control/rust/crates/plugin/Cargo.toml`,
+  and the Rust version in `image-control-rs/crates/plugin/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
   `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
 - `CLAUDE.md` is a symlink to this file. Only edit `AGENTS.md` directly.

@@ -84,7 +84,7 @@ The C++ script also covers the test plugin that both applications load.
 The format scripts can skip optional tools such as shfmt and slb when absent.
 Record those omissions explicitly.
 From the repository root, run `slb` over the whole repository, including `.agents/`,
-and `rsorder rust plugins/image-control/rust` for the Rust item order and documentation warnings.
+and `rsorder rust plugins/image-control-rs` for the Rust item order and documentation warnings.
 In fix mode, run `rsorder --fix` and `slb --fix` with the same paths instead, which also list what they cannot fix.
 From the repository root, run `uv run --frozen ruff format --check`, `uv run --frozen ruff check`,
 and `uv run --frozen ty check` for Python.
@@ -218,7 +218,7 @@ and `./coverage.sh --lcov`.
 Then run `./lint.sh --check` on either platform.
 Run lint after the macOS real-time build so it can include RTSan-only sources.
 
-From `plugins/image-control/rust/`, run `./format.sh --check` and `./lint.sh --check`,
+From `plugins/image-control-rs/`, run `./format.sh --check` and `./lint.sh --check`,
 then `./build.sh --debug --test --validate`, `./test.sh`, `./build.sh --test --validate`, and `./test.sh` again.
 With the C++ Release build and its `ImageControlParity` target available,
 run `./parity.sh` with `--cpp` and `--executable` to compare both packaged implementations.

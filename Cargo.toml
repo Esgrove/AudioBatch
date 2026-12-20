@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "plugins/image-control/rust/crates/*"]
+members = ["rust/crates/*", "plugins/image-control-rs/crates/*"]
 # The application and plugin crates, without the xtask task runner, which is repository tooling.
 default-members = [
   "rust/crates/build-info",
@@ -15,8 +15,8 @@ default-members = [
   "rust/crates/test-fixtures",
   "rust/crates/test-plugin",
   "rust/crates/vst3-host",
-  "plugins/image-control/rust/crates/dsp",
-  "plugins/image-control/rust/crates/plugin",
+  "plugins/image-control-rs/crates/dsp",
+  "plugins/image-control-rs/crates/plugin",
 ]
 # Nightly fuzz targets keep their own dependency graph and toolchain.
 exclude = ["rust/fuzz"]

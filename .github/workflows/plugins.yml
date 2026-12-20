@@ -247,56 +247,56 @@ jobs:
         id: validator
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: test -x "$IMAGE_CONTROL_PLUGINVAL"
 
       - name: Check Rust formatting
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./format.sh --check
 
       - name: Check Rust lints
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./lint.sh --check
 
       - name: Check Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: cargo check -p image-control-plugin-rs --no-default-features
 
       - name: Test Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs --no-default-features --lib
 
       - name: Build and test Debug Rust VST3, CLAP, and macOS AU
         id: rust_debug
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./build.sh --debug --test --validate
 
       - name: Check Debug Rust packaged-format contracts
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./test.sh
 
       - name: Test Debug Rust CLAP host
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs --example clap_host
 
       - name: Check Debug Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -315,25 +315,25 @@ jobs:
         id: rust_release
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./build.sh --test --validate
 
       - name: Check Release Rust packaged-format contracts
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./test.sh
 
       - name: Test Release Rust CLAP host
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs --release --example clap_host
 
       - name: Check Release Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --release --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -341,7 +341,7 @@ jobs:
       - name: Check Release Rust VST3 editor reentry
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example editor_reentry -- --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.vst3"
@@ -350,7 +350,7 @@ jobs:
       - name: Gate Release Rust VST3 with pinned pluginval strictness 10
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           "$IMAGE_CONTROL_PLUGINVAL" validate --strictness-level 10 \
@@ -359,7 +359,7 @@ jobs:
       - name: Qualify native Rust CLAP editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_editor -- --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -367,7 +367,7 @@ jobs:
       - name: Qualify native Rust AU editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           repository="$(git rev-parse --show-toplevel)"
           architecture="$(uname -m)"
@@ -377,7 +377,7 @@ jobs:
       - name: Install and validate the Rust Audio Unit
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           ./install.sh --no-build --validate
@@ -395,7 +395,7 @@ jobs:
         id: parity
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: |
           repository="$(git rev-parse --show-toplevel)"
           parity="$repository/plugins/cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
@@ -558,33 +558,33 @@ jobs:
       - name: Check Rust scalar and admission contracts under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/image-control-miri-target
         run: ./test.sh --miri
 
       - name: Release Rust Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: rm -rf "$RUNNER_TEMP/image-control-miri-target"
 
       # Each packaged format has its own detector controls, callback evidence, and bounded required step.
       - name: Build and require clean Rust VST3 callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./rtsan.sh --format vst3
 
       - name: Build and require clean Rust CLAP callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./rtsan.sh --format clap
 
       - name: Build and require clean Rust AU callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./rtsan.sh --format au
 
       - name: Upload Rust sanitizer evidence
@@ -593,7 +593,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: image-control-rust-realtime
-          path: plugins/image-control/rust/target/rtsan-own/artifacts
+          path: plugins/image-control-rs/target/rtsan-own/artifacts
           if-no-files-found: error
 
       - name: Install Rust license audit tool
@@ -607,5 +607,5 @@ jobs:
       - name: Audit Rust dependency licenses
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cargo_deny.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: plugins/image-control/rust
+        working-directory: plugins/image-control-rs
         run: ./test.sh --licenses

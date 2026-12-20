@@ -537,7 +537,7 @@ cargo run --release -p image-control-xtask -- bundle image-control-plugin-rs \
   --release --no-build --format vst3
 cpp="$PWD/plugins/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
 rust="$PWD/rust/target/release/examples/render_benchmark"
-evidence="$PWD/plugins/image-control/rust/target"
+evidence="$PWD/plugins/image-control-rs/target"
 uv run --script plugins/image-control/benchmarks/render_benchmark.py \
   --cpp "$cpp" --rust "$rust" --no-build --artifacts "$evidence/render-new" \
   --runs 3 --frames 240 --warmup 32 --size 1280x720 --size 2560x1440 \
