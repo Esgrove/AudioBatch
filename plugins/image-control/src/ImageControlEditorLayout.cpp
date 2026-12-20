@@ -6,10 +6,10 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
-#include "ui/ProcessingToolbar.h"
 #include "ui/StereoHistoryLane.h"
 
 #include <algorithm>
@@ -114,7 +114,7 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     constexpr int groupGapCount {6};
     constexpr int iconGapCount {2};
     constexpr int minimumGap {2};
-    constexpr int presetGap {PROCESSING_TOOLBAR_CONTROL_GAP};
+    constexpr int presetGap {plugin_shared::PROCESSING_TOOLBAR_CONTROL_GAP};
     constexpr int preferredButtonWidth {60};
     constexpr int preferredTapWidth {42};
     constexpr int preferredIdentityWidth {TITLE_WIDTH + 8};
@@ -130,7 +130,7 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     // Inline packing spends the disclosure's entire allocation on the preset group and keeps the output usable.
     constexpr int inlineMinimumWidth {
         preferredWidth - ICON_BUTTON_WIDTH - ICON_BUTTON_GAP - GAP + presetGap * 2
-            + PROCESSING_TOOLBAR_INLINE_MIN_WIDTH,
+            + plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH,
     };
     processingToolbarInline = header.getWidth() >= inlineMinimumWidth;
     // Revealing and resizing the toolbar can move focus before the disclosure's empty bounds are applied.
@@ -164,7 +164,7 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
         : header.getWidth() - sum(identityWidths) - fixedIconWidth - sum(tapWidths) - sum(buttonWidths)
             - sum(outputLabelWidths) - sum(groupGaps) - sum(iconGaps);
     const int inlinePresetSpace
-        = PROCESSING_TOOLBAR_INLINE_MIN_WIDTH + inlineExtraWidth - (outputWidth - OUTPUT_SLIDER_WIDTH);
+        = plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH + inlineExtraWidth - (outputWidth - OUTPUT_SLIDER_WIDTH);
     int headerX = header.getX();
     const auto takeHeader = [&headerX, &header](const int width) {
         const int left = headerX;
@@ -178,7 +178,7 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     postButton.setBounds(takeHeader(tapWidths.at(1)).reduced(0, BUTTON_INSET));
     // Split space beyond the preset selector's cap around the history/preset group.
     const int inlineSpareSpace
-        = processingToolbarInline ? std::max(0, inlinePresetSpace - PROCESSING_TOOLBAR_MAX_WIDTH) : 0;
+        = processingToolbarInline ? std::max(0, inlinePresetSpace - plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH) : 0;
     const int leadingSpareSpace = inlineSpareSpace / 2;
     headerX += groupGaps.at(1) + leadingSpareSpace;
     undoButton.setBounds(takeHeader(ICON_BUTTON_WIDTH).reduced(0, BUTTON_INSET));
@@ -193,7 +193,10 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     if (processingToolbarInline) {
         headerX += presetGap;
         processingToolbar.setBounds(
-            headerX, header.getY(), std::min(inlinePresetSpace, PROCESSING_TOOLBAR_MAX_WIDTH), header.getHeight()
+            headerX,
+            header.getY(),
+            std::min(inlinePresetSpace, plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH),
+            header.getHeight()
         );
         headerX += processingToolbar.getWidth() + presetGap + inlineSpareSpace - leadingSpareSpace;
     } else {
@@ -230,7 +233,7 @@ void ImageControlEditor::resized()
     area.removeFromTop(GAP);
     if (!processingToolbarInline) {
         if (processingToolbarShown) {
-            processingToolbar.setBounds(area.removeFromTop(PROCESSING_TOOLBAR_HEIGHT));
+            processingToolbar.setBounds(area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT));
             area.removeFromTop(GAP);
         } else {
             processingToolbar.setBounds({});
@@ -374,7 +377,7 @@ void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> b
 int ImageControlEditor::compactHeight() const
 {
     const int top = HEADER_HEIGHT + GAP * 2
-        + (processingToolbarShown && !processingToolbarInline ? PROCESSING_TOOLBAR_HEIGHT + GAP : 0);
+        + (processingToolbarShown && !processingToolbarInline ? plugin_shared::PROCESSING_TOOLBAR_HEIGHT + GAP : 0);
     const int rows = RESTORE_HANDLE_HEIGHT + GAP
         + (compactBandControls ? BAND_STRIP_COMPACT_HEIGHT : std::max(bandSectionHeight, BAND_STRIP_MIN_HEIGHT))
         + meterRowsHeight();

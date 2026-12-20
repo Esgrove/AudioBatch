@@ -11,13 +11,13 @@
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
-#include "ui/HistoryAttachments.h"
-#include "ui/ProcessingToolbar.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -142,7 +142,7 @@ private:
     /// The look and feel of every control, set on the editor and cleared before it is destroyed.
     plugin_shared::PluginLookAndFeel lookAndFeel;
     /// Local editing commands and the plugin-owned preset library.
-    ProcessingToolbar processingToolbar;
+    plugin_shared::ProcessingToolbar processingToolbar;
     /// The spatial spectrogram's box, axes, and overlays.
     SpatialSpectrogramView spectrogram;
     /// The OpenGL context attached to the editor or the spectrogram, detached when the editor goes away.
@@ -191,13 +191,13 @@ private:
     plugin_shared::ControlSlider outputSlider;
 
     /// Binds the bypass button to its parameter.
-    std::unique_ptr<HistoryButtonAttachment> bypassAttachment;
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> bypassAttachment;
     /// Binds the delta button to its parameter.
-    std::unique_ptr<HistoryButtonAttachment> deltaAttachment;
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> deltaAttachment;
     /// Binds the mono button to its parameter.
-    std::unique_ptr<HistoryButtonAttachment> monoAttachment;
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> monoAttachment;
     /// Binds the output gain slider to its parameter.
-    std::unique_ptr<HistorySliderAttachment> outputAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> outputAttachment;
     /// The controls of each band.
     std::array<std::unique_ptr<BandStrip>, BAND_COUNT> bandStrips;
     /// Independent read-only meter row aligned with the four band strips.

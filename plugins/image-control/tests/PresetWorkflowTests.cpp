@@ -3,9 +3,9 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/ProcessingToolbarContent.h"
 #include "tests/PresetWorkflowTestSupport.h"
-#include "ui/ProcessingToolbar.h"
-#include "ui/ProcessingToolbarContent.h"
 
 #include <gtest/gtest.h>
 
@@ -43,41 +43,47 @@ TEST_F(PresetWorkflowTest, PresetMenuOrdersCommandsAndReflectsSaveAdmission)
     EXPECT_EQ(actual, expected);
     for (const auto action :
          {
-             PresetMenuAction::update,
-             PresetMenuAction::rename,
-             PresetMenuAction::remove,
-             PresetMenuAction::exportPreset,
-             PresetMenuAction::reconnect,
+             plugin_shared::PresetMenuAction::update,
+             plugin_shared::PresetMenuAction::rename,
+             plugin_shared::PresetMenuAction::remove,
+             plugin_shared::PresetMenuAction::exportPreset,
+             plugin_shared::PresetMenuAction::reconnect,
          })
     {
         expectPresetMenuEnabled(*toolbar, action, false);
     }
-    for (const auto action : {PresetMenuAction::saveAs, PresetMenuAction::importPreset, PresetMenuAction::refresh}) {
+    for (const auto action :
+         {
+             plugin_shared::PresetMenuAction::saveAs,
+             plugin_shared::PresetMenuAction::importPreset,
+             plugin_shared::PresetMenuAction::refresh,
+         })
+    {
         expectPresetMenuEnabled(*toolbar, action, true);
     }
     saveAndLoad();
     toolbar->refresh();
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, false);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, false);
     for (const auto action :
          {
-             PresetMenuAction::rename,
-             PresetMenuAction::remove,
-             PresetMenuAction::exportPreset,
-             PresetMenuAction::reconnect,
+             plugin_shared::PresetMenuAction::rename,
+             plugin_shared::PresetMenuAction::remove,
+             plugin_shared::PresetMenuAction::exportPreset,
+             plugin_shared::PresetMenuAction::reconnect,
          })
     {
         expectPresetMenuEnabled(*toolbar, action, true);
     }
     setOutput(-6.0F);
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, true);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, true);
     processor.getHistory().beginEdit("Active gesture");
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, false);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, false);
     processor.getHistory().endEdit();
     restore();
     toolbar->refresh();
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, false);
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::rename, false);
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::reconnect, true);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, false);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::rename, false);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::reconnect, true);
 }
 
 /// Refresh reconciles accessible A/B toggles against the processor without recalling sound or recording history.
@@ -216,14 +222,14 @@ TEST_F(PresetWorkflowTest, ImmediateSaveUsesLatestInlineTextBeforeTextChangeDisp
     const auto preset = saveAndLoad();
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::rename);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::rename);
     auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
     ASSERT_TRUE(input->isVisible());
     input->setText("Rapid inline rename");
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).draft(), preset.name);
     EXPECT_TRUE(PresetWorkflowTestAccess(*toolbar).canSave());
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     EXPECT_EQ(provenance().name, "Rapid inline rename");
     EXPECT_EQ(selection().id, preset.id);
@@ -243,7 +249,7 @@ TEST_F(PresetWorkflowTest, ImmediateSaveAsReturnUsesLatestTextBeforeTextChangeDi
     const auto preset = saveAndLoad();
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
     ASSERT_TRUE(input->isVisible());
@@ -270,7 +276,7 @@ TEST_F(PresetWorkflowTest, ImmediateF2PreservesRawTextAndSaveAsIntent)
     const auto preset = saveAndLoad();
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     auto& selector = PresetWorkflowTestAccess(*toolbar).selector();
     auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
@@ -338,13 +344,13 @@ TEST_F(PresetWorkflowTest, SaveAsEnterCreatesCopyAndEscapeDoesNotWrite)
     setOutput(-6.0F);
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     enterName("Cancelled copy");
     cancelName();
     EXPECT_EQ(selection().fingerprint, preset.fingerprint);
     EXPECT_TRUE(sameProcessingState(provenance().baseline, preset.snapshot));
     EXPECT_TRUE(sameProcessingState(processor.getSoundSnapshot(), sound));
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     const auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
     EXPECT_EQ(input->getText(), preset.name);
@@ -393,7 +399,7 @@ TEST_F(PresetWorkflowTest, TypedLibraryNameNeverRecallsSoundOrChangesBinding)
     EXPECT_EQ(processor.getHistory().canUndo(), couldUndo);
     EXPECT_EQ(selector.getText(), other->name + " *");
     EXPECT_TRUE(PresetWorkflowTestAccess(*toolbar).canSave());
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, true);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, true);
     EXPECT_TRUE(selector.keyPressed(juce::KeyPress(juce::KeyPress::F2Key)));
     cancelName();
     EXPECT_EQ(selector.getText(), preset.name);
@@ -405,16 +411,18 @@ TEST_F(PresetWorkflowTest, ScanAndLayoutRefreshPreserveInlineDraftAndCaret)
 {
     const auto preset = saveAndLoad();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::rename);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::rename);
     enterName("Draft survives refresh");
     auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
     input->setHighlightedRegion(juce::Range<int>(2, 7));
     const auto highlighted = input->getHighlightedRegion();
     const auto caret = input->getCaretPosition();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::refresh);
-    for (const int width : {PROCESSING_TOOLBAR_INLINE_MIN_WIDTH, PROCESSING_TOOLBAR_MAX_WIDTH, 744}) {
-        toolbar->setSize(width, PROCESSING_TOOLBAR_HEIGHT);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::refresh);
+    for (const int width :
+         {plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH, plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH, 744})
+    {
+        toolbar->setSize(width, plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
         toolbar->refresh();
         EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).nameInput(), input);
         EXPECT_TRUE(input->isVisible());
@@ -440,12 +448,12 @@ TEST_F(PresetWorkflowTest, NameCollisionKeepsRenameAndSaveAsDraftsWithoutPopup)
     const auto other = library.saveAs("Occupied name", preset.snapshot);
     ASSERT_TRUE(other);
     openToolbar();
-    for (const auto action : {PresetMenuAction::rename, PresetMenuAction::saveAs}) {
+    for (const auto action : {plugin_shared::PresetMenuAction::rename, plugin_shared::PresetMenuAction::saveAs}) {
         PresetWorkflowTestAccess(*toolbar).action(action);
         enterName("OCCUPIED NAME");
-        if (action == PresetMenuAction::rename) {
+        if (action == plugin_shared::PresetMenuAction::rename) {
             acceptName();
-            PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+            PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
         } else {
             acceptName();
         }
@@ -485,14 +493,14 @@ TEST_F(PresetWorkflowTest, StateTransitionsCancelInlineDrafts)
     const auto other = library.saveAs("Other recall target", otherSound);
     ASSERT_TRUE(other);
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::rename);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::rename);
     enterName("Must not cross restore");
     restore();
     toolbar->refresh();
     EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).hasDraft());
     EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).selector().isNameEditing());
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).selector().getText(), preset.name);
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     enterName("Must not cross slots");
     ASSERT_TRUE(processor.selectComparisonSlot(1));
     toolbar->refresh();
@@ -501,7 +509,7 @@ TEST_F(PresetWorkflowTest, StateTransitionsCancelInlineDrafts)
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).selector().getText(), "Unsaved");
     ASSERT_TRUE(processor.selectComparisonSlot(0));
     toolbar->refresh();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     enterName("Must not cross recall");
     auto& selector = PresetWorkflowTestAccess(*toolbar).selector();
     int target = 0;
@@ -525,7 +533,7 @@ TEST_F(PresetWorkflowTest, StateTransitionsCancelInlineDrafts)
 /// Ordinary plugin construction keeps dialogs visible, independently of neighboring non-rendering test instances.
 TEST_F(PresetWorkflowTest, DialogVisibilityIsAnExplicitPerInstancePolicy)
 {
-    ProcessingToolbar production(processor, directory);
+    plugin_shared::ProcessingToolbar production(processor, directory);
     EXPECT_TRUE(PresetWorkflowTestAccess(production).usesVisibleDialogs());
     openToolbar();
     EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).usesVisibleDialogs());
@@ -563,7 +571,7 @@ TEST_F(PresetWorkflowTest, RemainingPresetConfirmationsAreNonRenderingInWorkflow
 {
     saveAndLoad();
     openToolbar();
-    for (const auto action : {PresetMenuAction::remove, PresetMenuAction::reconnect}) {
+    for (const auto action : {plugin_shared::PresetMenuAction::remove, plugin_shared::PresetMenuAction::reconnect}) {
         PresetWorkflowTestAccess(*toolbar).action(action);
         auto* current = PresetWorkflowTestAccess(*toolbar).dialog();
         ASSERT_NE(current, nullptr);
@@ -586,7 +594,7 @@ TEST_F(PresetWorkflowTest, PeerlessDialogCompletionIsCancelledOnToolbarDestructi
 {
     const auto preset = saveAndLoad();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::remove);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::remove);
     const juce::Component::SafePointer<juce::AlertWindow> pending(PresetWorkflowTestAccess(*toolbar).dialog());
     ASSERT_NE(pending, nullptr);
     auto* accept = pending->getButton(0);
@@ -632,10 +640,10 @@ TEST_F(PresetWorkflowTest, InlineRenameAfterReconnectionSavesCurrentSoundAndBase
     const auto updated = library.update(preset, changed);
     ASSERT_TRUE(updated);
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::reconnect);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::reconnect);
     acceptDialog();
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::rename);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::rename);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     enterName("Renamed identity");
     acceptName();
@@ -648,7 +656,7 @@ TEST_F(PresetWorkflowTest, InlineRenameAfterReconnectionSavesCurrentSoundAndBase
     EXPECT_TRUE(PresetWorkflowTestAccess(*toolbar).canSave());
     setOutput(-3.0F);
     const auto sound = processor.getSoundSnapshot();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     ASSERT_TRUE(processor.getPresetProvenance());
@@ -674,10 +682,10 @@ TEST_F(PresetWorkflowTest, InlineRenameAfterReconnectionSavesCurrentSoundAndBase
 TEST_F(PresetWorkflowTest, InvalidNameRemainsInlineUntilCorrected)
 {
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     enterName("../invalid");
     EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).canSave());
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::update, false);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::update, false);
     acceptName();
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     EXPECT_TRUE(PresetWorkflowTestAccess(*toolbar).selector().isNameEditing());

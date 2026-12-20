@@ -2,8 +2,8 @@
 
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ProcessingToolbarContent.h"
 #include "tests/PresetWorkflowTestSupport.h"
-#include "ui/ProcessingToolbarContent.h"
 
 #include <gtest/gtest.h>
 
@@ -19,7 +19,7 @@ TEST_F(PresetWorkflowTest, SaveBeforeRefreshAfterHostRestoreCannotWriteOrBindSta
 {
     const auto preset = saveAndLoad();
     openToolbar();
-    for (const auto action : {PresetMenuAction::rename, PresetMenuAction::saveAs}) {
+    for (const auto action : {plugin_shared::PresetMenuAction::rename, plugin_shared::PresetMenuAction::saveAs}) {
         SCOPED_TRACE(static_cast<int>(action));
         ASSERT_TRUE(processor.loadUserPreset(preset, processor.getHistory().generation(), 0));
         toolbar->refresh();
@@ -30,7 +30,7 @@ TEST_F(PresetWorkflowTest, SaveBeforeRefreshAfterHostRestoreCannotWriteOrBindSta
         ASSERT_FALSE(processor.getSelectedUserPreset());
         ASSERT_TRUE(PresetWorkflowTestAccess(*toolbar).hasDraft());
         EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).canSave());
-        PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+        PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
         EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).busy());
         EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).hasDraft());
         EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).selector().isNameEditing());
@@ -68,7 +68,7 @@ TEST_F(PresetWorkflowTest, RestoredNameAndBaselineRemainVisibleWithoutBindingOrL
     EXPECT_TRUE(selector.getTooltip().contains("Unlinked"));
     EXPECT_TRUE(sameProcessingState(provenance().baseline, preset.snapshot));
     EXPECT_FALSE(processor.getSelectedUserPreset());
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::saveAs);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::saveAs);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     const auto* input = PresetWorkflowTestAccess(*toolbar).nameInput();
     ASSERT_NE(input, nullptr);
@@ -85,8 +85,8 @@ TEST_F(PresetWorkflowTest, LibraryWarningsAndProgressNeverHideModifiedSoundStatu
     auto& selector = PresetWorkflowTestAccess(*toolbar).selector();
     EXPECT_EQ(selector.getText(), preset.name + " *");
     EXPECT_TRUE(selector.getTooltip().contains("1 invalid"));
-    expectPresetMenuEnabled(*toolbar, PresetMenuAction::issues, true);
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::refresh);
+    expectPresetMenuEnabled(*toolbar, plugin_shared::PresetMenuAction::issues, true);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::refresh);
     EXPECT_TRUE(selector.getTooltip().contains("Scanning..."));
     EXPECT_EQ(selector.getText(), preset.name + " *");
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
@@ -120,7 +120,7 @@ TEST_F(PresetWorkflowTest, ExplicitUuidReconnectionBindsFreshRevisionWithoutLoad
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
     EXPECT_FALSE(processor.getSelectedUserPreset());
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::reconnect);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::reconnect);
     EXPECT_FALSE(processor.getSelectedUserPreset());
     const auto* confirmation = PresetWorkflowTestAccess(*toolbar).dialog();
     ASSERT_NE(confirmation, nullptr);
@@ -145,7 +145,7 @@ TEST_F(PresetWorkflowTest, SameNameDifferentUuidCannotReconnect)
     ASSERT_TRUE(replacement);
     ASSERT_NE(replacement->id, preset.id);
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::reconnect);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::reconnect);
     ASSERT_NE(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog()->getNumButtons(), 1);
     EXPECT_FALSE(processor.getSelectedUserPreset());
@@ -157,7 +157,7 @@ TEST_F(PresetWorkflowTest, ReconnectionChecksExactRevisionAgainAfterConfirmation
     const auto preset = saveAndLoad();
     restore();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::reconnect);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::reconnect);
     ASSERT_NE(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     ASSERT_TRUE(library.update(preset, preset.snapshot));
     acceptDialog();
@@ -175,12 +175,12 @@ TEST_F(PresetWorkflowTest, SaveRejectsChangedRevisionAndKeepsNameDraftInline)
     const auto preset = saveAndLoad("Explicit save target");
     setOutput(-6.0F);
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::rename);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::rename);
     enterName("Pending renamed target");
     acceptName();
     const auto external = library.update(preset, preset.snapshot);
     ASSERT_TRUE(external);
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     const auto current = library.load(*external);
@@ -207,7 +207,7 @@ TEST_F(PresetWorkflowTest, DirectSaveCapturesNewBaselineAndUndoDoesNotRewindIt)
     ASSERT_TRUE(processor.loadSoundSnapshot(sound, "Local sound change"));
     const auto savedSound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::update);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::update);
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     ASSERT_TRUE(processor.getSelectedUserPreset());
@@ -227,7 +227,7 @@ TEST_F(PresetWorkflowTest, DeleteDetachesFileButRetainsPersistentNameAndLatestBa
     setOutput(-6.0F);
     const auto sound = processor.getSoundSnapshot();
     openToolbar();
-    PresetWorkflowTestAccess(*toolbar).action(PresetMenuAction::remove);
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::remove);
     acceptDialog();
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     EXPECT_FALSE(preset.file.exists());
@@ -243,7 +243,7 @@ TEST_F(PresetWorkflowTest, StaleCompletionsCannotReplaceRestoredSlotsOrNewerBase
 {
     const auto preset = saveAndLoad();
     openToolbar();
-    const auto request = PresetWorkflowTestAccess(*toolbar).request(PresetOperation::update);
+    const auto request = PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::update);
     auto modified = preset;
     modified.name = "Stale result";
     modified.snapshot.at(OUTPUT_GAIN_ID) = -12.0F;
@@ -251,17 +251,17 @@ TEST_F(PresetWorkflowTest, StaleCompletionsCannotReplaceRestoredSlotsOrNewerBase
     PresetWorkflowTestAccess(*toolbar).complete(request, modified);
     EXPECT_EQ(provenance().name, preset.name);
     EXPECT_FALSE(processor.getSelectedUserPreset());
-    const auto slotRequest = PresetWorkflowTestAccess(*toolbar).request(PresetOperation::saveAs);
+    const auto slotRequest = PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::saveAs);
     ASSERT_TRUE(processor.selectComparisonSlot(1));
     PresetWorkflowTestAccess(*toolbar).complete(slotRequest, modified);
     EXPECT_FALSE(processor.getPresetProvenance());
     ASSERT_TRUE(processor.selectComparisonSlot(0));
-    const auto baselineRequest = PresetWorkflowTestAccess(*toolbar).request(PresetOperation::saveAs);
+    const auto baselineRequest = PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::saveAs);
     processor.setSelectedUserPreset(modified);
     PresetWorkflowTestAccess(*toolbar).complete(baselineRequest, preset);
     EXPECT_EQ(provenance().name, modified.name);
     EXPECT_TRUE(sameProcessingState(provenance().baseline, modified.snapshot));
-    const auto bindingRequest = PresetWorkflowTestAccess(*toolbar).request(PresetOperation::saveAs);
+    const auto bindingRequest = PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::saveAs);
     auto rebound = modified;
     rebound.fingerprint = "different exact library revision";
     ASSERT_TRUE(processor.reconnectSelectedUserPreset(
@@ -279,23 +279,23 @@ TEST_F(PresetWorkflowTest, SuccessfulMetadataCompletionsWaitForActiveGesture)
     openToolbar();
     for (const auto operation :
          {
-             PresetOperation::saveAs,
-             PresetOperation::update,
-             PresetOperation::rename,
-             PresetOperation::reconnect,
-             PresetOperation::remove,
+             plugin_shared::PresetOperation::saveAs,
+             plugin_shared::PresetOperation::update,
+             plugin_shared::PresetOperation::rename,
+             plugin_shared::PresetOperation::reconnect,
+             plugin_shared::PresetOperation::remove,
          })
     {
         SCOPED_TRACE(static_cast<int>(operation));
         const auto request = PresetWorkflowTestAccess(*toolbar).request(operation);
         auto result = selection();
-        if (operation == PresetOperation::saveAs) {
+        if (operation == plugin_shared::PresetOperation::saveAs) {
             result.id = juce::Uuid().toString();
             result.name = "Saved during gesture";
-        } else if (operation == PresetOperation::rename) {
+        } else if (operation == plugin_shared::PresetOperation::rename) {
             result.name = "Renamed during gesture";
         }
-        if (operation != PresetOperation::reconnect) {
+        if (operation != plugin_shared::PresetOperation::reconnect) {
             result.fingerprint += "-new-revision";
         }
         const auto previous = processor.getPresetPresentation();
@@ -312,15 +312,16 @@ TEST_F(PresetWorkflowTest, SuccessfulMetadataCompletionsWaitForActiveGesture)
         toolbar->refresh();
         EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).busy());
         EXPECT_TRUE(sameProcessingState(processor.getSoundSnapshot(), sound));
-        if (operation == PresetOperation::remove) {
+        if (operation == plugin_shared::PresetOperation::remove) {
             EXPECT_FALSE(processor.getSelectedUserPreset());
             EXPECT_EQ(provenance().name, previous.provenance.value_or(PresetProvenance {}).name);
         } else {
             EXPECT_EQ(selection().fingerprint, result.fingerprint);
             EXPECT_EQ(
                 provenance().name,
-                operation == PresetOperation::reconnect ? previous.provenance.value_or(PresetProvenance {}).name
-                                                        : result.name
+                operation == plugin_shared::PresetOperation::reconnect
+                    ? previous.provenance.value_or(PresetProvenance {}).name
+                    : result.name
             );
         }
     }
@@ -332,7 +333,7 @@ TEST_F(PresetWorkflowTest, DeferredMetadataCompletionRevalidatesHostRestore)
 {
     const auto preset = saveAndLoad();
     openToolbar();
-    const auto request = PresetWorkflowTestAccess(*toolbar).request(PresetOperation::rename);
+    const auto request = PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::rename);
     auto renamed = preset;
     renamed.name = "Stale deferred rename";
     renamed.fingerprint += "-new-revision";
@@ -356,7 +357,7 @@ TEST_F(PresetWorkflowTest, ImportCompletionDoesNotChangeActiveSoundOrProvenance)
     imported.snapshot.at(OUTPUT_GAIN_ID) = -12.0F;
     const auto sound = processor.getSoundSnapshot();
     PresetWorkflowTestAccess(*toolbar).complete(
-        PresetWorkflowTestAccess(*toolbar).request(PresetOperation::importPreset), imported
+        PresetWorkflowTestAccess(*toolbar).request(plugin_shared::PresetOperation::importPreset), imported
     );
     EXPECT_EQ(provenance().id, preset.id);
     EXPECT_TRUE(sameProcessingState(provenance().baseline, preset.snapshot));

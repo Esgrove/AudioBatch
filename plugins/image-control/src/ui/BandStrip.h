@@ -7,7 +7,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
-#include "ui/HistoryAttachments.h"
+#include "shared/ui/HistoryAttachments.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -100,17 +100,17 @@ private:
     juce::ToggleButton linkButton {"Link"};
 
     /// Binds the Mid slider to its parameter.
-    std::unique_ptr<HistorySliderAttachment> midAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> midAttachment;
     /// Binds the Pan slider to its parameter.
-    std::unique_ptr<HistorySliderAttachment> panAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> panAttachment;
     /// Binds Recover directly to its percentage parameter.
-    std::unique_ptr<HistorySliderAttachment> recoverAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> recoverAttachment;
     /// Binds the Side slider to its parameter.
-    std::unique_ptr<HistorySliderAttachment> sideAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> sideAttachment;
     /// Binds Width directly to its independent parameter.
-    std::unique_ptr<HistorySliderAttachment> widthAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> widthAttachment;
     /// Binds the Solo button to its parameter.
-    std::unique_ptr<HistoryButtonAttachment> soloAttachment;
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> soloAttachment;
 
     /// Side gain parameter, owned by the parameter tree, which linked Mid gestures change.
     juce::RangedAudioParameter& sideParameter;

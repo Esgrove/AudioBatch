@@ -7,10 +7,10 @@
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "tests/CompactBandTestSupport.h"
 #include "tests/TestSignals.h"
 #include "ui/BandStrip.h"
-#include "ui/ProcessingToolbar.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "UserPresets.h"
 
@@ -97,7 +97,7 @@ TEST(EditingWorkflow, ToolbarFitsMinimumWidthAndCompactLayout)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* undo = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "processing-undo"));
     auto* redo = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "processing-redo"));
     auto* toggle = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "processing-toolbar-toggle"));
@@ -126,7 +126,7 @@ TEST(EditingWorkflow, ToolbarFitsMinimumWidthAndCompactLayout)
         SCOPED_TRACE(width);
         editor.setSize(width, editor.getHeight());
         const bool inHeader = width >= INLINE_PRESET_EDITOR_WIDTH;
-        EXPECT_EQ(toolbar->getHeight(), inHeader ? 28 : PROCESSING_TOOLBAR_HEIGHT);
+        EXPECT_EQ(toolbar->getHeight(), inHeader ? 28 : plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
         EXPECT_TRUE(editor.getLocalBounds().contains(toolbar->getBounds()));
         std::vector<juce::Rectangle<int>> headerBounds;
         for (const auto* child : editor.getChildren()) {
@@ -254,7 +254,7 @@ TEST(EditingWorkflow, WideHeaderExpandsTheGapBetweenPresetsAndMono)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* settings = editingControl(editor, "display-settings");
     auto* undo = editingControl(editor, "processing-undo");
     juce::Button* mono = nullptr;
@@ -279,12 +279,12 @@ TEST(EditingWorkflow, WideHeaderExpandsTheGapBetweenPresetsAndMono)
     for (const int width : {1600, 2000, 2400, 4096}) {
         editor.setSize(width, editor.getHeight());
         EXPECT_EQ(settings->getX(), 8 + 124 + 8);
-        EXPECT_EQ(toolbar->getWidth(), PROCESSING_TOOLBAR_MAX_WIDTH);
+        EXPECT_EQ(toolbar->getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH);
         const int leadingGap = undo->getX() - post->getRight();
         const int trailingGap = mono->getX() - toolbar->getRight();
         EXPECT_GT(leadingGap, previousLeadingGap);
         EXPECT_GT(trailingGap, previousTrailingGap);
-        EXPECT_LE(std::abs((leadingGap - 8) - (trailingGap - PROCESSING_TOOLBAR_CONTROL_GAP)), 1);
+        EXPECT_LE(std::abs((leadingGap - 8) - (trailingGap - plugin_shared::PROCESSING_TOOLBAR_CONTROL_GAP)), 1);
         const int monoInset = width - mono->getRight();
         if (previousMonoInset >= 0) {
             EXPECT_EQ(monoInset, previousMonoInset);
@@ -309,7 +309,7 @@ TEST(EditingWorkflow, HeaderResizingNeverOscillatesOrChangesButtonWidthsBackward
             if (child->isVisible() && child->getY() < 36
                 && (dynamic_cast<juce::Button*>(child) != nullptr || dynamic_cast<juce::Slider*>(child) != nullptr
                     || dynamic_cast<juce::Label*>(child) != nullptr
-                    || dynamic_cast<ProcessingToolbar*>(child) != nullptr))
+                    || dynamic_cast<plugin_shared::ProcessingToolbar*>(child) != nullptr))
             {
                 controls.push_back(child);
             }
@@ -359,7 +359,7 @@ TEST(EditingWorkflow, PresetsMoveIntoHeaderAndRestoreRememberedRowVisibility)
         state.setProperty(EDITOR_HEIGHT_PROPERTY, 900, nullptr);
         state.setProperty(BAND_SECTION_HEIGHT_PROPERTY, 304, nullptr);
         ImageControlEditor editor(processor);
-        auto* toolbar = editingChild<ProcessingToolbar>(editor);
+        auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
         auto* spectrum = editingChild<SpatialSpectrogramView>(editor);
         auto* selector = editingControl(editor, "preset-selector");
         auto* slotA = editingControl(editor, "comparison-a");
@@ -388,16 +388,16 @@ TEST(EditingWorkflow, PresetsMoveIntoHeaderAndRestoreRememberedRowVisibility)
             }
             if (inlineControls) {
                 EXPECT_LT(toolbar->getY(), 36);
-                EXPECT_LE(toolbar->getWidth(), PROCESSING_TOOLBAR_MAX_WIDTH);
+                EXPECT_LE(toolbar->getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH);
                 EXPECT_TRUE(std::ranges::all_of(editor.getChildren(), [toolbar](const auto* child) {
                     return child == toolbar || !child->isVisible() || child->getY() >= 36
                         || !toolbar->getBounds().intersects(child->getBounds());
                 }));
             } else if (rowShown) {
                 EXPECT_GE(toolbar->getY(), 36);
-                EXPECT_EQ(toolbar->getHeight(), PROCESSING_TOOLBAR_HEIGHT);
+                EXPECT_EQ(toolbar->getHeight(), plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
             }
-            const int reclaimed = inlineControls && rowShown ? PROCESSING_TOOLBAR_HEIGHT + 8 : 0;
+            const int reclaimed = inlineControls && rowShown ? plugin_shared::PROCESSING_TOOLBAR_HEIGHT + 8 : 0;
             if (spectrumHidden) {
                 EXPECT_EQ(editor.getHeight(), initialHeight - reclaimed);
             } else {
@@ -421,7 +421,7 @@ TEST(EditingWorkflow, InlinePlacementDoesNotReplaceSavedRowPreference)
         source.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, 2000, nullptr);
         {
             const ImageControlEditor editor(source);
-            auto* toolbar = editingChild<ProcessingToolbar>(editor);
+            auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
             ASSERT_NE(toolbar, nullptr);
             EXPECT_LT(toolbar->getY(), 36);
             EXPECT_TRUE(toolbar->isVisible());
@@ -431,7 +431,7 @@ TEST(EditingWorkflow, InlinePlacementDoesNotReplaceSavedRowPreference)
         ImageControlProcessor restored;
         restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
         ImageControlEditor editor(restored);
-        auto* toolbar = editingChild<ProcessingToolbar>(editor);
+        auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
         ASSERT_NE(toolbar, nullptr);
         EXPECT_EQ(editor.getWidth(), 2000);
         EXPECT_TRUE(toolbar->isVisible());
@@ -449,7 +449,7 @@ TEST(EditingWorkflow, InlinePresetThresholdKeepsControlsContainedAndFocusIntact)
     ImageControlEditor editor(processor);
     editor.addToDesktop(0);
     editor.setVisible(true);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* slotA = editingControl(editor, "comparison-a");
     auto* selector = editingControl(editor, "preset-selector");
     auto* toggle = editingControl(editor, "processing-toolbar-toggle");
@@ -468,8 +468,8 @@ TEST(EditingWorkflow, InlinePresetThresholdKeepsControlsContainedAndFocusIntact)
     ASSERT_NE(redo, nullptr);
     ASSERT_NE(output, nullptr);
     ASSERT_NE(mono, nullptr);
-    EXPECT_EQ(PROCESSING_TOOLBAR_INLINE_MIN_WIDTH, 328);
-    EXPECT_EQ(PROCESSING_TOOLBAR_MAX_WIDTH, 548);
+    EXPECT_EQ(plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH, 328);
+    EXPECT_EQ(plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH, 548);
     slotA->grabKeyboardFocus();
     bool sawInline = false;
     bool sawRow = false;
@@ -550,7 +550,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
         {
             ImageControlEditor editor(processor);
             editor.setSize(760, editor.getHeight());
-            auto* toolbar = editingChild<ProcessingToolbar>(editor);
+            auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
             auto* toggle = dynamic_cast<juce::Button*>(editingControl(editor, "processing-toolbar-toggle"));
             ASSERT_NE(toolbar, nullptr);
             ASSERT_NE(toggle, nullptr);
@@ -564,7 +564,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
                 EXPECT_FALSE(toolbar->isVisible());
                 EXPECT_FALSE(toggle->getToggleState());
                 EXPECT_FALSE(static_cast<bool>(state.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY)));
-                EXPECT_EQ(editor.getHeight(), hidden ? expandedHeight - PROCESSING_TOOLBAR_HEIGHT - 8 : expandedHeight);
+                EXPECT_EQ(editor.getHeight(), hidden ? expandedHeight - plugin_shared::PROCESSING_TOOLBAR_HEIGHT - 8 : expandedHeight);
                 EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 900);
                 EXPECT_EQ(editingChild<BandStrip>(editor)->getHeight(), stripHeight);
                 EXPECT_NE(dynamic_cast<juce::DrawableButton*>(toggle)->getCurrentImage(), expandedImage);
@@ -578,7 +578,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
             toggle->onClick();
         }
         ImageControlEditor reopened(processor);
-        auto* toolbar = editingChild<ProcessingToolbar>(reopened);
+        auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(reopened);
         auto* toggle = dynamic_cast<juce::Button*>(editingControl(reopened, "processing-toolbar-toggle"));
         ASSERT_NE(toolbar, nullptr);
         ASSERT_NE(toggle, nullptr);
@@ -597,7 +597,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
         }
         EXPECT_TRUE(toolbar->isVisible());
         EXPECT_TRUE(toggle->getToggleState());
-        EXPECT_EQ(reopened.getHeight(), hidden ? collapsedHeight + PROCESSING_TOOLBAR_HEIGHT + 8 : 900);
+        EXPECT_EQ(reopened.getHeight(), hidden ? collapsedHeight + plugin_shared::PROCESSING_TOOLBAR_HEIGHT + 8 : 900);
         EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 900);
         if (hidden) {
             toggle->onClick();
@@ -727,7 +727,7 @@ TEST(EditingWorkflow, HeaderSymbolsExposeAccessibleNamesAndActions)
         EXPECT_EQ(handler->getTitle(), title);
     }
     auto* toggle = editingControl(editor, "processing-toolbar-toggle");
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     ASSERT_NE(toggle, nullptr);
     ASSERT_NE(toolbar, nullptr);
     EXPECT_TRUE(toggle->getAccessibilityHandler()->getActions().invoke(juce::AccessibilityActionType::toggle));
@@ -749,7 +749,7 @@ TEST(EditingWorkflow, RestoredPresetIdentityStaysInSelectorAndFitsLongNames)
     ImageControlProcessor restored;
     restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     ImageControlEditor editor(restored);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* title = editingChild<juce::Label>(editor);
     auto* selector = dynamic_cast<juce::ComboBox*>(editingControl(editor, "preset-selector"));
     auto* disclosure = dynamic_cast<juce::Button*>(editingControl(editor, "processing-toolbar-toggle"));
@@ -799,7 +799,7 @@ TEST(EditingWorkflow, HostRestoreDiscardsUnchangedOutputText)
         editor.addToDesktop(0);
         editor.setVisible(true);
         auto* output = editingChild<plugin_shared::ControlSlider>(editor);
-        auto* toolbar = editingChild<ProcessingToolbar>(editor);
+        auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
         auto* strip = editingChild<BandStrip>(editor);
         ASSERT_NE(output, nullptr);
         ASSERT_NE(toolbar, nullptr);
@@ -903,8 +903,10 @@ TEST(EditingWorkflow, PresetSelectorLoadsSoundAndRetainsBaselineAcrossToolbarReo
     const auto saved = library.saveAs("Narrow test", sound);
     ASSERT_TRUE(saved.has_value());
     {
-        ProcessingToolbar toolbar(processor, directory, PresetDialogPresentation::nonRendering);
-        toolbar.setSize(744, PROCESSING_TOOLBAR_HEIGHT);
+        plugin_shared::ProcessingToolbar toolbar(
+            processor, directory, plugin_shared::PresetDialogPresentation::nonRendering
+        );
+        toolbar.setSize(744, plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
         auto* selector = dynamic_cast<juce::ComboBox*>(editingControl(toolbar, "preset-selector"));
         ASSERT_NE(selector, nullptr);
         pumpEditing(toolbar, [&] { return selector->getNumItems() == 1 && selector->isEnabled(); });
@@ -925,7 +927,9 @@ TEST(EditingWorkflow, PresetSelectorLoadsSoundAndRetainsBaselineAcrossToolbarReo
         EXPECT_NEAR(processor.getSoundSnapshot().at(OUTPUT_GAIN_ID), 0.0F, 0.001F);
     }
     {
-        ProcessingToolbar reopened(processor, directory, PresetDialogPresentation::nonRendering);
+        plugin_shared::ProcessingToolbar reopened(
+            processor, directory, plugin_shared::PresetDialogPresentation::nonRendering
+        );
         auto* selector = dynamic_cast<juce::ComboBox*>(editingControl(reopened, "preset-selector"));
         ASSERT_NE(selector, nullptr);
         EXPECT_EQ(selector->getText(), "Narrow test *");
@@ -946,7 +950,9 @@ TEST(EditingWorkflow, HistoryCommandsRejectPendingPresetLoadsWhileCollapsed)
     sound.at(OUTPUT_GAIN_ID) = -6.0F;
     ASSERT_TRUE(processor.loadSoundSnapshot(sound, "Previous edit"));
     {
-        ProcessingToolbar toolbar(processor, directory, PresetDialogPresentation::nonRendering);
+        plugin_shared::ProcessingToolbar toolbar(
+            processor, directory, plugin_shared::PresetDialogPresentation::nonRendering
+        );
         auto* selector = dynamic_cast<juce::ComboBox*>(editingControl(toolbar, "preset-selector"));
         ASSERT_NE(selector, nullptr);
         pumpEditing(toolbar, [&] { return selector->getNumItems() == 1 && selector->isEnabled(); });

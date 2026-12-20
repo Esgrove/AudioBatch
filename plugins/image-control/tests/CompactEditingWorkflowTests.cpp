@@ -7,12 +7,12 @@
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
-#include "ui/ProcessingToolbar.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SplitDivider.h"
@@ -302,7 +302,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     ImageControlEditor editor(processor);
     editor.addToDesktop(0);
     editor.setVisible(true);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(toolbar, nullptr);
     ASSERT_NE(button, nullptr);
@@ -427,7 +427,7 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
     ImageControlEditor editor(processor);
     editor.addToDesktop(0);
     editor.setVisible(true);
-    auto* toolbar = editingChild<ProcessingToolbar>(editor);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     ASSERT_NE(toolbar, nullptr);
     EXPECT_TRUE(editor.keyPressed(juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0)));
     auto* callout = settingsCallout(editor);

@@ -5,8 +5,8 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "ui/BandStrip.h"
-#include "ui/HistoryAttachments.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -213,8 +213,12 @@ TEST(HistoryControls, RequiredHistoryBindsSliderAndButtonWithoutRecordingHostUpd
     {
         plugin_shared::ControlSlider slider;
         juce::ToggleButton button;
-        const HistorySliderAttachment sliderAttachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
-        const HistoryButtonAttachment buttonAttachment(processor.getParameters(), MONO_ID, button, history);
+        const plugin_shared::HistorySliderAttachment sliderAttachment(
+            processor.getParameters(), OUTPUT_GAIN_ID, slider, history
+        );
+        const plugin_shared::HistoryButtonAttachment buttonAttachment(
+            processor.getParameters(), MONO_ID, button, history
+        );
         slider.setValue(-6.0, juce::sendNotificationSync);
         button.setToggleState(true, juce::sendNotificationSync);
         EXPECT_NEAR(historyValue(processor, OUTPUT_GAIN_ID), -6.0F, 0.001F);
@@ -245,7 +249,9 @@ TEST(HistoryControls, SliderDragIsOneCommandWithBalancedHostGestures)
     slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider.setSize(240, 26);
     {
-        const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
+        const plugin_shared::HistorySliderAttachment attachment(
+            processor.getParameters(), OUTPUT_GAIN_ID, slider, history
+        );
         startHistoryDrag(slider);
         EXPECT_TRUE(history.isEditing());
         EXPECT_FALSE(history.canUndo());
@@ -274,7 +280,9 @@ TEST(HistoryControls, SliderDiscreteInputPathsAreCompleteCommands)
         plugin_shared::ControlSlider slider;
         slider.setSize(240, 26);
         slider.addToDesktop(0);
-        const HistorySliderAttachment attachment(processor.getParameters(), recoverParameterId(0), slider, history);
+        const plugin_shared::HistorySliderAttachment attachment(
+            processor.getParameters(), recoverParameterId(0), slider, history
+        );
         if (input == 0) {
             EXPECT_TRUE(slider.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
         } else if (input == 1) {
@@ -321,7 +329,9 @@ TEST(HistoryControls, SliderResetAndRangeMatchParameter)
     setParameterInGesture(parameter, 400.0F);
     plugin_shared::ControlSlider slider;
     slider.setSize(240, 26);
-    const HistorySliderAttachment attachment(processor.getParameters(), crossoverParameterId(0), slider, history);
+    const plugin_shared::HistorySliderAttachment attachment(
+        processor.getParameters(), crossoverParameterId(0), slider, history
+    );
     for (const double share : {0.0, 0.1, 0.5, 0.9, 1.0}) {
         EXPECT_NEAR(
             slider.proportionOfLengthToValue(share), parameter.convertFrom0to1(static_cast<float>(share)), 0.01
@@ -344,8 +354,10 @@ TEST(HistoryControls, AutomationIsExcludedForSlidersAndButtons)
     auto& mono = *processor.getParameters().getParameter(MONO_ID);
     plugin_shared::ControlSlider slider;
     juce::ToggleButton button;
-    const HistorySliderAttachment sliderAttachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
-    const HistoryButtonAttachment buttonAttachment(processor.getParameters(), MONO_ID, button, history);
+    const plugin_shared::HistorySliderAttachment sliderAttachment(
+        processor.getParameters(), OUTPUT_GAIN_ID, slider, history
+    );
+    const plugin_shared::HistoryButtonAttachment buttonAttachment(processor.getParameters(), MONO_ID, button, history);
     int sliderCallbacks = 0;
     int buttonCallbacks = 0;
     slider.onValueChange = [&sliderCallbacks] { ++sliderCallbacks; };
@@ -379,7 +391,7 @@ TEST(HistoryControls, ToggleClickAndAccessibilityAreUndoable)
     juce::ToggleButton button("Mono");
     button.setClickingTogglesState(true);
     button.addToDesktop(0);
-    const HistoryButtonAttachment attachment(processor.getParameters(), MONO_ID, button, history);
+    const plugin_shared::HistoryButtonAttachment attachment(processor.getParameters(), MONO_ID, button, history);
     button.setToggleState(true, juce::sendNotificationSync);
     EXPECT_NEAR(historyValue(processor, MONO_ID), 1.0F, 0.001F);
     EXPECT_TRUE(history.undo());
@@ -696,7 +708,7 @@ TEST(HistoryControls, NoOpAndDisabledGesturesKeepRedo)
     ImageControlProcessor processor;
     auto& history = processor.getHistory();
     plugin_shared::ControlSlider slider;
-    const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
+    const plugin_shared::HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
     slider.setValue(-6.0, juce::sendNotificationSync);
     EXPECT_TRUE(history.undo());
     slider.mouseDoubleClick(historyMouse(slider, {40.0F, 13.0F}, {40.0F, 13.0F}));
@@ -774,13 +786,17 @@ TEST(HistoryControls, ReentrantRestoreAtGestureStartRejectsDiscreteWrites)
         parameter.addListener(&restore);
         if (toggle) {
             juce::ToggleButton button;
-            const HistoryButtonAttachment attachment(processor.getParameters(), MONO_ID, button, history);
+            const plugin_shared::HistoryButtonAttachment attachment(
+                processor.getParameters(), MONO_ID, button, history
+            );
             button.setToggleState(true, juce::sendNotificationSync);
             EXPECT_FALSE(button.getToggleState());
             EXPECT_NEAR(historyValue(processor, MONO_ID), 0.0F, 0.001F);
         } else {
             plugin_shared::ControlSlider slider;
-            const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
+            const plugin_shared::HistorySliderAttachment attachment(
+                processor.getParameters(), OUTPUT_GAIN_ID, slider, history
+            );
             slider.setValue(-6.0, juce::sendNotificationSync);
             EXPECT_NEAR(slider.getValue(), 0.0, 0.001);
             EXPECT_NEAR(historyValue(processor, OUTPUT_GAIN_ID), 0.0F, 0.001F);
@@ -799,7 +815,9 @@ TEST(HistoryControls, AttachmentTeardownCancelsQueuedAutomation)
     auto& parameter = *processor.getParameters().getParameter(OUTPUT_GAIN_ID);
     {
         plugin_shared::ControlSlider slider;
-        const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
+        const plugin_shared::HistorySliderAttachment attachment(
+            processor.getParameters(), OUTPUT_GAIN_ID, slider, history
+        );
         std::thread automation([&parameter] { parameter.setValueNotifyingHost(parameter.convertTo0to1(-9.0F)); });
         automation.join();
     }
@@ -844,7 +862,9 @@ TEST(HistoryControls, HostRestoreCancelsStaleSliderAndSpectrogramFrames)
         EXPECT_FALSE(history.canUndo());
         EXPECT_FALSE(history.isEditing());
         plugin_shared::ControlSlider fresh;
-        const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, fresh, history);
+        const plugin_shared::HistorySliderAttachment attachment(
+            processor.getParameters(), OUTPUT_GAIN_ID, fresh, history
+        );
         fresh.setValue(-3.0, juce::sendNotificationSync);
         EXPECT_TRUE(history.undo());
         EXPECT_NEAR(historyValue(processor, OUTPUT_GAIN_ID), 0.0F, 0.001F);

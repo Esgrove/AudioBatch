@@ -5,10 +5,10 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/HistoryAttachments.h"
 
 #include <gtest/gtest.h>
 
@@ -421,7 +421,7 @@ TEST(CompactBands, FrequencyEditorKeepsHertzAndKilohertzFixedWithoutChangingHost
     plugin_shared::ControlSlider slider;
     slider.setLookAndFeel(&lookAndFeel);
     slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 100, 24);
-    const HistorySliderAttachment attachment(
+    const plugin_shared::HistorySliderAttachment attachment(
         processor.getParameters(), crossoverParameterId(1), slider, processor.getHistory()
     );
     slider.setSize(240, 24);

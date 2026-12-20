@@ -6,9 +6,9 @@
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PeakMeter.h"
 #include "ui/BandStrip.h"
-#include "ui/HistoryAttachments.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
 
@@ -113,11 +113,11 @@ private:
     StereoHistoryLane historyLane;
 
     /// Binds the Mid slider to its parameter, destroyed before the slider.
-    std::unique_ptr<HistorySliderAttachment> midAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> midAttachment;
     /// Binds the Side slider to its parameter, destroyed before the slider.
-    std::unique_ptr<HistorySliderAttachment> sideAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> sideAttachment;
     /// Binds the Width slider to its parameter, destroyed before the slider.
-    std::unique_ptr<HistorySliderAttachment> widthAttachment;
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> widthAttachment;
 
     /// Whether the panel is open rather than a rail.
     bool open {false};

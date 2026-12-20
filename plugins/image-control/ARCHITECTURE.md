@@ -147,7 +147,7 @@ Solo, Delta, and Bypass remain live audition controls. Editor settings, includin
 
 `ParameterHistory.*` belongs to the processor, survives editor replacement, and is never serialized.
 Explicit local transactions capture only touched parameters before their writes.
-`ui/HistoryAttachments.*` separates user writes from parameter-to-control synchronization.
+The shared `../shared/ui/HistoryAttachments.*` separates user writes from parameter-to-control synchronization.
 Linked controls and two-crossover spectrogram drags nest their boundaries into one logical transaction.
 Host automation does not enter history, and host restore invalidates open transactions and recorded actions.
 Replay sends balanced host gestures without recording itself or resetting the DSP.
@@ -170,7 +170,7 @@ Each versioned file contains one sound snapshot and preset metadata, not a host-
 Library operations validate names and content, serialize cooperating writers,
 check stale selections, and replace files through temporary outputs.
 The directory is injectable for tests, and construction does not create it.
-`ui/ProcessingToolbar.*` schedules filesystem work outside audio and host-state callbacks,
+The shared `../shared/ui/ProcessingToolbar.*` schedules filesystem work outside audio and host-state callbacks,
 then applies completed user commands on the message thread through checked component lifetimes.
 Undo/redo live in the header as vector curved-arrow buttons, alongside a chevron for the A/B and preset row.
 The persisted `showProcessingToolbar` editor property defaults to true.

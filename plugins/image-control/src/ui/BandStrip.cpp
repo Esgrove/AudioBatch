@@ -5,8 +5,8 @@
 
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
-#include "ui/HistoryAttachments.h"
 
 #include <algorithm>
 #include <array>
@@ -173,9 +173,12 @@ BandStrip::BandStrip(
     sideSlider.setTooltip(
         "Level of the band's side, what differs between the channels. Off makes the band mono. Double-click to reset"
     );
-    midAttachment = std::make_unique<HistorySliderAttachment>(parameters, midGainParameterId(band), midSlider, history);
-    sideAttachment
-        = std::make_unique<HistorySliderAttachment>(parameters, sideGainParameterId(band), sideSlider, history);
+    midAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, midGainParameterId(band), midSlider, history
+    );
+    sideAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, sideGainParameterId(band), sideSlider, history
+    );
 
     configureSlider(widthSlider, widthLabel, "Width");
     widthSlider.setWheelStep(WIDTH_WHEEL_STEP);
@@ -184,8 +187,9 @@ BandStrip::BandStrip(
         "Double-click to reset"
     );
     widthSlider.setDoubleClickReturnValue(true, 1.0);
-    widthAttachment
-        = std::make_unique<HistorySliderAttachment>(parameters, widthParameterId(band), widthSlider, history);
+    widthAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, widthParameterId(band), widthSlider, history
+    );
 
     configureSlider(recoverSlider, recoverLabel, "Recover");
     recoverSlider.setWheelStep(RECOVER_WHEEL_STEP_PERCENT);
@@ -194,14 +198,17 @@ BandStrip::BandStrip(
         "Side off disables the recovery source. Mid off can still retain recovered Side. Double-click to turn off"
     );
     recoverSlider.setDoubleClickReturnValue(true, 0.0);
-    recoverAttachment
-        = std::make_unique<HistorySliderAttachment>(parameters, recoverParameterId(band), recoverSlider, history);
+    recoverAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, recoverParameterId(band), recoverSlider, history
+    );
 
     configureSlider(panSlider, panLabel, "Pan");
     panSlider.setDoubleClickReturnValue(true, 0.0);
     panSlider.setWheelStep(PAN_WHEEL_STEP);
     panSlider.setTooltip("Moves the band toward the left or right channel after its width. Double-click to centre");
-    panAttachment = std::make_unique<HistorySliderAttachment>(parameters, panParameterId(band), panSlider, history);
+    panAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, panParameterId(band), panSlider, history
+    );
 
     linkButton.getToggleStateValue().referTo(editorState.getPropertyAsValue(linkPropertyName(band), nullptr));
     linkButton.setTooltip(
@@ -225,7 +232,9 @@ BandStrip::BandStrip(
     soloButton.setTooltip(
         "Solo: listen to this band only. Solo several bands to hear them together. Press S over a band to toggle it"
     );
-    soloAttachment = std::make_unique<HistoryButtonAttachment>(parameters, soloParameterId(band), soloButton, history);
+    soloAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
+        parameters, soloParameterId(band), soloButton, history
+    );
     addAndMakeVisible(soloButton);
 
     midSlider.onDragStart = [this] {

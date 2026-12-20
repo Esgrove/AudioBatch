@@ -1,14 +1,14 @@
 /// Implements local-only slider and button history using JUCE's parameter delivery and range conversions.
 /// Host values update controls silently, so linked-control callbacks never interpret automation as user input.
 
-#include "ui/HistoryAttachments.h"
+#include "shared/ui/HistoryAttachments.h"
 
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 
 #include <utility>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -59,8 +59,8 @@ void configureSliderRange(juce::Slider& slider, juce::RangedAudioParameter& para
 HistorySliderAttachment::HistorySliderAttachment(
     juce::AudioProcessorValueTreeState& parameters,
     const juce::String& parameterId,
-    plugin_shared::ControlSlider& control,
-    plugin_shared::ParameterHistory& localHistory
+    ControlSlider& control,
+    ParameterHistory& localHistory
 ) :
     parameter(*parameters.getParameter(parameterId)),
     slider(control),
@@ -154,7 +154,7 @@ HistoryButtonAttachment::HistoryButtonAttachment(
     juce::AudioProcessorValueTreeState& parameters,
     const juce::String& parameterId,
     juce::Button& control,
-    plugin_shared::ParameterHistory& localHistory
+    ParameterHistory& localHistory
 ) :
     button(control),
     parameter(*parameters.getParameter(parameterId)),
@@ -200,4 +200,4 @@ void HistoryButtonAttachment::buttonClicked(juce::Button* /*changed*/)
         history.endEdit();
     }
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

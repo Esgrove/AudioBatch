@@ -3,10 +3,10 @@
 
 #pragma once
 
-#include "ProcessingState.h"
+#include "shared/state/PresetLibrary.h"
+#include "shared/state/ProcessingState.h"
 #include "shared/ui/PluginLookAndFeel.h"
-#include "ui/ProcessingToolbar.h"
-#include "UserPresets.h"
+#include "shared/ui/ProcessingToolbar.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -19,16 +19,12 @@
 
 namespace esgrove::plugin_shared
 {
-struct PresetPresentation;
-}  // namespace esgrove::plugin_shared
-
-namespace esgrove::image_control
-{
 namespace test
 {
 struct PresetWorkflowTestAccess;
 }
-class ImageControlProcessor;
+class EditableProcessor;
+struct PresetPresentation;
 /// Disk operations never access mutable processor state or components.
 enum class PresetOperation : std::uint8_t {
     list,
@@ -143,7 +139,7 @@ class ProcessingToolbarContent final : public juce::Component
 {
 public:
     ProcessingToolbarContent(
-        ImageControlProcessor& owner,
+        EditableProcessor& owner,
         const juce::File& presetDirectory,
         PresetDialogPresentation dialogs
     );
@@ -166,13 +162,13 @@ private:
 
     [[nodiscard]] static bool requestMatchesPresentation(
         const PresetRequest& request,
-        const plugin_shared::PresetPresentation& presentation
+        const PresetPresentation& presentation
     );
 
     [[nodiscard]] PresetRequest makeRequest(PresetOperation operation) const;
     [[nodiscard]] juce::PopupMenu buildPresetMenu() const;
     [[nodiscard]] juce::String currentPresetName() const;
-    [[nodiscard]] juce::String libraryFeedback(const plugin_shared::PresetPresentation& presentation) const;
+    [[nodiscard]] juce::String libraryFeedback(const PresetPresentation& presentation) const;
     [[nodiscard]] bool canInteract() const;
     [[nodiscard]] bool canSave() const;
     [[nodiscard]] bool requestIsCurrent(const PresetRequest& request) const;
@@ -205,12 +201,12 @@ private:
     void showError(const juce::String& message);
     void showPresetMenu();
     void updatePresetSelector();
-    void updatePresetSelector(const plugin_shared::PresetPresentation& presentation);
+    void updatePresetSelector(const PresetPresentation& presentation);
 
     /// The owning processor outlives this component and the independent disk work joined by its destructor.
-    ImageControlProcessor& processor;
+    EditableProcessor& processor;
     /// Immutable parameter definitions referenced by the library outlive the joined disk worker.
-    UserPresets library;
+    PresetLibrary library;
 
     /// Selects the first persistent comparison sound.
     juce::TextButton slotAButton {"A"};
@@ -227,7 +223,7 @@ private:
     const PresetDialogPresentation dialogPresentation;
 
     /// Modal windows keep the plugin palette even if they are not children of the editor.
-    plugin_shared::PluginLookAndFeel dialogLookAndFeel;
+    PluginLookAndFeel dialogLookAndFeel;
     /// Current asynchronous confirmation or name-entry window, cancelled during teardown.
     std::unique_ptr<juce::AlertWindow> dialog;
     /// Peerless test presentation invokes the same completion without registering a desktop modal window.
@@ -284,7 +280,7 @@ private:
     /// Declared last and joined first. Jobs never wait for callbacks or access the component or processor.
     juce::ThreadPool diskWorker {juce::ThreadPool::Options {}
                                      .withNumberOfThreads(1)
-                                     .withThreadName("ImageControl presets")
+                                     .withThreadName("Plugin presets")
                                      .withDesiredThreadPriority(juce::Thread::Priority::low)};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

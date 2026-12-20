@@ -1,12 +1,12 @@
 /// Implements explicit preset-library workflows, revision-checked worker commands, and lifetime-safe dialogs.
 /// Scans never mutate provenance. Reconnection binds a UUID-matched revision without recalling its sound.
 
-#include "ImageControlProcessor.h"
-#include "ProcessingState.h"
+#include "shared/state/EditableProcessor.h"
 #include "shared/state/ParameterHistory.h"
-#include "ui/ProcessingToolbar.h"
-#include "ui/ProcessingToolbarContent.h"
-#include "UserPresets.h"
+#include "shared/state/PresetLibrary.h"
+#include "shared/state/ProcessingState.h"
+#include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/ProcessingToolbarContent.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -108,7 +108,11 @@ void capturePresetResult(PresetCompletion& completion, std::expected<UserPreset,
 }
 
 /// Runs commands against their captured exact revision, never a lookup by display name.
-void performSelectedPresetRequest(const UserPresets& library, const UserPreset& selection, PresetCompletion& completion)
+void performSelectedPresetRequest(
+    const PresetLibrary& library,
+    const UserPreset& selection,
+    PresetCompletion& completion
+)
 {
     const auto& command = completion.request;
     switch (command.operation) {
@@ -144,7 +148,7 @@ void performSelectedPresetRequest(const UserPresets& library, const UserPreset& 
 }
 
 /// Performs independent filesystem work and returns detached values without calling components or the processor.
-PresetCompletion performPresetRequest(const UserPresets& library, PresetRequest request)
+PresetCompletion performPresetRequest(const PresetLibrary& library, PresetRequest request)
 {
     PresetCompletion completion;
     completion.request = std::move(request);
@@ -493,7 +497,7 @@ bool ProcessingToolbarContent::canSave() const
         return false;
     }
     const auto name = currentPresetName();
-    if (UserPresets::validateName(name).failed()) {
+    if (PresetLibrary::validateName(name).failed()) {
         return false;
     }
     if (savingAs) {
@@ -539,7 +543,7 @@ void ProcessingToolbarContent::cancelNameEdit()
 /// Enter commits Save As, while ordinary name entry remains a draft until explicit Save.
 void ProcessingToolbarContent::commitNameEdit()
 {
-    if (const auto validation = UserPresets::validateName(currentPresetName()); validation.failed()) {
+    if (const auto validation = PresetLibrary::validateName(currentPresetName()); validation.failed()) {
         nameError = validation.getErrorMessage();
         updatePresetSelector();
         return;
@@ -563,7 +567,7 @@ void ProcessingToolbarContent::savePreset()
         return;
     }
     const auto name = currentPresetName();
-    const auto validation = UserPresets::validateName(name);
+    const auto validation = PresetLibrary::validateName(name);
     if (validation.failed()) {
         nameError = validation.getErrorMessage();
         updatePresetSelector();
@@ -635,7 +639,13 @@ void ProcessingToolbarContent::showDialog(
 /// Reports failures without implying the active sound or retained preset baseline changed.
 void ProcessingToolbarContent::showError(const juce::String& message)
 {
-    showDialog("ImageControl Presets", message, juce::MessageBoxIconType::WarningIcon, "OK", {});
+    showDialog(
+        processor.getSoundSchema().presets.productName + " Presets",
+        message,
+        juce::MessageBoxIconType::WarningIcon,
+        "OK",
+        {}
+    );
 }
 
 /// Matches only the persistent UUID and confirms an exact displayed revision before a fresh worker validation.
@@ -697,8 +707,9 @@ void ProcessingToolbarContent::confirmDelete()
 void ProcessingToolbarContent::chooseImport()
 {
     auto request = makeRequest(PresetOperation::importPreset);
-    fileChooser
-        = std::make_unique<juce::FileChooser>("Import ImageControl Preset", juce::File(), "*.xml", true, false, this);
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Import " + processor.getSoundSchema().presets.productName + " Preset", juce::File(), "*.xml", true, false, this
+    );
     const juce::Component::SafePointer<ProcessingToolbarContent> safeThis(this);
     fileChooser->launchAsync(
         fileChooserFlags(juce::FileBrowserComponent::openMode),
@@ -744,4 +755,4 @@ void ProcessingToolbarContent::chooseExport()
         }
     );
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

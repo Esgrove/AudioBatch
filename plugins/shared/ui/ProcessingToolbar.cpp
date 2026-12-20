@@ -1,14 +1,14 @@
 /// Implements A/B controls, inline preset naming, modified markers, and library feedback.
 /// Filesystem workflows live in ProcessingToolbarPresets.cpp and publish detached worker completions.
 
-#include "ui/ProcessingToolbar.h"
+#include "shared/ui/ProcessingToolbar.h"
 
-#include "ImageControlProcessor.h"
-#include "ProcessingState.h"
+#include "shared/state/EditableProcessor.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/state/PresetLibrary.h"
+#include "shared/state/ProcessingState.h"
 #include "shared/ui/PluginLookAndFeel.h"
-#include "ui/ProcessingToolbarContent.h"
-#include "UserPresets.h"
+#include "shared/ui/ProcessingToolbarContent.h"
 #include <initializer_list>
 
 #include <algorithm>
@@ -17,7 +17,7 @@
 #include <optional>
 #include <utility>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -56,7 +56,7 @@ PresetNameSelector::PresetNameSelector()
     nameEditor.setComponentID("preset-name-input");
     nameEditor.setTitle("Preset name");
     nameEditor.setMultiLine(false);
-    nameEditor.setFont(plugin_shared::textFont(PRESET_NAME_FONT_HEIGHT));
+    nameEditor.setFont(textFont(PRESET_NAME_FONT_HEIGHT));
     nameEditor.onTextChange = [this] {
         if (callbacks.change) {
             callbacks.change(nameEditor.getText());
@@ -156,12 +156,12 @@ void PresetNameSelector::resized()
 
 /// Installs controls in keyboard order and starts a non-blocking initial scan without reconnecting restored state.
 ProcessingToolbarContent::ProcessingToolbarContent(
-    ImageControlProcessor& owner,
+    EditableProcessor& owner,
     const juce::File& presetDirectory,
     const PresetDialogPresentation dialogs
 ) :
     processor(owner),
-    library(owner.getParameters(), presetDirectory),
+    library(owner.getSoundSchema(), owner.getParameters(), presetDirectory),
     dialogPresentation(dialogs)
 {
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -273,7 +273,7 @@ bool ProcessingToolbarContent::requestIsCurrent(const PresetRequest& request) co
 /// Checks a captured request against an already fetched active-slot presentation snapshot.
 bool ProcessingToolbarContent::requestMatchesPresentation(
     const PresetRequest& request,
-    const plugin_shared::PresetPresentation& presentation
+    const PresetPresentation& presentation
 )
 {
     if (request.generation != presentation.generation || request.comparisonSlot != presentation.comparisonSlot) {
@@ -412,7 +412,7 @@ void ProcessingToolbarContent::updatePresetSelector()
 }
 
 /// Presents persistent name and dirty state without silently adopting any revision from the latest library scan.
-void ProcessingToolbarContent::updatePresetSelector(const plugin_shared::PresetPresentation& presentation)
+void ProcessingToolbarContent::updatePresetSelector(const PresetPresentation& presentation)
 {
     const auto& provenance = presentation.provenance;
     const bool modified = presentation.modified || (nameEditContext && draftName != nameEditContext->provenanceName);
@@ -459,14 +459,13 @@ void ProcessingToolbarContent::updatePresetSelector(const plugin_shared::PresetP
     if (shownSelectorError != hasError) {
         shownSelectorError = hasError;
         presetSelector.setColour(
-            juce::ComboBox::outlineColourId,
-            juce::Colour(hasError ? plugin_shared::palette::YELLOW : plugin_shared::palette::GREY_MEDIUM)
+            juce::ComboBox::outlineColourId, juce::Colour(hasError ? palette::YELLOW : palette::GREY_MEDIUM)
         );
     }
 }
 
 /// Keeps operation progress, naming feedback, and library diagnostics separate from the modified marker.
-juce::String ProcessingToolbarContent::libraryFeedback(const plugin_shared::PresetPresentation& presentation) const
+juce::String ProcessingToolbarContent::libraryFeedback(const PresetPresentation& presentation) const
 {
     if (nameError.isNotEmpty()) {
         return nameError;
@@ -522,13 +521,13 @@ void ProcessingToolbarContent::observePendingLoad()
 }
 
 /// Creates the processor-backed implementation without another editor refresh timer.
-ProcessingToolbar::ProcessingToolbar(ImageControlProcessor& processor) :
-    ProcessingToolbar(processor, UserPresets::defaultDirectory())
+ProcessingToolbar::ProcessingToolbar(EditableProcessor& processor) :
+    ProcessingToolbar(processor, PresetLibrary::defaultDirectory(processor.getSoundSchema()))
 {}
 
 /// Uses explicit library storage for isolated workflows without changing the production directory.
 ProcessingToolbar::ProcessingToolbar(
-    ImageControlProcessor& processor,
+    EditableProcessor& processor,
     const juce::File& presetDirectory,
     const PresetDialogPresentation dialogs
 ) :
@@ -576,4 +575,4 @@ void ProcessingToolbar::resized()
 {
     content->setBounds(getLocalBounds());
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

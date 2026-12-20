@@ -13,12 +13,12 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
-#include "ui/HistoryAttachments.h"
-#include "ui/ProcessingToolbar.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 #include "ui/SpectrogramRenderer.h"
@@ -134,8 +134,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     bypassButton.setTooltip(
         "Pass the input through unprocessed, keeping the same latency (" + shortcutModifier + "+B)"
     );
-    bypassAttachment
-        = std::make_unique<HistoryButtonAttachment>(parameters, BYPASS_ID, bypassButton, owner.getHistory());
+    bypassAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
+        parameters, BYPASS_ID, bypassButton, owner.getHistory()
+    );
     addAndMakeVisible(bypassButton);
 
     deltaButton.setClickingTogglesState(true);
@@ -145,7 +146,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         "Output only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
         + "+D)"
     );
-    deltaAttachment = std::make_unique<HistoryButtonAttachment>(parameters, DELTA_ID, deltaButton, owner.getHistory());
+    deltaAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
+        parameters, DELTA_ID, deltaButton, owner.getHistory()
+    );
     addAndMakeVisible(deltaButton);
 
     monoButton.setClickingTogglesState(true);
@@ -153,7 +156,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     monoButton.setTooltip(
         "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
     );
-    monoAttachment = std::make_unique<HistoryButtonAttachment>(parameters, MONO_ID, monoButton, owner.getHistory());
+    monoAttachment
+        = std::make_unique<plugin_shared::HistoryButtonAttachment>(parameters, MONO_ID, monoButton, owner.getHistory());
     addAndMakeVisible(monoButton);
 
     settingsButton.setTooltip("Display settings and controls help (" + shortcutModifier + "+comma, F1 for help)");
@@ -177,8 +181,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     outputSlider.setDoubleClickReturnValue(true, 0.0);
     outputSlider.setTooltip("Level of the output after the bands are joined. Double-click to reset");
     outputSlider.setTitle("Output gain");
-    outputAttachment
-        = std::make_unique<HistorySliderAttachment>(parameters, OUTPUT_GAIN_ID, outputSlider, owner.getHistory());
+    outputAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
+        parameters, OUTPUT_GAIN_ID, outputSlider, owner.getHistory()
+    );
     addAndMakeVisible(outputSlider);
 
     addAndMakeVisible(processingToolbar);

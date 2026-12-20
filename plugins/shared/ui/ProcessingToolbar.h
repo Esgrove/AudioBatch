@@ -1,4 +1,4 @@
-/// Declares ImageControl's A/B and preset row, with history commands shared by the editor's header and shortcuts.
+/// Declares the plugins' A/B and preset row, with history commands shared by the editor's header and shortcuts.
 /// File operations run on a serialized worker. All controls, dialogs, and sound changes belong to the message thread.
 
 #pragma once
@@ -8,9 +8,9 @@
 #include <cstdint>
 #include <memory>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
-class ImageControlProcessor;
+class EditableProcessor;
 class ProcessingToolbarContent;
 
 /// Controls alert presentation per instance.
@@ -47,9 +47,9 @@ inline constexpr int PROCESSING_TOOLBAR_MAX_WIDTH {
 class ProcessingToolbar final : public juce::Component
 {
 public:
-    explicit ProcessingToolbar(ImageControlProcessor& processor);
+    explicit ProcessingToolbar(EditableProcessor& processor);
     ProcessingToolbar(
-        ImageControlProcessor& processor,
+        EditableProcessor& processor,
         const juce::File& presetDirectory,
         PresetDialogPresentation dialogs = PresetDialogPresentation::visible
     );
@@ -72,4 +72,4 @@ private:
     /// Implementation owns controls, async dialogs, and the disk worker in their dependency-safe order.
     std::unique_ptr<ProcessingToolbarContent> content;
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

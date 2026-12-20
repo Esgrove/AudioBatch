@@ -4,9 +4,9 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/BandStrip.h"
-#include "ui/HistoryAttachments.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
 #include <initializer_list>
@@ -139,9 +139,12 @@ FullBandPanel::FullBandPanel(
         "Side multiplier of the whole output after the bands are joined, band pans included: "
         "0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset"
     );
-    midAttachment = std::make_unique<HistorySliderAttachment>(parameters, FULL_MID_ID, midSlider, history);
-    sideAttachment = std::make_unique<HistorySliderAttachment>(parameters, FULL_SIDE_ID, sideSlider, history);
-    widthAttachment = std::make_unique<HistorySliderAttachment>(parameters, FULL_WIDTH_ID, widthSlider, history);
+    midAttachment
+        = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_MID_ID, midSlider, history);
+    sideAttachment
+        = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_SIDE_ID, sideSlider, history);
+    widthAttachment
+        = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_WIDTH_ID, widthSlider, history);
 
     for (auto* meter : {&midMeter, &sideMeter, &railMidMeter, &railSideMeter}) {
         addChildComponent(*meter);

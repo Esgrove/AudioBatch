@@ -5,8 +5,8 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
-#include "ui/ProcessingToolbar.h"
 
 #include <gtest/gtest.h>
 
@@ -283,7 +283,7 @@ inline juce::Rectangle<int> boundsInEditor(const juce::Component& editor, const 
 }
 
 /// Consumes asynchronous selector messages and disk results with a bounded native event pump.
-inline void pumpEditing(ProcessingToolbar& toolbar, const std::function<bool()>& done)
+inline void pumpEditing(plugin_shared::ProcessingToolbar& toolbar, const std::function<bool()>& done)
 {
     const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
     do {

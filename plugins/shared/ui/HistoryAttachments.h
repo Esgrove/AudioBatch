@@ -1,4 +1,4 @@
-/// Declares explicit local-history attachments for ImageControl sliders and processing toggles.
+/// Declares explicit local-history attachments for the sliders and processing toggles of the plugins' editors.
 /// JUCE ParameterAttachment delivers host updates without recording them or running local editing callbacks.
 
 #pragma once
@@ -15,7 +15,7 @@ namespace esgrove::plugin_shared
 class ParameterHistory;
 }  // namespace esgrove::plugin_shared
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Binds a slider to a parameter and records only local gestures, touching the parameter before each local write.
 /// The APVTS, slider, and processor-owned history must outlive this attachment.
@@ -25,8 +25,8 @@ public:
     HistorySliderAttachment(
         juce::AudioProcessorValueTreeState& parameters,
         const juce::String& parameterId,
-        plugin_shared::ControlSlider& control,
-        plugin_shared::ParameterHistory& history
+        ControlSlider& control,
+        ParameterHistory& history
     );
 
     ~HistorySliderAttachment() override;
@@ -46,11 +46,11 @@ private:
     /// Processor-owned parameter, which outlives the attachment and control.
     juce::RangedAudioParameter& parameter;
     /// Control owned by the editor or band strip, destroyed after this attachment.
-    plugin_shared::ControlSlider& slider;
+    ControlSlider& slider;
     /// Stable parameter identity used for explicit pre-write capture.
     juce::String id;
     /// Processor-owned history, which outlives this attachment.
-    plugin_shared::ParameterHistory& history;
+    ParameterHistory& history;
     /// JUCE handles only parameter delivery and balanced host notification, with no UndoManager.
     juce::ParameterAttachment attachment;
     /// Host-state generation when the current local gesture started.
@@ -70,7 +70,7 @@ public:
         juce::AudioProcessorValueTreeState& parameters,
         const juce::String& parameterId,
         juce::Button& control,
-        plugin_shared::ParameterHistory& history
+        ParameterHistory& history
     );
 
     ~HistoryButtonAttachment() override;
@@ -92,10 +92,10 @@ private:
     /// Stable parameter identity used for explicit pre-write capture.
     juce::String id;
     /// Processor-owned history, which outlives this attachment.
-    plugin_shared::ParameterHistory& history;
+    ParameterHistory& history;
     /// Message-thread delivery of host values without any history listener.
     juce::ParameterAttachment attachment;
     /// Rejects callbacks caused by synchronizing a host value to the control.
     bool ignoreCallbacks {false};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared
