@@ -6,7 +6,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PluginLookAndFeel.h"
-#include "ui/RadioChoice.h"
+#include "shared/ui/RadioChoice.h"
 
 #include <algorithm>
 #include <array>
@@ -114,7 +114,7 @@ void configureSlider(
 
 /// Binds a two-option radio choice to a boolean setting, the first option for false and the second for true,
 /// so both alternatives stay visible instead of making the default an unlabeled unchecked state.
-void configureChoice(RadioChoice& choice, juce::ValueTree& state, const juce::Identifier& property)
+void configureChoice(plugin_shared::RadioChoice& choice, juce::ValueTree& state, const juce::Identifier& property)
 {
     choice.setSelectedIndex(static_cast<bool>(state.getProperty(property)) ? 1 : 0, juce::dontSendNotification);
     choice.onChange = [&state, property](const std::size_t index) { state.setProperty(property, index == 1, nullptr); };
@@ -529,9 +529,9 @@ void SettingsPanel::layoutPreferences(const int width)
     placeHeading(appearanceLabel);
     for (const auto& [label, choice] :
          std::array {
-             std::pair<juce::Label*, RadioChoice*> {&colourLabel, &colourChoice},
-             std::pair<juce::Label*, RadioChoice*> {&frequencyLabel, &frequencyChoice},
-             std::pair<juce::Label*, RadioChoice*> {&renderingLabel, &renderingChoice},
+             std::pair<juce::Label*, plugin_shared::RadioChoice*> {&colourLabel, &colourChoice},
+             std::pair<juce::Label*, plugin_shared::RadioChoice*> {&frequencyLabel, &frequencyChoice},
+             std::pair<juce::Label*, plugin_shared::RadioChoice*> {&renderingLabel, &renderingChoice},
          })
     {
         auto row = takeRow(ROW_HEIGHT).reduced(0, 2);

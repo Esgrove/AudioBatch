@@ -4,8 +4,8 @@
 #pragma once
 
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/RadioChoice.h"
 #include "ui/KeyboardShortcutsPanel.h"
-#include "ui/RadioChoice.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -84,13 +84,13 @@ private:
     juce::ComboBox historySpanChoice;
 
     /// Selects frequency or phase-coherence colours.
-    RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
+    plugin_shared::RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
     /// Selects logarithmic or mel frequency spacing.
-    RadioChoice frequencyChoice {{"Logarithmic", "Mel"}};
+    plugin_shared::RadioChoice frequencyChoice {{"Logarithmic", "Mel"}};
     /// Selects whether the history graphs plot correlation, measured width, or both.
-    RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
+    plugin_shared::RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
     /// Selects particles or solid-layer rendering.
-    RadioChoice renderingChoice {{"Particles", "Solid layers"}};
+    plugin_shared::RadioChoice renderingChoice {{"Particles", "Solid layers"}};
 
     /// Spectrogram contrast slider.
     plugin_shared::ControlSlider contrastSlider;

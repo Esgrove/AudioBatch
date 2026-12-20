@@ -7,9 +7,9 @@
 #include "ProcessingState.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/RadioChoice.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
-#include "ui/RadioChoice.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SplitDivider.h"
 
@@ -163,7 +163,7 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
     // Two-option settings show both options as radio buttons, so neither hides behind a menu.
     for (const auto* property : {PHASE_COLOURS_PROPERTY, MEL_SCALE_PROPERTY, SOLID_RENDERING_PROPERTY}) {
         SCOPED_TRACE(property);
-        auto* choice = settingsControl<RadioChoice>(panel, property);
+        auto* choice = settingsControl<plugin_shared::RadioChoice>(panel, property);
         ASSERT_NE(choice, nullptr);
         ASSERT_EQ(choice->optionCount(), 2U);
         auto& first = choice->option(0);

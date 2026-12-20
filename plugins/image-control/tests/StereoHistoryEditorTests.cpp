@@ -7,12 +7,12 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/RadioChoice.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/DisplayDisclosure.h"
-#include "ui/RadioChoice.h"
 #include "ui/SettingsPanel.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -290,7 +290,7 @@ TEST(StereoHistoryEditor, SettingsChooseTheReadingsOfEveryLaneAndOlderStatesPlot
     }
 
     SettingsPanel settings(state);
-    auto* choice = settingsControl<RadioChoice>(settings, HISTORY_TRACES_PROPERTY);
+    auto* choice = settingsControl<plugin_shared::RadioChoice>(settings, HISTORY_TRACES_PROPERTY);
     ASSERT_NE(choice, nullptr);
     ASSERT_EQ(choice->optionCount(), 3U);
     EXPECT_EQ(choice->option(0).getButtonText(), "Both");

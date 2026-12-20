@@ -1,5 +1,5 @@
 /// Declares RadioChoice, a row of mutually exclusive radio buttons that keeps every option of a short choice visible,
-/// which the Settings panel uses instead of drop-down menus for choices with two or three options.
+/// which the plugins' editors use instead of drop-down menus for choices with two or three options.
 
 #pragma once
 
@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Shows each option as a radio button in one row, with exactly one selected.
 /// Each option is its own focusable button with the radio button accessibility role,
@@ -47,4 +47,4 @@ private:
     /// Index of the selected option.
     std::size_t selected {0};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

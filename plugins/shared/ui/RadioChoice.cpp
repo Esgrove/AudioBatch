@@ -1,6 +1,6 @@
 /// Implements RadioChoice and the radio option buttons it lays out side by side.
 
-#include "ui/RadioChoice.h"
+#include "shared/ui/RadioChoice.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <memory>
 #include <utility>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -204,4 +204,4 @@ void RadioChoice::resized()
         area.removeFromLeft(OPTION_GAP);
     }
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

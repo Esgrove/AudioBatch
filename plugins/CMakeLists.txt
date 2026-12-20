@@ -258,6 +258,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ProcessingToolbar.h"
     "${PLUGIN_SHARED_DIR}/ui/ProcessingToolbarContent.h"
     "${PLUGIN_SHARED_DIR}/ui/ProcessingToolbarPresets.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/RadioChoice.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/RadioChoice.h"
 )
 
 set(IMAGE_CONTROL_SOURCES
@@ -294,8 +296,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/DisplayDisclosure.h"
     "${IMAGE_CONTROL_DIR}/src/ui/FullBandPanel.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/FullBandPanel.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/RadioChoice.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/RadioChoice.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SettingsPanel.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SettingsPanel.h"
     "${IMAGE_CONTROL_DIR}/src/ui/KeyboardShortcutsPanel.cpp"
