@@ -900,12 +900,12 @@ impl EditorState {
     }
 }
 
-/// Names custom vector actions without changing their retained focus or pointer behavior.
 /// Centres a row disclosure over the band controls, which stop short of the full-band panel or rail.
 fn centred_action(bands: iced::Rectangle, y: f32, size: Size) -> iced::Rectangle {
     layout::rect(size.width.mul_add(-0.5, bands.center_x()), y, size.width, size.height)
 }
 
+/// Names custom vector actions without changing their retained focus or pointer behavior.
 fn chrome_action(chrome: Chrome, action: impl Into<String>) -> Element<'static, Message> {
     hint(chrome, action, tooltip::Position::Bottom)
 }

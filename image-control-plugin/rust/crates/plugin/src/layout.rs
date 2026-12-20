@@ -91,17 +91,25 @@ pub struct Visibility {
 /// Section bounds include the separate twelve-pixel controls-disclosure margin.
 #[derive(Clone, Copy, Debug)]
 pub struct Sections {
+    /// Spectrogram plot.
     pub plot: Rectangle,
+    /// Drag target between the plot and the rows below it.
     pub divider: Rectangle,
+    /// Correlation meter row, empty while the meters are hidden.
     pub correlation: Rectangle,
     /// History lanes row, empty and at the top of the action row while the lanes are hidden.
     pub history: Rectangle,
+    /// Band controls row.
     pub bands: Rectangle,
     /// Full-band panel or rail at the right of everything below the header and the toolbar.
     pub full_band: Rectangle,
+    /// Height of the band controls row.
     pub band: f32,
+    /// Height of one slider row in a band strip.
     pub band_row: f32,
+    /// Gap between a band heading and its first slider row, up to eight pixels.
     pub band_header_gap: f32,
+    /// Width of one band strip.
     pub strip_width: f32,
 }
 

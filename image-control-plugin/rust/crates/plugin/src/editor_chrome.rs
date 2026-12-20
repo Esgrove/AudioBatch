@@ -49,15 +49,23 @@ struct Interaction {
 /// Vector glyphs use the same small paths and logical targets as the C++ editor.
 #[derive(Clone, Copy)]
 pub(super) enum Symbol {
+    /// Gear of the Settings button.
     Settings,
+    /// Curved arrow of the Undo button.
     Undo,
+    /// Curved arrow of the Redo button.
     Redo,
+    /// Vertical chevron of the toolbar disclosure, flipped while the toolbar is expanded.
     Chevron(bool),
     /// Horizontal chevron of the full-band panel, pointing right to collapse it and left to open it.
     SideChevron(bool),
+    /// Headphones of a band's Solo button.
     Headphones,
+    /// Hover-revealed row disclosure, pointing down when it shows its row.
     Disclosure(bool),
+    /// Invisible drag target of the divider between the plot and the band controls.
     Divider,
+    /// Corner resize grip.
     Resize,
 }
 

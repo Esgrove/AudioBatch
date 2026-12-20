@@ -48,33 +48,57 @@ pub struct ControlOffsets {
 
 /// Streaming audio-thread processor with fixed buffers and background crossover replacement.
 pub struct MultibandImager {
+    /// Background kernel designer that also retires replaced kernel allocations.
     worker: KernelWorker,
+    /// Kernel spectra of the crossovers in use.
     kernels: Box<KernelSpectra>,
+    /// Kernels designed synchronously in offline mode, installed at the next partition boundary.
     offline_pending: Option<Box<KernelSpectra>>,
+    /// Ordered crossovers of the newest request, which the kernels in use may not match yet.
     requested_crossovers: [f32; 3],
+    /// Convolver of the input Mid, shared by every band.
     mid_convolver: PartitionedConvolver,
+    /// Convolver of the input Side, shared by every band and the quadrature recovery.
     side_convolver: PartitionedConvolver,
+    /// Control ramps of each band.
     controls: [BandRamps; 4],
     /// Linear Mid gain of the band sum, before output gain and Delta.
     full_band_mid: ControlRamp,
     /// Linear Side scale of the band sum, the full-band Side gain times the full-band Width.
     full_band_side: ControlRamp,
+    /// Linear output gain, after the full-band stage.
     output_gain: ControlRamp,
+    /// Output Side multiplier, after the full-band stage.
     output_width: ControlRamp,
+    /// Delta amount, from the heard output at zero to the processed-minus-dry difference at one.
     delta: ControlRamp,
+    /// Correlation and width moments of the bands and the full band.
     correlation: BandCorrelation,
+    /// Whether an editor requested correlation, which keeps convolution running at neutral settings.
     correlation_enabled: bool,
+    /// Input frames collected for the next partition.
     input: [[f32; 2]; PARTITION_SIZE],
+    /// Output frames of the last computed partition, returned one per input frame.
     output: [[f32; 2]; PARTITION_SIZE],
+    /// Dry reference frames of the last computed partition, aligned with `output`.
     reference: [[f32; 2]; PARTITION_SIZE],
+    /// Dry reference of the most recently returned frame.
     last_reference: [f32; 2],
+    /// Ring of input frames that delays the dry signal by the kernel half-length.
     delay: Vec<[f32; 2]>,
+    /// Per-band convolution results and the delayed dry frame of each partition sample.
     partition: [BandSample; PARTITION_SIZE],
+    /// Index of the next frame within the current partition.
     block_position: usize,
+    /// Index of the next frame within the dry delay ring.
     delay_position: usize,
+    /// Kernel half-length in frames, the FIR part of the reported latency.
     half_length: usize,
+    /// Length of control ramps in frames at the prepared sample rate.
     ramp_samples: u32,
+    /// Matching input and output channel count, one or two.
     channels: u8,
+    /// Whether the host renders offline, which designs kernels synchronously on the processing thread.
     offline: bool,
 }
 

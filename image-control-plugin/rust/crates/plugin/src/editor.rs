@@ -87,41 +87,73 @@ pub struct SharedShortcutState(std::sync::atomic::AtomicU8);
 
 /// Window-owned state keeps parameter atomics authoritative and never holds mutable audio-processing state.
 pub struct EditorState {
+    /// Host restore generation this editor last synchronized with, so a newer restore discards pending GUI work.
     restore_generation: u64,
+    /// Authoritative sound parameters, layout preferences, and editing history.
     parameters: Arc<Parameters>,
+    /// Controls and editor transport shared with the audio thread.
     shared: Arc<SharedState>,
+    /// Whether the Settings callout is open.
     settings_shown: bool,
+    /// Host adapter for parameter gestures and window resize requests.
     binding: Rc<dyn EditorBinding>,
+    /// Spectrogram widget state, or the error that left analysis unavailable.
     spectrogram: Result<spectrogram::Spectrogram, std::io::Error>,
+    /// Host-accepted logical window size, absent in tests without a native window.
     window_size: Option<iced::shell::SharedWindowSize>,
+    /// Wakes the native poll subscription, absent in tests without a native window.
     notifier: Option<iced::PollSubNotifier>,
+    /// Open single-parameter host gesture of a slider, key, or wheel edit.
     gesture: Option<Gesture>,
+    /// Uncommitted numeric entry text.
     numeric_draft: Option<NumericDraft>,
+    /// Comparison and preset toolbar state.
     presets: presets::PresetEditor,
+    /// Whether each band links its Side trim to Mid edits.
     linked: [bool; 4],
+    /// Whether the narrow-layout comparison and preset toolbar is shown.
     toolbar_shown: bool,
+    /// Whether the band correlation meters are shown.
     correlation_shown: bool,
+    /// Whether the history lanes are shown.
     history_shown: bool,
+    /// Whether the full-band panel is open rather than collapsed to its rail.
     full_band_open: bool,
     /// Readings the history lanes draw, shared by the lanes that advance it from their redraws.
     history: Rc<std::cell::RefCell<history_lane::HistoryFeed>>,
     /// Mid and Side peak ballistics that the full-band panel and rail draw.
     peaks: Rc<std::cell::RefCell<full_band_panel::PeakFeed>>,
+    /// Whether a pointer button is held on a control, so refreshes keep the gesture open.
     input_held: bool,
+    /// Whether a host restore cancelled the held pointer edit, so its remaining movement is ignored.
     input_cancelled: bool,
+    /// Height of the band controls area, which the divider drag changes.
     band_height: f32,
+    /// Origin of the divider drag between the plot and the band controls.
     divider_drag: Option<GeometryDrag>,
+    /// Origin of the resize-grip drag.
     resize_drag: Option<GeometryDrag>,
+    /// Whether the bands show only their compact values.
     compact_bands: bool,
+    /// Whether the spectrogram is hidden, which also stops its analysis.
     spectrogram_hidden: bool,
+    /// Whether the plot fills the editor.
     maximize_spectrogram: bool,
+    /// Whether the user stopped analysis while keeping the plot visible.
     analysis_stopped: bool,
+    /// Whether the shortcut help is shown.
     shortcuts_shown: bool,
+    /// Band under the pointer in the plot.
     plot_band: Option<usize>,
+    /// Open multi-parameter plot gesture.
     plot_gesture: Option<PlotGesture>,
+    /// Measured spectrogram frames per second, for the frame-rate diagnostic.
     refresh_rate: f32,
+    /// Start of the current frame-rate measurement window.
     frame_rate_started: Instant,
+    /// Rendered frame count at the start of the current measurement window.
     measured_frames: u64,
+    /// Render timing recorder of the render benchmark, absent in normal use.
     editor_render_telemetry: Option<editor_render_telemetry::Recorder>,
 }
 

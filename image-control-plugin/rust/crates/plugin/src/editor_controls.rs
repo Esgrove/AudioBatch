@@ -50,8 +50,11 @@ pub(super) const HISTORY_HINT: &str = "Recent correlation in yellow, from -1 at 
 pub(super) struct CorrelationObservation {
     /// Correlations of the bands, then the full band at [`crate::stereo_history::FULL_BAND_METER`].
     readings: [f32; METER_COUNT],
+    /// Correlation request generation of the last accepted publication.
     generation: u64,
+    /// Publication revision last read, which advances once per audio partition.
     revision: u64,
+    /// UI time of the last advancing revision, which expires stale readings.
     updated: Option<Instant>,
 }
 

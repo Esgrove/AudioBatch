@@ -56,36 +56,57 @@ pub struct Parameters {
 /// The mutex protects only the consumer and is never acquired by audio processing.
 /// One editor drains the queue at a time. Audio drops frames when storage is full.
 pub struct SharedState {
+    /// Bits of the linear output gain.
     gain: AtomicU32,
+    /// Bits of the output Side multiplier, where one leaves the stereo image unchanged.
     width: AtomicU32,
+    /// Normalized Mid, Side, Width, Recover, Pan, and Solo of each band, in that stable order.
     bands: [[AtomicU32; 6]; 4],
     /// Normalized full-band Mid, Side, and Width, in that stable order.
     full_band: [AtomicU32; 3],
+    /// Bits of the three crossover frequencies in hertz.
     crossovers: [AtomicU32; 3],
+    /// Whether the latency-preserving bypass is on.
     bypass: AtomicBool,
+    /// Whether the output is the processed signal minus the delayed input.
     delta: AtomicBool,
+    /// Whether the final output folds to mono.
     mono: AtomicBool,
+    /// Analysis, correlation, and peak transport between the audio thread and the editor.
     monitoring: Monitoring,
+    /// Analyzer queue consumer, owned by one analysis worker or diagnostic drain at a time.
     consumer: Mutex<Consumer<AnalysisSample>>,
 }
 
 /// Mutable audio-thread processor with allocation-free finite ramps and a bounded analyzer producer.
 pub struct Imager {
+    /// Controls and editor transport shared with the controller and the editor.
     shared: Arc<SharedState>,
+    /// Audio-thread end of the bounded analyzer queue.
     producer: Producer<AnalysisSample>,
+    /// Correlation request generation sampled at the start of the block, which publications must still match.
     correlation_generation: u64,
+    /// Last multiband correlation revision published to the shared readings.
     correlation_revision: u64,
+    /// Output gain ramp of the unprepared compatibility path.
     gain: Ramp,
+    /// Output Side multiplier ramp of the unprepared compatibility path.
     width: Ramp,
+    /// Length of control ramps in frames at the prepared sample rate.
     ramp_samples: u32,
+    /// Prepared multiband processor, absent before preparation and after release.
     multiband: Option<MultibandImager>,
+    /// Delta amount, from the heard output at zero to the processed-minus-dry difference at one.
     delta_blend: Ramp,
+    /// Mono fold amount, from the unchanged output at zero to the full fold at one.
     mono_blend: Ramp,
     /// Mid and Side peaks of this block's final output, raised into the shared atomics at the next block.
     peaks: MidSidePeaks,
     /// Whether an editor requested peaks when this block began.
     peak_metering: bool,
+    /// Matching input and output channel count, one or two.
     channels: u8,
+    /// Whether the host renders offline, which designs kernels synchronously and skips analysis.
     offline: bool,
 }
 
