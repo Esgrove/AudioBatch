@@ -158,20 +158,20 @@ jobs:
 
       # These targets build the exact pluginval revision pinned in cpp/cmake/Pluginval.cmake.
       # Failure or absence of the validator must fail CI, not silently skip validation.
-      - name: Validate C++ Debug VST3 with pinned pluginval
+      - name: Validate C++ Debug VST3s with pinned pluginval
         id: cpp_debug_validation
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
         working-directory: plugins
         run: |
           cmake -S . -B cmake-build-debug -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build cmake-build-debug --config Debug --target ImageControl_pluginval
+          cmake --build cmake-build-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
 
       # The installer preserves the completed AU signature and requires registered, strict auval validation.
-      - name: Install and validate C++ Debug Audio Unit
+      - name: Install and validate C++ Debug Audio Units
         id: cpp_debug_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_debug.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
@@ -186,6 +186,17 @@ jobs:
           path: |
             plugins/cmake-build-debug/ImageControl_artefacts/Debug/VST3
             plugins/cmake-build-debug/ImageControl_artefacts/Debug/AU
+          if-no-files-found: error
+
+      - name: Upload C++ Debug MS Control plugin
+        if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: MSControl-${{ runner.os }}-Debug
+          path: |
+            plugins/cmake-build-debug/MSControl_artefacts/Debug/VST3
+            plugins/cmake-build-debug/MSControl_artefacts/Debug/AU
           if-no-files-found: error
 
       - name: Upload C++ Debug test diagnostics
@@ -204,19 +215,20 @@ jobs:
         working-directory: plugins
         run: ./build.sh --test --build-type Release
 
-      - name: Validate C++ Release VST3 and build shared parity host
+      - name: Validate C++ Release VST3s and build shared parity host
         id: cpp_release_validation
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 20
         working-directory: plugins
         run: |
           cmake -S . -B cmake-build-release -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build cmake-build-release --config Release --target ImageControlParity ImageControl_pluginval
+          cmake --build cmake-build-release --config Release --target ImageControlParity ImageControl_pluginval \
+            MSControl_pluginval
 
-      - name: Install and validate C++ Release Audio Unit
+      - name: Install and validate C++ Release Audio Units
         id: cpp_release_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_release.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
@@ -231,6 +243,17 @@ jobs:
           path: |
             plugins/cmake-build-release/ImageControl_artefacts/Release/VST3
             plugins/cmake-build-release/ImageControl_artefacts/Release/AU
+          if-no-files-found: error
+
+      - name: Upload C++ Release MS Control plugin
+        if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: MSControl-${{ runner.os }}-Release
+          path: |
+            plugins/cmake-build-release/MSControl_artefacts/Release/VST3
+            plugins/cmake-build-release/MSControl_artefacts/Release/AU
           if-no-files-found: error
 
       - name: Upload C++ Release test diagnostics

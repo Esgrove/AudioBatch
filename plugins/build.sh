@@ -5,14 +5,15 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=plugins/common.sh
 source "$DIR/common.sh"
 
-# Builds the ImageControl VST3 plugin, and on macOS its Audio Unit, defaulting to Release mode in plugins/cmake-build-release.
-# Optionally runs unit tests and validates the built VST3 with pluginval. install.sh installs and validates bundles.
+# Builds the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units,
+# defaulting to Release mode in plugins/cmake-build-release.
+# Optionally runs unit tests and validates the built VST3s with pluginval. install.sh installs and validates bundles.
 # On macOS, --auv3 also builds the AUv3 and its Standalone container app in a separate Xcode workspace.
 # Needs the JUCE submodule in cpp/JUCE: git submodule update --init cpp/JUCE
 
 USAGE="Usage: $0 [OPTIONS]
 
-Build the ImageControl VST3 plugin, and on macOS its Audio Unit.
+Build the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
 On Windows, Visual Studio is used by default. Pass --ninja to use Ninja instead.
 Release builds go into cmake-build-release/, Debug into cmake-build-debug/,
 and other build types into cmake-build-<type>/. The Windows Ninja workspace uses cmake-build-ninja-<type>/.
@@ -23,7 +24,7 @@ OPTIONS: All options are optional
         Display these instructions.
 
     -p | --print
-        Only print the path of the VST3 bundle without building.
+        Only print the paths of the VST3 bundles without building, one per line, ImageControl first.
 
     -n | --ninja
         Use Ninja as the build system (Windows only, macOS uses Ninja by default).
@@ -46,7 +47,7 @@ OPTIONS: All options are optional
         Also build and run the unit tests.
 
     -V | --validate
-        Validate the built VST3 with pluginval, without installing the plugin.
+        Validate the built VST3s with pluginval, without installing the plugins.
         Use pluginval from PATH, or fetch and build the pinned version in ../.deps/ if missing.
         Audio Unit validation with auval requires install.sh --validate.
 
@@ -143,8 +144,14 @@ parse_arguments() {
     esac
 
     BUILD_DIR=$(plugin_build_dir "$BUILD_TYPE" "$USE_NINJA")
-    BUNDLE="$BUILD_DIR/ImageControl_artefacts/$BUILD_TYPE/VST3/ImageControl.vst3"
-    AU_BUNDLE="$BUILD_DIR/ImageControl_artefacts/$BUILD_TYPE/AU/ImageControl.component"
+    BUNDLES=()
+    AU_BUNDLES=()
+    local product
+    for product in "${PLUGIN_PRODUCTS[@]}"; do
+        plugin_read_product "$product"
+        BUNDLES+=("$(plugin_vst3_bundle "$BUILD_DIR" "$BUILD_TYPE" "$PRODUCT_TARGET" "$PRODUCT_NAME")")
+        AU_BUNDLES+=("$(plugin_au_bundle "$BUILD_DIR" "$BUILD_TYPE" "$PRODUCT_TARGET" "$PRODUCT_NAME")")
+    done
     AUV3_BUILD_DIR=$(plugin_auv3_build_dir "$BUILD_TYPE")
     AUV3_APP=$(plugin_auv3_app "$BUILD_TYPE")
 }
@@ -156,12 +163,12 @@ prepare_plugin_build() {
         print_error_and_exit "JUCE submodule not found, run: git submodule update --init cpp/JUCE"
     fi
 
-    TARGETS=(--target ImageControl_VST3)
+    TARGETS=(--target ImageControl_VST3 MSControl_VST3)
     if [ "$BASH_PLATFORM" = "mac" ]; then
-        TARGETS=(--target ImageControl_VST3Sign ImageControl_AUSign)
+        TARGETS=(--target ImageControl_VST3Sign ImageControl_AUSign MSControl_VST3Sign MSControl_AUSign)
     fi
     if [ "$RUN_TESTS" = true ]; then
-        TARGETS+=(ImageControlTests ImageControlParity)
+        TARGETS+=(ImageControlTests ImageControlParity MSControlTests)
     fi
 
     if [ "$CLEAN_BUILD_DIR" = true ]; then
@@ -169,7 +176,7 @@ prepare_plugin_build() {
         rm -rf "${BUILD_DIR:?}"
     fi
 
-    print_magenta "Building ImageControl into $BUILD_DIR"
+    print_magenta "Building ImageControl and MS Control into $BUILD_DIR"
     if [ "$REUSE_BUILD_DIR" = true ]; then
         if [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; then
             print_error_and_exit "No CMake build directory to reuse at $BUILD_DIR"
@@ -220,23 +227,28 @@ build_auv3() {
 build_plugin_formats() {
     cmake --build "$BUILD_DIR" --config "$BUILD_TYPE" "${TARGETS[@]}"
 
-    if [ ! -d "$BUNDLE" ]; then
-        print_error_and_exit "Bundle not found after the build: $BUNDLE"
-    fi
-    print_green "Built: $BUNDLE"
-    if [ "$BASH_PLATFORM" = "mac" ]; then
-        if [ ! -d "$AU_BUNDLE" ]; then
-            print_error_and_exit "Audio Unit not found after the build: $AU_BUNDLE"
+    local bundle
+    for bundle in "${BUNDLES[@]}"; do
+        if [ ! -d "$bundle" ]; then
+            print_error_and_exit "Bundle not found after the build: $bundle"
         fi
-        print_green "Built: $AU_BUNDLE"
+        print_green "Built: $bundle"
+    done
+    if [ "$BASH_PLATFORM" = "mac" ]; then
+        for bundle in "${AU_BUNDLES[@]}"; do
+            if [ ! -d "$bundle" ]; then
+                print_error_and_exit "Audio Unit not found after the build: $bundle"
+            fi
+            print_green "Built: $bundle"
+        done
     fi
 }
 
-# Prints the bundle path, or builds the plugin and runs the requested tests and validation.
+# Prints the VST3 bundle paths, or builds the plugins and runs the requested tests and validation.
 build_plugin() {
     parse_arguments "$@"
     if [ "$PRINT_ONLY" = true ]; then
-        echo "$BUNDLE"
+        printf '%s\n' "${BUNDLES[@]}"
         return 0
     fi
     prepare_plugin_build
@@ -249,11 +261,14 @@ build_plugin() {
         plugin_run_tests "$BUILD_DIR" "$BUILD_TYPE"
     fi
 
+    local bundle
     if [ "$VALIDATE" = true ]; then
-        plugin_validate_vst3 "$BUNDLE" "$VALIDATION_LEVEL"
+        for bundle in "${BUNDLES[@]}"; do
+            plugin_validate_vst3 "$bundle" "$VALIDATION_LEVEL"
+        done
     fi
 
-    echo "$BUNDLE"
+    printf '%s\n' "${BUNDLES[@]}"
 }
 
 build_plugin "$@"

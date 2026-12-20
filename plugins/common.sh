@@ -17,6 +17,28 @@ write_image_control_third_party_notices() {
     append_roboto_font_notices "$output"
 }
 
+# The plugins that build.sh and install.sh handle, as CMake target, product name, and Audio Unit subtype,
+# separated by vertical bars, with ImageControl first.
+PLUGIN_PRODUCTS=("ImageControl|ImageControl|Egic" "MSControl|MS Control|Egms")
+export PLUGIN_PRODUCTS
+
+# Splits one PLUGIN_PRODUCTS entry into PRODUCT_TARGET, PRODUCT_NAME, and PRODUCT_AU_SUBTYPE for the caller.
+# shellcheck disable=SC2034
+plugin_read_product() {
+    IFS='|' read -r PRODUCT_TARGET PRODUCT_NAME PRODUCT_AU_SUBTYPE <<< "$1"
+}
+
+# Prints the built VST3 bundle of a plugin.
+# The arguments are the build directory, the build type, the CMake target, and the product name.
+plugin_vst3_bundle() {
+    echo "$1/$3_artefacts/$2/VST3/$4.vst3"
+}
+
+# Prints the built Audio Unit bundle of a plugin, with the same arguments as plugin_vst3_bundle.
+plugin_au_bundle() {
+    echo "$1/$3_artefacts/$2/AU/$4.component"
+}
+
 # Prints the CMake build directory for a build type.
 # The first argument is the build type, and the second is "true" for the Windows Ninja workspace,
 # which cannot share a directory with the default Visual Studio one.

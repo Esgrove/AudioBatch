@@ -5,20 +5,20 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=plugins/common.sh
 source "$DIR/common.sh"
 
-# Builds ImageControl with build.sh and installs the bundles into the user's plugin folders.
+# Builds ImageControl and MS Control with build.sh and installs their bundles into the user's plugin folders.
 # Optionally validates the installed plugins with pluginval and, on macOS, auval.
 
 USAGE="Usage: $0 [OPTIONS]
 
-Install the ImageControl VST3 plugin, and on macOS its Audio Unit.
-The plugin is built first with build.sh, which builds Release into cmake-build-release/,
+Install the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
+The plugins are built first with build.sh, which builds Release into cmake-build-release/,
 or cmake-build-ninja-release/ with --ninja on Windows.
 
-The VST3 is copied into the standard VST3 folder,
+The VST3s are copied into the standard VST3 folder,
 ~/Library/Audio/Plug-Ins/VST3 on macOS and C:\\Program Files\\Common Files\\VST3 on Windows,
-which triggers a UAC prompt when the folder is not writable.
-On macOS, the Audio Unit is copied into ~/Library/Audio/Plug-Ins/Components,
-and the Audio Unit registry is restarted to pick up the new build.
+which triggers one UAC prompt when the folder is not writable.
+On macOS, the Audio Units are copied into ~/Library/Audio/Plug-Ins/Components,
+and the Audio Unit registry is restarted to pick up the new builds.
 With --auv3, the Standalone container app that embeds the AUv3 is copied into ~/Applications
 and its extension is registered with Launch Services and PlugInKit.
 
@@ -40,7 +40,7 @@ OPTIONS: All options are optional
         Build and install the Debug build instead of Release.
 
     -V | --validate
-        Validate the installed VST3 with pluginval, and on macOS also the Audio Unit with auval.
+        Validate the installed VST3s with pluginval, and on macOS also the Audio Units with auval.
         Use pluginval from PATH, or fetch and build the pinned version in ../.deps/ if missing.
 
     -L | --validation-level <5-10>
@@ -48,7 +48,7 @@ OPTIONS: All options are optional
         This level does not change auval's strict validation.
 
     -z | --notarize
-        Sign with Developer ID, submit to Apple's notary service, and staple both plugin bundles (macOS only).
+        Sign with Developer ID, submit to Apple's notary service, and staple every plugin bundle (macOS only).
         Requires APPLE_TEAM_ID / CODESIGN_IDENTITY and notarization credentials in the environment.
         Cannot be used with --auv3.
 
@@ -134,7 +134,7 @@ install_replacement() (
     local directory transaction staged backup publishing=false
     directory=$(dirname "$destination") || exit 1
     mkdir -p "$directory" || exit 1
-    transaction=$(mktemp -d "$directory/.ImageControl-install.XXXXXXXX") || exit 1
+    transaction=$(mktemp -d "$directory/.plugin-install.XXXXXXXX") || exit 1
     staged="$transaction/${destination##*/}"
     backup="$transaction/previous"
 
@@ -190,75 +190,86 @@ powershell_literal() {
     printf "'%s'" "$value"
 }
 
-# The elevated process uses native literal paths throughout and keeps its backup if rollback fails.
+# Installs the VST3s that ELEVATED_SOURCES and ELEVATED_NAMES list in one elevated PowerShell, so one UAC prompt covers them.
+# Each plugin is its own transaction, with native literal paths throughout,
+# and keeps its backup if its rollback fails.
 install_vst3_elevated() {
     print_yellow "Administrator rights are needed for $VST3_DIR, requesting elevation"
-    local win_dir win_source win_log log_file ps_body ps_command ps_encoded
+    local win_dir win_log log_file ps_body ps_command ps_encoded ps_plugins="" index
     win_dir=$(cygpath -w "$VST3_DIR")
-    win_source=$(cygpath -w "$INSTALL_SOURCE")
-    # The elevated window closes on its own, so its error is written to a log file and shown here.
+    for index in "${!ELEVATED_SOURCES[@]}"; do
+        ps_plugins+="@{ Source = $(powershell_literal "$(cygpath -w "${ELEVATED_SOURCES[$index]}")"); "
+        ps_plugins+="Name = $(powershell_literal "${ELEVATED_NAMES[$index]}") }, "
+    done
+    # The elevated window closes on its own, so its errors are written to a log file and shown here.
     log_file=$(mktemp)
     win_log=$(cygpath -w "$log_file")
     read -r -d '' ps_body << 'POWERSHELL' || true
 $ErrorActionPreference = 'Stop'
-$transaction = $null
-$failure = $null
-$keepBackup = $false
-$committed = $false
-$publishing = $false
-try {
-    [IO.Directory]::CreateDirectory($directory) | Out-Null
-    $transaction = Join-Path $directory ('.ImageControl-install.' + [guid]::NewGuid().ToString('N'))
-    [IO.Directory]::CreateDirectory($transaction) | Out-Null
-    $destination = Join-Path $directory 'ImageControl.vst3'
-    $staged = Join-Path $transaction 'ImageControl.vst3'
-    $backup = Join-Path $transaction 'previous'
-    [IO.File]::Copy($source, $staged)
-    $expected = (Get-FileHash -LiteralPath $source).Hash
-    if ((Get-FileHash -LiteralPath $staged).Hash -ne $expected) { throw 'Staged copy verification failed' }
-    if (Test-Path -LiteralPath $destination) {
-        Move-Item -LiteralPath $destination -Destination $backup
-    }
-    $publishing = $true
-    Move-Item -LiteralPath $staged -Destination $destination
-    if ((Get-FileHash -LiteralPath $destination).Hash -ne $expected) { throw 'Published copy verification failed' }
-    $committed = $true
-} catch {
-    $failure = $_.Exception.Message
-    if (!$committed -and $backup -and (Test-Path -LiteralPath $backup)) {
-        try {
-            if (Test-Path -LiteralPath $destination) {
-                Remove-Item -LiteralPath $destination -Recurse -Force
+$failures = @()
+[IO.Directory]::CreateDirectory($directory) | Out-Null
+foreach ($plugin in $plugins) {
+    $transaction = $null
+    $backup = $null
+    $failure = $null
+    $keepBackup = $false
+    $committed = $false
+    $publishing = $false
+    $destination = Join-Path $directory $plugin.Name
+    try {
+        $transaction = Join-Path $directory ('.plugin-install.' + [guid]::NewGuid().ToString('N'))
+        [IO.Directory]::CreateDirectory($transaction) | Out-Null
+        $staged = Join-Path $transaction $plugin.Name
+        $backup = Join-Path $transaction 'previous'
+        [IO.File]::Copy($plugin.Source, $staged)
+        $expected = (Get-FileHash -LiteralPath $plugin.Source).Hash
+        if ((Get-FileHash -LiteralPath $staged).Hash -ne $expected) { throw 'Staged copy verification failed' }
+        if (Test-Path -LiteralPath $destination) {
+            Move-Item -LiteralPath $destination -Destination $backup
+        }
+        $publishing = $true
+        Move-Item -LiteralPath $staged -Destination $destination
+        if ((Get-FileHash -LiteralPath $destination).Hash -ne $expected) { throw 'Published copy verification failed' }
+        $committed = $true
+    } catch {
+        $failure = $plugin.Name + ': ' + $_.Exception.Message
+        if (!$committed -and $backup -and (Test-Path -LiteralPath $backup)) {
+            try {
+                if (Test-Path -LiteralPath $destination) {
+                    Remove-Item -LiteralPath $destination -Recurse -Force
+                }
+                Move-Item -LiteralPath $backup -Destination $destination
+            } catch {
+                $keepBackup = $true
+                $failure += "; Recovery failed. Previous installation retained at $backup. " + $_.Exception.Message
             }
-            Move-Item -LiteralPath $backup -Destination $destination
-        } catch {
-            $keepBackup = $true
-            $failure += "; Recovery failed. Previous installation retained at $backup. " + $_.Exception.Message
-        }
-    } elseif ($publishing -and (Test-Path -LiteralPath $destination)) {
-        try { Remove-Item -LiteralPath $destination -Recurse -Force } catch {
-            $keepBackup = $true
-            $failure += "; Failed to remove incomplete installation at $destination. " + $_.Exception.Message
+        } elseif ($publishing -and (Test-Path -LiteralPath $destination)) {
+            try { Remove-Item -LiteralPath $destination -Recurse -Force } catch {
+                $keepBackup = $true
+                $failure += "; Failed to remove incomplete installation at $destination. " + $_.Exception.Message
+            }
         }
     }
-}
-if ($transaction -and !$keepBackup) {
-    try { Remove-Item -LiteralPath $transaction -Recurse -Force } catch {
-        $failure += "; Failed to clean installation transaction at $transaction. " + $_.Exception.Message
+    if ($transaction -and !$keepBackup -and (Test-Path -LiteralPath $transaction)) {
+        try { Remove-Item -LiteralPath $transaction -Recurse -Force } catch {
+            $failure += "; Failed to clean installation transaction at $transaction. " + $_.Exception.Message
+        }
     }
+    if ($failure) { $failures += $failure }
 }
-if ($failure) {
-    $failure | Out-File -LiteralPath $log -Encoding utf8
+if ($failures.Count -gt 0) {
+    $failures -join [Environment]::NewLine | Out-File -LiteralPath $log -Encoding utf8
     exit 1
 }
 POWERSHELL
-    ps_command="\$directory = $(powershell_literal "$win_dir"); \$source = $(powershell_literal "$win_source"); \$log = $(powershell_literal "$win_log");
+    ps_command="\$directory = $(powershell_literal "$win_dir"); \$log = $(powershell_literal "$win_log");
+\$plugins = @(${ps_plugins%, });
 $ps_body"
     ps_encoded=$(printf '%s' "$ps_command" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\r\n')
     if ! powershell.exe -NoProfile -Command "\$ErrorActionPreference = 'Stop'; \$p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-EncodedCommand','$ps_encoded'; exit \$p.ExitCode"; then
         if [ -s "$log_file" ]; then
             print_error "$(< "$log_file")"
-            print_yellow "Close any DAW that has ImageControl loaded, such as Ableton Live, and try again"
+            print_yellow "Close any DAW that has the plugins loaded, such as Ableton Live, and try again"
         fi
         rm -f "$log_file"
         print_error_and_exit "Elevated install to $VST3_DIR failed or was cancelled"
@@ -266,40 +277,58 @@ $ps_body"
     rm -f "$log_file"
 }
 
-# Installs the VST3 into the plugin folder, retrying in an elevated PowerShell after a safe failure on Windows.
-install_vst3() {
-    local verify_signature=false
+# Installs every VST3 into the plugin folder.
+# On Windows, the plugins whose copy failed safely are retried together in one elevated PowerShell.
+install_vst3s() {
+    local verify_signature=false index source name status
     if [ "$BASH_PLATFORM" = "windows" ]; then
         # The system-wide VST3 folder, which needs an elevated shell to write to.
         VST3_DIR="$(cygpath -u "$COMMONPROGRAMFILES")/VST3"
-        # Windows hosts expect a plain .vst3 file, so the DLL inside the bundle is installed instead of the bundle folder.
-        INSTALL_SOURCE="$BUNDLE/Contents/x86_64-win/ImageControl.vst3"
     else
         VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
-        INSTALL_SOURCE="$BUNDLE"
         verify_signature=true
     fi
-    local status
-    if install_replacement "$INSTALL_SOURCE" "$VST3_DIR/ImageControl.vst3" "$verify_signature"; then
-        :
-    else
-        status=$?
+    ELEVATED_SOURCES=()
+    ELEVATED_NAMES=()
+    INSTALLED_VST3S=()
+    for index in "${!BUNDLES[@]}"; do
+        name=$(basename "${BUNDLES[$index]}")
+        source="${BUNDLES[$index]}"
+        if [ "$BASH_PLATFORM" = "windows" ]; then
+            # Windows hosts expect a plain .vst3 file, so the DLL inside the bundle is installed instead of the bundle folder.
+            source="${BUNDLES[$index]}/Contents/x86_64-win/$name"
+        fi
+        INSTALLED_VST3S+=("$VST3_DIR/$name")
+        if install_replacement "$source" "$VST3_DIR/$name" "$verify_signature"; then
+            print_green "Installed: $VST3_DIR/$name"
+            continue
+        else
+            status=$?
+        fi
         if [ "$BASH_PLATFORM" != "windows" ] || [ "$status" -eq 2 ]; then
-            print_error_and_exit "Failed to install to $VST3_DIR"
+            print_error_and_exit "Failed to install $name to $VST3_DIR"
         fi
         # There is no sudo on Windows, so staging is repeated in an elevated PowerShell after a safe failure.
+        ELEVATED_SOURCES+=("$source")
+        ELEVATED_NAMES+=("$name")
+    done
+    if [ ${#ELEVATED_SOURCES[@]} -gt 0 ]; then
         install_vst3_elevated
+        for name in "${ELEVATED_NAMES[@]}"; do
+            print_green "Installed: $VST3_DIR/$name"
+        done
     fi
-    print_green "Installed: $VST3_DIR/ImageControl.vst3"
 }
 
-# Installs the Audio Unit into the user's Components folder and restarts the component registry.
-install_audio_unit() {
-    local components_dir="$HOME/Library/Audio/Plug-Ins/Components"
-    install_replacement "$AU_BUNDLE" "$components_dir/ImageControl.component" true
-    # The Audio Unit registry caches components, so it is restarted to pick up the new build.
+# Installs every Audio Unit into the user's Components folder and restarts the component registry once.
+install_audio_units() {
+    local components_dir="$HOME/Library/Audio/Plug-Ins/Components" bundle
+    for bundle in "${AU_BUNDLES[@]}"; do
+        install_replacement "$bundle" "$components_dir/$(basename "$bundle")" true
+        print_green "Installed: $components_dir/$(basename "$bundle")"
+    done
+    # The Audio Unit registry caches components, so it is restarted to pick up the new builds.
     killall -q AudioComponentRegistrar || true
-    print_green "Installed: $components_dir/ImageControl.component"
 }
 
 # Installs the Standalone container app and registers its AUv3 extension.
@@ -338,7 +367,7 @@ validate_audio_unit() {
     auval -strict -v $code
 }
 
-# Builds the plugin, then installs and optionally validates the selected formats.
+# Builds the plugins, then installs and optionally validates the selected formats.
 install_plugin() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != "mac" ] && [ "$BASH_PLATFORM" != "windows" ]; then
@@ -351,21 +380,33 @@ install_plugin() {
     print_magenta "Running build.sh ${BUILD_OPTIONS[*]}"
     "$DIR/build.sh" "${BUILD_OPTIONS[@]}"
 
-    # The build script resolves the bundle path for the selected build type.
-    # The Audio Unit is built next to the VST3 in the same artefacts folder.
-    BUNDLE=$("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
-    AU_BUNDLE="$(dirname "$(dirname "$BUNDLE")")/AU/ImageControl.component"
+    # The build script resolves the VST3 bundle paths for the selected build type, in PLUGIN_PRODUCTS order.
+    # Each Audio Unit is built next to its VST3 in the same artefacts folder.
+    mapfile -t BUNDLES < <("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
+    if [ ${#BUNDLES[@]} -ne ${#PLUGIN_PRODUCTS[@]} ]; then
+        print_error_and_exit "build.sh --print listed ${#BUNDLES[@]} bundles instead of ${#PLUGIN_PRODUCTS[@]}"
+    fi
+    AU_BUNDLES=()
+    AU_SUBTYPES=()
+    local index bundle
+    for index in "${!PLUGIN_PRODUCTS[@]}"; do
+        plugin_read_product "${PLUGIN_PRODUCTS[$index]}"
+        bundle="${BUNDLES[$index]}"
+        AU_BUNDLES+=("$(dirname "$(dirname "$bundle")")/AU/$PRODUCT_NAME.component")
+        AU_SUBTYPES+=("$PRODUCT_AU_SUBTYPE")
+    done
     # The artefacts folder of the bundle is named after the selected build type.
-    AUV3_APP=$(plugin_auv3_app "$(basename "$(dirname "$(dirname "$BUNDLE")")")")
+    AUV3_APP=$(plugin_auv3_app "$(basename "$(dirname "$(dirname "${BUNDLES[0]}")")")")
 
     if [ "$NOTARIZE" = true ]; then
-        notarize_mac_artifact "$BUNDLE" --staple
-        notarize_mac_artifact "$AU_BUNDLE" --staple
+        for bundle in "${BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
+            notarize_mac_artifact "$bundle" --staple
+        done
     fi
 
-    install_vst3
+    install_vst3s
     if [ "$BASH_PLATFORM" = "mac" ]; then
-        install_audio_unit
+        install_audio_units
     fi
     if [ "$INSTALL_AUV3" = true ]; then
         install_auv3
@@ -373,12 +414,17 @@ install_plugin() {
 
     if [ "$VALIDATE" = true ]; then
         if [ "$BASH_PLATFORM" = "mac" ]; then
-            validate_audio_unit Egic
+            local subtype
+            for subtype in "${AU_SUBTYPES[@]}"; do
+                validate_audio_unit "$subtype"
+            done
         fi
         if [ "$INSTALL_AUV3" = true ]; then
             validate_audio_unit Egi3
         fi
-        plugin_validate_vst3 "$VST3_DIR/ImageControl.vst3" "$VALIDATION_LEVEL"
+        for bundle in "${INSTALLED_VST3S[@]}"; do
+            plugin_validate_vst3 "$bundle" "$VALIDATION_LEVEL"
+        done
     fi
 }
 
