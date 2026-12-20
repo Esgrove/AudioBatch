@@ -5,7 +5,9 @@
 #include "shared/ParameterSupport.h"
 #include "shared/state/SoundSchema.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 namespace esgrove::ms_control
@@ -111,6 +113,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         plugin_shared::makeBooleanParameter(BYPASS_ID, "Bypass", PARAMETER_VERSION)
     );
     return layout;
+}
+
+/// Orders requested crossover frequencies so the bands keep their order and at least a third of an octave each,
+/// with the same rule as ImageControl: each crossover stays within the frequency range,
+/// at least MIN_CROSSOVER_RATIO above the one below it, and leaves room for the ones above it.
+/// A non-finite request falls back to the default of its crossover.
+std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSSOVER_COUNT>& requested)
+{
+    std::array<float, CROSSOVER_COUNT> ordered {};
+    float lowerLimit = plugin_shared::MIN_FREQUENCY;
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        float upperLimit = plugin_shared::MAX_FREQUENCY;
+        for (std::size_t above = crossover + 1; above < CROSSOVER_COUNT; ++above) {
+            upperLimit /= MIN_CROSSOVER_RATIO;
+        }
+        const auto frequency
+            = std::isfinite(requested.at(crossover)) ? requested.at(crossover) : CROSSOVER_DEFAULTS.at(crossover);
+        ordered.at(crossover) = std::clamp(frequency, lowerLimit, upperLimit);
+        lowerLimit = ordered.at(crossover) * MIN_CROSSOVER_RATIO;
+    }
+    return ordered;
 }
 
 /// Returns the id of a band's Mid trim, such as "band1_mid".

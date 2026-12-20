@@ -11,8 +11,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <functional>
 
 namespace esgrove::ms_control
 {
@@ -33,6 +36,19 @@ std::atomic<float>& rawValue(const juce::AudioProcessorValueTreeState& parameter
     auto* value = parameters.getRawParameterValue(parameterId);
     jassert(value != nullptr);
     return *value;
+}
+
+/// Returns the raw values of one per-band parameter for every band, from the lowest band to the highest.
+std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandValues(
+    const juce::AudioProcessorValueTreeState& parameters,
+    juce::String (*parameterId)(std::size_t)
+)
+{
+    return {
+        std::ref(rawValue(parameters, parameterId(0).toRawUTF8())),
+        std::ref(rawValue(parameters, parameterId(1).toRawUTF8())),
+        std::ref(rawValue(parameters, parameterId(2).toRawUTF8())),
+    };
 }
 
 /// Reads a switch parameter, which is on from half its range.
@@ -82,7 +98,15 @@ MSControlProcessor::MSControlProcessor() :
     invertRightValue(rawValue(getParameters(), INVERT_RIGHT_ID)),
     outputGainValue(rawValue(getParameters(), OUTPUT_GAIN_ID)),
     listenValue(rawValue(getParameters(), LISTEN_ID)),
-    bypassValue(rawValue(getParameters(), BYPASS_ID))
+    bypassValue(rawValue(getParameters(), BYPASS_ID)),
+    bandCountValue(rawValue(getParameters(), BAND_COUNT_ID)),
+    crossoverValues({
+        std::ref(rawValue(getParameters(), crossoverParameterId(0).toRawUTF8())),
+        std::ref(rawValue(getParameters(), crossoverParameterId(1).toRawUTF8())),
+    }),
+    bandMidValues(bandValues(getParameters(), bandMidParameterId)),
+    bandSideValues(bandValues(getParameters(), bandSideParameterId)),
+    bandWidthValues(bandValues(getParameters(), bandWidthParameterId))
 {}
 
 /// Releases the processing state. The shared base stops listening to the editor settings afterwards.
@@ -209,10 +233,11 @@ juce::AudioProcessorEditor* MSControlProcessor::createEditor()
 
 /// Reads every parameter into the strip's targets, in the linear units the processing applies.
 /// A mono input has no Side to recover, so Recover stays off and Mid never passes the allpass paths.
+/// The crossovers are ordered with ImageControl's rule, so the bands keep their order and minimum width.
 /// Runs on the audio thread once per block, without allocating.
 StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexcept
 {
-    return {
+    StripTargets targets {
         .midGain = trimGainFromDecibels(midValue.load(std::memory_order_relaxed)),
         .sideGain = trimGainFromDecibels(sideValue.load(std::memory_order_relaxed)),
         .width = widthValue.load(std::memory_order_relaxed),
@@ -220,6 +245,7 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
         = inputChannels == 1 ? 0.0F : recoverValue.load(std::memory_order_relaxed) / plugin_shared::PERCENT_PER_UNIT,
         .pan = plugin_shared::panFromPercent(panValue.load(std::memory_order_relaxed)),
         .outputGain = outputGainFromDecibels(outputGainValue.load(std::memory_order_relaxed)),
+        .bandCount = choiceIndex(bandCountValue, static_cast<int>(MAX_BANDS)) + 1,
         .panLaw = static_cast<PanLaw>(choiceIndex(panLawValue, PAN_LAW_COUNT)),
         .listen = static_cast<Listen>(choiceIndex(listenValue, LISTEN_COUNT)),
         .swap = isOn(swapValue),
@@ -227,6 +253,17 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
         .invertRight = isOn(invertRightValue),
         .bypassed = bypassed,
     };
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        targets.bandMidGains[band] = trimGainFromDecibels(bandMidValues[band].get().load(std::memory_order_relaxed));
+        targets.bandSideGains[band] = trimGainFromDecibels(bandSideValues[band].get().load(std::memory_order_relaxed));
+        targets.bandWidths[band] = bandWidthValues[band].get().load(std::memory_order_relaxed);
+    }
+    std::array<float, CROSSOVER_COUNT> requested {};
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        requested[crossover] = crossoverValues[crossover].get().load(std::memory_order_relaxed);
+    }
+    targets.crossovers = orderCrossovers(requested);
+    return targets;
 }
 
 /// Hands the current parameters to the strip and processes the block in place.

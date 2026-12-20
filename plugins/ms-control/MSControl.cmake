@@ -24,6 +24,8 @@ juce_add_plugin(
 
 set(MS_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
+    "${MS_CONTROL_DIR}/src/dsp/BandSplitter.cpp"
+    "${MS_CONTROL_DIR}/src/dsp/BandSplitter.h"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.cpp"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/QuadratureAllpass.cpp"

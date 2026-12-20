@@ -5,11 +5,14 @@
 #pragma once
 
 #include "dsp/MidSideStrip.h"
+#include "Parameters.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
+#include <functional>
 
 namespace esgrove::ms_control
 {
@@ -86,6 +89,16 @@ private:
     std::atomic<float>& listenValue;
     /// Raw Bypass switch.
     std::atomic<float>& bypassValue;
+    /// Raw band count choice.
+    std::atomic<float>& bandCountValue;
+    /// Raw crossover frequencies in Hz.
+    std::array<std::reference_wrapper<std::atomic<float>>, CROSSOVER_COUNT> crossoverValues;
+    /// Raw band Mid trims in dB.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandMidValues;
+    /// Raw band Side trims in dB.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandSideValues;
+    /// Raw band Width trims.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandWidthValues;
 
     /// Channels of the main input bus, 1 for the mono layouts, set when the processor is prepared.
     int inputChannels {2};

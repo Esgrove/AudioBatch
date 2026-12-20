@@ -1,11 +1,12 @@
-/// Declares MidSideStrip, MS Control's zero-latency single-band processing:
+/// Declares MidSideStrip, MS Control's zero-latency processing of one track:
 /// the L/R swap and polarity inversion, the Mid and Side gains, Width, the quadrature recovery of narrowed Side,
-/// Pan with either law, the Listen selection, the output gain, and the bypass crossfade,
-/// each gliding over SMOOTHING_SECONDS.
+/// the band trims of two or three Linkwitz-Riley bands, Pan with either law, the Listen selection,
+/// the output gain, and the bypass crossfade, each gliding over SMOOTHING_SECONDS.
 /// It uses no components and no parameter tree, so tests drive it directly with targets.
 
 #pragma once
 
+#include "dsp/BandSplitter.h"
 #include "dsp/QuadratureAllpass.h"
 #include "Parameters.h"
 #include "shared/dsp/SmoothedGain.h"
@@ -14,15 +15,19 @@
 
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <span>
 
 namespace esgrove::ms_control
 {
 /// Length of every control glide, in seconds.
 constexpr double SMOOTHING_SECONDS {0.02};
-/// Number of glides in a strip.
-constexpr std::size_t SMOOTHER_COUNT {16};
+/// Number of band topologies: one band, two bands, and three bands.
+constexpr std::size_t TOPOLOGY_COUNT {MAX_BANDS};
+
+/// Per-band values, from the lowest band to the highest.
+using BandValues = std::array<float, MAX_BANDS>;
+/// Crossover frequencies in Hz, from the lowest to the highest.
+using CrossoverValues = std::array<float, CROSSOVER_COUNT>;
 
 /// The targets of every control of the strip, in the linear units the processing applies.
 struct StripTargets final {
@@ -38,6 +43,16 @@ struct StripTargets final {
     float pan {0.0F};
     /// Linear output gain.
     float outputGain {1.0F};
+    /// Ordered crossover frequencies in Hz.
+    CrossoverValues crossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+    /// Linear Mid trim of each band, which only acts with more than one band.
+    BandValues bandMidGains {1.0F, 1.0F, 1.0F};
+    /// Linear Side trim of each band.
+    BandValues bandSideGains {1.0F, 1.0F, 1.0F};
+    /// Width trim of each band, which multiplies the global Width.
+    BandValues bandWidths {1.0F, 1.0F, 1.0F};
+    /// Number of bands, from 1 to MAX_BANDS.
+    int bandCount {1};
     /// How Pan moves the signal.
     PanLaw panLaw {PanLaw::transfer};
     /// What the output carries.
@@ -87,6 +102,16 @@ struct StripValues final {
     float delta {0.0F};
     /// Weight of the processed output against the unprocessed input.
     float wet {1.0F};
+    /// Linear Mid trim of each band.
+    BandValues bandMidGains {1.0F, 1.0F, 1.0F};
+    /// Linear Side trim of each band.
+    BandValues bandSideGains {1.0F, 1.0F, 1.0F};
+    /// Width trim of each band.
+    BandValues bandWidths {1.0F, 1.0F, 1.0F};
+    /// Weight of the one-, two-, and three-band topologies, which sum to 1.
+    std::array<float, TOPOLOGY_COUNT> topologies {1.0F, 0.0F, 0.0F};
+    /// Crossover frequencies in Hz.
+    CrossoverValues crossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
 };
 
 /// Mid and Side of one stereo sample after the input stage, with their allpass-filtered versions.
@@ -103,12 +128,20 @@ struct FilteredSample final {
     float quadratureSide {0.0F};
 };
 
+/// Mid and Side of one sample after the gains, Width, recovery, and band trims.
+struct MidSideSample final {
+    /// Processed Mid.
+    float mid {0.0F};
+    /// Processed Side.
+    float side {0.0F};
+};
+
 /// The Mid/Side processing of one track, with zero latency.
 /// A neutral strip passes the input through bit for bit,
 /// because every stage is skipped while its controls sit exactly at their neutral values,
 /// and every control glides from the first sample of the block that changed it,
 /// so the output does not depend on how the host splits its blocks.
-/// Preparation and target changes do not allocate, and processing neither allocates nor locks.
+/// Target changes do not allocate, and processing neither allocates nor locks.
 class MidSideStrip
 {
 public:
@@ -123,14 +156,19 @@ public:
 
 private:
     [[nodiscard]] FilteredSample filter(float left, float right) noexcept;
+    [[nodiscard]] MidSideSample processBands(const StripValues& values, const FilteredSample& filtered) noexcept;
     [[nodiscard]] StripValues currentValues() const noexcept;
     [[nodiscard]] StripValues nextValues() noexcept;
 
-    [[nodiscard]] std::array<std::reference_wrapper<plugin_shared::SmoothedGain>, SMOOTHER_COUNT> smoothers() noexcept;
-
     [[nodiscard]] bool isSmoothing() const noexcept;
 
+    [[nodiscard]] float processMonoBands(const StripValues& values, float sample) noexcept;
+
+    template<typename Function>
+    void forEachSmoother(const Function& function);
+
     void advanceFilters(std::span<const float> left, std::span<const float> right) noexcept;
+    void prepareBands(const StripValues& values) noexcept;
     void processMono(std::span<float> samples) noexcept;
     void processStereo(std::span<float> left, std::span<float> right) noexcept;
 
@@ -169,11 +207,36 @@ private:
     /// Weight of the processed output against the unprocessed input, 0 while bypassed.
     plugin_shared::SmoothedGain wetSmoother;
 
+    /// Linear Mid trim of each band.
+    std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandMidSmoothers;
+    /// Linear Side trim of each band.
+    std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandSideSmoothers;
+    /// Width trim of each band.
+    std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandWidthSmoothers;
+    /// Weight of each band topology.
+    std::array<plugin_shared::SmoothedGain, TOPOLOGY_COUNT> topologySmoothers;
+    /// Crossover frequencies in Hz.
+    std::array<plugin_shared::SmoothedGain, CROSSOVER_COUNT> crossoverSmoothers;
+
     /// Reference allpass path of Mid, which runs on every stereo sample, so engaging recovery needs no warmup.
     AllpassPath referenceMid;
     /// Reference allpass path of the ordinary Side.
     AllpassPath referenceSide;
     /// Quadrature allpass path of the Side that recovery adds to Mid.
     AllpassPath quadratureSide;
+
+    /// Band split of Mid, which also splits a mono to mono signal.
+    BandSplitter midSplitter;
+    /// Band split of the ordinary Side.
+    BandSplitter sideSplitter;
+    /// Band split of the quadrature Side.
+    BandSplitter quadratureSplitter;
+
+    /// Crossover frequencies the splitters were last designed for.
+    CrossoverValues designedCrossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+    /// Sample rate the strip is prepared for.
+    double preparedSampleRate {48'000.0};
+    /// Whether each topology was audible on the previous sample, so a multi-band one is cleared when it returns.
+    std::array<bool, TOPOLOGY_COUNT> audibleTopologies {true, false, false};
 };
 }  // namespace esgrove::ms_control

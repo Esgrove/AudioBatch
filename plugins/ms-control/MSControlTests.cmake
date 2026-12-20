@@ -2,6 +2,7 @@
 # after GoogleTest and RapidCheck are available.
 
 set(MS_CONTROL_TEST_SOURCES
+    "${MS_CONTROL_DIR}/tests/BandTests.cpp"
     "${MS_CONTROL_DIR}/tests/HostContractTests.cpp"
     "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"

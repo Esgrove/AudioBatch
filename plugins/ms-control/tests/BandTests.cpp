@@ -1,0 +1,374 @@
+/// Tests MS Control's bands against analytical Linkwitz-Riley responses,
+/// derived independently from the analog Butterworth prototypes through the prewarped bilinear transform:
+/// the band sums, the band trims of Mid, Side, and Width, the crossover ordering, recovery per band,
+/// trims that the band count leaves out, and continuous topology changes.
+
+#include "dsp/MidSideStrip.h"
+#include "MSControlProcessor.h"
+#include "Parameters.h"
+#include "shared/ParameterSupport.h"
+#include "tests/TestSignals.h"
+
+#include <gtest/gtest.h>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <array>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <functional>
+#include <limits>
+#include <numbers>
+#include <utility>
+#include <vector>
+
+namespace esgrove::ms_control::test
+{
+namespace
+{
+/// Samples of a measured impulse response, long enough for the crossover filters to decay.
+constexpr int IMPULSE_SAMPLES {16'384};
+/// Number of logarithmically spaced frequencies a response is compared at.
+constexpr int RESPONSE_POINTS {64};
+/// Largest difference between a measured and an analytical complex response.
+/// It covers the single-precision output and is far below an audible or visible difference.
+constexpr double RESPONSE_TOLERANCE {1.0e-4};
+/// Samples one glide takes at the test sample rate.
+constexpr int GLIDE_SAMPLES {static_cast<int>(SMOOTHING_SECONDS * TEST_SAMPLE_RATE)};
+/// Crossovers of the band tests, in Hz.
+constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F};
+
+/// A complex response at one normalized angular frequency.
+using Response = std::complex<double>;
+
+/// The second-order analog Butterworth prototypes of one crossover at a digital frequency,
+/// through the bilinear transform with the crossover frequency prewarped.
+struct CrossoverResponse final {
+    /// Fourth-order Linkwitz-Riley lowpass, the squared Butterworth lowpass.
+    Response lowpass;
+    /// Fourth-order Linkwitz-Riley highpass, the squared Butterworth highpass.
+    Response highpass;
+    /// Second-order allpass that the lowpass and highpass sum to.
+    Response allpass;
+};
+
+/// Evaluates one crossover's analytical responses at a normalized angular frequency.
+CrossoverResponse crossoverResponse(const double crossover, const double angularFrequency)
+{
+    const auto inverse = std::polar(1.0, -angularFrequency);
+    const auto normalized
+        = (1.0 - inverse) / ((1.0 + inverse) * std::tan(std::numbers::pi * crossover / TEST_SAMPLE_RATE));
+    const auto denominator = normalized * normalized + std::numbers::sqrt2 * normalized + 1.0;
+    const auto lowpass = 1.0 / denominator;
+    const auto highpass = normalized * normalized / denominator;
+    return {
+        .lowpass = lowpass * lowpass,
+        .highpass = highpass * highpass,
+        .allpass = (normalized * normalized - std::numbers::sqrt2 * normalized + 1.0) / denominator,
+    };
+}
+
+/// Returns the normalized angular frequency of one comparison point, from 20 Hz to 20 kHz.
+double comparisonFrequency(const int point)
+{
+    const double position = static_cast<double>(point) / (RESPONSE_POINTS - 1);
+    const double frequency = 20.0 * std::pow(1000.0, position);
+    return 2.0 * std::numbers::pi * frequency / TEST_SAMPLE_RATE;
+}
+
+/// Returns the discrete-time Fourier transform of an impulse response at a normalized angular frequency.
+Response transform(const std::vector<double>& impulseResponse, const double angularFrequency)
+{
+    Response sum {0.0, 0.0};
+    for (std::size_t sample = 0; sample < impulseResponse.size(); ++sample) {
+        sum += impulseResponse[sample] * std::polar(1.0, -angularFrequency * static_cast<double>(sample));
+    }
+    return sum;
+}
+
+/// The Mid and Side impulse responses of a strip.
+struct MidSideResponses final {
+    /// Output Mid for a unit Mid impulse.
+    std::vector<double> mid;
+    /// Output Side for a unit Side impulse.
+    std::vector<double> side;
+    /// Output Mid for a unit Side impulse.
+    std::vector<double> sideToMid;
+};
+
+/// Measures the Mid and Side impulse responses of a settled strip with the given targets.
+MidSideResponses measureResponses(const StripTargets& targets)
+{
+    MidSideResponses responses;
+    for (const bool sideImpulse : {false, true}) {
+        MidSideStrip strip;
+        strip.setTargets(targets);
+        strip.prepare(TEST_SAMPLE_RATE);
+        juce::AudioBuffer<float> buffer(2, IMPULSE_SAMPLES);
+        buffer.clear();
+        buffer.setSample(0, 0, 1.0F);
+        buffer.setSample(1, 0, sideImpulse ? -1.0F : 1.0F);
+        strip.process(buffer, 2);
+        for (int sample = 0; sample < IMPULSE_SAMPLES; ++sample) {
+            const double left = buffer.getSample(0, sample);
+            const double right = buffer.getSample(1, sample);
+            if (sideImpulse) {
+                responses.side.push_back(0.5 * (left - right));
+                responses.sideToMid.push_back(0.5 * (left + right));
+            } else {
+                responses.mid.push_back(0.5 * (left + right));
+            }
+        }
+    }
+    return responses;
+}
+
+/// Expects an impulse response to match an analytical response at every comparison point.
+void expectResponse(const std::vector<double>& impulseResponse, const std::function<Response(double)>& expected)
+{
+    for (int point = 0; point < RESPONSE_POINTS; ++point) {
+        const double angularFrequency = comparisonFrequency(point);
+        const auto measured = transform(impulseResponse, angularFrequency);
+        const auto analytical = expected(angularFrequency);
+        EXPECT_LT(std::abs(measured - analytical), RESPONSE_TOLERANCE)
+            << "at " << angularFrequency * TEST_SAMPLE_RATE / (2.0 * std::numbers::pi) << " Hz";
+    }
+}
+
+/// Returns the analytical responses of both test crossovers at a normalized angular frequency.
+std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(const double angularFrequency)
+{
+    return {
+        crossoverResponse(TEST_CROSSOVERS[0], angularFrequency),
+        crossoverResponse(TEST_CROSSOVERS[1], angularFrequency),
+    };
+}
+
+/// Returns the root mean square of the Mid and Side of a strip's output for a stereo sine,
+/// measured after the filters settle.
+std::pair<double, double> sineMidSideRms(const StripTargets& targets, const double frequency, const bool sideOnly)
+{
+    constexpr int settle {static_cast<int>(TEST_SAMPLE_RATE)};
+    constexpr int measured {static_cast<int>(TEST_SAMPLE_RATE * 0.5)};
+    juce::AudioBuffer<float> buffer(2, settle + measured);
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+        const auto value
+            = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * frequency * sample / TEST_SAMPLE_RATE));
+        buffer.setSample(0, sample, value);
+        buffer.setSample(1, sample, sideOnly ? -value : value);
+    }
+    MidSideStrip strip;
+    strip.setTargets(targets);
+    strip.prepare(TEST_SAMPLE_RATE);
+    strip.process(buffer, 2);
+    double midEnergy {0.0};
+    double sideEnergy {0.0};
+    for (int sample = settle; sample < buffer.getNumSamples(); ++sample) {
+        const double mid = 0.5 * (buffer.getSample(0, sample) + buffer.getSample(1, sample));
+        const double side = 0.5 * (buffer.getSample(0, sample) - buffer.getSample(1, sample));
+        midEnergy += mid * mid;
+        sideEnergy += side * side;
+    }
+    return {std::sqrt(midEnergy / measured), std::sqrt(sideEnergy / measured)};
+}
+}  // namespace
+
+/// Neutral band trims sum to one common allpass with flat magnitude:
+/// the first crossover's allpass for two bands, and both crossovers' allpasses for three.
+TEST(Bands, NeutralBandsSumToTheAnalyticalAllpass)
+{
+    const auto twoBands = measureResponses({.crossovers = TEST_CROSSOVERS, .bandCount = 2});
+    expectResponse(twoBands.mid, [](const double angularFrequency) {
+        return testCrossovers(angularFrequency).first.allpass;
+    });
+    expectResponse(twoBands.side, [](const double angularFrequency) {
+        return testCrossovers(angularFrequency).first.allpass;
+    });
+    const auto threeBands = measureResponses({.crossovers = TEST_CROSSOVERS, .bandCount = 3});
+    expectResponse(threeBands.mid, [](const double angularFrequency) {
+        const auto [low, high] = testCrossovers(angularFrequency);
+        return low.allpass * high.allpass;
+    });
+    for (int point = 0; point < RESPONSE_POINTS; ++point) {
+        EXPECT_NEAR(std::abs(transform(threeBands.mid, comparisonFrequency(point))), 1.0, RESPONSE_TOLERANCE);
+    }
+}
+
+/// Band Mid and Side trims weight the analytical Linkwitz-Riley bands.
+TEST(Bands, TrimsWeightTheAnalyticalBands)
+{
+    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F};
+    constexpr BandValues sideTrims {2.0F, 0.0F, 1.5F};
+    const auto responses = measureResponses(
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = midTrims, .bandSideGains = sideTrims, .bandCount = 3}
+    );
+    const auto bandSum = [](const BandValues& trims) {
+        return [trims](const double angularFrequency) {
+            const auto [low, high] = testCrossovers(angularFrequency);
+            return static_cast<double>(trims[0]) * high.allpass * low.lowpass
+                + static_cast<double>(trims[1]) * high.lowpass * low.highpass
+                + static_cast<double>(trims[2]) * high.highpass * low.highpass;
+        };
+    };
+    expectResponse(responses.mid, bandSum(midTrims));
+    expectResponse(responses.side, bandSum(sideTrims));
+}
+
+/// A band's Width multiplies the global Width.
+TEST(Bands, BandWidthMultipliesGlobalWidth)
+{
+    const auto responses = measureResponses(
+        {.width = 0.5F, .crossovers = TEST_CROSSOVERS, .bandWidths = {2.0F, 1.0F, 1.0F}, .bandCount = 2}
+    );
+    expectResponse(responses.side, [](const double angularFrequency) {
+        const auto low = testCrossovers(angularFrequency).first;
+        return 1.0 * low.lowpass + 0.5 * low.highpass;
+    });
+}
+
+/// Recovery follows each band's own Width: a band narrowed below 1 recovers its Side, and a band at 1 does not.
+TEST(Bands, RecoveryFollowsEachBandsWidth)
+{
+    const StripTargets targets {
+        .recovery = 1.0F,
+        .crossovers = TEST_CROSSOVERS,
+        .bandWidths = {1.0F, 0.5F, 1.0F},
+        .bandCount = 2,
+    };
+    const auto [highMid, highSide] = sineMidSideRms(targets, 8000.0, true);
+    EXPECT_NEAR(highMid, highSide, 0.02 * highSide);
+    const auto [lowMid, lowSide] = sineMidSideRms(targets, 40.0, true);
+    EXPECT_LT(lowMid, 0.01 * lowSide);
+}
+
+/// Crossovers keep their order and at least a third of an octave between them, within the frequency range.
+TEST(Bands, CrossoversKeepTheirOrderAndMinimumRatio)
+{
+    const auto expectOrdered = [](const CrossoverValues& requested, const CrossoverValues& expected) {
+        const auto ordered = orderCrossovers(requested);
+        EXPECT_FLOAT_EQ(ordered[0], expected[0]);
+        EXPECT_FLOAT_EQ(ordered[1], expected[1]);
+    };
+    expectOrdered({200.0F, 3000.0F}, {200.0F, 3000.0F});
+    expectOrdered({1000.0F, 900.0F}, {1000.0F, 1000.0F * MIN_CROSSOVER_RATIO});
+    expectOrdered({20'000.0F, 20'000.0F}, {20'000.0F / MIN_CROSSOVER_RATIO, 20'000.0F});
+    expectOrdered({5.0F, 1.0F}, {20.0F, 20.0F * MIN_CROSSOVER_RATIO});
+    expectOrdered({std::numeric_limits<float>::quiet_NaN(), 3000.0F}, {DEFAULT_LOW_CROSSOVER, 3000.0F});
+}
+
+/// One band ignores every band trim, and two bands ignore the third band's trims, bit for bit.
+TEST(Bands, TrimsOutsideTheBandCountHaveNoEffect)
+{
+    const StripTargets extremeTrims {
+        .bandMidGains = {0.0F, 4.0F, 0.0F},
+        .bandSideGains = {4.0F, 0.0F, 0.0F},
+        .bandWidths = {0.0F, 2.0F, 0.0F},
+    };
+    auto single = analyticalBuffer(2, 1024);
+    MidSideStrip strip;
+    strip.setTargets(extremeTrims);
+    strip.prepare(TEST_SAMPLE_RATE);
+    strip.process(single, 2);
+    EXPECT_TRUE(bitIdentical(single, analyticalBuffer(2, 1024)));
+
+    auto withThirdTrims = extremeTrims;
+    withThirdTrims.bandCount = 2;
+    auto neutralThird = withThirdTrims;
+    neutralThird.bandMidGains[2] = 1.0F;
+    neutralThird.bandSideGains[2] = 1.0F;
+    neutralThird.bandWidths[2] = 1.0F;
+    const auto render = [](const StripTargets& targets) {
+        auto buffer = analyticalBuffer(2, 1024);
+        MidSideStrip bandStrip;
+        bandStrip.setTargets(targets);
+        bandStrip.prepare(TEST_SAMPLE_RATE);
+        bandStrip.process(buffer, 2);
+        return buffer;
+    };
+    EXPECT_TRUE(bitIdentical(render(withThirdTrims), render(neutralThird)));
+}
+
+/// Mono to mono splits through the bands and applies the band Mid trims.
+TEST(Bands, MonoToMonoAppliesBandMidTrims)
+{
+    MidSideStrip strip;
+    strip.setTargets({.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F}, .bandCount = 2});
+    strip.prepare(TEST_SAMPLE_RATE);
+    juce::AudioBuffer<float> buffer(1, IMPULSE_SAMPLES);
+    buffer.clear();
+    buffer.setSample(0, 0, 1.0F);
+    strip.process(buffer, 1);
+    std::vector<double> impulseResponse(IMPULSE_SAMPLES);
+    for (int sample = 0; sample < IMPULSE_SAMPLES; ++sample) {
+        impulseResponse[static_cast<std::size_t>(sample)] = buffer.getSample(0, sample);
+    }
+    expectResponse(impulseResponse, [](const double angularFrequency) {
+        return testCrossovers(angularFrequency).first.highpass;
+    });
+}
+
+/// Changing the band count crossfades between topologies, so the output never jumps.
+TEST(Bands, TopologyChangesAreContinuous)
+{
+    constexpr int stageSamples {3 * GLIDE_SAMPLES};
+    const std::array<int, 4> bandCounts {1, 3, 2, 1};
+    constexpr int samples {stageSamples * 4};
+    juce::AudioBuffer<float> signal(2, samples);
+    for (int sample = 0; sample < samples; ++sample) {
+        const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * 50.0 / TEST_SAMPLE_RATE;
+        signal.setSample(0, sample, static_cast<float>(0.5 * std::sin(phase)));
+        signal.setSample(1, sample, static_cast<float>(0.5 * std::cos(phase)));
+    }
+    const float signalStep = largestStep(signal);
+    StripTargets targets {
+        .crossovers = TEST_CROSSOVERS,
+        .bandMidGains = {2.0F, 0.5F, 1.0F},
+        .bandSideGains = {0.5F, 2.0F, 1.0F},
+    };
+    MidSideStrip strip;
+    strip.setTargets(targets);
+    strip.prepare(TEST_SAMPLE_RATE);
+    auto output = signal;
+    for (std::size_t stage = 0; stage < bandCounts.size(); ++stage) {
+        targets.bandCount = bandCounts.at(stage);
+        strip.setTargets(targets);
+        juce::AudioBuffer<float> block(
+            output.getArrayOfWritePointers(), 2, static_cast<int>(stage) * stageSamples, stageSamples
+        );
+        strip.process(block, 2);
+    }
+    EXPECT_LT(largestStep(output), 4.0F * signalStep);
+}
+
+/// The processor reads the band count, the ordered crossovers, and the band trims from its parameters.
+TEST(Bands, ProcessorAppliesBandParameters)
+{
+    const auto render = [](const double frequency) {
+        MSControlProcessor processor;
+        for (const auto& [parameterId, value] :
+             std::vector<std::pair<juce::String, float>> {
+                 {BAND_COUNT_ID, 1.0F},
+                 {crossoverParameterId(0), 500.0F},
+                 {bandMidParameterId(0), plugin_shared::GAIN_OFF_DB},
+             })
+        {
+            auto* parameter = processor.getParameters().getParameter(parameterId);
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+        }
+        processor.prepareToPlay(TEST_SAMPLE_RATE, IMPULSE_SAMPLES);
+        juce::AudioBuffer<float> buffer(2, IMPULSE_SAMPLES);
+        for (int sample = 0; sample < IMPULSE_SAMPLES; ++sample) {
+            const auto value
+                = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * frequency * sample / TEST_SAMPLE_RATE));
+            buffer.setSample(0, sample, value);
+            buffer.setSample(1, sample, value);
+        }
+        juce::MidiBuffer midi;
+        processor.processBlock(buffer, midi);
+        return buffer.getRMSLevel(0, IMPULSE_SAMPLES / 2, IMPULSE_SAMPLES / 2);
+    };
+    EXPECT_LT(render(50.0), 0.01F);
+    EXPECT_NEAR(render(8000.0), 0.5F / std::numbers::sqrt2_v<float>, 0.01F);
+}
+}  // namespace esgrove::ms_control::test

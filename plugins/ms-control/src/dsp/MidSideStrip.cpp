@@ -1,8 +1,10 @@
-/// Implements MidSideStrip: the per-sample stages of MS Control's single-band processing,
-/// their exact neutral shortcuts, and the glides that make every control change click-free.
+/// Implements MidSideStrip: the per-sample stages of MS Control's processing,
+/// their exact neutral shortcuts, the band topologies and their crossfades,
+/// and the glides that make every control change click-free.
 
 #include "dsp/MidSideStrip.h"
 
+#include "dsp/BandSplitter.h"
 #include "dsp/QuadratureAllpass.h"
 #include "Parameters.h"
 #include "shared/dsp/SmoothedGain.h"
@@ -12,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <span>
 #include <utility>
 
@@ -83,26 +84,56 @@ float blendFiltered(const float weight, const float unfiltered, const float filt
     return (1.0F - weight) * unfiltered + weight * filtered;
 }
 
-/// Applies the Mid and Side gains, Width, and recovery to one sample and joins it back into left and right.
-/// Recovery adds the quadrature Side, scaled by the recovery amount and the Side that Width below 1 removes,
-/// to Mid, while Mid and the ordinary Side pass through the reference paths with the same phase response.
-/// Converting to Mid/Side and back is not bit-exact,
-/// so it is skipped while the gains and Width are exactly at unity and recovery is disengaged.
-void applyMidSide(const StripValues& values, const FilteredSample& filtered, float& left, float& right)
+/// Returns whether recovery is engaged or gliding, so Mid and Side pass the allpass paths.
+bool isRecovering(const StripValues& values)
 {
-    const bool recovering = !isZero(values.allpass) || !isZero(values.recovery);
-    if (!recovering && isUnity(values.midGain) && isUnity(values.sideGain) && isUnity(values.width)) {
-        return;
+    return !isZero(values.allpass) || !isZero(values.recovery);
+}
+
+/// Applies the gains, Width, and recovery to one band of Mid, Side, and quadrature Side.
+/// Recovery adds the quadrature Side, scaled by the recovery amount and the Side that Width below 1 removes, to Mid.
+/// Recovery uses the Side gain before Width, so Side off also silences the recovered Side.
+MidSideSample processBand(
+    const float mid,
+    const float side,
+    const float quadratureSide,
+    const float midGain,
+    const float sideGain,
+    const float width,
+    const float recovery
+)
+{
+    float processedMid = mid * midGain;
+    if (!isZero(recovery)) {
+        processedMid += recovery * std::max(0.0F, 1.0F - width) * sideGain * quadratureSide;
     }
-    const float sourceMid = blendFiltered(values.allpass, filtered.mid, filtered.referenceMid);
-    const float sourceSide = blendFiltered(values.allpass, filtered.side, filtered.referenceSide);
-    float mid = sourceMid * values.midGain;
-    if (recovering) {
-        mid += values.recovery * std::max(0.0F, 1.0F - values.width) * values.sideGain * filtered.quadratureSide;
+    return {.mid = processedMid, .side = side * (sideGain * width)};
+}
+
+/// Sums the processed bands of one topology, each with its band trims applied to the global controls.
+MidSideSample sumBands(
+    const StripValues& values,
+    const BandSamples& mids,
+    const BandSamples& sides,
+    const BandSamples& quadratureSides,
+    const std::size_t bandCount
+)
+{
+    MidSideSample sum;
+    for (std::size_t band = 0; band < bandCount; ++band) {
+        const auto processed = processBand(
+            static_cast<float>(mids[band]),
+            static_cast<float>(sides[band]),
+            static_cast<float>(quadratureSides[band]),
+            values.midGain * values.bandMidGains[band],
+            values.sideGain * values.bandSideGains[band],
+            values.width * values.bandWidths[band],
+            values.recovery
+        );
+        sum.mid += processed.mid;
+        sum.side += processed.side;
     }
-    const float side = sourceSide * (values.sideGain * values.width);
-    left = mid + side;
-    right = mid - side;
+    return sum;
 }
 
 /// Pans one sample. The channel away from the pan direction is attenuated by the pan amount,
@@ -146,16 +177,60 @@ float bypassSample(const float wet, const float processed, const float dry)
     }
     return wet * processed + (1.0F - wet) * dry;
 }
+
+/// Returns the topology weights of a band count: 1 for its topology and 0 for the others.
+float topologyWeight(const int bandCount, const std::size_t topology)
+{
+    return switchWeight(std::clamp(bandCount, 1, static_cast<int>(TOPOLOGY_COUNT)) == static_cast<int>(topology) + 1);
+}
 }  // namespace
 
-/// Creates a neutral strip, with every glide at its target. It must be prepared before processing.
+/// Calls a function on every glide, so preparation and reset treat them alike.
+template<typename Function>
+void MidSideStrip::forEachSmoother(const Function& function)
+{
+    for (auto* smoother :
+         {
+             &swapSmoother,
+             &leftPolaritySmoother,
+             &rightPolaritySmoother,
+             &midGainSmoother,
+             &sideGainSmoother,
+             &widthSmoother,
+             &recoverySmoother,
+             &allpassSmoother,
+             &panSmoother,
+             &transferSmoother,
+             &outputGainSmoother,
+             &stereoSmoother,
+             &midListenSmoother,
+             &sideListenSmoother,
+             &deltaSmoother,
+             &wetSmoother,
+         })
+    {
+        function(*smoother);
+    }
+    for (auto* group : {&bandMidSmoothers, &bandSideSmoothers, &bandWidthSmoothers, &topologySmoothers}) {
+        for (auto& smoother : *group) {
+            function(smoother);
+        }
+    }
+    for (auto& smoother : crossoverSmoothers) {
+        function(smoother);
+    }
+}
+
+/// Creates a neutral single-band strip, with every glide at its target. It must be prepared before processing.
 MidSideStrip::MidSideStrip()
 {
+    setTargets({});
     reset();
 }
 
 /// Returns whether every glide has settled at a value that leaves the input unchanged,
 /// either with every stage neutral or with the strip bypassed, so processing can skip the strip.
+/// Band trims and crossovers do not matter while a single band is settled.
 bool MidSideStrip::isSettledNeutral() const noexcept
 {
     if (isSmoothing()) {
@@ -167,18 +242,19 @@ bool MidSideStrip::isSettledNeutral() const noexcept
     }
     return isZero(values.swap) && isUnity(values.leftPolarity) && isUnity(values.rightPolarity)
         && isUnity(values.midGain) && isUnity(values.sideGain) && isUnity(values.width) && isZero(values.recovery)
-        && isZero(values.allpass) && isZero(values.pan) && isUnity(values.outputGain) && isUnity(values.stereo)
-        && isUnity(values.wet);
+        && isZero(values.allpass) && isUnity(values.topologies[0]) && isZero(values.pan) && isUnity(values.outputGain)
+        && isUnity(values.stereo) && isUnity(values.wet);
 }
 
-/// Sets the glide length for the sample rate, designs the quadrature allpass pair for it,
+/// Sets the glide length for the sample rate, designs the quadrature allpass pair and the crossovers for it,
 /// and jumps every glide to its target with cleared filters.
 /// Runs before processing starts, off the audio thread and never concurrently with process.
 void MidSideStrip::prepare(const double sampleRate)
 {
-    for (const auto& smoother : smoothers()) {
-        smoother.get().reset(sampleRate, SMOOTHING_SECONDS);
-    }
+    preparedSampleRate = sampleRate;
+    forEachSmoother([sampleRate](plugin_shared::SmoothedGain& smoother) {
+        smoother.reset(sampleRate, SMOOTHING_SECONDS);
+    });
     const auto design = designQuadraturePair(sampleRate);
     referenceMid.configure(design.reference, design.referenceSections, false);
     referenceSide.configure(design.reference, design.referenceSections, false);
@@ -189,7 +265,8 @@ void MidSideStrip::prepare(const double sampleRate)
 /// Processes one block in place on the audio thread, without allocating.
 /// A mono input to a stereo output is copied into the second channel first,
 /// so it is processed as a stereo signal with identical channels.
-/// A single channel is mono to mono, where only the left polarity, the Mid gain, Listen, Output, and bypass act.
+/// A single channel is mono to mono, where only the left polarity, the Mid gain and band Mid trims,
+/// Listen, Output, and bypass act.
 void MidSideStrip::process(juce::AudioBuffer<float>& buffer, const int inputChannels) noexcept
 {
     const int sampleCount = buffer.getNumSamples();
@@ -222,12 +299,24 @@ void MidSideStrip::process(juce::AudioBuffer<float>& buffer, const int inputChan
 /// so processing continues without a glide or old filter history, such as after a host reset.
 void MidSideStrip::reset() noexcept
 {
-    for (const auto& smoother : smoothers()) {
-        smoother.get().setCurrentAndTargetValue(smoother.get().getTargetValue());
-    }
+    forEachSmoother([](plugin_shared::SmoothedGain& smoother) {
+        smoother.setCurrentAndTargetValue(smoother.getTargetValue());
+    });
     referenceMid.reset();
     referenceSide.reset();
     quadratureSide.reset();
+    const auto values = currentValues();
+    for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
+        splitter->resetTwo();
+        splitter->resetThree();
+    }
+    designedCrossovers = values.crossovers;
+    for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
+        splitter->setCrossovers(designedCrossovers, preparedSampleRate);
+    }
+    for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
+        audibleTopologies[topology] = !isZero(values.topologies[topology]);
+    }
 }
 
 /// Starts gliding every control to its new target from the next processed sample.
@@ -250,6 +339,17 @@ void MidSideStrip::setTargets(const StripTargets& targets) noexcept
     sideListenSmoother.setTargetValue(switchWeight(targets.listen == Listen::side));
     deltaSmoother.setTargetValue(switchWeight(targets.listen == Listen::delta));
     wetSmoother.setTargetValue(switchWeight(!targets.bypassed));
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        bandMidSmoothers[band].setTargetValue(targets.bandMidGains[band]);
+        bandSideSmoothers[band].setTargetValue(targets.bandSideGains[band]);
+        bandWidthSmoothers[band].setTargetValue(targets.bandWidths[band]);
+    }
+    for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
+        topologySmoothers[topology].setTargetValue(topologyWeight(targets.bandCount, topology));
+    }
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        crossoverSmoothers[crossover].setTargetValue(targets.crossovers[crossover]);
+    }
 }
 
 /// Splits one stereo sample after the input stage into Mid and Side and runs them through the allpass paths.
@@ -267,10 +367,58 @@ FilteredSample MidSideStrip::filter(const float left, const float right) noexcep
     };
 }
 
+/// Applies the gains, Width, recovery, and band trims to one stereo sample's Mid and Side.
+/// While recovery is engaged, Mid and the ordinary Side come from the reference paths.
+/// The single band uses no crossovers, and the two- and three-band topologies split Mid, Side,
+/// and the quadrature Side and apply each band's trims, with the topology weights crossfading between them.
+/// A topology that becomes audible again starts from cleared filters.
+MidSideSample MidSideStrip::processBands(const StripValues& values, const FilteredSample& filtered) noexcept
+{
+    const float sourceMid = blendFiltered(values.allpass, filtered.mid, filtered.referenceMid);
+    const float sourceSide = blendFiltered(values.allpass, filtered.side, filtered.referenceSide);
+    const float recovery = isRecovering(values) ? values.recovery : 0.0F;
+    MidSideSample result;
+    if (!isZero(values.topologies[0])) {
+        const auto single = processBand(
+            sourceMid, sourceSide, filtered.quadratureSide, values.midGain, values.sideGain, values.width, recovery
+        );
+        if (isUnity(values.topologies[0])) {
+            return single;
+        }
+        result.mid += values.topologies[0] * single.mid;
+        result.side += values.topologies[0] * single.side;
+    }
+    auto bandValues = values;
+    bandValues.recovery = recovery;
+    if (!isZero(values.topologies[1])) {
+        const auto sum = sumBands(
+            bandValues,
+            midSplitter.processTwo(sourceMid),
+            sideSplitter.processTwo(sourceSide),
+            quadratureSplitter.processTwo(filtered.quadratureSide),
+            2
+        );
+        result.mid += values.topologies[1] * sum.mid;
+        result.side += values.topologies[1] * sum.side;
+    }
+    if (!isZero(values.topologies[2])) {
+        const auto sum = sumBands(
+            bandValues,
+            midSplitter.processThree(sourceMid),
+            sideSplitter.processThree(sourceSide),
+            quadratureSplitter.processThree(filtered.quadratureSide),
+            MAX_BANDS
+        );
+        result.mid += values.topologies[2] * sum.mid;
+        result.side += values.topologies[2] * sum.side;
+    }
+    return result;
+}
+
 /// Returns the current value of every glide without advancing.
 StripValues MidSideStrip::currentValues() const noexcept
 {
-    return {
+    StripValues values {
         .swap = swapSmoother.getCurrentValue(),
         .leftPolarity = leftPolaritySmoother.getCurrentValue(),
         .rightPolarity = rightPolaritySmoother.getCurrentValue(),
@@ -288,12 +436,24 @@ StripValues MidSideStrip::currentValues() const noexcept
         .delta = deltaSmoother.getCurrentValue(),
         .wet = wetSmoother.getCurrentValue(),
     };
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        values.bandMidGains[band] = bandMidSmoothers[band].getCurrentValue();
+        values.bandSideGains[band] = bandSideSmoothers[band].getCurrentValue();
+        values.bandWidths[band] = bandWidthSmoothers[band].getCurrentValue();
+    }
+    for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
+        values.topologies[topology] = topologySmoothers[topology].getCurrentValue();
+    }
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        values.crossovers[crossover] = crossoverSmoothers[crossover].getCurrentValue();
+    }
+    return values;
 }
 
 /// Advances every glide by one sample and returns the new values.
 StripValues MidSideStrip::nextValues() noexcept
 {
-    return {
+    StripValues values {
         .swap = swapSmoother.getNextValue(),
         .leftPolarity = leftPolaritySmoother.getNextValue(),
         .rightPolarity = rightPolaritySmoother.getNextValue(),
@@ -311,66 +471,66 @@ StripValues MidSideStrip::nextValues() noexcept
         .delta = deltaSmoother.getNextValue(),
         .wet = wetSmoother.getNextValue(),
     };
-}
-
-/// Returns every glide, so preparation and reset treat them alike.
-std::array<std::reference_wrapper<plugin_shared::SmoothedGain>, SMOOTHER_COUNT> MidSideStrip::smoothers() noexcept
-{
-    return {
-        swapSmoother,
-        leftPolaritySmoother,
-        rightPolaritySmoother,
-        midGainSmoother,
-        sideGainSmoother,
-        widthSmoother,
-        recoverySmoother,
-        allpassSmoother,
-        panSmoother,
-        transferSmoother,
-        outputGainSmoother,
-        stereoSmoother,
-        midListenSmoother,
-        sideListenSmoother,
-        deltaSmoother,
-        wetSmoother,
-    };
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        values.bandMidGains[band] = bandMidSmoothers[band].getNextValue();
+        values.bandSideGains[band] = bandSideSmoothers[band].getNextValue();
+        values.bandWidths[band] = bandWidthSmoothers[band].getNextValue();
+    }
+    for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
+        values.topologies[topology] = topologySmoothers[topology].getNextValue();
+    }
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        values.crossovers[crossover] = crossoverSmoothers[crossover].getNextValue();
+    }
+    return values;
 }
 
 /// Returns whether any glide is still moving toward its target.
 bool MidSideStrip::isSmoothing() const noexcept
 {
+    const auto moving = [](const auto& group) {
+        return std::ranges::any_of(group, [](const plugin_shared::SmoothedGain& smoother) {
+            return smoother.isSmoothing();
+        });
+    };
     return swapSmoother.isSmoothing() || leftPolaritySmoother.isSmoothing() || rightPolaritySmoother.isSmoothing()
         || midGainSmoother.isSmoothing() || sideGainSmoother.isSmoothing() || widthSmoother.isSmoothing()
         || recoverySmoother.isSmoothing() || allpassSmoother.isSmoothing() || panSmoother.isSmoothing()
         || transferSmoother.isSmoothing() || outputGainSmoother.isSmoothing() || stereoSmoother.isSmoothing()
         || midListenSmoother.isSmoothing() || sideListenSmoother.isSmoothing() || deltaSmoother.isSmoothing()
-        || wetSmoother.isSmoothing();
+        || wetSmoother.isSmoothing() || moving(bandMidSmoothers) || moving(bandSideSmoothers)
+        || moving(bandWidthSmoothers) || moving(topologySmoothers) || moving(crossoverSmoothers);
 }
 
-/// Processes a mono to mono block. A mono signal is its own Mid and has no Side,
-/// so only the left polarity, the Mid gain, the output gain, Listen, and bypass act on it.
-/// The settled values are read once, and the glides advance per sample only while one is moving.
-void MidSideStrip::processMono(const std::span<float> samples) noexcept
+/// Applies the Mid gain and, with more than one band, the band Mid trims to one mono to mono sample.
+/// A mono signal is its own Mid, so it splits through the Mid splitter.
+float MidSideStrip::processMonoBands(const StripValues& values, const float sample) noexcept
 {
-    const bool smoothing = isSmoothing();
-    auto values = currentValues();
-    for (auto& sample : samples) {
-        if (smoothing) {
-            values = nextValues();
+    float result {0.0F};
+    if (!isZero(values.topologies[0])) {
+        const float single = isUnity(values.midGain) ? sample : sample * values.midGain;
+        if (isUnity(values.topologies[0])) {
+            return single;
         }
-        const float dry = sample;
-        float processed = dry;
-        if (!isUnity(values.leftPolarity)) {
-            processed *= values.leftPolarity;
-        }
-        if (!isUnity(values.midGain)) {
-            processed *= values.midGain;
-        }
-        if (!isUnity(values.outputGain)) {
-            processed *= values.outputGain;
-        }
-        sample = bypassSample(values.wet, listenSample(values, processed, processed, 0.0F, dry), dry);
+        result += values.topologies[0] * single;
     }
+    if (!isZero(values.topologies[1])) {
+        const auto bands = midSplitter.processTwo(sample);
+        float sum {0.0F};
+        for (std::size_t band = 0; band < 2; ++band) {
+            sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
+        }
+        result += values.topologies[1] * sum;
+    }
+    if (!isZero(values.topologies[2])) {
+        const auto bands = midSplitter.processThree(sample);
+        float sum {0.0F};
+        for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+            sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
+        }
+        result += values.topologies[2] * sum;
+    }
+    return result;
 }
 
 /// Runs the allpass paths over a block that the settled strip passes through unchanged,
@@ -387,8 +547,65 @@ void MidSideStrip::advanceFilters(const std::span<const float> left, const std::
     }
 }
 
-/// Processes a stereo block through the swap, the polarities, the Mid/Side stage with recovery, Pan,
+/// Keeps the splitters ready for one sample: it redesigns the crossovers when their glides moved them,
+/// and clears the filters of a topology that becomes audible again, so it starts without stale history.
+void MidSideStrip::prepareBands(const StripValues& values) noexcept
+{
+    if (!std::ranges::equal(
+            values.crossovers,
+            designedCrossovers,
+            [](const float first, const float second) { return juce::exactlyEqual(first, second); }
+        ))
+    {
+        designedCrossovers = values.crossovers;
+        for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
+            splitter->setCrossovers(designedCrossovers, preparedSampleRate);
+        }
+    }
+    for (std::size_t topology = 1; topology < TOPOLOGY_COUNT; ++topology) {
+        const bool audible = !isZero(values.topologies[topology]);
+        if (audible && !audibleTopologies[topology]) {
+            for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
+                if (topology == 1) {
+                    splitter->resetTwo();
+                } else {
+                    splitter->resetThree();
+                }
+            }
+        }
+        audibleTopologies[topology] = audible;
+    }
+}
+
+/// Processes a mono to mono block. A mono signal is its own Mid and has no Side,
+/// so only the left polarity, the Mid gain and band Mid trims, the output gain, Listen, and bypass act on it.
+/// The settled values are read once, and the glides advance per sample only while one is moving.
+void MidSideStrip::processMono(const std::span<float> samples) noexcept
+{
+    const bool smoothing = isSmoothing();
+    auto values = currentValues();
+    for (auto& sample : samples) {
+        if (smoothing) {
+            values = nextValues();
+        }
+        prepareBands(values);
+        const float dry = sample;
+        float processed = dry;
+        if (!isUnity(values.leftPolarity)) {
+            processed *= values.leftPolarity;
+        }
+        processed = processMonoBands(values, processed);
+        if (!isUnity(values.outputGain)) {
+            processed *= values.outputGain;
+        }
+        sample = bypassSample(values.wet, listenSample(values, processed, processed, 0.0F, dry), dry);
+    }
+}
+
+/// Processes a stereo block through the swap, the polarities, the Mid/Side stage with recovery and bands, Pan,
 /// the output gain, Listen, and the bypass crossfade, in that order.
+/// Converting to Mid/Side and back is not bit-exact, so the single settled band skips it
+/// while the gains and Width are exactly at unity and recovery is disengaged.
 /// The settled values are read once, and the glides advance per sample only while one is moving,
 /// so a block split during a glide gives the same samples as the whole block.
 void MidSideStrip::processStereo(const std::span<float> left, const std::span<float> right) noexcept
@@ -399,13 +616,21 @@ void MidSideStrip::processStereo(const std::span<float> left, const std::span<fl
         if (smoothing) {
             values = nextValues();
         }
+        prepareBands(values);
         const float dryLeft = left[index];
         const float dryRight = right[index];
         float processedLeft = dryLeft;
         float processedRight = dryRight;
         applySwap(values, processedLeft, processedRight);
         applyPolarities(values, processedLeft, processedRight);
-        applyMidSide(values, filter(processedLeft, processedRight), processedLeft, processedRight);
+        const auto filtered = filter(processedLeft, processedRight);
+        const bool unchanged = isUnity(values.topologies[0]) && !isRecovering(values) && isUnity(values.midGain)
+            && isUnity(values.sideGain) && isUnity(values.width);
+        if (!unchanged) {
+            const auto midSide = processBands(values, filtered);
+            processedLeft = midSide.mid + midSide.side;
+            processedRight = midSide.mid - midSide.side;
+        }
         applyPan(values, processedLeft, processedRight);
         if (!isUnity(values.outputGain)) {
             processedLeft *= values.outputGain;

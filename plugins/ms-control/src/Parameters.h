@@ -9,6 +9,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -28,6 +29,8 @@ constexpr std::size_t CROSSOVER_COUNT {MAX_BANDS - 1};
 /// Default crossover frequencies, in Hz, from the lowest to the highest.
 constexpr float DEFAULT_LOW_CROSSOVER {200.0F};
 constexpr float DEFAULT_HIGH_CROSSOVER {3000.0F};
+/// Smallest ratio between neighbouring crossovers, one third of an octave, as in ImageControl.
+constexpr float MIN_CROSSOVER_RATIO {1.259'921'05F};
 
 /// Highest Mid, Side, and band trim gain, in dB. The lowest is plugin_shared::GAIN_OFF_DB, which turns the signal off.
 constexpr float GAIN_MAX_DB {12.0F};
@@ -66,6 +69,8 @@ constexpr int LISTEN_COUNT {4};
 [[nodiscard]] const plugin_shared::SoundSchema& msControlSoundSchema();
 
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+[[nodiscard]] std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSSOVER_COUNT>& requested);
 
 [[nodiscard]] juce::String bandMidParameterId(std::size_t band);
 [[nodiscard]] juce::String bandSideParameterId(std::size_t band);
