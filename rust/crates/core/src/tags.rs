@@ -1603,7 +1603,7 @@ mod test_serato_overview_state {
 mod test_tag_salvage {
     use super::*;
 
-    use crate::test_helpers::{id3_with_undersized_compressed_frame, mp3_with_raw_id3};
+    use crate::test_helpers::{id3_with_title_inside_comment, id3_with_undersized_compressed_frame, mp3_with_raw_id3};
 
     #[test]
     fn display_tags_keep_the_frames_lofty_accepts() {
@@ -1635,6 +1635,29 @@ mod test_tag_salvage {
         let tag = read_id3v2(&path).expect("walks the tag").expect("has a tag");
         assert_eq!(tag.title().as_deref(), Some("Salvaged Title"));
         assert!(!tag.into_iter().any(|frame| frame.id_str() == "TXXX"));
+    }
+
+    #[test]
+    fn a_frame_inside_a_comment_never_replaces_the_title() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = mp3_with_raw_id3(
+            &directory,
+            "sine_stereo_44100_320k.mp3",
+            "hidden_frame.mp3",
+            &id3_with_title_inside_comment(),
+        );
+        for tags in [
+            read_display_tags(&path).expect("reads display tags"),
+            read_tags(&path).expect("reads full tags"),
+        ] {
+            assert_eq!(tags.title.as_deref(), Some("Real Title"));
+            assert_eq!(tags.artist.as_deref(), Some("Real Artist"));
+            assert_eq!(tags.comment.as_deref(), Some("c"));
+        }
+        let tag = read_id3v2(&path).expect("reads the tag").expect("has a tag");
+        assert_eq!(tag.len(), 3);
+        let raw = read_raw_id3(&path).expect("walks the tag").expect("has a tag");
+        assert_eq!(salvage_frames(&raw, true).title().as_deref(), Some("Real Title"));
     }
 }
 

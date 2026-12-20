@@ -45,4 +45,8 @@ multiple-versions = "warn"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/Esgrove/iced_baseview.git", "https://github.com/Esgrove/cli-tools"]
+allow-git = [
+  "https://github.com/Esgrove/iced_baseview.git",
+  "https://github.com/Esgrove/cli-tools",
+  "https://github.com/Esgrove/lofty-rs",
+]

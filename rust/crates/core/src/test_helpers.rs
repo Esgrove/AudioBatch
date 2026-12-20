@@ -194,6 +194,37 @@ pub fn id3_with_undersized_compressed_frame() -> Vec<u8> {
     ])
 }
 
+/// Returns a tag holding a title, a UTF-16 comment, and an artist,
+/// where the bytes after the comment text terminator hold a whole title frame of their own.
+/// The comment parser stops at the terminator, so a reader
+/// that does not skip the rest of the frame reads the hidden title frame in place of the real one.
+pub fn id3_with_title_inside_comment() -> Vec<u8> {
+    let title = id3_text_body("Real Title");
+    let artist = id3_text_body("Real Artist");
+    let hidden_title = id3_text_body("Hidden Title");
+    let mut comment = b"\x01eng\xfe\xff\0\0\0c\0\0TIT2".to_vec();
+    comment.extend_from_slice(&syncsafe(hidden_title.len()));
+    comment.extend_from_slice(&[0, 0]);
+    comment.extend_from_slice(&hidden_title);
+    raw_id3v24_tag(&[
+        RawId3Frame {
+            id: b"TIT2",
+            format_flags: 0,
+            body: &title,
+        },
+        RawId3Frame {
+            id: b"COMM",
+            format_flags: 0,
+            body: &comment,
+        },
+        RawId3Frame {
+            id: b"TPE1",
+            format_flags: 0,
+            body: &artist,
+        },
+    ])
+}
+
 /// Encodes a size as the four seven-bit bytes of an `ID3v2.4` syncsafe integer.
 fn syncsafe(length: usize) -> [u8; 4] {
     let length = u32::try_from(length).expect("small test tag");

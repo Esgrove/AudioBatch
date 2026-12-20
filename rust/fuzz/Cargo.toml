@@ -85,6 +85,10 @@ test = false
 doc = false
 bench = false
 
+# The same lofty fork as the main workspace, so the fuzz targets read ID3v2 frames as the application does.
+[patch.crates-io]
+lofty = { git = "https://github.com/Esgrove/lofty-rs", rev = "597e6557a367a6b1f76910db3932b5310b11e347" }
+
 # Regression tests exercise exactly the arithmetic checks used by cargo-fuzz.
 [profile.dev]
 overflow-checks = true
