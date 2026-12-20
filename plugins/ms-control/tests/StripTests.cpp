@@ -340,6 +340,8 @@ TEST(Strip, BlockSplitsDoNotChangeTheOutput)
     const StripTargets second {
         .midGain = 1.8F,
         .sideGain = 0.3F,
+        .width = 0.6F,
+        .recovery = 1.5F,
         .pan = 0.6F,
         .panLaw = PanLaw::balance,
         .listen = Listen::mid,

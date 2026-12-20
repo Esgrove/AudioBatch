@@ -5,6 +5,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/HostContractTests.cpp"
     "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"
+    "${MS_CONTROL_DIR}/tests/RecoveryTests.cpp"
     "${MS_CONTROL_DIR}/tests/StripTests.cpp"
     "${MS_CONTROL_DIR}/tests/TestSignals.h"
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"

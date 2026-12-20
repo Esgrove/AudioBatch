@@ -74,6 +74,7 @@ MSControlProcessor::MSControlProcessor() :
     midValue(rawValue(getParameters(), MID_ID)),
     sideValue(rawValue(getParameters(), SIDE_ID)),
     widthValue(rawValue(getParameters(), WIDTH_ID)),
+    recoverValue(rawValue(getParameters(), RECOVER_ID)),
     panValue(rawValue(getParameters(), PAN_ID)),
     panLawValue(rawValue(getParameters(), PAN_LAW_ID)),
     swapValue(rawValue(getParameters(), SWAP_ID)),
@@ -207,6 +208,7 @@ juce::AudioProcessorEditor* MSControlProcessor::createEditor()
 }
 
 /// Reads every parameter into the strip's targets, in the linear units the processing applies.
+/// A mono input has no Side to recover, so Recover stays off and Mid never passes the allpass paths.
 /// Runs on the audio thread once per block, without allocating.
 StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexcept
 {
@@ -214,6 +216,8 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
         .midGain = trimGainFromDecibels(midValue.load(std::memory_order_relaxed)),
         .sideGain = trimGainFromDecibels(sideValue.load(std::memory_order_relaxed)),
         .width = widthValue.load(std::memory_order_relaxed),
+        .recovery
+        = inputChannels == 1 ? 0.0F : recoverValue.load(std::memory_order_relaxed) / plugin_shared::PERCENT_PER_UNIT,
         .pan = plugin_shared::panFromPercent(panValue.load(std::memory_order_relaxed)),
         .outputGain = outputGainFromDecibels(outputGainValue.load(std::memory_order_relaxed)),
         .panLaw = static_cast<PanLaw>(choiceIndex(panLawValue, PAN_LAW_COUNT)),

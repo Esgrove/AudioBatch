@@ -68,6 +68,8 @@ private:
     std::atomic<float>& sideValue;
     /// Raw Width.
     std::atomic<float>& widthValue;
+    /// Raw Recover in percent.
+    std::atomic<float>& recoverValue;
     /// Raw Pan in percent.
     std::atomic<float>& panValue;
     /// Raw Pan law choice.
