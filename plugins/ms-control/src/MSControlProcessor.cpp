@@ -4,6 +4,7 @@
 #include "MSControlProcessor.h"
 
 #include "dsp/MidSideStrip.h"
+#include "MSControlEditor.h"
 #include "Parameters.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
@@ -225,10 +226,10 @@ bool MSControlProcessor::isBusesLayoutSupported(const BusesLayout& layouts) cons
         && (input == juce::AudioChannelSet::mono() || input == juce::AudioChannelSet::stereo());
 }
 
-/// Creates JUCE's generic editor, which lists every parameter.
+/// Creates MS Control's compact editor, which the host owns.
 juce::AudioProcessorEditor* MSControlProcessor::createEditor()
 {
-    return new juce::GenericAudioProcessorEditor(*this);
+    return new MSControlEditor(*this);
 }
 
 /// Reads every parameter into the strip's targets, in the linear units the processing applies.

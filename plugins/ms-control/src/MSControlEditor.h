@@ -1,0 +1,184 @@
+/// Declares MSControlEditor, MS Control's compact editor,
+/// with its header of history, comparison, and preset controls, the Mid/Side controls, the band trims,
+/// and the Listen choice, all drawn by the CPU with JUCE graphics.
+
+#pragma once
+
+#include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/RadioChoice.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <memory>
+
+namespace esgrove::ms_control
+{
+class MSControlProcessor;
+
+/// Default width of the editor content in logical pixels.
+constexpr int EDITOR_DEFAULT_WIDTH {800};
+/// Default height of the editor content in logical pixels.
+constexpr int EDITOR_DEFAULT_HEIGHT {380};
+/// Smallest content width, which keeps the header, the controls, and three band rows readable.
+constexpr int EDITOR_MIN_WIDTH {740};
+/// Smallest content height, which fits three band rows below the main controls.
+constexpr int EDITOR_MIN_HEIGHT {340};
+/// Largest content width in logical pixels.
+constexpr int EDITOR_MAX_WIDTH {1600};
+/// Largest content height in logical pixels.
+constexpr int EDITOR_MAX_HEIGHT {720};
+/// Opacity of controls that have no effect in the current layout or settings.
+constexpr float DIMMED_ALPHA {0.4F};
+/// Component property set on dimmed controls, so tests and accessibility checks need no pixel reads.
+constexpr auto DIMMED_PROPERTY {"dimmed"};
+
+/// One parameter slider and the attachment that binds it to its parameter and records local edits.
+struct ParameterSlider final {
+    /// The slider, owned by the editor.
+    plugin_shared::ControlSlider slider;
+    /// Binds the slider to its parameter. Declared after the slider, so it detaches first.
+    std::unique_ptr<plugin_shared::HistorySliderAttachment> attachment;
+};
+
+/// One parameter slider with the caption shown above it.
+struct CaptionedSlider final {
+    /// Caption above the slider, such as "Mid".
+    juce::Label caption;
+    /// The slider and its attachment.
+    ParameterSlider control;
+};
+
+/// One switch parameter shown as a toggling text button.
+struct ParameterToggle final {
+    /// The button, which toggles its state when clicked.
+    juce::TextButton button;
+    /// Binds the button to its parameter. Declared after the button, so it detaches first.
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> attachment;
+};
+
+/// One choice parameter shown as a row of radio buttons.
+struct ParameterChoice final {
+    explicit ParameterChoice(const juce::StringArray& options);
+
+    /// The radio buttons, one per choice.
+    plugin_shared::RadioChoice choice;
+    /// Binds the choice to its parameter. Declared after the choice, so it detaches first.
+    std::unique_ptr<plugin_shared::HistoryChoiceAttachment> attachment;
+};
+
+/// The trims of one band, in a row below the band count.
+struct BandTrimRow final {
+    /// Name of the band, such as "Low", which depends on the band count.
+    juce::Label name;
+    /// Mid trim of the band.
+    ParameterSlider mid;
+    /// Side trim of the band.
+    ParameterSlider side;
+    /// Width trim of the band.
+    ParameterSlider width;
+};
+
+/// MS Control's editor.
+/// All controls live in one content component, which the editor sizes and later scales.
+/// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, and the dimmed controls.
+/// Runs on the message thread. The processor outlives the editor.
+class MSControlEditor final : public juce::AudioProcessorEditor
+{
+public:
+    explicit MSControlEditor(MSControlProcessor& owner);
+
+    ~MSControlEditor() override;
+
+    MSControlEditor(const MSControlEditor&) = delete;
+    MSControlEditor(MSControlEditor&&) = delete;
+    MSControlEditor& operator=(const MSControlEditor&) = delete;
+    MSControlEditor& operator=(MSControlEditor&&) = delete;
+
+    [[nodiscard]] juce::Component& getContent() noexcept;
+    [[nodiscard]] int shownBandCount() const noexcept;
+    void refresh();
+
+    bool keyPressed(const juce::KeyPress& key) override;
+    void paint(juce::Graphics& graphics) override;
+    void resized() override;
+
+private:
+    [[nodiscard]] int parameterBandCount() const;
+    void configureControls();
+    void layoutBands(juce::Rectangle<int> area);
+    void layoutContent();
+    void layoutHeader(juce::Rectangle<int> area);
+    void layoutMainControls(juce::Rectangle<int> area);
+    void toggleBypass();
+    void updateBands();
+    void updateDimming();
+    void updateHistoryButtons();
+
+    /// The processor, which outlives the editor.
+    MSControlProcessor& msControlProcessor;
+    /// Colours and fonts of every control. Declared before the controls, so it outlives them.
+    plugin_shared::PluginLookAndFeel lookAndFeel;
+    /// Holds every control in logical pixels.
+    juce::Component content;
+
+    /// Product name at the start of the header.
+    juce::Label titleLabel;
+    /// Undoes the last local edit.
+    juce::TextButton undoButton {"Undo"};
+    /// Redoes the last undone local edit.
+    juce::TextButton redoButton {"Redo"};
+    /// A/B comparison and the preset library.
+    plugin_shared::ProcessingToolbar toolbar;
+    /// Host bypass, at the end of the header.
+    ParameterToggle bypass;
+
+    /// Mid source trim.
+    CaptionedSlider mid;
+    /// Side source trim.
+    CaptionedSlider side;
+    /// Global Width.
+    CaptionedSlider width;
+    /// Recover, beneath Width.
+    CaptionedSlider recover;
+    /// Pan, with its law beside its caption.
+    CaptionedSlider pan;
+    /// Output gain.
+    CaptionedSlider output;
+    /// Pan law, Transfer or Balance.
+    ParameterChoice panLaw {{"Transfer", "Balance"}};
+    /// Swap of the input channels.
+    ParameterToggle swap;
+    /// Polarity inversion of the left input.
+    ParameterToggle invertLeft;
+    /// Polarity inversion of the right input.
+    ParameterToggle invertRight;
+
+    /// Caption of the band count.
+    juce::Label bandsCaption;
+    /// Number of bands.
+    ParameterChoice bandCount {{"1", "2", "3"}};
+    /// Column captions of the band rows: Mid, Side, Width, and Crossover.
+    std::array<juce::Label, 4> bandColumnCaptions;
+    /// The trims of each band.
+    std::array<BandTrimRow, MAX_BANDS> bandRows;
+    /// The crossover at the top of each band but the highest.
+    std::array<ParameterSlider, CROSSOVER_COUNT> crossovers;
+
+    /// Caption of the Listen choice.
+    juce::Label listenCaption;
+    /// Listen: Stereo, Mid, Side, or Delta.
+    ParameterChoice listen {{"Stereo", "Mid", "Side", "Delta"}};
+
+    /// Band count the rows were last laid out for, zero before the first layout.
+    int bandRowsShown {0};
+
+    /// Refreshes the display on each frame. Declared last, so no refresh runs during destruction.
+    juce::VBlankAttachment vblankAttachment;
+};
+}  // namespace esgrove::ms_control

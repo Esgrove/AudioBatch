@@ -62,7 +62,7 @@ private:
 
     void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
 
-    /// The single-band processing, owned by the audio thread once prepared.
+    /// The Mid/Side processing, owned by the audio thread once prepared.
     MidSideStrip strip;
 
     /// Raw Mid gain in dB, owned by the parameter tree, which lives as long as the processor.

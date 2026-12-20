@@ -1,13 +1,16 @@
-/// Declares explicit local-history attachments for the sliders and processing toggles of the plugins' editors.
+/// Declares explicit local-history attachments for the sliders,
+/// processing toggles, and radio choices of the plugins' editors.
 /// JUCE ParameterAttachment delivers host updates without recording them or running local editing callbacks.
 
 #pragma once
 
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/RadioChoice.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace esgrove::plugin_shared
@@ -87,6 +90,43 @@ private:
 
     /// Editor-owned button, which outlives this attachment.
     juce::Button& button;
+    /// Processor-owned parameter, which outlives this attachment.
+    juce::RangedAudioParameter& parameter;
+    /// Stable parameter identity used for explicit pre-write capture.
+    juce::String id;
+    /// Processor-owned history, which outlives this attachment.
+    ParameterHistory& history;
+    /// Message-thread delivery of host values without any history listener.
+    juce::ParameterAttachment attachment;
+    /// Rejects callbacks caused by synchronizing a host value to the control.
+    bool ignoreCallbacks {false};
+};
+
+/// Binds a radio choice to a choice parameter, recording each local selection as one complete transaction.
+/// The APVTS, radio choice, and processor-owned history must outlive this attachment.
+class HistoryChoiceAttachment final
+{
+public:
+    HistoryChoiceAttachment(
+        juce::AudioProcessorValueTreeState& parameters,
+        const juce::String& parameterId,
+        RadioChoice& control,
+        ParameterHistory& history
+    );
+
+    ~HistoryChoiceAttachment();
+
+    HistoryChoiceAttachment(const HistoryChoiceAttachment&) = delete;
+    HistoryChoiceAttachment(HistoryChoiceAttachment&&) = delete;
+    HistoryChoiceAttachment& operator=(const HistoryChoiceAttachment&) = delete;
+    HistoryChoiceAttachment& operator=(HistoryChoiceAttachment&&) = delete;
+
+private:
+    void choiceChanged(std::size_t index);
+    void setControlValue(float value);
+
+    /// Editor-owned radio choice, which outlives this attachment.
+    RadioChoice& choice;
     /// Processor-owned parameter, which outlives this attachment.
     juce::RangedAudioParameter& parameter;
     /// Stable parameter identity used for explicit pre-write capture.

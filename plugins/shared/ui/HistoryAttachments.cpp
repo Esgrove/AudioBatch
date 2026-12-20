@@ -1,11 +1,15 @@
-/// Implements local-only slider and button history using JUCE's parameter delivery and range conversions.
+/// Implements local-only slider, button, and choice history using JUCE's parameter delivery and range conversions.
 /// Host values update controls silently, so linked-control callbacks never interpret automation as user input.
 
 #include "shared/ui/HistoryAttachments.h"
 
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/RadioChoice.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <utility>
 
 namespace esgrove::plugin_shared
@@ -199,5 +203,60 @@ void HistoryButtonAttachment::buttonClicked(juce::Button* /*changed*/)
     if (generation == history.generation()) {
         history.endEdit();
     }
+}
+
+/// Installs a silent host-to-choice binding and the handler of explicit local selections.
+HistoryChoiceAttachment::HistoryChoiceAttachment(
+    juce::AudioProcessorValueTreeState& parameters,
+    const juce::String& parameterId,
+    RadioChoice& control,
+    ParameterHistory& localHistory
+) :
+    choice(control),
+    parameter(*parameters.getParameter(parameterId)),
+    id(parameterId),
+    history(localHistory),
+    attachment(parameter, [this](const float value) { setControlValue(value); }, nullptr)
+{
+    attachment.sendInitialUpdate();
+    choice.onChange = [this](const std::size_t index) { choiceChanged(index); };
+}
+
+/// Removes the local handler before JUCE unregisters and cancels pending host updates.
+HistoryChoiceAttachment::~HistoryChoiceAttachment()
+{
+    choice.onChange = nullptr;
+}
+
+/// Records only the choice parameter, before writing the selected option as one complete host gesture.
+void HistoryChoiceAttachment::choiceChanged(const std::size_t index)
+{
+    if (ignoreCallbacks) {
+        return;
+    }
+    const auto generation = history.generation();
+    history.beginEdit(parameter.getName(HISTORY_PARAMETER_NAME_LENGTH));
+    history.touch(id);
+    attachment.beginGesture();
+    if (generation == history.generation()) {
+        attachment.setValueAsPartOfGesture(static_cast<float>(index));
+    } else {
+        setControlValue(parameter.convertFrom0to1(parameter.getValue()));
+    }
+    attachment.endGesture();
+    if (generation == history.generation()) {
+        history.endEdit();
+    }
+}
+
+/// Reflects host automation, restores, and history replays without recording them.
+/// The parameter's choice index selects the option of the same index.
+void HistoryChoiceAttachment::setControlValue(const float value)
+{
+    const juce::ScopedValueSetter<bool> guard(ignoreCallbacks, true);
+    const auto lastOption = static_cast<long>(choice.optionCount()) - 1;
+    choice.setSelectedIndex(
+        static_cast<std::size_t>(std::clamp(std::lround(value), 0L, lastOption)), juce::dontSendNotification
+    );
 }
 }  // namespace esgrove::plugin_shared

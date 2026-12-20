@@ -30,6 +30,8 @@ set(MS_CONTROL_SOURCES
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/QuadratureAllpass.cpp"
     "${MS_CONTROL_DIR}/src/dsp/QuadratureAllpass.h"
+    "${MS_CONTROL_DIR}/src/MSControlEditor.cpp"
+    "${MS_CONTROL_DIR}/src/MSControlEditor.h"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.h"
     "${MS_CONTROL_DIR}/src/Parameters.cpp"
