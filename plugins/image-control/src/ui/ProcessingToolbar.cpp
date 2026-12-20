@@ -4,8 +4,8 @@
 #include "ui/ProcessingToolbar.h"
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "ProcessingState.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/ProcessingToolbarContent.h"
 #include "UserPresets.h"
@@ -273,7 +273,7 @@ bool ProcessingToolbarContent::requestIsCurrent(const PresetRequest& request) co
 /// Checks a captured request against an already fetched active-slot presentation snapshot.
 bool ProcessingToolbarContent::requestMatchesPresentation(
     const PresetRequest& request,
-    const PresetPresentation& presentation
+    const plugin_shared::PresetPresentation& presentation
 )
 {
     if (request.generation != presentation.generation || request.comparisonSlot != presentation.comparisonSlot) {
@@ -412,7 +412,7 @@ void ProcessingToolbarContent::updatePresetSelector()
 }
 
 /// Presents persistent name and dirty state without silently adopting any revision from the latest library scan.
-void ProcessingToolbarContent::updatePresetSelector(const PresetPresentation& presentation)
+void ProcessingToolbarContent::updatePresetSelector(const plugin_shared::PresetPresentation& presentation)
 {
     const auto& provenance = presentation.provenance;
     const bool modified = presentation.modified || (nameEditContext && draftName != nameEditContext->provenanceName);
@@ -466,7 +466,7 @@ void ProcessingToolbarContent::updatePresetSelector(const PresetPresentation& pr
 }
 
 /// Keeps operation progress, naming feedback, and library diagnostics separate from the modified marker.
-juce::String ProcessingToolbarContent::libraryFeedback(const PresetPresentation& presentation) const
+juce::String ProcessingToolbarContent::libraryFeedback(const plugin_shared::PresetPresentation& presentation) const
 {
     if (nameError.isNotEmpty()) {
         return nameError;

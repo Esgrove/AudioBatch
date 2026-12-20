@@ -2,8 +2,8 @@
 /// moving hovered crossovers and bands, the mid and side gain drags and wheel steps with Link,
 /// the cursor and the hover state, and the tooltip that explains what a drag does.
 
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"

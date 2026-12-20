@@ -3,8 +3,8 @@
 
 #include "ui/BandStrip.h"
 
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/HistoryAttachments.h"
 
@@ -145,7 +145,7 @@ BandStrip::BandStrip(
     juce::AudioProcessorValueTreeState& parameters,
     juce::ValueTree& editorState,
     const std::size_t band,
-    ParameterHistory& localHistory
+    plugin_shared::ParameterHistory& localHistory
 ) :
     sideParameter(*parameters.getParameter(sideGainParameterId(band))),
     history(localHistory),

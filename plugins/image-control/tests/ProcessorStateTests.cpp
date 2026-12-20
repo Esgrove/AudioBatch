@@ -1,8 +1,8 @@
 /// Tests processor state round trips, legacy and invalid state handling, editor preferences, and saved editor size.
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "tests/ProcessorTestSupport.h"
 #include "tests/TestSignals.h"
 

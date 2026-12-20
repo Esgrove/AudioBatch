@@ -3,7 +3,7 @@
 
 #include "ui/HistoryAttachments.h"
 
-#include "ParameterHistory.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 
 #include <utility>
@@ -60,7 +60,7 @@ HistorySliderAttachment::HistorySliderAttachment(
     juce::AudioProcessorValueTreeState& parameters,
     const juce::String& parameterId,
     plugin_shared::ControlSlider& control,
-    ParameterHistory& localHistory
+    plugin_shared::ParameterHistory& localHistory
 ) :
     parameter(*parameters.getParameter(parameterId)),
     slider(control),
@@ -154,7 +154,7 @@ HistoryButtonAttachment::HistoryButtonAttachment(
     juce::AudioProcessorValueTreeState& parameters,
     const juce::String& parameterId,
     juce::Button& control,
-    ParameterHistory& localHistory
+    plugin_shared::ParameterHistory& localHistory
 ) :
     button(control),
     parameter(*parameters.getParameter(parameterId)),

@@ -1,43 +1,30 @@
-/// Defines portable, plain-unit sound snapshots shared by presets, A/B comparison, and local history.
-/// Sound snapshots exclude audition controls and editor preferences.
+/// Declares ImageControl's SoundSchema and the sound state codecs that read and write it,
+/// and re-exports the shared sound snapshot vocabulary that ImageControl uses.
+/// The codecs forward to the shared implementations in shared/state/ProcessingState.h with ImageControl's schema.
 
 #pragma once
 
+#include "shared/state/ProcessingState.h"
+#include "shared/state/SoundSchema.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include <array>
-#include <map>
 #include <memory>
 #include <optional>
 
 namespace esgrove::image_control
 {
-/// Parameter IDs mapped to their unnormalized, plain-unit values.
-using ProcessingSnapshot = std::map<juce::String, float>;
+using plugin_shared::advancePresetRecallBaseline;
+using plugin_shared::ComparisonState;
+using plugin_shared::matchesRecalledProcessingState;
+using plugin_shared::PresetProvenance;
+using plugin_shared::PresetProvenanceSlots;
+using plugin_shared::ProcessingSnapshot;
+using plugin_shared::processingStateAfterRecall;
+using plugin_shared::samePresetProvenance;
+using plugin_shared::sameProcessingState;
 
-/// Portable identity and immutable recall baseline, independent of a preset file's existence or exact revision.
-struct PresetProvenance final {
-    /// Canonical nonzero UUID of the explicitly selected preset.
-    juce::String id;
-    /// Validated display name retained even when the library entry is unavailable.
-    juce::String name;
-    /// Sound against which the selected slot's live sound is compared for its modified indicator.
-    ProcessingSnapshot baseline;
-    /// Exact live-parameter reference after controlled recalls, never substituted for the source snapshot.
-    /// Absent in legacy version-one provenance, which uses the deterministic recall mapping until its next recall.
-    std::optional<ProcessingSnapshot> effectiveBaseline;
-};
-
-/// Independent optional provenance for A and B, without filesystem paths or revision fingerprints.
-using PresetProvenanceSlots = std::array<std::optional<PresetProvenance>, 2>;
-
-/// Versioned comparison sounds and selection, independent of optional preset provenance.
-struct ComparisonState final {
-    /// Persistent A and B sounds, with the active sound refreshed from host parameters by the processor.
-    std::array<ProcessingSnapshot, 2> slots;
-    /// Zero selects A and one selects B.
-    int active {0};
-};
+[[nodiscard]] const plugin_shared::SoundSchema& imageControlSoundSchema();
 
 [[nodiscard]] std::unique_ptr<juce::XmlElement> comparisonStateToXml(const ComparisonState& comparison);
 [[nodiscard]] std::optional<ComparisonState> comparisonStateFromXml(
@@ -48,10 +35,6 @@ struct ComparisonState final {
 [[nodiscard]] PresetProvenanceSlots presetProvenanceStateFromXml(
     const juce::XmlElement& root,
     const juce::AudioProcessorValueTreeState& parameters
-);
-[[nodiscard]] bool samePresetProvenance(
-    const std::optional<PresetProvenance>& first,
-    const std::optional<PresetProvenance>& second
 );
 [[nodiscard]] bool validPresetProvenance(
     const PresetProvenance& provenance,
@@ -65,21 +48,6 @@ struct ComparisonState final {
 [[nodiscard]] std::unique_ptr<juce::XmlElement> processingStateToXml(const ProcessingSnapshot& snapshot);
 [[nodiscard]] std::optional<ProcessingSnapshot> processingStateFromXml(
     const juce::XmlElement& xml,
-    const juce::AudioProcessorValueTreeState& parameters
-);
-[[nodiscard]] bool sameProcessingState(const ProcessingSnapshot& first, const ProcessingSnapshot& second);
-void advancePresetRecallBaseline(
-    PresetProvenance& provenance,
-    const ProcessingSnapshot& target,
-    const juce::AudioProcessorValueTreeState& parameters
-);
-[[nodiscard]] ProcessingSnapshot processingStateAfterRecall(
-    const ProcessingSnapshot& snapshot,
-    const juce::AudioProcessorValueTreeState& parameters
-);
-[[nodiscard]] bool matchesRecalledProcessingState(
-    const ProcessingSnapshot& current,
-    const ProcessingSnapshot& baseline,
     const juce::AudioProcessorValueTreeState& parameters
 );
 }  // namespace esgrove::image_control

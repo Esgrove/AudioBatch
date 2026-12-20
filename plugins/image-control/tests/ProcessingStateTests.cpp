@@ -3,6 +3,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/state/EditableProcessor.h"
 
 #include <gtest/gtest.h>
 
@@ -188,7 +189,7 @@ TEST(ProcessingState, ReentrantRestoreSnapshotsCanonicalizeEveryParameterBeforeP
             const auto target = static_cast<float>(triggerTarget->getDoubleAttribute("value"));
             triggerParameter.setValueNotifyingHost(triggerParameter.convertTo0to1(target) >= 0.5F ? 0.0F : 1.0F);
             const auto first = nested ? outerState : state;
-            std::optional<PresetPresentation> presentation;
+            std::optional<plugin_shared::PresetPresentation> presentation;
             ProcessingSnapshot sound;
             juce::MemoryBlock reentrant;
             RestoreSnapshotListener listener;
@@ -214,7 +215,7 @@ TEST(ProcessingState, ReentrantRestoreSnapshotsCanonicalizeEveryParameterBeforeP
             ASSERT_EQ(listener.calls, 1);
             ASSERT_TRUE(presentation.has_value());
             EXPECT_TRUE(sameProcessingState(sound, expected));
-            const auto capturedPresentation = presentation.value_or(PresetPresentation {});
+            const auto capturedPresentation = presentation.value_or(plugin_shared::PresetPresentation {});
             EXPECT_TRUE(sameProcessingState(capturedPresentation.sound, expected));
             EXPECT_EQ(capturedPresentation.comparisonSlot, 1);
             EXPECT_TRUE(sameProcessingState(processor.getSoundSnapshot(), expected));

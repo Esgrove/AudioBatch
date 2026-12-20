@@ -3,9 +3,9 @@
 #pragma once
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/state/ParameterHistory.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/ProcessingToolbarContent.h"
 #include "UserPresets.h"

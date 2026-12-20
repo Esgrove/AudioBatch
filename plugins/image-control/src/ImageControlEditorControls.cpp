@@ -3,8 +3,8 @@
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
 
 #include <array>
@@ -54,7 +54,7 @@ bool isTextEntry(const juce::Component* component)
 }
 
 /// Toggles a boolean parameter in a balanced host gesture and one local history edit.
-void toggleParameter(juce::RangedAudioParameter& parameter, ParameterHistory& history)
+void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::ParameterHistory& history)
 {
     const auto generation = history.generation();
     history.beginEdit(parameter.getName(HISTORY_NAME_LENGTH));

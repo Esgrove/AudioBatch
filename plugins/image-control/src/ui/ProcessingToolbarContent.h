@@ -17,6 +17,11 @@
 #include <optional>
 #include <vector>
 
+namespace esgrove::plugin_shared
+{
+struct PresetPresentation;
+}  // namespace esgrove::plugin_shared
+
 namespace esgrove::image_control
 {
 namespace test
@@ -24,8 +29,6 @@ namespace test
 struct PresetWorkflowTestAccess;
 }
 class ImageControlProcessor;
-struct PresetPresentation;
-
 /// Disk operations never access mutable processor state or components.
 enum class PresetOperation : std::uint8_t {
     list,
@@ -163,13 +166,13 @@ private:
 
     [[nodiscard]] static bool requestMatchesPresentation(
         const PresetRequest& request,
-        const PresetPresentation& presentation
+        const plugin_shared::PresetPresentation& presentation
     );
 
     [[nodiscard]] PresetRequest makeRequest(PresetOperation operation) const;
     [[nodiscard]] juce::PopupMenu buildPresetMenu() const;
     [[nodiscard]] juce::String currentPresetName() const;
-    [[nodiscard]] juce::String libraryFeedback(const PresetPresentation& presentation) const;
+    [[nodiscard]] juce::String libraryFeedback(const plugin_shared::PresetPresentation& presentation) const;
     [[nodiscard]] bool canInteract() const;
     [[nodiscard]] bool canSave() const;
     [[nodiscard]] bool requestIsCurrent(const PresetRequest& request) const;
@@ -202,7 +205,7 @@ private:
     void showError(const juce::String& message);
     void showPresetMenu();
     void updatePresetSelector();
-    void updatePresetSelector(const PresetPresentation& presentation);
+    void updatePresetSelector(const plugin_shared::PresetPresentation& presentation);
 
     /// The owning processor outlives this component and the independent disk work joined by its destructor.
     ImageControlProcessor& processor;

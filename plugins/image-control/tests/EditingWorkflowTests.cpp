@@ -3,9 +3,9 @@
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "tests/CompactBandTestSupport.h"
 #include "tests/TestSignals.h"

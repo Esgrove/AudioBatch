@@ -95,7 +95,7 @@ juce::DrawablePath chevronDrawable(const bool pointsRight, const juce::Colour co
 /// Creates the sliders, attaches them to the full-band parameters, and starts as a rail.
 FullBandPanel::FullBandPanel(
     juce::AudioProcessorValueTreeState& parameters,
-    ParameterHistory& history,
+    plugin_shared::ParameterHistory& history,
     const StereoHistory& stereoHistory
 ) :
     midMeter("Mid", juce::Colour(plugin_shared::palette::BLUE), true),

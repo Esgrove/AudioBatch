@@ -22,10 +22,13 @@
 #include <optional>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 class ParameterHistory;
+}  // namespace esgrove::plugin_shared
 
+namespace esgrove::image_control
+{
 /// Width of the open full-band panel, in pixels.
 constexpr int FULL_BAND_PANEL_WIDTH {260};
 /// Width of the collapsed full-band rail, which fits two captioned meters around a numbered scale, in pixels.
@@ -42,7 +45,7 @@ class FullBandPanel final : public juce::Component
 public:
     FullBandPanel(
         juce::AudioProcessorValueTreeState& parameters,
-        ParameterHistory& history,
+        plugin_shared::ParameterHistory& history,
         const StereoHistory& stereoHistory
     );
 

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "ProcessingState.h"
+#include "shared/state/ProcessingState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -12,7 +12,7 @@
 #include <memory>
 #include <mutex>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Private implementation retains all mutable command data outside the public adapter interface.
 class ParameterHistoryImpl;
@@ -55,4 +55,4 @@ private:
     /// Owns local command storage and atomic invalidation independently of any editor lifetime.
     std::unique_ptr<ParameterHistoryImpl> implementation;
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

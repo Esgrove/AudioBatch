@@ -10,10 +10,13 @@
 
 #include <cstdint>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 class ParameterHistory;
+}  // namespace esgrove::plugin_shared
 
+namespace esgrove::image_control
+{
 /// Binds a slider to a parameter and records only local gestures, touching the parameter before each local write.
 /// The APVTS, slider, and processor-owned history must outlive this attachment.
 class HistorySliderAttachment final : private juce::Slider::Listener
@@ -23,7 +26,7 @@ public:
         juce::AudioProcessorValueTreeState& parameters,
         const juce::String& parameterId,
         plugin_shared::ControlSlider& control,
-        ParameterHistory& history
+        plugin_shared::ParameterHistory& history
     );
 
     ~HistorySliderAttachment() override;
@@ -47,7 +50,7 @@ private:
     /// Stable parameter identity used for explicit pre-write capture.
     juce::String id;
     /// Processor-owned history, which outlives this attachment.
-    ParameterHistory& history;
+    plugin_shared::ParameterHistory& history;
     /// JUCE handles only parameter delivery and balanced host notification, with no UndoManager.
     juce::ParameterAttachment attachment;
     /// Host-state generation when the current local gesture started.
@@ -67,7 +70,7 @@ public:
         juce::AudioProcessorValueTreeState& parameters,
         const juce::String& parameterId,
         juce::Button& control,
-        ParameterHistory& history
+        plugin_shared::ParameterHistory& history
     );
 
     ~HistoryButtonAttachment() override;
@@ -89,7 +92,7 @@ private:
     /// Stable parameter identity used for explicit pre-write capture.
     juce::String id;
     /// Processor-owned history, which outlives this attachment.
-    ParameterHistory& history;
+    plugin_shared::ParameterHistory& history;
     /// Message-thread delivery of host values without any history listener.
     juce::ParameterAttachment attachment;
     /// Rejects callbacks caused by synchronizing a host value to the control.

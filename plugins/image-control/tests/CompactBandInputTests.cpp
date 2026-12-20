@@ -2,8 +2,8 @@
 /// Parameter attachments preserve local history, Link, automation exclusion, and balanced host gestures.
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"

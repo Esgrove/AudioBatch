@@ -250,7 +250,7 @@ bool SpectrogramOverlayState::operator==(const SpectrogramOverlayState& other) c
 SpatialSpectrogramView::SpatialSpectrogramView(
     juce::AudioProcessorValueTreeState& parameters,
     juce::ValueTree editorState,
-    ParameterHistory& localHistory
+    plugin_shared::ParameterHistory& localHistory
 ) :
     editorSettings(std::move(editorState)),
     history(localHistory),

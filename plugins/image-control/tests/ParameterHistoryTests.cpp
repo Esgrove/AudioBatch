@@ -1,8 +1,8 @@
 /// Exercises explicit local deltas, nested gestures, chronological branching, and host-restore invalidation.
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 
 #include <gtest/gtest.h>
 

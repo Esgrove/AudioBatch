@@ -27,10 +27,13 @@
 #include <optional>
 #include <span>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 class ParameterHistory;
+}  // namespace esgrove::plugin_shared
 
+namespace esgrove::image_control
+{
 namespace test
 {
 struct SpectrogramViewTestAccess;
@@ -92,7 +95,7 @@ public:
     SpatialSpectrogramView(
         juce::AudioProcessorValueTreeState& parameters,
         juce::ValueTree editorState,
-        ParameterHistory& history
+        plugin_shared::ParameterHistory& history
     );
 
     ~SpatialSpectrogramView() override;
@@ -184,7 +187,7 @@ private:
     juce::ValueTree editorSettings;
 
     /// Processor-owned local history, which outlives this view.
-    ParameterHistory& history;
+    plugin_shared::ParameterHistory& history;
     /// Generation of the host state when the explicit local gesture started.
     std::uint64_t historyGeneration {0};
     /// Whether this view owns a local history frame, independent of its parameter host gestures.

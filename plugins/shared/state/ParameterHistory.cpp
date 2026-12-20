@@ -1,10 +1,10 @@
 /// Implements bounded local undo transactions using explicit touched-parameter deltas.
 /// No listeners observe automation, and host restore invalidation performs only an atomic increment.
 
-#include "ParameterHistory.h"
+#include "shared/state/ParameterHistory.h"
 
-#include "Parameters.h"
-#include "ProcessingState.h"
+#include "shared/ParameterSupport.h"
+#include "shared/state/ProcessingState.h"
 
 #include <atomic>
 #include <cstddef>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -349,4 +349,4 @@ void ParameterHistory::setMetadataChangedCallback(std::function<void()> callback
     const auto stateLock = implementation->lock();
     implementation->metadataChanged = std::move(callback);
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

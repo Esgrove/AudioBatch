@@ -2,8 +2,8 @@
 /// Automation updates must never create commands or move linked controls, and teardown balances active gestures.
 
 #include "ImageControlProcessor.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "ui/BandStrip.h"
 #include "ui/HistoryAttachments.h"

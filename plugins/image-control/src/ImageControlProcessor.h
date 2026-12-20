@@ -7,10 +7,8 @@
 
 #include "analysis/StereoSampleFifo.h"
 #include "dsp/MultibandImager.h"
-#include "ParameterHistory.h"
 #include "Parameters.h"
-#include "ProcessingState.h"
-#include "UserPresets.h"
+#include "shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -70,30 +68,11 @@ struct ProcessingControlValues final {
     bool delta {false};
 };
 
-/// One detached active-slot presentation, captured under the processor's host-state mutex without disk access.
-struct PresetPresentation final {
-    /// Current sound, including headless automation.
-    ProcessingSnapshot sound;
-    /// Persistent identity, name, and baseline, even when the library entry is unavailable.
-    std::optional<PresetProvenance> provenance;
-    /// Exact library revision, present only after an explicit successful preset operation or reconnection.
-    std::optional<UserPreset> selection;
-    /// Restore generation that asynchronous commands must still match when they complete.
-    std::uint64_t generation {0};
-    /// Active comparison slot paired with all other fields.
-    int comparisonSlot {0};
-    /// Whether the sound differs exactly from its retained effective recall reference, with a legacy mapping fallback.
-    bool modified {false};
-};
-
 /// The ImageControl audio processor.
 /// The audio thread reads parameters each block, reuses unchanged conversions, and updates MultibandImager targets.
 /// The analyzer tap pushes either the input or the output to the editor's ring.
-/// The state is the XML of the parameter tree with the editor settings as a child element.
-class ImageControlProcessor final :
-    public juce::AudioProcessor,
-    private juce::ValueTree::Listener,
-    private juce::AsyncUpdater
+/// EditableProcessor saves the state and owns the editing, comparison, and preset commands.
+class ImageControlProcessor final : public plugin_shared::EditableProcessor
 {
 public:
     ImageControlProcessor();
@@ -105,32 +84,7 @@ public:
     ImageControlProcessor& operator=(const ImageControlProcessor&) = delete;
     ImageControlProcessor& operator=(ImageControlProcessor&&) = delete;
 
-    [[nodiscard]] juce::AudioProcessorValueTreeState& getParameters();
-    [[nodiscard]] juce::ValueTree& getEditorState();
     [[nodiscard]] StereoSampleFifo& getAnalyzerFifo();
-
-    [[nodiscard]] ParameterHistory& getHistory();
-    [[nodiscard]] ProcessingSnapshot getSoundSnapshot();
-    [[nodiscard]] PresetPresentation getPresetPresentation();
-    [[nodiscard]] std::optional<PresetProvenance> getPresetProvenance() const;
-    [[nodiscard]] std::optional<UserPreset> getSelectedUserPreset() const;
-    [[nodiscard]] int getActiveComparisonSlot() const;
-    [[nodiscard]] bool copyComparisonToOtherSlot();
-    [[nodiscard]] bool loadSoundSnapshot(const ProcessingSnapshot& snapshot, const juce::String& description);
-    [[nodiscard]] bool loadUserPreset(const UserPreset& preset, std::uint64_t generation, int comparisonSlot);
-    [[nodiscard]] bool reconnectSelectedUserPreset(
-        std::optional<UserPreset> preset,
-        std::uint64_t generation,
-        int comparisonSlot
-    );
-    [[nodiscard]] bool renameSelectedUserPreset(const UserPreset& preset, std::uint64_t generation, int comparisonSlot);
-    [[nodiscard]] bool selectComparisonSlot(int slot);
-    [[nodiscard]] bool setSelectedUserPreset(
-        std::optional<UserPreset> preset,
-        std::uint64_t generation,
-        int comparisonSlot
-    );
-    void setSelectedUserPreset(std::optional<UserPreset> preset);
 
     [[nodiscard]] BandCorrelationSnapshot getBandCorrelationSnapshot() const noexcept;
     [[nodiscard]] BandCorrelations getBandCorrelations() const noexcept;
@@ -155,68 +109,27 @@ public:
     [[nodiscard]] int getNumPrograms() override;
 
     void changeProgramName(int index, const juce::String& newName) override;
-    void getStateInformation(juce::MemoryBlock& destinationData) override;
     void prepareToPlay(double sampleRate, int maximumBlockSize) override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void releaseResources() override;
     void reset() override;
     void setCurrentProgram(int index) override;
-    void setStateInformation(const void* data, int sizeInBytes) override;
 
 protected:
     [[nodiscard]] bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 
+    void editorSettingsPublished(const juce::ValueTree& settings) override;
+    void migrateRestoredEditorSettings(juce::ValueTree& settings) override;
+
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
-
-    void handleAsyncUpdate() override;
-    void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
-
-    void applyPendingEditorState();
-
-    [[nodiscard]] bool applySoundSnapshot(const ProcessingSnapshot& snapshot, std::uint64_t generation);
-    void notifyComparisonChanged();
 
     void applyMono(juce::AudioBuffer<float>& buffer);
     void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void processWithBypass(juce::AudioBuffer<float>& buffer, bool bypassed);
     void pushToAnalyzer(const juce::AudioBuffer<float>& buffer, AnalyzerEpoch epoch);
     void updateProcessingTargets(bool bypassed);
-
-    /// Owns the parameters that the raw value references below bind to.
-    juce::AudioProcessorValueTreeState parameters;
-    /// Message-thread-only settings, kept in one tree so the editor's bindings survive state restores.
-    juce::ValueTree editorState;
-    /// Detached latest requested parameter tree, retained to finish a reentrant restore authoritatively.
-    /// Protected by stateInformationMutex and never shared with the APVTS-owned tree.
-    juce::ValueTree restoredParameterRequest;
-    /// Detached accepted raw readback of the complete restore, published before live parameter notifications.
-    /// Kept separate from the request so saving cannot add another skew conversion to the applied parameter values.
-    juce::ValueTree restoredParameterTarget;
-    /// Detached binary editor settings, copied under editorStateMutex and never shared as a live tree.
-    juce::MemoryBlock editorStateSnapshot;
-    /// Protects the snapshot, pending flag, and publication of the corresponding analyzer tap.
-    std::mutex editorStateMutex;
-    /// Serializes host save/restore and local history commands, never the audio callback or live editor tree.
-    /// Recursive because parameter listeners can synchronously request a save during a restore or local command.
-    mutable std::recursive_mutex stateInformationMutex;
-    /// Explicit local history outlives editors and never observes incoming parameter automation.
-    ParameterHistory history;
-    /// Persistent sound slots, protected by stateInformationMutex. The selected slot is refreshed from live parameters.
-    std::array<ProcessingSnapshot, 2> comparisonSlots;
-    /// Selected comparison slot. Zero is A and one is B, protected by stateInformationMutex.
-    int activeComparisonSlot {0};
-    /// Persistent per-slot identity and recall baseline, independent of library availability and history replay.
-    PresetProvenanceSlots presetProvenance;
-    /// Transient exact file revisions, cleared on every accepted host restore and never serialized.
-    std::array<std::optional<UserPreset>, 2> selectedUserPresets;
-    /// Prevents reentrant toolbar commands while a local command is notifying parameter listeners.
-    bool applyingSoundCommand {false};
-    /// Prevents nested APVTS connection passes. Reentrant restores publish their target for the outer pass to apply.
-    bool applyingParameterRestore {false};
-    /// Whether the message-thread tree needs the latest snapshot. Protected by editorStateMutex.
-    bool editorStatePending {false};
 
     /// The audio processing.
     MultibandImager imager;
@@ -280,7 +193,5 @@ private:
     std::atomic<float> midPeak {0.0F};
     /// Highest Side peak since the last read, written only by the processing thread and cleared by the reader.
     std::atomic<float> sidePeak {0.0F};
-    /// Message-thread-only guard suppressing snapshot, analyzer-tap, and dirty updates during tree restores.
-    bool restoringState {false};
 };
 }  // namespace esgrove::image_control

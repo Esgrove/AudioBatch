@@ -566,7 +566,7 @@ TEST(StateThreading, WorkerRestoreClearsTransientBindingBeforeReentrantSaveAndPr
     ThreadingStateListener dirty;
     processor.addListener(&dirty);
     ReentrantSaveListener callback;
-    std::optional<PresetPresentation> presentation;
+    std::optional<plugin_shared::PresetPresentation> presentation;
     std::unique_ptr<juce::XmlElement> saved;
     callback.save = [&] {
         presentation = processor.getPresetPresentation();
@@ -578,13 +578,14 @@ TEST(StateThreading, WorkerRestoreClearsTransientBindingBeforeReentrantSaveAndPr
     processor.getParameters().removeParameterListener(OUTPUT_GAIN_ID, &callback);
     processor.removeListener(&dirty);
     ASSERT_TRUE(presentation);
-    ASSERT_TRUE(presentation.value_or(PresetPresentation {}).provenance);
+    ASSERT_TRUE(presentation.value_or(plugin_shared::PresetPresentation {}).provenance);
     EXPECT_EQ(
-        presentation.value_or(PresetPresentation {}).provenance.value_or(PresetProvenance {}).name, "Threading 1400"
+        presentation.value_or(plugin_shared::PresetPresentation {}).provenance.value_or(PresetProvenance {}).name,
+        "Threading 1400"
     );
-    EXPECT_FALSE(presentation.value_or(PresetPresentation {}).selection);
-    EXPECT_FALSE(presentation.value_or(PresetPresentation {}).modified);
-    EXPECT_GT(presentation.value_or(PresetPresentation {}).generation, context.generation);
+    EXPECT_FALSE(presentation.value_or(plugin_shared::PresetPresentation {}).selection);
+    EXPECT_FALSE(presentation.value_or(plugin_shared::PresetPresentation {}).modified);
+    EXPECT_GT(presentation.value_or(plugin_shared::PresetPresentation {}).generation, context.generation);
     EXPECT_EQ(dirty.dirtyChanges.load(), 0);
     EXPECT_FALSE(processor.getSelectedUserPreset());
     ASSERT_NE(saved, nullptr);

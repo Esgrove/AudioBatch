@@ -44,7 +44,7 @@ public:
         juce::AudioProcessorValueTreeState& parameters,
         juce::ValueTree& editorState,
         std::size_t band,
-        ParameterHistory& history
+        plugin_shared::ParameterHistory& history
     );
 
     ~BandStrip() override;
@@ -116,7 +116,7 @@ private:
     juce::RangedAudioParameter& sideParameter;
 
     /// Processor-owned local history, which outlives this strip.
-    ParameterHistory& history;
+    plugin_shared::ParameterHistory& history;
     /// Stable Side identity for capture before a linked write.
     juce::String sideId;
     /// Host-state generation when the Mid gesture started.
