@@ -31,8 +31,6 @@ namespace
 {
 /// Tag of the parameter tree, and the root element of the saved state.
 constexpr auto STATE_TAG {"ImageControl"};
-/// Tag of the editor settings element inside the saved state.
-constexpr auto EDITOR_STATE_TAG {"EditorState"};
 
 /// Monotonic 64-bit millisecond clock clamped above zero so zero stays the unpublished sentinel.
 std::uint64_t monotonicMilliseconds() noexcept
@@ -47,7 +45,7 @@ std::uint64_t monotonicMilliseconds() noexcept
 /// Optional geometry is absent so the editor's layout defaults apply when loading a state without it.
 juce::ValueTree defaultEditorState()
 {
-    juce::ValueTree defaults(EDITOR_STATE_TAG);
+    juce::ValueTree defaults(plugin_shared::EDITOR_STATE_TAG);
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         defaults.setProperty(linkPropertyName(band), true, nullptr);
     }

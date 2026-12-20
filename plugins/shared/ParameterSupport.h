@@ -119,7 +119,8 @@ private:
     const juce::String& name,
     const juce::StringArray& choiceNames,
     int defaultIndex,
-    int version
+    int version,
+    bool automatable
 );
 [[nodiscard]] std::unique_ptr<FiniteParameter> makeFrequencyParameter(
     const juce::String& parameterId,

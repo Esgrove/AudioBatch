@@ -1,0 +1,27 @@
+# The MS Control unit tests, included from the tests section of CMakeLists.txt,
+# after GoogleTest and RapidCheck are available.
+
+set(MS_CONTROL_TEST_SOURCES
+    "${MS_CONTROL_DIR}/tests/HostContractTests.cpp"
+    "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
+    "${MS_CONTROL_DIR}/tests/TestMain.cpp"
+)
+add_executable(MSControlTests ${MS_CONTROL_TEST_SOURCES})
+target_link_libraries(MSControlTests PRIVATE MSControl GTest::gtest rapidcheck)
+target_include_directories(MSControlTests PRIVATE "${MS_CONTROL_DIR}")
+if(WIN32)
+    # windows.h defines min and max macros that break std::min and std::max in the tests.
+    target_compile_definitions(MSControlTests PRIVATE NOMINMAX)
+endif()
+set_source_files_properties(
+    ${MS_CONTROL_TEST_SOURCES} TARGET_DIRECTORY MSControlTests PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+)
+gtest_discover_tests(
+    MSControlTests
+    DISCOVERY_MODE
+    PRE_TEST
+    DISCOVERY_TIMEOUT
+    60
+    PROPERTIES
+    TIMEOUT 180 LABELS unit
+)

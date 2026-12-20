@@ -342,12 +342,14 @@ std::unique_ptr<FiniteParameter> makeBooleanParameter(
 }
 
 /// Creates a parameter that selects one of the named choices, stored as the whole index of the choice.
+/// A choice that switches the topology or the law of the processing is not automatable, so hosts never ramp it.
 std::unique_ptr<FiniteParameter> makeChoiceParameter(
     const juce::String& parameterId,
     const juce::String& name,
     const juce::StringArray& choiceNames,
     const int defaultIndex,
-    const int version
+    const int version,
+    const bool automatable
 )
 {
     return std::make_unique<FiniteParameter>(
@@ -355,7 +357,7 @@ std::unique_ptr<FiniteParameter> makeChoiceParameter(
         name,
         juce::NormalisableRange<float>(0.0F, static_cast<float>(choiceNames.size() - 1), 1.0F),
         static_cast<float>(defaultIndex),
-        juce::AudioParameterFloatAttributes(),
+        juce::AudioParameterFloatAttributes().withAutomatable(automatable),
         ParameterKind::choice,
         choiceNames
     );

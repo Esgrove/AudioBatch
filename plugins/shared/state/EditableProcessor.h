@@ -20,6 +20,9 @@
 
 namespace esgrove::plugin_shared
 {
+/// Tag of the editor settings element inside the saved state, which every plugin's editor defaults must use.
+constexpr auto EDITOR_STATE_TAG {"EditorState"};
+
 /// One detached active-slot presentation, captured under the processor's host-state mutex without disk access.
 struct PresetPresentation final {
     /// Current sound, including headless automation.

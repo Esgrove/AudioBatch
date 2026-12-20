@@ -1,7 +1,8 @@
-# ImageControl
-# A multiband mid/side stereo imaging effect, as a VST3 and, on macOS, an Audio Unit,
+# ImageControl and MS Control
+# ImageControl is a multiband mid/side stereo imaging effect, as a VST3 and, on macOS, an Audio Unit,
 # with a spatial spectrogram editor. IMAGE_CONTROL_AUV3 also builds an AUv3 on macOS.
-# Builds on its own with the JUCE submodule of the AudioBatch C++ project.
+# MS Control, in ms-control/MSControl.cmake, is its zero-latency Mid/Side companion for single tracks.
+# Both compile the shared code in shared/ and build with the JUCE submodule of the AudioBatch C++ project.
 
 cmake_minimum_required(VERSION 4.2)
 
@@ -99,16 +100,15 @@ if(APPLE)
 endif()
 set(IMAGE_CONTROL_FORMATS "${IMAGE_CONTROL_DEFAULT_FORMATS}" CACHE STRING "Plugin formats to build (VST3;AU)")
 
-# The plugin settings that every ImageControl plugin target shares.
-set(IMAGE_CONTROL_PLUGIN_OPTIONS
+# The plugin settings that every plugin target of ImageControl and MS Control shares.
+# Each plugin passes its own VERSION, since the plugins release on their own versions.
+set(PLUGIN_COMMON_OPTIONS
     COMPANY_NAME
     "Esgrove"
     PLUGIN_MANUFACTURER_CODE
     Esgr
     AU_MAIN_TYPE
     kAudioUnitType_Effect
-    VERSION
-    ${PROJECT_VERSION}
     IS_SYNTH
     FALSE
     NEEDS_MIDI_INPUT
@@ -133,7 +133,9 @@ set(IMAGE_CONTROL_PLUGIN_OPTIONS
 # install.sh copies the bundles to the user's plugin folders, so the build itself never does.
 juce_add_plugin(
     ImageControl
-    ${IMAGE_CONTROL_PLUGIN_OPTIONS}
+    ${PLUGIN_COMMON_OPTIONS}
+    VERSION
+    ${PROJECT_VERSION}
     BUNDLE_ID
     com.esgrove.imagecontrol
     PLUGIN_CODE
@@ -157,7 +159,9 @@ if(IMAGE_CONTROL_AUV3)
     endif()
     juce_add_plugin(
         ImageControlAUv3
-        ${IMAGE_CONTROL_PLUGIN_OPTIONS}
+        ${PLUGIN_COMMON_OPTIONS}
+    VERSION
+    ${PROJECT_VERSION}
         BUNDLE_ID
         com.esgrove.imagecontrol.auv3
         PLUGIN_CODE
@@ -446,6 +450,8 @@ endforeach()
 # The ImageControl_pluginval target validates the VST3, when configured with -DAUDIOBATCH_PLUGINVAL=ON.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Pluginval.cmake")
 audiobatch_add_pluginval(ImageControl)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/ms-control/MSControl.cmake")
 
 if(IMAGE_CONTROL_BUILD_TESTS)
     include(CTest)
@@ -783,6 +789,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PROPERTIES
         TIMEOUT 180 LABELS unit
     )
+    include("${MS_CONTROL_DIR}/MSControlTests.cmake")
 
     # Times the audio processing and the spectrogram rendering. It is not a test, so CTest does not run it.
     add_executable(

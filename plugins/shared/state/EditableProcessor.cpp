@@ -22,8 +22,6 @@ namespace esgrove::plugin_shared
 {
 namespace
 {
-/// Tag of the editor settings element inside the saved state.
-constexpr auto EDITOR_STATE_TAG {"EditorState"};
 /// Independent optional host-state siblings must never reach the APVTS parameter tree.
 constexpr auto COMPARISON_STATE_TAG {"ComparisonState"};
 constexpr auto PRESET_PROVENANCE_STATE_TAG {"PresetProvenanceState"};
