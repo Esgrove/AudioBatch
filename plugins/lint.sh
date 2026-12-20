@@ -180,7 +180,7 @@ prepare_lint_tools() {
 
     # The clang-tidy and clang-format configuration files here are symlinks to the C++ project's files.
     # When they are plain text files containing a path, clang-tidy fails to parse them.
-    for config_link in .clang-tidy .clang-format image-control/tests/.clang-tidy; do
+    for config_link in .clang-tidy .clang-format image-control/tests/.clang-tidy ms-control/tests/.clang-tidy; do
         if [ ! -L "$DIR/$config_link" ]; then
             print_error "plugins/$config_link is not a symlink, so clang-tidy cannot read it."
             if [ "$BASH_PLATFORM" = "windows" ]; then
