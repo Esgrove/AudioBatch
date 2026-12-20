@@ -7,8 +7,9 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [--lcov] [--open] [--verbose]
 
-Build and run ImageControl's unit tests with Clang source coverage on macOS.
-Reports only plugins/image-control/src/, excluding JUCE, tests, and generated sources.
+Build and run the ImageControl and MS Control unit tests with Clang source coverage on macOS.
+Reports only plugins/image-control/src/, plugins/ms-control/src/, and plugins/shared/,
+excluding JUCE, tests, and generated sources.
 The isolated cmake-build-mac-coverage/ workspace builds no AudioBatch application.
 --lcov also writes coverage/lcov.info, and --open generates and opens coverage/html/.
 
@@ -37,7 +38,7 @@ parse_arguments() {
 # Resolves tools and builds only the isolated plugin coverage target.
 prepare_coverage_build() {
     if [ "$BASH_PLATFORM" != "mac" ]; then
-        print_error_and_exit "ImageControl coverage requires macOS."
+        print_error_and_exit "Plugin coverage requires macOS."
     fi
     require_command cmake
     require_command xcrun
@@ -46,10 +47,11 @@ prepare_coverage_build() {
     BUILD_DIR="$REPO/cmake-build-mac-coverage"
     COVERAGE_DIR="$BUILD_DIR/coverage"
     TEST_BINARY="$BUILD_DIR/ImageControlTests"
+    MS_CONTROL_TEST_BINARY="$BUILD_DIR/MSControlTests"
     PROFDATA="$COVERAGE_DIR/coverage.profdata"
 
     plugin_configure "$BUILD_DIR" Debug false ON -DIMAGE_CONTROL_COVERAGE=ON -DIMAGE_CONTROL_SANITIZE=
-    cmake --build "$BUILD_DIR" --config Debug --target ImageControlTests
+    cmake --build "$BUILD_DIR" --config Debug --target ImageControlTests MSControlTests
 }
 
 # Never merge stale data into a new measurement, including profiles from test discovery.
@@ -70,23 +72,27 @@ report_coverage() {
         if [ -f "$REPO/$source" ]; then
             SOURCES+=("$REPO/$source")
         fi
-    done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -z -- 'image-control/src/*.cpp' 'image-control/src/*.h')
+    done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -z -- \
+        'image-control/src/*.cpp' 'image-control/src/*.h' 'ms-control/src/*.cpp' 'ms-control/src/*.h' \
+        'shared/*.cpp' 'shared/*.h' ':(exclude)shared/tests/*')
     if [ "${#SOURCES[@]}" -eq 0 ]; then
-        print_error_and_exit "No ImageControl sources were found for the coverage report."
+        print_error_and_exit "No plugin sources were found for the coverage report."
     fi
-    "$LLVM_COV" report "$TEST_BINARY" -instr-profile="$PROFDATA" "${SOURCES[@]}"
+    # Both test executables contribute to one report, the second one as an additional object.
+    local binaries=("$TEST_BINARY" -object "$MS_CONTROL_TEST_BINARY")
+    "$LLVM_COV" report "${binaries[@]}" -instr-profile="$PROFDATA" "${SOURCES[@]}"
     if [ "$LCOV" = true ]; then
-        "$LLVM_COV" export "$TEST_BINARY" -instr-profile="$PROFDATA" -format=lcov "${SOURCES[@]}" > "$COVERAGE_DIR/lcov.info"
+        "$LLVM_COV" export "${binaries[@]}" -instr-profile="$PROFDATA" -format=lcov "${SOURCES[@]}" > "$COVERAGE_DIR/lcov.info"
         print_green "LCOV report: $COVERAGE_DIR/lcov.info"
     fi
     if [ "$OPEN" = true ]; then
-        "$LLVM_COV" show "$TEST_BINARY" -instr-profile="$PROFDATA" -format=html -output-dir="$COVERAGE_DIR/html" "${SOURCES[@]}"
+        "$LLVM_COV" show "${binaries[@]}" -instr-profile="$PROFDATA" -format=html -output-dir="$COVERAGE_DIR/html" "${SOURCES[@]}"
         open "$COVERAGE_DIR/html/index.html"
     fi
     if [ "$TEST_STATUS" -ne 0 ]; then
-        print_error_and_exit "ImageControl tests failed, so coverage is incomplete." "$TEST_STATUS"
+        print_error_and_exit "Plugin tests failed, so coverage is incomplete." "$TEST_STATUS"
     fi
-    print_green "ImageControl coverage run passed."
+    print_green "Plugin coverage run passed."
 }
 
 # Builds the instrumented tests, runs them, and reports their coverage.

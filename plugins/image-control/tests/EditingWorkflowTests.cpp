@@ -564,7 +564,10 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
                 EXPECT_FALSE(toolbar->isVisible());
                 EXPECT_FALSE(toggle->getToggleState());
                 EXPECT_FALSE(static_cast<bool>(state.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY)));
-                EXPECT_EQ(editor.getHeight(), hidden ? expandedHeight - plugin_shared::PROCESSING_TOOLBAR_HEIGHT - 8 : expandedHeight);
+                EXPECT_EQ(
+                    editor.getHeight(),
+                    hidden ? expandedHeight - plugin_shared::PROCESSING_TOOLBAR_HEIGHT - 8 : expandedHeight
+                );
                 EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 900);
                 EXPECT_EQ(editingChild<BandStrip>(editor)->getHeight(), stripHeight);
                 EXPECT_NE(dynamic_cast<juce::DrawableButton*>(toggle)->getCurrentImage(), expandedImage);

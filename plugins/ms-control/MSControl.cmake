@@ -53,7 +53,8 @@ if(IMAGE_CONTROL_HARDENING)
     if(APPLE)
         target_compile_definitions(
             MSControl
-            PUBLIC _LIBCPP_HARDENING_MODE=$<IF:$<CONFIG:Debug>,_LIBCPP_HARDENING_MODE_EXTENSIVE,_LIBCPP_HARDENING_MODE_FAST>
+            PUBLIC
+                _LIBCPP_HARDENING_MODE=$<IF:$<CONFIG:Debug>,_LIBCPP_HARDENING_MODE_EXTENSIVE,_LIBCPP_HARDENING_MODE_FAST>
         )
     elseif(MSVC)
         target_compile_definitions(MSControl PUBLIC _MSVC_STL_HARDENING=1)

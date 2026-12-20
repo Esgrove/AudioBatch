@@ -7,7 +7,8 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Format the ImageControl plugin: C++ code and GLSL shaders with ClangFormat, CMake files with cmake-format,
+Format ImageControl, MS Control, and their shared code:
+C++ code and GLSL shaders with ClangFormat, CMake files with cmake-format,
 shell scripts with shfmt and prose with slb when they are installed, and Python scripts with ruff through uv.
 cmake-format is run through uvx when it is not installed.
 
@@ -63,7 +64,7 @@ format_cpp_sources() {
     CPP_FILES=()
     while IFS= read -r file; do
         CPP_FILES+=("$file")
-    done < <(find image-control/src image-control/tests image-control/benchmarks -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.vert" -o -name "*.frag" -o -name "*.glsl" \) | sort)
+    done < <(find image-control/src image-control/tests image-control/benchmarks ms-control/src ms-control/tests shared -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.vert" -o -name "*.frag" -o -name "*.glsl" \) | sort)
 
     if [ "$CHECK" = true ]; then
         print_magenta "Checking C++ and GLSL formatting..."
@@ -89,7 +90,7 @@ format_cmake_files() {
     fi
 
     if [ ${#CMAKE_FORMAT[@]} -gt 0 ]; then
-        CMAKE_FILES=(CMakeLists.txt cmake/*.cmake)
+        CMAKE_FILES=(CMakeLists.txt cmake/*.cmake ms-control/*.cmake)
         if [ "$CHECK" = true ]; then
             print_magenta "Checking CMake formatting..."
             print_file_list Checking "${CMAKE_FILES[@]}"
