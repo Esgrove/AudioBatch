@@ -4,8 +4,8 @@
 #include "ImageControlProcessor.h"
 #include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/HistoryAttachments.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -194,7 +194,7 @@ void dispatchHistoryChanges()
 }
 
 /// Drags a real slider through pointer handlers and leaves it open until the caller releases or destroys it.
-void startHistoryDrag(ControlSlider& slider)
+void startHistoryDrag(plugin_shared::ControlSlider& slider)
 {
     const juce::Point<float> start {40.0F, 13.0F};
     slider.mouseDown(historyMouse(slider, start, start));
@@ -211,7 +211,7 @@ TEST(HistoryControls, RequiredHistoryBindsSliderAndButtonWithoutRecordingHostUpd
     HistoryGestureCounter counter;
     parameter.addListener(&counter);
     {
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         juce::ToggleButton button;
         const HistorySliderAttachment sliderAttachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
         const HistoryButtonAttachment buttonAttachment(processor.getParameters(), MONO_ID, button, history);
@@ -241,7 +241,7 @@ TEST(HistoryControls, SliderDragIsOneCommandWithBalancedHostGestures)
     auto& parameter = *processor.getParameters().getParameter(OUTPUT_GAIN_ID);
     HistoryGestureCounter counter;
     parameter.addListener(&counter);
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider.setSize(240, 26);
     {
@@ -271,7 +271,7 @@ TEST(HistoryControls, SliderDiscreteInputPathsAreCompleteCommands)
         SCOPED_TRACE(input);
         ImageControlProcessor processor;
         auto& history = processor.getHistory();
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         slider.setSize(240, 26);
         slider.addToDesktop(0);
         const HistorySliderAttachment attachment(processor.getParameters(), recoverParameterId(0), slider, history);
@@ -319,7 +319,7 @@ TEST(HistoryControls, SliderResetAndRangeMatchParameter)
     auto& history = processor.getHistory();
     auto& parameter = *processor.getParameters().getParameter(crossoverParameterId(0));
     setParameterInGesture(parameter, 400.0F);
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     slider.setSize(240, 26);
     const HistorySliderAttachment attachment(processor.getParameters(), crossoverParameterId(0), slider, history);
     for (const double share : {0.0, 0.1, 0.5, 0.9, 1.0}) {
@@ -342,7 +342,7 @@ TEST(HistoryControls, AutomationIsExcludedForSlidersAndButtons)
     auto& history = processor.getHistory();
     auto& gain = *processor.getParameters().getParameter(OUTPUT_GAIN_ID);
     auto& mono = *processor.getParameters().getParameter(MONO_ID);
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     juce::ToggleButton button;
     const HistorySliderAttachment sliderAttachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
     const HistoryButtonAttachment buttonAttachment(processor.getParameters(), MONO_ID, button, history);
@@ -404,7 +404,7 @@ TEST(HistoryControls, LinkedBandSliderInputsShareOneCommand)
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
         strip.addToDesktop(0);
-        auto* mid = historyControl<ControlSlider>(strip, "Low Mid");
+        auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
         if (input == 0) {
             startHistoryDrag(*mid);
@@ -440,7 +440,7 @@ TEST(HistoryControls, LinkedAutomationDoesNotWriteSide)
     processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    auto* mid = historyControl<ControlSlider>(strip, "Low Mid");
+    auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
     mid->mouseDown(historyMouse(*mid, {40.0F, 13.0F}, {40.0F, 13.0F}));
     auto& parameter = *processor.getParameters().getParameter(midGainParameterId(0));
@@ -461,7 +461,7 @@ TEST(HistoryControls, TeardownClosesLinkedSliderAndSpectrogramGestures)
     {
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-        auto* mid = historyControl<ControlSlider>(strip, "Low Mid");
+        auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
         startHistoryDrag(*mid);
         EXPECT_TRUE(history.isEditing());
@@ -671,7 +671,7 @@ TEST(HistoryControls, BandIndependentControlsAndSoloShareHistoryButLinkDoesNot)
     auto& history = processor.getHistory();
     BandStrip const strip(processor.getParameters(), processor.getEditorState(), 0, history);
     for (const auto* title : {"Low Width", "Low Recover", "Low Pan"}) {
-        auto* slider = historyControl<ControlSlider>(strip, title);
+        auto* slider = historyControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
         const double before = slider->getValue();
         EXPECT_TRUE(slider->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
@@ -695,7 +695,7 @@ TEST(HistoryControls, NoOpAndDisabledGesturesKeepRedo)
 {
     ImageControlProcessor processor;
     auto& history = processor.getHistory();
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
     slider.setValue(-6.0, juce::sendNotificationSync);
     EXPECT_TRUE(history.undo());
@@ -719,7 +719,7 @@ TEST(HistoryControls, LinkedSideOffIsNotCaptured)
     setParameterInGesture(side, BAND_GAIN_MIN_DB);
     processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
     BandStrip const strip(processor.getParameters(), processor.getEditorState(), 0, history);
-    auto* mid = historyControl<ControlSlider>(strip, "Low Mid");
+    auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
     EXPECT_TRUE(mid->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
     EXPECT_NEAR(historyValue(processor, sideGainParameterId(0)), BAND_GAIN_MIN_DB, 0.001F);
@@ -779,7 +779,7 @@ TEST(HistoryControls, ReentrantRestoreAtGestureStartRejectsDiscreteWrites)
             EXPECT_FALSE(button.getToggleState());
             EXPECT_NEAR(historyValue(processor, MONO_ID), 0.0F, 0.001F);
         } else {
-            ControlSlider slider;
+            plugin_shared::ControlSlider slider;
             const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
             slider.setValue(-6.0, juce::sendNotificationSync);
             EXPECT_NEAR(slider.getValue(), 0.0, 0.001);
@@ -798,7 +798,7 @@ TEST(HistoryControls, AttachmentTeardownCancelsQueuedAutomation)
     auto& history = processor.getHistory();
     auto& parameter = *processor.getParameters().getParameter(OUTPUT_GAIN_ID);
     {
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, slider, history);
         std::thread automation([&parameter] { parameter.setValueNotifyingHost(parameter.convertTo0to1(-9.0F)); });
         automation.join();
@@ -833,7 +833,7 @@ TEST(HistoryControls, HostRestoreCancelsStaleSliderAndSpectrogramFrames)
         } else {
             BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
             strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-            auto* mid = historyControl<ControlSlider>(strip, "Low Mid");
+            auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
             ASSERT_NE(mid, nullptr);
             startHistoryDrag(*mid);
             processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
@@ -843,7 +843,7 @@ TEST(HistoryControls, HostRestoreCancelsStaleSliderAndSpectrogramFrames)
         }
         EXPECT_FALSE(history.canUndo());
         EXPECT_FALSE(history.isEditing());
-        ControlSlider fresh;
+        plugin_shared::ControlSlider fresh;
         const HistorySliderAttachment attachment(processor.getParameters(), OUTPUT_GAIN_ID, fresh, history);
         fresh.setValue(-3.0, juce::sendNotificationSync);
         EXPECT_TRUE(history.undo());

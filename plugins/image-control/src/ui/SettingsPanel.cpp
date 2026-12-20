@@ -4,8 +4,8 @@
 
 #include "BuildInfo.h"
 #include "Parameters.h"
-#include "ui/ControlSlider.h"
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/RadioChoice.h"
 
 #include <algorithm>
@@ -61,9 +61,11 @@ void identifyControl(juce::Component& control, const juce::String& identifier, c
 void configureLabel(juce::Label& label, const juce::String& text, const bool heading = false)
 {
     label.setText(text, juce::dontSendNotification);
-    label.setFont(heading ? textFont(SECTION_FONT_HEIGHT).boldened() : textFont(LABEL_FONT_HEIGHT));
+    label.setFont(
+        heading ? plugin_shared::textFont(SECTION_FONT_HEIGHT).boldened() : plugin_shared::textFont(LABEL_FONT_HEIGHT)
+    );
     if (heading) {
-        label.setColour(juce::Label::textColourId, juce::Colour(palette::GREY_MIDDLE_LIGHT));
+        label.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
     }
     label.setBorderSize({});
     label.setJustificationType(heading ? juce::Justification::centredLeft : juce::Justification::bottomLeft);
@@ -92,7 +94,7 @@ juce::String buildInfoText()
 
 /// Binds a numeric setting while keeping JUCE's inline text editor strict and unit-aware.
 void configureSlider(
-    ControlSlider& slider,
+    plugin_shared::ControlSlider& slider,
     const juce::Value& value,
     const double minimum,
     const double maximum,
@@ -333,8 +335,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     content.addAndMakeVisible(keyboardShortcutsButton);
 
     buildInfoLabel.setText(buildInfoText(), juce::dontSendNotification);
-    buildInfoLabel.setFont(textFont(BUILD_INFO_FONT_HEIGHT));
-    buildInfoLabel.setColour(juce::Label::textColourId, juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    buildInfoLabel.setFont(plugin_shared::textFont(BUILD_INFO_FONT_HEIGHT));
+    buildInfoLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
     buildInfoLabel.setBorderSize({});
     buildInfoLabel.setJustificationType(juce::Justification::centredLeft);
     identifyControl(buildInfoLabel, "buildInfo", "Version, build date, and commit");
@@ -489,7 +491,7 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
 /// Fills the panel background underneath its transparent viewport content.
 void SettingsPanel::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(palette::GREY_SEMI_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
 }
 
 /// Lays out the full content independently of its bounded scrolling viewport.

@@ -4,6 +4,7 @@
 /// Invalid measurements and timing must clear or reseed history without leaving stale display state.
 
 #include "Parameters.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
 
 #include <gtest/gtest.h>
@@ -18,20 +19,20 @@
 #include <limits>
 #include <utility>
 
-namespace esgrove::image_control::test
+namespace esgrove::plugin_shared::test
 {
 /// Observes the production fade field without coupling tests to painted pixels or exposing a public display API.
-struct BandCorrelationMeterTestAccess final {
+struct CorrelationMeterTestAccess final {
     /// Observes a test-owned meter that outlives this non-owning accessor.
-    explicit BandCorrelationMeterTestAccess(const BandCorrelationMeter& meterToTest) : meter(meterToTest) {}
+    explicit CorrelationMeterTestAccess(const CorrelationMeter& meterToTest) : meter(meterToTest) {}
 
     /// Leaves the test-owned meter and its display history untouched.
-    ~BandCorrelationMeterTestAccess() = default;
+    ~CorrelationMeterTestAccess() = default;
 
-    BandCorrelationMeterTestAccess(const BandCorrelationMeterTestAccess&) = delete;
-    BandCorrelationMeterTestAccess(BandCorrelationMeterTestAccess&&) = delete;
-    BandCorrelationMeterTestAccess& operator=(const BandCorrelationMeterTestAccess&) = delete;
-    BandCorrelationMeterTestAccess& operator=(BandCorrelationMeterTestAccess&&) = delete;
+    CorrelationMeterTestAccess(const CorrelationMeterTestAccess&) = delete;
+    CorrelationMeterTestAccess(CorrelationMeterTestAccess&&) = delete;
+    CorrelationMeterTestAccess& operator=(const CorrelationMeterTestAccess&) = delete;
+    CorrelationMeterTestAccess& operator=(CorrelationMeterTestAccess&&) = delete;
 
     /// Returns the cached field at a signed correlation coordinate that lies on a spatial sample.
     [[nodiscard]] float intensityAt(const float value) const
@@ -49,8 +50,13 @@ struct BandCorrelationMeterTestAccess final {
     }
 
     /// Meter owned by the test, which outlives this read-only accessor.
-    const BandCorrelationMeter& meter;
+    const CorrelationMeter& meter;
 };
+}  // namespace esgrove::plugin_shared::test
+
+namespace esgrove::image_control::test
+{
+using plugin_shared::test::CorrelationMeterTestAccess;
 
 namespace
 {
@@ -60,7 +66,7 @@ constexpr double EXPIRY_RESOLUTION_SECONDS {1.0 / 120.0};
 constexpr double TREND_TOLERANCE {5.0e-6};
 
 /// Checks a present trend against an independently calculated exponential response.
-void expectTrend(const BandCorrelationMeter& meter, const double expected)
+void expectTrend(const plugin_shared::CorrelationMeter& meter, const double expected)
 {
     const auto trend = meter.trendValue();
     if (!trend.has_value()) {
@@ -71,7 +77,7 @@ void expectTrend(const BandCorrelationMeter& meter, const double expected)
 }
 
 /// Checks both extrema without dereferencing an unavailable range after an assertion failure.
-void expectRange(const BandCorrelationMeter& meter, const float minimum, const float maximum)
+void expectRange(const plugin_shared::CorrelationMeter& meter, const float minimum, const float maximum)
 {
     const auto range = meter.recentRange();
     if (!range.has_value()) {
@@ -84,13 +90,13 @@ void expectRange(const BandCorrelationMeter& meter, const float minimum, const f
 }  // namespace
 
 /// A first observation seeds both indicators directly, even after a nonzero initial elapsed time.
-TEST(BandCorrelationMeter, FirstReadingInitializesHistoryWithoutZeroBias)
+TEST(CorrelationMeter, FirstReadingInitializesHistoryWithoutZeroBias)
 {
     for (const float value : {-0.75F, 0.0F, 0.5F}) {
         for (const double elapsed : {0.0, 1.0 / 60.0, MAX_PERSISTENCE_SECONDS}) {
             SCOPED_TRACE(value);
             SCOPED_TRACE(elapsed);
-            BandCorrelationMeter meter("Low");
+            plugin_shared::CorrelationMeter meter("Low");
             EXPECT_FALSE(meter.trendValue().has_value());
             EXPECT_FALSE(meter.recentRange().has_value());
             meter.setCorrelation(value, elapsed);
@@ -101,10 +107,10 @@ TEST(BandCorrelationMeter, FirstReadingInitializesHistoryWithoutZeroBias)
 }
 
 /// The numerical and accessible readouts follow the exponential trend by default.
-TEST(BandCorrelationMeter, DefaultReadoutFollowsTheExponentialTrend)
+TEST(CorrelationMeter, DefaultReadoutFollowsTheExponentialTrend)
 {
     constexpr double persistenceSeconds {0.6};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-0.75F);
     meter.setCorrelation(0.75F, persistenceSeconds, persistenceSeconds);
     EXPECT_EQ(meter.readoutText(), "+0.20");
@@ -119,10 +125,10 @@ TEST(BandCorrelationMeter, DefaultReadoutFollowsTheExponentialTrend)
 }
 
 /// Switching readout mode changes text immediately without resetting or advancing either history indicator.
-TEST(BandCorrelationMeter, ReadoutModeChangesPreserveHistoryAndKeepLiveModeImmediate)
+TEST(CorrelationMeter, ReadoutModeChangesPreserveHistoryAndKeepLiveModeImmediate)
 {
     constexpr double persistenceSeconds {0.6};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-0.75F);
     meter.setCorrelation(0.75F, persistenceSeconds, persistenceSeconds);
     const double expected = 0.75 - 1.5 * std::exp(-1.0);
@@ -151,10 +157,10 @@ TEST(BandCorrelationMeter, ReadoutModeChangesPreserveHistoryAndKeepLiveModeImmed
 }
 
 /// Identical live readings keep updating the displayed trend until its rounded text reaches the held value.
-TEST(BandCorrelationMeter, RepeatedHeldReadingsConvergeTheDisplayedText)
+TEST(CorrelationMeter, RepeatedHeldReadingsConvergeTheDisplayedText)
 {
     constexpr double persistenceSeconds {0.1};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F);
     for (const char* expected : {"-0.21", "+0.08", "+0.19", "+0.23", "+0.24", "+0.25"}) {
         meter.setCorrelation(0.25F, persistenceSeconds, persistenceSeconds);
@@ -164,14 +170,14 @@ TEST(BandCorrelationMeter, RepeatedHeldReadingsConvergeTheDisplayedText)
 }
 
 /// A held step reaches the same response after the same real time at low, high, and irregular refresh rates.
-TEST(BandCorrelationMeter, HeldStepConvergesIndependentlyOfFrameRate)
+TEST(CorrelationMeter, HeldStepConvergesIndependentlyOfFrameRate)
 {
     constexpr double persistenceSeconds {0.6};
     constexpr double durationSeconds {1.2};
     const double expected = 1.0 - 2.0 * std::exp(-durationSeconds / persistenceSeconds);
     for (const int frames : {1, 18, 36, 72, 144, 288, 1200}) {
         SCOPED_TRACE(frames);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F);
         for (int frame = 0; frame < frames; ++frame) {
             meter.setCorrelation(1.0F, durationSeconds / static_cast<double>(frames), persistenceSeconds);
@@ -180,7 +186,7 @@ TEST(BandCorrelationMeter, HeldStepConvergesIndependentlyOfFrameRate)
         EXPECT_EQ(meter.readoutText(), "+0.73");
     }
 
-    BandCorrelationMeter irregular("Low");
+    plugin_shared::CorrelationMeter irregular("Low");
     irregular.setCorrelation(-1.0F);
     for (const double elapsed : {0.01, 0.19, 0.003, 0.497, 0.5}) {
         irregular.setCorrelation(1.0F, elapsed, persistenceSeconds);
@@ -189,9 +195,9 @@ TEST(BandCorrelationMeter, HeldStepConvergesIndependentlyOfFrameRate)
 }
 
 /// A zero-duration refresh changes the live value and records its extreme without advancing the trend.
-TEST(BandCorrelationMeter, ZeroElapsedRecordsExcursionsWithoutAdvancingTheTrend)
+TEST(CorrelationMeter, ZeroElapsedRecordsExcursionsWithoutAdvancingTheTrend)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-0.5F);
     meter.setCorrelation(0.8F);
     EXPECT_EQ(meter.readoutText(), "-0.50");
@@ -203,11 +209,11 @@ TEST(BandCorrelationMeter, ZeroElapsedRecordsExcursionsWithoutAdvancingTheTrend)
 }
 
 /// Repeated identical readings still advance smoothing and age an old extreme out of the trailing window.
-TEST(BandCorrelationMeter, UnchangedReadingsAdvanceTrendAndExpireTheRange)
+TEST(CorrelationMeter, UnchangedReadingsAdvanceTrendAndExpireTheRange)
 {
     constexpr double persistenceSeconds {0.1};
     constexpr double refreshSeconds {0.025};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F);
     for (int frame = 0; frame < 3; ++frame) {
         meter.setCorrelation(0.25F, refreshSeconds, persistenceSeconds);
@@ -222,11 +228,11 @@ TEST(BandCorrelationMeter, UnchangedReadingsAdvanceTrendAndExpireTheRange)
 }
 
 /// Multiple observations in one bucket preserve both extrema, even after more refreshes than history buckets.
-TEST(BandCorrelationMeter, HighRefreshRetainsBothExcursionsSharingOneBucket)
+TEST(CorrelationMeter, HighRefreshRetainsBothExcursionsSharingOneBucket)
 {
     constexpr double refreshSeconds {EXPIRY_RESOLUTION_SECONDS * 0.125};
     constexpr double persistenceSeconds {1.0};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(0.1F);
     for (const float value : {-0.9F, 0.8F, -0.3F, 0.2F}) {
         meter.setCorrelation(value, refreshSeconds, persistenceSeconds);
@@ -239,12 +245,12 @@ TEST(BandCorrelationMeter, HighRefreshRetainsBothExcursionsSharingOneBucket)
 }
 
 /// Extrema never disappear early and expire within one 1/120-second resolution at different bucket phases.
-TEST(BandCorrelationMeter, RollingExpiryIsBoundedByOneHundredTwentiethOfASecond)
+TEST(CorrelationMeter, RollingExpiryIsBoundedByOneHundredTwentiethOfASecond)
 {
     constexpr double persistenceSeconds {0.1};
     for (const double phase : {0.125, 0.375, 0.625, 0.875}) {
         SCOPED_TRACE(phase);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F, phase * EXPIRY_RESOLUTION_SECONDS, persistenceSeconds);
         meter.setCorrelation(0.0F, persistenceSeconds - EXPIRY_RESOLUTION_SECONDS * 0.01, persistenceSeconds);
         expectRange(meter, -1.0F, 0.0F);
@@ -254,10 +260,10 @@ TEST(BandCorrelationMeter, RollingExpiryIsBoundedByOneHundredTwentiethOfASecond)
 }
 
 /// The lower and upper extremes age out independently rather than clearing the whole range together.
-TEST(BandCorrelationMeter, OldMinimumAndMaximumExpireIndependently)
+TEST(CorrelationMeter, OldMinimumAndMaximumExpireIndependently)
 {
     constexpr double persistenceSeconds {0.1};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F);
     meter.setCorrelation(1.0F, 0.05, persistenceSeconds);
     meter.setCorrelation(0.0F, 0.025, persistenceSeconds);
@@ -269,9 +275,9 @@ TEST(BandCorrelationMeter, OldMinimumAndMaximumExpireIndependently)
 }
 
 /// Shortening Persistence recomputes the range immediately, and increasing it reveals retained observations.
-TEST(BandCorrelationMeter, PersistenceChangesReuseHistoryWithoutResettingTheTrend)
+TEST(CorrelationMeter, PersistenceChangesReuseHistoryWithoutResettingTheTrend)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F, 0.0, MAX_PERSISTENCE_SECONDS);
     meter.setCorrelation(0.6F, 0.5, MAX_PERSISTENCE_SECONDS);
     meter.setCorrelation(0.2F, 0.1, MAX_PERSISTENCE_SECONDS);
@@ -295,9 +301,9 @@ TEST(BandCorrelationMeter, PersistenceChangesReuseHistoryWithoutResettingTheTren
 }
 
 /// Even the longest window cannot resurrect observations older than maximum Persistence plus its expiry resolution.
-TEST(BandCorrelationMeter, IncreasingPersistenceDoesNotResurrectExpiredHistory)
+TEST(CorrelationMeter, IncreasingPersistenceDoesNotResurrectExpiredHistory)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F);
     meter.setCorrelation(0.4F, MAX_PERSISTENCE_SECONDS, MIN_PERSISTENCE_SECONDS);
     meter.setCorrelation(0.4F, EXPIRY_RESOLUTION_SECONDS * 2.0, MIN_PERSISTENCE_SECONDS);
@@ -306,7 +312,7 @@ TEST(BandCorrelationMeter, IncreasingPersistenceDoesNotResurrectExpiredHistory)
 }
 
 /// Finite Persistence is clamped to its supported range, while nonfinite values select the default time constant.
-TEST(BandCorrelationMeter, PersistenceValidationAppliesToTrendAndRange)
+TEST(CorrelationMeter, PersistenceValidationAppliesToTrendAndRange)
 {
     constexpr auto cases = std::array {
         std::pair {-100.0, MIN_PERSISTENCE_SECONDS},
@@ -324,7 +330,7 @@ TEST(BandCorrelationMeter, PersistenceValidationAppliesToTrendAndRange)
     constexpr double elapsedSeconds {MIN_PERSISTENCE_SECONDS * 0.5};
     for (const auto& [supplied, effective] : cases) {
         SCOPED_TRACE(supplied);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F);
         meter.setCorrelation(1.0F, elapsedSeconds, supplied);
         expectTrend(meter, 1.0 - 2.0 * std::exp(-elapsedSeconds / effective));
@@ -336,7 +342,7 @@ TEST(BandCorrelationMeter, PersistenceValidationAppliesToTrendAndRange)
 }
 
 /// NaN and either infinity remove both history indicators, and the next finite reading seeds them afresh.
-TEST(BandCorrelationMeter, NonfiniteReadingsClearAndReseedHistory)
+TEST(CorrelationMeter, NonfiniteReadingsClearAndReseedHistory)
 {
     for (const float invalid :
          {
@@ -345,14 +351,14 @@ TEST(BandCorrelationMeter, NonfiniteReadingsClearAndReseedHistory)
              -std::numeric_limits<float>::infinity(),
          })
     {
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-0.8F);
         meter.setCorrelation(0.9F, 0.1, MAX_PERSISTENCE_SECONDS);
         meter.setCorrelation(invalid, 0.01, MAX_PERSISTENCE_SECONDS);
         EXPECT_EQ(meter.valueText(), "Unavailable");
         EXPECT_FALSE(meter.trendValue().has_value());
         EXPECT_FALSE(meter.recentRange().has_value());
-        EXPECT_TRUE(BandCorrelationMeterTestAccess(meter).fieldIsClear());
+        EXPECT_TRUE(CorrelationMeterTestAccess(meter).fieldIsClear());
         meter.setCorrelation(0.4F, 0.1, MAX_PERSISTENCE_SECONDS);
         expectTrend(meter, 0.4);
         expectRange(meter, 0.4F, 0.4F);
@@ -360,9 +366,9 @@ TEST(BandCorrelationMeter, NonfiniteReadingsClearAndReseedHistory)
 }
 
 /// Explicit clearing is idempotent and prevents old observations reappearing when the window grows.
-TEST(BandCorrelationMeter, ClearHistoryRemovesLiveTrendAndRetainedExtrema)
+TEST(CorrelationMeter, ClearHistoryRemovesLiveTrendAndRetainedExtrema)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F);
     meter.setCorrelation(1.0F, 0.1);
     for (int clear = 0; clear < 2; ++clear) {
@@ -377,10 +383,10 @@ TEST(BandCorrelationMeter, ClearHistoryRemovesLiveTrendAndRetainedExtrema)
 }
 
 /// Finite out-of-range readings saturate before entering either history indicator or the live readout.
-TEST(BandCorrelationMeter, AllIndicatorsStayWithinSignedUnitBounds)
+TEST(CorrelationMeter, AllIndicatorsStayWithinSignedUnitBounds)
 {
     for (const float sign : {-1.0F, 1.0F}) {
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(sign * std::numeric_limits<float>::max());
         expectTrend(meter, static_cast<double>(sign));
         expectRange(meter, sign, sign);
@@ -393,11 +399,11 @@ TEST(BandCorrelationMeter, AllIndicatorsStayWithinSignedUnitBounds)
 }
 
 /// Both zero signs and an elapsed time exactly at the maximum remain valid updates rather than history resets.
-TEST(BandCorrelationMeter, ValidElapsedEndpointsPreserveTheExistingTrend)
+TEST(CorrelationMeter, ValidElapsedEndpointsPreserveTheExistingTrend)
 {
     for (const double elapsed : {0.0, -0.0, MAX_PERSISTENCE_SECONDS}) {
         SCOPED_TRACE(elapsed);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F);
         meter.setCorrelation(1.0F, elapsed, MAX_PERSISTENCE_SECONDS);
         expectTrend(meter, 1.0 - 2.0 * std::exp(-elapsed / MAX_PERSISTENCE_SECONDS));
@@ -406,7 +412,7 @@ TEST(BandCorrelationMeter, ValidElapsedEndpointsPreserveTheExistingTrend)
 }
 
 /// Invalid or excessively long gaps reseed from the live reading rather than carrying stale trend or extrema.
-TEST(BandCorrelationMeter, InvalidElapsedTimeAndLongGapsResetHistory)
+TEST(CorrelationMeter, InvalidElapsedTimeAndLongGapsResetHistory)
 {
     for (const double elapsed :
          {
@@ -420,15 +426,15 @@ TEST(BandCorrelationMeter, InvalidElapsedTimeAndLongGapsResetHistory)
          })
     {
         SCOPED_TRACE(elapsed);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F);
         meter.setCorrelation(0.5F, 0.05, MAX_PERSISTENCE_SECONDS);
         meter.setCorrelation(-0.25F, elapsed, MAX_PERSISTENCE_SECONDS);
         EXPECT_EQ(meter.readoutText(), "-0.25");
         expectTrend(meter, -0.25);
         expectRange(meter, -0.25F, -0.25F);
-        EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
-        EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(0.5F), 0.0F);
+        EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
+        EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(0.5F), 0.0F);
         meter.setCorrelation(0.25F, 0.1, MAX_PERSISTENCE_SECONDS);
         expectTrend(meter, 0.25 - 0.5 * std::exp(-0.1 / MAX_PERSISTENCE_SECONDS));
         expectRange(meter, -0.25F, 0.25F);
@@ -436,12 +442,12 @@ TEST(BandCorrelationMeter, InvalidElapsedTimeAndLongGapsResetHistory)
 }
 
 /// Many ring wraps agree with exact and resolution-extended windows from an independent observation log.
-TEST(BandCorrelationMeter, RepeatedRingWrapsPreserveBoundedRollingExtrema)
+TEST(CorrelationMeter, RepeatedRingWrapsPreserveBoundedRollingExtrema)
 {
     constexpr double refreshSeconds {1.0 / 64.0};
     constexpr int readingCount {32'768};
     constexpr std::array windows {MIN_PERSISTENCE_SECONDS, 0.125, 0.5, MAX_PERSISTENCE_SECONDS};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(0.0F);
     std::deque<std::pair<double, float>> observations {{0.0, 0.0F}};
     for (int reading = 1; reading <= readingCount; ++reading) {
@@ -500,84 +506,84 @@ TEST(BandCorrelationMeter, RepeatedRingWrapsPreserveBoundedRollingExtrema)
 }
 
 /// An isolated old excursion fades smoothly while its exact range remains held, and is gone at the same expiry.
-TEST(BandCorrelationMeter, RangeFieldFadesBeforeExpiryWithoutExtendingPersistence)
+TEST(CorrelationMeter, RangeFieldFadesBeforeExpiryWithoutExtendingPersistence)
 {
     constexpr double persistenceSeconds {0.8};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F, 0.0, persistenceSeconds);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 1.0F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 1.0F);
     for (int step = 1; step <= 4; ++step) {
         meter.setCorrelation(1.0F, 0.2, persistenceSeconds);
         const double remaining = 1.0 - static_cast<double>(step) * 0.25;
         const double expected = remaining * remaining * (3.0 - 2.0 * remaining);
-        EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), expected, 1.0e-6);
-        EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(1.0F), 1.0F);
+        EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), expected, 1.0e-6);
+        EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(1.0F), 1.0F);
         if (step < 4) {
             expectRange(meter, -1.0F, 1.0F);
         }
     }
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
 }
 
 /// Refresh counts and bucket phases do not quantize the visual release of an isolated excursion.
-TEST(BandCorrelationMeter, RangeFieldUsesObservationAgeIndependentlyOfRefreshRate)
+TEST(CorrelationMeter, RangeFieldUsesObservationAgeIndependentlyOfRefreshRate)
 {
     constexpr double persistenceSeconds {0.8};
     constexpr double observationPhaseSeconds {0.003};
     for (const int frames : {1, 24, 60, 144, 1000}) {
         SCOPED_TRACE(frames);
-        BandCorrelationMeter meter("Low");
+        plugin_shared::CorrelationMeter meter("Low");
         meter.setCorrelation(-1.0F, observationPhaseSeconds, persistenceSeconds);
         for (int frame = 0; frame < frames; ++frame) {
             meter.setCorrelation(1.0F, persistenceSeconds * 0.5 / static_cast<double>(frames), persistenceSeconds);
         }
-        EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
+        EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
     }
 }
 
 /// A recent minimum and maximum fade independently, rather than applying one opacity to a moving rectangle.
-TEST(BandCorrelationMeter, RangeFieldHasIndependentFadingEdgesAndSoftSpatialFalloff)
+TEST(CorrelationMeter, RangeFieldHasIndependentFadingEdgesAndSoftSpatialFalloff)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F, 0.0, 1.0);
     meter.setCorrelation(1.0F, 0.25, 1.0);
     meter.setCorrelation(0.0F, 0.25, 1.0);
-    EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
-    EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(1.0F), 0.84375F, 1.0e-6F);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(0.0F), 1.0F);
+    EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
+    EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(1.0F), 0.84375F, 1.0e-6F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(0.0F), 1.0F);
     meter.clearHistory();
-    EXPECT_TRUE(BandCorrelationMeterTestAccess(meter).fieldIsClear());
+    EXPECT_TRUE(CorrelationMeterTestAccess(meter).fieldIsClear());
     meter.setCorrelation(0.0F);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(0.0F), 1.0F);
-    const float feather = BandCorrelationMeterTestAccess(meter).intensityAt(0.03125F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(0.0F), 1.0F);
+    const float feather = CorrelationMeterTestAccess(meter).intensityAt(0.03125F);
     EXPECT_GT(feather, 0.0F);
     EXPECT_LT(feather, 1.0F);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(0.0625F), 0.0F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(0.0625F), 0.0F);
 }
 
 /// Changing Persistence immediately reselects and reweights retained history without extending the selected window.
-TEST(BandCorrelationMeter, RangeFieldReusesRetainedHistoryWhenPersistenceChanges)
+TEST(CorrelationMeter, RangeFieldReusesRetainedHistoryWhenPersistenceChanges)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setCorrelation(-1.0F, 0.0, MAX_PERSISTENCE_SECONDS);
     meter.setCorrelation(1.0F, 0.4, MAX_PERSISTENCE_SECONDS);
     meter.setCorrelation(1.0F, 0.0, 0.2);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
     meter.setCorrelation(1.0F, 0.0, 0.8);
-    EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
+    EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.5F, 1.0e-6F);
     meter.setCorrelation(std::numeric_limits<float>::quiet_NaN());
-    EXPECT_TRUE(BandCorrelationMeterTestAccess(meter).fieldIsClear());
+    EXPECT_TRUE(CorrelationMeterTestAccess(meter).fieldIsClear());
     meter.setCorrelation(1.0F, 0.0, MAX_PERSISTENCE_SECONDS);
-    EXPECT_FLOAT_EQ(BandCorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
+    EXPECT_FLOAT_EQ(CorrelationMeterTestAccess(meter).intensityAt(-1.0F), 0.0F);
 }
 
 /// A separate observation log validates filled spatial coverage and independent age weighting across ring wraps.
-TEST(BandCorrelationMeter, RangeFieldMatchesIndependentObservationCoverage)
+TEST(CorrelationMeter, RangeFieldMatchesIndependentObservationCoverage)
 {
     constexpr double refreshSeconds {1.0 / 64.0};
     constexpr std::array windows {MIN_PERSISTENCE_SECONDS, 0.25, DEFAULT_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS};
     constexpr std::array probes {-1.0F, -0.5F, 0.0F, 0.5F, 1.0F};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     std::deque<std::pair<double, float>> observations;
     for (int reading = 0; reading < 2048; ++reading) {
         const double now = static_cast<double>(reading) * refreshSeconds;
@@ -602,15 +608,15 @@ TEST(BandCorrelationMeter, RangeFieldMatchesIndependentObservationCoverage)
                 const double coverage = std::clamp(1.0 - static_cast<double>(distance) / 0.06, 0.0, 1.0);
                 expected = std::max(expected, opacity * coverage * coverage * (3.0 - 2.0 * coverage));
             }
-            EXPECT_NEAR(BandCorrelationMeterTestAccess(meter).intensityAt(probe), expected, 1.0e-6);
+            EXPECT_NEAR(CorrelationMeterTestAccess(meter).intensityAt(probe), expected, 1.0e-6);
         }
     }
 }
 
 /// Software painting traverses unavailable, ranged, endpoint, and cleared states without pixel comparisons.
-TEST(BandCorrelationMeter, SoftwarePaintPreservesHistoryState)
+TEST(CorrelationMeter, SoftwarePaintPreservesHistoryState)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setSize(240, BAND_CORRELATION_HEIGHT);
     const juce::Image image(juce::Image::ARGB, meter.getWidth(), meter.getHeight(), true);
     juce::Graphics graphics(image);
@@ -629,9 +635,9 @@ TEST(BandCorrelationMeter, SoftwarePaintPreservesHistoryState)
     EXPECT_FALSE(meter.trendValue().has_value());
     EXPECT_FALSE(meter.recentRange().has_value());
 }
-TEST(BandCorrelationMeter, ExposesNamedReadOnlyValuesAndSilenceIsUnavailable)
+TEST(CorrelationMeter, ExposesNamedReadOnlyValuesAndSilenceIsUnavailable)
 {
-    BandCorrelationMeter meter("High Mid");
+    plugin_shared::CorrelationMeter meter("High Mid");
     meter.setSize(200, BAND_CORRELATION_HEIGHT);
     meter.addToDesktop(0);
     auto* handler = meter.getAccessibilityHandler();
@@ -650,10 +656,10 @@ TEST(BandCorrelationMeter, ExposesNamedReadOnlyValuesAndSilenceIsUnavailable)
 }
 
 /// Native accessibility exposes the smoothed default and follows immediate readout-mode changes.
-TEST(BandCorrelationMeter, AccessibleValueUsesTheSmoothedDefaultAndCanSwitchToLive)
+TEST(CorrelationMeter, AccessibleValueUsesTheSmoothedDefaultAndCanSwitchToLive)
 {
     constexpr double persistenceSeconds {0.6};
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.addToDesktop(0);
     auto* handler = meter.getAccessibilityHandler();
     ASSERT_NE(handler, nullptr);
@@ -671,9 +677,9 @@ TEST(BandCorrelationMeter, AccessibleValueUsesTheSmoothedDefaultAndCanSwitchToLi
     EXPECT_EQ(value->getCurrentValueAsString(), "+0.20");
 }
 
-TEST(BandCorrelationMeter, ReadoutIsBlankForUnavailableMeasurements)
+TEST(CorrelationMeter, ReadoutIsBlankForUnavailableMeasurements)
 {
-    BandCorrelationMeter meter("Low");
+    plugin_shared::CorrelationMeter meter("Low");
     meter.setSmoothedReadout(false);
     EXPECT_TRUE(meter.readoutText().isEmpty());
     EXPECT_EQ(meter.valueText(), "Unavailable");

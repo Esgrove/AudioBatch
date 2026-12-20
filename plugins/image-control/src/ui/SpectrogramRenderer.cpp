@@ -7,7 +7,7 @@
 
 #include "ImageControlBinaryData.h"
 #include "Parameters.h"
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
@@ -511,7 +511,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         }
     }
 
-    const auto background = juce::Colour(palette::GREY_SEMI_DARK);
+    const auto background = juce::Colour(plugin_shared::palette::GREY_SEMI_DARK);
     juce::gl::glDisable(juce::gl::GL_SCISSOR_TEST);
     juce::gl::glDisable(juce::gl::GL_DEPTH_TEST);
     juce::gl::glClearColor(background.getFloatRed(), background.getFloatGreen(), background.getFloatBlue(), 1.0F);

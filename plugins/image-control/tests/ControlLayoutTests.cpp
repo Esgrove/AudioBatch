@@ -5,10 +5,10 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
-#include "ui/ControlSlider.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/RadioChoice.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SplitDivider.h"
@@ -212,10 +212,10 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
 TEST(SettingsPanel, PercentageReadoutsKeepPercentAdjacentToNumber)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     SettingsPanel panel(processor.getEditorState());
     panel.setLookAndFeel(&lookAndFeel);
-    auto* slider = settingsControl<ControlSlider>(panel, CONTRAST_PROPERTY);
+    auto* slider = settingsControl<plugin_shared::ControlSlider>(panel, CONTRAST_PROPERTY);
     ASSERT_NE(slider, nullptr);
     EXPECT_EQ(slider->getTextValueSuffix(), "%");
     for (const double value : {0.0, 50.0, 100.0}) {
@@ -241,7 +241,7 @@ TEST(SettingsPanel, NumericEntryIsFiniteFullTokenAndPreservesInvalidValues)
     };
     for (const auto& [identifier, suffix] : settings) {
         SCOPED_TRACE(identifier);
-        auto* slider = settingsControl<ControlSlider>(panel, identifier);
+        auto* slider = settingsControl<plugin_shared::ControlSlider>(panel, identifier);
         ASSERT_NE(slider, nullptr);
         const double original = slider->getValue();
         for (const juce::String invalid :
@@ -447,7 +447,7 @@ TEST(SettingsPanel, KeyboardShortcutsFooterEntersNestedViewAndReturnsWithoutChan
     auto* back = settingsControl<juce::TextButton>(panel, "keyboardShortcutsBack");
     auto* reference = settingsControl<juce::Component>(panel, "keyboardShortcuts");
     auto* viewport = settingsControl<juce::Viewport>(panel, "displaySettingsViewport");
-    auto* contrast = settingsControl<ControlSlider>(panel, CONTRAST_PROPERTY);
+    auto* contrast = settingsControl<plugin_shared::ControlSlider>(panel, CONTRAST_PROPERTY);
     ASSERT_NE(shortcuts, nullptr);
     ASSERT_NE(back, nullptr);
     ASSERT_NE(reference, nullptr);
@@ -472,7 +472,7 @@ TEST(SettingsPanel, KeyboardShortcutsFooterEntersNestedViewAndReturnsWithoutChan
     EXPECT_TRUE(back->isVisible());
     EXPECT_EQ(reference->getParentComponent(), &panel);
     EXPECT_EQ(panel.getBounds(), bounds);
-    EXPECT_EQ(settingsControl<ControlSlider>(panel, CONTRAST_PROPERTY), contrast);
+    EXPECT_EQ(settingsControl<plugin_shared::ControlSlider>(panel, CONTRAST_PROPERTY), contrast);
     EXPECT_EQ(contrast->getTitle(), contrastTitle);
     EXPECT_TRUE(panel.getLocalBounds().contains(reference->getBounds()));
     EXPECT_TRUE(panel.getLocalBounds().contains(back->getBounds()));
@@ -564,8 +564,8 @@ TEST(SettingsPanel, DisplayOnlyGroupsHaveReadableTypographyAndFullAccessibleCont
         }
         previousY = heading->getY();
     }
-    const auto* midpoint = settingsControl<ControlSlider>(panel, PAN_MIDPOINT_PROPERTY);
-    const auto* edge = settingsControl<ControlSlider>(panel, PAN_EDGE_PROPERTY);
+    const auto* midpoint = settingsControl<plugin_shared::ControlSlider>(panel, PAN_MIDPOINT_PROPERTY);
+    const auto* edge = settingsControl<plugin_shared::ControlSlider>(panel, PAN_EDGE_PROPERTY);
     ASSERT_NE(midpoint, nullptr);
     ASSERT_NE(edge, nullptr);
     EXPECT_EQ(midpoint->getTitle(), "Display position midpoint (50%)");
@@ -608,7 +608,7 @@ TEST(SettingsPanel, FocusedControlsScrollIntoView)
     panel.toFront(true);
     auto* viewport = childOfType<juce::Viewport>(panel);
     auto* shortcuts = settingsControl<juce::TextButton>(panel, "showKeyboardShortcuts");
-    auto* contrast = settingsControl<ControlSlider>(panel, CONTRAST_PROPERTY);
+    auto* contrast = settingsControl<plugin_shared::ControlSlider>(panel, CONTRAST_PROPERTY);
     ASSERT_NE(viewport, nullptr);
     ASSERT_NE(shortcuts, nullptr);
     ASSERT_NE(contrast, nullptr);
@@ -633,7 +633,7 @@ TEST(SettingsPanel, FocusedControlsScrollIntoView)
 TEST(ControlSlider, KeyboardNudgesRespectMinimumIntervalsAndBalanceGestures)
 {
     for (const int modifiers : {0, static_cast<int>(juce::ModifierKeys::shiftModifier)}) {
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         slider.setRange(3.0, 24.0, 1.0);
         slider.setValue(12.0, juce::dontSendNotification);
         std::vector<bool> gestures;
@@ -653,7 +653,7 @@ TEST(ControlSlider, KeyboardNudgesRespectMinimumIntervalsAndBalanceGestures)
 /// Command, Control, and Alt arrow shortcuts belong to the host and must not start slider gestures.
 TEST(ControlSlider, ModifiedArrowsAreNotConsumed)
 {
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     slider.setRange(0.0, 100.0, 1.0);
     slider.setValue(50.0, juce::dontSendNotification);
     int starts = 0;
@@ -828,8 +828,8 @@ TEST(SplitDivider, PointerResizeRejectsNonLeftButtonsAndUnstartedDrags)
 /// JUCE manages one shared outline rather than each control painting an unrelated focus style.
 TEST(ControlSlider, LookAndFeelCreatesSharedFocusOutline)
 {
-    ImageControlLookAndFeel lookAndFeel;
-    ControlSlider slider;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
+    plugin_shared::ControlSlider slider;
     EXPECT_TRUE(slider.hasFocusOutline());
     EXPECT_NE(lookAndFeel.createFocusOutlineForComponent(slider), nullptr);
     juce::TextButton button("Settings");
@@ -893,7 +893,7 @@ TEST(SplitDivider, TracksMovementWithoutACallbackAndResetsTheOriginForEachDrag)
 
 TEST(ControlSlider, WheelNotchMovesATenthOfADecibel)
 {
-    ControlSlider slider;
+    plugin_shared::ControlSlider slider;
     slider.setRange(static_cast<double>(BAND_GAIN_MIN_DB), static_cast<double>(BAND_GAIN_MAX_DB), 0.01);
     slider.setValue(0.0);
     const juce::Point<float> position {1.0F, 1.0F};
@@ -913,11 +913,11 @@ TEST(ControlSlider, SmoothWheelMovementAddsUpToWholeSteps)
     wheel.isSmooth = true;
     float remainder = 0.0F;
     // A step takes 0.05 of smooth movement, so the first event takes none and the second one.
-    EXPECT_EQ(wheelSteps(wheel, remainder), 0);
-    EXPECT_EQ(wheelSteps(wheel, remainder), 1);
+    EXPECT_EQ(plugin_shared::wheelSteps(wheel, remainder), 0);
+    EXPECT_EQ(plugin_shared::wheelSteps(wheel, remainder), 1);
     wheel.isReversed = true;
-    EXPECT_EQ(wheelSteps(wheel, remainder), 0);
-    EXPECT_EQ(wheelSteps(wheel, remainder), -1);
+    EXPECT_EQ(plugin_shared::wheelSteps(wheel, remainder), 0);
+    EXPECT_EQ(plugin_shared::wheelSteps(wheel, remainder), -1);
 }
 
 TEST(ControlSlider, WheelAndKeysDoNotNestInsideAPointerGesture)
@@ -927,7 +927,7 @@ TEST(ControlSlider, WheelAndKeysDoNotNestInsideAPointerGesture)
     GestureCounter gestures;
     parameter.addListener(&gestures);
     {
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         slider.setSize(200, 26);
         const juce::SliderParameterAttachment attachment(parameter, slider);
         const juce::Point<float> position {80.0F, 13.0F};
@@ -951,7 +951,7 @@ TEST(ControlSlider, DoubleClickResetDoesNotNestInsideTheSecondPointerDown)
     GestureCounter gestures;
     parameter.addListener(&gestures);
     {
-        ControlSlider slider;
+        plugin_shared::ControlSlider slider;
         slider.setSize(200, 26);
         const juce::SliderParameterAttachment attachment(parameter, slider);
         const juce::Point<float> position {80.0F, 13.0F};

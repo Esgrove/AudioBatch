@@ -3,7 +3,7 @@
 
 #include "ui/DisplayDisclosure.h"
 
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +40,7 @@ DisplayDisclosure::DisplayDisclosure(
 {
     setWantsKeyboardFocus(true);
     setHasFocusOutline(false);
+    getProperties().set(plugin_shared::OWN_FOCUS_INDICATOR_PROPERTY, true);
     setToggleable(true);
     setExpanded(true);
 }
@@ -139,13 +140,13 @@ void DisplayDisclosure::paintButton(juce::Graphics& graphics, const bool /*highl
 {
     const auto area = getLocalBounds().toFloat();
     if (!getToggleState() && labelWhenCollapsed) {
-        graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
-        graphics.setFont(textFont(LABEL_HEIGHT));
+        graphics.setColour(juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+        graphics.setFont(plugin_shared::textFont(LABEL_HEIGHT));
         graphics.drawText(displayName, area.reduced(LABEL_INSET, 0.0F), juce::Justification::centredLeft);
     }
     if (keyboardFocus && hasKeyboardFocus(false)) {
-        graphics.setColour(juce::Colour(palette::GREY_LIGHT).withAlpha(ICON_ALPHA));
-        graphics.drawRoundedRectangle(area.reduced(1.0F), corner_radius::CONTROL, 1.0F);
+        graphics.setColour(juce::Colour(plugin_shared::palette::GREY_LIGHT).withAlpha(ICON_ALPHA));
+        graphics.drawRoundedRectangle(area.reduced(1.0F), plugin_shared::corner_radius::CONTROL, 1.0F);
     }
     const float opacity = getIndicatorOpacity();
     if (opacity <= 0.0F) {
@@ -156,7 +157,7 @@ void DisplayDisclosure::paintButton(juce::Graphics& graphics, const bool /*highl
     const float edge = isIndicatorPointingDown() ? icon.getY() : icon.getBottom();
     juce::Path triangle;
     triangle.addTriangle(icon.getX(), edge, icon.getCentreX(), tip, icon.getRight(), edge);
-    graphics.setColour(juce::Colour(palette::GREY_LIGHT).withAlpha(opacity));
+    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_LIGHT).withAlpha(opacity));
     graphics.fillPath(triangle);
 }
 }  // namespace esgrove::image_control

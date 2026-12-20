@@ -30,7 +30,7 @@ struct BandCorrelationSnapshot final {
     /// Latest measured Side to Mid ratios, with NaNs for unavailable bands and infinity for Side-only bands.
     MeasuredWidths widths {};
     /// Full-band correlation and width after the full-band stage, before output gain, Delta, and Mono.
-    StereoReading fullBand {};
+    plugin_shared::StereoReading fullBand {};
     /// Changes on monitoring visibility, prepare, reset, and release, even between display refreshes.
     std::uint32_t generation {0};
 };
@@ -261,7 +261,7 @@ private:
     bool processingControlsValid {false};
 
     /// Audio-thread-owned click-free fold of the final output before Post analysis.
-    SmoothedGain monoSmoother;
+    plugin_shared::SmoothedGain monoSmoother;
     /// Whether an editor requests correlation measurements. Never serialized.
     std::atomic<bool> correlationEnabled {false};
     /// Last metered callback time. Zero means no reading has been published for this view generation.

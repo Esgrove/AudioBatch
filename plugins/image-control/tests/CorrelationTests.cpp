@@ -624,7 +624,7 @@ TEST(FullBandMeter, ReadingsFollowTheFullBandStageWithoutChangingPcm)
             {.mid = 1.0F, .side = 0.0F, .width = 1.0F},
         },
     };
-    std::array<StereoReading, settings.size()> readings {};
+    std::array<plugin_shared::StereoReading, settings.size()> readings {};
     for (std::size_t index = 0; index < settings.size(); ++index) {
         const auto& setting = settings.at(index);
         MultibandImager metered;

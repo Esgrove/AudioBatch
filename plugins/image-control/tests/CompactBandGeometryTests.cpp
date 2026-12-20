@@ -3,10 +3,10 @@
 #include "ImageControlProcessor.h"
 #include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 
 #include <gtest/gtest.h>
@@ -55,8 +55,8 @@ void expectExpandedBandHeadingThresholds(
     auto* range = bandHeadingLabel(strip, text);
     auto* solo = compactControl<juce::Component>(strip, bandName(band) + " Solo");
     auto* link = compactControl<juce::Component>(strip, bandName(band) + " Link");
-    auto* mid = compactControl<ControlSlider>(strip, bandName(band) + " Mid");
-    auto* side = compactControl<ControlSlider>(strip, bandName(band) + " Side");
+    auto* mid = compactControl<plugin_shared::ControlSlider>(strip, bandName(band) + " Mid");
+    auto* side = compactControl<plugin_shared::ControlSlider>(strip, bandName(band) + " Side");
     ASSERT_NE(name, nullptr);
     ASSERT_NE(range, nullptr);
     ASSERT_NE(solo, nullptr);
@@ -95,7 +95,9 @@ void expectExpandedBandHeadingThresholds(
             EXPECT_EQ(range->getFont(), rangeFont);
             EXPECT_EQ(mid->getHeight(), 26);
             EXPECT_EQ(side->getHeight(), 26);
-            EXPECT_EQ(range->findColour(juce::Label::textColourId), juce::Colour(palette::GREY_MIDDLE_LIGHT));
+            EXPECT_EQ(
+                range->findColour(juce::Label::textColourId), juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT)
+            );
             if (inlineRange) {
                 EXPECT_EQ(range->getRight() + 8, solo->getX());
                 EXPECT_LT(mid->getY(), narrowMidY);
@@ -113,12 +115,12 @@ void expectExpandedBandHeadingThresholds(
 }
 
 /// Measures representative digit widths and endpoints without walking thousands of equivalent numeric strings.
-void expectCompactBoundaryValuesFit(ControlSlider& slider)
+void expectCompactBoundaryValuesFit(plugin_shared::ControlSlider& slider)
 {
     auto* label = compactValueBox(slider);
     ASSERT_NE(label, nullptr);
     const auto font = label->getLookAndFeel().getLabelFont(*label);
-    EXPECT_EQ(font, semiboldMonoFont(12.0F));
+    EXPECT_EQ(font, plugin_shared::semiboldMonoFont(12.0F));
     EXPECT_EQ(label->getFont(), font);
     std::array values {-60.0, -59.99, -59.95, -11.11, -10.0, -9.99, -0.01, 0.0, 9.99, 11.11, 12.0};
     if (slider.getName() == "Width") {
@@ -139,7 +141,7 @@ void expectCompactBoundaryValuesFit(ControlSlider& slider)
 TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         BandStrip strip(processor.getParameters(), processor.getEditorState(), band, processor.getHistory());
         strip.setLookAndFeel(&lookAndFeel);
@@ -151,11 +153,11 @@ TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
             SCOPED_TRACE(size.toString().toStdString());
             strip.setSize(size.x, size.y);
             const auto title = bandName(band);
-            auto* mid = compactControl<ControlSlider>(strip, title + " Mid");
+            auto* mid = compactControl<plugin_shared::ControlSlider>(strip, title + " Mid");
             ASSERT_NE(mid, nullptr);
             int previousRight = 0;
             for (const auto* name : {"Mid", "Side", "Width", "Pan"}) {
-                auto* slider = compactControl<ControlSlider>(strip, title + " " + name);
+                auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title + " " + name);
                 ASSERT_NE(slider, nullptr);
                 EXPECT_TRUE(slider->isVisible());
                 EXPECT_EQ(slider->getY(), mid->getY());
@@ -188,10 +190,10 @@ TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
 /// Compact values use a real embedded monospaced semibold face rather than a synthetic regular-font weight.
 TEST(CompactBands, CompactValuesUseEmbeddedSemiboldMono)
 {
-    const auto semibold = semiboldMonoFont(12.0F);
+    const auto semibold = plugin_shared::semiboldMonoFont(12.0F);
     ASSERT_NE(semibold.getTypefacePtr(), nullptr);
-    EXPECT_NE(semibold.getTypefacePtr(), monoFont(12.0F).getTypefacePtr());
-    EXPECT_NE(semibold.getTypefacePtr(), semiboldTextFont(12.0F).getTypefacePtr());
+    EXPECT_NE(semibold.getTypefacePtr(), plugin_shared::monoFont(12.0F).getTypefacePtr());
+    EXPECT_NE(semibold.getTypefacePtr(), plugin_shared::semiboldTextFont(12.0F).getTypefacePtr());
     const auto faceIdentity = semibold.getTypefacePtr()->getName() + " " + semibold.getTypefacePtr()->getStyle();
     EXPECT_TRUE(faceIdentity.containsIgnoreCase("Roboto Mono"));
     EXPECT_TRUE(faceIdentity.containsIgnoreCase("SemiBold"));
@@ -206,7 +208,7 @@ TEST(CompactBands, CompactValuesUseEmbeddedSemiboldMono)
 TEST(CompactBands, ExpandedHeadingFitUsesActualTextFontsAndReservedControls)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         for (const auto* text : {"Below 120 Hz", "1.25 kHz to 16.00 kHz"}) {
             for (const int inset : {0, 24}) {
@@ -228,10 +230,10 @@ TEST(CompactBands, ExpandedHeadingFitUsesActualTextFontsAndReservedControls)
 TEST(CompactBands, ExpandedNamesUseEmbeddedSemiboldAtExistingHeight)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
-    const auto semibold = semiboldTextFont(16.0F);
+    plugin_shared::PluginLookAndFeel lookAndFeel;
+    const auto semibold = plugin_shared::semiboldTextFont(16.0F);
     ASSERT_NE(semibold.getTypefacePtr(), nullptr);
-    EXPECT_NE(semibold.getTypefacePtr(), textFont(16.0F).getTypefacePtr());
+    EXPECT_NE(semibold.getTypefacePtr(), plugin_shared::textFont(16.0F).getTypefacePtr());
     EXPECT_TRUE(semibold.getTypefacePtr()->getName().containsIgnoreCase("Roboto"));
     const auto faceIdentity = semibold.getTypefacePtr()->getName() + " " + semibold.getTypefacePtr()->getStyle();
     EXPECT_TRUE(faceIdentity.containsIgnoreCase("SemiBold"));
@@ -263,7 +265,7 @@ TEST(CompactBands, ExpandedNamesUseEmbeddedSemiboldAtExistingHeight)
 TEST(CompactBands, SoloArtworkKeepsTwentyUnitHitTargetAndAutomation)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         BandStrip strip(processor.getParameters(), processor.getEditorState(), band, processor.getHistory());
         strip.setLookAndFeel(&lookAndFeel);
@@ -302,27 +304,27 @@ TEST(CompactBands, SoloArtworkKeepsTwentyUnitHitTargetAndAutomation)
 /// Surface rounding stays centralized, scale-independent, and well below half the height of ordinary controls.
 TEST(CompactBands, SharedRadiiKeepPanelsPlotMasksAndControlsProportionate)
 {
-    EXPECT_FLOAT_EQ(corner_radius::PANEL, 8.0F);
-    EXPECT_FLOAT_EQ(corner_radius::PLOT, 6.0F);
-    EXPECT_FLOAT_EQ(SPECTROGRAM_PLOT_CORNER_RADIUS, corner_radius::PLOT);
-    EXPECT_FLOAT_EQ(corner_radius::CONTROL, 4.0F);
-    EXPECT_FLOAT_EQ(corner_radius::BUTTON, 7.0F);
-    EXPECT_FLOAT_EQ(corner_radius::CALLOUT, 10.0F);
-    EXPECT_LT(corner_radius::CONTROL, 24.0F * 0.5F);
-    EXPECT_LT(corner_radius::BUTTON, 20.0F * 0.5F);
-    EXPECT_LT(corner_radius::PLOT, corner_radius::PANEL);
-    ImageControlLookAndFeel lookAndFeel;
+    EXPECT_FLOAT_EQ(plugin_shared::corner_radius::PANEL, 8.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::corner_radius::PLOT, 6.0F);
+    EXPECT_FLOAT_EQ(SPECTROGRAM_PLOT_CORNER_RADIUS, plugin_shared::corner_radius::PLOT);
+    EXPECT_FLOAT_EQ(plugin_shared::corner_radius::CONTROL, 4.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::corner_radius::BUTTON, 7.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::corner_radius::CALLOUT, 10.0F);
+    EXPECT_LT(plugin_shared::corner_radius::CONTROL, 24.0F * 0.5F);
+    EXPECT_LT(plugin_shared::corner_radius::BUTTON, 20.0F * 0.5F);
+    EXPECT_LT(plugin_shared::corner_radius::PLOT, plugin_shared::corner_radius::PANEL);
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     juce::Component content;
     content.setSize(240, 120);
     const juce::CallOutBox callout(content, juce::Rectangle<int>(10, 10, 20, 20), nullptr);
-    EXPECT_FLOAT_EQ(lookAndFeel.getCallOutBoxCornerSize(callout), corner_radius::CALLOUT);
+    EXPECT_FLOAT_EQ(lookAndFeel.getCallOutBoxCornerSize(callout), plugin_shared::corner_radius::CALLOUT);
 }
 
 /// Live range changes reflow expanded headings at unchanged strip size, and never change compact geometry or names.
 TEST(CompactBands, LiveHeadingTextChangesReflowWithoutTogglingCompactControls)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 1, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setHeaderDisclosureInset(24);
@@ -343,7 +345,7 @@ TEST(CompactBands, LiveHeadingTextChangesReflowWithoutTogglingCompactControls)
         for (auto* child : strip.getChildren()) {
             geometry.emplace_back(child, child->getBounds(), child->isVisible());
         }
-        auto* mid = compactControl<ControlSlider>(strip, "Low Mid Mid");
+        auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid Mid");
         ASSERT_NE(mid, nullptr);
         const auto midText = mid->compactValueText();
         for (const auto* text : {"120 Hz to 800 Hz", "1.25 kHz to 16.00 kHz", "120 Hz to 800 Hz"}) {
@@ -374,7 +376,7 @@ TEST(CompactBands, LiveHeadingTextChangesReflowWithoutTogglingCompactControls)
 TEST(CompactBands, SuffixesAndInlineFullNamesIdentifyAllFourValues)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
@@ -382,10 +384,10 @@ TEST(CompactBands, SuffixesAndInlineFullNamesIdentifyAllFourValues)
     const std::array titles {"Low Mid", "Low Side", "Low Width", "Low Pan"};
     const std::array shortValues {"+0.5M", "-1.2S", "1.00W", "C"};
     const std::array fullValues {"+0.5 MID", "-1.2 SIDE", "1.00 WIDTH", "C PAN"};
-    std::array<juce::Component::SafePointer<ControlSlider>, 4> controls;
+    std::array<juce::Component::SafePointer<plugin_shared::ControlSlider>, 4> controls;
     int fullNameWidth = 4 + 3 * 2;
     for (std::size_t index = 0; index < titles.size(); ++index) {
-        auto* slider = compactControl<ControlSlider>(strip, titles.at(index));
+        auto* slider = compactControl<plugin_shared::ControlSlider>(strip, titles.at(index));
         ASSERT_NE(slider, nullptr);
         controls.at(index) = slider;
         fullNameWidth += slider->compactValueRequiredWidth(true);
@@ -402,7 +404,7 @@ TEST(CompactBands, SuffixesAndInlineFullNamesIdentifyAllFourValues)
         strip.setSize(width, BAND_STRIP_COMPACT_HEIGHT);
         const auto& expected = width >= fullNameWidth ? fullValues : shortValues;
         for (std::size_t index = 0; index < titles.size(); ++index) {
-            auto* slider = compactControl<ControlSlider>(strip, titles.at(index));
+            auto* slider = compactControl<plugin_shared::ControlSlider>(strip, titles.at(index));
             ASSERT_EQ(slider, controls.at(index).getComponent());
             EXPECT_EQ(slider->compactValueText(), expected.at(index));
             EXPECT_EQ(slider->getY(), 2);
@@ -424,7 +426,7 @@ TEST(CompactBands, SuffixesAndInlineFullNamesIdentifyAllFourValues)
 TEST(CompactBands, FullNamesReadinessUsesWorstCaseGlyphsAndRemainsStableUnderAutomation)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
@@ -439,7 +441,7 @@ TEST(CompactBands, FullNamesReadinessUsesWorstCaseGlyphsAndRemainsStableUnderAut
     const std::array fullSuffixes {" MID", " SIDE", " WIDTH", " PAN"};
     int fullNameWidth = 4 + 3 * 2;
     for (const auto* title : titles) {
-        auto* slider = compactControl<ControlSlider>(strip, title);
+        auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
         fullNameWidth += slider->compactValueRequiredWidth(true);
     }
@@ -449,7 +451,7 @@ TEST(CompactBands, FullNamesReadinessUsesWorstCaseGlyphsAndRemainsStableUnderAut
         const bool fullNames = width >= fullNameWidth;
         const auto& suffixes = fullNames ? fullSuffixes : shortSuffixes;
         for (std::size_t index = 0; index < titles.size(); ++index) {
-            auto* slider = compactControl<ControlSlider>(strip, titles.at(index));
+            auto* slider = compactControl<plugin_shared::ControlSlider>(strip, titles.at(index));
             ASSERT_NE(slider, nullptr);
             auto& parameter = *processor.getParameters().getParameter(parameterIds.at(index));
             for (const float value : {0.0F, 0.5F, 1.0F}) {
@@ -470,28 +472,28 @@ TEST(CompactBands, FullNamesReadinessUsesWorstCaseGlyphsAndRemainsStableUnderAut
 TEST(CompactBands, FullLayoutRestoresWithoutReplacingControlsOrAttachments)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setRangeText("20 Hz - 120 Hz");
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
     std::vector<std::pair<juce::Component::SafePointer<juce::Component>, juce::Rectangle<int>>> bounds;
     std::vector<std::pair<juce::Component::SafePointer<juce::Label>, juce::Font>> labelFonts;
-    std::vector<std::pair<juce::Component::SafePointer<ControlSlider>, juce::Font>> valueFonts;
+    std::vector<std::pair<juce::Component::SafePointer<plugin_shared::ControlSlider>, juce::Font>> valueFonts;
     for (auto* child : strip.getChildren()) {
         bounds.emplace_back(child, child->getBounds());
         if (auto* label = dynamic_cast<juce::Label*>(child)) {
             labelFonts.emplace_back(label, label->getFont());
         }
-        if (auto* slider = dynamic_cast<ControlSlider*>(child)) {
+        if (auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(child)) {
             auto* label = compactValueBox(*slider);
             ASSERT_NE(label, nullptr);
             valueFonts.emplace_back(slider, label->getFont());
         }
     }
-    auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
-    auto* side = compactControl<ControlSlider>(strip, "Low Side");
-    auto* width = compactControl<ControlSlider>(strip, "Low Width");
+    auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
+    auto* side = compactControl<plugin_shared::ControlSlider>(strip, "Low Side");
+    auto* width = compactControl<plugin_shared::ControlSlider>(strip, "Low Width");
     ASSERT_NE(mid, nullptr);
     ASSERT_NE(side, nullptr);
     ASSERT_NE(width, nullptr);
@@ -499,7 +501,7 @@ TEST(CompactBands, FullLayoutRestoresWithoutReplacingControlsOrAttachments)
     const auto componentId = mid->getComponentID();
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    EXPECT_EQ(mid, compactControl<ControlSlider>(strip, "Low Mid"));
+    EXPECT_EQ(mid, compactControl<plugin_shared::ControlSlider>(strip, "Low Mid"));
     EXPECT_EQ(mid->getComponentID(), componentId);
     EXPECT_EQ(mid->compactValueText(), "+0.0M");
     EXPECT_EQ(side->compactValueText(), "+0.0S");

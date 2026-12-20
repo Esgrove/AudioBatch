@@ -10,8 +10,9 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/CrossoverDesign.h"
 #include "dsp/PartitionedConvolver.h"
-#include "dsp/SmoothedGain.h"
 #include "Parameters.h"
+#include "shared/dsp/SmoothedGain.h"
+#include "shared/dsp/StereoMoments.h"
 
 #include <algorithm>
 #include <array>
@@ -38,16 +39,16 @@ constexpr std::size_t QUADRATURE_FIRST_KERNEL {CROSSOVER_COUNT};
 constexpr std::size_t QUADRATURE_FULL_KERNEL {CROSSOVER_COUNT * 2};
 
 /// Reports whether any smoother in a per-band array is actively gliding.
-bool anyBandSmoothing(const std::array<SmoothedGain, BAND_COUNT>& smoothers)
+bool anyBandSmoothing(const std::array<plugin_shared::SmoothedGain, BAND_COUNT>& smoothers)
 {
-    return std::ranges::any_of(smoothers, &SmoothedGain::isSmoothing);
+    return std::ranges::any_of(smoothers, &plugin_shared::SmoothedGain::isSmoothing);
 }
 
 /// Returns whether a smoothed gain has settled at unity.
 /// The bit-exact pass-through only needs the gain to have stopped gliding at its target:
 /// the gain parameters snap targets near 0 dB to exactly 1, and the neutral path copies the delayed input
 /// instead of multiplying by the gain, so this tolerance never reaches the output.
-bool isSettledAtUnity(const SmoothedGain& gain)
+bool isSettledAtUnity(const plugin_shared::SmoothedGain& gain)
 {
     return !gain.isSmoothing() && juce::approximatelyEqual(gain.getCurrentValue(), 1.0F);
 }
@@ -73,7 +74,7 @@ bool exactCrossovers(const Crossovers& first, const Crossovers& second)
 /// Returns whether a smoothed pan has settled exactly at the centre.
 /// The pan parameters snap targets near the centre to exactly 0,
 /// so a settled pan is either exactly centred or deliberately off-centre.
-bool isSettledAtCentre(const SmoothedGain& pan)
+bool isSettledAtCentre(const plugin_shared::SmoothedGain& pan)
 {
     return !pan.isSmoothing() && juce::exactlyEqual(pan.getCurrentValue(), 0.0F);
 }
@@ -222,7 +223,7 @@ BandCorrelations MultibandImager::getBandCorrelations() const noexcept
 
 /// Returns the full-band correlation and width after the full-band stage,
 /// without reading the audio-thread accumulators.
-StereoReading MultibandImager::getFullBandReading() const noexcept
+plugin_shared::StereoReading MultibandImager::getFullBandReading() const noexcept
 {
     return correlation.fullBandReading();
 }

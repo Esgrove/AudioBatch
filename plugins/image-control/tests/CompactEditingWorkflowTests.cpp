@@ -6,9 +6,9 @@
 #include "ParameterHistory.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ControlSlider.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
@@ -325,7 +325,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
     const auto calloutBounds = callout->getBounds();
     const auto panelBounds = settings->getBounds();
-    auto* output = editingChild<ControlSlider>(editor);
+    auto* output = editingChild<plugin_shared::ControlSlider>(editor);
     ASSERT_NE(output, nullptr);
     EXPECT_TRUE(callout->canModalEventBeSentToComponent(button));
     EXPECT_FALSE(callout->canModalEventBeSentToComponent(output));
@@ -433,7 +433,7 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
     auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
-    auto* slider = editingChild<ControlSlider>(editor);
+    auto* slider = editingChild<plugin_shared::ControlSlider>(editor);
     ASSERT_NE(slider, nullptr);
     callout->exitModalState(0);
     slider->grabKeyboardFocus();

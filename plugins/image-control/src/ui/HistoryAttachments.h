@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -22,7 +22,7 @@ public:
     HistorySliderAttachment(
         juce::AudioProcessorValueTreeState& parameters,
         const juce::String& parameterId,
-        ControlSlider& control,
+        plugin_shared::ControlSlider& control,
         ParameterHistory& history
     );
 
@@ -43,7 +43,7 @@ private:
     /// Processor-owned parameter, which outlives the attachment and control.
     juce::RangedAudioParameter& parameter;
     /// Control owned by the editor or band strip, destroyed after this attachment.
-    ControlSlider& slider;
+    plugin_shared::ControlSlider& slider;
     /// Stable parameter identity used for explicit pre-write capture.
     juce::String id;
     /// Processor-owned history, which outlives this attachment.

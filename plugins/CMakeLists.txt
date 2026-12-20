@@ -23,6 +23,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ImageControl keeps its sources, tests, benchmarks, and Rust experiment in its own directory.
 set(IMAGE_CONTROL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/image-control")
+# Code that both plugins compile, included as shared/<path> from this directory.
+set(PLUGIN_SHARED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shared")
 
 option(IMAGE_CONTROL_BUILD_TESTS "Build the ImageControl unit tests and benchmark" ${PROJECT_IS_TOP_LEVEL})
 option(IMAGE_CONTROL_HARDENING "Enable standard library hardening, as the AudioBatch build does" ON)
@@ -221,7 +223,26 @@ if(APPLE)
     endif()
 endif()
 
+# The shared sources compile into each plugin target rather than a static library,
+# because a library of its own would compile the JUCE modules a second time.
+set(PLUGIN_SHARED_SOURCES
+    "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+    "${PLUGIN_SHARED_DIR}/ParameterSupport.h"
+    "${PLUGIN_SHARED_DIR}/dsp/SmoothedGain.h"
+    "${PLUGIN_SHARED_DIR}/dsp/StereoMoments.cpp"
+    "${PLUGIN_SHARED_DIR}/dsp/StereoMoments.h"
+    "${PLUGIN_SHARED_DIR}/ui/ControlSlider.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/ControlSlider.h"
+    "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.h"
+    "${PLUGIN_SHARED_DIR}/ui/PeakMeter.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/PeakMeter.h"
+    "${PLUGIN_SHARED_DIR}/ui/PluginLookAndFeel.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/PluginLookAndFeel.h"
+)
+
 set(IMAGE_CONTROL_SOURCES
+    ${PLUGIN_SHARED_SOURCES}
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditor.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorControls.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorLayout.cpp"
@@ -246,13 +267,10 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/dsp/CrossoverDesign.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.h"
-    "${IMAGE_CONTROL_DIR}/src/dsp/SmoothedGain.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/PartitionedConvolver.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/PartitionedConvolver.h"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/ControlSlider.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/ControlSlider.h"
     "${IMAGE_CONTROL_DIR}/src/ui/DesktopOverlay.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/DesktopOverlay.h"
     "${IMAGE_CONTROL_DIR}/src/ui/DisplayDisclosure.cpp"
@@ -267,8 +285,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/ProcessingToolbarPresets.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/RadioChoice.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/RadioChoice.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/ImageControlLookAndFeel.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/ImageControlLookAndFeel.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SettingsPanel.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SettingsPanel.h"
     "${IMAGE_CONTROL_DIR}/src/ui/KeyboardShortcutsPanel.cpp"
@@ -301,7 +317,7 @@ endif()
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_sources(${plugin_target} PRIVATE ${IMAGE_CONTROL_SOURCES})
     target_include_directories(
-        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${IMAGE_CONTROL_GENERATED_DIR}"
+        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" "${IMAGE_CONTROL_GENERATED_DIR}"
     )
 
     target_compile_definitions(
@@ -379,16 +395,24 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
 )
 
-# The editor embeds its GLSL sources and the same Roboto fonts as AudioBatch, from the shared assets.
+# Both editors embed the same Roboto fonts as AudioBatch, from the shared assets.
 juce_add_binary_data(
-    ImageControlAssets
-    HEADER_NAME ImageControlBinaryData.h
-    NAMESPACE ImageControlBinaryData
+    PluginFonts
+    HEADER_NAME PluginFontsData.h
+    NAMESPACE PluginFontsData
     SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/../assets/Roboto-Regular.ttf"
         "${CMAKE_CURRENT_SOURCE_DIR}/../assets/Roboto-SemiBold.ttf"
         "${CMAKE_CURRENT_SOURCE_DIR}/../assets/RobotoMono-Regular.ttf"
         "${CMAKE_CURRENT_SOURCE_DIR}/../assets/RobotoMono-SemiBold.ttf"
+)
+
+# The ImageControl editor embeds its GLSL sources.
+juce_add_binary_data(
+    ImageControlAssets
+    HEADER_NAME ImageControlBinaryData.h
+    NAMESPACE ImageControlBinaryData
+    SOURCES
         "${IMAGE_CONTROL_DIR}/src/ui/shaders/composite.frag"
         "${IMAGE_CONTROL_DIR}/src/ui/shaders/downsample.frag"
         "${IMAGE_CONTROL_DIR}/src/ui/shaders/fade.frag"
@@ -407,6 +431,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             juce::juce_dsp
             juce::juce_opengl
             ImageControlAssets
+            PluginFonts
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
 endforeach()
@@ -779,8 +804,9 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
             "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
             "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
+            "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
-    target_include_directories(ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src")
+    target_include_directories(ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(
         ImageControlRenderBenchmark
         PRIVATE
@@ -815,6 +841,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
         "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
+        "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
         TARGET_DIRECTORY
         ImageControlRenderBenchmark
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
@@ -836,10 +863,11 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     # which benchmarks/compare_formats.py renders and times through the AudioBatch CLI.
     juce_add_console_app(ImageControlPresetWriter PRODUCT_NAME "ImageControlPresetWriter")
     target_sources(
-        ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp"
-                                         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
+        ImageControlPresetWriter
+        PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
+                "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
-    target_include_directories(ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src")
+    target_include_directories(ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(
         ImageControlPresetWriter PRIVATE JUCE_PLUGINHOST_AU=1 JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     )
@@ -861,7 +889,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     endif()
     set_source_files_properties(
         "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-        TARGET_DIRECTORY ImageControlPresetWriter PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+        "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp" TARGET_DIRECTORY ImageControlPresetWriter PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
 endif()
 

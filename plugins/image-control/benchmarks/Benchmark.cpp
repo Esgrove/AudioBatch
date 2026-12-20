@@ -314,7 +314,7 @@ int main(const int argc, char* argv[])
                          esgrove::image_control::MAX_PERSISTENCE_SECONDS,
                      })
                 {
-                    esgrove::image_control::benchmark::timeBandCorrelationMeters(options, changing, persistenceSeconds);
+                    esgrove::image_control::benchmark::timeCorrelationMeters(options, changing, persistenceSeconds);
                 }
             }
         }

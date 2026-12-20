@@ -1,12 +1,12 @@
 /// Declares BandStrip, the controls of one band in the ImageControl editor:
 /// the Mid and Side gain sliders attached to their parameters,
 /// the independent Width and Recover sliders, the Solo and Link toggles, and the parameter-attached Pan slider.
-/// BandCorrelationMeter presents each band's live correlation, smoothed trend, and recent observed range.
 
 #pragma once
 
 #include "Parameters.h"
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "ui/HistoryAttachments.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,11 +20,6 @@
 
 namespace esgrove::image_control
 {
-namespace test
-{
-struct BandCorrelationMeterTestAccess;
-}
-
 /// Smallest height of a band strip that fits its margins, its name and range rows, and its five slider rows, in pixels.
 constexpr int BAND_STRIP_MIN_HEIGHT {280};
 
@@ -33,79 +28,6 @@ constexpr int BAND_STRIP_COMPACT_HEIGHT {28};
 
 /// Height of the independent band correlation row, in pixels.
 constexpr int BAND_CORRELATION_HEIGHT {48};
-
-/// Observed extrema within one display-history bucket.
-struct CorrelationHistoryBucket final {
-    /// Start of the bucket on the meter's relative clock, in seconds.
-    double startSeconds {0.0};
-    /// Lowest live reading observed in this bucket.
-    float minimum {0.0F};
-    /// Highest live reading observed in this bucket.
-    float maximum {0.0F};
-    /// Most recent observation of the minimum, for continuous fading without bucket-boundary steps.
-    double minimumSeconds {0.0};
-    /// Most recent observation of the maximum, for continuous fading without bucket-boundary steps.
-    double maximumSeconds {0.0};
-};
-
-/// A read-only horizontal correlation meter with live, smoothed, and recent-range indicators.
-/// Its track spans the full width, so it lines up with the band strip or panel content below it.
-/// Message-thread history is bounded, never serialized, and clears when measurements are unavailable.
-class BandCorrelationMeter final : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    explicit BandCorrelationMeter(const juce::String& band);
-
-    [[nodiscard]] juce::Rectangle<float> trackBounds() const;
-    [[nodiscard]] juce::String readoutText() const;
-    [[nodiscard]] juce::String valueText() const;
-    [[nodiscard]] std::optional<juce::Range<float>> recentRange() const;
-    [[nodiscard]] std::optional<float> trendValue() const;
-    void clearHistory();
-    void setSmoothedReadout(bool smoothed);
-    void setCorrelation(
-        float value,
-        double elapsedSeconds = 0.0,
-        double persistenceSeconds = DEFAULT_PERSISTENCE_SECONDS
-    );
-
-    [[nodiscard]] std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-    void paint(juce::Graphics& graphics) override;
-
-private:
-    friend struct test::BandCorrelationMeterTestAccess;
-
-    [[nodiscard]] bool updateRangeIntensity(double persistenceSeconds);
-    void advanceHistory(float value, double elapsedSeconds, double persistenceSeconds);
-
-    /// Fixed spatial resolution of the soft range field, independent of component width and display refresh rate.
-    static constexpr std::size_t RANGE_INTENSITY_SAMPLES {129};
-    /// Bucket resolution bounds late expiry of an observed extreme to at most 1/120 second.
-    static constexpr double HISTORY_BUCKET_SECONDS {1.0 / 120.0};
-    /// One extra bucket retains the partial bucket at the maximum trailing-window boundary.
-    static constexpr std::size_t HISTORY_CAPACITY {
-        static_cast<std::size_t>(MAX_PERSISTENCE_SECONDS / HISTORY_BUCKET_SECONDS) + 2,
-    };
-
-    /// Observations covering maximum Persistence, regardless of the currently selected window.
-    std::array<CorrelationHistoryBucket, HISTORY_CAPACITY> history {};
-    /// Soft spatial coverage of recent observations, fading continuously to zero within Persistence.
-    std::array<float, RANGE_INTENSITY_SAMPLES> rangeIntensity {};
-    /// Last finite correlation, or empty for silence and other unavailable measurements.
-    std::optional<float> correlation;
-    /// Display-only exponential average, initialized directly from the first valid measurement.
-    std::optional<float> trend;
-    /// Extrema of display-observed readings within the selected trailing window.
-    std::optional<juce::Range<float>> range;
-    /// Whether visual and accessible numbers follow the trend instead of the live marker.
-    bool smoothedReadout {true};
-    /// Relative elapsed time since history was last cleared, in seconds.
-    double historySeconds {0.0};
-    /// Index of the oldest occupied history bucket.
-    std::size_t historyBegin {0};
-    /// Number of occupied history buckets.
-    std::size_t historyCount {0};
-};
 
 /// The controls of one band.
 ///
@@ -143,7 +65,7 @@ public:
     void resized() override;
 
 private:
-    void configureSlider(ControlSlider& slider, juce::Label& label, const juce::String& text);
+    void configureSlider(plugin_shared::ControlSlider& slider, juce::Label& label, const juce::String& text);
 
     /// Label above the Mid slider.
     juce::Label midLabel;
@@ -162,15 +84,15 @@ private:
     juce::Label widthLabel;
 
     /// The band's mid gain in dB.
-    ControlSlider midSlider;
+    plugin_shared::ControlSlider midSlider;
     /// The band's pan, from fully left to fully right.
-    ControlSlider panSlider;
+    plugin_shared::ControlSlider panSlider;
     /// Percentage of removed Side amplitude added to Mid through the quadrature path while narrowing.
-    ControlSlider recoverSlider;
+    plugin_shared::ControlSlider recoverSlider;
     /// The band's side gain in dB.
-    ControlSlider sideSlider;
+    plugin_shared::ControlSlider sideSlider;
     /// Independent side multiplier after the source trims.
-    ControlSlider widthSlider;
+    plugin_shared::ControlSlider widthSlider;
 
     /// Solos the band: toggles its solo parameter, shown as headphones.
     juce::DrawableButton soloButton {"Solo", juce::DrawableButton::ImageFitted};

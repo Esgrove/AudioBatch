@@ -12,11 +12,12 @@
 #include "analysis/SpatialAnalyzer.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -68,8 +69,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     auto& editorState = owner.getEditorState();
     auto& parameters = owner.getParameters();
     titleLabel.setText("ImageControl", juce::dontSendNotification);
-    titleLabel.setFont(semiboldTextFont(TITLE_FONT_HEIGHT));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(palette::GREY_SUPER_LIGHT));
+    titleLabel.setFont(plugin_shared::semiboldTextFont(TITLE_FONT_HEIGHT));
+    titleLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
     addAndMakeVisible(titleLabel);
     spectrogramDisclosure.setComponentID("spectrogram-disclosure");
     correlationDisclosure.setComponentID("correlation-disclosure");
@@ -124,7 +125,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     preButton.setWantsKeyboardFocus(true);
     postButton.setWantsKeyboardFocus(true);
     bypassButton.setClickingTogglesState(true);
-    bypassButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(palette::ORANGE));
+    bypassButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::ORANGE));
 #if JUCE_MAC
     const juce::String shortcutModifier = "Cmd";
 #else
@@ -138,8 +139,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     addAndMakeVisible(bypassButton);
 
     deltaButton.setClickingTogglesState(true);
-    deltaButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(palette::YELLOW));
-    deltaButton.setColour(juce::TextButton::textColourOnId, juce::Colour(palette::GREY_DARK));
+    deltaButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::YELLOW));
+    deltaButton.setColour(juce::TextButton::textColourOnId, juce::Colour(plugin_shared::palette::GREY_DARK));
     deltaButton.setTooltip(
         "Output only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
         + "+D)"
@@ -148,7 +149,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     addAndMakeVisible(deltaButton);
 
     monoButton.setClickingTogglesState(true);
-    monoButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(palette::BLUE));
+    monoButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::BLUE));
     monoButton.setTooltip(
         "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
     );
@@ -201,7 +202,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         constexpr int firstBandFocusOrder {16};
         bandStrips.at(band)->setExplicitFocusOrder(firstBandFocusOrder + static_cast<int>(band));
         addAndMakeVisible(*bandStrips.at(band));
-        correlationMeters.at(band) = std::make_unique<BandCorrelationMeter>(bandName(band));
+        correlationMeters.at(band) = std::make_unique<plugin_shared::CorrelationMeter>(bandName(band));
         addAndMakeVisible(*correlationMeters.at(band));
         historyLanes.at(band) = std::make_unique<StereoHistoryLane>(stereoHistory, band, bandName(band));
         addChildComponent(*historyLanes.at(band));
@@ -297,7 +298,7 @@ void ImageControlEditor::paint(juce::Graphics& graphics)
         const auto plot = spectrogram.getPlotBounds() + spectrogram.getPosition().toFloat();
         graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
     }
-    graphics.fillAll(juce::Colour(palette::GREY_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
 }
 
 /// Returns the band under the mouse pointer, from the visible spectrogram first and then the band strips,

@@ -4,7 +4,7 @@
 
 #include "ParameterHistory.h"
 #include "Parameters.h"
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -330,12 +330,14 @@ void SpatialSpectrogramView::mouseWheelMove(const juce::MouseEvent& event, const
     {
         return;
     }
-    const int steps = wheelSteps(wheel, wheelRemainder);
+    const int steps = plugin_shared::wheelSteps(wheel, wheelRemainder);
     if (steps == 0) {
         return;
     }
     const bool mid = isMidModifier(event.mods);
-    const auto step = static_cast<float>(DEFAULT_WHEEL_STEP * (event.mods.isShiftDown() ? FINE_WHEEL_SHARE : 1.0));
+    const auto step = static_cast<float>(
+        plugin_shared::DEFAULT_WHEEL_STEP * (event.mods.isShiftDown() ? plugin_shared::FINE_WHEEL_SHARE : 1.0)
+    );
     dragStartMid = plainValue(midParameters.at(*band).get());
     dragStartSide = plainValue(sideParameters.at(*band).get());
     dragLinked = mid && isLinked(*band);

@@ -3,9 +3,9 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include <initializer_list>
 
 #include <gtest/gtest.h>
@@ -26,7 +26,7 @@ TEST(BandStrip, LinkChangesDuringDragKeepTheOriginalGestureBalanced)
     {
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-        auto* mid = dynamic_cast<ControlSlider*>(childWithTitle(strip, "Low Mid"));
+        auto* mid = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, "Low Mid"));
         ASSERT_NE(mid, nullptr);
         const juce::Point<float> position {40.0F, 13.0F};
         mid->mouseDown(mouseEvent(*mid, position, position, juce::ModifierKeys::leftButtonModifier));
@@ -48,7 +48,7 @@ TEST(BandStrip, EnablingLinkDuringAnUnlinkedDragDoesNotOpenOrEndSideGesture)
     {
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-        auto* mid = dynamic_cast<ControlSlider*>(childWithTitle(strip, "Low Mid"));
+        auto* mid = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, "Low Mid"));
         ASSERT_NE(mid, nullptr);
         const juce::Point<float> position {40.0F, 13.0F};
         mid->mouseDown(mouseEvent(*mid, position, position, juce::ModifierKeys::leftButtonModifier));
@@ -70,7 +70,7 @@ TEST(BandStrip, WheelAndKeysMoveLinkedSideInBalancedGestures)
     side.addListener(&gestures);
     {
         const BandStrip strip(processor.getParameters(), processor.getEditorState(), 1, processor.getHistory());
-        auto* mid = dynamic_cast<ControlSlider*>(childWithTitle(strip, "Low Mid Mid"));
+        auto* mid = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, "Low Mid Mid"));
         ASSERT_NE(mid, nullptr);
         const juce::Point<float> position {40.0F, 13.0F};
         mid->mouseWheelMove(mouseEvent(*mid, position, position, {}), notch(1.0F));
@@ -98,8 +98,9 @@ TEST(BandStrip, InterruptedWidthAndRecoverDragsCloseOnlyTheirOwnGestures)
         {
             BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
             strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-            auto* slider
-                = dynamic_cast<ControlSlider*>(childWithTitle(strip, recovering ? "Low Recover" : "Low Width"));
+            auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(
+                childWithTitle(strip, recovering ? "Low Recover" : "Low Width")
+            );
             ASSERT_NE(slider, nullptr);
             const juce::Point<float> position {40.0F, 13.0F};
             slider->mouseDown(mouseEvent(*slider, position, position, juce::ModifierKeys::leftButtonModifier));
@@ -122,7 +123,9 @@ TEST(BandStrip, WidthAndRecoverExposeIndependentAccessibleValuesAndTextAttachmen
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
     strip.addToDesktop(0);
     for (const bool recovering : {false, true}) {
-        auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(strip, recovering ? "Low Recover" : "Low Width"));
+        auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(
+            childWithTitle(strip, recovering ? "Low Recover" : "Low Width")
+        );
         ASSERT_NE(slider, nullptr);
         auto* handler = slider->getAccessibilityHandler();
         ASSERT_NE(handler, nullptr);
@@ -181,8 +184,8 @@ TEST(BandStrip, WidthAndRecoverStayEnabledWithMidOffAndFollowOnlyTheirOwnAutomat
 {
     ImageControlProcessor processor;
     const BandStrip strip(processor.getParameters(), processor.getEditorState(), 2, processor.getHistory());
-    auto* width = dynamic_cast<ControlSlider*>(childWithTitle(strip, "High Mid Width"));
-    auto* recover = dynamic_cast<ControlSlider*>(childWithTitle(strip, "High Mid Recover"));
+    auto* width = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, "High Mid Width"));
+    auto* recover = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, "High Mid Recover"));
     ASSERT_NE(width, nullptr);
     ASSERT_NE(recover, nullptr);
     auto& mid = *processor.getParameters().getParameter(midGainParameterId(2));
@@ -218,7 +221,9 @@ TEST(BandStrip, WidthAndRecoverWheelKeysAndResetUseBalancedIndependentGestures)
         ImageControlProcessor processor;
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-        auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(strip, recovering ? "Low Recover" : "Low Width"));
+        auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(
+            childWithTitle(strip, recovering ? "Low Recover" : "Low Width")
+        );
         ASSERT_NE(slider, nullptr);
         auto& parameter
             = *processor.getParameters().getParameter(recovering ? recoverParameterId(0) : widthParameterId(0));
@@ -246,7 +251,7 @@ TEST(BandStrip, FiveRowsFitAtMinimumHeightWithRecoveryBelowWidth)
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
     int previousBottom = 0;
     for (const char* title : {"Low Mid", "Low Side", "Low Width", "Low Recover", "Low Pan"}) {
-        auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(strip, title));
+        auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(strip, title));
         ASSERT_NE(slider, nullptr);
         EXPECT_GE(slider->getY(), previousBottom);
         EXPECT_EQ(slider->getHeight(), 26);

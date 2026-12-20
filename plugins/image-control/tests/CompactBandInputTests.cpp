@@ -4,11 +4,11 @@
 #include "ImageControlProcessor.h"
 #include "ParameterHistory.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/DisplayDisclosure.h"
-#include "ui/ImageControlLookAndFeel.h"
 
 #include <gtest/gtest.h>
 
@@ -33,7 +33,7 @@ namespace esgrove::image_control::test
 namespace
 {
 /// Returns native default text and plain values for all four compact controls.
-std::pair<juce::String, double> compactDefaultExample(const ControlSlider& slider)
+std::pair<juce::String, double> compactDefaultExample(const plugin_shared::ControlSlider& slider)
 {
     if (slider.getName() == "Width") {
         return {"1.00", 1.0};
@@ -49,7 +49,7 @@ std::pair<juce::String, double> compactDefaultExample(const ControlSlider& slide
 TEST(CompactBands, ResponsiveHeadingPreservesNumericDraftAndLinkedGestures)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     auto& history = processor.getHistory();
     processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
@@ -57,7 +57,7 @@ TEST(CompactBands, ResponsiveHeadingPreservesNumericDraftAndLinkedGestures)
     strip.setRangeText("Below 120 Hz");
     auto* name = bandHeadingLabel(strip, "Low");
     auto* range = bandHeadingLabel(strip, "Below 120 Hz");
-    auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
+    auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(name, nullptr);
     ASSERT_NE(range, nullptr);
     ASSERT_NE(mid, nullptr);
@@ -121,14 +121,14 @@ TEST(CompactBands, ResponsiveHeadingPreservesNumericDraftAndLinkedGestures)
 TEST(CompactBands, PanHistoryAndAutomationRemainIndependentOfLinkedGains)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     auto& history = processor.getHistory();
     processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    auto* pan = compactControl<ControlSlider>(strip, "Low Pan");
+    auto* pan = compactControl<plugin_shared::ControlSlider>(strip, "Low Pan");
     ASSERT_NE(pan, nullptr);
     auto& parameter = *processor.getParameters().getParameter(panParameterId(0));
     const CompactGestureCounter panGestures(parameter);
@@ -153,7 +153,7 @@ TEST(CompactBands, PanHistoryAndAutomationRemainIndependentOfLinkedGains)
 TEST(CompactBands, WideResizePreservesNumericEditorAndActivePanGesture)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     auto& history = processor.getHistory();
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
     strip.setLookAndFeel(&lookAndFeel);
@@ -161,7 +161,7 @@ TEST(CompactBands, WideResizePreservesNumericEditorAndActivePanGesture)
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
     strip.addToDesktop(0);
     strip.setVisible(true);
-    auto* pan = compactControl<ControlSlider>(strip, "Low Pan");
+    auto* pan = compactControl<plugin_shared::ControlSlider>(strip, "Low Pan");
     ASSERT_NE(pan, nullptr);
     ASSERT_TRUE(pan->keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
     const auto* label = compactValueBox(*pan);
@@ -204,15 +204,15 @@ TEST(CompactBands, WideResizePreservesNumericEditorAndActivePanGesture)
 TEST(CompactBands, WheelAndArrowsKeepFineStepsAndHostShortcutRouting)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
-        auto* slider = compactControl<ControlSlider>(strip, title);
+        auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
-        auto* routed = dynamic_cast<ControlSlider*>(slider->getComponentAt(juce::Point<int> {12, 12}));
+        auto* routed = dynamic_cast<plugin_shared::ControlSlider*>(slider->getComponentAt(juce::Point<int> {12, 12}));
         ASSERT_EQ(routed, slider);
         const double initial = slider->getValue();
         routed->mouseWheelMove(compactMouse(*routed, {12.0F, 12.0F}, {12.0F, 12.0F}, {}), compactNotch());
@@ -247,12 +247,12 @@ TEST(CompactBands, RelativeDragFineAdjustmentAndResetUseExistingSliderGestures)
 {
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
         ImageControlProcessor processor;
-        ImageControlLookAndFeel lookAndFeel;
+        plugin_shared::PluginLookAndFeel lookAndFeel;
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(true);
         strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-        auto* slider = compactControl<ControlSlider>(strip, title);
+        auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
         const double initial = slider->getValue();
         slider->mouseDown(compactMouse(*slider));
@@ -283,7 +283,7 @@ TEST(CompactBands, LinkedInputPathsShareOneHistoryCommandAndBalancedHostGestures
     for (int input = 0; input < 5; ++input) {
         SCOPED_TRACE(input);
         ImageControlProcessor processor;
-        ImageControlLookAndFeel lookAndFeel;
+        plugin_shared::PluginLookAndFeel lookAndFeel;
         auto& history = processor.getHistory();
         processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
         auto& midParameter = *processor.getParameters().getParameter(midGainParameterId(0));
@@ -298,7 +298,7 @@ TEST(CompactBands, LinkedInputPathsShareOneHistoryCommandAndBalancedHostGestures
         strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
         strip.addToDesktop(0);
         strip.setVisible(true);
-        auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
+        auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
         if (input == 0) {
             mid->mouseDown(compactMouse(*mid));
@@ -332,14 +332,14 @@ TEST(CompactBands, LinkedInputPathsShareOneHistoryCommandAndBalancedHostGestures
 TEST(CompactBands, AutomationExcludedAndLinkedSideOffPreserved)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     auto& history = processor.getHistory();
     processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
+    auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
     auto& midParameter = *processor.getParameters().getParameter(midGainParameterId(0));
     mid->mouseDown(compactMouse(*mid));
@@ -370,7 +370,7 @@ TEST(CompactBands, ModeSwitchClosesActiveGesturesInBothDirections)
 {
     for (const bool initiallyCompact : {false, true}) {
         ImageControlProcessor processor;
-        ImageControlLookAndFeel lookAndFeel;
+        plugin_shared::PluginLookAndFeel lookAndFeel;
         auto& history = processor.getHistory();
         processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
         const CompactGestureCounter midGestures(*processor.getParameters().getParameter(midGainParameterId(0)));
@@ -379,7 +379,7 @@ TEST(CompactBands, ModeSwitchClosesActiveGesturesInBothDirections)
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(initiallyCompact);
         strip.setSize(240, initiallyCompact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-        auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
+        auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
         mid->mouseDown(compactMouse(*mid));
         mid->mouseDrag(compactMouse(*mid, {32.0F, 12.0F}));
@@ -403,14 +403,14 @@ TEST(CompactBands, ModeSwitchClosesActiveGesturesInBothDirections)
 TEST(CompactBands, FocusMovesFromHiddenControlsAndRetainedValuesKeepFocus)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
     strip.addToDesktop(0);
     strip.setVisible(true);
     strip.toFront(true);
-    auto* mid = compactControl<ControlSlider>(strip, "Low Mid");
+    auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
     for (const auto* title : {"Low Recover", "Low Pan", "Low Solo", "Low Link", "Low Mid", "Low Side", "Low Width"}) {
         strip.setCompact(false);
@@ -436,14 +436,14 @@ TEST(CompactBands, FocusMovesFromHiddenControlsAndRetainedValuesKeepFocus)
 TEST(CompactBands, AccessibilityKeepsFullNamesUnitsAndEditing)
 {
     ImageControlProcessor processor;
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
     strip.addToDesktop(0);
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
-        auto* slider = compactControl<ControlSlider>(strip, title);
+        auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
         auto* handler = slider->getAccessibilityHandler();
         ASSERT_NE(handler, nullptr);
@@ -465,7 +465,7 @@ TEST(CompactBands, AccessibilityKeepsFullNamesUnitsAndEditing)
 /// Display disclosures paint local keyboard focus instead of gaining a section-sized managed outline.
 TEST(CompactBands, DisclosureFocusOptOutLeavesOrdinaryButtonOutlinesEnabled)
 {
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     juce::Component root;
     DisplayDisclosure disclosure("Controls", false);
     juce::TextButton ordinary("Action");
@@ -498,7 +498,7 @@ TEST(CompactBands, DisclosureFocusOptOutLeavesOrdinaryButtonOutlinesEnabled)
 /// Glyph buttons keep a keyboard focus outline, which pointer presses skip, so a click never frames a small glyph.
 TEST(CompactBands, GlyphButtonsKeepKeyboardFocusOutlinesWithoutARecentPress)
 {
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     juce::Component root;
     juce::ShapeButton shape("Glyph", juce::Colours::white, juce::Colours::white, juce::Colours::white);
     juce::DrawableButton fitted("Chevron", juce::DrawableButton::ImageFitted);
@@ -516,7 +516,7 @@ TEST(CompactBands, GlyphButtonsKeepKeyboardFocusOutlinesWithoutARecentPress)
         GTEST_SKIP() << "A pointer button is held down";
     }
     for (auto* button : std::initializer_list<juce::Button*> {&shape, &fitted, &framed}) {
-        EXPECT_FALSE(focusFollowsPointerPress(*button)) << button->getName();
+        EXPECT_FALSE(plugin_shared::focusFollowsPointerPress(*button)) << button->getName();
         EXPECT_NE(lookAndFeel.createFocusOutlineForComponent(*button), nullptr) << button->getName();
     }
     root.setLookAndFeel(nullptr);

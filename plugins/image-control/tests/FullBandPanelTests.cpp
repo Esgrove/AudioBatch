@@ -7,13 +7,15 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/PeakMeter.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/FullBandPanel.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/StereoHistoryLane.h"
@@ -93,7 +95,7 @@ void renderMidOnly(ImageControlProcessor& processor)
 
 TEST(PeakMeter, BarFallsSmoothlyWhileTheMarkerHoldsThenReleases)
 {
-    PeakMeter meter("Mid", juce::Colour(palette::BLUE), true);
+    plugin_shared::PeakMeter meter("Mid", juce::Colour(plugin_shared::palette::BLUE), true);
     EXPECT_EQ(meter.getTitle(), "Full band Mid peak");
     EXPECT_EQ(meter.caption(), "M");
     EXPECT_EQ(meter.valueText(), "No signal");
@@ -151,9 +153,9 @@ TEST(PeakMeter, BarFallsSmoothlyWhileTheMarkerHoldsThenReleases)
 /// a level below 0 dBFS, and a level above it, without pixel comparisons, and leaves the ballistics unchanged.
 TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
 {
-    PeakMeter readoutMeter("Mid", juce::Colour(palette::BLUE), true);
+    plugin_shared::PeakMeter readoutMeter("Mid", juce::Colour(plugin_shared::palette::BLUE), true);
     readoutMeter.setSize(200, 12);
-    PeakMeter railMeter("Side", juce::Colour(palette::GREEN), false);
+    plugin_shared::PeakMeter railMeter("Side", juce::Colour(plugin_shared::palette::GREEN), false);
     railMeter.setSize(8, 120);
     const juce::Image image(juce::Image::ARGB, 200, 120, true);
     juce::Graphics graphics(image);
@@ -173,7 +175,7 @@ TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
 
 TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
 {
-    PeakMeter horizontal("Side", juce::Colour(palette::GREEN), true);
+    plugin_shared::PeakMeter horizontal("Side", juce::Colour(plugin_shared::palette::GREEN), true);
     horizontal.setSize(240, 14);
     EXPECT_EQ(horizontal.caption(), "S");
     const auto track = horizontal.trackBounds();
@@ -181,7 +183,7 @@ TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
     EXPECT_LT(track.getRight(), 240.0F - 40.0F);
     EXPECT_LE(track.getHeight(), 14.0F);
 
-    PeakMeter vertical("Side", juce::Colour(palette::GREEN), false);
+    plugin_shared::PeakMeter vertical("Side", juce::Colour(plugin_shared::palette::GREEN), false);
     vertical.setSize(10, 160);
     const auto column = vertical.trackBounds();
     EXPECT_GT(column.getY(), 0.0F);
@@ -191,23 +193,25 @@ TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
 
 TEST(PeakMeterScale, NumbersFitWithoutOverlapAndKeepTheEndsAndZero)
 {
-    EXPECT_EQ(peakScaleText(6.0F), "+6");
-    EXPECT_EQ(peakScaleText(0.0F), "0");
-    EXPECT_EQ(peakScaleText(-24.0F), "-24");
-    EXPECT_FLOAT_EQ(peakMeterProportion(PEAK_METER_MIN_DB), 0.0F);
-    EXPECT_FLOAT_EQ(peakMeterProportion(PEAK_METER_MAX_DB), 1.0F);
-    EXPECT_FLOAT_EQ(peakMeterProportion(-100.0F), 0.0F);
+    EXPECT_EQ(plugin_shared::peakScaleText(6.0F), "+6");
+    EXPECT_EQ(plugin_shared::peakScaleText(0.0F), "0");
+    EXPECT_EQ(plugin_shared::peakScaleText(-24.0F), "-24");
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(plugin_shared::PEAK_METER_MIN_DB), 0.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(plugin_shared::PEAK_METER_MAX_DB), 1.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(-100.0F), 0.0F);
 
-    PeakMeterScale scale;
+    plugin_shared::PeakMeterScale scale;
     scale.setSize(160, 14);
     const auto wide = scale.labelledDecibels();
-    for (const float decibels : {0.0F, PEAK_METER_MIN_DB, PEAK_METER_MAX_DB, -24.0F, -12.0F}) {
+    for (const float decibels :
+         {0.0F, plugin_shared::PEAK_METER_MIN_DB, plugin_shared::PEAK_METER_MAX_DB, -24.0F, -12.0F})
+    {
         EXPECT_TRUE(std::ranges::contains(wide, decibels)) << decibels;
     }
     scale.setSize(16, 150);
     const auto tall = scale.labelledDecibels();
     EXPECT_TRUE(std::ranges::contains(tall, 0.0F));
-    EXPECT_TRUE(std::ranges::contains(tall, PEAK_METER_MIN_DB));
+    EXPECT_TRUE(std::ranges::contains(tall, plugin_shared::PEAK_METER_MIN_DB));
     EXPECT_GE(tall.size(), 4U);
     // A tiny scale drops numbers rather than overlapping them.
     scale.setSize(30, 14);
@@ -316,7 +320,7 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
          })
     {
         SCOPED_TRACE(title);
-        auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(editor, title));
+        auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(editor, title));
         ASSERT_NE(slider, nullptr);
         slider->setValue(value, juce::sendNotificationSync);
         EXPECT_NEAR(parameterValue(processor, parameter), value, 1.0e-4);
@@ -330,7 +334,9 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
     }
     // Host automation moves the slider without entering local history.
     setParameterInGesture(*processor.getParameters().getParameter(FULL_SIDE_ID), -6.0F);
-    EXPECT_NEAR(dynamic_cast<ControlSlider*>(childWithTitle(editor, "Full band Side"))->getValue(), -6.0, 1.0e-4);
+    EXPECT_NEAR(
+        dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(editor, "Full band Side"))->getValue(), -6.0, 1.0e-4
+    );
     EXPECT_FALSE(history.canUndo());
 }
 
@@ -449,10 +455,11 @@ TEST(FullBandPanel, MeterCaptionsColoursAndScalesLineUpInEachState)
             clickChevron(editor);
         }
         const juce::String suffix = open ? "" : ", collapsed";
-        auto* mid = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Mid peak" + suffix));
-        auto* side = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Side peak" + suffix));
-        auto* scale
-            = settingsControl<PeakMeterScale>(editor, open ? "full-band-peak-scale" : "full-band-rail-peak-scale");
+        auto* mid = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Mid peak" + suffix));
+        auto* side = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Side peak" + suffix));
+        auto* scale = settingsControl<plugin_shared::PeakMeterScale>(
+            editor, open ? "full-band-peak-scale" : "full-band-rail-peak-scale"
+        );
         ASSERT_NE(mid, nullptr);
         ASSERT_NE(side, nullptr);
         ASSERT_NE(scale, nullptr);
@@ -499,9 +506,10 @@ TEST(FullBandPanel, PeaksAndFullBandReadingsFlowOnlyWhileShowing)
         access.refresh(0.0);
         renderMidOnly(processor);
         access.refresh(0.1);
-        auto* mid = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Mid peak"));
-        auto* side = dynamic_cast<PeakMeter*>(childWithTitle(editor, "Full band Side peak"));
-        auto* correlation = dynamic_cast<BandCorrelationMeter*>(childWithTitle(editor, "Full band correlation"));
+        auto* mid = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Mid peak"));
+        auto* side = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Side peak"));
+        auto* correlation
+            = dynamic_cast<plugin_shared::CorrelationMeter*>(childWithTitle(editor, "Full band correlation"));
         ASSERT_NE(mid, nullptr);
         ASSERT_NE(side, nullptr);
         ASSERT_NE(correlation, nullptr);

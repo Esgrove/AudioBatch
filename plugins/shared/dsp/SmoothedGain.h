@@ -1,4 +1,4 @@
-/// Declares SmoothedGain, the linear control glide of ImageControl, with an optional delayed start.
+/// Declares SmoothedGain, the linear control glide of ImageControl and MS Control, with an optional delayed start.
 /// A host block can begin partway through a convolution partition, and the imager advances its glides
 /// while it computes that partition, from its first sample.
 /// Delaying a retarget by the samples already buffered makes a block's change start at the block's first sample,
@@ -10,7 +10,7 @@
 
 #include <optional>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// A retarget waiting for its start sample.
 struct PendingGainTarget {
@@ -115,4 +115,4 @@ private:
     /// Retarget waiting for its start sample, if any.
     std::optional<PendingGainTarget> pending;
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
 #include "ui/KeyboardShortcutsPanel.h"
 #include "ui/RadioChoice.h"
 
@@ -93,13 +93,13 @@ private:
     RadioChoice renderingChoice {{"Particles", "Solid layers"}};
 
     /// Spectrogram contrast slider.
-    ControlSlider contrastSlider;
+    plugin_shared::ControlSlider contrastSlider;
     /// Stereo display edge slider.
-    ControlSlider panEdgeSlider;
+    plugin_shared::ControlSlider panEdgeSlider;
     /// Stereo display midpoint slider.
-    ControlSlider panMidpointSlider;
+    plugin_shared::ControlSlider panMidpointSlider;
     /// Shared particle-fade and correlation persistence slider.
-    ControlSlider persistenceSlider;
+    plugin_shared::ControlSlider persistenceSlider;
 
     /// Opens the nested keyboard and pointer shortcuts view.
     juce::TextButton keyboardShortcutsButton {"Keyboard shortcuts"};

@@ -6,7 +6,7 @@
 #include "ImageControlProcessor.h"
 #include "ParameterHistory.h"
 #include "ProcessingState.h"
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/ProcessingToolbarContent.h"
 #include "UserPresets.h"
 #include <initializer_list>
@@ -56,7 +56,7 @@ PresetNameSelector::PresetNameSelector()
     nameEditor.setComponentID("preset-name-input");
     nameEditor.setTitle("Preset name");
     nameEditor.setMultiLine(false);
-    nameEditor.setFont(textFont(PRESET_NAME_FONT_HEIGHT));
+    nameEditor.setFont(plugin_shared::textFont(PRESET_NAME_FONT_HEIGHT));
     nameEditor.onTextChange = [this] {
         if (callbacks.change) {
             callbacks.change(nameEditor.getText());
@@ -459,7 +459,8 @@ void ProcessingToolbarContent::updatePresetSelector(const PresetPresentation& pr
     if (shownSelectorError != hasError) {
         shownSelectorError = hasError;
         presetSelector.setColour(
-            juce::ComboBox::outlineColourId, juce::Colour(hasError ? palette::YELLOW : palette::GREY_MEDIUM)
+            juce::ComboBox::outlineColourId,
+            juce::Colour(hasError ? plugin_shared::palette::YELLOW : plugin_shared::palette::GREY_MEDIUM)
         );
     }
 }

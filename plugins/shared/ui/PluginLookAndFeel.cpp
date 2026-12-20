@@ -1,16 +1,15 @@
-/// Implements ImageControlLookAndFeel: the AudioBatch colour scheme and control colours,
+/// Implements PluginLookAndFeel: the AudioBatch colour scheme and control colours,
 /// and the Roboto fonts embedded from the repository's shared assets.
 
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 
-#include "ImageControlBinaryData.h"
-#include "ui/ControlSlider.h"
-#include "ui/DisplayDisclosure.h"
+#include "PluginFontsData.h"
+#include "shared/ui/ControlSlider.h"
 
 #include <algorithm>
 #include <memory>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -76,7 +75,7 @@ constexpr float ALERT_ICON_SIZE {24.0F};
 const juce::Typeface::Ptr& textTypeface()
 {
     static const juce::Typeface::Ptr typeface = juce::Typeface::createSystemTypefaceFor(
-        ImageControlBinaryData::RobotoRegular_ttf, ImageControlBinaryData::RobotoRegular_ttfSize
+        PluginFontsData::RobotoRegular_ttf, PluginFontsData::RobotoRegular_ttfSize
     );
     return typeface;
 }
@@ -85,7 +84,7 @@ const juce::Typeface::Ptr& textTypeface()
 const juce::Typeface::Ptr& semiboldTypeface()
 {
     static const juce::Typeface::Ptr typeface = juce::Typeface::createSystemTypefaceFor(
-        ImageControlBinaryData::RobotoSemiBold_ttf, ImageControlBinaryData::RobotoSemiBold_ttfSize
+        PluginFontsData::RobotoSemiBold_ttf, PluginFontsData::RobotoSemiBold_ttfSize
     );
     return typeface;
 }
@@ -94,7 +93,7 @@ const juce::Typeface::Ptr& semiboldTypeface()
 const juce::Typeface::Ptr& monoTypeface()
 {
     static const juce::Typeface::Ptr typeface = juce::Typeface::createSystemTypefaceFor(
-        ImageControlBinaryData::RobotoMonoRegular_ttf, ImageControlBinaryData::RobotoMonoRegular_ttfSize
+        PluginFontsData::RobotoMonoRegular_ttf, PluginFontsData::RobotoMonoRegular_ttfSize
     );
     return typeface;
 }
@@ -103,7 +102,7 @@ const juce::Typeface::Ptr& monoTypeface()
 const juce::Typeface::Ptr& semiboldMonoTypeface()
 {
     static const juce::Typeface::Ptr typeface = juce::Typeface::createSystemTypefaceFor(
-        ImageControlBinaryData::RobotoMonoSemiBold_ttf, ImageControlBinaryData::RobotoMonoSemiBold_ttfSize
+        PluginFontsData::RobotoMonoSemiBold_ttf, PluginFontsData::RobotoMonoSemiBold_ttfSize
     );
     return typeface;
 }
@@ -112,6 +111,12 @@ const juce::Typeface::Ptr& semiboldMonoTypeface()
 juce::Colour colour(const juce::uint32 argb)
 {
     return juce::Colour(argb);
+}
+
+/// Reports whether a control draws its own keyboard focus indicator through OWN_FOCUS_INDICATOR_PROPERTY.
+bool drawsOwnFocusIndicator(const juce::Component& component)
+{
+    return static_cast<bool>(component.getProperties()[OWN_FOCUS_INDICATOR_PROPERTY]);
 }
 
 /// Reports whether a button shows only a glyph, such as a chevron or an icon,
@@ -143,7 +148,7 @@ bool focusFollowsPointerPress(const juce::Component& component)
 
 /// Applies AudioBatch's dark colour scheme, its slider, button, label, and text editor colours,
 /// and Roboto as the default typeface.
-ImageControlLookAndFeel::ImageControlLookAndFeel()
+PluginLookAndFeel::PluginLookAndFeel()
 {
     setColourScheme({
         // windowBackground
@@ -198,17 +203,17 @@ ImageControlLookAndFeel::ImageControlLookAndFeel()
 }
 
 /// Detaches the desktop observer before JUCE releases this editor-owned look and feel.
-ImageControlLookAndFeel::~ImageControlLookAndFeel()
+PluginLookAndFeel::~PluginLookAndFeel()
 {
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 }
 
 /// Opts ordinary JUCE buttons, including drawables and toggles, into the shared focus outline.
 /// JUCE notifies these listeners before creating its managed outline, so no component-specific paint hooks are needed.
-void ImageControlLookAndFeel::globalFocusChanged(juce::Component* focusedComponent)
+void PluginLookAndFeel::globalFocusChanged(juce::Component* focusedComponent)
 {
     if (focusedComponent != nullptr && &focusedComponent->getLookAndFeel() == this
-        && dynamic_cast<DisplayDisclosure*>(focusedComponent) == nullptr
+        && !drawsOwnFocusIndicator(*focusedComponent)
         && (dynamic_cast<juce::Button*>(focusedComponent) != nullptr
             || dynamic_cast<juce::Slider*>(focusedComponent) != nullptr
             || dynamic_cast<juce::ComboBox*>(focusedComponent) != nullptr))
@@ -220,9 +225,9 @@ void ImageControlLookAndFeel::globalFocusChanged(juce::Component* focusedCompone
 /// Supplies the subdued outline to every JUCE control that opts into keyboard focus visibility,
 /// only when the keyboard moved focus there, since a click already shows which control it hit.
 /// Glyph buttons get a fainter outline, because its rectangle does not follow their symbol.
-std::unique_ptr<juce::FocusOutline> ImageControlLookAndFeel::createFocusOutlineForComponent(juce::Component& component)
+std::unique_ptr<juce::FocusOutline> PluginLookAndFeel::createFocusOutlineForComponent(juce::Component& component)
 {
-    if (dynamic_cast<DisplayDisclosure*>(&component) != nullptr || focusFollowsPointerPress(component)) {
+    if (drawsOwnFocusIndicator(component) || focusFollowsPointerPress(component)) {
         return nullptr;
     }
     const float opacity = isGlyphButton(component) ? GLYPH_FOCUS_OUTLINE_OPACITY : CONTROL_FOCUS_OUTLINE_OPACITY;
@@ -230,7 +235,7 @@ std::unique_ptr<juce::FocusOutline> ImageControlLookAndFeel::createFocusOutlineF
 }
 
 /// Gives plugin sliders a stable numeric-only editor while leaving unrelated JUCE sliders unchanged.
-juce::Label* ImageControlLookAndFeel::createSliderTextBox(juce::Slider& slider)
+juce::Label* PluginLookAndFeel::createSliderTextBox(juce::Slider& slider)
 {
     if (auto* control = dynamic_cast<ControlSlider*>(&slider)) {
         return control->createValueBox().release();
@@ -264,7 +269,7 @@ juce::Font textFont(const float height)
 
 /// Preserves ControlSlider's explicit numeric face so painting, measurement, and editing use the same weight.
 /// Other JUCE slider labels keep regular Roboto Mono, and ordinary labels retain their chosen text font.
-juce::Font ImageControlLookAndFeel::getLabelFont(juce::Label& label)
+juce::Font PluginLookAndFeel::getLabelFont(juce::Label& label)
 {
     if (dynamic_cast<ControlSlider*>(label.getParentComponent()) != nullptr) {
         return label.getFont();
@@ -276,7 +281,7 @@ juce::Font ImageControlLookAndFeel::getLabelFont(juce::Label& label)
 }
 
 /// Keeps alert actions at the dialog's control font height and scales ordinary editor buttons to their bounds.
-juce::Font ImageControlLookAndFeel::getTextButtonFont(juce::TextButton& button, const int buttonHeight)
+juce::Font PluginLookAndFeel::getTextButtonFont(juce::TextButton& button, const int buttonHeight)
 {
     if (button.findParentComponentOfClass<juce::AlertWindow>() != nullptr) {
         return getAlertWindowFont();
@@ -285,32 +290,32 @@ juce::Font ImageControlLookAndFeel::getTextButtonFont(juce::TextButton& button, 
 }
 
 /// Uses the embedded Roboto for alert field labels and other dialog controls on the message thread.
-juce::Font ImageControlLookAndFeel::getAlertWindowFont()
+juce::Font PluginLookAndFeel::getAlertWindowFont()
 {
     return textFont(ALERT_FONT_HEIGHT);
 }
 
 /// Uses the same compact Roboto size when JUCE measures and paints alert messages and text editors.
-juce::Font ImageControlLookAndFeel::getAlertWindowMessageFont()
+juce::Font PluginLookAndFeel::getAlertWindowMessageFont()
 {
     return textFont(ALERT_FONT_HEIGHT);
 }
 
 /// Gives alert headings a restrained bold Roboto hierarchy without inheriting platform title fonts.
-juce::Font ImageControlLookAndFeel::getAlertWindowTitleFont()
+juce::Font PluginLookAndFeel::getAlertWindowTitleFont()
 {
     return textFont(ALERT_TITLE_FONT_HEIGHT).boldened();
 }
 
 /// Keeps dialog actions consistent with the plugin's compact control rows.
-int ImageControlLookAndFeel::getAlertWindowButtonHeight()
+int PluginLookAndFeel::getAlertWindowButtonHeight()
 {
     return ALERT_BUTTON_HEIGHT;
 }
 
 /// Paints the plugin panel and a small semantic icon on the message thread, preserving JUCE's measured text layout.
 /// The supplied text area includes the icon column and child controls, so only the measured text height is painted.
-void ImageControlLookAndFeel::drawAlertBox(
+void PluginLookAndFeel::drawAlertBox(
     juce::Graphics& graphics,
     juce::AlertWindow& alert,
     const juce::Rectangle<int>& textArea,
@@ -366,13 +371,13 @@ void ImageControlLookAndFeel::drawAlertBox(
 }
 
 /// Rounds the native Settings bubble while retaining JUCE's arrow, shadow, placement, and modal behavior.
-float ImageControlLookAndFeel::getCallOutBoxCornerSize(const juce::CallOutBox& /*box*/)
+float PluginLookAndFeel::getCallOutBoxCornerSize(const juce::CallOutBox& /*box*/)
 {
     return corner_radius::CALLOUT;
 }
 
 /// Paints modestly rounded buttons with the usual enabled, hover, down, and connected-edge treatments.
-void ImageControlLookAndFeel::drawButtonBackground(
+void PluginLookAndFeel::drawButtonBackground(
     juce::Graphics& graphics,
     juce::Button& button,
     const juce::Colour& background,
@@ -416,7 +421,7 @@ void ImageControlLookAndFeel::drawButtonBackground(
 }
 
 /// Rounds selector surfaces without changing their label placement, arrow geometry, or enabled-state feedback.
-void ImageControlLookAndFeel::drawComboBox(
+void PluginLookAndFeel::drawComboBox(
     juce::Graphics& graphics,
     const int width,
     const int height,
@@ -451,4 +456,4 @@ void ImageControlLookAndFeel::drawComboBox(
                            .withAlpha(box.isEnabled() ? enabledArrowAlpha : disabledArrowAlpha));
     graphics.strokePath(arrow, juce::PathStrokeType(2.0F));
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

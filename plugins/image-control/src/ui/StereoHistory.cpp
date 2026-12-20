@@ -5,6 +5,7 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "shared/dsp/StereoMoments.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,7 +61,7 @@ std::size_t StereoHistorySeries::size() const noexcept
 
 /// Adds one reading at a time on the history clock, merging it into the newest bucket when they share a bucket.
 /// A reading with neither value available adds nothing, so the series keeps a gap there.
-void StereoHistorySeries::add(const StereoReading reading, const double nowSeconds) noexcept
+void StereoHistorySeries::add(const plugin_shared::StereoReading reading, const double nowSeconds) noexcept
 {
     const bool hasCorrelation = isAvailableCorrelation(reading.correlation);
     const bool hasWidth = isAvailableWidth(reading.width);
@@ -138,7 +139,7 @@ void StereoHistory::clear() noexcept
 void StereoHistory::push(
     const BandCorrelations& correlations,
     const MeasuredWidths& widths,
-    const StereoReading fullBand,
+    const plugin_shared::StereoReading fullBand,
     const double elapsedSeconds
 ) noexcept
 {

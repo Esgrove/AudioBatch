@@ -6,10 +6,10 @@
 #include "ParameterHistory.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ControlSlider.h"
 #include "tests/CompactBandTestSupport.h"
 #include "tests/TestSignals.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "UserPresets.h"
@@ -185,7 +185,7 @@ TEST(EditingWorkflow, ToolbarCompressesContinuouslyBeforeShrinkingOutput)
     ImageControlEditor editor(processor);
     auto* settings = editingControl(editor, "display-settings");
     auto* redo = editingControl(editor, "processing-redo");
-    auto* output = editingChild<ControlSlider>(editor);
+    auto* output = editingChild<plugin_shared::ControlSlider>(editor);
     auto* toolbarToggle = editingControl(editor, "processing-toolbar-toggle");
     juce::Button* bypass = nullptr;
     juce::Button* delta = nullptr;
@@ -454,7 +454,7 @@ TEST(EditingWorkflow, InlinePresetThresholdKeepsControlsContainedAndFocusIntact)
     auto* selector = editingControl(editor, "preset-selector");
     auto* toggle = editingControl(editor, "processing-toolbar-toggle");
     auto* redo = editingControl(editor, "processing-redo");
-    auto* output = editingChild<ControlSlider>(editor);
+    auto* output = editingChild<plugin_shared::ControlSlider>(editor);
     juce::Button* mono = nullptr;
     for (auto* child : editor.getChildren()) {
         if (auto* button = dynamic_cast<juce::Button*>(child); button != nullptr && button->getButtonText() == "Mono") {
@@ -798,7 +798,7 @@ TEST(EditingWorkflow, HostRestoreDiscardsUnchangedOutputText)
         ImageControlEditor editor(processor);
         editor.addToDesktop(0);
         editor.setVisible(true);
-        auto* output = editingChild<ControlSlider>(editor);
+        auto* output = editingChild<plugin_shared::ControlSlider>(editor);
         auto* toolbar = editingChild<ProcessingToolbar>(editor);
         auto* strip = editingChild<BandStrip>(editor);
         ASSERT_NE(output, nullptr);

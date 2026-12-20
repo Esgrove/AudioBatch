@@ -4,7 +4,7 @@
 #pragma once
 
 #include "ProcessingState.h"
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
 #include "UserPresets.h"
 
@@ -224,7 +224,7 @@ private:
     const PresetDialogPresentation dialogPresentation;
 
     /// Modal windows keep the plugin palette even if they are not children of the editor.
-    ImageControlLookAndFeel dialogLookAndFeel;
+    plugin_shared::PluginLookAndFeel dialogLookAndFeel;
     /// Current asynchronous confirmation or name-entry window, cancelled during teardown.
     std::unique_ptr<juce::AlertWindow> dialog;
     /// Peerless test presentation invokes the same completion without registering a desktop modal window.

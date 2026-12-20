@@ -2,8 +2,8 @@
 
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/PresetWorkflowTestSupport.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/ProcessingToolbarContent.h"
 
@@ -553,7 +553,7 @@ TEST_F(PresetWorkflowTest, NonRenderingWarningsRetainMessagesActionsAndPluginSty
     EXPECT_FLOAT_EQ(warning->getAlpha(), 0.0F);
     EXPECT_FALSE(warning->getWantsKeyboardFocus());
     EXPECT_FALSE(warning->hasKeyboardFocus(true));
-    EXPECT_NE(dynamic_cast<ImageControlLookAndFeel*>(&warning->getLookAndFeel()), nullptr);
+    EXPECT_NE(dynamic_cast<plugin_shared::PluginLookAndFeel*>(&warning->getLookAndFeel()), nullptr);
     acceptDialog();
     EXPECT_EQ(PresetWorkflowTestAccess(*toolbar).dialog(), nullptr);
 }
@@ -609,13 +609,15 @@ TEST_F(PresetWorkflowTest, PeerlessDialogCompletionIsCancelledOnToolbarDestructi
 /// Alert palette and fonts are explicit plugin choices rather than a host's default look and feel.
 TEST_F(PresetWorkflowTest, AlertLookAndFeelUsesPluginPaletteAndTypography)
 {
-    ImageControlLookAndFeel look;
-    EXPECT_EQ(look.findColour(juce::AlertWindow::backgroundColourId), juce::Colour(palette::GREY_SEMI_DARK));
-    EXPECT_EQ(look.findColour(juce::AlertWindow::textColourId), juce::Colour(palette::GREY_SUPER_LIGHT));
-    EXPECT_EQ(look.findColour(juce::AlertWindow::outlineColourId), juce::Colour(palette::GREY_MEDIUM));
-    EXPECT_EQ(look.getAlertWindowTitleFont().getTypefaceName(), textFont(16.0F).getTypefaceName());
-    EXPECT_EQ(look.getAlertWindowMessageFont().getTypefaceName(), textFont(13.0F).getTypefaceName());
-    EXPECT_EQ(look.getAlertWindowFont().getTypefaceName(), textFont(13.0F).getTypefaceName());
+    plugin_shared::PluginLookAndFeel look;
+    EXPECT_EQ(
+        look.findColour(juce::AlertWindow::backgroundColourId), juce::Colour(plugin_shared::palette::GREY_SEMI_DARK)
+    );
+    EXPECT_EQ(look.findColour(juce::AlertWindow::textColourId), juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
+    EXPECT_EQ(look.findColour(juce::AlertWindow::outlineColourId), juce::Colour(plugin_shared::palette::GREY_MEDIUM));
+    EXPECT_EQ(look.getAlertWindowTitleFont().getTypefaceName(), plugin_shared::textFont(16.0F).getTypefaceName());
+    EXPECT_EQ(look.getAlertWindowMessageFont().getTypefaceName(), plugin_shared::textFont(13.0F).getTypefaceName());
+    EXPECT_EQ(look.getAlertWindowFont().getTypefaceName(), plugin_shared::textFont(13.0F).getTypefaceName());
     EXPECT_LE(look.getAlertWindowButtonHeight(), 30);
 }
 

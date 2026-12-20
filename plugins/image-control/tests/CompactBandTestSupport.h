@@ -4,8 +4,8 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/ProcessingToolbar.h"
 
 #include <gtest/gtest.h>
@@ -112,7 +112,7 @@ inline int bandHeadingInlineWidth(juce::Label& name, juce::Label& range, const i
 }
 
 /// Finds the slider's JUCE-owned numeric label, valid until its presentation or look and feel changes.
-inline juce::Label* compactValueBox(const ControlSlider& slider)
+inline juce::Label* compactValueBox(const plugin_shared::ControlSlider& slider)
 {
     for (auto* child : slider.getChildren()) {
         if (auto* label = dynamic_cast<juce::Label*>(child)) {
@@ -194,7 +194,7 @@ inline bool waitForCompactEditorClose(const juce::Label& label)
 }
 
 /// Opens the real JUCE text editor with Return and commits through its own Return-key handling.
-inline bool enterCompactValue(ControlSlider& slider, const juce::String& text)
+inline bool enterCompactValue(plugin_shared::ControlSlider& slider, const juce::String& text)
 {
     if (!slider.keyPressed(juce::KeyPress(juce::KeyPress::returnKey))) {
         return false;
@@ -215,7 +215,7 @@ inline bool enterCompactValue(ControlSlider& slider, const juce::String& text)
 }
 
 /// Returns exact-entry text and expected plain values for each compact control without duplicating its parser.
-inline std::pair<juce::String, double> compactEntryExample(const ControlSlider& slider)
+inline std::pair<juce::String, double> compactEntryExample(const plugin_shared::ControlSlider& slider)
 {
     if (slider.getName() == "Width") {
         return {"1.37", 1.37};

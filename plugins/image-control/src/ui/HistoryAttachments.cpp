@@ -4,7 +4,7 @@
 #include "ui/HistoryAttachments.h"
 
 #include "ParameterHistory.h"
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
 
 #include <utility>
 
@@ -59,7 +59,7 @@ void configureSliderRange(juce::Slider& slider, juce::RangedAudioParameter& para
 HistorySliderAttachment::HistorySliderAttachment(
     juce::AudioProcessorValueTreeState& parameters,
     const juce::String& parameterId,
-    ControlSlider& control,
+    plugin_shared::ControlSlider& control,
     ParameterHistory& localHistory
 ) :
     parameter(*parameters.getParameter(parameterId)),

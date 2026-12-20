@@ -6,7 +6,7 @@
 #include "ImageControlProcessor.h"
 #include "ParameterHistory.h"
 #include "Parameters.h"
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -206,7 +206,7 @@ TEST(SpectrogramLayout, FrameRateUsesTopRightAndMaximizedFrequencyLabelsFitTheir
             EXPECT_FLOAT_EQ(fps.getY(), plot.getY() + 4.0F);
             const auto endpoint = access.frequencyAxisLabel(20'000.0);
             if (maximized) {
-                const float textWidth = juce::GlyphArrangement::getStringWidth(textFont(11.0F), "20k");
+                const float textWidth = juce::GlyphArrangement::getStringWidth(plugin_shared::textFont(11.0F), "20k");
                 EXPECT_FLOAT_EQ(endpoint.getWidth(), textWidth + 8.0F);
                 EXPECT_FLOAT_EQ(endpoint.getRight(), plot.getRight() - 4.0F);
                 EXPECT_GT(endpoint.getCentreX(), plot.getRight() - 24.0F);

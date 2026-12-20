@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include <string_view>
+#include "shared/ParameterSupport.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -18,50 +18,49 @@
 
 namespace esgrove::image_control
 {
-/// A nullable, non-owning reference whose owner must outlive every use of the engaged value.
-///
-/// std::optional cannot hold T& directly, so reference_wrapper stores a copyable, rebindable reference instead.
-/// std::nullopt represents absence. When engaged, use value->get() to access the original object without copying it.
-template<typename T>
-using OptionalRef = std::optional<std::reference_wrapper<T>>;
+using plugin_shared::booleanSetting;
+using plugin_shared::DEFAULT_PERSISTENCE_SECONDS;
+using plugin_shared::FiniteParameter;
+using plugin_shared::formatFrequency;
+using plugin_shared::formatPan;
+using plugin_shared::gainRange;
+using plugin_shared::HERTZ_PER_KILOHERTZ;
+using plugin_shared::MAX_FREQUENCY;
+using plugin_shared::MAX_PERSISTENCE_SECONDS;
+using plugin_shared::MIN_FREQUENCY;
+using plugin_shared::MIN_PERSISTENCE_SECONDS;
+using plugin_shared::OptionalRef;
+using plugin_shared::PAN_MAX_PERCENT;
+using plugin_shared::panFromPercent;
+using plugin_shared::panPercentFromText;
+using plugin_shared::panRange;
+using plugin_shared::parseFiniteDouble;
+using plugin_shared::parseFiniteFloat;
+using plugin_shared::PERCENT_PER_UNIT;
+using plugin_shared::plainValue;
+using plugin_shared::RECOVER_MAX;
+using plugin_shared::RECOVER_MAX_PERCENT;
+using plugin_shared::setParameterInGesture;
+using plugin_shared::WIDTH_MAX;
 
 /// Number of frequency bands the signal is split into.
 constexpr std::size_t BAND_COUNT {4};
 /// Number of crossover frequencies between the bands.
 constexpr std::size_t CROSSOVER_COUNT {BAND_COUNT - 1};
 
-/// Lowest frequency a crossover can be set to, and the left edge of the spectrogram, in Hz.
-constexpr float MIN_FREQUENCY {20.0F};
-/// Highest frequency a crossover can be set to, and the right edge of the spectrogram, in Hz.
-constexpr float MAX_FREQUENCY {20'000.0F};
 /// Default crossover frequencies from the lowest to the highest, in Hz.
 constexpr std::array<float, CROSSOVER_COUNT> DEFAULT_CROSSOVERS {100.0F, 500.0F, 5000.0F};
 /// Smallest ratio between neighbouring crossovers, one third of an octave.
 constexpr float MIN_CROSSOVER_RATIO {1.259'921'05F};
 
 /// Lowest band gain in dB, which turns the mid or side signal of the band off.
-constexpr float BAND_GAIN_MIN_DB {-60.0F};
+constexpr float BAND_GAIN_MIN_DB {plugin_shared::GAIN_OFF_DB};
 /// Highest band gain in dB.
 constexpr float BAND_GAIN_MAX_DB {12.0F};
 /// Lowest output gain in dB.
 constexpr float OUTPUT_GAIN_MIN_DB {-24.0F};
 /// Highest output gain in dB.
 constexpr float OUTPUT_GAIN_MAX_DB {12.0F};
-/// Pan parameter value that moves a band fully into the right channel, in percent.
-/// The negative of it moves the band fully into the left channel, and 0 is the centre.
-constexpr float PAN_MAX_PERCENT {100.0F};
-/// Highest independent side multiplier, which doubles the trimmed side at its maximum.
-constexpr float WIDTH_MAX {2.0F};
-/// Percentage points corresponding to a unity amplitude multiplier, independent of any parameter's upper limit.
-constexpr float PERCENT_PER_UNIT {100.0F};
-/// Highest recovery amount in host-facing percent, doubling the removed Side waveform in the quadrature path.
-constexpr float RECOVER_MAX_PERCENT {200.0F};
-/// Highest linear recovery multiplier supplied to the DSP.
-constexpr float RECOVER_MAX {RECOVER_MAX_PERCENT / PERCENT_PER_UNIT};
-
-/// Hz in one kHz, for formatting frequencies.
-constexpr float HERTZ_PER_KILOHERTZ {1000.0F};
-
 /// Id of the output gain parameter.
 constexpr auto OUTPUT_GAIN_ID {"output_gain"};
 /// Id of the bypass parameter, which hosts also use as the plugin's own bypass.
@@ -134,12 +133,6 @@ constexpr double DEFAULT_HISTORY_SECONDS {10.0};
 constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
 /// Name of the editor setting that selects which readings the history graphs plot.
 constexpr auto HISTORY_TRACES_PROPERTY {"historyTraces"};
-/// Shortest particle-fade and correlation-trend time constant, also the shortest correlation range window, in seconds.
-constexpr double MIN_PERSISTENCE_SECONDS {0.05};
-/// Longest particle-fade and correlation-trend time constant, also the longest correlation range window, in seconds.
-constexpr double MAX_PERSISTENCE_SECONDS {3.0};
-/// Default particle-fade and correlation-trend time constant, also the default correlation range window, in seconds.
-constexpr double DEFAULT_PERSISTENCE_SECONDS {0.3};
 /// Default level difference drawn half way from the centre to the edge of the spectrogram, in dB.
 constexpr double DEFAULT_PAN_MIDPOINT_DB {12.0};
 /// Smallest pan midpoint, in dB.
@@ -188,13 +181,9 @@ enum class HistoryTraces {
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 [[nodiscard]] juce::Identifier linkPropertyName(std::size_t band);
 [[nodiscard]] juce::NormalisableRange<float> crossoverRange();
-[[nodiscard]] juce::NormalisableRange<float> gainRange(float minDecibels, float maxDecibels);
-[[nodiscard]] juce::NormalisableRange<float> panRange();
 
 [[nodiscard]] juce::String bandName(std::size_t band);
 [[nodiscard]] juce::String crossoverParameterId(std::size_t crossover);
-[[nodiscard]] juce::String formatFrequency(float frequency);
-[[nodiscard]] juce::String formatPan(float percent);
 [[nodiscard]] juce::String midGainParameterId(std::size_t band);
 [[nodiscard]] juce::String panParameterId(std::size_t band);
 [[nodiscard]] juce::String recoverParameterId(std::size_t band);
@@ -204,9 +193,6 @@ enum class HistoryTraces {
 
 [[nodiscard]] BandGains soloGains(const BandSolos& soloed);
 [[nodiscard]] Crossovers orderCrossovers(const Crossovers& requested);
-[[nodiscard]] std::optional<double> parseFiniteDouble(std::string_view token, bool allowLeadingPlus = false);
-[[nodiscard]] std::optional<float> parseFiniteFloat(std::string_view token, bool allowLeadingPlus = false);
-[[nodiscard]] bool booleanSetting(const juce::ValueTree& editorState, const char* property);
 [[nodiscard]] bool sameCrossovers(const Crossovers& first, const Crossovers& second);
 
 [[nodiscard]] double historySpanSetting(const juce::ValueTree& editorState);
@@ -215,10 +201,5 @@ enum class HistoryTraces {
 
 [[nodiscard]] float bandGainFromDecibels(float decibels);
 [[nodiscard]] float outputGainFromDecibels(float decibels);
-[[nodiscard]] float panFromPercent(float percent);
-[[nodiscard]] float panPercentFromText(const juce::String& text);
-[[nodiscard]] float plainValue(const juce::RangedAudioParameter& parameter);
 [[nodiscard]] int sampleRateDoublings(double sampleRate, double referenceSampleRate);
-
-void setParameterInGesture(juce::RangedAudioParameter& parameter, float value);
 }  // namespace esgrove::image_control

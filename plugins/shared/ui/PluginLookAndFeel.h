@@ -1,5 +1,5 @@
-/// Declares ImageControlLookAndFeel, the look and feel of the ImageControl editor,
-/// and the palette it shares with the AudioBatch application:
+/// Declares PluginLookAndFeel, the look and feel of the ImageControl and MS Control editors,
+/// and the palette they share with the AudioBatch application:
 /// the same greys, accent colours, and embedded Roboto fonts.
 
 #pragma once
@@ -8,7 +8,7 @@
 
 #include <memory>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Opaque ARGB values of the palette, the same as AudioBatch's palette.
 namespace palette
@@ -42,25 +42,29 @@ constexpr float BUTTON {7.0F};
 constexpr float CALLOUT {10.0F};
 }  // namespace corner_radius
 
+/// Name of the component property that marks a control drawing its own keyboard focus indicator,
+/// so the look and feel neither opts it into the shared focus outline nor draws one for it.
+constexpr auto OWN_FOCUS_INDICATOR_PROPERTY {"ownFocusIndicator"};
+
 [[nodiscard]] bool focusFollowsPointerPress(const juce::Component& component);
 [[nodiscard]] juce::Font monoFont(float height);
 [[nodiscard]] juce::Font semiboldMonoFont(float height);
 [[nodiscard]] juce::Font semiboldTextFont(float height);
 [[nodiscard]] juce::Font textFont(float height);
 
-/// The editor's look and feel: AudioBatch's dark colour scheme and control colours,
+/// The editors' look and feel: AudioBatch's dark colour scheme and control colours,
 /// Roboto for text, and Roboto Mono for the value boxes of sliders so numbers line up.
-class ImageControlLookAndFeel final : public juce::LookAndFeel_V4, private juce::FocusChangeListener
+class PluginLookAndFeel final : public juce::LookAndFeel_V4, private juce::FocusChangeListener
 {
 public:
-    ImageControlLookAndFeel();
+    PluginLookAndFeel();
 
-    ~ImageControlLookAndFeel() override;
+    ~PluginLookAndFeel() override;
 
-    ImageControlLookAndFeel(const ImageControlLookAndFeel&) = delete;
-    ImageControlLookAndFeel(ImageControlLookAndFeel&&) = delete;
-    ImageControlLookAndFeel& operator=(const ImageControlLookAndFeel&) = delete;
-    ImageControlLookAndFeel& operator=(ImageControlLookAndFeel&&) = delete;
+    PluginLookAndFeel(const PluginLookAndFeel&) = delete;
+    PluginLookAndFeel(PluginLookAndFeel&&) = delete;
+    PluginLookAndFeel& operator=(const PluginLookAndFeel&) = delete;
+    PluginLookAndFeel& operator=(PluginLookAndFeel&&) = delete;
 
     [[nodiscard]] std::unique_ptr<juce::FocusOutline> createFocusOutlineForComponent(
         juce::Component& component
@@ -102,4 +106,4 @@ public:
 private:
     void globalFocusChanged(juce::Component* focusedComponent) override;
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

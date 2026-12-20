@@ -6,6 +6,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -501,7 +502,7 @@ void timeSpectrogramOverlays(const Options& options, const OverlayHover hover)
 
 /// Times four display-history updates and their software paint at a simulated, unpaced editor refresh cadence.
 /// Input generation, canvas clearing, setup/layout, and observable history/pixel checksums are outside the clock pair.
-void timeBandCorrelationMeters(const Options& options, const bool changing, const double persistenceSeconds)
+void timeCorrelationMeters(const Options& options, const bool changing, const double persistenceSeconds)
 {
     constexpr int meterWidth {VIEW_WIDTH / static_cast<int>(BAND_COUNT)};
     constexpr double refreshSeconds {1.0 / REFRESH_RATE};
@@ -519,9 +520,9 @@ void timeBandCorrelationMeters(const Options& options, const bool changing, cons
     }
     juce::Component row;
     row.setSize(VIEW_WIDTH, BAND_CORRELATION_HEIGHT);
-    std::array<std::unique_ptr<BandCorrelationMeter>, BAND_COUNT> meters;
+    std::array<std::unique_ptr<plugin_shared::CorrelationMeter>, BAND_COUNT> meters;
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-        meters[band] = std::make_unique<BandCorrelationMeter>(bandName(band));
+        meters[band] = std::make_unique<plugin_shared::CorrelationMeter>(bandName(band));
         meters[band]->setBounds(static_cast<int>(band) * meterWidth, 0, meterWidth, BAND_CORRELATION_HEIGHT);
         row.addAndMakeVisible(*meters[band]);
     }

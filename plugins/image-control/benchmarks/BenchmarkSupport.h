@@ -111,5 +111,5 @@ void timeSpectrogramAnalysis(const Options& options);
 void timeSpectrogramAnalyzerOnly(const Options& options);
 void timeSpectrogramParticlesOnly(const Options& options);
 void timeSpectrogramOverlays(const Options& options, OverlayHover hover = OverlayHover::none);
-void timeBandCorrelationMeters(const Options& options, bool changing, double persistenceSeconds);
+void timeCorrelationMeters(const Options& options, bool changing, double persistenceSeconds);
 }  // namespace esgrove::image_control::benchmark

@@ -48,7 +48,7 @@ public:
     [[nodiscard]] const StereoHistoryBucket& bucket(std::size_t index) const;
     [[nodiscard]] std::size_t firstIndexWithin(double nowSeconds, double spanSeconds) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
-    void add(StereoReading reading, double nowSeconds) noexcept;
+    void add(plugin_shared::StereoReading reading, double nowSeconds) noexcept;
     void clear() noexcept;
     void expire(double nowSeconds) noexcept;
 
@@ -71,7 +71,7 @@ public:
     void push(
         const BandCorrelations& correlations,
         const MeasuredWidths& widths,
-        StereoReading fullBand,
+        plugin_shared::StereoReading fullBand,
         double elapsedSeconds
     ) noexcept;
 

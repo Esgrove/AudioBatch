@@ -5,8 +5,9 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SplitDivider.h"
@@ -112,7 +113,7 @@ void expectCompactColumns(const ImageControlEditor& editor, const int expectedHe
     for (const auto* child : editor.getChildren()) {
         if (const auto* strip = dynamic_cast<const BandStrip*>(child)) {
             for (const auto* control : strip->getChildren()) {
-                if (dynamic_cast<const ControlSlider*>(control) != nullptr && control->isVisible()) {
+                if (dynamic_cast<const plugin_shared::ControlSlider*>(control) != nullptr && control->isVisible()) {
                     const auto bounds = editor.getLocalArea(control, control->getLocalBounds());
                     EXPECT_FALSE(bounds.intersects(toggle->getBounds()));
                 }
@@ -120,13 +121,13 @@ void expectCompactColumns(const ImageControlEditor& editor, const int expectedHe
         }
     }
     for (const auto* child : editor.getChildren()) {
-        if ((dynamic_cast<const BandCorrelationMeter*>(child) != nullptr && child->isVisible())
+        if ((dynamic_cast<const plugin_shared::CorrelationMeter*>(child) != nullptr && child->isVisible())
             || child->getComponentID() == "correlation-disclosure"
             || child->getComponentID() == "spectrogram-disclosure")
         {
             EXPECT_FALSE(child->getBounds().intersects(toggle->getBounds()));
         }
-        if (dynamic_cast<const BandCorrelationMeter*>(child) == nullptr || !child->isVisible()) {
+        if (dynamic_cast<const plugin_shared::CorrelationMeter*>(child) == nullptr || !child->isVisible()) {
             continue;
         }
         const auto aligned = std::ranges::any_of(strips, [child](const auto& bounds) {
@@ -304,10 +305,10 @@ TEST(CompactLayout, ModeChangingHostRestoreDiscardsUnchangedParameterText)
     editor.setVisible(true);
     auto* strip = compactChild<BandStrip>(editor);
     ASSERT_NE(strip, nullptr);
-    ControlSlider* mid = nullptr;
+    plugin_shared::ControlSlider* mid = nullptr;
     for (auto* child : strip->getChildren()) {
         if (child->getTitle() == "Low Mid") {
-            mid = dynamic_cast<ControlSlider*>(child);
+            mid = dynamic_cast<plugin_shared::ControlSlider*>(child);
         }
     }
     ASSERT_NE(mid, nullptr);
@@ -346,10 +347,10 @@ TEST(CompactLayout, ConciseControlsStaySingleRowAcrossEditorHeights)
     editor.setSize(760, 799);
     auto* strip = compactChild<BandStrip>(editor);
     ASSERT_NE(strip, nullptr);
-    ControlSlider* pan = nullptr;
+    plugin_shared::ControlSlider* pan = nullptr;
     for (auto* child : strip->getChildren()) {
         if (child->getTitle() == "Low Pan") {
-            pan = dynamic_cast<ControlSlider*>(child);
+            pan = dynamic_cast<plugin_shared::ControlSlider*>(child);
         }
     }
     ASSERT_NE(pan, nullptr);
@@ -380,10 +381,10 @@ TEST(CompactLayout, InlineNamesDoNotCommitOrDismissNumericEntry)
     editor.setSize(760, 799);
     auto* strip = compactChild<BandStrip>(editor);
     ASSERT_NE(strip, nullptr);
-    ControlSlider* pan = nullptr;
+    plugin_shared::ControlSlider* pan = nullptr;
     for (auto* child : strip->getChildren()) {
         if (child->getTitle() == "Low Pan") {
-            pan = dynamic_cast<ControlSlider*>(child);
+            pan = dynamic_cast<plugin_shared::ControlSlider*>(child);
         }
     }
     ASSERT_NE(pan, nullptr);
@@ -476,7 +477,7 @@ TEST(CompactLayout, FullControlsDisclosureDoesNotOverlapCorrelationOrSpectrogram
         editor.setSize(width, editor.getHeight());
         EXPECT_FALSE(toggle->getBounds().intersects(spectrum->getBounds()));
         for (const auto* child : editor.getChildren()) {
-            if (dynamic_cast<const BandCorrelationMeter*>(child) != nullptr
+            if (dynamic_cast<const plugin_shared::CorrelationMeter*>(child) != nullptr
                 || child->getComponentID() == "correlation-disclosure")
             {
                 EXPECT_FALSE(toggle->getBounds().intersects(child->getBounds()));

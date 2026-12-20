@@ -2,7 +2,7 @@
 
 #include "ui/KeyboardShortcutsPanel.h"
 
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 
 #include <algorithm>
 #include <array>
@@ -113,9 +113,12 @@ void configureLabel(
     label.setTitle(accessibleTitle);
     label.setTooltip(accessibleTitle);
     label.setText(text, juce::dontSendNotification);
-    label.setFont(heading ? textFont(LABEL_FONT_HEIGHT).boldened() : textFont(LABEL_FONT_HEIGHT));
+    label.setFont(
+        heading ? plugin_shared::textFont(LABEL_FONT_HEIGHT).boldened() : plugin_shared::textFont(LABEL_FONT_HEIGHT)
+    );
     label.setColour(
-        juce::Label::textColourId, juce::Colour(heading ? palette::GREY_MIDDLE_LIGHT : palette::GREY_LIGHT)
+        juce::Label::textColourId,
+        juce::Colour(heading ? plugin_shared::palette::GREY_MIDDLE_LIGHT : plugin_shared::palette::GREY_LIGHT)
     );
     label.setBorderSize({});
     label.setJustificationType(juce::Justification::centredLeft);
@@ -139,14 +142,14 @@ KeyboardShortcutsPanel::KeyboardShortcutsPanel()
     addAndMakeVisible(viewport);
 
     configureLabel(titleLabel, "keyboardShortcutsTitle", "Keyboard shortcuts", "Keyboard shortcuts");
-    titleLabel.setFont(textFont(TITLE_FONT_HEIGHT).boldened());
+    titleLabel.setFont(plugin_shared::textFont(TITLE_FONT_HEIGHT).boldened());
     configureLabel(
         descriptionLabel,
         "keyboardShortcutsDescription",
         "Editor controls while focused. Escape returns to Settings.",
         "Editor controls while focused. Escape returns to Settings."
     );
-    descriptionLabel.setColour(juce::Label::textColourId, juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    descriptionLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
     content.addAndMakeVisible(titleLabel);
     content.addAndMakeVisible(descriptionLabel);
 
@@ -178,7 +181,7 @@ KeyboardShortcutsPanel::KeyboardShortcutsPanel()
 /// Uses the shared display surface rather than drawing a separate text-editor background.
 void KeyboardShortcutsPanel::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(palette::GREY_SEMI_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
 }
 
 /// Aligns action and gesture columns, retaining all rows when a smaller window requires scrolling.

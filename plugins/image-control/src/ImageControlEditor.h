@@ -10,13 +10,13 @@
 #pragma once
 
 #include "Parameters.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/HistoryAttachments.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/ProcessingToolbar.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
@@ -140,7 +140,7 @@ private:
     ImageControlProcessor& imageControlProcessor;
 
     /// The look and feel of every control, set on the editor and cleared before it is destroyed.
-    ImageControlLookAndFeel lookAndFeel;
+    plugin_shared::PluginLookAndFeel lookAndFeel;
     /// Local editing commands and the plugin-owned preset library.
     ProcessingToolbar processingToolbar;
     /// The spatial spectrogram's box, axes, and overlays.
@@ -188,7 +188,7 @@ private:
     /// Label of the output gain.
     juce::Label outputLabel;
     /// The output gain.
-    ControlSlider outputSlider;
+    plugin_shared::ControlSlider outputSlider;
 
     /// Binds the bypass button to its parameter.
     std::unique_ptr<HistoryButtonAttachment> bypassAttachment;
@@ -201,7 +201,7 @@ private:
     /// The controls of each band.
     std::array<std::unique_ptr<BandStrip>, BAND_COUNT> bandStrips;
     /// Independent read-only meter row aligned with the four band strips.
-    std::array<std::unique_ptr<BandCorrelationMeter>, BAND_COUNT> correlationMeters;
+    std::array<std::unique_ptr<plugin_shared::CorrelationMeter>, BAND_COUNT> correlationMeters;
     /// Recent per-band and full-band readings, declared before the lanes that reference it.
     StereoHistory stereoHistory;
     /// Read-only per-band history lanes aligned with the four band strips.

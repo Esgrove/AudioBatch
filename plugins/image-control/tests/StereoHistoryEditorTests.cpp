@@ -6,6 +6,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -239,7 +240,7 @@ TEST(StereoHistoryEditor, MetersAndLanesSpanTheirStripsSoTheGapsBetweenBandsMatc
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         SCOPED_TRACE(BAND_NAMES.at(band));
         auto* strip = stripOf(editor, band);
-        auto* meter = dynamic_cast<BandCorrelationMeter*>(
+        auto* meter = dynamic_cast<plugin_shared::CorrelationMeter*>(
             childWithTitle(editor, juce::String(BAND_NAMES.at(band)) + " correlation")
         );
         auto* lane = dynamic_cast<StereoHistoryLane*>(

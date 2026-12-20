@@ -9,8 +9,8 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/CrossoverDesign.h"
 #include "dsp/PartitionedConvolver.h"
-#include "dsp/SmoothedGain.h"
 #include "Parameters.h"
+#include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -77,7 +77,7 @@ public:
     [[nodiscard]] BandCorrelations getBandCorrelations() const noexcept;
     [[nodiscard]] Crossovers getActiveCrossovers() const;
     [[nodiscard]] MeasuredWidths getMeasuredWidths() const noexcept;
-    [[nodiscard]] StereoReading getFullBandReading() const noexcept;
+    [[nodiscard]] plugin_shared::StereoReading getFullBandReading() const noexcept;
 
     [[nodiscard]] double getTailLengthSeconds() const noexcept;
     [[nodiscard]] int getLatencySamples() const;
@@ -178,25 +178,25 @@ private:
     bool lastOfflineRendering {false};
 
     /// Glides of the mid gain of each band.
-    std::array<SmoothedGain, BAND_COUNT> midGainSmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> midGainSmoothers;
     /// Glides of the side gain of each band.
-    std::array<SmoothedGain, BAND_COUNT> sideGainSmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> sideGainSmoothers;
     /// Glides of the pan of each band, from -1 for fully left to 1 for fully right.
-    std::array<SmoothedGain, BAND_COUNT> panSmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> panSmoothers;
     /// Glides of how much of each band is heard, 1 unless the solos of other bands mute it.
-    std::array<SmoothedGain, BAND_COUNT> soloSmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> soloSmoothers;
     /// Independent Side multipliers, with unity retaining the gain-trimmed stereo image.
-    std::array<SmoothedGain, BAND_COUNT> widthSmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> widthSmoothers;
     /// Amount of narrowed Side to phase-rotate into Mid, from zero to RECOVER_MAX.
-    std::array<SmoothedGain, BAND_COUNT> recoverySmoothers;
+    std::array<plugin_shared::SmoothedGain, BAND_COUNT> recoverySmoothers;
     /// Glide of the full-band Mid gain applied to the band sum.
-    SmoothedGain fullBandMidSmoother;
+    plugin_shared::SmoothedGain fullBandMidSmoother;
     /// Glide of the full-band Side gain times the full-band Width, applied to the band sum.
-    SmoothedGain fullBandSideSmoother;
+    plugin_shared::SmoothedGain fullBandSideSmoother;
     /// Glide of the output gain.
-    SmoothedGain outputGainSmoother;
+    plugin_shared::SmoothedGain outputGainSmoother;
     /// Glide of the delta mix, from 0 for the processed output to 1 for the output minus the delayed input.
-    SmoothedGain deltaSmoother;
+    plugin_shared::SmoothedGain deltaSmoother;
 
     /// Outputs of the three lowpass kernels for the mid signal of the current partition.
     std::array<std::vector<float>, CROSSOVER_COUNT> midLowpassed;

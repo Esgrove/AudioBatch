@@ -8,13 +8,14 @@
 #include "ParameterHistory.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/ControlSlider.h"
 #include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
-#include "ui/ImageControlLookAndFeel.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -203,10 +204,10 @@ TEST(ImageControlEditorLayout, TitleUsesEmbeddedSemiboldAtExistingHeight)
         }
     }
     ASSERT_NE(title, nullptr);
-    const auto expected = semiboldTextFont(18.0F);
+    const auto expected = plugin_shared::semiboldTextFont(18.0F);
     EXPECT_EQ(title->getFont(), expected);
     EXPECT_EQ(title->getLookAndFeel().getLabelFont(*title), expected);
-    EXPECT_NE(expected.getTypefacePtr(), textFont(18.0F).getTypefacePtr());
+    EXPECT_NE(expected.getTypefacePtr(), plugin_shared::textFont(18.0F).getTypefacePtr());
     const auto identity = expected.getTypefacePtr()->getName() + " " + expected.getTypefacePtr()->getStyle();
     EXPECT_TRUE(identity.containsIgnoreCase("SemiBold"));
 }
@@ -656,7 +657,7 @@ TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAn
             view = candidate;
         }
     }
-    auto* slider = dynamic_cast<ControlSlider*>(childWithTitle(editor, "Low Width"));
+    auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(editor, "Low Width"));
     ASSERT_NE(view, nullptr);
     ASSERT_NE(slider, nullptr);
     auto* peer = editor.getPeer();
@@ -831,7 +832,7 @@ TEST(ImageControlEditor, SmoothCorrelationNumbersPropagatesToEveryMeterAndRestor
         auto* post = buttonWithText(editor, "Post");
         ASSERT_NE(smooth, nullptr);
         ASSERT_NE(post, nullptr);
-        std::array<BandCorrelationMeter*, BAND_COUNT> meters {};
+        std::array<plugin_shared::CorrelationMeter*, BAND_COUNT> meters {};
         constexpr std::array titles {
             "Low correlation",
             "Low Mid correlation",
@@ -839,7 +840,7 @@ TEST(ImageControlEditor, SmoothCorrelationNumbersPropagatesToEveryMeterAndRestor
             "High correlation",
         };
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-            auto* meter = dynamic_cast<BandCorrelationMeter*>(childWithTitle(editor, titles.at(band)));
+            auto* meter = dynamic_cast<plugin_shared::CorrelationMeter*>(childWithTitle(editor, titles.at(band)));
             ASSERT_NE(meter, nullptr);
             meters.at(band) = meter;
             meter->setCorrelation(-0.75F);
@@ -864,7 +865,7 @@ TEST(ImageControlEditor, SmoothCorrelationNumbersPropagatesToEveryMeterAndRestor
         }
     }
     const ImageControlEditor reopened(processor);
-    auto* meter = dynamic_cast<BandCorrelationMeter*>(childWithTitle(reopened, "Low correlation"));
+    auto* meter = dynamic_cast<plugin_shared::CorrelationMeter*>(childWithTitle(reopened, "Low correlation"));
     ASSERT_NE(meter, nullptr);
     meter->setCorrelation(-0.75F);
     meter->setCorrelation(0.75F);
@@ -898,7 +899,7 @@ TEST(ImageControlEditor, HiddenAndClosedMetersStopPublishingMeasurements)
         editor.setVisible(true);
         render();
         EXPECT_NEAR(processor.getBandCorrelations().back(), 1.0F, 1.0e-6F);
-        auto* meter = dynamic_cast<BandCorrelationMeter*>(childWithTitle(editor, "High correlation"));
+        auto* meter = dynamic_cast<plugin_shared::CorrelationMeter*>(childWithTitle(editor, "High correlation"));
         ASSERT_NE(meter, nullptr);
         meter->setCorrelation(-0.8F);
         meter->setCorrelation(0.8F, 0.05, 0.3);

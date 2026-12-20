@@ -1,15 +1,15 @@
 /// Implements ControlSlider's pointer gestures, keyboard nudges, and stable numeric-only value editor.
 
-#include "ui/ControlSlider.h"
+#include "shared/ui/ControlSlider.h"
 
-#include "ui/ImageControlLookAndFeel.h"
+#include "shared/ui/PluginLookAndFeel.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -485,7 +485,7 @@ void ControlSlider::paint(juce::Graphics& graphics)
 void ControlSlider::parentHierarchyChanged()
 {
     juce::Slider::parentHierarchyChanged();
-    if (dynamic_cast<ImageControlLookAndFeel*>(&getLookAndFeel()) == nullptr) {
+    if (dynamic_cast<PluginLookAndFeel*>(&getLookAndFeel()) == nullptr) {
         return;
     }
     for (auto* child : getChildren()) {
@@ -630,4 +630,4 @@ void ControlSlider::mouseWheelMove(const juce::MouseEvent& event, const juce::Mo
         juce::sendNotificationSync
     );
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

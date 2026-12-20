@@ -1,4 +1,4 @@
-/// Declares ControlSlider, the slider of the ImageControl editor.
+/// Declares ControlSlider, the slider of the ImageControl and MS Control editors.
 /// It drags relative to where it is grabbed instead of jumping to the pointer,
 /// drags finely while Shift is held, resets on double-click, nudges with the arrow keys once clicked,
 /// and moves in fixed steps with the mouse wheel.
@@ -11,7 +11,7 @@
 #include <memory>
 #include <optional>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Default change of a slider per mouse wheel step, which is 0.1 dB on the gain sliders.
 constexpr double DEFAULT_WHEEL_STEP {0.1};
@@ -75,4 +75,4 @@ private:
     /// Smooth wheel movement not yet turned into a whole step, carried to the next wheel event.
     float wheelRemainder {0.0F};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared
