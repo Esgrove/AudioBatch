@@ -1,12 +1,14 @@
 /// Declares MSControlEditor, MS Control's compact editor,
 /// with its header of history, comparison, and preset controls, the Mid/Side controls, the band trims,
-/// and the Listen choice, all drawn by the CPU with JUCE graphics.
+/// the Listen choice, and the output meters, all drawn by the CPU with JUCE graphics.
 
 #pragma once
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
@@ -84,9 +86,11 @@ struct BandTrimRow final {
     ParameterSlider width;
 };
 
+[[nodiscard]] juce::String widthReadoutText(float width);
+
 /// MS Control's editor.
 /// All controls live in one content component, which the editor sizes and later scales.
-/// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, and the dimmed controls.
+/// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, the dimmed controls, and the meters.
 /// Runs on the message thread. The processor outlives the editor.
 class MSControlEditor final : public juce::AudioProcessorEditor
 {
@@ -103,6 +107,7 @@ public:
     [[nodiscard]] juce::Component& getContent() noexcept;
     [[nodiscard]] int shownBandCount() const noexcept;
     void refresh();
+    void updateMeters(double elapsedSeconds);
 
     bool keyPressed(const juce::KeyPress& key) override;
     void paint(juce::Graphics& graphics) override;
@@ -113,8 +118,10 @@ private:
     void configureControls();
     void layoutBands(juce::Rectangle<int> area);
     void layoutContent();
+    void layoutFooter(juce::Rectangle<int> area);
     void layoutHeader(juce::Rectangle<int> area);
     void layoutMainControls(juce::Rectangle<int> area);
+    void refreshFrame(double timestampSeconds);
     void toggleBypass();
     void updateBands();
     void updateDimming();
@@ -174,6 +181,17 @@ private:
     juce::Label listenCaption;
     /// Listen: Stereo, Mid, Side, or Delta.
     ParameterChoice listen {{"Stereo", "Mid", "Side", "Delta"}};
+    /// Peak of the output Mid.
+    plugin_shared::PeakMeter midMeter;
+    /// Peak of the output Side.
+    plugin_shared::PeakMeter sideMeter;
+    /// Correlation of the output.
+    plugin_shared::CorrelationMeter correlationMeter {"Output"};
+    /// Measured Side to Mid width of the output.
+    juce::Label widthReadout;
+
+    /// Display time of the previous frame in seconds, zero before the first frame.
+    double previousFrameSeconds {0.0};
 
     /// Band count the rows were last laid out for, zero before the first layout.
     int bandRowsShown {0};

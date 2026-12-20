@@ -1,6 +1,6 @@
 /// Implements MSControlEditor: the construction and bindings of its controls, their layout,
 /// the band rows that follow the band count, the controls dimmed for mono layouts and Width at or above 1,
-/// and the history shortcuts.
+/// the output meters, and the history shortcuts.
 
 #include "MSControlEditor.h"
 
@@ -8,7 +8,9 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
@@ -17,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -52,6 +55,14 @@ constexpr int CHOICE_CAPTION_WIDTH {52};
 constexpr int BAND_COUNT_WIDTH {132};
 /// Width of the Listen choice.
 constexpr int LISTEN_WIDTH {300};
+/// Width of the measured width readout at the end of the meter row.
+constexpr int WIDTH_READOUT_WIDTH {96};
+/// Gap between the meters.
+constexpr int METER_GAP {8};
+/// Number of meters that share the meter row before the width readout.
+constexpr int METER_COUNT {3};
+/// Longest frame interval the meters advance by, so a stalled display does not jump their ballistics.
+constexpr double MAX_FRAME_SECONDS {0.25};
 /// Width of the caption of the Pan column before the Pan law choice.
 constexpr int PAN_CAPTION_WIDTH {36};
 /// Width of the band names in front of the band rows.
@@ -206,6 +217,16 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
 }
 }  // namespace
 
+/// Formats the measured Side to Mid width for the readout:
+/// two decimals, "Side only" when only Side has power, and a dash when the output has no reading.
+juce::String widthReadoutText(const float width)
+{
+    if (std::isnan(width)) {
+        return "W -";
+    }
+    return std::isinf(width) ? juce::String("W Side only") : "W " + juce::String(width, 2);
+}
+
 /// Creates the radio buttons of the choice's options.
 ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(options) {}
 
@@ -214,7 +235,9 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     AudioProcessorEditor(owner),
     msControlProcessor(owner),
     toolbar(owner),
-    vblankAttachment(this, [this] { refresh(); })
+    midMeter("M", juce::Colour(plugin_shared::palette::BLUE), true),
+    sideMeter("S", juce::Colour(plugin_shared::palette::GREEN), true),
+    vblankAttachment(this, [this](const double timestampSeconds) { refreshFrame(timestampSeconds); })
 {
     setLookAndFeel(&lookAndFeel);
     setTitle("MS Control");
@@ -224,6 +247,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     content.setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     addAndMakeVisible(content);
     configureControls();
+    owner.setMeteringEnabled(true);
     setResizable(true, true);
     setResizeLimits(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT, EDITOR_MAX_WIDTH, EDITOR_MAX_HEIGHT);
     setSize(EDITOR_DEFAULT_WIDTH, EDITOR_DEFAULT_HEIGHT);
@@ -233,6 +257,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
 /// Detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {
+    msControlProcessor.setMeteringEnabled(false);
     setLookAndFeel(nullptr);
 }
 
@@ -257,6 +282,24 @@ void MSControlEditor::refresh()
     updateHistoryButtons();
     updateBands();
     updateDimming();
+}
+
+/// Feeds the output readings since the previous frame to the meters and the width readout.
+/// Runs on the message thread once per display refresh with the seconds since the previous refresh.
+void MSControlEditor::updateMeters(const double elapsedSeconds)
+{
+    const auto meters = msControlProcessor.takeOutputMeters();
+    midMeter.push(meters.midPeak, elapsedSeconds);
+    sideMeter.push(meters.sidePeak, elapsedSeconds);
+    if (std::isnan(meters.stereo.correlation)) {
+        correlationMeter.clearHistory();
+    } else {
+        correlationMeter.setCorrelation(meters.stereo.correlation, elapsedSeconds);
+    }
+    const auto text = widthReadoutText(meters.stereo.width);
+    if (widthReadout.getText() != text) {
+        widthReadout.setText(text, juce::dontSendNotification);
+    }
 }
 
 /// Handles undo, redo, and Bypass shortcuts unless a text editor has the focus.
@@ -464,6 +507,24 @@ void MSControlEditor::configureControls()
         );
     }
 
+    midMeter.setComponentID("mid-meter");
+    midMeter.setTitle("Output Mid peak");
+    sideMeter.setComponentID("side-meter");
+    sideMeter.setTitle("Output Side peak");
+    correlationMeter.setComponentID("correlation-meter");
+    widthReadout.setComponentID("width-readout");
+    widthReadout.setTitle("Output width");
+    widthReadout.setTooltip("Measured Side to Mid level ratio of the output");
+    widthReadout.setFont(plugin_shared::monoFont(CAPTION_FONT_HEIGHT));
+    widthReadout.setJustificationType(juce::Justification::centredRight);
+    widthReadout.setBorderSize({});
+    widthReadout.setText(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), juce::dontSendNotification);
+    for (juce::Component* meter :
+         std::array<juce::Component*, 4> {&midMeter, &sideMeter, &correlationMeter, &widthReadout})
+    {
+        content.addAndMakeVisible(meter);
+    }
+
     configureCaption(listenCaption, "Listen", content);
     bindChoice(
         listen,
@@ -525,13 +586,28 @@ void MSControlEditor::layoutContent()
     auto area = content.getLocalBounds().reduced(MARGIN);
     layoutHeader(area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT));
     area.removeFromTop(MARGIN);
-    auto footer = area.removeFromBottom(CHOICE_HEIGHT);
-    listenCaption.setBounds(footer.removeFromLeft(CHOICE_CAPTION_WIDTH));
-    listen.choice.setBounds(footer.removeFromLeft(LISTEN_WIDTH));
+    layoutFooter(area.removeFromBottom(CHOICE_HEIGHT));
     area.removeFromBottom(CONTROL_GAP);
     layoutMainControls(area.removeFromTop(2 * (CAPTION_HEIGHT + SLIDER_HEIGHT) + MAIN_ROW_GAP));
     area.removeFromTop(CONTROL_GAP);
     layoutBands(area);
+}
+
+/// Lays out the bottom row: the Listen choice, the Mid and Side peak meters, the correlation meter,
+/// and the width readout at the end. The meters share the width after the Listen choice.
+void MSControlEditor::layoutFooter(juce::Rectangle<int> area)
+{
+    listenCaption.setBounds(area.removeFromLeft(CHOICE_CAPTION_WIDTH));
+    listen.choice.setBounds(area.removeFromLeft(LISTEN_WIDTH));
+    area.removeFromLeft(CONTROL_GAP);
+    widthReadout.setBounds(area.removeFromRight(WIDTH_READOUT_WIDTH));
+    area.removeFromRight(METER_GAP);
+    const int meterWidth = (area.getWidth() - METER_GAP * (METER_COUNT - 1)) / METER_COUNT;
+    for (juce::Component* meter : std::array<juce::Component*, METER_COUNT> {&midMeter, &sideMeter, &correlationMeter})
+    {
+        meter->setBounds(area.removeFromLeft(meterWidth));
+        area.removeFromLeft(METER_GAP);
+    }
 }
 
 /// Lays out the header: the product name, Undo and Redo, the A/B and preset toolbar, and Bypass at the end.
@@ -575,6 +651,18 @@ void MSControlEditor::layoutMainControls(juce::Rectangle<int> area)
     auto panCaption = pan.caption.getBounds();
     pan.caption.setBounds(panCaption.removeFromLeft(PAN_CAPTION_WIDTH));
     panLaw.choice.setBounds(panCaption);
+}
+
+/// Refreshes the controls and advances the meters by the time since the previous frame.
+/// The first frame and long stalls advance the meters by at most MAX_FRAME_SECONDS.
+void MSControlEditor::refreshFrame(const double timestampSeconds)
+{
+    const double elapsed = previousFrameSeconds > 0.0
+        ? std::clamp(timestampSeconds - previousFrameSeconds, 0.0, MAX_FRAME_SECONDS)
+        : 0.0;
+    previousFrameSeconds = timestampSeconds;
+    refresh();
+    updateMeters(elapsed);
 }
 
 /// Toggles Bypass as one local edit, as the Bypass button does.
@@ -630,7 +718,15 @@ void MSControlEditor::updateDimming()
         setDimmed(row.width.slider, monoInput);
     }
     for (juce::Component* control :
-         std::array<juce::Component*, 4> {&pan.control.slider, &pan.caption, &panLaw.choice, &invertRight.button})
+         std::array<juce::Component*, 7> {
+             &pan.control.slider,
+             &pan.caption,
+             &panLaw.choice,
+             &invertRight.button,
+             &sideMeter,
+             &correlationMeter,
+             &widthReadout,
+         })
     {
         setDimmed(*control, monoOutput);
     }

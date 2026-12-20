@@ -6,6 +6,7 @@
 
 #include "dsp/MidSideStrip.h"
 #include "Parameters.h"
+#include "shared/dsp/StereoMoments.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -13,9 +14,20 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <limits>
 
 namespace esgrove::ms_control
 {
+/// The output meter readings since the previous read.
+struct OutputMeters final {
+    /// Highest absolute Mid sample of the output, the half sum of its channels, as a linear amplitude.
+    float midPeak {0.0F};
+    /// Highest absolute Side sample of the output, the half difference of its channels, zero for mono output.
+    float sidePeak {0.0F};
+    /// Latest correlation and Side to Mid width of the output, NaN for mono output or before any reading.
+    plugin_shared::StereoReading stereo {};
+};
+
 /// The MS Control audio processor.
 /// It accepts mono to mono, stereo to stereo, and mono to stereo main buses, and reports zero latency and tail.
 class MSControlProcessor final : public plugin_shared::EditableProcessor
@@ -32,6 +44,9 @@ public:
 
     [[nodiscard]] const juce::String getName() const override;
     [[nodiscard]] const juce::String getProgramName(int index) override;
+    [[nodiscard]] OutputMeters takeOutputMeters() noexcept;
+    void setMeteringEnabled(bool enabled) noexcept;
+
     [[nodiscard]] juce::AudioProcessorParameter* getBypassParameter() const override;
 
     [[nodiscard]] bool acceptsMidi() const override;
@@ -60,6 +75,7 @@ private:
 
     [[nodiscard]] StripTargets currentTargets(bool bypassed) const noexcept;
 
+    void meterOutput(const juce::AudioBuffer<float>& buffer) noexcept;
     void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
 
     /// The Mid/Side processing, owned by the audio thread once prepared.
@@ -100,7 +116,25 @@ private:
     /// Raw band Width trims.
     std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandWidthValues;
 
+    /// Exponentially weighted moments of the output, owned by the audio thread.
+    plugin_shared::CorrelationMoments outputMoments;
+    /// Weight of one sample in the output moments at the prepared sample rate.
+    double momentWeight {plugin_shared::correlationSampleWeight(48'000.0)};
+
+    /// Whether an editor shows the meters. Never serialized.
+    std::atomic<bool> meteringEnabled {false};
+    /// Highest Mid peak since the last read, raised by the audio thread and cleared by the reader.
+    std::atomic<float> midPeak {0.0F};
+    /// Highest Side peak since the last read, raised by the audio thread and cleared by the reader.
+    std::atomic<float> sidePeak {0.0F};
+    /// Latest output correlation, published by the audio thread.
+    std::atomic<float> outputCorrelation {std::numeric_limits<float>::quiet_NaN()};
+    /// Latest output Side to Mid width, published by the audio thread.
+    std::atomic<float> outputWidth {std::numeric_limits<float>::quiet_NaN()};
+
     /// Channels of the main input bus, 1 for the mono layouts, set when the processor is prepared.
     int inputChannels {2};
+    /// Whether the audio thread metered the previous block, so a new metering interval starts from clear moments.
+    bool meteredPreviousBlock {false};
 };
 }  // namespace esgrove::ms_control

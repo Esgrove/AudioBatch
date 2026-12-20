@@ -6,6 +6,7 @@
 #include "dsp/MidSideStrip.h"
 #include "MSControlEditor.h"
 #include "Parameters.h"
+#include "shared/dsp/StereoMoments.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
 
@@ -17,6 +18,8 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <limits>
+#include <span>
 
 namespace esgrove::ms_control
 {
@@ -182,6 +185,8 @@ void MSControlProcessor::changeProgramName(int /*index*/, const juce::String& /*
 void MSControlProcessor::prepareToPlay(const double sampleRate, int /*maximumBlockSize*/)
 {
     inputChannels = getMainBusNumInputChannels();
+    momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
+    meteredPreviousBlock = false;
     strip.setTargets(currentTargets(isOn(bypassValue)));
     strip.prepare(sampleRate);
     setLatencySamples(0);
@@ -206,6 +211,7 @@ void MSControlProcessor::releaseResources() {}
 /// Jumps every control to its current value when the host resets the processing, such as after a seek.
 void MSControlProcessor::reset()
 {
+    meteredPreviousBlock = false;
     strip.setTargets(currentTargets(isOn(bypassValue)));
     strip.reset();
 }
@@ -224,6 +230,34 @@ bool MSControlProcessor::isBusesLayoutSupported(const BusesLayout& layouts) cons
     }
     return output == juce::AudioChannelSet::stereo()
         && (input == juce::AudioChannelSet::mono() || input == juce::AudioChannelSet::stereo());
+}
+
+/// Returns the Mid and Side peaks since the previous read, and the latest correlation and width of the output.
+/// Runs on the message thread and starts the next peak interval at zero.
+/// A raise racing the exchange can drop that one block's peak, which a display refreshed every frame tolerates.
+OutputMeters MSControlProcessor::takeOutputMeters() noexcept
+{
+    return {
+        .midPeak = midPeak.exchange(0.0F, std::memory_order_relaxed),
+        .sidePeak = sidePeak.exchange(0.0F, std::memory_order_relaxed),
+        .stereo = {
+            .correlation = outputCorrelation.load(std::memory_order_relaxed),
+            .width = outputWidth.load(std::memory_order_relaxed),
+        },
+    };
+}
+
+/// Starts or stops metering the output for an editor.
+/// Stopping clears the readings, so the next editor starts without stale values.
+void MSControlProcessor::setMeteringEnabled(const bool enabled) noexcept
+{
+    meteringEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        midPeak.store(0.0F, std::memory_order_relaxed);
+        sidePeak.store(0.0F, std::memory_order_relaxed);
+        outputCorrelation.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+        outputWidth.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+    }
 }
 
 /// Creates MS Control's compact editor, which the host owns.
@@ -275,6 +309,46 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
     const juce::ScopedNoDenormals noDenormals;
     strip.setTargets(currentTargets(bypassed));
     strip.process(buffer, inputChannels);
+    if (meteringEnabled.load(std::memory_order_relaxed)) {
+        meterOutput(buffer);
+    } else {
+        meteredPreviousBlock = false;
+    }
+}
+
+/// Raises the Mid and Side peaks of the output and publishes its correlation and width.
+/// Runs on the audio thread without allocating or locking.
+/// The moments start clear whenever metering starts, so a reopened editor shows no stale reading.
+void MSControlProcessor::meterOutput(const juce::AudioBuffer<float>& buffer) noexcept
+{
+    if (!meteredPreviousBlock) {
+        outputMoments = {};
+        meteredPreviousBlock = true;
+    }
+    const auto samples = static_cast<std::size_t>(buffer.getNumSamples());
+    const bool stereo = buffer.getNumChannels() > 1;
+    const std::span<const float> left(buffer.getReadPointer(0), samples);
+    const std::span<const float> right(buffer.getReadPointer(stereo ? 1 : 0), samples);
+    float mid = 0.0F;
+    float side = 0.0F;
+    for (std::size_t sample = 0; sample < samples; ++sample) {
+        mid = std::max(mid, std::abs((left[sample] + right[sample]) * 0.5F));
+        if (stereo) {
+            side = std::max(side, std::abs((left[sample] - right[sample]) * 0.5F));
+            plugin_shared::accumulateMoments(outputMoments, momentWeight, left[sample], right[sample]);
+        }
+    }
+    if (mid > midPeak.load(std::memory_order_relaxed)) {
+        midPeak.store(mid, std::memory_order_relaxed);
+    }
+    if (side > sidePeak.load(std::memory_order_relaxed)) {
+        sidePeak.store(side, std::memory_order_relaxed);
+    }
+    constexpr float unavailable {std::numeric_limits<float>::quiet_NaN()};
+    const auto reading = stereo ? plugin_shared::readMoments(outputMoments)
+                                : plugin_shared::StereoReading {.correlation = unavailable, .width = unavailable};
+    outputCorrelation.store(reading.correlation, std::memory_order_relaxed);
+    outputWidth.store(reading.width, std::memory_order_relaxed);
 }
 }  // namespace esgrove::ms_control
 
