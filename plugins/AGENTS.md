@@ -70,10 +70,12 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/src/ImageControlEditor.*` composes the controls, the analysis worker, and the OpenGL rendering.
 - `image-control/src/Parameters.*` defines the stable parameter ids, version hints, ranges, defaults, display conversions,
   the crossover ordering rule, and the editor-setting property names.
-  It also holds the plugin's `OptionalRef` alias and the helpers that several areas share.
-- `image-control/src/ProcessingState.*` holds the detached sound snapshots and their versioned XML codec.
-  `image-control/src/ParameterHistory.*` holds the local undo history,
-  and `image-control/src/UserPresets.*` the user preset library.
+  It also holds the helpers that several areas share,
+  and re-exports the `OptionalRef` alias of `shared/ParameterSupport.h`.
+- `image-control/src/ProcessingState.*` holds ImageControl's `SoundSchema`
+  and its sound state codecs, which forward to the shared codecs in `shared/state/`.
+  `image-control/src/UserPresets.*` is the shared preset library with that schema and ImageControl's folder.
+  The local undo history is the shared `shared/state/ParameterHistory.*`.
 - `image-control/src/dsp/` holds the filter design, the partitioned convolution, the imager, and the band correlation.
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.

@@ -225,16 +225,19 @@ Run the following commands from `plugins/`.
 ./install.sh
 ```
 
-The build writes Release bundles under `cmake-build-release/` and prints the VST3 path.
-`--print` prints that path without building, `--debug` selects Debug, and `--reuse` skips configuration.
+The build writes the Release bundles of ImageControl and [MS Control](../ms-control/README.md)
+under `cmake-build-release/` and prints both VST3 paths, ImageControl first.
+`--print` prints those paths without building, `--debug` selects Debug, and `--reuse` skips configuration.
 Windows Ninja builds use `cmake-build-ninja-release/` instead.
 See `./build.sh --help` and `./install.sh --help` for other options.
 
-The installer builds and copies the VST3 to `~/Library/Audio/Plug-Ins/VST3` on macOS
-or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation if needed.
-On macOS it also installs the Audio Unit to `~/Library/Audio/Plug-Ins/Components` and refreshes its registry.
+The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins/VST3` on macOS
+or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation once if needed.
+On macOS it also installs the Audio Units to `~/Library/Audio/Plug-Ins/Components` and refreshes their registry.
 Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local bundles before installation.
 `./bump-version.sh` bumps the C++ and Rust plugin versions, or only one of them with `--cpp` or `--rust`.
+MS Control releases on its own version, which `--ms-control` bumps alone.
+The packaging scripts below build one installer per plugin, or only ImageControl's with `--plugin image-control`.
 For distribution on macOS, `./package-macos.sh` builds `../dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),
@@ -246,7 +249,7 @@ or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
 built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
 The third-party notices go into the `licenses` folder beside its uninstaller.
 `./build.sh --validate` validates the built VST3 with pluginval, without installing the plugin.
-`./install.sh --validate` validates the installed VST3 and, on macOS, the registered Audio Unit with auval.
+`./install.sh --validate` validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 Both use pluginval from `PATH` when available.
 Otherwise they fetch and build the pinned version in the repository's `.deps/` directory and reuse it on later runs.
 This needs Git, the build toolchain, and network access for missing dependencies,
@@ -294,9 +297,10 @@ Detector controls and clean direct-processing cases are separate from verified `
 Diagnostics are retained under `cmake-build-mac-rtsan/realtime-artifacts/`. No plugin is installed.
 Offline kernel design is intentionally outside the checked boundary,
 and passing checks do not establish audio deadlines.
-`./sanitize.sh --fuzz` builds the libFuzzer harness of the sound, comparison, and preset
-provenance state codecs with Homebrew LLVM, AddressSanitizer, and UndefinedBehaviorSanitizer,
-replays its committed corpus, and fuzzes it for 60 seconds, or `--seconds <count>`.
+`./sanitize.sh --fuzz` builds the libFuzzer harnesses of both plugins' state codecs,
+for sound, comparison, and preset provenance,
+with Homebrew LLVM, AddressSanitizer, and UndefinedBehaviorSanitizer.
+It replays their committed corpora and fuzzes each for 60 seconds, or `--seconds <count>`.
 Each sanitizer uses a separate build directory and does not build the AudioBatch applications.
 Lint also checks RTSan-only sources when their instrumented compilation database exists,
 and otherwise reports that those probes need `./sanitize.sh --realtime` first.

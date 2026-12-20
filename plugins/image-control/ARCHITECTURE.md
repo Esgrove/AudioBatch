@@ -26,7 +26,8 @@ This document explains ownership, signal flow, concurrency, and the numerical co
   `ImageControlAUv3_Standalone` embeds `ImageControlAUv3_AUv3`, the sandboxed app extension,
   and its framework, all signed ad hoc by Xcode with JUCE-generated entitlements.
   Its plugin code `Egi3` differs from the AUv2 `Egic`, because hosts cannot tell apart two components with the same codes.
-- `ImageControlAssets` embeds the Roboto fonts from the repository's shared `assets/` directory.
+- `PluginFonts` embeds the Roboto fonts from the repository's shared `assets/` directory for both plugins,
+  and `ImageControlAssets` embeds the GLSL shaders.
 - `ImageControlTests` links the real plugin shared code into a GoogleTest executable.
   `ImageControlBenchmark` measures the processor and display CPU workloads.
   `ImageControlPresetWriter` hosts installed formats to prepare the format-comparison benchmark's chain presets.
@@ -36,7 +37,9 @@ The code is divided by responsibility rather than by plugin format:
 - [`ImageControlProcessor.*`](src/ImageControlProcessor.h) owns the host-facing lifecycle, parameter state,
   analyzer tap, correlation monitoring control, and state synchronization.
 - [`Parameters.*`](src/Parameters.h) defines stable parameter IDs, version hints, ranges, defaults,
-  display conversions, finite-value parsing, crossover ordering, and editor-setting property names.
+  display conversions, crossover ordering, and editor-setting property names.
+  The finite-value parameter class and its parsing are the shared `FiniteParameter` in
+  [`../shared/ParameterSupport.h`](../shared/ParameterSupport.h).
 - [`dsp/`](src/dsp/MultibandImager.h) contains filter design, partitioned convolution, imaging, and band correlation.
 - [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the audio-to-editor SPSC queue and spatial spectral analysis.
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
@@ -120,7 +123,8 @@ Host parameters are sampled by block.
 Gain, Width, Recover, Pan, Solo, and Delta glides start at the first sample of the block that changed them,
 even when that block begins partway through a convolution partition,
 so their timing does not depend on how the host splits its blocks.
-[`SmoothedGain`](src/dsp/SmoothedGain.h) delays the glide by the samples already buffered in the partition.
+The shared [`SmoothedGain`](../shared/dsp/SmoothedGain.h)
+delays the glide by the samples already buffered in the partition.
 Crossover changes take effect at partition boundaries.
 The plugin does not implement a separate sample-accurate VST3 parameter-queue engine.
 
@@ -145,7 +149,8 @@ so `tests/fuzz/SoundStateFuzzer.cpp` fuzzes the sound, comparison, and provenanc
 It requires every accepted state to serialize and parse again to the same values.
 Solo, Delta, and Bypass remain live audition controls. Editor settings, including Link, stay outside sound snapshots.
 
-`ParameterHistory.*` belongs to the processor, survives editor replacement, and is never serialized.
+The shared `../shared/state/ParameterHistory.*` belongs to the processor, survives editor replacement,
+and is never serialized.
 Explicit local transactions capture only touched parameters before their writes.
 The shared `../shared/ui/HistoryAttachments.*` separates user writes from parameter-to-control synchronization.
 Linked controls and two-crossover spectrogram drags nest their boundaries into one logical transaction.
@@ -164,7 +169,8 @@ Legacy states initialize both slots from the restored sound and select A.
 Bulk recall retains ordinary parameter-by-parameter host update and smoothing semantics,
 not a sample-atomic audio transaction.
 
-`UserPresets.*` owns a separate per-user library, shared by plugin formats and instances.
+`UserPresets.*` is the shared `../shared/state/PresetLibrary.*` with ImageControl's schema and folder.
+It owns a separate per-user library, shared by plugin formats and instances.
 The sandboxed AUv3 resolves the same location inside its extension container, so it has its own library.
 Each versioned file contains one sound snapshot and preset metadata, not a host-state blob.
 Library operations validate names and content, serialize cooperating writers,
@@ -648,7 +654,7 @@ Otherwise all ranges move to the second line together, keeping the slider rows a
 Resizing and live range changes update that shared layout without committing numeric drafts.
 Band names use embedded Roboto SemiBold at 16 logical units, with zero-border headings aligned to the slider labels.
 Solo fits 16-unit artwork inside its unchanged 20-unit hit and focus target.
-`ImageControlLookAndFeel.h` centralizes surface radii,
+The `corner_radius` constants of `../shared/ui/PluginLookAndFeel.h` centralize surface radii,
 including the 8-unit panels and 6-unit plot mask shared by the CPU cutout and GPU composite.
 The independent `BandCorrelationMeter` components occupy columns aligned with those strips.
 The optional `StereoHistoryLane` row below them uses the same columns.

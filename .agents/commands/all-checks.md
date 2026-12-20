@@ -39,7 +39,7 @@ and the fixes and reporting below apply the same way.
 
 Accept these scope selectors, case-insensitively:
 
-- `all`, or no scope: the whole repository, including both applications, ImageControl, and shared tooling.
+- `all`, or no scope: the whole repository, including both applications, the plugins, and shared tooling.
 - `audiobatch`: both `cpp/` and `rust/`, plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific work.
 - `cpp`: the C++ application and shared support that affects it.
@@ -49,7 +49,8 @@ Accept these scope selectors, case-insensitively:
 
 Read root `AGENTS.md`, the selected projects' instructions and architecture documents,
 and their verification scripts and relevant `.github/workflows/` files before running commands.
-For ImageControl, read its `AGENTS.md`, `README.md`, and `ARCHITECTURE.md` and the applicable `.agents/rules/` files.
+For the plugins, read `plugins/AGENTS.md`, the `README.md` and `ARCHITECTURE.md` of `plugins/image-control/`
+and `plugins/ms-control/`, and the applicable `.agents/rules/` files.
 The current scripts and workflows are authoritative if this checklist becomes stale.
 Support only macOS and Windows. Run each project's commands from its own directory.
 
@@ -201,13 +202,13 @@ The parity runner copies normalization inputs, isolates storage, and uses `--del
 Do not use `scripts/snapshot.sh` as a substitute. Its normalization mode has system-trash side effects.
 Do not relax tolerances or update goldens, checksums, or input identities to make failures pass.
 
-## ImageControl plugin
+## ImageControl and MS Control plugins
 
 From `plugins/`, run for both `Debug` and `Release`:
 
 1. `./build.sh --test --build-type <type>`.
 2. `cmake -S . -B cmake-build-<type-lowercase> -DAUDIOBATCH_PLUGINVAL=ON`.
-3. `cmake --build cmake-build-<type-lowercase> --config <type> --target ImageControl_pluginval`.
+3. `cmake --build cmake-build-<type-lowercase> --config <type> --target ImageControl_pluginval MSControl_pluginval`.
 
 Use the actual Ninja build directory on Windows if selected, rather than mixing CMake generators.
 The explicit pluginval target uses the pinned validator, unlike a potentially different executable on `PATH`.

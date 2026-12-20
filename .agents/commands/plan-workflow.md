@@ -25,7 +25,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   with matching behavior, presentation, settings, and tests,
   unless the user explicitly names only one version.
   Do not infer single-version scope from the open file or the most recent discussion.
-- Keep ImageControl work in `plugins/` separate from the application parity rules.
+- Keep ImageControl and MS Control work in `plugins/` separate from the application parity rules.
 - Plan for macOS and Windows only, as `AGENTS.md` defines the platform scope.
 - Where both applications produce results, plan shared, independent expectations and cross-implementation tests,
   such as the shared `fixtures/`, `tests/cli_integration.py`, `tests/gui_controls.json`, and the parity workflow.

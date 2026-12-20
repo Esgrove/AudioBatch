@@ -38,9 +38,10 @@ Do not edit another project just because a shared formatting script checks it.
 Read root `AGENTS.md` and record `git status --short` before edits.
 For selected application code, read its `AGENTS.md` and `ARCHITECTURE.md`.
 For Rust, also read the C++ prose, naming, and documentation rules that Rust explicitly inherits.
-For C++ and ImageControl, read `.agents/rules/code-organization.md` and `.agents/rules/comments.md`.
-For ImageControl, read its `AGENTS.md`, `README.md`, and `ARCHITECTURE.md`.
-Apply its own namespace and branding, not AudioBatch application-specific names or parity requirements.
+For C++ and the plugins, read `.agents/rules/code-organization.md` and `.agents/rules/comments.md`.
+For the plugins, read `plugins/AGENTS.md`, and the `README.md`
+and `ARCHITECTURE.md` of `plugins/image-control/` and `plugins/ms-control/`.
+Apply their own namespaces and branding, not AudioBatch application-specific names or parity requirements.
 For Rust GUI architecture, ownership, API, or test decisions, load the GPUI Kit coding skill when available.
 Do not redesign screens. If a requested cleanup changes presentation or interaction,
 load the design guides too and treat that work as a separate, explicitly justified change.

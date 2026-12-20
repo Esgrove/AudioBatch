@@ -17,7 +17,7 @@ Default to reviewing the current first-party code across the whole repository, n
 Do not infer a narrower scope from an open file, current directory, or recent conversation about one implementation.
 Accept these scope selectors, case-insensitively:
 
-- `all`, or no selector: both applications, ImageControl, and all first-party shared support and configuration.
+- `all`, or no selector: both applications, the plugins, and all first-party shared support and configuration.
 - `audiobatch`: both applications in `cpp/` and `rust/`, including shared fixtures, test plugin, assets,
   root scripts, executable contracts, and relevant CI. Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
@@ -46,9 +46,10 @@ Do not interpolate arbitrary command arguments into shell commands.
 2. For `cpp`, read `cpp/AGENTS.md`, `cpp/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
 3. For `rust`, read `rust/AGENTS.md` and `rust/ARCHITECTURE.md`.
    Read the C++ instructions where Rust explicitly inherits prose, naming, and documentation conventions.
-4. For ImageControl, read `plugins/AGENTS.md`, `plugins/image-control/README.md`,
-   `plugins/image-control/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
-   Do not impose AudioBatch branding or application parity on this plugin.
+4. For the plugins, read `plugins/AGENTS.md`, the `README.md`
+   and `ARCHITECTURE.md` of `plugins/image-control/` and `plugins/ms-control/`,
+   and applicable `.agents/rules/` files.
+   Do not impose AudioBatch branding or application parity on these plugins.
 5. Load the GPUI Kit coding skill before reviewing Rust GUI architecture, ownership, API, or testing decisions.
    Load its design guides too when assessing layout, interaction, or interface copy, if those skills are available.
    When another skill exists for a framework or domain in the selected scope, load it before judging that code.
@@ -100,7 +101,10 @@ Do not invoke specialized Bugbot or security-review agents unless the user expli
 - ImageControl's own DSP and state contracts, including neutral transparency, crossover ordering,
   stable parameter ids and version hints, parameter automation and smoothing, latency and tail reporting,
   saved-state compatibility, presets, undo/A-B state, and analyzer handoff.
-  Apply these only when ImageControl is selected.
+  MS Control's own contracts: zero latency and tail, bit-exact neutral output for every layout,
+  glides from the block that changed a control, the mono-to-stereo layout, and its schema-versioned state.
+  Shared code under `plugins/shared/` must keep both plugins' contracts.
+  Apply these only when the plugins are selected.
 - CLI argument handling, exit codes, and error reporting,
   and panics, `unwrap`, ignored errors, or unchecked results in production code.
 - Test independence and failure visibility, immutable recording inputs, fixture provenance,
