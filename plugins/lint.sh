@@ -6,7 +6,7 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$DIR/common.sh"
 ROOT="$REPO_ROOT"
 
-# Lints the ImageControl sources and tests with clang-tidy,
+# Lints the ImageControl and MS Control sources, their shared code, and their tests with clang-tidy,
 # using the AudioBatch C++ configuration and the compile database of the Debug build in cmake-build-debug/.
 # Builds the unit tests and benchmark of the Debug build first, which configures it when it is missing,
 # regenerates its compile database when the CMake files changed, and generates the JUCE headers clang-tidy needs.
@@ -16,7 +16,7 @@ ROOT="$REPO_ROOT"
 
 USAGE="Usage: $0 [OPTIONS] [-- CLANG_TIDY_ARGS...]
 
-Lint the ImageControl sources and tests with clang-tidy.
+Lint the ImageControl and MS Control sources, their shared code, and their tests with clang-tidy.
 
 OPTIONS: All options are optional
     -h | --help
@@ -138,10 +138,10 @@ list_changed_files() {
 changed_sources() {
     while IFS= read -r path; do
         case "$path" in
-            plugins/image-control/src/*.cpp | plugins/image-control/benchmarks/*.cpp | plugins/image-control/tests/*.cpp)
+            plugins/image-control/src/*.cpp | plugins/image-control/benchmarks/*.cpp | plugins/image-control/tests/*.cpp |                 plugins/shared/*.cpp | plugins/ms-control/src/*.cpp | plugins/ms-control/tests/*.cpp)
                 echo "$ROOT/$path"
                 ;;
-            plugins/image-control/src/*.h | plugins/image-control/benchmarks/*.h | plugins/image-control/tests/*.h)
+            plugins/image-control/src/*.h | plugins/image-control/benchmarks/*.h | plugins/image-control/tests/*.h |                 plugins/shared/*.h | plugins/ms-control/src/*.h | plugins/ms-control/tests/*.h)
                 if [ -f "$ROOT/${path%.h}.cpp" ]; then
                     echo "$ROOT/${path%.h}.cpp"
                 fi
@@ -153,7 +153,13 @@ changed_sources() {
 # Prints the absolute paths of the sources to lint, one per line, sorted and without duplicates.
 collect_sources() {
     if [ "$FILE_SELECTION" = "all" ]; then
-        find "$DIR/image-control/src" "$DIR/image-control/benchmarks" "$DIR/image-control/tests" -type f -name "*.cpp" | sort
+        local directories=("$DIR/image-control/src" "$DIR/image-control/benchmarks" "$DIR/image-control/tests" "$DIR/shared")
+        for directory in "$DIR/ms-control/src" "$DIR/ms-control/tests"; do
+            if [ -d "$directory" ]; then
+                directories+=("$directory")
+            fi
+        done
+        find "${directories[@]}" -type f -name "*.cpp" | sort
     else
         list_changed_files | changed_sources | sort -u
     fi
@@ -253,7 +259,7 @@ prepare_lint_sources() {
                     print_yellow "Skipping RTSan-only RealtimeTests.cpp: no instrumented database. Prepare it with ./sanitize.sh --realtime."
                 fi
                 ;;
-            "$DIR/image-control/tests/"*)
+            "$DIR/image-control/tests/"* | "$DIR/ms-control/tests/"*)
                 TEST_SOURCES+=("$source")
                 ;;
             *)

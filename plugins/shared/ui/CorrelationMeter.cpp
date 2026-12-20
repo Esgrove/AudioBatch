@@ -3,6 +3,7 @@
 
 #include "shared/ui/CorrelationMeter.h"
 
+#include "shared/ParameterSupport.h"
 #include "shared/ui/PluginLookAndFeel.h"
 
 #include <algorithm>
