@@ -25,14 +25,14 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   with matching behavior, presentation, settings, and tests,
   unless the user explicitly names only one version.
   Do not infer single-version scope from the open file or the most recent discussion.
-- Keep ImageControl work in `image-control-plugin/` separate from the application parity rules.
+- Keep ImageControl work in `plugins/` separate from the application parity rules.
 - Plan for macOS and Windows only, as `AGENTS.md` defines the platform scope.
 - Where both applications produce results, plan shared, independent expectations and cross-implementation tests,
   such as the shared `fixtures/`, `tests/cli_integration.py`, `tests/gui_controls.json`, and the parity workflow.
   Do not plan implementation-specific expected values or widened tolerances to make divergent results pass.
 - Read the agent instructions of every touched project before planning its changes:
   root `AGENTS.md`, `cpp/AGENTS.md`, `rust/AGENTS.md`,
-  and `image-control-plugin/AGENTS.md`.
+  and `plugins/AGENTS.md`.
 
 ## Task and commit structure
 
@@ -71,7 +71,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   rather than deferring all validation to the end.
 - Prefer fast scoped checks run from each project's own directory,
   such as `cpp/test.sh --unit`, `rust/test.sh --unit` or `cargo test -p <package>`,
-  and `image-control-plugin/build.sh --test`.
+  and `plugins/build.sh --test`.
 - After every code change, and before the manual guideline checks,
   run `rsorder --fix` on touched Rust code, then `slb --fix` on every touched file.
 - Check touched shell scripts with shfmt and `shellcheck -x`,

@@ -183,7 +183,7 @@ parse_project_arguments() {
             -h | --help)
                 case "$PROJECT_SCOPE" in
                     all) print_usage_and_exit 0 ;;
-                    image-control) "$REPO_ROOT/image-control-plugin/$script" --help ;;
+                    image-control) "$REPO_ROOT/plugins/$script" --help ;;
                     *) "$REPO_ROOT/$PROJECT_SCOPE/$script" "$@" ;;
                 esac
                 exit 0

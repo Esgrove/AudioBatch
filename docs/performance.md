@@ -527,7 +527,7 @@ Measured entry points reject development, unoptimized, or non-native builds.
 Run these macOS commands from the repository root:
 
 ```shell
-(cd image-control-plugin && \
+(cd plugins && \
   cmake -S . -B cmake-build-release -DCMAKE_BUILD_TYPE=Release \
     -DAUDIOBATCH_NATIVE_CPU=ON -DAUDIOBATCH_LTO=ON -DIMAGE_CONTROL_BUILD_TESTS=ON && \
   cmake --build cmake-build-release --config Release --target ImageControlRenderBenchmark ImageControl_VST3)
@@ -535,10 +535,10 @@ cargo build --release -p image-control-plugin-rs --features render-benchmark \
   --lib --example render_benchmark --example editor_benchmark
 cargo run --release -p image-control-xtask -- bundle image-control-plugin-rs \
   --release --no-build --format vst3
-cpp="$PWD/image-control-plugin/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
+cpp="$PWD/plugins/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
 rust="$PWD/rust/target/release/examples/render_benchmark"
-evidence="$PWD/image-control-plugin/rust/target"
-uv run --script image-control-plugin/benchmarks/render_benchmark.py \
+evidence="$PWD/plugins/image-control/rust/target"
+uv run --script plugins/image-control/benchmarks/render_benchmark.py \
   --cpp "$cpp" --rust "$rust" --no-build --artifacts "$evidence/render-new" \
   --runs 3 --frames 240 --warmup 32 --size 1280x720 --size 2560x1440 \
   --scale 1 --mode particles --mode solid --particles 4096 --particles 16384
@@ -546,7 +546,7 @@ rust/target/release/examples/editor_benchmark \
   --bundle "$PWD/rust/target/bundled/ImageControl RS.vst3" \
   --seconds 6 --warmup 2 --width 1000 --height 764 --case default \
   --report "$evidence/editor-rust-new.json"
-uv run --script image-control-plugin/benchmarks/render_compare.py \
+uv run --script plugins/image-control/benchmarks/render_compare.py \
   --compare "$evidence/render-baseline" --compare "$evidence/render-new" \
   --artifacts "$evidence/render-comparison-new"
 ```

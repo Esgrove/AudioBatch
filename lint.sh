@@ -14,7 +14,7 @@ Rust runs cargo clippy with --all-targets, applying fixes with --fix --allow-dir
 Name a project to lint only that one.
 
 The options are passed to the lint script of each project.
-See cpp/lint.sh --help, rust/lint.sh --help, and image-control-plugin/lint.sh --help for them.
+See cpp/lint.sh --help, rust/lint.sh --help, and plugins/lint.sh --help for them.
 Linting all projects accepts only the options all the scripts have, such as --check and --verbose.
 
 OPTIONS: All options are optional
@@ -42,8 +42,8 @@ lint_projects() {
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return
     fi
-    print_magenta "Running image-control-plugin/lint.sh ${PROJECT_ARGUMENTS[*]}"
-    "$REPO_ROOT/image-control-plugin/lint.sh" "${PROJECT_ARGUMENTS[@]}"
+    print_magenta "Running plugins/lint.sh ${PROJECT_ARGUMENTS[*]}"
+    "$REPO_ROOT/plugins/lint.sh" "${PROJECT_ARGUMENTS[@]}"
 }
 
 lint_projects "$@"

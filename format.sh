@@ -15,7 +15,7 @@ Without a project name, format tracked and non-ignored new JSON files with jq us
 Name a project to format only that one.
 
 The options are passed to the format script of each project.
-See cpp/format.sh --help, rust/format.sh --help, and image-control-plugin/format.sh --help for them.
+See cpp/format.sh --help, rust/format.sh --help, and plugins/format.sh --help for them.
 
 OPTIONS: All options are optional
     -h | --help
@@ -100,10 +100,10 @@ format_prose() {
     if command -v slb > /dev/null 2>&1; then
         if [ "$check" = true ]; then
             print_magenta "Checking root prose..."
-            slb --exclude cpp --exclude rust --exclude image-control-plugin --quiet "$REPO_ROOT"
+            slb --exclude cpp --exclude rust --exclude plugins --quiet "$REPO_ROOT"
         else
             print_magenta "Formatting root prose..."
-            slb --exclude cpp --exclude rust --exclude image-control-plugin --fix "$REPO_ROOT"
+            slb --exclude cpp --exclude rust --exclude plugins --fix "$REPO_ROOT"
         fi
     fi
 }
@@ -140,8 +140,8 @@ format_projects() {
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return
     fi
-    print_magenta "Running image-control-plugin/format.sh ${PROJECT_ARGUMENTS[*]}"
-    "$REPO_ROOT/image-control-plugin/format.sh" "${PROJECT_ARGUMENTS[@]}"
+    print_magenta "Running plugins/format.sh ${PROJECT_ARGUMENTS[*]}"
+    "$REPO_ROOT/plugins/format.sh" "${PROJECT_ARGUMENTS[@]}"
     if [ "$PROJECT_SCOPE" = image-control ]; then
         return
     fi

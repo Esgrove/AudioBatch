@@ -53,8 +53,8 @@ package_projects() {
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return
     fi
-    print_magenta "Running image-control-plugin/package-windows.sh ${PROJECT_ARGUMENTS[*]}"
-    "$REPO_ROOT/image-control-plugin/package-windows.sh" "${PROJECT_ARGUMENTS[@]}"
+    print_magenta "Running plugins/package-windows.sh ${PROJECT_ARGUMENTS[*]}"
+    "$REPO_ROOT/plugins/package-windows.sh" "${PROJECT_ARGUMENTS[@]}"
 }
 
 package_projects "$@"

@@ -778,7 +778,7 @@ priority = 3
 scopes = ["imagecontrol"]
 locks = ["image-control-debug"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--test", "--build-type", "Debug"], cwd = "image-control-plugin" }]
+commands = [{ argv = ["bash", "build.sh", "--test", "--build-type", "Debug"], cwd = "plugins" }]
 
 [tasks.image-control-release]
 label = "ImageControl Release build, tests, and pluginval"
@@ -786,7 +786,7 @@ priority = 3
 scopes = ["imagecontrol"]
 locks = ["image-control-release"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--test", "--validate", "--build-type", "Release"], cwd = "image-control-plugin" }]
+commands = [{ argv = ["bash", "build.sh", "--test", "--validate", "--build-type", "Release"], cwd = "plugins" }]
 
 [tasks.image-control-sanitizers]
 label = "ImageControl sanitizers"
@@ -796,9 +796,9 @@ platforms = ["macos"]
 locks = ["image-control-sanitizers"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 commands = [
-  { argv = ["bash", "sanitize.sh"], cwd = "image-control-plugin" },
-  { argv = ["bash", "sanitize.sh", "--thread"], cwd = "image-control-plugin" },
-  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "image-control-plugin" },
+  { argv = ["bash", "sanitize.sh"], cwd = "plugins" },
+  { argv = ["bash", "sanitize.sh", "--thread"], cwd = "plugins" },
+  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "plugins" },
 ]
 
 [tasks.image-control-coverage]
@@ -808,7 +808,7 @@ scopes = ["imagecontrol"]
 platforms = ["macos"]
 locks = ["image-control-coverage"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "image-control-plugin" }]
+commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "plugins" }]
 
 [tasks.image-control-rust-lint]
 label = "ImageControl RS formatting and lints"
@@ -817,8 +817,8 @@ scopes = ["imagecontrol"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [
-  { argv = ["bash", "format.sh", "--check"], cwd = "image-control-plugin/rust" },
-  { argv = ["bash", "lint.sh", "--check"], cwd = "image-control-plugin/rust" },
+  { argv = ["bash", "format.sh", "--check"], cwd = "plugins/image-control/rust" },
+  { argv = ["bash", "lint.sh", "--check"], cwd = "plugins/image-control/rust" },
 ]
 
 [tasks.image-control-rust-test]
@@ -827,4 +827,4 @@ priority = 4
 scopes = ["imagecontrol"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [{ argv = ["bash", "test.sh"], cwd = "image-control-plugin/rust" }]
+commands = [{ argv = ["bash", "test.sh"], cwd = "plugins/image-control/rust" }]

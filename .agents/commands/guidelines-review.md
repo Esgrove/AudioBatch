@@ -22,7 +22,7 @@ Accept these scope selectors, case-insensitively:
   Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared support relevant to it.
 - `rust`: the Rust application and shared support relevant to it.
-- `imagecontrol`, `image-control`, `image-control-plugin`, or `imagecontrol plugin`: `image-control-plugin/`
+- `imagecontrol`, `image-control`, `plugins`, or `imagecontrol plugin`: `plugins/`
   and the shared C++ configuration, assets, helpers, and tests relevant to it.
 
 An explicit file or directory narrows that scope.

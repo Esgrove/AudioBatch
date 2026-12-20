@@ -8,8 +8,8 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
 
 Install the CLIs, GUI apps, and shell completions of the C++ and Rust projects with their own install.sh scripts.
-The C++ and Rust ImageControl plugins are installed with image-control-plugin/install.sh
-and image-control-plugin/rust/install.sh, after the applications.
+The C++ and Rust ImageControl plugins are installed with plugins/install.sh
+and plugins/image-control/rust/install.sh, after the applications.
 Name cpp or rust to install only that application, or image-control to install both plugins.
 
 The options are passed to the install script of each project.
@@ -18,7 +18,7 @@ Installing both projects accepts only the options both scripts have, such as --c
 Use -c or --clean to delete the C++ release CMake build directory before rebuilding.
 Rust build artifacts are not cleaned. Use -l or --cli-only to install only the CLIs.
 Only -z/--notarize and -v/--verbose are also passed to the C++ ImageControl plugin installer.
-Run image-control-plugin/install.sh or image-control-plugin/rust/install.sh directly for their other options.
+Run plugins/install.sh or plugins/image-control/rust/install.sh directly for their other options.
 
 OPTIONS: All options are optional
     -h | --help
@@ -75,10 +75,10 @@ install_projects() {
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return
     fi
-    print_magenta "Running image-control-plugin/install.sh ${PLUGIN_INSTALL_ARGUMENTS[*]}"
-    "$REPO_ROOT/image-control-plugin/install.sh" "${PLUGIN_INSTALL_ARGUMENTS[@]}"
-    print_magenta "Running image-control-plugin/rust/install.sh"
-    "$REPO_ROOT/image-control-plugin/rust/install.sh"
+    print_magenta "Running plugins/install.sh ${PLUGIN_INSTALL_ARGUMENTS[*]}"
+    "$REPO_ROOT/plugins/install.sh" "${PLUGIN_INSTALL_ARGUMENTS[@]}"
+    print_magenta "Running plugins/image-control/rust/install.sh"
+    "$REPO_ROOT/plugins/image-control/rust/install.sh"
 }
 
 install_projects "$@"

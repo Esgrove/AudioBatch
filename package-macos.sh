@@ -57,8 +57,8 @@ package_projects() {
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return
     fi
-    print_magenta "Running image-control-plugin/package-macos.sh ${PROJECT_ARGUMENTS[*]}"
-    "$REPO_ROOT/image-control-plugin/package-macos.sh" "${PROJECT_ARGUMENTS[@]}"
+    print_magenta "Running plugins/package-macos.sh ${PROJECT_ARGUMENTS[*]}"
+    "$REPO_ROOT/plugins/package-macos.sh" "${PROJECT_ARGUMENTS[@]}"
 }
 
 package_projects "$@"

@@ -48,7 +48,7 @@
 /cpp/cmake-build*
 /test-plugin/build/
 /test-plugin/cmake-build*
-/image-control-plugin/cmake-build*
+/plugins/cmake-build*
 # Dependencies shared by the plugin builds, such as pluginval
 /.deps
 
@@ -58,7 +58,7 @@
 /cpp/screenshots/
 /cpp/fuzz-artifacts/
 /cpp/fuzz-scratch/
-/image-control-plugin/test-signals/output/
+/plugins/image-control/test-signals/output/
 
 # Allow checked-in workspace settings for shared CMake/IntelliSense config.
 !/.vscode/

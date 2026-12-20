@@ -15,7 +15,7 @@ and review what they change. The prek hooks run them again on commit.
 Split independent changes into separate commits.
 Keep changes that form one coherent feature or fix together.
 Stage only the files or hunks for the logical unit being committed, using explicit paths such as `git add cpp`,
-`git add rust`, or `git add image-control-plugin`, never `git add -A`, `git add .`, or `git commit -a`.
+`git add rust`, or `git add plugins`, never `git add -A`, `git add .`, or `git commit -a`.
 Verify the staged diff before creating its commit.
 Repeat for each remaining unit.
 

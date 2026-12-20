@@ -22,7 +22,7 @@ Accept these scope selectors, case-insensitively:
   root scripts, executable contracts, and relevant CI. Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
 - `rust`: the Rust application and shared code, configuration, tests, and workflows that affect it.
-- `imagecontrol`, `image-control`, `image-control-plugin`, or `imagecontrol plugin`: `image-control-plugin/`
+- `imagecontrol`, `image-control`, `plugins`, or `imagecontrol plugin`: `plugins/`
   and the JUCE integration, shared C++ configuration, assets, helpers, and workflows it depends on.
 
 Shared support is in scope only where it affects the selected project.
@@ -46,8 +46,8 @@ Do not interpolate arbitrary command arguments into shell commands.
 2. For `cpp`, read `cpp/AGENTS.md`, `cpp/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
 3. For `rust`, read `rust/AGENTS.md` and `rust/ARCHITECTURE.md`.
    Read the C++ instructions where Rust explicitly inherits prose, naming, and documentation conventions.
-4. For ImageControl, read `image-control-plugin/AGENTS.md`, `image-control-plugin/README.md`,
-   `image-control-plugin/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
+4. For ImageControl, read `plugins/AGENTS.md`, `plugins/image-control/README.md`,
+   `plugins/image-control/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
    Do not impose AudioBatch branding or application parity on this plugin.
 5. Load the GPUI Kit coding skill before reviewing Rust GUI architecture, ownership, API, or testing decisions.
    Load its design guides too when assessing layout, interaction, or interface copy, if those skills are available.

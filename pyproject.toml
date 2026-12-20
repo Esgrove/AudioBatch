@@ -88,4 +88,4 @@ exclude = ["cpp/JUCE"]
 
 [tool.ty.environment]
 # The scripts import sibling modules from their own directory, which Python adds to the import path when it runs them.
-extra-paths = ["image-control-plugin/benchmarks", "rust/scripts"]
+extra-paths = ["plugins/image-control/benchmarks", "rust/scripts"]

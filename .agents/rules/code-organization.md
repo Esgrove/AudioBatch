@@ -1,26 +1,26 @@
 ---
 description: Declaration order and file organization of the C++ sources
 trigger: glob
-globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, image-control-plugin/src/**, image-control-plugin/tests/**, image-control-plugin/benchmarks/**
+globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, plugins/image-control/src/**, plugins/image-control/tests/**, plugins/image-control/benchmarks/**
 paths:
   - "cpp/src/**"
   - "cpp/tests/**"
   - "test-plugin/src/**"
-  - "image-control-plugin/src/**"
-  - "image-control-plugin/tests/**"
-  - "image-control-plugin/benchmarks/**"
+  - "plugins/image-control/src/**"
+  - "plugins/image-control/tests/**"
+  - "plugins/image-control/benchmarks/**"
 alwaysApply: false
 ---
 
 # Code organization
 
 These rules apply to every C++ source and header under `cpp/src/`, `cpp/tests/`, and `test-plugin/src/`,
-and under `image-control-plugin/src/`, `image-control-plugin/tests/`, and `image-control-plugin/benchmarks/`
+and under `plugins/image-control/src/`, `plugins/image-control/tests/`, and `plugins/image-control/benchmarks/`
 for the ImageControl plugin.
-Paths below are relative to the project being changed, `cpp/` or `image-control-plugin/`,
+Paths below are relative to the project being changed, `cpp/` or `plugins/`,
 and `AGENTS.md` means that project's `AGENTS.md`.
 Where the plugin uses its own names, such as its namespace and its `OptionalRef` alias,
-`image-control-plugin/AGENTS.md` states them.
+`plugins/AGENTS.md` states them.
 
 ## Declaration order
 

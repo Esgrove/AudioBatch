@@ -9,8 +9,8 @@ This repository holds two versions of it side by side, each with its own agent i
 
 Each version also has an `ARCHITECTURE.md`, [`cpp/ARCHITECTURE.md`](cpp/ARCHITECTURE.md) and [`rust/ARCHITECTURE.md`](rust/ARCHITECTURE.md),
 which explains how its parts work together.
-The ImageControl plugin in `image-control-plugin/` is a separate C++ project with its own instructions.
-Read [`image-control-plugin/AGENTS.md`](image-control-plugin/AGENTS.md) before changing anything under it.
+The ImageControl plugin in `plugins/` is a separate C++ project with its own instructions.
+Read [`plugins/AGENTS.md`](plugins/AGENTS.md) before changing anything under it.
 
 ## Planning
 
@@ -66,31 +66,31 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
 - `assets/` holds the icons and fonts that both applications bundle.
 - `common.sh` holds the shell helpers shared by the scripts of all three projects,
   such as platform detection and colored output.
-  `cpp/common.sh`, `rust/common.sh`, and `image-control-plugin/common.sh` source it
+  `cpp/common.sh`, `rust/common.sh`, and `plugins/common.sh` source it
   and add their project specific parts.
 - `build.sh`, `install.sh`, `format.sh`, and `lint.sh` run the scripts of the same name in both applications,
   or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
  Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the ImageControl script after both applications.
- `install.sh` then runs `image-control-plugin/rust/install.sh`, including with `--cli-only`.
+ `install.sh` then runs `plugins/image-control/rust/install.sh`, including with `--cli-only`.
  An `image-control` first argument runs only the plugin scripts, both C++ and Rust for `install.sh`.
  `install.sh image-control` does not forward root installer options,
- so run `image-control-plugin/install.sh` or `image-control-plugin/rust/install.sh` directly for plugin-specific options.
+ so run `plugins/install.sh` or `plugins/image-control/rust/install.sh` directly for plugin-specific options.
   `format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
   runs ruff on the Python scripts through uv,
   and formats tracked and non-ignored new JSON files with jq using two-space indentation.
   It also checks the GitHub workflows with actionlint when it is installed.
   `lint.sh --check` reports warnings without applying fixes.
 - `package-macos.sh` builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline)
-  into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `image-control-plugin/package-macos.sh`.
+  into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `plugins/package-macos.sh`.
   Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
   with optional Developer ID `--sign` and `--notarize` modes, while local `build.sh` and `install.sh` remain `native`.
   Every app, CLI, and plugin bundle gets a generated `THIRD-PARTY-NOTICES.txt` from the notices helpers in `common.sh`.
   The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature and jq,
   configured by the root `about.toml`.
 - `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/` through
-  the `package-windows.sh` scripts of `cpp/`, `rust/`, and `image-control-plugin/`.
+  the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
   Their product scripts are `cpp/installer/AudioBatch.iss`, `rust/installer/AudioBatchRs.iss`,
-  and `image-control-plugin/installer/ImageControl.iss`.
+  and `plugins/installer/ImageControl.iss`.
   They include the shared settings in `installer/windows/common.iss`.
   The applications also include their shared App/CLI layout and PATH handling from `installer/windows/application.iss`.
   Setup installs for all users by default and offers a current-user install, follows the Windows dark mode,
@@ -112,7 +112,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
-  ImageControl keeps its own versions, which `image-control-plugin/bump-version.sh` bumps.
+  ImageControl keeps its own versions, which `plugins/bump-version.sh` bumps.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
   and `fixtures/README.md` lists them with what each one tests.
   `fixtures/generate.sh` regenerates the ordinary audio with ffmpeg and the plugin expected outputs,
@@ -135,24 +135,24 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   When its processing changes, update the script, regenerate the files,
   and update the expectation lists in `cpp/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate.
   Review and update only the affected checksum entries using the fixture identity-capture procedure.
-- `image-control-plugin/` holds ImageControl, a multiband mid/side stereo imaging effect,
-  as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `image-control-plugin/README.md`.
+- `plugins/` holds ImageControl, a multiband mid/side stereo imaging effect,
+  as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `plugins/image-control/README.md`.
   It is a real plugin for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
   Its C++ implementation and independent Rust VST3 experiment are outside the application feature scope
   and behavioral parity rules.
   Its names and ids never carry AudioBatch branding.
-  `image-control-plugin/build.sh` builds it with the JUCE submodule in `cpp/JUCE`,
+  `plugins/build.sh` builds it with the JUCE submodule in `cpp/JUCE`,
   and runs its GoogleTest unit tests with `--test`.
-  `image-control-plugin/install.sh` builds it with `build.sh` and installs it into the plugin folders.
-  `image-control-plugin/rust/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
+  `plugins/install.sh` builds it with `build.sh` and installs it into the plugin folders.
+  `plugins/image-control/rust/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
   with shared processing in `crates/dsp` and packaging in `crates/xtask`, all in the root Cargo workspace.
   Its scripts run from that directory and produce `ImageControl RS`, without replacing C++ `ImageControl`.
-  `image-control-plugin/format.sh` formats it,
-  and `image-control-plugin/lint.sh` checks it with the C++ clang-tidy configuration.
+  `plugins/format.sh` formats it,
+  and `plugins/lint.sh` checks it with the C++ clang-tidy configuration.
   It includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
-  `image-control-plugin/benchmarks/compare_formats.py` renders files through its VST3
+  `plugins/image-control/benchmarks/compare_formats.py` renders files through its VST3
   and Audio Unit with the AudioBatch CLI, and compares their speed and output.
-  `image-control-plugin/test-signals/generate.py` writes stereo sines, sine combs,
+  `plugins/image-control/test-signals/generate.py` writes stereo sines, sine combs,
   and noise at set level differences into its ignored `output/` directory, for checking the spatial spectrogram by eye.
 - `fixtures/spectrogram_expected/` holds short PCM16 inputs and sparse NumPy power expectations for the spectrogram,
   which both test suites read in place.
@@ -190,7 +190,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   OpenCode has no rules directory, so `opencode.json` loads `.agents/rules/*.md` through its `instructions` globs.
   Edit the canonical files in `.agents/rules/` only.
 - RealtimeSanitizer checks the audio callbacks of all three C++ and Rust projects on macOS with Homebrew LLVM:
-  `cpp/sanitize.sh --realtime`, `rust/rtsan.sh`, and `image-control-plugin/sanitize.sh --realtime`.
+  `cpp/sanitize.sh --realtime`, `rust/rtsan.sh`, and `plugins/sanitize.sh --realtime`.
   `tests/realtime_sanitizer.py` is their shared bounded runner, which runs each scenario in its own process.
   It separates detector controls and clean callback cases from verified `BLOCKED` audits of known dependency findings.
   A `BLOCKED` audit is not a clean result, and these checks detect exercised unsafe calls, not audio deadlines.
@@ -215,7 +215,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   The C++ tier drives a transparent desktop window through `cpp/tests/GuiDriver.*`,
   and the Rust tier uses gpui-kit's test window helpers.
 - `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `rust/scripts/`,
-  and `image-control-plugin/`, and pins them in `uv.lock`.
+  and `plugins/`, and pins them in `uv.lock`.
   Python scripts generate fixtures, compare or drive the real applications and plugins, and run local benchmarks.
   Do not add Python tests of the shell scripts, Python tooling, or CI configuration.
   Run Python only through [uv](https://docs.astral.sh/uv/), never a bare `python3`.
@@ -224,7 +224,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Also add them to the `dev` dependency group in `pyproject.toml`, so ty can resolve the script imports.
   From the repository root, check the scripts with `uv run ruff format`, `uv run ruff check --fix`,
   and `uv run ty check`.
-- `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `image-control-plugin/`,
+- `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `plugins/`,
   rsorder, cargo fmt, and cargo clippy on the Rust workspace, ruff and ty on the Python scripts,
   shfmt and shellcheck on the shell scripts, actionlint on the GitHub workflows,
   `slb --fix` on the prose of comments, docstrings, and Markdown,
@@ -399,7 +399,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   before builds, installations, required-tool checks, or other side effects.
   Use `REPO_ROOT` from root `common.sh` for repository-level paths.
   Do not reconstruct the root through project `..` paths.
-- Stage with explicit paths, such as `git add cpp`, `git add rust`, or `git add image-control-plugin`.
+- Stage with explicit paths, such as `git add cpp`, `git add rust`, or `git add plugins`.
 - Keep README updates concise and targeted, preserving existing structure and useful content.
   Do not fully rewrite or broadly condense an existing README unless explicitly requested.
   Focus additions on purpose, key capabilities, essential setup and commands, and important caveats.

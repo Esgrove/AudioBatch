@@ -98,7 +98,7 @@ fn chain(kind: Option<Kind>) -> ChainFixture {
                     let path = path.canonicalize().expect("built native bundle");
                     assert!(
                         path.starts_with(root.join("test-plugin"))
-                            || path.starts_with(root.join("image-control-plugin")),
+                            || path.starts_with(root.join("plugins")),
                         "only repository build-tree plugins are allowed"
                     );
                     Module::load(ui, &path).expect("native plugin loads")

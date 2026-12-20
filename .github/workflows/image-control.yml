@@ -22,7 +22,7 @@ on:
       - "cpp/cmake/RunPluginval.cmake"
       - "cpp/JUCE"
       - "cpp/tests/.clang-tidy"
-      - "image-control-plugin/**"
+      - "plugins/**"
       - "pyproject.toml"
       - "rust/crates/plugin-host-core/**"
       - "rust/crates/vst3-host/**"
@@ -48,7 +48,7 @@ on:
       - "cpp/cmake/RunPluginval.cmake"
       - "cpp/JUCE"
       - "cpp/tests/.clang-tidy"
-      - "image-control-plugin/**"
+      - "plugins/**"
       - "pyproject.toml"
       - "rust/crates/plugin-host-core/**"
       - "rust/crates/vst3-host/**"
@@ -97,7 +97,7 @@ jobs:
         id: native_tools
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           mkdir -p cmake-build-mac-rtsan/realtime-artifacts
           brew install llvm ninja ccache jq ripgrep 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/dependencies.log
@@ -136,7 +136,7 @@ jobs:
       - name: Select shared pinned pluginval path
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           repository="$(git rev-parse --show-toplevel)"
           validator_directory="$repository/.deps/pluginval-build/pluginval_artefacts/Release"
@@ -153,7 +153,7 @@ jobs:
         id: cpp_debug
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./build.sh --test --build-type Debug
 
       # These targets build the exact pluginval revision pinned in cpp/cmake/Pluginval.cmake.
@@ -162,7 +162,7 @@ jobs:
         id: cpp_debug_validation
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           cmake -S . -B cmake-build-debug -DAUDIOBATCH_PLUGINVAL=ON
           cmake --build cmake-build-debug --config Debug --target ImageControl_pluginval
@@ -172,7 +172,7 @@ jobs:
         id: cpp_debug_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           ./install.sh --reuse --validate --debug
@@ -184,8 +184,8 @@ jobs:
         with:
           name: ImageControl-${{ runner.os }}-Debug
           path: |
-            image-control-plugin/cmake-build-debug/ImageControl_artefacts/Debug/VST3
-            image-control-plugin/cmake-build-debug/ImageControl_artefacts/Debug/AU
+            plugins/cmake-build-debug/ImageControl_artefacts/Debug/VST3
+            plugins/cmake-build-debug/ImageControl_artefacts/Debug/AU
           if-no-files-found: error
 
       - name: Upload C++ Debug test diagnostics
@@ -194,21 +194,21 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-tests-${{ runner.os }}-Debug
-          path: image-control-plugin/cmake-build-debug/Testing/Temporary/LastTest.log
+          path: plugins/cmake-build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Build and test C++ Release
         id: cpp_release
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./build.sh --test --build-type Release
 
       - name: Validate C++ Release VST3 and build shared parity host
         id: cpp_release_validation
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           cmake -S . -B cmake-build-release -DAUDIOBATCH_PLUGINVAL=ON
           cmake --build cmake-build-release --config Release --target ImageControlParity ImageControl_pluginval
@@ -217,7 +217,7 @@ jobs:
         id: cpp_release_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           ./install.sh --reuse --validate
@@ -229,8 +229,8 @@ jobs:
         with:
           name: ImageControl-${{ runner.os }}-Release
           path: |
-            image-control-plugin/cmake-build-release/ImageControl_artefacts/Release/VST3
-            image-control-plugin/cmake-build-release/ImageControl_artefacts/Release/AU
+            plugins/cmake-build-release/ImageControl_artefacts/Release/VST3
+            plugins/cmake-build-release/ImageControl_artefacts/Release/AU
           if-no-files-found: error
 
       - name: Upload C++ Release test diagnostics
@@ -239,7 +239,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-tests-${{ runner.os }}-Release
-          path: image-control-plugin/cmake-build-release/Testing/Temporary/LastTest.log
+          path: plugins/cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       # A C++ validation finding must not suppress independent Rust contracts when the pinned binary exists.
@@ -247,56 +247,56 @@ jobs:
         id: validator
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: test -x "$IMAGE_CONTROL_PLUGINVAL"
 
       - name: Check Rust formatting
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./format.sh --check
 
       - name: Check Rust lints
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./lint.sh --check
 
       - name: Check Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: cargo check -p image-control-plugin-rs --no-default-features
 
       - name: Test Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: cargo test -p image-control-plugin-rs --no-default-features --lib
 
       - name: Build and test Debug Rust VST3, CLAP, and macOS AU
         id: rust_debug
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./build.sh --debug --test --validate
 
       - name: Check Debug Rust packaged-format contracts
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./test.sh
 
       - name: Test Debug Rust CLAP host
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: cargo test -p image-control-plugin-rs --example clap_host
 
       - name: Check Debug Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -315,25 +315,25 @@ jobs:
         id: rust_release
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./build.sh --test --validate
 
       - name: Check Release Rust packaged-format contracts
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./test.sh
 
       - name: Test Release Rust CLAP host
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: cargo test -p image-control-plugin-rs --release --example clap_host
 
       - name: Check Release Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           cargo run -p image-control-plugin-rs --release --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -341,7 +341,7 @@ jobs:
       - name: Check Release Rust VST3 editor reentry
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           cargo run -p image-control-plugin-rs --example editor_reentry -- --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.vst3"
@@ -350,7 +350,7 @@ jobs:
       - name: Gate Release Rust VST3 with pinned pluginval strictness 10
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           "$IMAGE_CONTROL_PLUGINVAL" validate --strictness-level 10 \
@@ -359,7 +359,7 @@ jobs:
       - name: Qualify native Rust CLAP editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           cargo run -p image-control-plugin-rs --example clap_editor -- --bundle \
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
@@ -367,7 +367,7 @@ jobs:
       - name: Qualify native Rust AU editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           repository="$(git rev-parse --show-toplevel)"
           architecture="$(uname -m)"
@@ -377,7 +377,7 @@ jobs:
       - name: Install and validate the Rust Audio Unit
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           ./install.sh --no-build --validate
@@ -395,15 +395,15 @@ jobs:
         id: parity
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: |
           repository="$(git rev-parse --show-toplevel)"
-          parity="$repository/image-control-plugin/cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
+          parity="$repository/plugins/cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
           if [ "$RUNNER_OS" = Windows ]; then
             parity="$parity.exe"
           fi
           ./parity.sh \
-            --cpp "$repository/image-control-plugin/cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
+            --cpp "$repository/plugins/cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
             --executable "$parity"
 
       - name: Upload cross-implementation diagnostics
@@ -419,19 +419,19 @@ jobs:
       - name: Run C++ clang-tidy
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./lint.sh --check
 
       - name: Release ordinary C++ build storage after parity and lint
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-debug cmake-build-release
 
       - name: Run C++ AddressSanitizer and UndefinedBehaviorSanitizer tests
         id: cpp_address
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./sanitize.sh
 
       - name: Upload C++ address sanitizer diagnostics
@@ -440,19 +440,19 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-sanitizer-address
-          path: image-control-plugin/cmake-build-mac-asan/Testing/Temporary/LastTest.log
+          path: plugins/cmake-build-mac-asan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-mac-asan
 
       - name: Run C++ ThreadSanitizer tests
         id: cpp_thread
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./sanitize.sh --thread
 
       - name: Upload C++ thread sanitizer diagnostics
@@ -461,18 +461,18 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-sanitizer-thread
-          path: image-control-plugin/cmake-build-mac-tsan/Testing/Temporary/LastTest.log
+          path: plugins/cmake-build-mac-tsan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-mac-tsan
 
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: |
           {
             uname -sm
@@ -487,7 +487,7 @@ jobs:
       - name: Check C++ callbacks and verify known blockers
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./sanitize.sh --realtime 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/run.log
 
       - name: Upload C++ realtime sanitizer diagnostics
@@ -497,14 +497,14 @@ jobs:
         with:
           name: ImageControl-realtime-sanitizer
           path: |
-            image-control-plugin/cmake-build-mac-rtsan/realtime-artifacts
-            image-control-plugin/cmake-build-mac-rtsan/Testing/Temporary/LastTest.log
-            image-control-plugin/cmake-build-mac-rtsan/CMakeFiles/CMakeConfigureLog.yaml
+            plugins/cmake-build-mac-rtsan/realtime-artifacts
+            plugins/cmake-build-mac-rtsan/Testing/Temporary/LastTest.log
+            plugins/cmake-build-mac-rtsan/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error
 
       - name: Release C++ realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-mac-rtsan
 
       # Replays the committed seeds through CTest, then fuzzes the state codecs for a bounded time.
@@ -513,7 +513,7 @@ jobs:
         id: cpp_fuzz
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./sanitize.sh --fuzz --seconds 120
 
       - name: Upload C++ state codec fuzz diagnostics
@@ -523,20 +523,20 @@ jobs:
         with:
           name: ImageControl-fuzz
           path: |
-            image-control-plugin/cmake-build-mac-fuzz/fuzz-artifacts
-            image-control-plugin/cmake-build-mac-fuzz/Testing/Temporary/LastTest.log
+            plugins/cmake-build-mac-fuzz/fuzz-artifacts
+            plugins/cmake-build-mac-fuzz/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ state codec fuzz build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-mac-fuzz
 
       - name: Measure C++ plugin source coverage
         id: cpp_coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: ./coverage.sh --lcov
 
       - name: Upload C++ coverage
@@ -546,45 +546,45 @@ jobs:
         with:
           name: ImageControl-coverage
           path: |
-            image-control-plugin/cmake-build-mac-coverage/coverage/lcov.info
-            image-control-plugin/cmake-build-mac-coverage/Testing/Temporary/LastTest.log
+            plugins/cmake-build-mac-coverage/coverage/lcov.info
+            plugins/cmake-build-mac-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
 
       - name: Release C++ coverage build storage after uploading reports
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin
+        working-directory: plugins
         run: rm -rf cmake-build-mac-coverage
 
       - name: Check Rust scalar and admission contracts under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/image-control-miri-target
         run: ./test.sh --miri
 
       - name: Release Rust Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: rm -rf "$RUNNER_TEMP/image-control-miri-target"
 
       # Each packaged format has its own detector controls, callback evidence, and bounded required step.
       - name: Build and require clean Rust VST3 callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./rtsan.sh --format vst3
 
       - name: Build and require clean Rust CLAP callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./rtsan.sh --format clap
 
       - name: Build and require clean Rust AU callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./rtsan.sh --format au
 
       - name: Upload Rust sanitizer evidence
@@ -593,7 +593,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: image-control-rust-realtime
-          path: image-control-plugin/rust/target/rtsan-own/artifacts
+          path: plugins/image-control/rust/target/rtsan-own/artifacts
           if-no-files-found: error
 
       - name: Install Rust license audit tool
@@ -607,5 +607,5 @@ jobs:
       - name: Audit Rust dependency licenses
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cargo_deny.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: image-control-plugin/rust
+        working-directory: plugins/image-control/rust
         run: ./test.sh --licenses
