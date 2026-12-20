@@ -54,10 +54,14 @@ constexpr auto BYPASS_ID {"bypass"};
 /// Transfer moves the signal of the attenuated channel into the receiving one, as ImageControl does.
 /// Balance only attenuates the channel away from the pan direction.
 enum class PanLaw : std::uint8_t { transfer, balance };
+/// Number of Pan laws.
+constexpr int PAN_LAW_COUNT {2};
 
 /// What the output carries: the processed stereo signal, its Mid or Side on both channels,
 /// or the difference between the processed and the input signal.
 enum class Listen : std::uint8_t { stereo, mid, side, delta };
+/// Number of Listen choices.
+constexpr int LISTEN_COUNT {4};
 
 [[nodiscard]] const plugin_shared::SoundSchema& msControlSoundSchema();
 

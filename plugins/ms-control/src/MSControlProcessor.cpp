@@ -3,8 +3,16 @@
 
 #include "MSControlProcessor.h"
 
+#include "dsp/MidSideStrip.h"
 #include "Parameters.h"
+#include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
 
 namespace esgrove::ms_control
 {
@@ -18,6 +26,38 @@ juce::ValueTree defaultEditorState()
 {
     return juce::ValueTree(plugin_shared::EDITOR_STATE_TAG);
 }
+
+/// Returns the raw value of a parameter, which the parameter tree owns for the processor's lifetime.
+std::atomic<float>& rawValue(const juce::AudioProcessorValueTreeState& parameters, const char* parameterId)
+{
+    auto* value = parameters.getRawParameterValue(parameterId);
+    jassert(value != nullptr);
+    return *value;
+}
+
+/// Reads a switch parameter, which is on from half its range.
+bool isOn(const std::atomic<float>& value)
+{
+    return value.load(std::memory_order_relaxed) >= 0.5F;
+}
+
+/// Reads the index of a choice parameter, clamped to its choices.
+int choiceIndex(const std::atomic<float>& value, const int choiceCount)
+{
+    return std::clamp(static_cast<int>(std::lround(value.load(std::memory_order_relaxed))), 0, choiceCount - 1);
+}
+
+/// Converts the Mid, Side, and band gains from dB to linear gains, with the lowest gain turning the signal off.
+float trimGainFromDecibels(const float decibels)
+{
+    return plugin_shared::gainFromDecibels(decibels, plugin_shared::GAIN_OFF_DB);
+}
+
+/// Converts the output gain from dB to a linear gain. The lowest output gain stays audible.
+float outputGainFromDecibels(const float decibels)
+{
+    return plugin_shared::gainFromDecibels(decibels, OUTPUT_GAIN_MIN_DB - 1.0F);
+}
 }  // namespace
 
 /// Creates the processor with a stereo main bus, the default parameters, and default editor settings.
@@ -30,7 +70,18 @@ MSControlProcessor::MSControlProcessor() :
         createParameterLayout(),
         defaultEditorState(),
         msControlSoundSchema()
-    )
+    ),
+    midValue(rawValue(getParameters(), MID_ID)),
+    sideValue(rawValue(getParameters(), SIDE_ID)),
+    widthValue(rawValue(getParameters(), WIDTH_ID)),
+    panValue(rawValue(getParameters(), PAN_ID)),
+    panLawValue(rawValue(getParameters(), PAN_LAW_ID)),
+    swapValue(rawValue(getParameters(), SWAP_ID)),
+    invertLeftValue(rawValue(getParameters(), INVERT_LEFT_ID)),
+    invertRightValue(rawValue(getParameters(), INVERT_RIGHT_ID)),
+    outputGainValue(rawValue(getParameters(), OUTPUT_GAIN_ID)),
+    listenValue(rawValue(getParameters(), LISTEN_ID)),
+    bypassValue(rawValue(getParameters(), BYPASS_ID))
 {}
 
 /// Releases the processing state. The shared base stops listening to the editor settings afterwards.
@@ -100,27 +151,38 @@ int MSControlProcessor::getNumPrograms()
 /// The single program cannot be renamed.
 void MSControlProcessor::changeProgramName(int /*index*/, const juce::String& /*newName*/) {}
 
-/// Prepares the processing for the sample rate and block size, and reports zero latency to the host.
-void MSControlProcessor::prepareToPlay(double /*sampleRate*/, int /*maximumBlockSize*/)
+/// Prepares the processing for the sample rate and the bus layout, and reports zero latency to the host.
+/// Every control starts at its current parameter value without a glide.
+void MSControlProcessor::prepareToPlay(const double sampleRate, int /*maximumBlockSize*/)
 {
+    inputChannels = getMainBusNumInputChannels();
+    strip.setTargets(currentTargets(isOn(bypassValue)));
+    strip.prepare(sampleRate);
     setLatencySamples(0);
 }
 
-/// Processes one block. A mono input to a stereo output feeds both output channels.
+/// Processes one block, following the Bypass parameter.
 void MSControlProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& /*midiMessages*/)
 {
-    const juce::ScopedNoDenormals noDenormals;
-    copyMonoInputToStereo(buffer);
+    process(buffer, isOn(bypassValue));
 }
 
-/// Passes the input through unchanged, feeding both output channels from a mono input.
+/// Processes one block while the host bypasses the plugin without the Bypass parameter.
+/// The output glides to the unprocessed input, so the bypass does not click.
 void MSControlProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& /*midiMessages*/)
 {
-    copyMonoInputToStereo(buffer);
+    process(buffer, true);
 }
 
 /// Releases nothing, since preparation allocates no buffers.
 void MSControlProcessor::releaseResources() {}
+
+/// Jumps every control to its current value when the host resets the processing, such as after a seek.
+void MSControlProcessor::reset()
+{
+    strip.setTargets(currentTargets(isOn(bypassValue)));
+    strip.reset();
+}
 
 /// The single program is always current.
 void MSControlProcessor::setCurrentProgram(int /*index*/) {}
@@ -144,13 +206,33 @@ juce::AudioProcessorEditor* MSControlProcessor::createEditor()
     return new juce::GenericAudioProcessorEditor(*this);
 }
 
-/// Copies a mono input into the second output channel, which the host leaves unfilled for a mono to stereo layout.
-/// Runs on the audio thread without allocating.
-void MSControlProcessor::copyMonoInputToStereo(juce::AudioBuffer<float>& buffer) const noexcept
+/// Reads every parameter into the strip's targets, in the linear units the processing applies.
+/// Runs on the audio thread once per block, without allocating.
+StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexcept
 {
-    if (getTotalNumInputChannels() == 1 && buffer.getNumChannels() > 1) {
-        buffer.copyFrom(1, 0, buffer, 0, 0, buffer.getNumSamples());
-    }
+    return {
+        .midGain = trimGainFromDecibels(midValue.load(std::memory_order_relaxed)),
+        .sideGain = trimGainFromDecibels(sideValue.load(std::memory_order_relaxed)),
+        .width = widthValue.load(std::memory_order_relaxed),
+        .pan = plugin_shared::panFromPercent(panValue.load(std::memory_order_relaxed)),
+        .outputGain = outputGainFromDecibels(outputGainValue.load(std::memory_order_relaxed)),
+        .panLaw = static_cast<PanLaw>(choiceIndex(panLawValue, PAN_LAW_COUNT)),
+        .listen = static_cast<Listen>(choiceIndex(listenValue, LISTEN_COUNT)),
+        .swap = isOn(swapValue),
+        .invertLeft = isOn(invertLeftValue),
+        .invertRight = isOn(invertRightValue),
+        .bypassed = bypassed,
+    };
+}
+
+/// Hands the current parameters to the strip and processes the block in place.
+/// Every control change glides from the block's first sample,
+/// so real-time and offline rendering, and any split of the host blocks, give the same output.
+void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool bypassed) noexcept
+{
+    const juce::ScopedNoDenormals noDenormals;
+    strip.setTargets(currentTargets(bypassed));
+    strip.process(buffer, inputChannels);
 }
 }  // namespace esgrove::ms_control
 

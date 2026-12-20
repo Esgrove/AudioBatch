@@ -4,9 +4,12 @@
 
 #pragma once
 
+#include "dsp/MidSideStrip.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+
+#include <atomic>
 
 namespace esgrove::ms_control
 {
@@ -43,6 +46,7 @@ public:
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void releaseResources() override;
+    void reset() override;
     void setCurrentProgram(int index) override;
 
 protected:
@@ -51,6 +55,37 @@ protected:
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
 
-    void copyMonoInputToStereo(juce::AudioBuffer<float>& buffer) const noexcept;
+    [[nodiscard]] StripTargets currentTargets(bool bypassed) const noexcept;
+
+    void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
+
+    /// The single-band processing, owned by the audio thread once prepared.
+    MidSideStrip strip;
+
+    /// Raw Mid gain in dB, owned by the parameter tree, which lives as long as the processor.
+    std::atomic<float>& midValue;
+    /// Raw Side gain in dB.
+    std::atomic<float>& sideValue;
+    /// Raw Width.
+    std::atomic<float>& widthValue;
+    /// Raw Pan in percent.
+    std::atomic<float>& panValue;
+    /// Raw Pan law choice.
+    std::atomic<float>& panLawValue;
+    /// Raw Swap L/R switch.
+    std::atomic<float>& swapValue;
+    /// Raw Invert Left switch.
+    std::atomic<float>& invertLeftValue;
+    /// Raw Invert Right switch.
+    std::atomic<float>& invertRightValue;
+    /// Raw output gain in dB.
+    std::atomic<float>& outputGainValue;
+    /// Raw Listen choice.
+    std::atomic<float>& listenValue;
+    /// Raw Bypass switch.
+    std::atomic<float>& bypassValue;
+
+    /// Channels of the main input bus, 1 for the mono layouts, set when the processor is prepared.
+    int inputChannels {2};
 };
 }  // namespace esgrove::ms_control
