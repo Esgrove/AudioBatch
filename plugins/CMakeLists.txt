@@ -687,6 +687,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             ImageControlRealtime.hosted-cached-parameters-diagnostic
             PROPERTIES LABELS "realtime;realtime-known-regression;realtime-diagnostic"
         )
+        include("${MS_CONTROL_DIR}/MSControlRealtime.cmake")
     endif()
     FetchContent_Declare(
         googletest

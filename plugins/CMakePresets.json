@@ -72,21 +72,24 @@
       "name": "macos-asan",
       "configurePreset": "macos-asan",
       "targets": [
-        "ImageControlTests"
+        "ImageControlTests",
+        "MSControlTests"
       ]
     },
     {
       "name": "macos-tsan",
       "configurePreset": "macos-tsan",
       "targets": [
-        "ImageControlTests"
+        "ImageControlTests",
+        "MSControlTests"
       ]
     },
     {
       "name": "macos-rtsan",
       "configurePreset": "macos-rtsan",
       "targets": [
-        "ImageControlRealtimeTests"
+        "ImageControlRealtimeTests",
+        "MSControlRealtimeTests"
       ],
       "jobs": 4
     },
@@ -94,7 +97,8 @@
       "name": "macos-fuzz",
       "configurePreset": "macos-fuzz",
       "targets": [
-        "SoundStateFuzzer"
+        "SoundStateFuzzer",
+        "MSControlStateFuzzer"
       ]
     }
   ],

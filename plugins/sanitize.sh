@@ -7,10 +7,11 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [--thread | --realtime | --fuzz [--seconds <count>]] [--verbose]
 
-Build and run ImageControl's unit tests on macOS under AddressSanitizer and UndefinedBehaviorSanitizer.
+Build and run the ImageControl and MS Control unit tests on macOS under AddressSanitizer and UndefinedBehaviorSanitizer.
 Use --thread for a separate ThreadSanitizer build.
 All sanitizer builds use RelWithDebInfo for optimizations and debug symbols.
-Use --realtime for callback-only RealtimeSanitizer probes with Homebrew LLVM, including the built VST3.
+Use --realtime for callback-only RealtimeSanitizer probes of both plugins with Homebrew LLVM,
+including the built ImageControl VST3.
 Use --fuzz to build the state codec libFuzzer harnesses of ImageControl and MS Control
 with Homebrew LLVM, ASan, and UBSan, replay their committed corpora, and fuzz each for a bounded time.
 Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, cmake-build-mac-rtsan/,
@@ -93,11 +94,11 @@ fuzz_state_codecs() {
 sanitize_plugin() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != "mac" ]; then
-        print_error_and_exit "ImageControl sanitizer builds require macOS."
+        print_error_and_exit "Plugin sanitizer builds require macOS."
     fi
     require_command cmake
 
-    print_magenta "Building ImageControl tests with $SANITIZERS"
+    print_magenta "Building ImageControl and MS Control tests with $SANITIZERS"
     if [ "$SANITIZERS" = realtime ] || [ "$SANITIZERS" = fuzz ]; then
         require_command brew
         IMAGE_CONTROL_LLVM_PREFIX=$(brew --prefix llvm)
@@ -116,11 +117,11 @@ sanitize_plugin() {
     ctest --preset "$PRESET"
 
     if [ "$SANITIZERS" = realtime ]; then
-        print_green "ImageControl real-time probes completed. Review BLOCKED known-regression reports separately."
+        print_green "Plugin real-time probes completed. Review BLOCKED known-regression reports separately."
     elif [ "$SANITIZERS" = fuzz ]; then
         fuzz_state_codecs
     else
-        print_green "ImageControl sanitizer run passed."
+        print_green "Plugin sanitizer run passed."
     fi
 }
 

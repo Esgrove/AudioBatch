@@ -138,10 +138,10 @@ list_changed_files() {
 changed_sources() {
     while IFS= read -r path; do
         case "$path" in
-            plugins/image-control/src/*.cpp | plugins/image-control/benchmarks/*.cpp | plugins/image-control/tests/*.cpp |                 plugins/shared/*.cpp | plugins/ms-control/src/*.cpp | plugins/ms-control/tests/*.cpp)
+            plugins/image-control/src/*.cpp | plugins/image-control/benchmarks/*.cpp | plugins/image-control/tests/*.cpp | plugins/shared/*.cpp | plugins/ms-control/src/*.cpp | plugins/ms-control/tests/*.cpp)
                 echo "$ROOT/$path"
                 ;;
-            plugins/image-control/src/*.h | plugins/image-control/benchmarks/*.h | plugins/image-control/tests/*.h |                 plugins/shared/*.h | plugins/ms-control/src/*.h | plugins/ms-control/tests/*.h)
+            plugins/image-control/src/*.h | plugins/image-control/benchmarks/*.h | plugins/image-control/tests/*.h | plugins/shared/*.h | plugins/ms-control/src/*.h | plugins/ms-control/tests/*.h)
                 if [ -f "$ROOT/${path%.h}.cpp" ]; then
                     echo "$ROOT/${path%.h}.cpp"
                 fi
@@ -252,11 +252,11 @@ prepare_lint_sources() {
     fi
     while IFS= read -r source; do
         case "$source" in
-            "$DIR/image-control/tests/RealtimeTests.cpp")
+            "$DIR/image-control/tests/RealtimeTests.cpp" | "$DIR/ms-control/tests/RealtimeTests.cpp")
                 if [ -n "$REALTIME_BUILD_DIR" ]; then
                     REALTIME_SOURCES+=("$source")
                 else
-                    print_yellow "Skipping RTSan-only RealtimeTests.cpp: no instrumented database. Prepare it with ./sanitize.sh --realtime."
+                    print_yellow "Skipping RTSan-only ${source#"$DIR/"}: no instrumented database. Prepare it with ./sanitize.sh --realtime."
                 fi
                 ;;
             "$DIR/image-control/tests/"* | "$DIR/ms-control/tests/"*)
