@@ -9,12 +9,61 @@ export REPO
 # shellcheck source=common.sh
 source "$(dirname "$REPO")/common.sh"
 
-# Writes the third-party notices of the ImageControl plugin to the given file.
-write_image_control_third_party_notices() {
+# Writes the third-party notices of a C++ plugin to the given file.
+# The arguments are the output file, the product name, and the plugin key, "image-control" or "ms-control".
+# Both plugins compile the same JUCE modules and bundle the same fonts.
+write_plugin_third_party_notices() {
     local output="$1"
-    start_third_party_notices "$output" "ImageControl"
-    append_juce_third_party_notices "$output" image-control
+    start_third_party_notices "$output" "$2"
+    append_juce_third_party_notices "$output" "$3"
     append_roboto_font_notices "$output"
+}
+
+# The plugin keys that the packaging scripts accept for --plugin, in packaging order.
+PACKAGE_PLUGINS=(image-control ms-control)
+export PACKAGE_PLUGINS
+
+# Sets PACKAGE_SELECTION to the plugin keys that a --plugin value selects, "all" by default.
+# shellcheck disable=SC2034
+parse_package_plugins() {
+    case "$1" in
+        all)
+            PACKAGE_SELECTION=("${PACKAGE_PLUGINS[@]}")
+            ;;
+        image-control | imagecontrol)
+            PACKAGE_SELECTION=(image-control)
+            ;;
+        ms-control | mscontrol)
+            PACKAGE_SELECTION=(ms-control)
+            ;;
+        *)
+            print_error_and_exit "Unknown plugin '$1' in --plugin. Expected all, image-control, or ms-control."
+            ;;
+    esac
+}
+
+# Sets the packaging identity of one plugin key for the caller:
+# PACKAGE_TARGET, the CMake target and installer file name stem, PACKAGE_NAME, the product and bundle name,
+# PACKAGE_ID, the bundle and component package id prefix, and PACKAGE_VERSION, the plugin's own version.
+# shellcheck disable=SC2034
+plugin_package_product() {
+    case "$1" in
+        image-control)
+            PACKAGE_TARGET=ImageControl
+            PACKAGE_NAME=ImageControl
+            PACKAGE_ID=com.esgrove.imagecontrol
+            PACKAGE_VERSION=$(get_plugin_version)
+            ;;
+        ms-control)
+            PACKAGE_TARGET=MSControl
+            PACKAGE_NAME="MS Control"
+            PACKAGE_ID=com.esgrove.mscontrol
+            PACKAGE_VERSION=$(get_ms_control_version)
+            ;;
+        *)
+            print_error_and_exit "Unknown plugin key: $1"
+            ;;
+    esac
 }
 
 # The plugins that build.sh and install.sh handle, as CMake target, product name, and Audio Unit subtype,
@@ -141,4 +190,9 @@ plugin_run_tests() {
 # Print the plugin version from plugins/CMakeLists.txt.
 get_plugin_version() {
     awk '/^project\(/,/\)/ { if ($1 == "VERSION") { print $2; exit } }' "$REPO/CMakeLists.txt"
+}
+
+# Print the MS Control version from plugins/ms-control/MSControl.cmake, which is independent of ImageControl's.
+get_ms_control_version() {
+    awk '$1 == "set(MS_CONTROL_VERSION" { sub(/\)$/, "", $2); print $2; exit }' "$REPO/ms-control/MSControl.cmake"
 }

@@ -7,11 +7,11 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
 
-Build Windows x64 Inno Setup installers for C++ AudioBatch, Rust AudioBatchRs, and C++ ImageControl
-(Windows 10+, AVX2 baseline, static Visual C++ runtime).
+Build Windows x64 Inno Setup installers for C++ AudioBatch, Rust AudioBatchRs,
+and the C++ ImageControl and MS Control plugins (Windows 10+, AVX2 baseline, static Visual C++ runtime).
 Writes AudioBatch-<version>-x64-setup.exe, AudioBatchRs-<version>-x64-setup.exe,
-and ImageControl-<version>-x64-setup.exe to dist/windows/.
-Name cpp, rust, or image-control to build only that installer.
+ImageControl-<version>-x64-setup.exe, and MSControl-<version>-x64-setup.exe to dist/windows/.
+Name cpp or rust to build only that installer, or image-control for only the plugin installers.
 Requires Inno Setup 7: winget install JRSoftware.InnoSetup.7
 
 OPTIONS: All options are optional
@@ -43,7 +43,7 @@ parse_arguments() {
     parse_project_arguments package-windows.sh true "$@"
 }
 
-# Package the selected projects, then ImageControl unless a single application was named.
+# Package the selected projects, then the plugins unless a single application was named.
 package_projects() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != windows ]; then

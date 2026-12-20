@@ -969,8 +969,8 @@ append_roboto_font_notices() {
 
 # Appends the notices of JUCE and the third-party code its modules compile into the C++ binaries.
 # The arguments are the output file and the product,
-# "audiobatch" for the application and CLI or "image-control" for the plugin.
-# The ASIO SDK is only built into the Windows application, and the AudioUnitSDK only into the macOS plugin.
+# "audiobatch" for the application and CLI, or "image-control" or "ms-control" for a plugin.
+# The ASIO SDK is only built into the Windows application, and the AudioUnitSDK only into the macOS plugins.
 append_juce_third_party_notices() {
     local output="$1" product="$2"
     local modules="$REPO_ROOT/cpp/JUCE/modules"
@@ -982,7 +982,7 @@ append_juce_third_party_notices() {
         "$modules/juce_gui_extra/native/typescript/webview-interop/LICENSE-AGPL.md"
     append_third_party_notice "$output" "VST3 SDK (MIT)" \
         "$modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt"
-    if [ "$product" = "image-control" ] && [ "$BASH_PLATFORM" = "mac" ]; then
+    if { [ "$product" = "image-control" ] || [ "$product" = "ms-control" ]; } && [ "$BASH_PLATFORM" = "mac" ]; then
         append_third_party_notice "$output" "AudioUnitSDK (Apache-2.0)" \
             "$modules/juce_audio_plugin_client/AU/AudioUnitSDK/LICENSE.txt"
     fi

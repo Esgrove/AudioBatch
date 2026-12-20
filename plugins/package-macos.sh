@@ -7,11 +7,11 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Build a macOS .pkg installer for C++ ImageControl (Apple Silicon arm64, macOS 15.0+).
-Produces ImageControl-<version>.pkg in dist/macos/ by default, with customizable format checkboxes
-in macOS Installer's Customize pane:
-  - ImageControl VST3 (/Library/Audio/Plug-Ins/VST3/ImageControl.vst3)
-  - ImageControl Audio Unit (/Library/Audio/Plug-Ins/Components/ImageControl.component)
+Build macOS .pkg installers for the C++ ImageControl and MS Control plugins (Apple Silicon arm64, macOS 15.0+).
+Produces ImageControl-<version>.pkg and MSControl-<version>.pkg in dist/macos/ by default,
+each with the plugin's own version and customizable format checkboxes in macOS Installer's Customize pane:
+  - <Plugin> VST3 (/Library/Audio/Plug-Ins/VST3/<Plugin>.vst3)
+  - <Plugin> Audio Unit (/Library/Audio/Plug-Ins/Components/<Plugin>.component)
 
 By default, plugin bundles are signed with CODESIGN_IDENTITY (ad-hoc '-' when unset) and an unsigned .pkg
 is written for local verification. Pass --sign or --notarize with Apple Developer credentials for distribution.
@@ -20,8 +20,11 @@ OPTIONS: All options are optional
     -h | --help
         Display these instructions.
 
+    -p | --plugin <name>
+        Plugin to package: 'all' (default), 'image-control', or 'ms-control'.
+
     -o | --output-dir <dir>
-        Directory for the generated .pkg file. Defaults to dist/macos in the repository root.
+        Directory for the generated .pkg files. Defaults to dist/macos in the repository root.
 
     -F | --formats <list>
         Plugin formats to build and include in the installer: 'all' (default), 'vst3', 'au', or 'vst3,au'.
@@ -94,6 +97,7 @@ parse_formats() {
 # Parses the packaging options before any build or packaging work.
 parse_arguments() {
     OUTPUT_DIR="$REPO_ROOT/dist/macos"
+    PLUGIN_SPEC="all"
     FORMATS_SPEC="all"
     TARGET_CPU="apple-m1"
     CLEAN_BUILD_DIR=false
@@ -116,6 +120,13 @@ parse_arguments() {
                     print_error_and_exit "Missing value for $1."
                 fi
                 OUTPUT_DIR="$2"
+                shift
+                ;;
+            -p | --plugin)
+                if [ $# -lt 2 ] || [ -z "$2" ]; then
+                    print_error_and_exit "Missing value for $1."
+                fi
+                PLUGIN_SPEC="$2"
                 shift
                 ;;
             -F | --formats)
@@ -160,6 +171,7 @@ parse_arguments() {
     done
 
     parse_formats "$FORMATS_SPEC"
+    parse_package_plugins "$PLUGIN_SPEC"
 
     if [ "$CLEAN_BUILD_DIR" = true ] && { [ "$REUSE_BUILD_DIR" = true ] || [ "$NO_BUILD" = true ]; }; then
         print_error_and_exit "--clean cannot be combined with --reuse or --no-build."
@@ -184,14 +196,22 @@ build_dist_plugins() {
 
     local cmake_formats=()
     local build_targets=()
+    local plugin
     if [ "$INCLUDE_VST3" = true ]; then
         cmake_formats+=(VST3)
-        build_targets+=(ImageControl_VST3Sign)
     fi
     if [ "$INCLUDE_AU" = true ]; then
         cmake_formats+=(AU)
-        build_targets+=(ImageControl_AUSign)
     fi
+    for plugin in "${PACKAGE_SELECTION[@]}"; do
+        plugin_package_product "$plugin"
+        if [ "$INCLUDE_VST3" = true ]; then
+            build_targets+=("${PACKAGE_TARGET}_VST3Sign")
+        fi
+        if [ "$INCLUDE_AU" = true ]; then
+            build_targets+=("${PACKAGE_TARGET}_AUSign")
+        fi
+    done
     local formats_joined
     formats_joined=$(
         IFS=';'
@@ -201,7 +221,7 @@ build_dist_plugins() {
     if [ "$REUSE_BUILD_DIR" = true ]; then
         require_mac_dist_cmake_cache "$BUILD_DIR"
     else
-        print_magenta "Configuring ImageControl dist build ($TARGET_CPU, arm64, macOS 15.0, formats: $formats_joined)..."
+        print_magenta "Configuring the plugin dist build ($TARGET_CPU, arm64, macOS 15.0, formats: $formats_joined)..."
         plugin_configure "$BUILD_DIR" Release false OFF \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
@@ -210,11 +230,11 @@ build_dist_plugins() {
             -DIMAGE_CONTROL_FORMATS="$formats_joined"
     fi
 
-    print_magenta "Building ImageControl dist targets: ${build_targets[*]}"
+    print_magenta "Building plugin dist targets: ${build_targets[*]}"
     cmake --build "$BUILD_DIR" --config Release --target "${build_targets[@]}"
 }
 
-# Writes the productbuild distribution file with a choice for each selected format.
+# Writes the productbuild distribution file of the current PACKAGE_* plugin with a choice for each selected format.
 # The arguments are the destination file and the version.
 write_distribution_xml() {
     local destination="$1"
@@ -228,7 +248,7 @@ write_distribution_xml() {
         cat << EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>ImageControl $version</title>
+    <title>$PACKAGE_NAME $version</title>
     <organization>com.esgrove</organization>
     <options customize="always" require-scripts="$require_scripts" hostArchitectures="arm64" rootVolumeOnly="true"/>
     <installation-check script="installation_check()"/>
@@ -259,12 +279,12 @@ EOF
         id="choice_vst3"
         visible="true"
         start_selected="true"
-        title="ImageControl VST3"
-        description="Install ImageControl.vst3 into /Library/Audio/Plug-Ins/VST3."
+        title="$PACKAGE_NAME VST3"
+        description="Install $PACKAGE_NAME.vst3 into /Library/Audio/Plug-Ins/VST3."
     >
-        <pkg-ref id="com.esgrove.imagecontrol.pkg.vst3"/>
+        <pkg-ref id="$PACKAGE_ID.pkg.vst3"/>
     </choice>
-    <pkg-ref id="com.esgrove.imagecontrol.pkg.vst3" version="$version" onConclusion="none">ImageControl-vst3.pkg</pkg-ref>
+    <pkg-ref id="$PACKAGE_ID.pkg.vst3" version="$version" onConclusion="none">$PACKAGE_TARGET-vst3.pkg</pkg-ref>
 EOF
         fi
 
@@ -274,39 +294,26 @@ EOF
         id="choice_au"
         visible="true"
         start_selected="true"
-        title="ImageControl Audio Unit"
-        description="Install ImageControl.component into /Library/Audio/Plug-Ins/Components."
+        title="$PACKAGE_NAME Audio Unit"
+        description="Install $PACKAGE_NAME.component into /Library/Audio/Plug-Ins/Components."
     >
-        <pkg-ref id="com.esgrove.imagecontrol.pkg.au"/>
+        <pkg-ref id="$PACKAGE_ID.pkg.au"/>
     </choice>
-    <pkg-ref id="com.esgrove.imagecontrol.pkg.au" version="$version" onConclusion="none">ImageControl-au.pkg</pkg-ref>
+    <pkg-ref id="$PACKAGE_ID.pkg.au" version="$version" onConclusion="none">$PACKAGE_TARGET-au.pkg</pkg-ref>
 EOF
         fi
         echo '</installer-gui-script>'
     } > "$destination"
 }
 
-# Builds the selected formats and packages them into the macOS installer.
-package_plugin_macos() {
-    parse_arguments "$@"
-    if [ "$BASH_PLATFORM" != mac ]; then
-        print_error_and_exit "macOS .pkg packaging is only supported on macOS."
-    fi
-    require_command pkgbuild
-    require_command productbuild
-    require_command plutil
-
-    if [ "$SIGN_PKG" = true ]; then
-        require_mac_developer_signing true
-    fi
-
-    if [ "$NO_BUILD" = false ]; then
-        build_dist_plugins
-    fi
-    require_mac_dist_cmake_cache "$BUILD_DIR"
-
-    local vst3_source="$BUILD_DIR/ImageControl_artefacts/Release/VST3/ImageControl.vst3"
-    local au_source="$BUILD_DIR/ImageControl_artefacts/Release/AU/ImageControl.component"
+# Packages the selected formats of one built plugin into its own macOS installer.
+# The argument is the plugin key.
+# Each plugin gets its own work directory under WORK_DIR, which is removed when the script exits.
+package_plugin() {
+    plugin_package_product "$1"
+    local vst3_source au_source
+    vst3_source=$(plugin_vst3_bundle "$BUILD_DIR" Release "$PACKAGE_TARGET" "$PACKAGE_NAME")
+    au_source=$(plugin_au_bundle "$BUILD_DIR" Release "$PACKAGE_TARGET" "$PACKAGE_NAME")
     if [ "$INCLUDE_VST3" = true ] && [ ! -d "$vst3_source" ]; then
         print_error_and_exit "Built VST3 bundle not found: $vst3_source"
     fi
@@ -314,8 +321,7 @@ package_plugin_macos() {
         print_error_and_exit "Built Audio Unit bundle not found: $au_source"
     fi
 
-    local version
-    version=$(get_plugin_version)
+    local version="$PACKAGE_VERSION"
     local suffix=""
     if [ "$INCLUDE_VST3" = true ] && [ "$INCLUDE_AU" = false ]; then
         suffix="-vst3"
@@ -323,47 +329,44 @@ package_plugin_macos() {
         suffix="-au"
     fi
     if [ "$INCLUDE_VST3" = true ]; then
-        verify_mac_dist_artifact "$BUILD_DIR/vst3-m1.sha256" "$vst3_source" "$version" "$NO_BUILD"
+        verify_mac_dist_artifact "$BUILD_DIR/$1-vst3-m1.sha256" "$vst3_source" "$version" "$NO_BUILD"
     fi
     if [ "$INCLUDE_AU" = true ]; then
-        verify_mac_dist_artifact "$BUILD_DIR/au-m1.sha256" "$au_source" "$version" "$NO_BUILD"
+        verify_mac_dist_artifact "$BUILD_DIR/$1-au-m1.sha256" "$au_source" "$version" "$NO_BUILD"
     fi
-    local output_pkg="$OUTPUT_DIR/ImageControl-${version}${suffix}.pkg"
+    local output_pkg="$OUTPUT_DIR/${PACKAGE_TARGET}-${version}${suffix}.pkg"
 
-    local work_dir
-    work_dir=$(mktemp -d "${TMPDIR:-/tmp}/imagecontrol-pkg.XXXXXXXX")
-    # Clean up temporary staging directories on exit.
-    # shellcheck disable=SC2064
-    trap "rm -rf '$work_dir'" EXIT
-
+    local work_dir="$WORK_DIR/$1"
     local pkgs_dir="$work_dir/pkgs"
     local resources_dir="$work_dir/resources"
     mkdir -p "$pkgs_dir" "$resources_dir"
     cp "$REPO_ROOT/LICENSE" "$resources_dir/LICENSE.txt"
     local notices="$work_dir/$THIRD_PARTY_NOTICES_FILE"
-    write_image_control_third_party_notices "$notices"
+    write_plugin_third_party_notices "$notices" "$PACKAGE_NAME" "$1"
 
-    print_magenta "Building component packages for ImageControl $version..."
+    print_magenta "Building component packages for $PACKAGE_NAME $version..."
     if [ "$INCLUDE_VST3" = true ]; then
         local vst3_root="$work_dir/vst3-root"
+        local vst3_bundle="$vst3_root/Library/Audio/Plug-Ins/VST3/$PACKAGE_NAME.vst3"
         mkdir -p "$vst3_root/Library/Audio/Plug-Ins/VST3"
-        cp -R "$vst3_source" "$vst3_root/Library/Audio/Plug-Ins/VST3/ImageControl.vst3"
-        copy_third_party_notices_into_bundle "$notices" "$vst3_root/Library/Audio/Plug-Ins/VST3/ImageControl.vst3"
-        sign_mac_plugin_bundle "$vst3_root/Library/Audio/Plug-Ins/VST3/ImageControl.vst3"
+        cp -R "$vst3_source" "$vst3_bundle"
+        copy_third_party_notices_into_bundle "$notices" "$vst3_bundle"
+        sign_mac_plugin_bundle "$vst3_bundle"
         build_mac_bundle_component_pkg \
             "$vst3_root" \
-            "com.esgrove.imagecontrol.pkg.vst3" \
+            "$PACKAGE_ID.pkg.vst3" \
             "$version" \
-            "$pkgs_dir/ImageControl-vst3.pkg"
+            "$pkgs_dir/$PACKAGE_TARGET-vst3.pkg"
     fi
 
     if [ "$INCLUDE_AU" = true ]; then
         local au_root="$work_dir/au-root"
         local au_scripts="$work_dir/au-scripts"
+        local au_bundle="$au_root/Library/Audio/Plug-Ins/Components/$PACKAGE_NAME.component"
         mkdir -p "$au_root/Library/Audio/Plug-Ins/Components" "$au_scripts"
-        cp -R "$au_source" "$au_root/Library/Audio/Plug-Ins/Components/ImageControl.component"
-        copy_third_party_notices_into_bundle "$notices" "$au_root/Library/Audio/Plug-Ins/Components/ImageControl.component"
-        sign_mac_plugin_bundle "$au_root/Library/Audio/Plug-Ins/Components/ImageControl.component"
+        cp -R "$au_source" "$au_bundle"
+        copy_third_party_notices_into_bundle "$notices" "$au_bundle"
+        sign_mac_plugin_bundle "$au_bundle"
         cat > "$au_scripts/postinstall" << 'EOF'
 #!/bin/bash
 killall -q AudioComponentRegistrar 2> /dev/null || true
@@ -372,9 +375,9 @@ EOF
         chmod 755 "$au_scripts/postinstall"
         build_mac_bundle_component_pkg \
             "$au_root" \
-            "com.esgrove.imagecontrol.pkg.au" \
+            "$PACKAGE_ID.pkg.au" \
             "$version" \
-            "$pkgs_dir/ImageControl-au.pkg" \
+            "$pkgs_dir/$PACKAGE_TARGET-au.pkg" \
             "$au_scripts"
     fi
 
@@ -393,4 +396,34 @@ EOF
     print_green "Created macOS installer: $output_pkg"
 }
 
-package_plugin_macos "$@"
+# Builds the selected plugins and formats and packages each plugin into its own macOS installer.
+package_plugins_macos() {
+    parse_arguments "$@"
+    if [ "$BASH_PLATFORM" != mac ]; then
+        print_error_and_exit "macOS .pkg packaging is only supported on macOS."
+    fi
+    require_command pkgbuild
+    require_command productbuild
+    require_command plutil
+
+    if [ "$SIGN_PKG" = true ]; then
+        require_mac_developer_signing true
+    fi
+
+    if [ "$NO_BUILD" = false ]; then
+        build_dist_plugins
+    fi
+    require_mac_dist_cmake_cache "$BUILD_DIR"
+
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/plugin-pkg.XXXXXXXX")
+    # Clean up temporary staging directories on exit.
+    # shellcheck disable=SC2064
+    trap "rm -rf '$WORK_DIR'" EXIT
+
+    local plugin
+    for plugin in "${PACKAGE_SELECTION[@]}"; do
+        package_plugin "$plugin"
+    done
+}
+
+package_plugins_macos "$@"

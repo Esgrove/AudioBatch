@@ -7,10 +7,11 @@ source "$DIR/common.sh"
 
 USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
 
-Build macOS .pkg distribution installers for C++ AudioBatch, Rust AudioBatchRs, and C++ ImageControl
-(Apple Silicon arm64, macOS 15.0+, fixed apple-m1 baseline).
-Writes AudioBatch-<version>.pkg, AudioBatchRs-<version>.pkg, and ImageControl-<version>.pkg to dist/macos/.
-Name cpp, rust, or image-control to build only that installer.
+Build macOS .pkg distribution installers for C++ AudioBatch, Rust AudioBatchRs,
+and the C++ ImageControl and MS Control plugins (Apple Silicon arm64, macOS 15.0+, fixed apple-m1 baseline).
+Writes AudioBatch-<version>.pkg, AudioBatchRs-<version>.pkg, ImageControl-<version>.pkg,
+and MSControl-<version>.pkg to dist/macos/.
+Name cpp or rust to build only that installer, or image-control for only the plugin installers.
 
 OPTIONS: All options are optional
     -h | --help
@@ -47,7 +48,7 @@ parse_arguments() {
     parse_project_arguments package-macos.sh true "$@"
 }
 
-# Package the selected projects, then ImageControl unless a single application was named.
+# Package the selected projects, then the plugins unless a single application was named.
 package_projects() {
     parse_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then

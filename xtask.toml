@@ -110,8 +110,8 @@ help = "Code coverage of both applications"
 tasks = ["rust-coverage", "cpp-coverage"]
 
 [groups.fuzz]
-help = "Fuzz every Rust target and C++ harness for a minute each"
-tasks = ["rust-fuzz-replay", "rust-fuzz-parsers", "rust-fuzz-decoder", "cpp-fuzz-replay", "cpp-fuzz"]
+help = "Fuzz every Rust target, C++ harness, and plugin state codec harness for a minute each"
+tasks = ["rust-fuzz-replay", "rust-fuzz-parsers", "rust-fuzz-decoder", "cpp-fuzz-replay", "cpp-fuzz", "plugins-fuzz"]
 
 [groups.mutants]
 help = "Mutation testing of the selected Rust logic"
@@ -816,6 +816,16 @@ platforms = ["macos"]
 locks = ["plugins-coverage"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "plugins" }]
+
+[tasks.plugins-fuzz]
+label = "Plugins state codec fuzzing"
+priority = 6
+scopes = ["plugins"]
+platforms = ["macos"]
+locks = ["plugins-fuzz"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
+commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
 
 [tasks.image-control-rust-lint]
 label = "ImageControl RS formatting and lints"

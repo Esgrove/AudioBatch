@@ -1,4 +1,4 @@
-; Setup settings shared by the AudioBatch, AudioBatchRs, and ImageControl Windows installers.
+; Setup settings shared by the AudioBatch, AudioBatchRs, ImageControl, and MS Control Windows installers.
 ; Each product script defines ProductName and ProductAppId before including this file.
 ; The package-windows.sh scripts compile each product script with ISCC from Inno Setup 7,
 ; passing these defines:
