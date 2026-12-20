@@ -66,6 +66,17 @@ enum class Listen : std::uint8_t { stereo, mid, side, delta };
 /// Number of Listen choices.
 constexpr int LISTEN_COUNT {4};
 
+/// Editor state property of the editor scale in percent, outside sound snapshots, A/B, presets, and undo.
+constexpr auto EDITOR_SCALE_PROPERTY {"editorScale"};
+/// Editor state property of the content width in logical pixels, before the scale.
+constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
+/// Editor state property of the content height in logical pixels, before the scale.
+constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
+/// Editor scale choices in percent, from the smallest.
+constexpr std::array<int, 4> EDITOR_SCALES {100, 125, 150, 200};
+/// Editor scale of a new instance, in percent.
+constexpr int DEFAULT_EDITOR_SCALE {100};
+
 [[nodiscard]] const plugin_shared::SoundSchema& msControlSoundSchema();
 
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

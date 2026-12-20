@@ -45,8 +45,10 @@ constexpr int CHOICE_HEIGHT {24};
 constexpr int TITLE_WIDTH {96};
 /// Width of the Undo and Redo buttons.
 constexpr int HISTORY_BUTTON_WIDTH {52};
-/// Width of the Bypass button.
+/// Width of the Bypass and Settings buttons.
 constexpr int BYPASS_WIDTH {72};
+/// Percent of the unscaled size.
+constexpr double PERCENT {100.0};
 /// Width of the utility column with Swap, Invert L, and Invert R.
 constexpr int UTILITY_WIDTH {88};
 /// Width of a short caption before a choice, such as "Bands".
@@ -227,6 +229,12 @@ juce::String widthReadoutText(const float width)
     return std::isinf(width) ? juce::String("W Side only") : "W " + juce::String(width, 2);
 }
 
+/// Returns a saved editor scale if it is one of the choices, and the default scale otherwise.
+int validEditorScale(const int percent) noexcept
+{
+    return std::ranges::contains(EDITOR_SCALES, percent) ? percent : DEFAULT_EDITOR_SCALE;
+}
+
 /// Creates the radio buttons of the choice's options.
 ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(options) {}
 
@@ -234,6 +242,7 @@ ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(opti
 MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     AudioProcessorEditor(owner),
     msControlProcessor(owner),
+    editorState(owner.getEditorState()),
     toolbar(owner),
     midMeter("M", juce::Colour(plugin_shared::palette::BLUE), true),
     sideMeter("S", juce::Colour(plugin_shared::palette::GREEN), true),
@@ -249,14 +258,15 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     configureControls();
     owner.setMeteringEnabled(true);
     setResizable(true, true);
-    setResizeLimits(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT, EDITOR_MAX_WIDTH, EDITOR_MAX_HEIGHT);
-    setSize(EDITOR_DEFAULT_WIDTH, EDITOR_DEFAULT_HEIGHT);
+    applyEditorState();
+    editorState.addListener(this);
     refresh();
 }
 
 /// Detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {
+    editorState.removeListener(this);
     msControlProcessor.setMeteringEnabled(false);
     setLookAndFeel(nullptr);
 }
@@ -265,6 +275,24 @@ MSControlEditor::~MSControlEditor()
 juce::Component& MSControlEditor::getContent() noexcept
 {
     return content;
+}
+
+/// Returns the Settings menu, with the editor scale choices and the current one ticked.
+juce::PopupMenu MSControlEditor::settingsMenu() const
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Editor scale");
+    for (std::size_t choice = 0; choice < EDITOR_SCALES.size(); ++choice) {
+        const int percent = EDITOR_SCALES.at(choice);
+        menu.addItem(static_cast<int>(choice) + 1, juce::String(percent) + "%", true, percent == scalePercent);
+    }
+    return menu;
+}
+
+/// Returns the applied editor scale in percent.
+int MSControlEditor::editorScale() const noexcept
+{
+    return scalePercent;
 }
 
 /// Returns the number of band rows the editor shows, which follows the band count parameter.
@@ -302,8 +330,15 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
     }
 }
 
-/// Handles undo, redo, and Bypass shortcuts unless a text editor has the focus.
-/// Undo is Command Z, redo is Command Shift Z or Command Y, and Bypass is Command B.
+/// Sets the editor scale in percent and stores it in the editor state, keeping the content size.
+/// Values other than the scale choices select the default scale.
+void MSControlEditor::setEditorScale(const int percent)
+{
+    editorState.setProperty(EDITOR_SCALE_PROPERTY, validEditorScale(percent), nullptr);
+}
+
+/// Handles undo, redo, Bypass, and Settings shortcuts unless a text editor has the focus.
+/// Undo is Command Z, redo is Command Shift Z or Command Y, Bypass is Command B, and Settings is Command comma.
 bool MSControlEditor::keyPressed(const juce::KeyPress& key)
 {
     const auto* focused = juce::Component::getCurrentlyFocusedComponent();
@@ -329,6 +364,10 @@ bool MSControlEditor::keyPressed(const juce::KeyPress& key)
         toggleBypass();
         return true;
     }
+    if (letter == ',' && !modifiers.isShiftDown()) {
+        openSettings();
+        return true;
+    }
     return false;
 }
 
@@ -338,11 +377,60 @@ void MSControlEditor::paint(juce::Graphics& graphics)
     graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
 }
 
-/// Gives the content the whole editor and lays the controls out in it.
+/// Gives the content the whole editor at the editor scale, lays the controls out in it,
+/// and stores the content size in the editor state, so the next editor opens at the same size.
 void MSControlEditor::resized()
 {
-    content.setBounds(getLocalBounds());
+    const double scale = scalePercent / PERCENT;
+    const int contentWidth = juce::roundToInt(getWidth() / scale);
+    const int contentHeight = juce::roundToInt(getHeight() / scale);
+    content.setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
+    content.setBounds(0, 0, contentWidth, contentHeight);
     layoutContent();
+    if (!applyingEditorState) {
+        const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
+        editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth, nullptr);
+        editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight, nullptr);
+    }
+}
+
+/// Applies the editor scale and the content size of the editor state.
+/// The resize limits follow the scale, and saved sizes are clamped to the content limits.
+void MSControlEditor::applyEditorState()
+{
+    const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
+    scalePercent
+        = validEditorScale(static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE)));
+    const int contentWidth = std::clamp(
+        static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH)),
+        EDITOR_MIN_WIDTH,
+        EDITOR_MAX_WIDTH
+    );
+    const int contentHeight = std::clamp(
+        static_cast<int>(editorState.getProperty(EDITOR_HEIGHT_PROPERTY, EDITOR_DEFAULT_HEIGHT)),
+        EDITOR_MIN_HEIGHT,
+        EDITOR_MAX_HEIGHT
+    );
+    const double scale = scalePercent / PERCENT;
+    const auto scaled = [scale](const int length) { return juce::roundToInt(length * scale); };
+    setResizeLimits(
+        scaled(EDITOR_MIN_WIDTH), scaled(EDITOR_MIN_HEIGHT), scaled(EDITOR_MAX_WIDTH), scaled(EDITOR_MAX_HEIGHT)
+    );
+    setSize(scaled(contentWidth), scaled(contentHeight));
+    resized();
+}
+
+/// Opens the Settings menu below its button and applies the chosen editor scale.
+void MSControlEditor::openSettings()
+{
+    const juce::Component::SafePointer<MSControlEditor> safeThis(this);
+    settingsMenu().showMenuAsync(
+        juce::PopupMenu::Options().withTargetComponent(settingsButton), [safeThis](const int result) {
+            if (safeThis != nullptr && result > 0 && std::cmp_less_equal(result, EDITOR_SCALES.size())) {
+                safeThis->setEditorScale(EDITOR_SCALES.at(static_cast<std::size_t>(result - 1)));
+            }
+        }
+    );
 }
 
 /// Returns the band count of the parameter, from 1 to MAX_BANDS.
@@ -378,6 +466,12 @@ void MSControlEditor::configureControls()
     content.addAndMakeVisible(undoButton);
     content.addAndMakeVisible(redoButton);
     content.addAndMakeVisible(toolbar);
+    settingsButton.setComponentID("settings");
+    settingsButton.setTitle("Settings");
+    settingsButton.setTooltip("Editor scale");
+    settingsButton.setWantsKeyboardFocus(true);
+    settingsButton.onClick = [this] { openSettings(); };
+    content.addAndMakeVisible(settingsButton);
     bindToggle(
         bypass,
         content,
@@ -622,6 +716,8 @@ void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
     redoButton.setBounds(buttonArea(area.removeFromLeft(HISTORY_BUTTON_WIDTH)));
     area.removeFromLeft(CONTROL_GAP);
     bypass.button.setBounds(buttonArea(area.removeFromRight(BYPASS_WIDTH)));
+    area.removeFromRight(TIGHT_GAP);
+    settingsButton.setBounds(buttonArea(area.removeFromRight(BYPASS_WIDTH)));
     area.removeFromRight(CONTROL_GAP);
     const int toolbarWidth = std::min(area.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH);
     toolbar.setBounds(area.removeFromLeft(toolbarWidth));
@@ -729,6 +825,19 @@ void MSControlEditor::updateDimming()
          })
     {
         setDimmed(*control, monoOutput);
+    }
+}
+
+/// Applies an editor scale or size from the Settings menu, a host restore, or another editor of the same instance.
+void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
+{
+    if (applyingEditorState || tree != editorState) {
+        return;
+    }
+    if (property == juce::Identifier(EDITOR_SCALE_PROPERTY) || property == juce::Identifier(EDITOR_WIDTH_PROPERTY)
+        || property == juce::Identifier(EDITOR_HEIGHT_PROPERTY))
+    {
+        applyEditorState();
     }
 }
 

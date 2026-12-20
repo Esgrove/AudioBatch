@@ -31,7 +31,11 @@ constexpr auto STATE_TAG {"MSControl"};
 /// Builds the fixed editor defaults, which a state restore starts from before applying the saved settings.
 juce::ValueTree defaultEditorState()
 {
-    return juce::ValueTree(plugin_shared::EDITOR_STATE_TAG);
+    juce::ValueTree defaults(plugin_shared::EDITOR_STATE_TAG);
+    defaults.setProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE, nullptr);
+    defaults.setProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH, nullptr);
+    defaults.setProperty(EDITOR_HEIGHT_PROPERTY, EDITOR_DEFAULT_HEIGHT, nullptr);
+    return defaults;
 }
 
 /// Returns the raw value of a parameter, which the parameter tree owns for the processor's lifetime.

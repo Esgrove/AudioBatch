@@ -3,6 +3,7 @@
 
 set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/BandTests.cpp"
+    "${MS_CONTROL_DIR}/tests/EditorScaleTests.cpp"
     "${MS_CONTROL_DIR}/tests/EditorTests.cpp"
     "${MS_CONTROL_DIR}/tests/HostContractTests.cpp"
     "${MS_CONTROL_DIR}/tests/MeterTests.cpp"

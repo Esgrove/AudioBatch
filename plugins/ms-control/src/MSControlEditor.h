@@ -87,12 +87,14 @@ struct BandTrimRow final {
 };
 
 [[nodiscard]] juce::String widthReadoutText(float width);
+[[nodiscard]] int validEditorScale(int percent) noexcept;
 
 /// MS Control's editor.
-/// All controls live in one content component, which the editor sizes and later scales.
+/// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,
+/// independently of the host's display scaling. The scale and the content size live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, the dimmed controls, and the meters.
 /// Runs on the message thread. The processor outlives the editor.
-class MSControlEditor final : public juce::AudioProcessorEditor
+class MSControlEditor final : public juce::AudioProcessorEditor, private juce::ValueTree::Listener
 {
 public:
     explicit MSControlEditor(MSControlProcessor& owner);
@@ -105,8 +107,11 @@ public:
     MSControlEditor& operator=(MSControlEditor&&) = delete;
 
     [[nodiscard]] juce::Component& getContent() noexcept;
+    [[nodiscard]] juce::PopupMenu settingsMenu() const;
+    [[nodiscard]] int editorScale() const noexcept;
     [[nodiscard]] int shownBandCount() const noexcept;
     void refresh();
+    void setEditorScale(int percent);
     void updateMeters(double elapsedSeconds);
 
     bool keyPressed(const juce::KeyPress& key) override;
@@ -121,11 +126,15 @@ private:
     void layoutFooter(juce::Rectangle<int> area);
     void layoutHeader(juce::Rectangle<int> area);
     void layoutMainControls(juce::Rectangle<int> area);
+    void applyEditorState();
+    void openSettings();
     void refreshFrame(double timestampSeconds);
     void toggleBypass();
     void updateBands();
     void updateDimming();
     void updateHistoryButtons();
+
+    void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
     /// The processor, which outlives the editor.
     MSControlProcessor& msControlProcessor;
@@ -133,6 +142,8 @@ private:
     plugin_shared::PluginLookAndFeel lookAndFeel;
     /// Holds every control in logical pixels.
     juce::Component content;
+    /// The processor's editor settings, shared with the processor and used on the message thread only.
+    juce::ValueTree editorState;
 
     /// Product name at the start of the header.
     juce::Label titleLabel;
@@ -142,6 +153,8 @@ private:
     juce::TextButton redoButton {"Redo"};
     /// A/B comparison and the preset library.
     plugin_shared::ProcessingToolbar toolbar;
+    /// Opens the Settings menu with the editor scale.
+    juce::TextButton settingsButton {"Settings"};
     /// Host bypass, at the end of the header.
     ParameterToggle bypass;
 
@@ -195,6 +208,10 @@ private:
 
     /// Band count the rows were last laid out for, zero before the first layout.
     int bandRowsShown {0};
+    /// Applied editor scale in percent.
+    int scalePercent {DEFAULT_EDITOR_SCALE};
+    /// Ignores editor state changes the editor writes itself while it applies the state.
+    bool applyingEditorState {false};
 
     /// Refreshes the display on each frame. Declared last, so no refresh runs during destruction.
     juce::VBlankAttachment vblankAttachment;
