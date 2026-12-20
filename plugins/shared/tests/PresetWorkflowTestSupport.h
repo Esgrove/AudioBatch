@@ -1,5 +1,6 @@
 /// Declares PresetWorkflowTestAccess, the test accessor of the shared processing toolbar,
-/// which the toolbar befriends so preset workflow tests reach its action handlers and completion boundaries.
+/// which the toolbar befriends so preset workflow tests reach its action handlers and completion boundaries,
+/// and the bounded event pumping and menu checks that both plugins' preset workflow tests use.
 
 #pragma once
 
@@ -7,11 +8,21 @@
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/ProcessingToolbarContent.h"
 
+#include <gtest/gtest.h>
+
+#include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <utility>
+
+#if JUCE_MAC
+#include <CoreFoundation/CoreFoundation.h>
+#elif JUCE_WINDOWS
+#include <windows.h>
+#endif
 
 namespace esgrove::plugin_shared::test
 {
@@ -145,4 +156,46 @@ struct PresetWorkflowTestAccess final {
     /// Toolbar owned by the test, which outlives this accessor and retains its implementation child.
     ProcessingToolbar& toolbar;
 };
+
+/// Dispatches native callbacks for a bounded interval without running a second application or audio device.
+inline void pumpPresetEvents()
+{
+#if JUCE_MAC
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true));
+#elif JUCE_WINDOWS
+    MSG message {};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    juce::Thread::sleep(1);
+#endif
+}
+
+/// Waits for a production toolbar condition, with bounded event dispatch and message-thread completion consumption.
+inline void waitForPreset(ProcessingToolbar& toolbar, const std::function<bool()>& done)
+{
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+    do {
+        pumpPresetEvents();
+        toolbar.refresh();
+    } while (!done() && juce::Time::getMillisecondCounterHiRes() < deadline);
+    EXPECT_TRUE(done());
+}
+
+/// Checks a real menu command's enabled state without creating its native popup.
+inline void expectPresetMenuEnabled(ProcessingToolbar& toolbar, const PresetMenuAction action, const bool enabled)
+{
+    const auto menu = PresetWorkflowTestAccess(toolbar).menu();
+    juce::PopupMenu::MenuItemIterator iterator(menu);
+    while (iterator.next()) {
+        const auto& item = iterator.getItem();
+        if (item.itemID == static_cast<int>(action)) {
+            EXPECT_EQ(item.isEnabled, enabled) << item.text;
+            return;
+        }
+    }
+    ADD_FAILURE() << "Missing preset menu command " << static_cast<int>(action);
+}
+
 }  // namespace esgrove::plugin_shared::test

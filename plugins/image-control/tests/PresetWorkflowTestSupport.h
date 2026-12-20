@@ -1,4 +1,5 @@
-/// Shares PresetWorkflowTest, its production toolbar accessor, and bounded message-thread helpers for preset tests.
+/// Shares PresetWorkflowTest, ImageControl's preset workflow fixture,
+/// with the shared toolbar accessor and event helpers.
 
 #pragma once
 
@@ -6,7 +7,7 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
-#include "shared/tests/PresetWorkflowTestAccess.h"
+#include "shared/tests/PresetWorkflowTestSupport.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/ProcessingToolbarContent.h"
 #include "UserPresets.h"
@@ -24,60 +25,12 @@
 #include <optional>
 #include <utility>
 
-#if JUCE_MAC
-#include <CoreFoundation/CoreFoundation.h>
-#elif JUCE_WINDOWS
-#include <windows.h>
-#endif
-
 namespace esgrove::image_control::test
 {
+using plugin_shared::test::expectPresetMenuEnabled;
 using plugin_shared::test::PresetWorkflowTestAccess;
-
-/// Dispatches native callbacks for a bounded interval without running a second application or audio device.
-inline void pumpPresetEvents()
-{
-#if JUCE_MAC
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true));
-#elif JUCE_WINDOWS
-    MSG message {};
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-    juce::Thread::sleep(1);
-#endif
-}
-
-/// Waits for a production toolbar condition, with bounded event dispatch and message-thread completion consumption.
-inline void waitForPreset(plugin_shared::ProcessingToolbar& toolbar, const std::function<bool()>& done)
-{
-    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
-    do {
-        pumpPresetEvents();
-        toolbar.refresh();
-    } while (!done() && juce::Time::getMillisecondCounterHiRes() < deadline);
-    EXPECT_TRUE(done());
-}
-
-/// Checks a real menu command's enabled state without creating its native popup.
-inline void expectPresetMenuEnabled(
-    plugin_shared::ProcessingToolbar& toolbar,
-    const plugin_shared::PresetMenuAction action,
-    const bool enabled
-)
-{
-    const auto menu = PresetWorkflowTestAccess(toolbar).menu();
-    juce::PopupMenu::MenuItemIterator iterator(menu);
-    while (iterator.next()) {
-        const auto& item = iterator.getItem();
-        if (item.itemID == static_cast<int>(action)) {
-            EXPECT_EQ(item.isEnabled, enabled) << item.text;
-            return;
-        }
-    }
-    ADD_FAILURE() << "Missing preset menu command " << static_cast<int>(action);
-}
+using plugin_shared::test::pumpPresetEvents;
+using plugin_shared::test::waitForPreset;
 
 /// Owns isolated library storage and the real processor before constructing its toolbar.
 /// Helpers run on the message thread, outside realtime processing, and join workers before deleting storage.

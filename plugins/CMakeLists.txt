@@ -729,7 +729,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/PresetWorkflowTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/PresetResultTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/PresetWorkflowTestSupport.h"
-        "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestAccess.h"
+        "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/ControlLayoutTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ControlLayoutTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/BandStripTests.cpp"
@@ -771,8 +771,9 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${IMAGE_CONTROL_DIR}/src/ui/shaders"
     )
     if(WIN32)
-        # windows.h defines min and max macros that break std::min and std::max in the tests.
-        target_compile_definitions(ImageControlTests PRIVATE NOMINMAX)
+        # windows.h defines min and max macros that break std::min and std::max in the tests,
+        # and its full form defines small, which breaks RapidCheck in the files that also pump native events.
+        target_compile_definitions(ImageControlTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif()
     set_source_files_properties(
         ${IMAGE_CONTROL_TEST_SOURCES} TARGET_DIRECTORY ImageControlTests
