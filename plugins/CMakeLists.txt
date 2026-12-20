@@ -912,8 +912,9 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     )
 endif()
 
-# libFuzzer harness for the sound, comparison, and preset provenance state codecs, built by the macos-fuzz preset.
-# CTest replays the committed corpus once, and sanitize.sh --fuzz also fuzzes for a bounded time.
+# libFuzzer harnesses for the sound, comparison, and preset provenance state codecs of both plugins,
+# built by the macos-fuzz preset.
+# CTest replays each committed corpus once, and sanitize.sh --fuzz also fuzzes each for a bounded time.
 if(IMAGE_CONTROL_FUZZ)
     enable_testing()
     add_executable(SoundStateFuzzer "${IMAGE_CONTROL_DIR}/tests/fuzz/SoundStateFuzzer.cpp")
@@ -929,6 +930,20 @@ if(IMAGE_CONTROL_FUZZ)
                                              "${IMAGE_CONTROL_DIR}/tests/fuzz/corpus/SoundStateFuzzer"
     )
     set_tests_properties(SoundStateFuzzer.Corpus PROPERTIES LABELS "fuzz" TIMEOUT 120)
+
+    add_executable(MSControlStateFuzzer "${MS_CONTROL_DIR}/tests/fuzz/MSControlStateFuzzer.cpp")
+    target_link_libraries(MSControlStateFuzzer PRIVATE MSControl)
+    target_include_directories(MSControlStateFuzzer PRIVATE "${MS_CONTROL_DIR}")
+    target_link_options(MSControlStateFuzzer PRIVATE -fsanitize=fuzzer)
+    set_source_files_properties(
+        "${MS_CONTROL_DIR}/tests/fuzz/MSControlStateFuzzer.cpp" TARGET_DIRECTORY MSControlStateFuzzer
+        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+    )
+    add_test(
+        NAME MSControlStateFuzzer.Corpus COMMAND MSControlStateFuzzer -runs=0
+                                                 "${MS_CONTROL_DIR}/tests/fuzz/corpus/MSControlStateFuzzer"
+    )
+    set_tests_properties(MSControlStateFuzzer.Corpus PROPERTIES LABELS "fuzz" TIMEOUT 120)
 endif()
 
 # Fail sanitizer builds on warnings from owned targets, including the JUCE modules they compile.

@@ -1,0 +1,35 @@
+# libFuzzer dictionary for MSControlStateFuzzer, MS Control's sound, comparison, and preset provenance state XML codecs.
+# Tokens cover the element and attribute names, the supported version, and the parameter ids.
+
+# Elements.
+host_root="<MSControl>"
+sound_state="<SoundState"
+param="<Param"
+comparison_state="<ComparisonState"
+provenance_state="<PresetProvenanceState"
+slot="<Slot"
+effective_baseline="<EffectiveBaseline>"
+close_sound_state="</SoundState>"
+close_slot="</Slot>"
+
+# Attributes and supported values.
+version_one="version=\"1\""
+version_two="version=\"2\""
+plugin_identity="plugin=\"com.esgrove.mscontrol\""
+active_a="active=\"0\""
+active_b="active=\"1\""
+slot_a="id=\"0\""
+slot_b="id=\"1\""
+preset_id="presetId=\"0123456789abcdef0123456789abcdef\""
+preset_name="name=\"Vocal Lift\""
+value="value=\""
+
+# Parameters, including the choices and the audition controls outside the sound state.
+band_count="id=\"band_count\""
+pan_law="id=\"pan_law\""
+crossover="id=\"crossover1\""
+band_width="id=\"band3_width\""
+swap="id=\"swap\""
+invert_left="id=\"invert_left\""
+listen="id=\"listen\""
+bypass="id=\"bypass\""

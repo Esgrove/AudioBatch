@@ -11,19 +11,19 @@ Build and run ImageControl's unit tests on macOS under AddressSanitizer and Unde
 Use --thread for a separate ThreadSanitizer build.
 All sanitizer builds use RelWithDebInfo for optimizations and debug symbols.
 Use --realtime for callback-only RealtimeSanitizer probes with Homebrew LLVM, including the built VST3.
-Use --fuzz to build the state codec libFuzzer harness with Homebrew LLVM, ASan, and UBSan,
-replay its committed corpus, and fuzz it for a bounded time.
+Use --fuzz to build the state codec libFuzzer harnesses of ImageControl and MS Control
+with Homebrew LLVM, ASan, and UBSan, replay their committed corpora, and fuzz each for a bounded time.
 Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, cmake-build-mac-rtsan/,
 or cmake-build-mac-fuzz/ workspace.
 Fuzzing keeps new inputs in cmake-build-mac-fuzz/fuzz-corpus/
-and crashing inputs in cmake-build-mac-fuzz/fuzz-artifacts/, so the committed corpus is never modified.
+and crashing inputs in cmake-build-mac-fuzz/fuzz-artifacts/, so the committed corpora are never modified.
 No application target or installed plugin is built or modified.
 
 OPTIONS:
     -h | --help             Display these instructions without building.
     -t | --thread           Run ThreadSanitizer instead of address/undefined checks.
     -R | --realtime         Run the separate RealtimeSanitizer callback checks.
-    -f | --fuzz             Build, replay, and fuzz the sound state codec harness.
+    -f | --fuzz             Build, replay, and fuzz the sound state codec harnesses.
     -s | --seconds <count>  Fuzz for this many seconds with --fuzz. Defaults to 60.
     -v | --verbose          Display commands being executed."
 
@@ -67,19 +67,25 @@ parse_arguments() {
     fi
 }
 
-# Fuzzes the harness from the committed corpus, adding new inputs only to the uncommitted build-tree corpus.
+# Fuzzes each harness from its committed corpus, adding new inputs only to its uncommitted build-tree corpus.
 # libFuzzer writes new inputs to the first corpus directory only.
 fuzz_state_codecs() {
     local build_directory="$REPO/cmake-build-mac-fuzz"
     local corpus_directory="$build_directory/fuzz-corpus"
     local artifact_directory="$build_directory/fuzz-artifacts"
-    mkdir -p "$corpus_directory" "$artifact_directory"
+    mkdir -p "$corpus_directory/SoundStateFuzzer" "$corpus_directory/MSControlStateFuzzer" "$artifact_directory"
     FUZZ_REPLAY_OPTIONS=()
     FAILED_FUZZ_RUNS=()
     print_magenta "Fuzzing SoundStateFuzzer for $FUZZ_SECONDS seconds"
     run_fuzz_command SoundStateFuzzer "$artifact_directory/fuzz.log" "$build_directory/SoundStateFuzzer" \
         -dict="$REPO/image-control/tests/fuzz/SoundStateFuzzer.dict" -max_total_time="$FUZZ_SECONDS" \
-        -artifact_prefix="$artifact_directory/" "$corpus_directory" "$REPO/image-control/tests/fuzz/corpus/SoundStateFuzzer"
+        -artifact_prefix="$artifact_directory/" "$corpus_directory/SoundStateFuzzer" \
+        "$REPO/image-control/tests/fuzz/corpus/SoundStateFuzzer"
+    print_magenta "Fuzzing MSControlStateFuzzer for $FUZZ_SECONDS seconds"
+    run_fuzz_command MSControlStateFuzzer "$artifact_directory/ms-control-fuzz.log" \
+        "$build_directory/MSControlStateFuzzer" -dict="$REPO/ms-control/tests/fuzz/MSControlStateFuzzer.dict" \
+        -max_total_time="$FUZZ_SECONDS" -artifact_prefix="$artifact_directory/ms-control-" \
+        "$corpus_directory/MSControlStateFuzzer" "$REPO/ms-control/tests/fuzz/corpus/MSControlStateFuzzer"
     finish_fuzz_runs
 }
 

@@ -10,16 +10,19 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"
     "${MS_CONTROL_DIR}/tests/RecoveryTests.cpp"
+    "${MS_CONTROL_DIR}/tests/StateTests.cpp"
     "${MS_CONTROL_DIR}/tests/StripTests.cpp"
     "${MS_CONTROL_DIR}/tests/TestSignals.h"
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"
+    "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
 )
 add_executable(MSControlTests ${MS_CONTROL_TEST_SOURCES})
 target_link_libraries(MSControlTests PRIVATE MSControl GTest::gtest rapidcheck)
 target_include_directories(MSControlTests PRIVATE "${MS_CONTROL_DIR}")
 if(WIN32)
-    # windows.h defines min and max macros that break std::min and std::max in the tests.
-    target_compile_definitions(MSControlTests PRIVATE NOMINMAX)
+    # windows.h defines min and max macros that break std::min and std::max in the tests,
+    # and its full form defines small, which breaks RapidCheck in the files that also pump native events.
+    target_compile_definitions(MSControlTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 set_source_files_properties(
     ${MS_CONTROL_TEST_SOURCES} TARGET_DIRECTORY MSControlTests PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
