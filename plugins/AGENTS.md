@@ -1,17 +1,22 @@
 # AGENTS.md
 
-ImageControl is a multiband mid/side stereo imaging effect built with C++23 and JUCE.
+`plugins/` is one C++23 and JUCE project with two plugins and the code they share.
+ImageControl is a multiband mid/side stereo imaging effect.
 It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
+MS Control is its zero-latency Mid/Side companion for single tracks, as a VST3 and, on macOS, an Audio Unit.
+`shared/` holds the controls, meters, state, presets, and history that both plugins link.
 This file governs everything under `plugins/`,
 and paths below are relative to it unless they start with `../`.
 Run the build, format, lint, and test commands below from `plugins/`.
 
-ImageControl lives in the AudioBatch repository and is mainly used from AudioBatch's plugin chain,
-but it is an independent plugin, not part of either application.
+The plugins live in the AudioBatch repository and are mainly used from AudioBatch's plugin chain,
+but they are independent plugins, not part of either application.
 
-- Its names, ids, and namespace never carry AudioBatch branding.
-  The namespace is `esgrove::image_control`, the bundle id `com.esgrove.imagecontrol`,
-  the manufacturer code `Esgr`, and the plugin code `Egic`.
+- Their names, ids, and namespaces never carry AudioBatch branding.
+  ImageControl's namespace is `esgrove::image_control`, its bundle id `com.esgrove.imagecontrol`,
+  and its plugin code `Egic`.
+  MS Control's namespace is `esgrove::ms_control`, its bundle id `com.esgrove.mscontrol`, and its plugin code `Egms`.
+  The shared code's namespace is `esgrove::plugin_shared`. Both plugins use the manufacturer code `Esgr`.
 - The repository's feature scope and behavioral parity rules for the C++ and Rust applications do not apply here.
 - It does not link AudioBatch's application code, so `audiobatch::utils`, `console::`, `utils::format`,
   `utils::enumFromId`, and the logging helpers are not available.
@@ -19,9 +24,11 @@ but it is an independent plugin, not part of either application.
   including the platform scope, the Python and uv rules, staging with explicit paths,
   and never running destructive git commands.
 
-[README.md](image-control/README.md) describes the features and commands for users.
-[ARCHITECTURE.md](image-control/ARCHITECTURE.md) explains ownership,
-signal flow, threading, and the numerical contracts.
+[image-control/README.md](image-control/README.md) and [ms-control/README.md](ms-control/README.md)
+describe the features and commands for users.
+[image-control/ARCHITECTURE.md](image-control/ARCHITECTURE.md)
+and [ms-control/ARCHITECTURE.md](ms-control/ARCHITECTURE.md) explain ownership,
+signal flow, threading, and the numerical contracts. The MS Control one also describes the shared code.
 Read the architecture section of the area you change before changing DSP, state, threading, or rendering code.
 
 ## Rust experiment
@@ -94,23 +101,43 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   Benchmarks run locally only, never in CI.
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
+- `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
+  `shared/dsp/` holds the control glide and the stereo moments,
+  `shared/state/` the `EditableProcessor` base, the sound snapshots and codecs, the history, and the preset library,
+  and `shared/ui/` the slider, the meters, the toolbar, and the look and feel.
+  A plugin's `SoundSchema` gives the shared state code its parameters, versions, and preset identity,
+  so each plugin keeps its own formats.
+  `shared/tests/` holds test support that both plugins' suites include.
+- `ms-control/src/` holds MS Control's processor, editor, and parameters,
+  with the zero-latency processing in `ms-control/src/dsp/`.
+  `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
+  `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
+  `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness, its dictionary, and its seed corpus.
+- `ms-control/MSControl.cmake` adds the MS Control plugin with its own version,
+  `ms-control/MSControlTests.cmake` its tests, and `ms-control/MSControlRealtime.cmake` its RTSan scenarios.
+  `CMakeLists.txt` includes them after ImageControl.
 - `cmake/Verification.cmake` adds the sanitizer and coverage options.
   `CMakeLists.txt` also includes `../cpp/cmake/Optimizations.cmake`,
-  so the plugin targets the same CPUs and optimizations as AudioBatch.
+  so the plugins target the same CPUs and optimizations as AudioBatch.
 
-`CMakeLists.txt` lists every source explicitly in `IMAGE_CONTROL_SOURCES` and `IMAGE_CONTROL_TEST_SOURCES`,
-so add a new file to the matching list.
-Include project headers by their path relative to `image-control/src/`, such as `#include "dsp/MultibandImager.h"`,
-and test helpers by their path relative to this directory, such as `#include "tests/TestSignals.h"`.
+Every source is listed explicitly:
+`PLUGIN_SHARED_SOURCES`, `IMAGE_CONTROL_SOURCES`, and `IMAGE_CONTROL_TEST_SOURCES` in `CMakeLists.txt`,
+and `MS_CONTROL_SOURCES` and `MS_CONTROL_TEST_SOURCES` in the MS Control CMake files.
+Add a new file to the matching list.
+Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
+shared headers by their path relative to this directory, such as `#include "shared/ui/ControlSlider.h"`,
+and test helpers by their path relative to the plugin directory, such as `#include "tests/TestSignals.h"`.
 Never include with `../`.
-`.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, and `image-control/tests/.clang-tidy`
-are symlinks to the C++ project's files.
+`.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, `image-control/tests/.clang-tidy`,
+and `ms-control/tests/.clang-tidy` are symlinks to the C++ project's files.
 On Windows they need Developer Mode and `git config core.symlinks true` before checkout.
 
 ## Plugin Contracts
 
 Hosts, saved projects, and automation depend on these contracts.
 Treat a change to any of them as a deliberate compatibility decision, and test it.
+They hold for ImageControl, and the MS Control section below lists where it differs.
+Shared code must keep both plugins' contracts, so test a shared change against both suites.
 
 - **Parameter ids and version hints are persistence and automation contracts.**
   Never rename, remove, reorder, or re-hint an existing parameter.
@@ -146,6 +173,23 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
 - **Validation is never skipped silently.**
   A missing pluginval or a failed auval run fails the command.
   RTSan `BLOCKED` audits of JUCE host and wrapper code are not clean results.
+
+### MS Control
+
+- **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
+  Every parameter of the first version has hint 1, and new parameters append with the next hint.
+- **Zero latency and no tail.** Every path is a per-sample matrix or a low-order IIR filter.
+  Do not add a stage that needs latency without a deliberate, tested decision.
+- **Neutral settings are bit-exact transparent** for every layout, with zero latency,
+  through `MidSideStrip::isSettledNeutral`. Two or three bands always pass the crossovers, so they are exempt.
+- **Every control glides from the first sample of the block that changed it**,
+  so real-time and offline renders and any host block split give the same output.
+- **Mono to mono, stereo to stereo, and mono to stereo main buses are supported.**
+  Mono to stereo is stereo processing of identical channels.
+- **Real-time callbacks do not allocate, lock, block, print, or log**, and preparation allocates no buffers.
+- **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound, comparison, provenance,
+  and preset formats independently of ImageControl's, starting at 1, with the same migration rules.
+  Listen and Bypass stay out of sound snapshots, and its preset library is `esgrove/MSControl/Presets`.
 
 ## Dependencies
 
@@ -287,7 +331,8 @@ and [`../.agents/rules/comments.md`](../.agents/rules/comments.md), which cover 
 - Give each `.cpp` file a single anonymous namespace right after the project namespace opens,
   for its file-local types, constants, and helpers, instead of `static`.
 - Make enums `enum class`.
-- Put all plugin code in `namespace esgrove::image_control`, with nested namespaces such as `test` and `benchmark`.
+- Put all plugin code in `namespace esgrove::image_control`, `esgrove::ms_control`, or `esgrove::plugin_shared`,
+  with nested namespaces such as `test` and `benchmark`.
   Only `createPluginFilter`, `main`, and forward declarations of third-party types stay outside.
 - Do not write classes with only static members, and do not use `using namespace` or namespace aliases.
 - Keep headers self-contained, with no reliance on transitive includes and no cyclic dependencies.
@@ -304,12 +349,12 @@ macOS builds use the Xcode toolchain and Ninja when available, with macOS 15 as 
 Windows builds use Visual Studio by default, or Ninja with `--ninja`.
 
 ```shell
-# Build the Release VST3, and on macOS the signed Audio Unit, into cmake-build-release/
+# Build the Release VST3s, and on macOS the signed Audio Units, of both plugins into cmake-build-release/
 ./build.sh
-# Also build and run the unit tests, in Release or Debug
+# Also build and run the unit tests of both plugins, in Release or Debug
 ./build.sh --test
 ./build.sh --test --debug
-# Validate the built VST3 with pluginval, without installing it
+# Validate both built VST3s with pluginval, without installing them
 ./build.sh --validate
 ```
 
@@ -317,8 +362,9 @@ Windows builds use Visual Studio by default, or Ninja with `--ninja`.
 `--reuse --test` requires a workspace already configured with `IMAGE_CONTROL_BUILD_TESTS=ON`.
 Debug builds go into `cmake-build-debug/`, and Windows Ninja builds into `cmake-build-ninja-<type>/`.
 pluginval comes from `PATH`, or is built at a pinned version in the repository's `.deps/` directory.
+`--print` prints both VST3 paths, ImageControl first.
 For the pinned validator explicitly, configure with `-DAUDIOBATCH_PLUGINVAL=ON`
-and build the `ImageControl_pluginval` target.
+and build the `ImageControl_pluginval` and `MSControl_pluginval` targets.
 On macOS, `--auv3` also builds the `ImageControlAUv3` target, with plugin code `Egi3`.
 Its AUv3 extension is embedded in the `ImageControl AUv3` Standalone app.
 JUCE builds AUv3 only with the Xcode generator, so it uses the separate `cmake-build-xcode-<type>/` workspace,
@@ -326,8 +372,8 @@ configured with `IMAGE_CONTROL_AUV3=ON` and without tests.
 Keep the AUv3 target on the shared source, definition, and library lists in `CMakeLists.txt`.
 The extension is sandboxed, so it has its own preset library container.
 
-`./install.sh` builds and copies the plugin into the user's plugin folders,
-and `./install.sh --validate` also validates the installed VST3 and, on macOS, the registered Audio Unit with auval.
+`./install.sh` builds and copies both plugins into the user's plugin folders,
+and `./install.sh --validate` also validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 `./install.sh --auv3` also installs the AUv3 app into `~/Applications`
 and registers it with Launch Services and PlugInKit.
 Both change the installed plugins and the Audio Unit registry,
@@ -341,22 +387,28 @@ Fetched dependencies keep their own warning policies.
 `sanitize.sh` selects the matching preset and discovers Homebrew LLVM for RTSan and libFuzzer.
 Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
 
-- `./sanitize.sh` runs the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer in `cmake-build-mac-asan/`.
+- `./sanitize.sh` runs the unit tests of both plugins under AddressSanitizer
+  and UndefinedBehaviorSanitizer in `cmake-build-mac-asan/`.
 - `./sanitize.sh --thread` runs them under ThreadSanitizer in `cmake-build-mac-tsan/`.
 - `./sanitize.sh --realtime` checks the callbacks with Homebrew LLVM RealtimeSanitizer in `cmake-build-mac-rtsan/`.
   It builds `ImageControlRealtimeTests`
   and runs one CTest case per callback scenario through `../tests/realtime_sanitizer.py`.
   It checks detector controls, clean direct-processing cases,
   and the exact build-tree VST3 with its known JUCE host and wrapper findings as explicit `BLOCKED` audits.
+  It also builds `MSControlRealtimeTests`, whose clean cases cover each layout neutral,
+  active over every band count with recovery engaged and released, and through every transition.
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
-- `./sanitize.sh --fuzz` builds `SoundStateFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
-  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/` through CTest,
-  then fuzzes for 60 seconds, or `--seconds <count>`.
+- `./sanitize.sh --fuzz` builds `SoundStateFuzzer`
+  and `MSControlStateFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
+  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/`
+  and `ms-control/tests/fuzz/corpus/MSControlStateFuzzer/` through CTest,
+  then fuzzes each for 60 seconds, or `--seconds <count>`.
   New inputs go to `cmake-build-mac-fuzz/fuzz-corpus/` and crashing inputs to `cmake-build-mac-fuzz/fuzz-artifacts/`,
   so the committed corpus never changes.
   Add a seed there when a state format changes, and keep the harness in step with the codecs it fuzzes.
-- `./coverage.sh --lcov` measures source coverage of `image-control/src/`, and `--open` opens the HTML report.
+- `./coverage.sh --lcov` measures source coverage of `image-control/src/`, `ms-control/src/`, and `shared/`
+  across both test executables, and `--open` opens the HTML report.
   The reports are in `cmake-build-mac-coverage/coverage/`.
 
 Run the sanitizers after changing ownership, threading, buffer handling, or callback code.
@@ -378,7 +430,8 @@ It requires both installed formats, so it is not a routine check.
 
 ## Testing
 
-- `ImageControlTests` holds plain GoogleTest suites, one topic per file, registered with CTest under the `unit` label.
+- `ImageControlTests` and `MSControlTests` hold plain GoogleTest suites, one topic per file,
+  registered with CTest under the `unit` label.
   Run one suite with `ctest --test-dir cmake-build-debug -R <Suite>`,
   or the executable with `--gtest_filter=<Suite>.*`.
 - Tests exercise the real processor, imager, and components, not a separate model of them.
@@ -390,11 +443,11 @@ It requires both installed formats, so it is not a routine check.
 - Add tests for new DSP behaviour, parameters, state formats, and host lifecycle contracts.
   A new parameter needs tests of its host index, its default for older states,
   and its automation in real-time and offline processing.
-- `RealtimeTests.cpp` builds only in the `realtime` sanitizer configuration,
+- Each plugin's `RealtimeTests.cpp` builds only in the `realtime` sanitizer configuration,
   where it fails to compile without RealtimeSanitizer.
   Mark only the callback under test as nonblocking, and keep setup and assertions outside the marked region.
 - Test the plugin itself, not the shell scripts, Python tooling, or CI configuration.
-- `image-control/tests/.clang-tidy` disables `readability-magic-numbers`, since tests compare against literal expected values.
+- The tests' `.clang-tidy` links disable `readability-magic-numbers`, since tests compare against literal expected values.
 - CI runs `../.github/workflows/plugins.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
   clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
@@ -420,14 +473,14 @@ It requires both installed formats, so it is not a routine check.
 ## Linting
 
 - After any C++ change, run `./lint.sh` to check the plugin with clang-tidy, and fix what it reports.
-  It uses the C++ project's `.clang-tidy`, and `image-control/tests/.clang-tidy` for the tests.
+  It uses the C++ project's `.clang-tidy`, and the tests' `.clang-tidy` for the tests.
 - `./lint.sh --check` exits with code 1 when clang-tidy reports any warning.
   `./lint.sh --changed` lints only the files changed since the last commit, including untracked ones,
   and `./lint.sh --staged` only the staged ones.
   A changed header also lints the source file of the same name next to it.
 - Lint prepares a Debug build with the tests and benchmark enabled to get its compilation database.
-  It lints `RealtimeTests.cpp` only when the RealtimeSanitizer workspace exists,
-  so run `./sanitize.sh --realtime` first on macOS to include it.
+  It lints the `RealtimeTests.cpp` files only when the RealtimeSanitizer workspace exists,
+  so run `./sanitize.sh --realtime` first on macOS to include them.
 - If a clang-tidy check is genuinely a poor fit, disable it in the shared `.clang-tidy` with a comment explaining why,
   since the C++ application uses the same configuration.
   Do not silence individual warnings with inline comments.
@@ -463,4 +516,9 @@ Example:
   and the Rust version in `image-control-rs/crates/plugin/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
   `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
+  `--ms-control` bumps only the MS Control version in `ms-control/MSControl.cmake`, which releases independently.
+- `package-macos.sh` and `package-windows.sh` build one installer per plugin, each with its own version,
+  or only one with `--plugin image-control` or `--plugin ms-control`.
+  The Windows product scripts in `installer/` share their layout through `installer/plugin.iss`,
+  and each keeps a fixed AppId of its own.
 - `CLAUDE.md` is a symlink to this file. Only edit `AGENTS.md` directly.

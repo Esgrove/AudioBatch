@@ -1,7 +1,7 @@
 ---
 description: Declaration order and file organization of the C++ sources
 trigger: glob
-globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, plugins/image-control/src/**, plugins/image-control/tests/**, plugins/image-control/benchmarks/**
+globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, plugins/image-control/src/**, plugins/image-control/tests/**, plugins/image-control/benchmarks/**, plugins/ms-control/src/**, plugins/ms-control/tests/**, plugins/shared/**
 paths:
   - "cpp/src/**"
   - "cpp/tests/**"
@@ -9,17 +9,21 @@ paths:
   - "plugins/image-control/src/**"
   - "plugins/image-control/tests/**"
   - "plugins/image-control/benchmarks/**"
+  - "plugins/ms-control/src/**"
+  - "plugins/ms-control/tests/**"
+  - "plugins/shared/**"
 alwaysApply: false
 ---
 
 # Code organization
 
 These rules apply to every C++ source and header under `cpp/src/`, `cpp/tests/`, and `test-plugin/src/`,
-and under `plugins/image-control/src/`, `plugins/image-control/tests/`, and `plugins/image-control/benchmarks/`
-for the ImageControl plugin.
+under `plugins/image-control/src/`, `plugins/image-control/tests/`, and `plugins/image-control/benchmarks/`
+for the ImageControl plugin, under `plugins/ms-control/src/` and `plugins/ms-control/tests/` for MS Control,
+and under `plugins/shared/` for the code both plugins share.
 Paths below are relative to the project being changed, `cpp/` or `plugins/`,
 and `AGENTS.md` means that project's `AGENTS.md`.
-Where the plugin uses its own names, such as its namespace and its `OptionalRef` alias,
+Where the plugins use their own names, such as their namespaces and the `OptionalRef` alias,
 `plugins/AGENTS.md` states them.
 
 ## Declaration order
@@ -79,7 +83,8 @@ Keep dependency-sensitive order and explain non-obvious requirements in a short 
   The C++ application converts the integer ids
   that JUCE passes for menu items, commands, and table columns back to enums with `utils::enumFromId`.
 - Put all project code in `namespace audiobatch`, so classes and their member definitions share it.
-  The ImageControl plugin is not part of AudioBatch, so its code uses `namespace esgrove::image_control` instead.
+  The plugins are not part of AudioBatch, so their code uses `namespace esgrove::image_control`,
+  `esgrove::ms_control`, or `esgrove::plugin_shared` instead.
   Keep `main`, the JUCE application macro, and forward declarations of third-party types outside it.
 - Follow [C.4](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines.html#Rc-member)
   and [C.5](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines.html#Rc-helper):
@@ -178,7 +183,7 @@ Run `clang-format -i --style=file` on every changed file.
 
 ## Sanitizers
 
-Both the C++ application and ImageControl have a `./sanitize.sh`, each with its own build directories.
+Both the C++ application and the plugins have a `./sanitize.sh`, each with its own build directories.
 
 - Use `./sanitize.sh` to run the tests under AddressSanitizer and UndefinedBehaviorSanitizer
   when changing ownership, threading, or buffer handling code.
@@ -188,4 +193,4 @@ Both the C++ application and ImageControl have a `./sanitize.sh`, each with its 
   It runs the RealtimeSanitizer callback scenarios.
   Verified `BLOCKED` audits of dependency code are not clean results.
 - On Windows, the C++ application's `./sanitize.sh` uses `windows-asan` with MSVC AddressSanitizer only,
-  and `--clang` uses LLVM AddressSanitizer. ImageControl's sanitizers are macOS only.
+  and `--clang` uses LLVM AddressSanitizer. The plugins' sanitizers are macOS only.

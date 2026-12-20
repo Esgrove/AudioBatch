@@ -1,0 +1,178 @@
+# Architecture
+
+MS Control is the zero-latency Mid/Side companion to ImageControl,
+a second plugin target of the `plugins/` CMake project.
+This document explains how its parts work together: the targets, the threads, the signal flow,
+the recovery and band designs, the layouts, and the saved state.
+[README.md](README.md) describes the features for users,
+and [`../AGENTS.md`](../AGENTS.md) the contracts and the commands.
+
+## Targets and source organization
+
+`MSControl.cmake` adds the `MSControl` plugin with its own version, bundle id `com.esgrove.mscontrol`,
+and plugin code `Egms`, in the formats ImageControl builds, VST3 and, on macOS, AU.
+`CMakeLists.txt` includes it after ImageControl, so both plugins share the options, warnings, fonts,
+and the sources of `../shared/`.
+`MSControlTests.cmake` adds the `MSControlTests` GoogleTest executable with the `unit` label,
+and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
+
+- `src/MSControlProcessor.*` owns the host-facing lifecycle, the bus layouts, the parameter reads,
+  the processing callback, and the output meters.
+  It derives from `plugin_shared::EditableProcessor`,
+  which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
+- `src/MSControlEditor.*` composes the header, the controls, the band rows, the Listen choice, and the meters,
+  all drawn by the CPU with JUCE graphics.
+- `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
+  the editor-state property names, and MS Control's `SoundSchema`.
+- `src/dsp/MidSideStrip.*` holds the whole per-sample processing,
+  `src/dsp/QuadratureAllpass.*` the recovery filter design, and `src/dsp/BandSplitter.*` the crossovers.
+  They use no components and no parameter tree, so tests drive them directly.
+- `tests/` holds the GoogleTest suites, one topic per file, `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
+  `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
+
+## Shared code
+
+`../shared/`, in namespace `esgrove::plugin_shared`, holds what both plugins use, so they edit and behave alike:
+
+- `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
+  and the dB, percent, and pan conversions.
+- `dsp/`: `SmoothedGain`, the linear control glide,
+  and the time-weighted stereo moments behind correlation and width.
+- `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,
+  the local `ParameterHistory`, and the `PresetLibrary`.
+  A plugin's `SoundSchema` names its sound parameters, its state versions and element names,
+  the fallbacks for parameters missing from older states, and its preset file identity and library folder,
+  so ImageControl and MS Control keep separate, independently versioned formats.
+- `ui/`: `ControlSlider`, the peak and correlation meters, `RadioChoice`, the history attachments,
+  the processing toolbar with its A/B and preset workflows, and `PluginLookAndFeel`.
+
+## Ownership and threads
+
+- The host's audio thread calls `processBlock`.
+  Each block reads every raw parameter value once into `StripTargets`,
+  hands them to the strip, processes the buffer in place, and updates the output meters while an editor shows them.
+  It never allocates, locks, or logs.
+- The message thread owns the editor, the live editor `ValueTree`, the history, and the preset menu.
+  The editor reads the meters each frame through a `VBlankAttachment` and starts and stops metering with its lifetime.
+- Host state save and restore run on host threads with detached snapshots, as in ImageControl,
+  through `EditableProcessor`.
+
+`prepareToPlay` designs the recovery and crossover filters for the sample rate, reports zero latency,
+and starts every control at its current value without a glide.
+Preparation allocates nothing, because every buffer is a fixed-size member.
+The reported tail is zero, since the IIR filters ring for only milliseconds.
+
+## Signal flow
+
+`MidSideStrip::process` runs per sample, for stereo input:
+
+1. The utility stage swaps L and R, then inverts the polarity of either channel.
+2. $M = (L+R)/2$ and $S = (L-R)/2$, then the Mid and Side gains $g_M$ and $g_S$,
+   multiplied by the band trims when there is more than one band.
+3. Width and Recover give $S' = w\,g_S\,S$ and $M' = g_M\,M + r\,\max(0, 1-w)\,g_S\,Q(S)$,
+   where $Q$ is the quadrature Side, $r$ the linear recovery amount, and $w$ the global Width times the band Width.
+4. Reconstruction and Pan.
+   For a rightward pan amount $p$ from 0 to 1, Transfer gives $L' = (1-p)L$ and $R' = R + pL$,
+   and Balance gives $L' = (1-p)L$ and $R' = R$. Leftward pan mirrors both.
+5. The Listen selection, the output gain, and Bypass.
+
+Every control is a `SmoothedGain` that glides linearly over `SMOOTHING_SECONDS`, 20 ms,
+from the first sample of the block that changed its target.
+The switches, the Pan law, the Listen choices, the bypass, and the band topologies are weights between 0 and 1,
+so each change crossfades instead of jumping,
+and the polarities glide between 1 and -1.
+Because glides start at block boundaries and advance per sample,
+real-time and offline renders and any split of the host blocks give the same output.
+
+`MidSideStrip::isSettledNeutral` holds when no glide is moving and every control sits exactly at its neutral value:
+one band, Recover 0, unity gains, Width 1, centred Pan, no swap or inversion, Listen Stereo, and Output 0 dB.
+Then `process` leaves the buffer untouched, so the output is the input bit for bit.
+The gain parameters store 0 dB on a 0.01 dB grid, so `gainFromDecibels` treats any value within half a step of 0 dB
+as exact unity, and a recalled neutral sound stays bit-exact.
+The bypass crossfades to the unprocessed input, and a settled bypass also returns the input untouched.
+
+## Zero-latency recovery
+
+Recover needs a copy of Side rotated by 90 degrees.
+`designQuadraturePair` designs two parallel IIR allpass paths of second-order sections in $z^{-2}$,
+the reference path and the quadrature path, which also delays its input by one sample.
+Across the covered band, from 20 Hz to 20 kHz or to 0.45 of the sample rate when that is lower,
+the quadrature path lags the reference path by 90 degrees within one degree.
+The design adds sections until it meets that bound, up to 16 per path, and runs in `prepareToPlay`.
+
+While recovery is engaged, Mid and the ordinary Side pass through reference paths,
+and the recovered Side through the quadrature path, so all three share one phase response and keep their magnitudes.
+The three paths run on every stereo sample, so engaging recovery needs no warmup.
+Recovery engages while the Recover target is above zero, independently of Width,
+so Width automation across 1 never switches the path.
+Turning Recover on or off crossfades between the dry and allpass paths over the glide,
+which can briefly comb filter. That is the main audible cost of zero latency.
+Mono input has no Side to recover, so Recover stays off and Mid never passes the allpass paths.
+
+The recovery follows ImageControl's law, adding $r\,\max(0, 1-w)$ of the quadrature Side to Mid,
+but ImageControl uses linear-phase FIR filters,
+so the two plugins agree on control semantics and not on sample values.
+
+## Bands
+
+`BandSplitter` splits a signal with fourth-order Linkwitz-Riley crossovers, each two cascaded Butterworth biquads,
+in double precision.
+Two bands sum to one second-order allpass at the crossover.
+Three bands split at the first crossover, split the upper part at the second,
+and pass the low band through an allpass at the second crossover,
+so all three bands sum to the same cascade of two allpasses with a flat magnitude.
+Mid, the ordinary Side, and the quadrature Side each have a splitter,
+so the band trims and the band Width apply to all three consistently.
+
+The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
+They glide like every other control, and the strip designs new coefficients only when a glided value changes.
+The one-, two-, and three-band topologies keep separate filter states and crossfade by weight.
+A multi-band topology clears its filter states when it becomes audible again, so it never resumes stale ringing.
+With more than one band the signal always passes the crossovers, so neutral band trims are not bit-exact.
+
+## Layouts
+
+The processor accepts mono to mono, stereo to stereo, and mono to stereo main buses.
+Mono to stereo copies the input to both channels and processes a stereo signal with no Side,
+so Pan places the track and later stereo processing in the chain gets a stereo signal.
+Mono to mono processes the single channel through the Mid gains, the band Mid trims, Invert L, and Output.
+The editor dims the controls that have no effect for the layout,
+and dims Recover while no band's effective Width is below 1.
+
+## Meters
+
+The audio thread raises the Mid and Side peaks of the output with relaxed atomic stores
+and publishes its correlation and Side to Mid width from exponentially weighted stereo moments.
+The editor exchanges the peaks for zero each frame, so every frame shows the peak since the previous one,
+and a peak raised during the exchange can drop for one block, which a display refreshed every frame tolerates.
+Metering runs only while an editor is open, and starting it clears the moments,
+so a reopened editor shows no stale reading.
+Mono output has no Side, correlation, or width, so those readings are NaN and the editor dims their meters.
+
+## Saved state and editing
+
+`EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
+and the editor state, which holds the editor scale and the content size.
+MS Control's `SoundSchema` starts every format at version 1 and lists its sound parameters,
+everything except Listen and Bypass.
+A/B, presets, and undo recall exactly those, so Listen and Bypass stay live audition controls.
+The band count and Pan law are sound settings that hosts cannot automate.
+Presets live in the `esgrove/MSControl/Presets` library folder, separate from ImageControl's.
+
+The editor scale multiplies one content component that holds every control in logical pixels,
+independently of the host's display scaling, and the window size limits follow it.
+It is an editor setting, outside sound snapshots, A/B, presets, and undo.
+
+## Validation boundaries
+
+- `MSControlTests` checks the parameters, the processing against analytical L/R signals and their formulas,
+  the bit-exact neutral output of every layout, block-split and offline independence,
+  the designed recovery filters against an independent long double evaluation from 44.1 kHz to 192 kHz,
+  the band sums and trims against analytical crossover responses, the editor, the meters, the state codecs,
+  and the shared A/B, preset, and undo workflows, with RapidCheck properties for linearity, symmetry,
+  and state round trips.
+- `MSControlRealtimeTests` runs the callback under RealtimeSanitizer on macOS,
+  neutral, active over every band count with recovery engaged and released,
+  and through every transition, for each layout, each scenario in its own process.
+- `MSControlStateFuzzer` fuzzes the state codecs with ASan and UBSan on macOS.
+- pluginval validates the VST3 on both platforms, and auval the Audio Unit on macOS.

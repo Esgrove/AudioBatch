@@ -9,7 +9,7 @@ This repository holds two versions of it side by side, each with its own agent i
 
 Each version also has an `ARCHITECTURE.md`, [`cpp/ARCHITECTURE.md`](cpp/ARCHITECTURE.md) and [`rust/ARCHITECTURE.md`](rust/ARCHITECTURE.md),
 which explains how its parts work together.
-The ImageControl plugin in `plugins/` is a separate C++ project with its own instructions.
+The ImageControl and MS Control plugins in `plugins/` are a separate C++ project with its own instructions.
 Read [`plugins/AGENTS.md`](plugins/AGENTS.md) before changing anything under it.
 
 ## Planning
@@ -71,7 +71,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   and add their project specific parts.
 - `build.sh`, `install.sh`, `format.sh`, and `lint.sh` run the scripts of the same name in both applications,
 or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
-Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the ImageControl script after both applications.
+Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the plugin script after both applications.
 `install.sh` then runs `plugins/image-control-rs/install.sh`, including with `--cli-only`.
 A `plugins` first argument, or its `image-control` alias,
 runs only the plugin scripts, both C++ and Rust for `install.sh`.
@@ -92,8 +92,9 @@ It also checks the GitHub workflows with actionlint when it is installed.
 - `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/`
   through the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
   Their product scripts are `cpp/installer/AudioBatch.iss`, `rust/installer/AudioBatchRs.iss`,
-  and `plugins/installer/ImageControl.iss`.
+  and `plugins/installer/ImageControl.iss` and `plugins/installer/MSControl.iss`.
   They include the shared settings in `installer/windows/common.iss`.
+  The plugins also include their shared VST3 layout from `plugins/installer/plugin.iss`.
   The applications also include their shared App/CLI layout and PATH handling from `installer/windows/application.iss`.
   Setup installs for all users by default and offers a current-user install, follows the Windows dark mode,
   and keeps a fixed AppId per product, so newer installers upgrade in place.
@@ -114,7 +115,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
-  ImageControl keeps its own versions, which `plugins/bump-version.sh` bumps.
+  ImageControl and MS Control keep their own versions, which `plugins/bump-version.sh` bumps.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
   and `fixtures/README.md` lists them with what each one tests.
   `fixtures/generate.sh` regenerates the ordinary audio with ffmpeg and the plugin expected outputs,
@@ -139,19 +140,22 @@ It also checks the GitHub workflows with actionlint when it is installed.
   Review and update only the affected checksum entries using the fixture identity-capture procedure.
 - `plugins/` holds ImageControl, a multiband mid/side stereo imaging effect,
   as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `plugins/image-control/README.md`.
-  It is a real plugin for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
-  Its C++ implementation and independent Rust VST3 experiment are outside the application feature scope
+  It also holds MS Control, its zero-latency Mid/Side companion for single tracks,
+  as a VST3 and, on macOS, an Audio Unit, described in `plugins/ms-control/README.md`,
+  and `plugins/shared/`, the controls, state, presets, and history that both plugins link.
+  They are real plugins for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
+  Their C++ implementations and the independent Rust VST3 experiment are outside the application feature scope
   and behavioral parity rules.
-  Its names and ids never carry AudioBatch branding.
-  `plugins/build.sh` builds it with the JUCE submodule in `cpp/JUCE`,
-  and runs its GoogleTest unit tests with `--test`.
-  `plugins/install.sh` builds it with `build.sh` and installs it into the plugin folders.
+  Their names and ids never carry AudioBatch branding.
+  `plugins/build.sh` builds both with the JUCE submodule in `cpp/JUCE`,
+  and runs their GoogleTest unit tests with `--test`.
+  `plugins/install.sh` builds both with `build.sh` and installs them into the plugin folders.
   `plugins/image-control-rs/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
   with shared processing in `crates/dsp` and packaging in `crates/xtask`, all in the root Cargo workspace.
   Its scripts run from that directory and produce `ImageControl RS`, without replacing C++ `ImageControl`.
-  `plugins/format.sh` formats it,
-  and `plugins/lint.sh` checks it with the C++ clang-tidy configuration.
-  It includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
+  `plugins/format.sh` formats the plugins,
+  and `plugins/lint.sh` checks them with the C++ clang-tidy configuration.
+  The project includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
   `plugins/image-control/benchmarks/compare_formats.py` renders files through its VST3
   and Audio Unit with the AudioBatch CLI, and compares their speed and output.
   `plugins/image-control/test-signals/generate.py` writes stereo sines, sine combs,
@@ -184,7 +188,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
   `rust/miri.sh` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
   playback callback admission, and cache blob readers under Miri.
-- `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and ImageControl,
+- `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and the plugins,
   and the commit message conventions in `commit-messages.md`.
   Each rule's `trigger` frontmatter tells Antigravity when to apply it.
   `.claude/rules` is a symlink to it, and the `.mdc` files in `.cursor/rules/` are symlinks to its files,
@@ -266,14 +270,14 @@ It also checks the GitHub workflows with actionlint when it is installed.
   `parity.yml` compares the levels both CLIs report and the files they write when normalizing,
   downloading the LFS fixtures for the macOS CLI comparison.
   It also runs the shared-cache tests in both directions.
-  `plugins.yml` builds and tests ImageControl in Debug and Release on macOS and Windows,
-  validates the VST3 with the pinned pluginval, and validates its Audio Unit on macOS.
+  `plugins.yml` builds and tests ImageControl and MS Control in Debug and Release on macOS and Windows,
+  validates their VST3s with the pinned pluginval, and validates their Audio Units on macOS.
   It builds, tests, and validates the Rust implementation's formats on both platforms,
   and compares both packaged implementations.
   It also runs clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
   and coverage on macOS,
   and Miri, RealtimeSanitizer, and a license audit for the Rust implementation.
-  Its path filters cover the plugin, JUCE submodule, shared C++ style, optimization, and pluginval configuration,
+  Its path filters cover the plugins, JUCE submodule, shared C++ style, optimization, and pluginval configuration,
   native CPU detection helper, root `common.sh`, the shared realtime runner,
   the `plugin-host-core` and `vst3-host` crates that its Rust host tests use,
   the Python configuration, and the workflow itself, excluding Markdown-only changes.

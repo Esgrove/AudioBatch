@@ -1,0 +1,107 @@
+# MS Control
+
+A zero-latency Mid/Side utility for single tracks,
+built with JUCE as a companion to [ImageControl](../image-control/README.md).
+Available as a VST3 for macOS and Windows, and an Audio Unit for macOS.
+ImageControl usually sits on the master bus before the limiter.
+MS Control goes on individual tracks, for a quick Mid boost, a narrowing, or a pan.
+It keeps ImageControl's control semantics for Mid, Side, Width, Recover, and Pan,
+and the same A/B comparisons, user presets, and plugin-local undo,
+without the spectrogram, the fixed four bands, or ImageControl's latency.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and band designs, and the threading.
+
+## Key features
+
+- Mid and Side source gains from Off (-60 dB) to +12 dB, then Width from 0 to 2.
+- Recover from 0% to 200%, which adds a quadrature-rotated share of the Side that Width below 1 removes to Mid,
+  as in ImageControl. Side Off prevents recovery, while Mid Off leaves recovered content audible.
+- Pan after Width and Recover, with a Pan law choice:
+  Transfer moves the signal of the attenuated channel into the receiving one, as ImageControl does,
+  and Balance only attenuates.
+- Bands 1, 2, or 3. One band is a single strip.
+  With 2 or 3 bands, each band adds Mid, Side, and Width trims that stack on the global controls,
+  split by fourth-order Linkwitz-Riley crossovers that default to 200 Hz and 3 kHz.
+  Recover and Pan stay global.
+- Swap L/R and polarity inversion of either channel, applied at the input.
+- Output gain from -24 dB to +12 dB.
+- Listen: Stereo, Mid, Side, or Delta, which outputs only what the processing changes.
+- Click-free Bypass, exposed as the host bypass parameter.
+- Mid and Side peak meters, a correlation meter, and a Side to Mid width readout of the output.
+- Mono to mono, stereo to stereo, and mono to stereo layouts.
+- Zero latency, and a bit-exact pass-through at neutral settings.
+
+Every control glides over 20 ms from the first sample of the block that changed it,
+so real-time and offline renders give the same output for any host block size.
+The band count and Pan law are not automatable.
+They change from the editor, a preset, A/B, undo, or a state restore, and crossfade between topologies.
+Band trims of bands above the current count keep their values but have no effect.
+See [Parameters.h](src/Parameters.h) for the parameter ids, ranges, and defaults.
+
+## Layouts
+
+Mono to stereo processes the input as a stereo signal with identical channels, so it has no Side.
+Mid, Pan, and the polarity switches act as on a dual-mono stereo track,
+and the editor dims Side, Width, Recover, Swap, and the band Side and Width trims.
+With Transfer, a fully panned mono track peaks 6 dB higher in the receiving channel.
+With Balance, it keeps its level there.
+Mono to mono applies Mid, the band Mid trims, Output, and Invert L, and dims every stereo control.
+
+## Phase behavior
+
+MS Control trades ImageControl's linear phase for zero latency.
+With one band and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
+While Recover is above 0%, Mid and Side pass through an IIR allpass network,
+which shifts the phase of the whole signal with frequency but keeps its magnitude.
+Turning Recover on or off crossfades between the dry and allpass paths over 20 ms, which can briefly comb filter.
+With 2 or 3 bands, the signal always passes the crossovers,
+whose bands sum to an allpass with a flat magnitude, so neutral band trims are not bit-exact.
+The recovered signal follows ImageControl's law with a different filter,
+so the two plugins agree on control semantics, not on sample values.
+
+## Editing and presets
+
+The header holds Undo and Redo, the A/B selector with its copy action, the preset menu, the band count,
+Settings, and Bypass.
+The controls share ImageControl's slider gestures:
+double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
+Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, and Command comma opens Settings,
+with Control in place of Command on Windows.
+Settings chooses the editor scale, 100%, 125%, 150%, or 200%,
+which the host project saves with the editor size, outside the sound settings.
+
+A/B, presets, and undo recall every sound setting, including the band count, the crossovers, and the Pan law.
+Listen and Bypass stay live audition controls.
+The history survives closing the editor but is not saved with a project, and host automation does not enter it.
+The preset menu saves, updates, renames, deletes, imports, and exports MS Control sound presets,
+as ImageControl's menu does.
+The library is shared by MS Control instances and formats, separately from ImageControl's library.
+It lives in `~/Library/Application Support/esgrove/MSControl/Presets` on macOS
+and `%APPDATA%\\esgrove\\MSControl\\Presets` on Windows.
+Projects save their sound independently of these files.
+
+## Build and install
+
+MS Control builds with ImageControl in the `plugins/` CMake project, with the same requirements.
+Run the commands from `plugins/`:
+
+```shell
+# Build both plugins, and their unit tests with --test
+./build.sh --test
+# Validate both built VST3s with pluginval
+./build.sh --validate
+# Install both plugins into the user's plugin folders
+./install.sh
+```
+
+The `MSControl_pluginval` target validates the VST3 with the pinned pluginval.
+`./package-macos.sh --plugin ms-control` and `./package-windows.sh --plugin ms-control` build its installers,
+and `./bump-version.sh --ms-control` bumps its own version.
+[`../AGENTS.md`](../AGENTS.md) describes the tests, sanitizers, fuzzing, coverage, and lint.
+
+## Future work
+
+- A Side high-pass that removes stereo low end without enabling bands.
+- A level match readout with a button that sets Output.
+- Factory presets as host programs.
+- A linear-phase mode that reuses ImageControl's filter design, with its latency.
+- A Rust implementation and an AUv3 build.

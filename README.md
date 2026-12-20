@@ -11,8 +11,9 @@ Both applications provide a GUI with waveform and spectrogram previews, artwork,
   Hosts VST3 effects and, on macOS, Audio Units.
 - [`rust/`](rust/README.md): the Rust application, `AudioBatchRs` and `audiobatch-rs`, built on gpui-kit.
   Hosts VST3 and CLAP effects on both supported platforms.
-- [`plugins/`](plugins/image-control/README.md): ImageControl, an independent four-band stereo imaging effect.
-  Available as VST3 and, on macOS, an Audio Unit.
+- [`plugins/`](plugins/image-control/README.md): ImageControl, an independent four-band stereo imaging effect,
+  and [MS Control](plugins/ms-control/README.md), its zero-latency Mid/Side companion for single tracks.
+  Both are available as VST3 and, on macOS, an Audio Unit.
 
 The two applications are equal implementations of the same behavior, and neither is a reference for the other.
 The applications share `AudioBatch/analysis.db`, but keep settings, logs, plugin lists, chains, and presets separate.
@@ -25,7 +26,8 @@ See [Performance](docs/performance.md) for dated measurements and reproduction i
 ## Build And Install
 
 Follow each project's README for prerequisites.
-The root wrappers build both applications and install them alongside C++ ImageControl and Rust ImageControl RS:
+The root wrappers build both applications and install them alongside C++ ImageControl, MS Control,
+and Rust ImageControl RS:
 
 ```shell
 ./build.sh
@@ -45,7 +47,8 @@ The Rust installers need `cargo install --locked cargo-about --features cli` and
 `--no-build` requires unchanged artifacts from a successful distribution build, not local build outputs.
 
 On Windows,
-`./package-windows.sh` builds x64 Inno Setup installers in `dist/windows/` for both applications and ImageControl.
+`./package-windows.sh` builds x64 Inno Setup installers in
+`dist/windows/` for both applications, ImageControl, and MS Control.
 They install for all users or only the current user, with App/CLI components and the CLI on PATH.
 Distribution targets AVX2 (`x86-64-v3`) and links the Visual C++ runtime statically,
 so no redistributable is needed.
