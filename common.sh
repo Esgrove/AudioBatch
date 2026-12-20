@@ -165,9 +165,9 @@ parse_project_arguments() {
             PROJECTS=("$1")
             shift
             ;;
-        image-control)
+        plugins | image-control)
             if [ "$allow_plugin" = true ]; then
-                PROJECT_SCOPE=image-control
+                PROJECT_SCOPE=plugins
                 PROJECTS=()
                 shift
             fi
@@ -183,7 +183,7 @@ parse_project_arguments() {
             -h | --help)
                 case "$PROJECT_SCOPE" in
                     all) print_usage_and_exit 0 ;;
-                    image-control) "$REPO_ROOT/plugins/$script" --help ;;
+                    plugins) "$REPO_ROOT/plugins/$script" --help ;;
                     *) "$REPO_ROOT/$PROJECT_SCOPE/$script" "$@" ;;
                 esac
                 exit 0

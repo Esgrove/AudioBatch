@@ -5,7 +5,7 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
+USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
 Lint the C++ and Rust projects with their own lint.sh scripts, then the ImageControl plugin.
 C++ and the plugin run clang-tidy, and a missing or out of date compile database is configured and built first.

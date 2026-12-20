@@ -1,7 +1,7 @@
 ---
 name: all-checks
 description: Run the complete applicable AudioBatch verification suite, fix issues, and report remaining coverage gaps.
-argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [check-only] [coverage] [fuzz] [mutants] [deny] [additional instructions]"
+argument-hint: "[all|audiobatch|cpp|rust|plugins] [check-only] [coverage] [fuzz] [mutants] [deny] [additional instructions]"
 ---
 
 # Run all checks
@@ -29,7 +29,7 @@ The modes run them through xtask instead, and add mutation testing and the depen
 which a full run otherwise leaves out.
 
 `cargo xtask all-checks` runs the checks below in parallel from the root `xtask.toml`,
-with `--scope cpp`, `rust`, `imagecontrol`, or `audiobatch` for a narrower scope,
+with `--scope cpp`, `rust`, `plugins`, or `audiobatch` for a narrower scope,
 and logs each task under `rust/target/xtask-logs/`.
 Use it as the runner when it fits the request, and read its result recap and warnings.
 This checklist stays authoritative: run any check it lists that the task file lacks,
@@ -44,7 +44,7 @@ Accept these scope selectors, case-insensitively:
   Exclude ImageControl-specific work.
 - `cpp`: the C++ application and shared support that affects it.
 - `rust`: the Rust application and shared support that affects it, including the JUCE test plugin.
-- `imagecontrol`, `image-control`, `plugins`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
   and the shared C++ configuration, JUCE, assets, helpers, and tests it depends on.
 
 Read root `AGENTS.md`, the selected projects' instructions and architecture documents,
@@ -77,8 +77,8 @@ Support only macOS and Windows. Run each project's commands from its own directo
 
 For `all`, run `./format.sh --check` from the repository root.
 It covers both projects, ImageControl, shared C++ sources, shell scripts, Python, prose, and JSON.
-For the `cpp`, `rust`, and `imagecontrol` scopes, run each selected project's `./format.sh --check` from its directory,
-or the root `./format.sh <project> --check` with `cpp`, `rust`, or `image-control`.
+For the `cpp`, `rust`, and `plugins` scopes, run each selected project's `./format.sh --check` from its directory,
+or the root `./format.sh <project> --check` with `cpp`, `rust`, or `plugins`.
 The C++ script also covers the test plugin that both applications load.
 
 The format scripts can skip optional tools such as shfmt and slb when absent.

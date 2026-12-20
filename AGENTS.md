@@ -51,7 +51,8 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
   testing, and verification standards.
 
 The review and check commands default to the whole repository.
-Scopes are `all`, `audiobatch` for both applications and shared support, `cpp`, `rust`, and `imagecontrol` for the plugin.
+Scopes are `all`, `audiobatch` for both applications and shared support, `cpp`, `rust`, and `plugins` for the plugins,
+with `imagecontrol` and `image-control` as aliases of `plugins`.
 Each command documents its scope, safety boundaries, and reporting requirements.
 
 ## Platform Scope
@@ -69,17 +70,18 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   `cpp/common.sh`, `rust/common.sh`, and `plugins/common.sh` source it
   and add their project specific parts.
 - `build.sh`, `install.sh`, `format.sh`, and `lint.sh` run the scripts of the same name in both applications,
-  or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
- Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the ImageControl script after both applications.
- `install.sh` then runs `plugins/image-control/rust/install.sh`, including with `--cli-only`.
- An `image-control` first argument runs only the plugin scripts, both C++ and Rust for `install.sh`.
- `install.sh image-control` does not forward root installer options,
- so run `plugins/install.sh` or `plugins/image-control/rust/install.sh` directly for plugin-specific options.
-  `format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
-  runs ruff on the Python scripts through uv,
-  and formats tracked and non-ignored new JSON files with jq using two-space indentation.
-  It also checks the GitHub workflows with actionlint when it is installed.
-  `lint.sh --check` reports warnings without applying fixes.
+or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
+Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the ImageControl script after both applications.
+`install.sh` then runs `plugins/image-control/rust/install.sh`, including with `--cli-only`.
+A `plugins` first argument, or its `image-control` alias,
+runs only the plugin scripts, both C++ and Rust for `install.sh`.
+`install.sh plugins` does not forward root installer options,
+so run `plugins/install.sh` or `plugins/image-control/rust/install.sh` directly for plugin-specific options.
+`format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
+runs ruff on the Python scripts through uv,
+and formats tracked and non-ignored new JSON files with jq using two-space indentation.
+It also checks the GitHub workflows with actionlint when it is installed.
+`lint.sh --check` reports warnings without applying fixes.
 - `package-macos.sh` builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline)
   into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `plugins/package-macos.sh`.
   Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
@@ -87,8 +89,8 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Every app, CLI, and plugin bundle gets a generated `THIRD-PARTY-NOTICES.txt` from the notices helpers in `common.sh`.
   The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature and jq,
   configured by the root `about.toml`.
-- `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/` through
-  the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
+- `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/`
+  through the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
   Their product scripts are `cpp/installer/AudioBatch.iss`, `rust/installer/AudioBatchRs.iss`,
   and `plugins/installer/ImageControl.iss`.
   They include the shared settings in `installer/windows/common.iss`.
@@ -104,7 +106,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   Each task calls an existing project script, with its scope, platforms, locks, and prerequisites.
   Plain `cargo xtask` runs the `check` group.
   The `test`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
-  and `--scope cpp`, `rust`, `imagecontrol`, or `audiobatch` limits a run to those projects.
+  and `--scope cpp`, `rust`, `plugins`, or `audiobatch` limits a run to those projects.
   Its `bump` group runs `bump-version.sh`, and `update` refreshes the lockfiles within the current requirements
   before the checks, leaving incompatible upgrades to `/update-deps` and `/update-gpui-kit`.
   Add a task there when a new check script or tier is added, and keep the all-checks group in step with its checklist.
@@ -264,7 +266,7 @@ and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
   `parity.yml` compares the levels both CLIs report and the files they write when normalizing,
   downloading the LFS fixtures for the macOS CLI comparison.
   It also runs the shared-cache tests in both directions.
-  `image-control.yml` builds and tests ImageControl in Debug and Release on macOS and Windows,
+  `plugins.yml` builds and tests ImageControl in Debug and Release on macOS and Windows,
   validates the VST3 with the pinned pluginval, and validates its Audio Unit on macOS.
   It builds, tests, and validates the Rust implementation's formats on both platforms,
   and compares both packaged implementations.

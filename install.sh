@@ -5,12 +5,12 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
+USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
 Install the CLIs, GUI apps, and shell completions of the C++ and Rust projects with their own install.sh scripts.
 The C++ and Rust ImageControl plugins are installed with plugins/install.sh
 and plugins/image-control/rust/install.sh, after the applications.
-Name cpp or rust to install only that application, or image-control to install both plugins.
+Name cpp or rust to install only that application, or plugins to install both ImageControl plugins.
 
 The options are passed to the install script of each project.
 See cpp/install.sh --help and rust/install.sh --help for them.

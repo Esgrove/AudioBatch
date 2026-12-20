@@ -231,7 +231,7 @@ Project behavior and verification:
 - [Rust architecture](../ARCHITECTURE.md)
 - [Rust user guide](../README.md)
 - [Plugin agent instructions](../../../AGENTS.md)
-- [ImageControl CI workflow](../../../../.github/workflows/image-control.yml)
+- [ImageControl CI workflow](../../../../.github/workflows/plugins.yml)
 - [Root Cargo workspace and dependency versions](../../../../Cargo.toml)
 - [AU component build](../au/CMakeLists.txt)
 - [Packaged parity runner](../parity.sh)

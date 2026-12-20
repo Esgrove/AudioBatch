@@ -1,7 +1,7 @@
 ---
 name: audit-docs
 description: Audit the agent instructions, architecture documents, and READMEs for drift from the scripts, workflows, and manifests they describe, without editing.
-argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [focus]"
+argument-hint: "[all|audiobatch|cpp|rust|plugins] [focus]"
 ---
 
 # Audit the documentation for drift

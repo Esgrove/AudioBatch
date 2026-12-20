@@ -31,12 +31,19 @@ includes = ["cpp", "rust"]
 
 [scopes.rust]
 
+[scopes.plugins]
+
+# The ImageControl scope names select the same tasks as the plugins scope.
 [scopes.imagecontrol]
+includes = ["plugins"]
+
+[scopes.image-control]
+includes = ["plugins"]
 
 [scopes.shared]
 
 [groups.check]
-help = "Format and lint checks, Rust unit tests, the C++ Debug unit tier, and the ImageControl tests"
+help = "Format and lint checks, Rust unit tests, the C++ Debug unit tier, and the plugin tests"
 tasks = [
   "shared-python",
   "rust-format",
@@ -46,13 +53,13 @@ tasks = [
   "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "image-control-format",
-  "image-control-lint",
-  "image-control-debug",
+  "plugins-format",
+  "plugins-lint",
+  "plugins-debug",
 ]
 
 [groups.test]
-help = "Every Rust test tier, both C++ build types with their unit and integration tiers, and ImageControl"
+help = "Every Rust test tier, both C++ build types with their unit and integration tiers, and the plugins"
 tasks = [
   "rust-unit",
   "rust-gui-integration",
@@ -65,8 +72,8 @@ tasks = [
   "cpp-release-build",
   "cpp-release-unit",
   "cpp-release-integration",
-  "image-control-debug",
-  "image-control-release",
+  "plugins-debug",
+  "plugins-release",
   "image-control-rust-test",
 ]
 
@@ -163,12 +170,12 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
-  "image-control-format",
-  "image-control-lint",
-  "image-control-debug",
-  "image-control-release",
-  "image-control-sanitizers",
-  "image-control-coverage",
+  "plugins-format",
+  "plugins-lint",
+  "plugins-debug",
+  "plugins-release",
+  "plugins-sanitizers",
+  "plugins-coverage",
   "image-control-rust-lint",
   "image-control-rust-test",
 ]
@@ -193,9 +200,9 @@ tasks = [
   "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "image-control-format",
-  "image-control-lint",
-  "image-control-debug",
+  "plugins-format",
+  "plugins-lint",
+  "plugins-debug",
 ]
 
 # Shared tooling
@@ -754,46 +761,46 @@ commands = [
   ], cwd = "rust" },
 ]
 
-# ImageControl plugin
+# Plugins
 
-[tasks.image-control-format]
-label = "ImageControl formatting"
+[tasks.plugins-format]
+label = "Plugins formatting"
 priority = 1
-scopes = ["imagecontrol"]
+scopes = ["plugins"]
 require_commands = [{ name = "clang-format", hint = "Install it with: brew install clang-format" }]
-command = ["bash", "format.sh", "image-control", "--check"]
+command = ["bash", "format.sh", "plugins", "--check"]
 
-[tasks.image-control-lint]
-label = "ImageControl lints"
+[tasks.plugins-lint]
+label = "Plugins lints"
 priority = 2
-scopes = ["imagecontrol"]
-after = ["image-control-debug", "image-control-sanitizers"]
-locks = ["image-control-debug", "cargo-target"]
+scopes = ["plugins"]
+after = ["plugins-debug", "plugins-sanitizers"]
+locks = ["plugins-debug", "cargo-target"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-command = ["bash", "lint.sh", "image-control", "--check"]
+command = ["bash", "lint.sh", "plugins", "--check"]
 
-[tasks.image-control-debug]
-label = "ImageControl Debug build and tests"
+[tasks.plugins-debug]
+label = "Plugins Debug build and tests"
 priority = 3
-scopes = ["imagecontrol"]
-locks = ["image-control-debug"]
+scopes = ["plugins"]
+locks = ["plugins-debug"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 commands = [{ argv = ["bash", "build.sh", "--test", "--build-type", "Debug"], cwd = "plugins" }]
 
-[tasks.image-control-release]
-label = "ImageControl Release build, tests, and pluginval"
+[tasks.plugins-release]
+label = "Plugins Release build, tests, and pluginval"
 priority = 3
-scopes = ["imagecontrol"]
-locks = ["image-control-release"]
+scopes = ["plugins"]
+locks = ["plugins-release"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 commands = [{ argv = ["bash", "build.sh", "--test", "--validate", "--build-type", "Release"], cwd = "plugins" }]
 
-[tasks.image-control-sanitizers]
-label = "ImageControl sanitizers"
+[tasks.plugins-sanitizers]
+label = "Plugins sanitizers"
 priority = 6
-scopes = ["imagecontrol"]
+scopes = ["plugins"]
 platforms = ["macos"]
-locks = ["image-control-sanitizers"]
+locks = ["plugins-sanitizers"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 commands = [
   { argv = ["bash", "sanitize.sh"], cwd = "plugins" },
@@ -801,19 +808,19 @@ commands = [
   { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "plugins" },
 ]
 
-[tasks.image-control-coverage]
-label = "ImageControl coverage"
+[tasks.plugins-coverage]
+label = "Plugins coverage"
 priority = 8
-scopes = ["imagecontrol"]
+scopes = ["plugins"]
 platforms = ["macos"]
-locks = ["image-control-coverage"]
+locks = ["plugins-coverage"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "plugins" }]
 
 [tasks.image-control-rust-lint]
 label = "ImageControl RS formatting and lints"
 priority = 2
-scopes = ["imagecontrol"]
+scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [
@@ -824,7 +831,7 @@ commands = [
 [tasks.image-control-rust-test]
 label = "ImageControl RS tests"
 priority = 4
-scopes = ["imagecontrol"]
+scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [{ argv = ["bash", "test.sh"], cwd = "plugins/image-control/rust" }]

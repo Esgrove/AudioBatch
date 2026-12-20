@@ -1,7 +1,7 @@
 ---
 name: guidelines-review
 description: Apply a lightweight, behavior-preserving cleanup against the project's existing organization and style rules.
-argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [changes|path] [check-only]"
+argument-hint: "[all|audiobatch|cpp|rust|plugins] [changes|path] [check-only]"
 ---
 
 # Review and apply project guidelines
@@ -22,7 +22,7 @@ Accept these scope selectors, case-insensitively:
   Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared support relevant to it.
 - `rust`: the Rust application and shared support relevant to it.
-- `imagecontrol`, `image-control`, `plugins`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
   and the shared C++ configuration, assets, helpers, and tests relevant to it.
 
 An explicit file or directory narrows that scope.

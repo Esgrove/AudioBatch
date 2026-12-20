@@ -20,18 +20,22 @@ but it is an independent plugin, not part of either application.
   and never running destructive git commands.
 
 [README.md](image-control/README.md) describes the features and commands for users.
-[ARCHITECTURE.md](image-control/ARCHITECTURE.md) explains ownership, signal flow, threading, and the numerical contracts.
+[ARCHITECTURE.md](image-control/ARCHITECTURE.md) explains ownership,
+signal flow, threading, and the numerical contracts.
 Read the architecture section of the area you change before changing DSP, state, threading, or rendering code.
 
 ## Rust experiment
 
 `image-control/rust/` contains one independent DSP/editor implementation in the repository-root Cargo workspace.
 It exports VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
-`image-control/rust/crates/dsp` owns framework-independent processing, `image-control/rust/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
-and `image-control/rust/crates/xtask` the bundler. `image-control/rust/au/` owns the native AU build and isolated qualification host.
+`image-control/rust/crates/dsp` owns framework-independent processing,
+`image-control/rust/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
+and `image-control/rust/crates/xtask` the bundler.
+`image-control/rust/au/` owns the native AU build and isolated qualification host.
 The AU component calls Rust through the versioned table in `image-control/rust/crates/plugin/src/au.rs`,
 with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
-Keep that table and `image-control/rust/au/include/ImageControlAUTable.h` in lockstep, and bump its version on any layout change.
+Keep that table and `image-control/rust/au/include/ImageControlAUTable.h` in lockstep,
+and bump its version on any layout change.
 Do not generalize VST3 or CLAP realtime evidence to the AU.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
@@ -49,7 +53,8 @@ Preserve external interfaces and serialized formats when improving internal retu
 Treat Rust state/class identities separately from the C++ persistence contracts.
 Cross-implementation state migration is not implied.
 The evaluation
-and remaining platform/lifecycle gates are documented in [`image-control/rust/docs/rust-evaluation.md`](image-control/rust/docs/rust-evaluation.md).
+and remaining platform/lifecycle gates are documented in
+[`image-control/rust/docs/rust-evaluation.md`](image-control/rust/docs/rust-evaluation.md).
 The C++-specific organization, JUCE, and OpenGL instructions below apply to the C++ implementation.
 
 ## Layout
@@ -61,7 +66,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the crossover ordering rule, and the editor-setting property names.
   It also holds the plugin's `OptionalRef` alias and the helpers that several areas share.
 - `image-control/src/ProcessingState.*` holds the detached sound snapshots and their versioned XML codec.
-  `image-control/src/ParameterHistory.*` holds the local undo history, and `image-control/src/UserPresets.*` the user preset library.
+  `image-control/src/ParameterHistory.*` holds the local undo history,
+  and `image-control/src/UserPresets.*` the user preset library.
 - `image-control/src/dsp/` holds the filter design, the partitioned convolution, the imager, and the band correlation.
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
@@ -87,7 +93,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   It also holds `PresetWriter.cpp` for `ImageControlPresetWriter`,
   and `compare_formats.py`, which compares the VST3 and the Audio Unit through the AudioBatch CLI.
   Benchmarks run locally only, never in CI.
-- `image-control/test-signals/generate.py` writes reference signals into the ignored `image-control/test-signals/output/` directory.
+- `image-control/test-signals/generate.py` writes reference signals
+  into the ignored `image-control/test-signals/output/` directory.
 - `cmake/Verification.cmake` adds the sanitizer and coverage options.
   `CMakeLists.txt` also includes `../cpp/cmake/Optimizations.cmake`,
   so the plugin targets the same CPUs and optimizations as AudioBatch.
@@ -97,7 +104,8 @@ so add a new file to the matching list.
 Include project headers by their path relative to `image-control/src/`, such as `#include "dsp/MultibandImager.h"`,
 and test helpers by their path relative to this directory, such as `#include "tests/TestSignals.h"`.
 Never include with `../`.
-`.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, and `image-control/tests/.clang-tidy` are symlinks to the C++ project's files.
+`.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, and `image-control/tests/.clang-tidy`
+are symlinks to the C++ project's files.
 On Windows they need Developer Mode and `git config core.symlinks true` before checkout.
 
 ## Plugin Contracts
@@ -146,7 +154,8 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
   Fix JUCE bugs in the fork instead of working around them in plugin code.
   Commit the fix on the fork's `master` in JUCE's own code style, keep each patch small and upstreamable,
   push it before the commit that refers to it, and update the submodule in the commit that relies on the fix,
-  with a test that pins the fixed behaviour, as `image-control/tests/HostContractsTests.cpp` does for non-finite parameter notifications.
+  with a test that pins the fixed behaviour,
+  as `image-control/tests/HostContractsTests.cpp` does for non-finite parameter notifications.
   The C++ application and the test plugin build against the same submodule,
   so a submodule update must also pass the C++ workflow.
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
@@ -166,7 +175,8 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
   instead of SFINAE or `std::enable_if`.
 - Keep the DSP independent of components and OpenGL,
   `SpatialAnalyzer` independent of the editor and the renderer, and OpenGL code in `SpectrogramRenderer` only.
-- Keep GLSL programs in `image-control/src/ui/shaders/` as `.vert` and `.frag` files, embedded by `ImageControlAssets` at build time.
+- Keep GLSL programs in `image-control/src/ui/shaders/` as `.vert` and `.frag` files,
+  embedded by `ImageControlAssets` at build time.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
   Follow the root shader-source rules and include GLSL in the plugin's clang-format checks.
@@ -189,7 +199,8 @@ Treat a change to any of them as a deliberate compatibility decision, and test i
   Audio processing and controls must keep working when the renderer is unavailable.
 - On Windows the OpenGL context covers only the spectrogram view, so the other components get sharp Direct2D text.
   Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
-  Place a new overlay that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `image-control/src/ui/DesktopOverlay.h`,
+  Place a new overlay
+  that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `image-control/src/ui/DesktopOverlay.h`,
   or make it a child of the spectrogram view.
 - If only macOS validation is possible, state that limit rather than claiming both platforms were verified.
 
@@ -341,7 +352,8 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
 - `./sanitize.sh --fuzz` builds `SoundStateFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
-  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/` through CTest, then fuzzes for 60 seconds, or `--seconds <count>`.
+  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/` through CTest,
+  then fuzzes for 60 seconds, or `--seconds <count>`.
   New inputs go to `cmake-build-mac-fuzz/fuzz-corpus/` and crashing inputs to `cmake-build-mac-fuzz/fuzz-artifacts/`,
   so the committed corpus never changes.
   Add a seed there when a state format changes, and keep the harness in step with the codecs it fuzzes.
@@ -361,7 +373,8 @@ Use a Release build for measurements, and `--help` for the workload options such
 `IMAGE_CONTROL_HARDENING=OFF` gives a separate build for comparing the cost of standard library hardening.
 The results describe CPU callback work, not GPU drawing or device deadlines,
 and are evidence of an improvement only against a matched baseline.
-On macOS, `image-control/benchmarks/compare_formats.py` compares the installed VST3 and Audio Unit through the AudioBatch CLI.
+On macOS, `image-control/benchmarks/compare_formats.py` compares the installed VST3
+and Audio Unit through the AudioBatch CLI.
 It requires both installed formats, so it is not a routine check.
 
 ## Testing
@@ -383,7 +396,7 @@ It requires both installed formats, so it is not a routine check.
   Mark only the callback under test as nonblocking, and keep setup and assertions outside the marked region.
 - Test the plugin itself, not the shell scripts, Python tooling, or CI configuration.
 - `image-control/tests/.clang-tidy` disables `readability-magic-numbers`, since tests compare against literal expected values.
-- CI runs `../.github/workflows/image-control.yml`:
+- CI runs `../.github/workflows/plugins.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
   clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
   It also builds, tests, and validates the Rust implementation and compares both packaged implementations.
@@ -399,7 +412,7 @@ It requires both installed formats, so it is not a routine check.
 - `./format.sh` formats the plugin's C++ sources and headers, its CMake files, its shell scripts,
   its Python scripts with ruff, and its prose with slb when installed.
   `./format.sh --check` only verifies them.
-- The root `../format.sh image-control` runs the same script,
+- The root `../format.sh plugins` runs the same script,
   and the root `../format.sh --check` that CI runs includes it.
 - The pre-commit hooks in `../.pre-commit-config.yaml` also format the plugin's C++, CMake, Rust, and shell files,
   order its Rust items with rsorder, reflow its prose with slb,
@@ -419,7 +432,7 @@ It requires both installed formats, so it is not a routine check.
 - If a clang-tidy check is genuinely a poor fit, disable it in the shared `.clang-tidy` with a comment explaining why,
   since the C++ application uses the same configuration.
   Do not silence individual warnings with inline comments.
-- The root `../lint.sh image-control` runs this script, and the root `../lint.sh` runs it after both applications.
+- The root `../lint.sh plugins` runs this script, and the root `../lint.sh` runs it after both applications.
 
 ## Prose Style (Comments, Docstrings, Markdown)
 
@@ -447,7 +460,8 @@ Example:
 - Shell scripts live in this directory.
   Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
-- `bump-version.sh` bumps the C++ version in `CMakeLists.txt` and the Rust version in `image-control/rust/crates/plugin/Cargo.toml`,
+- `bump-version.sh` bumps the C++ version in `CMakeLists.txt`
+  and the Rust version in `image-control/rust/crates/plugin/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
   `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
 - `CLAUDE.md` is a symlink to this file. Only edit `AGENTS.md` directly.

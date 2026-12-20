@@ -23,7 +23,8 @@ Do not add Linux code paths or features, even where the release notes describe L
 1. Read the current version from `gpui-kit` in the root `Cargo.toml`.
 2. List the releases with `gh release list -R longbridge/gpui-kit` and pick the target.
    Stop and report if the target is not newer than the current version.
-3. Read the full notes of every release after the current one up to the target with `gh release view <tag> -R longbridge/gpui-kit`,
+3. Read the full notes of every release
+   after the current one up to the target with `gh release view <tag> -R longbridge/gpui-kit`,
    not only the latest, because breaking changes accumulate across skipped releases.
 4. Collect the breaking changes, deprecations, renamed or removed APIs, new default features,
    and the official `gpui` and `gpui-fast` versions that each release moves to.

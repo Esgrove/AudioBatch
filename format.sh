@@ -5,7 +5,7 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
+USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
 Format the C++ and Rust projects with their own format.sh scripts, then the ImageControl plugin.
 Without a project name, also format the shell scripts in the repository root with shfmt
@@ -142,7 +142,7 @@ format_projects() {
     fi
     print_magenta "Running plugins/format.sh ${PROJECT_ARGUMENTS[*]}"
     "$REPO_ROOT/plugins/format.sh" "${PROJECT_ARGUMENTS[@]}"
-    if [ "$PROJECT_SCOPE" = image-control ]; then
+    if [ "$PROJECT_SCOPE" = plugins ]; then
         return
     fi
     cd "$REPO_ROOT"

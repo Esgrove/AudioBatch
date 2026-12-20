@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: Review project correctness, safety, architecture, and tests, optionally limited to a subproject.
-argument-hint: "[all|audiobatch|cpp|rust|imagecontrol] [changes|base=<ref>] [focus]"
+argument-hint: "[all|audiobatch|cpp|rust|plugins] [changes|base=<ref>] [focus]"
 ---
 
 # Review the project
@@ -22,7 +22,7 @@ Accept these scope selectors, case-insensitively:
   root scripts, executable contracts, and relevant CI. Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
 - `rust`: the Rust application and shared code, configuration, tests, and workflows that affect it.
-- `imagecontrol`, `image-control`, `plugins`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
   and the JUCE integration, shared C++ configuration, assets, helpers, and workflows it depends on.
 
 Shared support is in scope only where it affects the selected project.

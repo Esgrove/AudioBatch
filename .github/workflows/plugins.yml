@@ -1,11 +1,11 @@
-name: ImageControl
+name: Plugins
 
 on:
   push:
     branches:
       - main
     paths:
-      - ".github/workflows/image-control.yml"
+      - ".github/workflows/plugins.yml"
       - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -31,7 +31,7 @@ on:
       - "!**/*.md"
   pull_request:
     paths:
-      - ".github/workflows/image-control.yml"
+      - ".github/workflows/plugins.yml"
       - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
