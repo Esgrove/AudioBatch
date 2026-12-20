@@ -160,8 +160,8 @@ if(IMAGE_CONTROL_AUV3)
     juce_add_plugin(
         ImageControlAUv3
         ${PLUGIN_COMMON_OPTIONS}
-    VERSION
-    ${PROJECT_VERSION}
+        VERSION
+        ${PROJECT_VERSION}
         BUNDLE_ID
         com.esgrove.imagecontrol.auv3
         PLUGIN_CODE
@@ -328,7 +328,8 @@ endif()
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_sources(${plugin_target} PRIVATE ${IMAGE_CONTROL_SOURCES})
     target_include_directories(
-        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" "${IMAGE_CONTROL_GENERATED_DIR}"
+        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
+                                "${IMAGE_CONTROL_GENERATED_DIR}"
     )
 
     target_compile_definitions(
@@ -482,10 +483,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     juce_add_console_app(ImageControlParity PRODUCT_NAME "ImageControlParity")
     target_sources(
         ImageControlParity
-        PRIVATE
-            "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp"
-            "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
-            "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.h"
+        PRIVATE "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp" "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
+                "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.h"
     )
     target_include_directories(ImageControlParity PRIVATE "${IMAGE_CONTROL_DIR}")
     target_compile_definitions(
@@ -514,9 +513,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         endif()
     endif()
     set_source_files_properties(
-        "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp"
-        "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp" TARGET_DIRECTORY ImageControlParity
-        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+        "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp" "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
+        TARGET_DIRECTORY ImageControlParity PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
     set(IMAGE_CONTROL_PARITY_RUST_BUNDLE "" CACHE PATH
                                                   "Explicit Rust build-tree VST3 for CTest cross-implementation parity"
@@ -795,8 +793,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     # Times the audio processing and the spectrogram rendering. It is not a test, so CTest does not run it.
     add_executable(
         ImageControlBenchmark
-        "${IMAGE_CONTROL_DIR}/benchmarks/Benchmark.cpp"
-        "${IMAGE_CONTROL_DIR}/benchmarks/BenchmarkSupport.h"
+        "${IMAGE_CONTROL_DIR}/benchmarks/Benchmark.cpp" "${IMAGE_CONTROL_DIR}/benchmarks/BenchmarkSupport.h"
         "${IMAGE_CONTROL_DIR}/benchmarks/CallbackBenchmarks.cpp"
         "${IMAGE_CONTROL_DIR}/benchmarks/ComponentBenchmarks.cpp"
     )
@@ -816,13 +813,12 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     juce_add_console_app(ImageControlRenderBenchmark PRODUCT_NAME "ImageControlRenderBenchmark")
     target_sources(
         ImageControlRenderBenchmark
-        PRIVATE
-            "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
-            "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-            "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
-            "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+        PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
+                "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp" "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
-    target_include_directories(ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(
+        ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     target_compile_definitions(
         ImageControlRenderBenchmark
         PRIVATE
@@ -883,7 +879,9 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
                 "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
-    target_include_directories(ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(
+        ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     target_compile_definitions(
         ImageControlPresetWriter PRIVATE JUCE_PLUGINHOST_AU=1 JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     )
@@ -904,8 +902,12 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         endif()
     endif()
     set_source_files_properties(
-        "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-        "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp" TARGET_DIRECTORY ImageControlPresetWriter PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+        "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp"
+        "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
+        "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+        TARGET_DIRECTORY
+        ImageControlPresetWriter
+        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
 endif()
 
