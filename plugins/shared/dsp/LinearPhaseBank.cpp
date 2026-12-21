@@ -123,6 +123,48 @@ int LinearPhaseBank::getLatencySamples() const noexcept
     return halfLength + PARTITION_SIZE;
 }
 
+/// Completes the kernel switch of the latest partition, if it crossfaded to the spare slot,
+/// so the next partition uses the new kernels and the design thread may fill the other slot again.
+/// pushPartition calls it first, so a caller that computes its outputs late needs it only before setCrossovers.
+void LinearPhaseBank::completePartition() noexcept
+{
+    if (!partitionCrossfades) {
+        return;
+    }
+    partitionCrossfades = false;
+    activeSlot = 1 - activeSlot;
+    publishedActiveSlot.store(activeSlot, std::memory_order_release);
+    switchPending.store(false, std::memory_order_release);
+}
+
+/// Computes requested filter outputs of the latest pushed partition that are not yet computed.
+/// The outputs only read the retained history, so a caller may compute them any time before the next push,
+/// such as when a control that needs them changes partway through reading the partition.
+/// The lowpasses are the ordinary Mid and Side lowpasses,
+/// and the quadrature outputs the quadrature Side lowpasses and the fullband quadrature Side, for stereo only.
+/// Every output of one partition uses the same kernels, with the crossfade captured when it was pushed.
+void LinearPhaseBank::computeSignals(const BankRequest& request, BandSignals& signals)
+{
+    const bool stereo = channelCount == 2;
+    if (request.lowpasses && !lowpassesComputed) {
+        lowpassSignal(midConvolver, std::span(signals.midLowpassed).first(crossoverCount), partitionCrossfades);
+        if (stereo) {
+            lowpassSignal(sideConvolver, std::span(signals.sideLowpassed).first(crossoverCount), partitionCrossfades);
+        }
+        lowpassesComputed = true;
+    }
+    if (request.quadrature && stereo && !quadratureComputed) {
+        lowpassSignal(
+            sideConvolver,
+            std::span(signals.quadratureLowpassed).first(crossoverCount),
+            partitionCrossfades,
+            crossoverCount
+        );
+        convolveSignal(sideConvolver, crossoverCount * 2, signals.quadratureFull, partitionCrossfades);
+        quadratureComputed = true;
+    }
+}
+
 /// Allocates every buffer for a sample rate, a mono or stereo channel count, and two or three ordered crossovers,
 /// designs their kernels synchronously, clears the signal history, and starts the design thread.
 void LinearPhaseBank::prepare(
@@ -154,6 +196,7 @@ void LinearPhaseBank::prepare(
     activeSlot = 0;
     publishedActiveSlot.store(0);
     switchPending.store(false);
+    partitionCrossfades = false;
 
     const std::size_t partitions = kernelSlots[0].getPartitionCount();
     midConvolver.prepare(PARTITION_SIZE, partitions);
@@ -175,6 +218,7 @@ void LinearPhaseBank::prepare(
 /// Writes the input delayed by the kernel half length and the requested filter outputs.
 /// The raw histories always advance, and a pending kernel switch always completes with its crossfade,
 /// so skipped outputs resume with the current history and kernels.
+/// The quadrature outputs are computed only together with the lowpasses.
 void LinearPhaseBank::processPartition(
     const juce::AudioBuffer<float>& input,
     juce::AudioBuffer<float>& delayed,
@@ -182,6 +226,18 @@ void LinearPhaseBank::processPartition(
     BandSignals& signals
 )
 {
+    pushPartition(input, delayed);
+    computeSignals({.lowpasses = request.lowpasses, .quadrature = request.lowpasses && request.quadrature}, signals);
+    completePartition();
+}
+
+/// Completes the previous partition, delays one partition of the input by the kernel half length into delayed,
+/// and pushes its Mid and Side into the convolution history without computing any filter output.
+/// The input must hold PARTITION_SIZE samples of every prepared channel.
+/// Captures whether this partition crossfades to new kernels, so every output computed for it agrees.
+void LinearPhaseBank::pushPartition(const juce::AudioBuffer<float>& input, juce::AudioBuffer<float>& delayed)
+{
+    completePartition();
     const auto ringMask = static_cast<std::size_t>(halfLength - 1);
     std::size_t position = 0;
     for (int channel = 0; channel < channelCount; ++channel) {
@@ -212,29 +268,9 @@ void LinearPhaseBank::processPartition(
     if (stereo) {
         sideConvolver.pushInput(sideInput);
     }
-
-    const bool crossfade = switchPending.load(std::memory_order_acquire);
-    const auto lowpasses = std::span(signals.midLowpassed).first(crossoverCount);
-    if (request.lowpasses) {
-        lowpassSignal(midConvolver, lowpasses, crossfade);
-        if (stereo) {
-            lowpassSignal(sideConvolver, std::span(signals.sideLowpassed).first(crossoverCount), crossfade);
-            if (request.quadrature) {
-                lowpassSignal(
-                    sideConvolver,
-                    std::span(signals.quadratureLowpassed).first(crossoverCount),
-                    crossfade,
-                    crossoverCount
-                );
-                convolveSignal(sideConvolver, crossoverCount * 2, signals.quadratureFull, crossfade);
-            }
-        }
-    }
-    if (crossfade) {
-        activeSlot = 1 - activeSlot;
-        publishedActiveSlot.store(activeSlot, std::memory_order_release);
-        switchPending.store(false, std::memory_order_release);
-    }
+    partitionCrossfades = switchPending.load(std::memory_order_acquire);
+    lowpassesComputed = false;
+    quadratureComputed = false;
 }
 
 /// Stops the design thread. Processing must not run again before the next prepare.
@@ -263,6 +299,8 @@ void LinearPhaseBank::reset() noexcept
 /// During offline rendering the calling audio thread designs the kernels itself and the design thread stands by,
 /// so the output does not depend on thread timing.
 /// The values are published as one snapshot, so the design thread never mixes two requests.
+/// A caller that computes outputs after pushing calls it only between completePartition and the next push,
+/// so offline design never replaces kernels that a partition still crossfades to.
 void LinearPhaseBank::setCrossovers(const std::span<const float> crossovers, const bool offline)
 {
     const bool modeChanged = offline != lastOfflineRendering;

@@ -49,6 +49,8 @@ struct BandSignals final {
 };
 
 /// Which outputs of one partition the caller needs. The raw signal history advances either way.
+/// The lowpasses are the ordinary Mid and Side lowpasses,
+/// and the quadrature outputs the quadrature Side lowpasses and the fullband quadrature Side.
 struct BankRequest final {
     /// Whether the ordinary Mid and Side lowpasses are computed.
     bool lowpasses {true};
@@ -64,6 +66,9 @@ class KernelDesignThread;
 /// Each crossover has a symmetric lowpass kernel and an antisymmetric quadrature partner,
 /// both designed by CrossoverDesigner, and the raw input is delayed by the kernel half length to line up with them.
 /// The latency is the half length plus one partition.
+///
+/// A caller either processes whole partitions with processPartition,
+/// or pushes each partition and computes its outputs only once it needs them, before the next push.
 ///
 /// New crossovers are designed into a spare kernel slot off the audio thread,
 /// and the audio thread switches to that slot with a crossfade over one partition.
@@ -90,6 +95,8 @@ public:
     [[nodiscard]] int getHalfLength() const noexcept;
     [[nodiscard]] int getLatencySamples() const noexcept;
 
+    void completePartition() noexcept;
+    void computeSignals(const BankRequest& request, BandSignals& signals);
     void prepare(double newSampleRate, int newChannelCount, std::span<const float> crossovers);
     void processPartition(
         const juce::AudioBuffer<float>& input,
@@ -97,6 +104,7 @@ public:
         const BankRequest& request,
         BandSignals& signals
     );
+    void pushPartition(const juce::AudioBuffer<float>& input, juce::AudioBuffer<float>& delayed);
     void release();
     void reset() noexcept;
     void setCrossovers(std::span<const float> crossovers, bool offline);
@@ -158,8 +166,14 @@ private:
     std::size_t crossoverCount {MAX_BANK_CROSSOVERS};
     /// Last rendering mode supplied by the audio thread, avoiding unchanged atomic publications.
     bool lastOfflineRendering {false};
+    /// Whether the latest pushed partition's lowpasses are computed.
+    bool lowpassesComputed {false};
+    /// Whether the latest pushed partition crossfades to the spare kernel slot, captured when it was pushed.
+    bool partitionCrossfades {false};
     /// Whether buffers and initial kernels have been prepared and remain valid for processing.
     bool prepared {false};
+    /// Whether the latest pushed partition's quadrature outputs are computed.
+    bool quadratureComputed {false};
     /// Sample rate the bank was prepared for.
     double sampleRate {REFERENCE_SAMPLE_RATE};
     /// Kernel slot the audio thread uses.
