@@ -260,6 +260,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ControlSlider.h"
     "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.cpp"
     "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.h"
+    "${PLUGIN_SHARED_DIR}/ui/DesktopOverlay.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/DesktopOverlay.h"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.cpp"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
@@ -274,6 +276,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ProcessingToolbarPresets.cpp"
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.cpp"
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.h"
+    "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
 
 set(IMAGE_CONTROL_SOURCES
@@ -304,8 +308,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.h"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/DesktopOverlay.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/DesktopOverlay.h"
     "${IMAGE_CONTROL_DIR}/src/ui/DisplayDisclosure.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/DisplayDisclosure.h"
     "${IMAGE_CONTROL_DIR}/src/ui/FullBandPanel.cpp"
@@ -330,8 +332,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/StereoHistory.h"
     "${IMAGE_CONTROL_DIR}/src/ui/StereoHistoryLane.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/StereoHistoryLane.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/TooltipOverlay.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/TooltipOverlay.h"
 )
 # Every plugin target compiles the same sources with the same definitions and libraries.
 set(IMAGE_CONTROL_PLUGIN_TARGETS ImageControl)

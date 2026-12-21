@@ -4,7 +4,7 @@
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
-#include "ui/DesktopOverlay.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "ui/SettingsPanel.h"
 
 #include <algorithm>
@@ -25,9 +25,9 @@ public:
         juce::Component& content,
         juce::Component& target,
         juce::Component& editor,
-        const OverlayPlacement placement
+        const plugin_shared::OverlayPlacement placement
     ) :
-        CallOutBox(content, target, placement == OverlayPlacement::child ? &editor : nullptr),
+        CallOutBox(content, target, placement == plugin_shared::OverlayPlacement::child ? &editor : nullptr),
         button(&target),
         owner(&editor)
     {
@@ -44,7 +44,8 @@ public:
     [[nodiscard]] float getDesktopScaleFactor() const override
     {
         if (isOnDesktop() && owner != nullptr) {
-            return desktopScaleMatching(*this, *owner) * juce::Desktop::getInstance().getGlobalScaleFactor();
+            return plugin_shared::desktopScaleMatching(*this, *owner)
+                * juce::Desktop::getInstance().getGlobalScaleFactor();
         }
         return CallOutBox::getDesktopScaleFactor();
     }
@@ -88,7 +89,8 @@ void ImageControlEditor::openSettings()
     }
     settingsPanel = std::make_unique<SettingsPanel>(imageControlProcessor.getEditorState());
     const juce::Component::SafePointer<ImageControlEditor> safeThis(this);
-    const auto placement = getPeer() != nullptr ? OVERLAY_PLACEMENT : OverlayPlacement::child;
+    const auto placement
+        = getPeer() != nullptr ? plugin_shared::OVERLAY_PLACEMENT : plugin_shared::OverlayPlacement::child;
     settingsCallout = std::make_unique<SettingsCallout>(*settingsPanel, settingsButton, content, placement);
     // A desktop callout has no parent to inherit the editor's look and feel from,
     // and JUCE's default scheme would draw its controls in other colours.
@@ -130,9 +132,10 @@ void ImageControlEditor::updateSettingsBounds()
     }
     // The window's native scale follows its monitor, so it is placed again once it has moved there.
     for (int pass = 0; pass < 2; ++pass) {
-        const float scale = desktopScaleMatching(*settingsCallout, content);
+        const float scale = plugin_shared::desktopScaleMatching(*settingsCallout, content);
         settingsCallout->updatePosition(
-            desktopAreaFor(content, anchor, scale), desktopAreaFor(content, available, scale)
+            plugin_shared::desktopAreaFor(content, anchor, scale),
+            plugin_shared::desktopAreaFor(content, available, scale)
         );
     }
 }

@@ -1,4 +1,4 @@
-/// Declares TooltipOverlay, the tooltips of the ImageControl editor.
+/// Declares TooltipOverlay, the tooltips of the plugin editors.
 /// It draws the tooltip of the control under the pointer as a bubble at the editor's scale,
 /// fading and sliding it in after the pointer rests and fading it out when the pointer moves on,
 /// instead of JUCE's tooltip window, which pops up and vanishes without animation.
@@ -6,11 +6,11 @@
 
 #pragma once
 
-#include "ui/DesktopOverlay.h"
+#include "shared/ui/DesktopOverlay.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// A tooltip bubble that the editor advances on every display refresh.
 /// It shows the tooltip of the component under the pointer, or of its nearest parent with one,
@@ -66,4 +66,4 @@ private:
     /// Whether lastPointer has recorded an initial screen position.
     bool pointerInitialized {false};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

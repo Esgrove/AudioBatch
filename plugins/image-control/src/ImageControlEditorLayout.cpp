@@ -6,10 +6,10 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
 #include "ui/StereoHistoryLane.h"
 
@@ -374,7 +374,8 @@ void ImageControlEditor::layoutBandControlsDisclosure()
 /// Moving between parents keeps keyboard focus on the action.
 void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> boundsInContent)
 {
-    juce::Component& parent = OPENGL_SURFACE == OpenGLSurface::spectrogram && !spectrogramHidden
+    juce::Component& parent
+        = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram && !spectrogramHidden
         ? static_cast<juce::Component&>(spectrogram)
         : content;
     if (spectrogramDisclosure.getParentComponent() != &parent) {

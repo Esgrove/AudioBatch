@@ -1,9 +1,9 @@
 /// Implements the scale and position conversions for editor overlays in their own desktop windows,
 /// following the rules JUCE's popup menus use inside plugin editors.
 
-#include "ui/DesktopOverlay.h"
+#include "shared/ui/DesktopOverlay.h"
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -33,4 +33,4 @@ float desktopScaleMatching(const juce::Component& window, const juce::Component&
     return juce::Component::getApproximateScaleFactorForComponent(&target) * platformScale(target)
         / platformScale(window);
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

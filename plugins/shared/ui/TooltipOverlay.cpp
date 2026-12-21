@@ -1,15 +1,15 @@
 /// Implements TooltipOverlay: finding the tooltip under the pointer, the rest delay,
 /// the time-based fade and slide, the placement inside the editor or in a desktop window, and the bubble painting.
 
-#include "ui/TooltipOverlay.h"
+#include "shared/ui/TooltipOverlay.h"
 
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/PluginLookAndFeel.h"
-#include "ui/DesktopOverlay.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -227,4 +227,4 @@ void TooltipOverlay::placeNear(const juce::Point<int> pointer)
     setBounds(desktopAreaFor(root, bounds, desktopScaleMatching(*this, root)));
     setBounds(desktopAreaFor(root, bounds, desktopScaleMatching(*this, root)));
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

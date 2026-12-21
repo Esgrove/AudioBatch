@@ -10,11 +10,11 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
@@ -714,7 +714,7 @@ TEST(ImageControlEditor, CoreProfileRequested)
     editor.setVisible(true);
     auto* view = childOfType<SpatialSpectrogramView>(editor);
     ASSERT_NE(view, nullptr);
-    const bool spectrogramSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram;
+    const bool spectrogramSurface = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram;
     EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(editor) == nullptr, spectrogramSurface);
     EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(*view) == nullptr, !spectrogramSurface);
     const auto* context

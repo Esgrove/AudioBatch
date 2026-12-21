@@ -7,11 +7,11 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/RadioChoice.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SplitDivider.h"
 
@@ -235,8 +235,8 @@ TEST(EditorScale, DesktopOverlaysMatchTheContentScale)
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
     const juce::Component window;
-    const float unscaled = desktopScaleMatching(window, editor.getContent());
+    const float unscaled = plugin_shared::desktopScaleMatching(window, editor.getContent());
     editor.setEditorScale(150);
-    EXPECT_FLOAT_EQ(desktopScaleMatching(window, editor.getContent()), unscaled * 1.5F);
+    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, editor.getContent()), unscaled * 1.5F);
 }
 }  // namespace esgrove::image_control::test

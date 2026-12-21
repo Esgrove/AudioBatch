@@ -11,11 +11,12 @@
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/TooltipOverlay.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/RenderBenchmark.h"
@@ -26,7 +27,6 @@
 #include "ui/SplitDivider.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
-#include "ui/TooltipOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -313,7 +313,7 @@ private:
     std::unique_ptr<juce::CallOutBox> settingsCallout;
 
     /// The tooltip bubble, kept above the other components, or in its own window above them.
-    TooltipOverlay tooltips;
+    plugin_shared::TooltipOverlay tooltips;
 
     /// Calls refreshDisplay on every display refresh while the editor is on screen.
     /// Declared last, so it is created after and destroyed before everything its callback uses.

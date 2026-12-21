@@ -803,7 +803,7 @@ Particles accumulate in a bounded queue, and elapsed fade is bounded until the G
 The renderer swaps vector storage for reuse instead of copying the whole queue each frame.
 
 The context requests OpenGL 4.1, and the shaders require 3.3.
-`OPENGL_SURFACE` in [`DesktopOverlay.h`](src/ui/DesktopOverlay.h) chooses the component the context is attached to.
+`OPENGL_SURFACE` in [`DesktopOverlay.h`](../shared/ui/DesktopOverlay.h) chooses the component the context is attached to.
 On macOS it is the whole editor, and JUCE paints every component in the context over the plot.
 On Windows it is `SpatialSpectrogramView` alone.
 JUCE's OpenGL renderer fills unhinted glyph outlines,

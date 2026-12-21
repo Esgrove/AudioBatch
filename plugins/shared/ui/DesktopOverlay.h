@@ -1,5 +1,5 @@
-/// Declares which component the editor's OpenGL context draws into,
-/// and the helpers that let editor overlays open as desktop windows at the editor's scale.
+/// Declares which component ImageControl's OpenGL context draws into,
+/// and the helpers that let the plugin editors' overlays open as desktop windows at the editor's scale.
 /// JUCE's OpenGL renderer fills unhinted glyph outlines, which look soft beside Windows' grid-fitted DirectWrite text.
 /// On Windows the context therefore covers only the spatial spectrogram,
 /// and every other component paints through JUCE's native renderer.
@@ -12,7 +12,7 @@
 
 #include <cstdint>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// The component the editor's OpenGL context is attached to.
 enum class OpenGLSurface : std::uint8_t {
@@ -45,4 +45,4 @@ constexpr OverlayPlacement OVERLAY_PLACEMENT {OverlayPlacement::child};
     float scale
 );
 [[nodiscard]] float desktopScaleMatching(const juce::Component& window, const juce::Component& target);
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

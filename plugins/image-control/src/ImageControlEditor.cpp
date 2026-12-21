@@ -15,12 +15,12 @@
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -63,7 +63,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogram(owner.getParameters(), owner.getEditorState(), owner.getHistory()),
     spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer),
     layoutGeneration(owner.getHistory().generation()),
-    tooltips(content, OVERLAY_PLACEMENT),
+    tooltips(content, plugin_shared::OVERLAY_PLACEMENT),
     vblankAttachment(this, [this](const double timestamp) { refreshDisplay(timestamp); })
 {
     setLookAndFeel(&lookAndFeel);
@@ -230,7 +230,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     correlationDisclosure.toFront(false);
     historyDisclosure.toFront(false);
     bandControlsDisclosure.toFront(false);
-    if (tooltips.getPlacement() == OverlayPlacement::child) {
+    if (tooltips.getPlacement() == plugin_shared::OverlayPlacement::child) {
         content.addChildComponent(tooltips);
     }
     updateBandRanges();
@@ -268,7 +268,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     openGLContext.setRenderer(&spectrogramRenderer);
     openGLContext.setComponentPaintingEnabled(true);
     openGLContext.setContinuousRepainting(false);
-    if constexpr (OPENGL_SURFACE == OpenGLSurface::spectrogram) {
+    if constexpr (plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram) {
         openGLContext.attachTo(spectrogram);
     } else {
         openGLContext.attachTo(*this);
@@ -703,11 +703,11 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
         disclosure->advance(step);
     }
     const auto mode = renderMode();
-    const auto plotInSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram
+    const auto plotInSurface = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
         ? spectrogram.getPlotBounds()
         : getLocalArea(&spectrogram, spectrogram.getPlotBounds());
     // The rendering scale of the whole editor leaves out the content's transform, which the spectrogram's includes.
-    const float sizeScale = OPENGL_SURFACE == OpenGLSurface::spectrogram
+    const float sizeScale = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
         ? 1.0F
         : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent));
     spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode, sizeScale);

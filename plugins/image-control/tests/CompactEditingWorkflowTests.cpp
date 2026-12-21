@@ -7,10 +7,10 @@
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DesktopOverlay.h"
 #include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SettingsPanel.h"
@@ -322,7 +322,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     ASSERT_NE(callout, nullptr);
     // Windows opens the callout in its own window, so the native OpenGL window cannot cover it.
     const int calloutWindows = callout->isOnDesktop() ? 1 : 0;
-    EXPECT_EQ(callout->isOnDesktop(), OVERLAY_PLACEMENT == OverlayPlacement::desktop);
+    EXPECT_EQ(callout->isOnDesktop(), plugin_shared::OVERLAY_PLACEMENT == plugin_shared::OverlayPlacement::desktop);
     auto* settings = editingChild<SettingsPanel>(*callout);
     ASSERT_NE(settings, nullptr);
     // The callout draws with the editor's palette also as a desktop window, which has no parent to inherit it from.
@@ -497,7 +497,7 @@ TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
     auto* spectrum = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "spectrogram-disclosure"));
     ASSERT_NE(view, nullptr);
     ASSERT_NE(spectrum, nullptr);
-    const juce::Component* shownParent = OPENGL_SURFACE == OpenGLSurface::spectrogram
+    const juce::Component* shownParent = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
         ? static_cast<const juce::Component*>(view)
         : static_cast<const juce::Component*>(&editor.getContent());
     EXPECT_EQ(spectrum->getParentComponent(), shownParent);
@@ -526,13 +526,13 @@ TEST(EditingWorkflow, DesktopOverlayGeometryFollowsTargetScale)
     parent.setBounds(0, 0, 400, 300);
     parent.addAndMakeVisible(target);
     target.setBounds(30, 40, 100, 80);
-    EXPECT_EQ(desktopAreaFor(target, {5, 6, 20, 10}, 1.0F), juce::Rectangle<int>(35, 46, 20, 10));
-    EXPECT_EQ(desktopAreaFor(target, {5, 6, 20, 10}, 2.0F), juce::Rectangle<int>(18, 23, 20, 10));
+    EXPECT_EQ(plugin_shared::desktopAreaFor(target, {5, 6, 20, 10}, 1.0F), juce::Rectangle<int>(35, 46, 20, 10));
+    EXPECT_EQ(plugin_shared::desktopAreaFor(target, {5, 6, 20, 10}, 2.0F), juce::Rectangle<int>(18, 23, 20, 10));
 
     // Neither component has a window here, so only the target's transform sets the scale.
     const juce::Component window;
-    EXPECT_FLOAT_EQ(desktopScaleMatching(window, target), 1.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, target), 1.0F);
     parent.setTransform(juce::AffineTransform::scale(1.5F));
-    EXPECT_FLOAT_EQ(desktopScaleMatching(window, target), 1.5F);
+    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, target), 1.5F);
 }
 }  // namespace esgrove::image_control::test

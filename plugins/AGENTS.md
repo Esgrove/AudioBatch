@@ -112,7 +112,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and the phase switch that fades between the modes.
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
-  and `shared/ui/` the slider, the meters, the toolbar, and the look and feel.
+  and `shared/ui/` the slider, the meters, the toolbar, the tooltip bubble, the desktop overlay helpers,
+  and the look and feel.
   A plugin's `SoundSchema` gives the shared state code its parameters, versions, and preset identity,
   so each plugin keeps its own formats.
   `shared/tests/` holds test support that both plugins' suites include.
@@ -266,7 +267,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - On Windows the OpenGL context covers only the spectrogram view, so the other components get sharp Direct2D text.
   Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
   Place a new overlay
-  that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `image-control/src/ui/DesktopOverlay.h`,
+  that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `shared/ui/DesktopOverlay.h`,
   or make it a child of the spectrogram view.
 - If only macOS validation is possible, state that limit rather than claiming both platforms were verified.
 
