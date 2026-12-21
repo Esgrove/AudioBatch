@@ -45,7 +45,7 @@ repos:
         entry: clang-format -i --style=file
         types_or: [c, c++]
         language: system
-        files: ^(cpp/(src|tests)|test-plugin/src|plugins/image-control/(src|tests|benchmarks))/
+        files: ^(cpp/(src|tests)|test-plugin/src|plugins/(image-control/(src|tests|benchmarks)|ms-control/(src|tests)|shared))/
         priority: 1
 
       - id: cmake-format
