@@ -117,7 +117,7 @@ void selectMeterEnd(juce::ComboBox& choice, const std::array<int, Count>& levels
 }  // namespace
 
 /// Sets up the footer of a settings panel with the version, build date, and commit in one compact line,
-/// such as "v1.0.2 · 2026-12-19 · 1a2b3c4d".
+/// such as "Version 1.0.2 · 2026-12-19 · 1a2b3c4d".
 void configureBuildInfoLabel(
     juce::Label& label,
     const juce::String& version,
@@ -126,7 +126,7 @@ void configureBuildInfoLabel(
 )
 {
     const juce::String separator {juce::CharPointer_UTF8(" \xc2\xb7 ")};
-    label.setText("v" + version + separator + buildDate + separator + commit, juce::dontSendNotification);
+    label.setText("Version " + version + separator + buildDate + separator + commit, juce::dontSendNotification);
     label.setFont(textFont(BUILD_INFO_FONT_HEIGHT));
     setThemedColour(label, juce::Label::textColourId, ColourRole::textSecondary);
     label.setBorderSize({});

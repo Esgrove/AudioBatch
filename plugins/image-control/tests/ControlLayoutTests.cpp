@@ -459,7 +459,7 @@ TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
     auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
     ASSERT_NE(buildInfo, nullptr);
     const auto text = buildInfo->getText();
-    EXPECT_TRUE(text.startsWith("v" + juce::String(build_info::VERSION)));
+    EXPECT_TRUE(text.startsWith("Version " + juce::String(build_info::VERSION)));
     EXPECT_TRUE(text.contains(juce::String(build_info::BUILD_DATE)));
     EXPECT_FALSE(text.contains(":"));
     EXPECT_TRUE(text.endsWith(build_info::COMMIT));
