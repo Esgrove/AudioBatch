@@ -358,16 +358,19 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
     }
     phaseSwitch.request(requestedMode(), requestedSlope());
     const int channels = buffer.getNumChannels();
+    // Before preparation the input channel count is still its default,
+    // so it never reaches beyond the channels the host passed.
+    const int sourceChannels = std::min(inputChannels, channels);
     const int samples = buffer.getNumSamples();
     int done = 0;
     while (done < samples) {
         const int length = phaseSwitch.beginSegment(samples - done);
         juce::AudioBuffer<float> segment(buffer.getArrayOfWritePointers(), channels, done, length);
-        phaseSwitch.fadeInput(segment, inputChannels, 0, length);
+        phaseSwitch.fadeInput(segment, sourceChannels, 0, length);
         if (phaseSwitch.getActiveMode() == plugin_shared::PhaseMode::linear) {
-            linearStrip.process(segment, inputChannels);
+            linearStrip.process(segment, sourceChannels);
         } else {
-            strip.process(segment, inputChannels);
+            strip.process(segment, sourceChannels);
         }
         phaseSwitch.fadeOutput(segment, channels, 0, length);
         done += length;

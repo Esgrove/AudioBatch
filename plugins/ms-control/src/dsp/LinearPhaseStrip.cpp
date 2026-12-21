@@ -173,8 +173,14 @@ void LinearPhaseStrip::prepare(const double newSampleRate, const int channels)
 /// so it is processed as a stereo signal with identical channels.
 /// A single channel is mono to mono, where only the left polarity, the Mid gain and band Mid trims,
 /// Listen, Output, and bypass act.
+/// Before preparation and after release the partitions are not usable, so the block is cleared instead,
+/// as ImageControl's imager does for a host that processes out of order.
 void LinearPhaseStrip::process(juce::AudioBuffer<float>& buffer, const int inputChannels)
 {
+    if (!bank.isPrepared()) {
+        buffer.clear();
+        return;
+    }
     const int sampleCount = buffer.getNumSamples();
     if (inputChannels == 1 && buffer.getNumChannels() > 1) {
         buffer.copyFrom(1, 0, buffer, 0, 0, sampleCount);
@@ -189,7 +195,7 @@ void LinearPhaseStrip::process(juce::AudioBuffer<float>& buffer, const int input
     processStereo(channelSamples(buffer, 0), channelSamples(buffer, 1));
 }
 
-/// Stops the bank's design thread. Processing must not run again before the next prepare.
+/// Stops the bank's design thread. Processing clears its blocks until the next prepare.
 void LinearPhaseStrip::release()
 {
     bank.release();

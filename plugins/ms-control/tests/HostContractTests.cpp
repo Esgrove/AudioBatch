@@ -29,6 +29,27 @@ juce::AudioProcessor::BusesLayout layout(const juce::AudioChannelSet& input, con
     buses.outputBuses.add(output);
     return buses;
 }
+
+/// Processes one block of a sine in every channel and returns whether every output sample is finite.
+bool processesFinitely(MSControlProcessor& processor, const int channels)
+{
+    juce::AudioBuffer<float> buffer(channels, BLOCK_SIZE);
+    for (int channel = 0; channel < channels; ++channel) {
+        for (int sample = 0; sample < BLOCK_SIZE; ++sample) {
+            buffer.setSample(channel, sample, 0.5F * std::sin(0.05F * static_cast<float>(sample)));
+        }
+    }
+    juce::MidiBuffer midi;
+    processor.processBlock(buffer, midi);
+    for (int channel = 0; channel < channels; ++channel) {
+        for (int sample = 0; sample < BLOCK_SIZE; ++sample) {
+            if (!std::isfinite(buffer.getSample(channel, sample))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 }  // namespace
 
 /// Mono to mono, stereo to stereo, and mono to stereo are accepted, and every other main bus pairing is rejected.
@@ -136,6 +157,30 @@ TEST(HostContracts, InvalidSampleRatesFallBackToTheReferenceRate)
                         ASSERT_TRUE(std::isfinite(buffer.getSample(channel, sample))) << block << ", " << sample;
                     }
                 }
+            }
+            processor.releaseResources();
+        }
+    }
+}
+
+/// A host that processes before it prepares the processor gets finite output in both phase modes and every layout,
+/// and a later preparation processes normally.
+TEST(HostContracts, ProcessingBeforePreparationStaysFinite)
+{
+    for (const float phase : {0.0F, 1.0F}) {
+        for (const int channels : {1, 2}) {
+            SCOPED_TRACE(testing::Message() << "phase " << phase << ", " << channels << " channels");
+            MSControlProcessor processor;
+            const auto channelSet = juce::AudioChannelSet::canonicalChannelSet(channels);
+            ASSERT_TRUE(processor.setBusesLayout(layout(channelSet, channelSet)));
+            auto* parameter = processor.getParameters().getParameter(PHASE_ID);
+            ASSERT_NE(parameter, nullptr);
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(phase));
+            for (const bool prepared : {false, true}) {
+                if (prepared) {
+                    processor.prepareToPlay(SAMPLE_RATE, BLOCK_SIZE);
+                }
+                EXPECT_TRUE(processesFinitely(processor, channels)) << "prepared " << prepared;
             }
             processor.releaseResources();
         }

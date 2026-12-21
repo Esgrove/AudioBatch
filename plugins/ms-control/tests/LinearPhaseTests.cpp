@@ -492,4 +492,28 @@ TEST(LinearPhase, MonoToMonoAppliesBandMidTrims)
     EXPECT_LT(render(50.0), 0.001F);
     EXPECT_NEAR(render(8000.0), 0.5F / std::numbers::sqrt2_v<float>, 0.001F);
 }
+
+/// A strip processed before preparation, or after release, clears the buffer instead of reading unallocated partitions,
+/// as ImageControl's imager does, so a host that processes out of order hears silence.
+TEST(LinearPhase, UnpreparedAndReleasedProcessClearsBufferSafely)
+{
+    const auto silence = [](const int channels) {
+        juce::AudioBuffer<float> cleared(channels, BLOCK_SIZE);
+        cleared.clear();
+        return cleared;
+    };
+    for (const int channels : {1, 2}) {
+        SCOPED_TRACE(channels);
+        LinearPhaseStrip strip;
+        auto buffer = analyticalBuffer(channels, BLOCK_SIZE);
+        strip.process(buffer, channels);
+        EXPECT_TRUE(bitIdentical(buffer, silence(channels)));
+
+        strip.prepare(TEST_SAMPLE_RATE, channels);
+        strip.release();
+        buffer = analyticalBuffer(channels, BLOCK_SIZE);
+        strip.process(buffer, channels);
+        EXPECT_TRUE(bitIdentical(buffer, silence(channels)));
+    }
+}
 }  // namespace esgrove::ms_control::test
