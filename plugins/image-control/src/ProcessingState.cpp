@@ -17,10 +17,12 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Sound state version written by this version, which added the full-band stage.
-constexpr int SOUND_STATE_VERSION {2};
+/// Sound state version written by this version, which added the phase mode and the slope.
+constexpr int SOUND_STATE_VERSION {3};
 /// First sound state version with the full-band parameters.
 constexpr int FULL_BAND_SOUND_STATE_VERSION {2};
+/// First sound state version with the phase mode and slope parameters.
+constexpr int PHASE_SOUND_STATE_VERSION {3};
 
 /// Builds the schema once, with the audition controls that never enter a stored sound.
 plugin_shared::SoundSchema makeSoundSchema()
@@ -37,6 +39,9 @@ plugin_shared::SoundSchema makeSoundSchema()
             {.id = FULL_MID_ID, .neutralValue = 0.0F, .version = FULL_BAND_SOUND_STATE_VERSION},
             {.id = FULL_SIDE_ID, .neutralValue = 0.0F, .version = FULL_BAND_SOUND_STATE_VERSION},
             {.id = FULL_WIDTH_ID, .neutralValue = 1.0F, .version = FULL_BAND_SOUND_STATE_VERSION},
+            // Older states sound as linear-phase mode, whose slope is unused.
+            {.id = PHASE_ID, .neutralValue = 0.0F, .version = PHASE_SOUND_STATE_VERSION},
+            {.id = SLOPE_ID, .neutralValue = 0.0F, .version = PHASE_SOUND_STATE_VERSION},
         },
         .auditionParameters = std::move(audition),
         .presets = {

@@ -125,6 +125,9 @@ protected:
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
 
+protected:
+    [[nodiscard]] int latencySamplesFor(plugin_shared::PhaseMode mode) const override;
+
     void applyMono(juce::AudioBuffer<float>& buffer);
     void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void processWithBypass(juce::AudioBuffer<float>& buffer, bool bypassed);
@@ -165,6 +168,10 @@ private:
 
     /// Raw Mono value, owned by the parameter tree and valid for this processor's lifetime.
     std::atomic<float>& monoValue;
+    /// Raw phase mode, owned by the parameter tree and valid for this processor's lifetime.
+    std::atomic<float>& phaseValue;
+    /// Raw minimum-phase slope, owned by the parameter tree and valid for this processor's lifetime.
+    std::atomic<float>& slopeValue;
 
     /// Effective raw values seen by the last callback, prepare, or reset. Never changed by parameter listeners.
     ProcessingControlValues cachedRawControls;

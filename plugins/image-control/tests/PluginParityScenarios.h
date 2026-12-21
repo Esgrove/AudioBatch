@@ -12,6 +12,9 @@ namespace esgrove::image_control::test
 inline constexpr double RECOVER_COMMON_MAX_PERCENT {200.0};
 /// Number of semantic sound controls, independent of either plugin's exposed host index order.
 inline constexpr int PARAMETER_COUNT {34};
+/// Controls only the C++ plugin exposes: Phase and Slope, which parity pins to linear-phase mode,
+/// the only mode the Rust implementation has.
+inline constexpr int CPP_ONLY_PARAMETER_COUNT {2};
 
 /// The independently specified shared plain-unit parameter domain.
 enum class Kind : std::uint8_t { frequency, gain, width, recover, pan, toggle };

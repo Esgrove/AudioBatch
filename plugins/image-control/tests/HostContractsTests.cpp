@@ -331,7 +331,7 @@ TEST(HostContracts, WidthAndRecoverAppendAfterEveryExistingParameterWithStableMe
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 34);
+    ASSERT_EQ(hostParameters.size(), 36);
     EXPECT_EQ(hostParameters[19], processor.getParameters().getParameter(OUTPUT_GAIN_ID));
     EXPECT_EQ(hostParameters[20], processor.getParameters().getParameter(BYPASS_ID));
     EXPECT_EQ(hostParameters[21], processor.getParameters().getParameter(DELTA_ID));
@@ -412,7 +412,7 @@ TEST(HostContracts, FullBandParametersAppendAfterRecoverWithStableMetadata)
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 34);
+    ASSERT_EQ(hostParameters.size(), 36);
     const std::array<const char*, 3> ids {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID};
     const std::array<const char*, 3> names {"Full Band: Mid", "Full Band: Side", "Full Band: Width"};
     for (std::size_t index = 0; index < ids.size(); ++index) {
@@ -469,6 +469,62 @@ TEST(HostContracts, StatesWithoutFullBandRestoreNeutralDefaultsRatherThanCurrent
     }
     EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(FULL_WIDTH_ID)), 1.0F);
     EXPECT_NEAR(plainValue(*processor.getParameters().getParameter(midGainParameterId(2))), -9.0F, 0.01F);
+}
+
+/// Phase and Slope append after the full-band parameters with hint 9, as choices that hosts never automate,
+/// because Phase changes the latency and Slope the filter topology.
+/// They default to linear-phase mode and the 24 dB slope, so older projects sound the same.
+TEST(HostContracts, PhaseAndSlopeAppendAfterFullBandAsNonAutomatableChoices)
+{
+    ImageControlProcessor processor;
+    const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
+    ASSERT_EQ(hostParameters.size(), 36);
+    const std::array<const char*, 2> ids {PHASE_ID, SLOPE_ID};
+    const std::array<const char*, 2> names {"Phase", "Slope"};
+    const std::array<std::array<const char*, 2>, 2> choices {{{"Linear", "Minimum"}, {"24 dB/oct", "48 dB/oct"}}};
+    for (std::size_t index = 0; index < ids.size(); ++index) {
+        auto* parameter = processor.getParameters().getParameter(ids.at(index));
+        ASSERT_NE(parameter, nullptr);
+        EXPECT_EQ(hostParameters[34 + static_cast<int>(index)], parameter);
+        EXPECT_EQ(parameter->getVersionHint(), 9);
+        EXPECT_EQ(parameter->getName(100), names.at(index));
+        EXPECT_FALSE(parameter->isAutomatable());
+        EXPECT_TRUE(parameter->isDiscrete());
+        EXPECT_EQ(parameter->getNumSteps(), 2);
+        EXPECT_FLOAT_EQ(parameter->getDefaultValue(), 0.0F);
+        EXPECT_EQ(parameter->getText(0.0F, 100), choices.at(index).at(0));
+        EXPECT_EQ(parameter->getText(1.0F, 100), choices.at(index).at(1));
+    }
+}
+
+/// A host state saved before Phase and Slope existed restores linear-phase mode and the 24 dB slope,
+/// rather than keeping the current edits, and reports the linear-phase latency again.
+TEST(HostContracts, StatesWithoutPhaseRestoreLinearPhaseAndItsLatency)
+{
+    ImageControlProcessor processor;
+    processor.prepareToPlay(48'000.0, 512);
+    const int linearLatency = processor.getLatencySamples();
+    EXPECT_EQ(linearLatency, 4096 + PARTITION_SIZE);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    ASSERT_NE(xml, nullptr);
+    for (const auto* parameterId : {PHASE_ID, SLOPE_ID}) {
+        auto* child = xml->getChildByAttribute("id", parameterId);
+        ASSERT_NE(child, nullptr);
+        xml->removeChildElement(child, true);
+    }
+    juce::AudioProcessor::copyXmlToBinary(*xml, state);
+    setPlain(processor, PHASE_ID, 1.0F);
+    setPlain(processor, SLOPE_ID, 1.0F);
+    EXPECT_EQ(processor.getLatencySamples(), 0);
+    EXPECT_DOUBLE_EQ(processor.getTailLengthSeconds(), 0.0);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(PHASE_ID)), 0.0F);
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(SLOPE_ID)), 0.0F);
+    EXPECT_EQ(processor.getLatencySamples(), linearLatency);
+    EXPECT_GT(processor.getTailLengthSeconds(), 0.0);
+    processor.releaseResources();
 }
 
 TEST(Mono, FoldsAfterAllBandProcessingSolosOutputGainAndDelta)

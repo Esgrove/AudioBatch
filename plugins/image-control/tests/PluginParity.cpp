@@ -216,16 +216,27 @@ double readPlain(const juce::String& text, const Kind kind)
 }
 
 /// Discovers all names once per instance, asserts a one-to-one 34-control map, and retains no nullable parameters.
+/// The C++ instance also exposes Phase and Slope, and its Phase is pinned to Linear,
+/// so both implementations render the linear-phase crossovers they share.
 ParameterMap mapParameters(
     const juce::AudioPluginInstance& instance,
     const std::vector<ParameterSpec>& specs,
     const bool rust
 )
 {
+    const int expectedCount = rust ? PARAMETER_COUNT : PARAMETER_COUNT + CPP_ONLY_PARAMETER_COUNT;
     require(
-        instance.getParameters().size() == PARAMETER_COUNT,
-        fmt::format("Expected exactly {} exposed parameters", PARAMETER_COUNT)
+        instance.getParameters().size() == expectedCount,
+        fmt::format("Expected exactly {} exposed parameters", expectedCount)
     );
+    if (!rust) {
+        for (auto* parameter : instance.getParameters()) {
+            if (parameter->getName(100) == "Phase") {
+                parameter->setValueNotifyingHost(0.0F);
+                require(parameter->getCurrentValueAsText() == "Linear", "Expected the C++ Phase pinned to Linear");
+            }
+        }
+    }
     ParameterMap result;
     for (const auto& spec : specs) {
         const auto& name = rust ? spec.rustName : spec.cppName;

@@ -10,6 +10,7 @@
 #include "Parameters.h"
 #include "shared/dsp/CrossoverDesign.h"
 #include "shared/dsp/LinearPhaseBank.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/dsp/SmoothedGain.h"
 #include "shared/dsp/StereoMoments.h"
 
@@ -138,8 +139,8 @@ std::span<float> channelSamples(juce::AudioBuffer<float>& buffer, const int chan
 }
 }  // namespace
 
-/// Creates an imager with every gain at unity, every pan at the centre, and every band heard. It must be prepared
-/// before processing.
+/// Creates an imager with every gain at unity, every pan at the centre, every band heard, and bypass off.
+/// It must be prepared before processing.
 MultibandImager::MultibandImager()
 {
     for (auto& gain : midGainSmoothers) {
@@ -164,6 +165,7 @@ MultibandImager::MultibandImager()
     fullBandSideSmoother.setCurrentAndTargetValue(1.0F);
     outputGainSmoother.setCurrentAndTargetValue(1.0F);
     deltaSmoother.setCurrentAndTargetValue(0.0F);
+    wetSmoother.setCurrentAndTargetValue(1.0F);
 }
 
 /// Stops the design thread before the kernels it writes are destroyed.
@@ -191,10 +193,32 @@ MeasuredWidths MultibandImager::getMeasuredWidths() const noexcept
     return correlation.widthReadings();
 }
 
-/// Returns the maximum post-ringing after compensating for the plugin latency.
+/// Returns the phase mode the output currently comes from.
+/// Call it from the audio thread or while processing is stopped.
+plugin_shared::PhaseMode MultibandImager::getPhaseMode() const noexcept
+{
+    return activeMode;
+}
+
+/// Returns the tail of the requested phase mode. Call it from the audio thread or while processing is stopped.
 double MultibandImager::getTailLengthSeconds() const noexcept
 {
-    return static_cast<double>(linearBank.getHalfLength()) / sampleRate;
+    return getTailLengthSeconds(requestedMode);
+}
+
+/// Returns the maximum post-ringing of a phase mode after compensating for the plugin latency:
+/// the kernel half length in linear-phase mode, and none in minimum-phase mode,
+/// which reports zero latency and no tail like the other zero-latency IIR stages hosts expect.
+/// Reads only what preparation sets, so the message thread may call it while processing runs.
+double MultibandImager::getTailLengthSeconds(const plugin_shared::PhaseMode mode) const noexcept
+{
+    switch (mode) {
+        case plugin_shared::PhaseMode::linear:
+            return static_cast<double>(linearBank.getHalfLength()) / sampleRate;
+        case plugin_shared::PhaseMode::minimum:
+            return 0.0;
+    }
+    return 0.0;
 }
 
 /// Returns the crossovers of the kernels the audio thread currently uses.
@@ -204,17 +228,39 @@ Crossovers MultibandImager::getActiveCrossovers() const
     return linearBank.getActiveCrossovers();
 }
 
-/// Returns the latency of the processing in samples: the kernel half length and one partition.
+/// Returns the latency of the requested phase mode in samples.
+/// Call it from the audio thread or while processing is stopped.
 int MultibandImager::getLatencySamples() const
 {
+    return getLatencySamples(requestedMode);
+}
+
+/// Returns the latency of a phase mode in samples for the prepared sample rate:
+/// the kernel half length and one partition in linear-phase mode, and zero in minimum-phase mode.
+/// Reads only what preparation sets, so the message thread may call it while processing runs.
+int MultibandImager::getLatencySamples(const plugin_shared::PhaseMode mode) const
+{
+    switch (mode) {
+        case plugin_shared::PhaseMode::linear:
+            return linearBank.getLatencySamples();
+        case plugin_shared::PhaseMode::minimum:
+            return 0;
+    }
     return linearBank.getLatencySamples();
 }
 
 /// Allocates every buffer for a sample rate and a mono or stereo channel count,
-/// designs the kernels of the crossovers synchronously, clears the signal history,
-/// and starts the bank's design thread.
+/// designs the kernels of the crossovers synchronously, prepares the minimum-phase split,
+/// clears the signal history, and starts the bank's design thread.
+/// Processing starts in the given phase mode and slope without a switch fade.
 /// Gains, Width, Recover, pans, and solos jump to their current targets, so processing starts without a glide.
-void MultibandImager::prepare(const double newSampleRate, const int newChannelCount, const Crossovers& crossovers)
+void MultibandImager::prepare(
+    const double newSampleRate,
+    const int newChannelCount,
+    const Crossovers& crossovers,
+    const plugin_shared::PhaseMode mode,
+    const plugin_shared::CrossoverSlope slope
+)
 {
     release();
 
@@ -224,6 +270,12 @@ void MultibandImager::prepare(const double newSampleRate, const int newChannelCo
     lastCrossoverInput = crossovers;
     orderedCrossovers = orderCrossovers(crossovers);
     linearBank.prepare(sampleRate, channelCount, orderedCrossovers);
+    minimumSplit.prepare(sampleRate, orderedCrossovers, slope);
+    activeMode = mode;
+    requestedMode = mode;
+    activeSlope = slope;
+    requestedSlope = slope;
+    switchFadeSamples = std::max(1, static_cast<int>(std::lround(sampleRate * PHASE_SWITCH_FADE_SECONDS)));
 
     delayedBlock.setSize(channelCount, PARTITION_SIZE);
     inputBlock.setSize(channelCount, PARTITION_SIZE);
@@ -269,6 +321,8 @@ void MultibandImager::prepare(const double newSampleRate, const int newChannelCo
     outputGainSmoother.setCurrentAndTargetValue(outputGainSmoother.getTargetValue());
     deltaSmoother.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
     deltaSmoother.setCurrentAndTargetValue(deltaSmoother.getTargetValue());
+    wetSmoother.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
+    wetSmoother.setCurrentAndTargetValue(wetSmoother.getTargetValue());
 
     correlation.prepare(sampleRate);
     reset();
@@ -280,10 +334,17 @@ void MultibandImager::release()
     linearBank.release();
 }
 
-/// Clears delayed audio and convolution history without changing parameters, kernels, or allocating.
+/// Clears delayed audio and filter history without changing parameters, kernels, or allocating,
+/// and completes a pending change of the phase mode or the slope without a fade.
 /// Call on the processing thread or while callbacks are stopped. The design thread never accesses these buffers.
 void MultibandImager::reset() noexcept
 {
+    activeMode = requestedMode;
+    activeSlope = requestedSlope;
+    switchStage = PhaseSwitchStage::steady;
+    switchFadePosition = 0;
+    minimumSplit.setSlope(activeSlope);
+    minimumSplit.reset();
     linearBank.reset();
     delayedBlock.clear();
     inputBlock.clear();
@@ -316,6 +377,20 @@ void MultibandImager::reset() noexcept
     fullBandSideSmoother.setCurrentAndTargetValue(fullBandSideSmoother.getTargetValue());
     outputGainSmoother.setCurrentAndTargetValue(outputGainSmoother.getTargetValue());
     deltaSmoother.setCurrentAndTargetValue(deltaSmoother.getTargetValue());
+    wetSmoother.setCurrentAndTargetValue(wetSmoother.getTargetValue());
+}
+
+/// Sets whether the minimum-phase output crossfades to the dry input.
+/// Bypass in linear-phase mode glides every control to neutral instead,
+/// which gives the delayed input bit for bit, so the crossfade jumps to its target there.
+void MultibandImager::setBypassed(const bool bypassed)
+{
+    const float target = bypassed ? 0.0F : 1.0F;
+    if (activeMode == plugin_shared::PhaseMode::linear) {
+        wetSmoother.setCurrentAndTargetValue(target);
+        return;
+    }
+    wetSmoother.setTargetValue(target);
 }
 
 /// Enables metering on the audio thread. Re-enabling starts with fresh moments rather than stale audio.
@@ -339,6 +414,7 @@ void MultibandImager::setCrossovers(const Crossovers& crossovers, const bool off
         orderedCrossovers = orderCrossovers(crossovers);
     }
     linearBank.setCrossovers(orderedCrossovers, offline);
+    minimumSplit.setCrossovers(orderedCrossovers);
 }
 
 /// Turns delta mode on or off: with it on, the output is the processed output minus the delayed input,
@@ -369,6 +445,16 @@ void MultibandImager::setGains(const BandGains& midGains, const BandGains& sideG
         sideGainSmoothers[band].setTargetValueAfter(sideGains[band], blockPosition);
     }
     outputGainSmoother.setTargetValueAfter(outputGain, blockPosition);
+}
+
+/// Requests a phase mode and a minimum-phase crossover slope.
+/// The output switches to them with a fade at its next processed sample.
+/// A slope change in linear-phase mode only takes effect
+/// when minimum-phase mode is selected, so it needs no fade.
+void MultibandImager::setPhase(const plugin_shared::PhaseMode mode, const plugin_shared::CrossoverSlope slope)
+{
+    requestedMode = mode;
+    requestedSlope = slope;
 }
 
 /// Sets the target pan of each band, from -1 for fully left through 0 for the centre to 1 for fully right.
@@ -407,9 +493,10 @@ void MultibandImager::setSolos(const BandGains& audible)
     }
 }
 
-/// Processes a block in place.
-/// The input goes into the current partition and the output comes from the previous one,
-/// so any block size works, and a whole partition is processed whenever one fills up.
+/// Processes a block in place in the active phase mode.
+/// A requested change of the phase mode, or of the slope in minimum-phase mode, fades the output out,
+/// switches to the requested path with cleared history, and fades the input of that path in,
+/// because the two paths are not time-aligned and the two slopes do not share filter states.
 /// Channels beyond the prepared channel count are cleared.
 void MultibandImager::process(juce::AudioBuffer<float>& buffer)
 {
@@ -419,12 +506,84 @@ void MultibandImager::process(juce::AudioBuffer<float>& buffer)
     }
     const int channels = std::min(buffer.getNumChannels(), channelCount);
     const int samples = buffer.getNumSamples();
+    minimumSplit.setRecovering(channelCount == 2 && isRecoveryEngaged());
     int done = 0;
     while (done < samples) {
-        const int chunk = std::min(samples - done, PARTITION_SIZE - blockPosition);
+        const int length = beginSwitchSegment(samples - done);
+        if (switchStage == PhaseSwitchStage::fadingIn) {
+            applySwitchFade(buffer, channels, done, length, true);
+        }
+        if (activeMode == plugin_shared::PhaseMode::minimum) {
+            processMinimum(buffer, channels, done, length);
+        } else {
+            processLinear(buffer, channels, done, length);
+        }
+        if (switchStage == PhaseSwitchStage::fadingOut) {
+            applySwitchFade(buffer, channels, done, length, false);
+        }
+        done += length;
+        advanceSwitch(length);
+    }
+    for (int channel = channels; channel < buffer.getNumChannels(); ++channel) {
+        buffer.clear(channel, 0, samples);
+    }
+}
+
+/// Starts the fade-out of a requested change of the phase mode or the slope,
+/// and returns how many of the remaining samples of a block the current stage of a switch covers:
+/// all of them while steady, and at most the rest of the current fade otherwise.
+/// A slope change matters only in minimum-phase mode, so it starts no switch in linear-phase mode.
+int MultibandImager::beginSwitchSegment(const int remaining)
+{
+    const bool switchRequested = requestedMode != activeMode
+        || (activeMode == plugin_shared::PhaseMode::minimum && requestedSlope != activeSlope);
+    if (switchStage == PhaseSwitchStage::steady && switchRequested) {
+        switchStage = PhaseSwitchStage::fadingOut;
+        switchFadePosition = 0;
+    }
+    if (switchStage == PhaseSwitchStage::steady) {
+        return remaining;
+    }
+    return std::min(remaining, switchFadeSamples - switchFadePosition);
+}
+
+/// Advances the switch fade by the samples just processed.
+/// A finished fade-out switches to the requested path and starts its fade-in,
+/// and a finished fade-in ends the switch.
+void MultibandImager::advanceSwitch(const int length)
+{
+    if (switchStage == PhaseSwitchStage::steady) {
+        return;
+    }
+    switchFadePosition += length;
+    if (switchFadePosition < switchFadeSamples) {
+        return;
+    }
+    if (switchStage == PhaseSwitchStage::fadingOut) {
+        switchPath();
+        switchStage = PhaseSwitchStage::fadingIn;
+    } else {
+        switchStage = PhaseSwitchStage::steady;
+    }
+    switchFadePosition = 0;
+}
+
+/// Processes part of a block through the linear-phase bank.
+/// The input goes into the current partition and the output comes from the previous one,
+/// so any block size works, and a whole partition is processed whenever one fills up.
+void MultibandImager::processLinear(
+    juce::AudioBuffer<float>& buffer,
+    const int channels,
+    const int start,
+    const int length
+)
+{
+    int done = 0;
+    while (done < length) {
+        const int chunk = std::min(length - done, PARTITION_SIZE - blockPosition);
         for (int channel = 0; channel < channels; ++channel) {
-            inputBlock.copyFrom(channel, blockPosition, buffer, channel, done, chunk);
-            buffer.copyFrom(channel, done, outputBlock, channel, blockPosition, chunk);
+            inputBlock.copyFrom(channel, blockPosition, buffer, channel, start + done, chunk);
+            buffer.copyFrom(channel, start + done, outputBlock, channel, blockPosition, chunk);
         }
         blockPosition += chunk;
         done += chunk;
@@ -433,9 +592,84 @@ void MultibandImager::process(juce::AudioBuffer<float>& buffer)
             blockPosition = 0;
         }
     }
-    for (int channel = channels; channel < buffer.getNumChannels(); ++channel) {
-        buffer.clear(channel, 0, samples);
+}
+
+/// Processes part of a block through the minimum-phase split with zero latency, in chunks of at most one partition.
+/// The split runs on every sample, so its filters stay current even while the mixing copies its reference.
+/// The output crossfades to the dry input while bypassed, and a settled crossfade is exact at both ends.
+void MultibandImager::processMinimum(
+    juce::AudioBuffer<float>& buffer,
+    const int channels,
+    const int start,
+    const int length
+)
+{
+    int done = 0;
+    while (done < length) {
+        const int chunk = std::min(length - done, PARTITION_SIZE);
+        for (int channel = 0; channel < channels; ++channel) {
+            inputBlock.copyFrom(channel, 0, buffer, channel, start + done, chunk);
+        }
+        partitionLength = static_cast<std::size_t>(chunk);
+        minimumSplit.process(inputBlock, channelCount, partitionLength, bands, delayedBlock);
+        finishPartition(isNeutral() && (isDeltaSettled(0.0F) || isDeltaSettled(1.0F)));
+        const bool wetSettled = !wetSmoother.isSmoothing();
+        const float wet = wetSmoother.getCurrentValue();
+        if (wetSettled && juce::exactlyEqual(wet, 1.0F)) {
+            for (int channel = 0; channel < channels; ++channel) {
+                buffer.copyFrom(channel, start + done, outputBlock, channel, 0, chunk);
+            }
+        } else if (!wetSettled) {
+            for (int sample = 0; sample < chunk; ++sample) {
+                const float weight = wetSmoother.getNextValue();
+                for (int channel = 0; channel < channels; ++channel) {
+                    const float dry = inputBlock.getSample(channel, sample);
+                    const float processed = outputBlock.getSample(channel, sample);
+                    buffer.setSample(channel, start + done + sample, weight * processed + (1.0F - weight) * dry);
+                }
+            }
+        }
+        done += chunk;
     }
+    partitionLength = PARTITION_SIZE;
+}
+
+/// Applies one part of the switch fade to part of a block: rising from silence or falling to it,
+/// continuing from the samples of the fade already applied.
+void MultibandImager::applySwitchFade(
+    juce::AudioBuffer<float>& buffer,
+    const int channels,
+    const int start,
+    const int length,
+    const bool rising
+) const
+{
+    const float step = 1.0F / static_cast<float>(switchFadeSamples);
+    for (int sample = 0; sample < length; ++sample) {
+        const float progress = static_cast<float>(switchFadePosition + sample + 1) * step;
+        const float gain = rising ? progress : 1.0F - progress;
+        for (int channel = 0; channel < channels; ++channel) {
+            buffer.setSample(channel, start + sample, buffer.getSample(channel, start + sample) * gain);
+        }
+    }
+}
+
+/// Switches the output to the requested phase mode and slope while it is silent between the switch fades.
+/// Clears the history of both paths, so the new path starts from the faded-in input,
+/// and starts a new linear-phase partition, so the control glides of the new path start without delay.
+void MultibandImager::switchPath()
+{
+    activeMode = requestedMode;
+    activeSlope = requestedSlope;
+    minimumSplit.setSlope(activeSlope);
+    minimumSplit.reset();
+    linearBank.reset();
+    delayedBlock.clear();
+    inputBlock.clear();
+    outputBlock.clear();
+    blockPosition = 0;
+    wetSmoother.setCurrentAndTargetValue(wetSmoother.getTargetValue());
+    correlation.reset();
 }
 
 /// Returns whether every pan has settled exactly at the centre, so the bands need no panning.
@@ -471,6 +705,15 @@ bool MultibandImager::isNeutral() const
         && (channelCount == 1
             || (std::ranges::all_of(sideGainSmoothers, isSettledAtUnity)
                 && std::ranges::all_of(widthSmoothers, isSettledAtUnity) && isCentred()));
+}
+
+/// Reports whether any band's current or target Recover is above zero,
+/// so the minimum-phase split passes Mid and Side through the reference allpass that recovery needs.
+bool MultibandImager::isRecoveryEngaged() const
+{
+    return std::ranges::any_of(recoverySmoothers, [](const plugin_shared::SmoothedGain& recovery) {
+        return recovery.getCurrentValue() > 0.0F || recovery.getTargetValue() > 0.0F;
+    });
 }
 
 /// Reports whether any current or target ramp can inject recovered Side during this partition.
@@ -510,7 +753,7 @@ void MultibandImager::mixPartition(const int channels)
     const bool needsSoloDry = !unsoloed && !isDeltaSettled(0.0F);
     if (!recovering) {
         for (auto& recovery : recoverySmoothers) {
-            recovery.skip(PARTITION_SIZE);
+            recovery.skip(static_cast<int>(partitionLength));
         }
     }
     const bool anySmoothing = anyBandSmoothing(midGainSmoothers) || anyBandSmoothing(sideGainSmoothers)
@@ -560,8 +803,8 @@ void MultibandImager::mixSettledMonoPartition(
     const bool needsSoloDry
 )
 {
-    const auto delayedLeft = channelSamples(delayedBlock, 0);
-    const auto outputLeft = channelSamples(outputBlock, 0);
+    const auto delayedLeft = channelSamples(delayedBlock, 0).first(partitionLength);
+    const auto outputLeft = channelSamples(outputBlock, 0).first(partitionLength);
     // Mono input has no Side, so only the full-band Mid acts. Multiplying by its unity value is exact.
     const float fullBandMid = fullBandMidSmoother.getCurrentValue();
     for (std::size_t sample = 0; sample < outputLeft.size(); ++sample) {
@@ -587,10 +830,10 @@ void MultibandImager::mixSettledStereoPartition(
     const bool needsSoloDry
 )
 {
-    const auto delayedLeft = channelSamples(delayedBlock, 0);
-    const auto delayedRight = channelSamples(delayedBlock, 1);
-    const auto outputLeft = channelSamples(outputBlock, 0);
-    const auto outputRight = channelSamples(outputBlock, 1);
+    const auto delayedLeft = channelSamples(delayedBlock, 0).first(partitionLength);
+    const auto delayedRight = channelSamples(delayedBlock, 1).first(partitionLength);
+    const auto outputLeft = channelSamples(outputBlock, 0).first(partitionLength);
+    const auto outputRight = channelSamples(outputBlock, 1).first(partitionLength);
     const float fullBandMid = fullBandMidSmoother.getCurrentValue();
     const float fullBandSide = fullBandSideSmoother.getCurrentValue();
     const bool fullBandActive = !isFullBandNeutral();
@@ -660,10 +903,10 @@ void MultibandImager::mixSmoothingPartition(
     const bool needsSoloDry
 )
 {
-    const auto delayedLeft = channelSamples(delayedBlock, 0);
-    const auto outputLeft = channelSamples(outputBlock, 0);
-    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0);
-    const auto outputRight = channelSamples(outputBlock, stereo ? 1 : 0);
+    const auto delayedLeft = channelSamples(delayedBlock, 0).first(partitionLength);
+    const auto outputLeft = channelSamples(outputBlock, 0).first(partitionLength);
+    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0).first(partitionLength);
+    const auto outputRight = channelSamples(outputBlock, stereo ? 1 : 0).first(partitionLength);
     BandGains midGains {};
     BandGains sideGains {};
     BandGains recoveryGains {};
@@ -767,8 +1010,8 @@ void MultibandImager::updateSettledCorrelationPartition(const bool stereo, const
 {
     const float fullBandMid = fullBandMidSmoother.getCurrentValue();
     const float fullBandSide = stereo ? fullBandSideSmoother.getCurrentValue() : 0.0F;
-    const auto delayedLeft = channelSamples(delayedBlock, 0);
-    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0);
+    const auto delayedLeft = channelSamples(delayedBlock, 0).first(partitionLength);
+    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0).first(partitionLength);
     BandGains midWeights {};
     BandGains sideWeights {};
     BandGains recoveryWeights {};
@@ -820,8 +1063,8 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
 {
     auto fullBandMid = fullBandMidSmoother;
     auto fullBandSide = fullBandSideSmoother;
-    const auto delayedLeft = channelSamples(delayedBlock, 0);
-    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0);
+    const auto delayedLeft = channelSamples(delayedBlock, 0).first(partitionLength);
+    const auto delayedRight = channelSamples(delayedBlock, stereo ? 1 : 0).first(partitionLength);
     auto midGains = midGainSmoothers;
     auto sideGains = sideGainSmoothers;
     auto widths = widthSmoothers;
@@ -870,22 +1113,22 @@ void MultibandImager::copyNeutralPartition()
 {
     if (channelCount == 1) {
         for (auto& side : sideGainSmoothers) {
-            side.skip(PARTITION_SIZE);
+            side.skip(static_cast<int>(partitionLength));
         }
         for (auto& pan : panSmoothers) {
-            pan.skip(PARTITION_SIZE);
+            pan.skip(static_cast<int>(partitionLength));
         }
-        fullBandSideSmoother.skip(PARTITION_SIZE);
+        fullBandSideSmoother.skip(static_cast<int>(partitionLength));
     }
     for (auto& recovery : recoverySmoothers) {
-        recovery.skip(PARTITION_SIZE);
+        recovery.skip(static_cast<int>(partitionLength));
     }
     for (auto& width : widthSmoothers) {
-        width.skip(PARTITION_SIZE);
+        width.skip(static_cast<int>(partitionLength));
     }
     if (isDeltaSettled(0.0F)) {
         for (int channel = 0; channel < channelCount; ++channel) {
-            outputBlock.copyFrom(channel, 0, delayedBlock, channel, 0, PARTITION_SIZE);
+            outputBlock.copyFrom(channel, 0, delayedBlock, channel, 0, static_cast<int>(partitionLength));
         }
         return;
     }
@@ -894,8 +1137,8 @@ void MultibandImager::copyNeutralPartition()
 
 /// Processes one full input partition into the output partition.
 /// The bank delays the raw input by the kernel half length to line up with the kernel outputs.
-/// Exact neutral copy or silent Delta can skip output convolutions, but the bank still advances raw histories
-/// and coherent kernel publication, and the inactive control glides advance.
+/// Exact neutral copy or silent Delta can skip output convolutions,
+/// but the bank still advances raw histories and coherent kernel publication.
 /// Visible correlation always needs the band outputs.
 void MultibandImager::processPartition()
 {
@@ -906,9 +1149,15 @@ void MultibandImager::processPartition()
         {.lowpasses = !neutralCopy || correlationEnabled, .quadrature = isRecoveryActive()},
         bands
     );
+    finishPartition(neutralCopy);
+}
 
-    // At neutral settings the processed output is the delayed input itself,
-    // so the output is that copy, or exact silence in delta mode.
+/// Mixes the band signals and the reference of the current partition into the output partition,
+/// and measures correlation when the meters are visible.
+/// At neutral settings the processed output is the reference itself,
+/// so the output is that copy, or exact silence in delta mode, and the inactive control glides advance.
+void MultibandImager::finishPartition(const bool neutralCopy)
+{
     if (correlationEnabled) {
         updateCorrelationPartition();
     }

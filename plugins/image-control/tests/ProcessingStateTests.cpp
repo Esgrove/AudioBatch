@@ -44,6 +44,15 @@ const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {
     },
 };
 
+/// Phase mode and slope parameters that version three adds, with the values older states load with:
+/// linear-phase mode and the 24 dB slope.
+const std::array<std::pair<const char*, float>, 2> PHASE_NEUTRALS {
+    {
+        {PHASE_ID, 0.0F},
+        {SLOPE_ID, 0.0F},
+    },
+};
+
 /// Captures public state APIs once from the first synchronous parameter notification during host restore.
 class RestoreSnapshotListener final : public juce::AudioProcessorValueTreeState::Listener
 {
@@ -279,10 +288,10 @@ TEST(ProcessingState, SoundScopeExcludesAuditionAndIncludesMonoAndOutput)
     ImageControlProcessor processor;
     const auto sound = captureProcessingState(processor.getParameters());
     const auto all = captureProcessingState(processor.getParameters(), false);
-    EXPECT_EQ(sound.size(), 28U);
-    EXPECT_EQ(all.size(), 34U);
+    EXPECT_EQ(sound.size(), 30U);
+    EXPECT_EQ(all.size(), 36U);
     EXPECT_TRUE(sound.contains(MONO_ID));
-    for (const auto* parameterId : {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID}) {
+    for (const auto* parameterId : {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID, PHASE_ID, SLOPE_ID}) {
         EXPECT_TRUE(sound.contains(parameterId));
     }
     EXPECT_TRUE(sound.contains(OUTPUT_GAIN_ID));
@@ -344,7 +353,7 @@ TEST(ProcessingState, RejectsIncompleteUnknownDuplicateNonFiniteAndOutOfRangeDat
     xml = processingStateToXml(sound);
     xml->removeChildElement(xml->getFirstChildElement(), true);
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
-    for (const auto* unsupported : {"0", "3", "2.0", ""}) {
+    for (const auto* unsupported : {"0", "4", "3.0", ""}) {
         xml = processingStateToXml(sound);
         xml->setAttribute("version", unsupported);
         EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
@@ -408,7 +417,43 @@ TEST(ProcessingStateProperties, OneDamagedEntryRejectsTheWholeSnapshot)
     }));
 }
 
-/// Writes a version-one sound state by hand, the format saved before the full-band stage, and reads it as version two.
+/// Writes a version-two sound state by hand, the format saved before the phase mode,
+/// and reads it in linear-phase mode with the 24 dB slope.
+/// Version two may carry neither parameter, and version three must carry both.
+TEST(ProcessingState, VersionTwoStatesLoadInLinearPhaseMode)
+{
+    ImageControlProcessor processor;
+    auto sound = captureProcessingState(processor.getParameters());
+    sound.at(PHASE_ID) = 1.0F;
+    sound.at(SLOPE_ID) = 1.0F;
+    sound.at(FULL_WIDTH_ID) = 1.5F;
+    const auto xml = processingStateToXml(sound);
+    ASSERT_NE(xml, nullptr);
+    for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
+        xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+    }
+    xml->setAttribute("version", 2);
+    const auto parsed = processingStateFromXml(*xml, processor.getParameters());
+    if (!parsed.has_value()) {
+        FAIL() << "A version-two sound state without the phase mode and slope must load";
+    }
+    for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
+        EXPECT_TRUE(juce::exactlyEqual(parsed->at(parameterId), neutral));
+    }
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(FULL_WIDTH_ID), 1.5F));
+
+    xml->setAttribute("version", 3);
+    EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
+    const auto withPhase = processingStateToXml(sound);
+    withPhase->setAttribute("version", 2);
+    EXPECT_FALSE(processingStateFromXml(*withPhase, processor.getParameters()));
+    const auto withoutSlope = processingStateToXml(sound);
+    withoutSlope->removeChildElement(withoutSlope->getChildByAttribute("id", SLOPE_ID), true);
+    EXPECT_FALSE(processingStateFromXml(*withoutSlope, processor.getParameters()));
+}
+
+/// Writes a version-one sound state by hand, the format saved before the full-band stage,
+/// and reads it with the neutral full-band stage in linear-phase mode.
 TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
 {
     ImageControlProcessor processor;
@@ -417,8 +462,11 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     sound.at(widthParameterId(2)) = 0.4F;
     const auto xml = processingStateToXml(sound);
     ASSERT_NE(xml, nullptr);
-    EXPECT_EQ(xml->getStringAttribute("version"), "2");
+    EXPECT_EQ(xml->getStringAttribute("version"), "3");
     for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
+        xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+    }
+    for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
         xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
     }
     xml->setAttribute("version", 1);
@@ -440,11 +488,15 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     const auto mixed = processingStateToXml(sound);
     mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_SIDE_ID), true);
     mixed->removeChildElement(mixed->getChildByAttribute("id", FULL_WIDTH_ID), true);
+    for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
+        mixed->removeChildElement(mixed->getChildByAttribute("id", parameterId), true);
+    }
     mixed->setAttribute("version", 1);
     EXPECT_FALSE(processingStateFromXml(*mixed, processor.getParameters()));
 }
 
-/// Any legal version-one snapshot loads unchanged, with the full-band parameters at their neutral values.
+/// Any legal version-one snapshot loads unchanged,
+/// with the full-band parameters at their neutral values in linear-phase mode.
 TEST(ProcessingStateProperties, VersionOneSnapshotsMigrateToNeutralFullBandValues)
 {
     ImageControlProcessor processor;
@@ -457,7 +509,34 @@ TEST(ProcessingStateProperties, VersionOneSnapshotsMigrateToNeutralFullBandValue
             xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
             snapshot.at(parameterId) = neutral;
         }
+        for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
+            xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+            snapshot.at(parameterId) = neutral;
+        }
         xml->setAttribute("version", 1);
+        const auto parsed = processingStateFromXml(*xml, parameters);
+        RC_ASSERT(parsed.has_value());
+        RC_ASSERT(parsed->size() == snapshot.size());
+        for (const auto& [parameterId, value] : snapshot) {
+            RC_ASSERT(juce::exactlyEqual(parsed->at(parameterId), value));
+        }
+    }));
+}
+
+/// Any legal version-two snapshot loads unchanged, in linear-phase mode with the 24 dB slope.
+TEST(ProcessingStateProperties, VersionTwoSnapshotsMigrateToLinearPhase)
+{
+    ImageControlProcessor processor;
+    const auto& parameters = processor.getParameters();
+    EXPECT_TRUE(rc::check([&parameters] {
+        auto snapshot = generateLegalSnapshot(parameters);
+        const auto xml = processingStateToXml(snapshot);
+        RC_ASSERT(xml != nullptr);
+        for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
+            xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+            snapshot.at(parameterId) = neutral;
+        }
+        xml->setAttribute("version", 2);
         const auto parsed = processingStateFromXml(*xml, parameters);
         RC_ASSERT(parsed.has_value());
         RC_ASSERT(parsed->size() == snapshot.size());

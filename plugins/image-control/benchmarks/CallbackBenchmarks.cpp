@@ -2,7 +2,6 @@
 /// Shared noise, workload configuration, and quantile helpers also serve the isolated component probes.
 #include "analysis/StereoSampleFifo.h"
 #include "benchmarks/BenchmarkSupport.h"
-#include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ui/SpectrogramRenderer.h"
@@ -55,7 +54,7 @@ constexpr std::array<Crossovers, 2> AUTOMATED_CROSSOVERS {
 constexpr float FULL_BAND_MID_DB {-1.5F};
 constexpr float FULL_BAND_SIDE_DB {2.0F};
 constexpr float FULL_BAND_WIDTH {0.8F};
-constexpr std::array<Mode, 12> MODES {
+constexpr std::array<Mode, 14> MODES {
     Mode::neutral,
     Mode::centred,
     Mode::panned,
@@ -68,6 +67,8 @@ constexpr std::array<Mode, 12> MODES {
     Mode::recoveryAll,
     Mode::fullBandCentred,
     Mode::fullBandPanned,
+    Mode::minimumPhase,
+    Mode::minimumPhaseRecovery,
 };
 
 /// A zero fixed size selects the irregular block sequence.
@@ -229,6 +230,11 @@ void configureProcessor(ImageControlProcessor& processor, const Mode mode, const
     setParameter(processor, FULL_MID_ID, fullBand ? FULL_BAND_MID_DB : 0.0F);
     setParameter(processor, FULL_SIDE_ID, fullBand ? FULL_BAND_SIDE_DB : 0.0F);
     setParameter(processor, FULL_WIDTH_ID, fullBand ? FULL_BAND_WIDTH : 1.0F);
+    // The minimum-phase modes run the panned band workload through the zero-latency crossovers,
+    // and the recovery mode also the steeper slope and the quadrature Side split.
+    const bool minimum = mode == Mode::minimumPhase || mode == Mode::minimumPhaseRecovery;
+    setParameter(processor, PHASE_ID, minimum ? 1.0F : 0.0F);
+    setParameter(processor, SLOPE_ID, mode == Mode::minimumPhaseRecovery ? 1.0F : 0.0F);
     processor.setCorrelationEnabled(meters);
 }
 
@@ -609,6 +615,10 @@ std::string_view modeName(const Mode mode)
             return "full-band-centred";
         case Mode::fullBandPanned:
             return "full-band-panned";
+        case Mode::minimumPhase:
+            return "minimum-phase-panned";
+        case Mode::minimumPhaseRecovery:
+            return "minimum-phase-48-recovery-all";
     }
     throw std::logic_error("Unknown processing mode");
 }
@@ -616,7 +626,9 @@ std::string_view modeName(const Mode mode)
 /// Keeps baseline workloads at unity width and narrows only the recovery-comparison modes.
 const BandWidths& modeWidths(const Mode mode)
 {
-    if (mode == Mode::narrowed || mode == Mode::recoveryPartial || mode == Mode::recoveryAll) {
+    if (mode == Mode::narrowed || mode == Mode::recoveryPartial || mode == Mode::recoveryAll
+        || mode == Mode::minimumPhaseRecovery)
+    {
         return NARROW_WIDTHS;
     }
     return UNITY_WIDTHS;
@@ -628,7 +640,7 @@ const BandRecoveries& modeRecoveries(const Mode mode)
     if (mode == Mode::recoveryPartial) {
         return PARTIAL_RECOVERY;
     }
-    return mode == Mode::recoveryAll ? ALL_RECOVERY : RECOVERY_OFF;
+    return mode == Mode::recoveryAll || mode == Mode::minimumPhaseRecovery ? ALL_RECOVERY : RECOVERY_OFF;
 }
 
 /// Sorts a copy after measurement, leaving the hot recording loop constant-time.

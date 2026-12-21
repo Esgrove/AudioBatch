@@ -11,6 +11,8 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <algorithm>
@@ -130,7 +132,9 @@ ImageControlProcessor::ImageControlProcessor() :
     outputGainValue(getRawValue(getParameters(), OUTPUT_GAIN_ID)),
     bypassValue(getRawValue(getParameters(), BYPASS_ID)),
     deltaValue(getRawValue(getParameters(), DELTA_ID)),
-    monoValue(getRawValue(getParameters(), MONO_ID))
+    monoValue(getRawValue(getParameters(), MONO_ID)),
+    phaseValue(getRawValue(getParameters(), PHASE_ID)),
+    slopeValue(getRawValue(getParameters(), SLOPE_ID))
 {}
 
 /// Releases the processing state. The shared base stops listening to the editor settings afterwards.
@@ -261,11 +265,12 @@ bool ImageControlProcessor::producesMidi() const
     return false;
 }
 
-/// Reports the FIR post-ringing beyond the latency-compensated input endpoint.
-/// The bound is independent of parameters, since solos or unequal band gains expose the full kernel response.
+/// Reports the FIR post-ringing beyond the latency-compensated input endpoint in linear-phase mode,
+/// and none in minimum-phase mode.
+/// The bound is independent of the other parameters, since solos or unequal band gains expose the full kernel response.
 double ImageControlProcessor::getTailLengthSeconds() const
 {
-    return imager.getTailLengthSeconds();
+    return imager.getTailLengthSeconds(plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed)));
 }
 
 /// The single program is always current.
@@ -289,8 +294,16 @@ void ImageControlProcessor::prepareToPlay(const double sampleRate, const int max
 {
     const double validSampleRate
         = std::isfinite(sampleRate) && sampleRate > 0.0 ? sampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
-    updateProcessingTargets(bypassValue.load(std::memory_order_relaxed) >= 0.5F);
-    imager.prepare(validSampleRate, getTotalNumOutputChannels(), getCrossovers());
+    const bool bypassed = bypassValue.load(std::memory_order_relaxed) >= 0.5F;
+    updateProcessingTargets(bypassed);
+    imager.setBypassed(bypassed);
+    imager.prepare(
+        validSampleRate,
+        getTotalNumOutputChannels(),
+        getCrossovers(),
+        plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed)),
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
     analyzerFifo.setSampleRate(validSampleRate);
     analyzerFifo.beginEpoch();
     constexpr double millisecondsPerSecond {1000.0};
@@ -346,6 +359,11 @@ void ImageControlProcessor::processWithBypass(juce::AudioBuffer<float>& buffer, 
         rawCrossovers[crossover] = crossoverValues[crossover].get().load(std::memory_order_relaxed);
     }
     imager.setCrossovers(rawCrossovers, isNonRealtime());
+    imager.setPhase(
+        plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed)),
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
+    imager.setBypassed(bypassed);
     const auto meterGeneration = correlationGeneration.load(std::memory_order_acquire);
     const bool meterEnabled = correlationEnabled.load(std::memory_order_relaxed) && !isNonRealtime();
     if (activeCorrelationGeneration != meterGeneration) {
@@ -552,7 +570,13 @@ void ImageControlProcessor::reset()
 {
     correlationUpdateMilliseconds.store(0, std::memory_order_release);
     correlationGeneration.fetch_add(1, std::memory_order_acq_rel);
-    updateProcessingTargets(bypassValue.load(std::memory_order_relaxed) >= 0.5F);
+    const bool bypassed = bypassValue.load(std::memory_order_relaxed) >= 0.5F;
+    updateProcessingTargets(bypassed);
+    imager.setPhase(
+        plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed)),
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
+    imager.setBypassed(bypassed);
     imager.reset();
     analyzerFifo.beginEpoch();
     monoSmoother.setCurrentAndTargetValue(monoValue.load(std::memory_order_relaxed) >= 0.5F ? 1.0F : 0.0F);
@@ -564,6 +588,12 @@ void ImageControlProcessor::releaseResources()
     correlationUpdateMilliseconds.store(0, std::memory_order_release);
     correlationGeneration.fetch_add(1, std::memory_order_acq_rel);
     imager.release();
+}
+
+/// Returns the latency of a phase mode for the prepared sample rate, which the base reports on the message thread.
+int ImageControlProcessor::latencySamplesFor(const plugin_shared::PhaseMode mode) const
+{
+    return imager.getLatencySamples(mode);
 }
 
 /// Ignores program changes, since there is only one program.

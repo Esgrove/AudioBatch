@@ -3,6 +3,7 @@
 
 #include "Parameters.h"
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 
 #include <algorithm>
@@ -40,6 +41,8 @@ constexpr int WIDTH_PARAMETER_VERSION {6};
 constexpr int RECOVER_PARAMETER_VERSION {7};
 /// Version hint of the full-band Mid, Side, and Width parameters, appended after every Recover parameter.
 constexpr int FULL_BAND_PARAMETER_VERSION {8};
+/// Version hint of the phase mode and slope parameters, appended after the full-band parameters.
+constexpr int PHASE_PARAMETER_VERSION {9};
 /// Precomputed upper bounds for each ordered crossover so neighboring bands stay at least MIN_CROSSOVER_RATIO apart.
 constexpr std::array<float, CROSSOVER_COUNT> CROSSOVER_UPPER_LIMITS {
     MAX_FREQUENCY / (MIN_CROSSOVER_RATIO * MIN_CROSSOVER_RATIO),
@@ -60,8 +63,10 @@ std::unique_ptr<FiniteParameter> makeGainParameter(
 }
 }  // namespace
 
-/// Creates the crossover, band gain, pan, solo, output gain, bypass, Delta, Mono, Width, and Recover parameters.
-/// All Width parameters follow Mono, then all Recover parameters, preserving existing host indices.
+/// Creates the crossover, band gain, pan, solo, output gain, bypass, Delta, Mono, Width, Recover, full-band,
+/// phase mode, and slope parameters.
+/// All Width parameters follow Mono, then all Recover parameters, the full-band parameters, Phase, and Slope,
+/// preserving existing host indices.
 /// The band gains are in dB, and their lowest value turns the signal off.
 /// The band pans are in percent, from fully left at -100 through the centre at 0 to fully right at 100.
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
@@ -115,6 +120,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             FULL_SIDE_ID, "Full Band: Side", BAND_GAIN_MIN_DB, BAND_GAIN_MAX_DB, FULL_BAND_PARAMETER_VERSION
         ),
         plugin_shared::makeWidthParameter(FULL_WIDTH_ID, "Full Band: Width", FULL_BAND_PARAMETER_VERSION)
+    );
+    layout.add(
+        plugin_shared::makePhaseParameter(plugin_shared::PhaseMode::linear, PHASE_PARAMETER_VERSION),
+        plugin_shared::makeSlopeParameter(PHASE_PARAMETER_VERSION)
     );
     return layout;
 }

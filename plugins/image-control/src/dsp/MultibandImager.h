@@ -7,8 +7,10 @@
 #pragma once
 
 #include "dsp/BandCorrelation.h"
+#include "dsp/MinimumPhaseSplit.h"
 #include "Parameters.h"
 #include "shared/dsp/LinearPhaseBank.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -16,14 +18,18 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace esgrove::image_control
 {
 /// Samples per convolution partition of the linear-phase bank, which adds to the latency.
 constexpr int PARTITION_SIZE {plugin_shared::PARTITION_SIZE};
-/// Time gains, Width, Recover, Pan, Solo, and Delta take to glide to a new value, in seconds.
-constexpr double GAIN_SMOOTHING_SECONDS {0.02};
+/// Time the output fades out, and the newly selected path fades in, when the phase mode or the slope changes.
+constexpr double PHASE_SWITCH_FADE_SECONDS {0.01};
+
+/// Stage of a change of the phase mode or the slope.
+enum class PhaseSwitchStage : std::uint8_t { steady, fadingOut, fadingIn };
 
 /// Multiband mid/side processing with linear-phase crossovers.
 ///
@@ -68,19 +74,31 @@ public:
     [[nodiscard]] MeasuredWidths getMeasuredWidths() const noexcept;
     [[nodiscard]] plugin_shared::StereoReading getFullBandReading() const noexcept;
 
-    [[nodiscard]] double getTailLengthSeconds() const noexcept;
-    [[nodiscard]] int getLatencySamples() const;
+    [[nodiscard]] plugin_shared::PhaseMode getPhaseMode() const noexcept;
 
-    void prepare(double newSampleRate, int newChannelCount, const Crossovers& crossovers);
+    [[nodiscard]] double getTailLengthSeconds() const noexcept;
+    [[nodiscard]] double getTailLengthSeconds(plugin_shared::PhaseMode mode) const noexcept;
+    [[nodiscard]] int getLatencySamples() const;
+    [[nodiscard]] int getLatencySamples(plugin_shared::PhaseMode mode) const;
+
+    void prepare(
+        double newSampleRate,
+        int newChannelCount,
+        const Crossovers& crossovers,
+        plugin_shared::PhaseMode mode = plugin_shared::PhaseMode::linear,
+        plugin_shared::CrossoverSlope slope = plugin_shared::CrossoverSlope::decibels24
+    );
     void process(juce::AudioBuffer<float>& buffer);
     void release();
     void reset() noexcept;
+    void setBypassed(bool bypassed);
     void setCorrelationEnabled(bool enabled) noexcept;
     void setCrossovers(const Crossovers& crossovers, bool offline);
     void setDelta(bool delta);
     void setFullBand(float midGain, float sideGain, float width);
     void setGains(const BandGains& midGains, const BandGains& sideGains, float outputGain);
     void setPans(const BandPans& pans);
+    void setPhase(plugin_shared::PhaseMode mode, plugin_shared::CrossoverSlope slope);
     void setRecoveries(const BandRecoveries& recoveries);
     void setSolos(const BandGains& audible);
     void setWidths(const BandWidths& widths);
@@ -91,9 +109,15 @@ private:
     [[nodiscard]] bool isFullBandNeutral() const;
     [[nodiscard]] bool isNeutral() const;
     [[nodiscard]] bool isRecoveryActive() const;
+    [[nodiscard]] bool isRecoveryEngaged() const;
     [[nodiscard]] bool isUnsoloed() const;
 
+    [[nodiscard]] int beginSwitchSegment(int remaining);
+
+    void applySwitchFade(juce::AudioBuffer<float>& buffer, int channels, int start, int length, bool rising) const;
+    void advanceSwitch(int length);
     void copyNeutralPartition();
+    void finishPartition(bool neutralCopy);
     void mixPartition(int channels);
     void mixSettledMonoPartition(
         const BandGains& midGains,
@@ -115,7 +139,10 @@ private:
         bool needsSoloDry
     );
     void mixSmoothingPartition(bool stereo, bool centred, bool unsoloed, bool recovering, bool needsSoloDry);
+    void processLinear(juce::AudioBuffer<float>& buffer, int channels, int start, int length);
+    void processMinimum(juce::AudioBuffer<float>& buffer, int channels, int start, int length);
     void processPartition();
+    void switchPath();
     void updateCorrelationPartition();
     void updateSettledCorrelationPartition(bool stereo, bool recovering);
     void updateSmoothingCorrelationPartition(bool stereo, bool recovering);
@@ -132,6 +159,8 @@ private:
 
     /// Linear-phase crossovers of Mid and Side, with the delayed input as the reference of the bands.
     plugin_shared::LinearPhaseBank linearBank;
+    /// Minimum-phase crossovers of Mid, Side, and the quadrature Side, with zero latency.
+    MinimumPhaseSplit minimumSplit;
     /// Lowpassed Mid, Side, and quadrature Side of the current partition.
     plugin_shared::BandSignals bands;
 
@@ -160,13 +189,33 @@ private:
     plugin_shared::SmoothedGain outputGainSmoother;
     /// Glide of the delta mix, from 0 for the processed output to 1 for the output minus the delayed input.
     plugin_shared::SmoothedGain deltaSmoother;
+    /// Glide of the processed output against the dry input in minimum-phase mode, 0 while bypassed.
+    plugin_shared::SmoothedGain wetSmoother;
+
+    /// Phase mode the output currently comes from.
+    plugin_shared::PhaseMode activeMode {plugin_shared::PhaseMode::linear};
+    /// Phase mode last requested, which the output switches to after its fade.
+    plugin_shared::PhaseMode requestedMode {plugin_shared::PhaseMode::linear};
+    /// Slope of the minimum-phase crossovers the output currently comes from.
+    plugin_shared::CrossoverSlope activeSlope {plugin_shared::CrossoverSlope::decibels24};
+    /// Slope of the minimum-phase crossovers last requested.
+    plugin_shared::CrossoverSlope requestedSlope {plugin_shared::CrossoverSlope::decibels24};
+    /// Stage of a change of the phase mode or the slope.
+    PhaseSwitchStage switchStage {PhaseSwitchStage::steady};
 
     /// Whether this processing pass computes band correlation, set only by the audio thread.
     bool correlationEnabled {false};
     /// Sample rate the imager was prepared for.
     double sampleRate {plugin_shared::REFERENCE_SAMPLE_RATE};
+    /// Samples of the current partition the mixing reads and writes,
+    /// PARTITION_SIZE in linear-phase mode and up to it in minimum-phase mode.
+    std::size_t partitionLength {PARTITION_SIZE};
     /// Position in the current input and output partitions.
     int blockPosition {0};
+    /// Samples of the switch fade already applied.
+    int switchFadePosition {0};
+    /// Length of each half of a switch fade, in samples.
+    int switchFadeSamples {1};
     /// Number of channels the imager was prepared for, one or two.
     int channelCount {2};
 };

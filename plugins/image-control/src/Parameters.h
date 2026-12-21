@@ -37,14 +37,18 @@ using plugin_shared::panRange;
 using plugin_shared::parseFiniteDouble;
 using plugin_shared::parseFiniteFloat;
 using plugin_shared::PERCENT_PER_UNIT;
+using plugin_shared::PHASE_ID;
 using plugin_shared::plainValue;
 using plugin_shared::RECOVER_MAX;
 using plugin_shared::RECOVER_MAX_PERCENT;
 using plugin_shared::setParameterInGesture;
+using plugin_shared::SLOPE_ID;
 using plugin_shared::WIDTH_MAX;
 
 /// Number of frequency bands the signal is split into.
 constexpr std::size_t BAND_COUNT {4};
+/// Time gains, Width, Recover, Pan, Solo, Delta, and the minimum-phase crossovers take to glide, in seconds.
+constexpr double GAIN_SMOOTHING_SECONDS {0.02};
 /// Number of crossover frequencies between the bands.
 constexpr std::size_t CROSSOVER_COUNT {BAND_COUNT - 1};
 

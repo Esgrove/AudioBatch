@@ -1,5 +1,5 @@
 /// Pins ImageControl's saved formats byte for byte against committed golden XML:
-/// the version-two sound state, the version-one sound state it migrates, and the host state layout.
+/// the version-three sound state, the version-two and version-one sound states it migrates, and the host state layout.
 /// The sound state code is shared with MS Control, so these goldens show that ImageControl's formats stay unchanged.
 
 #include "ImageControlProcessor.h"
@@ -13,7 +13,24 @@ namespace esgrove::image_control::test
 {
 namespace
 {
-/// The default sound in the version-two format, as the committed fuzzer seed sound-v2-default holds it.
+/// The default sound in the version-three format, as the committed fuzzer seed sound-v3-default holds it.
+constexpr auto DEFAULT_SOUND_VERSION_THREE {
+    R"(<SoundState version="3" plugin="com.esgrove.imagecontrol"><Param id="band1_mid" value="0.0"/>)"
+    R"(<Param id="band1_pan" value="0.0"/><Param id="band1_recover" value="0.0"/><Param id="band1_side" value="0.0"/>)"
+    R"(<Param id="band1_width" value="1.0"/><Param id="band2_mid" value="0.0"/><Param id="band2_pan" value="0.0"/>)"
+    R"(<Param id="band2_recover" value="0.0"/><Param id="band2_side" value="0.0"/><Param id="band2_width" value="1.0"/>)"
+    R"(<Param id="band3_mid" value="0.0"/><Param id="band3_pan" value="0.0"/><Param id="band3_recover" value="0.0"/>)"
+    R"(<Param id="band3_side" value="0.0"/><Param id="band3_width" value="1.0"/><Param id="band4_mid" value="0.0"/>)"
+    R"(<Param id="band4_pan" value="0.0"/><Param id="band4_recover" value="0.0"/><Param id="band4_side" value="0.0"/>)"
+    R"(<Param id="band4_width" value="1.0"/><Param id="crossover_high" value="5000.00048828125"/>)"
+    R"(<Param id="crossover_low" value="100.0000305175781"/><Param id="crossover_mid" value="500.0000610351562"/>)"
+    R"(<Param id="full_mid" value="0.0"/><Param id="full_side" value="0.0"/><Param id="full_width" value="1.0"/>)"
+    R"(<Param id="mono" value="0.0"/><Param id="output_gain" value="0.0"/><Param id="phase" value="0.0"/>)"
+    R"(<Param id="slope" value="0.0"/></SoundState>)",
+};
+
+/// The default sound in the version-two format, without the phase mode and the slope,
+/// as the committed fuzzer seed sound-v2-default holds it.
 constexpr auto DEFAULT_SOUND_VERSION_TWO {
     R"(<SoundState version="2" plugin="com.esgrove.imagecontrol"><Param id="band1_mid" value="0.0"/>)"
     R"(<Param id="band1_pan" value="0.0"/><Param id="band1_recover" value="0.0"/><Param id="band1_side" value="0.0"/>)"
@@ -65,16 +82,23 @@ juce::String rewrittenSound(const char* golden)
 }
 }  // namespace
 
-/// A committed version-two sound reads as a complete sound and writes back byte for byte.
-TEST(StateFormat, VersionTwoSoundRoundTripsTheCommittedFormat)
+/// A committed version-three sound reads as a complete sound and writes back byte for byte.
+TEST(StateFormat, VersionThreeSoundRoundTripsTheCommittedFormat)
 {
-    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_TWO), DEFAULT_SOUND_VERSION_TWO);
+    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_THREE), DEFAULT_SOUND_VERSION_THREE);
 }
 
-/// A committed version-one sound loads with the neutral full-band stage and writes back as version two.
-TEST(StateFormat, VersionOneSoundMigratesToTheCommittedVersionTwoFormat)
+/// A committed version-two sound loads in linear-phase mode with the 24 dB slope and writes back as version three.
+TEST(StateFormat, VersionTwoSoundMigratesToTheCommittedVersionThreeFormat)
 {
-    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_ONE), DEFAULT_SOUND_VERSION_TWO);
+    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_TWO), DEFAULT_SOUND_VERSION_THREE);
+}
+
+/// A committed version-one sound loads with the neutral full-band stage in linear-phase mode
+/// and writes back as version three.
+TEST(StateFormat, VersionOneSoundMigratesToTheCommittedVersionThreeFormat)
+{
+    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_ONE), DEFAULT_SOUND_VERSION_THREE);
 }
 
 /// The host state keeps its root, editor settings, and version-one comparison state with the live sound in both slots,
@@ -94,7 +118,7 @@ TEST(StateFormat, HostStateKeepsItsCommittedLayout)
     const auto sound = processingStateToXml(captureProcessingState(processor.getParameters()));
     ASSERT_NE(sound, nullptr);
     EXPECT_TRUE(sound->hasTagName("SoundState"));
-    EXPECT_EQ(sound->getStringAttribute("version"), "2");
+    EXPECT_EQ(sound->getStringAttribute("version"), "3");
     const auto expected = juce::String(R"(<ComparisonState version="1" active="0"><Slot id="0">)") + singleLine(*sound)
         + R"(</Slot><Slot id="1">)" + singleLine(*sound) + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*comparison), expected);
