@@ -13,6 +13,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -126,6 +128,26 @@ TEST(EditorScale, EditorRestoresScaleAndSizeFromState)
     EXPECT_EQ(editor.getHeight(), scaled(400, 150));
 }
 
+/// A saved content size below the minimum,
+/// a zero or negative size from a corrupt state, and an oversized one all open within the resize limits.
+TEST(EditorScale, SavedSizesOpenWithinTheResizeLimits)
+{
+    constexpr std::array<std::pair<int, int>, 4> savedSizes {{{900, 200}, {0, 0}, {-100, -300}, {9000, 9000}}};
+    for (const auto& [width, height] : savedSizes) {
+        MSControlProcessor processor;
+        processor.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, width, nullptr);
+        processor.getEditorState().setProperty(EDITOR_HEIGHT_PROPERTY, height, nullptr);
+        MSControlEditor editor(processor);
+        const auto* constrainer = editor.getConstrainer();
+        ASSERT_NE(constrainer, nullptr);
+        EXPECT_EQ(editor.getWidth(), std::clamp(width, EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH)) << width;
+        EXPECT_EQ(editor.getHeight(), std::clamp(height, EDITOR_MIN_HEIGHT, EDITOR_MAX_HEIGHT)) << height;
+        EXPECT_GE(editor.getHeight(), constrainer->getMinimumHeight());
+        EXPECT_LE(editor.getHeight(), constrainer->getMaximumHeight());
+        EXPECT_GE(editor.getWidth(), constrainer->getMinimumWidth());
+        EXPECT_LE(editor.getWidth(), constrainer->getMaximumWidth());
+    }
+}
 /// An open editor follows a host restore of another scale.
 TEST(EditorScale, OpenEditorFollowsRestoredScale)
 {
