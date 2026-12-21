@@ -3,7 +3,8 @@
 `plugins/` is one C++23 and JUCE project with two plugins and the code they share.
 ImageControl is a multiband mid/side stereo imaging effect.
 It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
-MS Control is its zero-latency Mid/Side companion for single tracks, as a VST3 and, on macOS, an Audio Unit.
+MS Control is its Mid/Side companion for single tracks, zero-latency by default,
+as a VST3 and, on macOS, an Audio Unit.
 `shared/` holds the controls, meters, state, presets, and history that both plugins link.
 This file governs everything under `plugins/`,
 and paths below are relative to it unless they start with `../`.
@@ -114,7 +115,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   so each plugin keeps its own formats.
   `shared/tests/` holds test support that both plugins' suites include.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
-  with the zero-latency processing in `ms-control/src/dsp/`.
+  with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
   `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
   `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness, its dictionary, and its seed corpus.
@@ -183,15 +184,22 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 - **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
   Every parameter of the first version has hint 1, and new parameters append with the next hint.
-- **Zero latency and no tail.** Every path is a per-sample matrix or a low-order IIR filter.
-  Do not add a stage that needs latency without a deliberate, tested decision.
-- **Neutral settings are bit-exact transparent** for every layout, with zero latency,
-  through `MidSideStrip::isSettledNeutral`. Two or three bands always pass the crossovers, so they are exempt.
+- **Zero latency and no tail in minimum-phase mode**, the default.
+  Every minimum-phase path is a per-sample matrix or a low-order IIR filter.
+  Do not add a stage that needs latency there without a deliberate, tested decision.
+  Linear-phase mode reports the shared bank's latency, the kernel half length plus one partition,
+  and its half length as the tail, and the processor publishes the latency of a Phase change at once.
+- **Neutral settings are bit-exact transparent** for every layout.
+  In minimum-phase mode the output is the input with zero latency, through `MidSideStrip::isSettledNeutral`,
+  and two or three bands always pass the crossovers, so they are exempt.
+  In linear-phase mode the output is the input delayed by the latency, bit for bit, for every band count.
 - **Every control glides from the first sample of the block that changed it**,
   so real-time and offline renders and any host block split give the same output.
 - **Mono to mono, stereo to stereo, and mono to stereo main buses are supported.**
   Mono to stereo is stereo processing of identical channels.
-- **Real-time callbacks do not allocate, lock, block, print, or log**, and preparation allocates no buffers.
+- **Real-time callbacks do not allocate, lock, block, print, or log.**
+  Preparation allocates the linear-phase buffers and kernels and starts the bank's design thread,
+  which designs crossover kernels except while the host renders offline, as in ImageControl.
 - **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound, comparison, provenance,
   and preset formats independently of ImageControl's, starting at 1, with the same migration rules.
   Listen and Bypass stay out of sound snapshots, and its preset library is `esgrove/MSControl/Presets`.
@@ -401,7 +409,8 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
   It checks detector controls, clean direct-processing cases,
   and the exact build-tree VST3 with its known JUCE host and wrapper findings as explicit `BLOCKED` audits.
   It also builds `MSControlRealtimeTests`, whose clean cases cover each layout neutral,
-  active over every band count with recovery engaged and released, and through every transition.
+  active over every band count with recovery engaged and released, and through every transition,
+  in both phase modes.
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
 - `./sanitize.sh --fuzz` builds `SoundStateFuzzer`

@@ -1,0 +1,429 @@
+/// Tests MS Control's linear-phase mode through LinearPhaseStrip and the real processor:
+/// the exact delayed neutral output in every layout and band count, the latency and tail
+/// after every way of changing the mode, bands that sum to the delayed input with the shared crossover magnitudes
+/// and a symmetric response, recovery that never filters Mid, a silent neutral Delta,
+/// block-split and offline independence, and the faded switches between the phase modes.
+
+#include "dsp/LinearPhaseStrip.h"
+#include "dsp/StripControls.h"
+#include "MSControlProcessor.h"
+#include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/LinearPhaseBank.h"
+#include "shared/dsp/PhaseSwitch.h"
+#include "shared/ParameterSupport.h"
+#include "tests/TestSignals.h"
+
+#include <gtest/gtest.h>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <numbers>
+#include <utility>
+#include <vector>
+
+namespace esgrove::ms_control::test
+{
+namespace
+{
+/// Block size of the linear-phase tests.
+constexpr int BLOCK_SIZE {512};
+/// Latency of the linear-phase mode at the test sample rate: the kernel half length and one partition.
+constexpr int LATENCY {plugin_shared::REFERENCE_HALF_LENGTH + plugin_shared::PARTITION_SIZE};
+/// Kernel half length at the test sample rate.
+constexpr int HALF_LENGTH {plugin_shared::REFERENCE_HALF_LENGTH};
+/// Crossovers of the band tests, in Hz.
+constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F};
+/// Largest difference between a realized band magnitude and the shared crossover target at the test crossovers.
+constexpr double MAGNITUDE_TOLERANCE {0.01};
+
+/// Builds a layout with one main input and one main output bus.
+juce::AudioProcessor::BusesLayout busLayout(const juce::AudioChannelSet& input, const juce::AudioChannelSet& output)
+{
+    juce::AudioProcessor::BusesLayout buses;
+    buses.inputBuses.add(input);
+    buses.outputBuses.add(output);
+    return buses;
+}
+
+/// Sets a parameter to a plain value, as a host would.
+void setPlain(MSControlProcessor& processor, const juce::String& parameterId, const float value)
+{
+    auto* parameter = processor.getParameters().getParameter(parameterId);
+    ASSERT_NE(parameter, nullptr) << parameterId;
+    parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+}
+
+/// Processes a buffer in place through a prepared processor, in blocks of a fixed size.
+void renderBlocks(MSControlProcessor& processor, juce::AudioBuffer<float>& buffer, const int blockSize)
+{
+    juce::MidiBuffer midi;
+    for (int start = 0; start < buffer.getNumSamples(); start += blockSize) {
+        const int length = std::min(blockSize, buffer.getNumSamples() - start);
+        juce::AudioBuffer<float> block(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, length);
+        processor.processBlock(block, midi);
+    }
+}
+
+/// Processes a buffer in place through a prepared linear-phase strip with fixed targets.
+juce::AudioBuffer<float> renderStrip(const StripTargets& targets, juce::AudioBuffer<float> buffer)
+{
+    LinearPhaseStrip strip;
+    strip.setTargets(targets);
+    strip.prepare(TEST_SAMPLE_RATE, buffer.getNumChannels());
+    strip.process(buffer, buffer.getNumChannels());
+    strip.release();
+    return buffer;
+}
+
+/// Returns a stereo buffer holding one impulse in Mid, on both channels, at sample 0.
+juce::AudioBuffer<float> midImpulse(const int samples)
+{
+    juce::AudioBuffer<float> buffer(2, samples);
+    buffer.clear();
+    buffer.setSample(0, 0, 1.0F);
+    buffer.setSample(1, 0, 1.0F);
+    return buffer;
+}
+
+/// Returns the magnitude of the Mid of an output at a frequency, from its discrete-time Fourier transform.
+double midMagnitude(const juce::AudioBuffer<float>& buffer, const double frequency)
+{
+    std::complex<double> sum {0.0, 0.0};
+    const double step = 2.0 * std::numbers::pi * frequency / TEST_SAMPLE_RATE;
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+        const double mid = 0.5 * (buffer.getSample(0, sample) + buffer.getSample(1, sample));
+        sum += mid * std::polar(1.0, -step * static_cast<double>(sample));
+    }
+    return std::abs(sum);
+}
+
+/// Returns a stereo buffer of sines: a Mid tone and a Side tone of the given amplitudes and frequency.
+juce::AudioBuffer<float> midSideSine(
+    const int samples,
+    const double frequency,
+    const double midAmplitude,
+    const double sideAmplitude
+)
+{
+    juce::AudioBuffer<float> buffer(2, samples);
+    for (int sample = 0; sample < samples; ++sample) {
+        const double phase = 2.0 * std::numbers::pi * frequency * static_cast<double>(sample) / TEST_SAMPLE_RATE;
+        const double mid = midAmplitude * std::sin(phase);
+        const double side = sideAmplitude * std::sin(phase);
+        buffer.setSample(0, sample, static_cast<float>(mid + side));
+        buffer.setSample(1, sample, static_cast<float>(mid - side));
+    }
+    return buffer;
+}
+
+/// Expects every output sample to be the input sample one latency earlier, bit for bit, and silence before it.
+/// The output channel reads the input channel of the same index, or the first one for a mono input.
+void expectDelayedInput(const juce::AudioBuffer<float>& output, const juce::AudioBuffer<float>& input, const int from)
+{
+    for (int channel = 0; channel < output.getNumChannels(); ++channel) {
+        const int source = std::min(channel, input.getNumChannels() - 1);
+        for (int sample = from; sample < output.getNumSamples(); ++sample) {
+            const float expected = sample < LATENCY ? 0.0F : input.getSample(source, sample - LATENCY);
+            if (!juce::exactlyEqual(output.getSample(channel, sample), expected)) {
+                ADD_FAILURE() << "channel " << channel << " sample " << sample;
+                return;
+            }
+        }
+    }
+}
+}  // namespace
+
+/// Neutral settings give the input delayed by the latency, bit for bit,
+/// in every layout and with one, two, or three bands.
+TEST(LinearPhase, NeutralOutputIsTheDelayedInputBitForBit)
+{
+    const auto mono = juce::AudioChannelSet::mono();
+    const auto stereo = juce::AudioChannelSet::stereo();
+    for (const auto& [input, output] : {std::pair {mono, mono}, std::pair {stereo, stereo}, std::pair {mono, stereo}}) {
+        for (std::size_t bands = 1; bands <= MAX_BANDS; ++bands) {
+            SCOPED_TRACE(
+                input.getDescription() + " to " + output.getDescription() + ", " + juce::String(bands) + " bands"
+            );
+            MSControlProcessor processor;
+            ASSERT_TRUE(processor.setBusesLayout(busLayout(input, output)));
+            setPlain(processor, PHASE_ID, 0.0F);
+            setPlain(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+            processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+            const int samples = LATENCY + 4 * BLOCK_SIZE;
+            const auto source = analyticalBuffer(input.size(), samples);
+            juce::AudioBuffer<float> buffer(output.size(), samples);
+            for (int channel = 0; channel < output.size(); ++channel) {
+                buffer.copyFrom(channel, 0, source, std::min(channel, input.size() - 1), 0, samples);
+            }
+            renderBlocks(processor, buffer, BLOCK_SIZE);
+            expectDelayedInput(buffer, source, 0);
+            processor.releaseResources();
+        }
+    }
+}
+
+/// Linear-phase mode reports its latency and tail in every layout, and minimum-phase mode none.
+/// Changing Phase by hand, by recalling an A/B slot, and by restoring host state publishes the new latency at once.
+TEST(LinearPhase, LatencyAndTailFollowEveryWayOfChangingTheMode)
+{
+    const auto mono = juce::AudioChannelSet::mono();
+    const auto stereo = juce::AudioChannelSet::stereo();
+    for (const auto& [input, output] : {std::pair {mono, mono}, std::pair {stereo, stereo}, std::pair {mono, stereo}}) {
+        SCOPED_TRACE(input.getDescription() + " to " + output.getDescription());
+        MSControlProcessor processor;
+        ASSERT_TRUE(processor.setBusesLayout(busLayout(input, output)));
+        setPlain(processor, PHASE_ID, 0.0F);
+        processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+        EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+        EXPECT_DOUBLE_EQ(processor.getTailLengthSeconds(), HALF_LENGTH / TEST_SAMPLE_RATE);
+        processor.releaseResources();
+    }
+
+    MSControlProcessor processor;
+    processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+    EXPECT_EQ(processor.getLatencySamples(), 0);
+    EXPECT_DOUBLE_EQ(processor.getTailLengthSeconds(), 0.0);
+    setPlain(processor, PHASE_ID, 0.0F);
+    EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+    EXPECT_DOUBLE_EQ(processor.getTailLengthSeconds(), HALF_LENGTH / TEST_SAMPLE_RATE);
+
+    ASSERT_TRUE(processor.selectComparisonSlot(1));
+    setPlain(processor, PHASE_ID, 1.0F);
+    EXPECT_EQ(processor.getLatencySamples(), 0);
+    ASSERT_TRUE(processor.selectComparisonSlot(0));
+    EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+    ASSERT_TRUE(processor.getHistory().undo());
+    EXPECT_EQ(processor.getLatencySamples(), 0);
+
+    juce::MemoryBlock linearState;
+    {
+        MSControlProcessor linear;
+        setPlain(linear, PHASE_ID, 0.0F);
+        linear.getStateInformation(linearState);
+    }
+    processor.setStateInformation(linearState.getData(), static_cast<int>(linearState.getSize()));
+    EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+    processor.releaseResources();
+}
+
+/// Each band alone, with the others off, sums with the others to the delayed input,
+/// because the bands are differences of the same linear-phase lowpasses.
+TEST(LinearPhase, BandsSumToTheDelayedInput)
+{
+    const int samples = LATENCY + 4 * BLOCK_SIZE;
+    const auto input = analyticalBuffer(2, samples);
+    juce::AudioBuffer<float> sum(2, samples);
+    sum.clear();
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        BandValues alone {0.0F, 0.0F, 0.0F};
+        alone[band] = 1.0F;
+        const auto output = renderStrip(
+            {.crossovers = TEST_CROSSOVERS, .bandMidGains = alone, .bandSideGains = alone, .bandCount = 3}, input
+        );
+        for (int channel = 0; channel < 2; ++channel) {
+            sum.addFrom(channel, 0, output, channel, 0, samples);
+        }
+    }
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = LATENCY; sample < samples; ++sample) {
+            EXPECT_NEAR(sum.getSample(channel, sample), input.getSample(channel, sample - LATENCY), 1.0e-5F);
+        }
+    }
+}
+
+/// A band's magnitude follows the shared linear-phase crossover target,
+/// and its impulse response is symmetric about the latency, so every frequency is delayed equally.
+TEST(LinearPhase, BandsFollowTheSharedCrossoverMagnitudesWithLinearPhase)
+{
+    const int samples = LATENCY + HALF_LENGTH + 1;
+    const auto high = renderStrip(
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F}, .bandCount = 2}, midImpulse(samples)
+    );
+    const auto low = renderStrip(
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {1.0F, 0.0F, 0.0F}, .bandCount = 2}, midImpulse(samples)
+    );
+    for (const double frequency : {40.0, 150.0, 250.0, 300.0, 360.0, 600.0, 2000.0, 12'000.0}) {
+        SCOPED_TRACE(frequency);
+        const double lowpass = plugin_shared::crossoverLowpassMagnitude(frequency, TEST_CROSSOVERS[0]);
+        EXPECT_NEAR(midMagnitude(low, frequency), lowpass, MAGNITUDE_TOLERANCE);
+        EXPECT_NEAR(midMagnitude(high, frequency), 1.0 - lowpass, MAGNITUDE_TOLERANCE);
+    }
+    for (int offset = 1; offset <= HALF_LENGTH; ++offset) {
+        EXPECT_NEAR(low.getSample(0, LATENCY - offset), low.getSample(0, LATENCY + offset), 1.0e-6F) << offset;
+    }
+}
+
+/// Recovery adds the quadrature Side to Mid without passing Mid through an allpass:
+/// a Mid-only input leaves the output the delayed input while recovery is engaged,
+/// and a Side-only sine narrowed to mono recovers into Mid at its own level, 90 degrees from the delayed Side.
+TEST(LinearPhase, RecoveryAddsTheQuadratureSideWithoutFilteringMid)
+{
+    const int samples = 2 * LATENCY + 8 * BLOCK_SIZE;
+    const auto midOnly = midSideSine(samples, 180.0, 0.5, 0.0);
+    const auto recovered = renderStrip({.width = 0.5F, .recovery = 2.0F, .bandCount = 3}, midOnly);
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = LATENCY; sample < samples; ++sample) {
+            EXPECT_NEAR(recovered.getSample(channel, sample), midOnly.getSample(channel, sample - LATENCY), 1.0e-6F);
+        }
+    }
+
+    const auto sideOnly = midSideSine(samples, 1000.0, 0.0, 0.5);
+    const auto narrowed = renderStrip({.width = 0.0F, .recovery = 1.0F}, sideOnly);
+    double midEnergy {0.0};
+    double sideEnergy {0.0};
+    double inputEnergy {0.0};
+    double crossEnergy {0.0};
+    for (int sample = 2 * LATENCY; sample < samples; ++sample) {
+        const double mid = 0.5 * (narrowed.getSample(0, sample) + narrowed.getSample(1, sample));
+        const double side = 0.5 * (narrowed.getSample(0, sample) - narrowed.getSample(1, sample));
+        const double inputSide
+            = 0.5 * (sideOnly.getSample(0, sample - LATENCY) - sideOnly.getSample(1, sample - LATENCY));
+        midEnergy += mid * mid;
+        sideEnergy += side * side;
+        inputEnergy += inputSide * inputSide;
+        crossEnergy += mid * inputSide;
+    }
+    EXPECT_NEAR(std::sqrt(midEnergy / inputEnergy), 1.0, 0.01);
+    EXPECT_LT(sideEnergy, 1.0e-12);
+    EXPECT_LT(std::abs(crossEnergy) / inputEnergy, 0.01);
+}
+
+/// Delta subtracts the delayed input, so neutral band trims with recovery engaged at Width 1 are silent,
+/// and a band trim plays exactly what it changes.
+TEST(LinearPhase, NeutralDeltaIsSilent)
+{
+    const int samples = LATENCY + 8 * BLOCK_SIZE;
+    const auto input = analyticalBuffer(2, samples);
+    const auto delta = renderStrip(
+        {.recovery = 1.0F, .crossovers = TEST_CROSSOVERS, .bandCount = 3, .listen = Listen::delta}, input
+    );
+    EXPECT_LT(delta.getMagnitude(0, samples), 1.0e-6F);
+
+    const auto trimmed = renderStrip(
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {2.0F, 1.0F, 1.0F}, .bandCount = 3, .listen = Listen::delta},
+        input
+    );
+    EXPECT_GT(trimmed.getMagnitude(LATENCY, samples - LATENCY), 0.1F);
+}
+
+/// Offline renders with parameter changes give the same samples for any split of the host blocks,
+/// and real-time and offline renders agree while the crossovers stay put.
+TEST(LinearPhase, BlockSplitsAndOfflineRenderingGiveTheSameOutput)
+{
+    constexpr int changeSample {8192};
+    constexpr int samples {changeSample + LATENCY + 8 * BLOCK_SIZE};
+    const auto render = [](const std::vector<int>& blockSizes, const bool offline, const bool moveCrossover) {
+        MSControlProcessor processor;
+        processor.setNonRealtime(offline);
+        setPlain(processor, PHASE_ID, 0.0F);
+        setPlain(processor, BAND_COUNT_ID, 2.0F);
+        setPlain(processor, bandMidParameterId(0), 3.0F);
+        processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+        auto buffer = analyticalBuffer(2, samples);
+        juce::MidiBuffer midi;
+        int done = 0;
+        std::size_t next = 0;
+        while (done < samples) {
+            if (done == changeSample) {
+                setPlain(processor, WIDTH_ID, 0.4F);
+                setPlain(processor, RECOVER_ID, 80.0F);
+                setPlain(processor, bandSideParameterId(2), -6.0F);
+                if (moveCrossover) {
+                    setPlain(processor, crossoverParameterId(0), 700.0F);
+                }
+            }
+            int length = std::min(blockSizes[next++ % blockSizes.size()], samples - done);
+            if (done < changeSample) {
+                length = std::min(length, changeSample - done);
+            }
+            juce::AudioBuffer<float> block(buffer.getArrayOfWritePointers(), 2, done, length);
+            processor.processBlock(block, midi);
+            done += length;
+        }
+        processor.releaseResources();
+        return buffer;
+    };
+    const auto regular = render({BLOCK_SIZE}, true, true);
+    EXPECT_TRUE(bitIdentical(regular, render({37, 256, 1000, 3, 129}, true, true)));
+    EXPECT_TRUE(bitIdentical(render({BLOCK_SIZE}, false, false), render({64, 777}, true, false)));
+}
+
+/// Changing Phase fades the output out, switches the path while it is silent, and fades the new path's input in,
+/// so the output never steps, and linear-phase mode then plays the delayed input exactly.
+TEST(LinearPhase, ModeSwitchesFadeThroughSilence)
+{
+    constexpr int blockSize {256};
+    constexpr int fadeSamples {static_cast<int>(plugin_shared::PHASE_SWITCH_FADE_SECONDS * TEST_SAMPLE_RATE)};
+    constexpr int toLinearBlock {16};
+    constexpr int toLinear {toLinearBlock * blockSize};
+    constexpr int toMinimumBlock {toLinearBlock + (LATENCY + 4 * fadeSamples) / blockSize + 8};
+    constexpr int toMinimum {toMinimumBlock * blockSize};
+    constexpr int samples {toMinimum + 16 * blockSize};
+    const auto signal = midSideSine(samples, 440.0, 0.4, 0.2);
+    MSControlProcessor processor;
+    setPlain(processor, BAND_COUNT_ID, 1.0F);
+    processor.prepareToPlay(TEST_SAMPLE_RATE, blockSize);
+    auto output = signal;
+    juce::MidiBuffer midi;
+    for (int block = 0; block * blockSize < samples; ++block) {
+        if (block == toLinearBlock) {
+            setPlain(processor, PHASE_ID, 0.0F);
+            EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+        } else if (block == toMinimumBlock) {
+            setPlain(processor, PHASE_ID, 1.0F);
+            EXPECT_EQ(processor.getLatencySamples(), 0);
+        }
+        juce::AudioBuffer<float> view(output.getArrayOfWritePointers(), 2, block * blockSize, blockSize);
+        processor.processBlock(view, midi);
+    }
+    const float signalStep = largestStep(signal);
+    for (const int switchSample : {toLinear, toMinimum}) {
+        SCOPED_TRACE(switchSample);
+        const juce::AudioBuffer<float> around(output.getArrayOfWritePointers(), 2, switchSample, 2 * fadeSamples);
+        EXPECT_LT(largestStep(around), signalStep + 0.01F);
+        EXPECT_LT(output.getMagnitude(switchSample + fadeSamples - 2, 4), 0.01F);
+    }
+    const int linearStart = toLinear + 2 * fadeSamples + LATENCY;
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = linearStart; sample < toMinimum; ++sample) {
+            ASSERT_TRUE(
+                juce::exactlyEqual(output.getSample(channel, sample), signal.getSample(channel, sample - LATENCY))
+            ) << sample;
+        }
+    }
+    processor.releaseResources();
+}
+
+/// Mono to mono splits through the linear-phase bands and applies the band Mid trims.
+TEST(LinearPhase, MonoToMonoAppliesBandMidTrims)
+{
+    const auto render = [](const double frequency) {
+        MSControlProcessor processor;
+        EXPECT_TRUE(processor.setBusesLayout(busLayout(juce::AudioChannelSet::mono(), juce::AudioChannelSet::mono())));
+        setPlain(processor, PHASE_ID, 0.0F);
+        setPlain(processor, BAND_COUNT_ID, 1.0F);
+        setPlain(processor, crossoverParameterId(0), 500.0F);
+        setPlain(processor, bandMidParameterId(0), plugin_shared::GAIN_OFF_DB);
+        processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+        const int samples = LATENCY + 16 * BLOCK_SIZE;
+        juce::AudioBuffer<float> buffer(1, samples);
+        for (int sample = 0; sample < samples; ++sample) {
+            buffer.setSample(
+                0,
+                sample,
+                static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * frequency * sample / TEST_SAMPLE_RATE))
+            );
+        }
+        renderBlocks(processor, buffer, BLOCK_SIZE);
+        processor.releaseResources();
+        return buffer.getRMSLevel(0, 2 * LATENCY, samples - 2 * LATENCY);
+    };
+    EXPECT_LT(render(50.0), 0.001F);
+    EXPECT_NEAR(render(8000.0), 0.5F / std::numbers::sqrt2_v<float>, 0.001F);
+}
+}  // namespace esgrove::ms_control::test

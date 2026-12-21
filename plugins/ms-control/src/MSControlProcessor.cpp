@@ -1,9 +1,11 @@
 /// Implements the MS Control processor and the JUCE plugin entry point:
-/// the bus layouts, the host metadata, and the zero-latency processing callback.
+/// the bus layouts, the host metadata, and the processing callback in either phase mode.
 
 #include "MSControlProcessor.h"
 
+#include "dsp/LinearPhaseStrip.h"
 #include "dsp/MidSideStrip.h"
+#include "dsp/StripControls.h"
 #include "MSControlEditor.h"
 #include "Parameters.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
@@ -166,11 +168,13 @@ bool MSControlProcessor::producesMidi() const
     return false;
 }
 
-/// Every path is a per-sample matrix or a low-order IIR filter that rings for only milliseconds,
+/// Returns the tail of the selected phase mode.
+/// Minimum-phase paths are per-sample matrices or low-order IIR filters that ring for only milliseconds,
 /// so the output ends with the input and there is no tail to report.
+/// Linear-phase crossovers ring for their kernel half length beyond the latency-compensated output.
 double MSControlProcessor::getTailLengthSeconds() const
 {
-    return 0.0;
+    return requestedMode() == plugin_shared::PhaseMode::linear ? linearStrip.getTailLengthSeconds() : 0.0;
 }
 
 /// The single program is always current.
@@ -188,22 +192,22 @@ int MSControlProcessor::getNumPrograms()
 /// The single program cannot be renamed.
 void MSControlProcessor::changeProgramName(int /*index*/, const juce::String& /*newName*/) {}
 
-/// Prepares the processing for the sample rate and the bus layout, and reports zero latency to the host.
-/// Every control starts at its current parameter value without a glide.
+/// Prepares both phase paths for the sample rate and the bus layout,
+/// and reports the latency of the selected phase mode to the host.
+/// Every control starts at its current parameter value without a glide, in the selected mode without a fade.
 void MSControlProcessor::prepareToPlay(const double sampleRate, int /*maximumBlockSize*/)
 {
     inputChannels = getMainBusNumInputChannels();
     momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
     meteredPreviousBlock = false;
-    phaseSwitch.prepare(
-        sampleRate,
-        plugin_shared::PhaseMode::minimum,
-        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
-    );
+    phaseSwitch.prepare(sampleRate, requestedMode(), requestedSlope());
     strip.setSlope(phaseSwitch.getActiveSlope());
-    strip.setTargets(currentTargets(isOn(bypassValue)));
+    const auto targets = currentTargets(isOn(bypassValue));
+    strip.setTargets(targets);
     strip.prepare(sampleRate);
-    setLatencySamples(0);
+    linearStrip.setTargets(targets);
+    linearStrip.prepare(sampleRate, getMainBusNumOutputChannels());
+    setLatencySamples(latencySamplesFor(phaseSwitch.getActiveMode()));
 }
 
 /// Processes one block, following the Bypass parameter.
@@ -219,22 +223,31 @@ void MSControlProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, 
     process(buffer, true);
 }
 
-/// Releases nothing, since preparation allocates no buffers.
-void MSControlProcessor::releaseResources() {}
+/// Stops the linear-phase bank's design thread. Its buffers stay allocated until the next preparation.
+void MSControlProcessor::releaseResources()
+{
+    linearStrip.release();
+}
 
-/// Jumps every control to its current value, and completes a pending slope change without a fade,
-/// when the host resets the processing, such as after a seek.
+/// Jumps every control to its current value, completes a pending phase mode or slope change without a fade,
+/// and clears the history of both paths when the host resets the processing, such as after a seek.
 void MSControlProcessor::reset()
 {
     meteredPreviousBlock = false;
-    phaseSwitch.request(
-        plugin_shared::PhaseMode::minimum,
-        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
-    );
+    phaseSwitch.request(requestedMode(), requestedSlope());
     phaseSwitch.settle();
-    strip.setSlope(phaseSwitch.getActiveSlope());
-    strip.setTargets(currentTargets(isOn(bypassValue)));
-    strip.reset();
+    const auto targets = currentTargets(isOn(bypassValue));
+    strip.setTargets(targets);
+    linearStrip.setTargets(targets);
+    switchPath();
+}
+
+/// Returns the latency of a phase mode in samples:
+/// the linear-phase bank's kernel half length and one partition, and none in minimum-phase mode.
+/// Reads only what preparation sets, so the message thread may call it while processing runs.
+int MSControlProcessor::latencySamplesFor(const plugin_shared::PhaseMode mode) const
+{
+    return mode == plugin_shared::PhaseMode::linear ? linearStrip.getLatencySamples() : 0;
 }
 
 /// The single program is always current.
@@ -322,19 +335,24 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
     return targets;
 }
 
-/// Hands the current parameters to the strip and processes the block in place.
+/// Hands the current parameters to both paths and processes the block in place through the active one.
 /// Every control change glides from the block's first sample,
 /// so real-time and offline rendering, and any split of the host blocks, give the same output.
-/// A Slope change fades the output out, switches the crossovers while it is silent, and fades the input back in,
-/// because the slopes do not share filter states.
+/// A Phase change, or a Slope change in minimum-phase mode, fades the output out,
+/// switches the path while it is silent, and fades the input of the new path in,
+/// because the paths are not time-aligned and the slopes do not share filter states.
+/// The idle linear-phase path keeps following the crossovers, so a switch to it starts with their kernels.
 void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool bypassed) noexcept
 {
     const juce::ScopedNoDenormals noDenormals;
-    strip.setTargets(currentTargets(bypassed));
-    phaseSwitch.request(
-        plugin_shared::PhaseMode::minimum,
-        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
-    );
+    const auto targets = currentTargets(bypassed);
+    strip.setTargets(targets);
+    linearStrip.setTargets(targets);
+    linearStrip.setNonRealtime(isNonRealtime());
+    if (phaseSwitch.getActiveMode() != plugin_shared::PhaseMode::linear) {
+        linearStrip.followCrossovers();
+    }
+    phaseSwitch.request(requestedMode(), requestedSlope());
     const int channels = buffer.getNumChannels();
     const int samples = buffer.getNumSamples();
     int done = 0;
@@ -342,7 +360,11 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
         const int length = phaseSwitch.beginSegment(samples - done);
         juce::AudioBuffer<float> segment(buffer.getArrayOfWritePointers(), channels, done, length);
         phaseSwitch.fadeInput(segment, inputChannels, 0, length);
-        strip.process(segment, inputChannels);
+        if (phaseSwitch.getActiveMode() == plugin_shared::PhaseMode::linear) {
+            linearStrip.process(segment, inputChannels);
+        } else {
+            strip.process(segment, inputChannels);
+        }
         phaseSwitch.fadeOutput(segment, channels, 0, length);
         done += length;
         if (phaseSwitch.advance(length)) {
@@ -354,6 +376,18 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
     } else {
         meteredPreviousBlock = false;
     }
+}
+
+/// Reads the requested slope of the minimum-phase crossovers.
+plugin_shared::CrossoverSlope MSControlProcessor::requestedSlope() const noexcept
+{
+    return plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed));
+}
+
+/// Reads the requested phase mode.
+plugin_shared::PhaseMode MSControlProcessor::requestedMode() const noexcept
+{
+    return plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed));
 }
 
 /// Raises the Mid and Side peaks of the output and publishes its correlation and width.
@@ -391,12 +425,13 @@ void MSControlProcessor::meterOutput(const juce::AudioBuffer<float>& buffer) noe
     outputWidth.store(reading.width, std::memory_order_relaxed);
 }
 
-/// Switches the crossovers to the active slope while the output is silent between the fades of a switch,
-/// and clears the filter history, so the new crossovers start from the faded-in input.
+/// Switches to the active phase mode and slope while the output is silent between the fades of a switch,
+/// and clears the history of both paths, so the new path starts from the faded-in input.
 void MSControlProcessor::switchPath() noexcept
 {
     strip.setSlope(phaseSwitch.getActiveSlope());
     strip.reset();
+    linearStrip.reset();
 }
 }  // namespace esgrove::ms_control
 

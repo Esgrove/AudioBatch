@@ -1,9 +1,10 @@
 /// Declares MSControlProcessor, the audio processor shared by MS Control's plugin formats.
-/// It owns the zero-latency Mid/Side processing of one track,
+/// It owns the Mid/Side processing of one track, minimum-phase with zero latency or linear-phase with latency,
 /// and through EditableProcessor the parameters, editor settings, A/B comparison, presets, and local undo.
 
 #pragma once
 
+#include "dsp/LinearPhaseStrip.h"
 #include "dsp/MidSideStrip.h"
 #include "Parameters.h"
 #include "shared/dsp/PhaseSwitch.h"
@@ -30,7 +31,8 @@ struct OutputMeters final {
 };
 
 /// The MS Control audio processor.
-/// It accepts mono to mono, stereo to stereo, and mono to stereo main buses, and reports zero latency and tail.
+/// It accepts mono to mono, stereo to stereo, and mono to stereo main buses,
+/// and reports the latency and tail of the selected phase mode, none in minimum-phase mode.
 class MSControlProcessor final : public plugin_shared::EditableProcessor
 {
 public:
@@ -70,19 +72,24 @@ public:
 
 protected:
     [[nodiscard]] bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    [[nodiscard]] int latencySamplesFor(plugin_shared::PhaseMode mode) const override;
 
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
 
     [[nodiscard]] StripTargets currentTargets(bool bypassed) const noexcept;
+    [[nodiscard]] plugin_shared::CrossoverSlope requestedSlope() const noexcept;
+    [[nodiscard]] plugin_shared::PhaseMode requestedMode() const noexcept;
 
     void meterOutput(const juce::AudioBuffer<float>& buffer) noexcept;
     void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
     void switchPath() noexcept;
 
-    /// The Mid/Side processing, owned by the audio thread once prepared.
+    /// The minimum-phase Mid/Side processing, owned by the audio thread once prepared.
     MidSideStrip strip;
-    /// Active and requested slope, and the fades between them, owned by the audio thread.
+    /// The linear-phase Mid/Side processing, owned by the audio thread once prepared.
+    LinearPhaseStrip linearStrip;
+    /// Active and requested phase mode and slope, and the fades between them, owned by the audio thread.
     plugin_shared::PhaseSwitch phaseSwitch;
 
     /// Raw Mid gain in dB, owned by the parameter tree, which lives as long as the processor.

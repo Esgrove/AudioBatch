@@ -6,6 +6,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/EditorScaleTests.cpp"
     "${MS_CONTROL_DIR}/tests/EditorTests.cpp"
     "${MS_CONTROL_DIR}/tests/HostContractTests.cpp"
+    "${MS_CONTROL_DIR}/tests/LinearPhaseTests.cpp"
     "${MS_CONTROL_DIR}/tests/MeterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"

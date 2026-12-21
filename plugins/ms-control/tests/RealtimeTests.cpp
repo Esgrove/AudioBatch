@@ -1,11 +1,13 @@
 /// Exercises MS Control's real-time callback in an isolated, startup-linked RealtimeSanitizer executable.
-/// Each process runs one scenario: neutral or active processing of one bus layout,
-/// or the transitions between band counts, recovery states, Listen choices, the utility toggles, and Bypass.
+/// Each process runs one scenario in minimum-phase or linear-phase mode:
+/// neutral or active processing of one bus layout, or the transitions between band counts, recovery states,
+/// Listen choices, the utility toggles, Bypass, crossover frequencies, slopes, and phase modes.
 /// The active scenarios run every band count with recovery engaged and released.
 /// Preparation, parameter changes, assertions, and thread lifecycle stay outside the marked region.
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include <fmt/base.h>
 #include <mach-o/dyld.h>
 #include <string_view>
@@ -40,6 +42,10 @@ namespace
 constexpr double SAMPLE_RATE {48'000.0};
 /// Includes empty blocks, single samples, odd lengths, and the prepared maximum.
 constexpr std::array BLOCK_SIZES {0, 1, 37, 255, 256, 511, 1023};
+/// Prefix of every direct scenario name.
+constexpr std::string_view DIRECT_PREFIX {"direct-"};
+/// Prefix of the direct scenarios in linear-phase mode.
+constexpr std::string_view LINEAR_PREFIX {"direct-linear-"};
 /// Enough audio per phase for every parameter glide and topology crossfade to settle.
 constexpr int PHASE_SAMPLES {8192};
 
@@ -169,13 +175,15 @@ Layout layoutOf(const std::string_view scenario)
     return scenario.ends_with("mono") ? Layout::mono : Layout::stereo;
 }
 
-/// Exercises one layout's callback, neutral, active over every band count and recovery state,
+/// Exercises one layout's callback in one phase mode, neutral, active over every band count and recovery state,
 /// or through every transition, with the output meters enabled as an open editor enables them.
 void runDirect(const std::string_view scenario)
 {
     const auto layout = layoutOf(scenario);
-    const bool active = scenario.starts_with("direct-active");
-    const bool transitions = scenario.starts_with("direct-transitions");
+    const bool linear = scenario.starts_with(LINEAR_PREFIX);
+    const auto kind = linear ? scenario.substr(LINEAR_PREFIX.size()) : scenario.substr(DIRECT_PREFIX.size());
+    const bool active = kind.starts_with("active");
+    const bool transitions = kind.starts_with("transitions");
     const auto input = layout == Layout::stereo ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono();
     const auto output = layout == Layout::mono ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
     MSControlProcessor processor;
@@ -184,6 +192,9 @@ void runDirect(const std::string_view scenario)
         "Processor rejected a supported layout"
     );
     processor.setNonRealtime(false);
+    const auto ownMode = linear ? plugin_shared::PhaseMode::linear : plugin_shared::PhaseMode::minimum;
+    const auto otherMode = linear ? plugin_shared::PhaseMode::minimum : plugin_shared::PhaseMode::linear;
+    setPlain(processor, PHASE_ID, static_cast<float>(ownMode));
     processor.setMeteringEnabled(active || transitions);
     processor.prepareToPlay(SAMPLE_RATE, BLOCK_SIZES.back());
     const int inputChannels = input.size();
@@ -222,6 +233,15 @@ void runDirect(const std::string_view scenario)
             setPlain(processor, BYPASS_ID, 0.0F);
             directPhase(processor, storage, inputChannels, true);
             directPhase(processor, storage, inputChannels);
+            setPlain(processor, crossoverParameterId(0), 450.0F);
+            setPlain(processor, crossoverParameterId(1), 6000.0F);
+            directPhase(processor, storage, inputChannels);
+            setPlain(processor, SLOPE_ID, 1.0F);
+            directPhase(processor, storage, inputChannels);
+            for (const auto mode : {otherMode, ownMode}) {
+                setPlain(processor, PHASE_ID, static_cast<float>(mode));
+                directPhase(processor, storage, inputChannels);
+            }
         }
     });
     if (active || transitions) {
@@ -246,7 +266,14 @@ void checkSingleRuntime()
 /// Returns whether a scenario name is one of the direct processing scenarios.
 bool isDirectScenario(const std::string_view scenario)
 {
-    constexpr std::array<std::string_view, 3> kinds {"direct-neutral-", "direct-active-", "direct-transitions-"};
+    constexpr std::array<std::string_view, 6> kinds {
+        "direct-neutral-",
+        "direct-active-",
+        "direct-transitions-",
+        "direct-linear-neutral-",
+        "direct-linear-active-",
+        "direct-linear-transitions-",
+    };
     constexpr std::array<std::string_view, 3> layouts {"mono", "stereo", "mono-to-stereo"};
     for (const auto kind : kinds) {
         for (const auto layout : layouts) {

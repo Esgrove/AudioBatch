@@ -10,7 +10,16 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
 )
 
-foreach(kind IN ITEMS neutral active transitions)
+foreach(
+    kind IN
+    ITEMS
+        neutral
+        active
+        transitions
+        linear-neutral
+        linear-active
+        linear-transitions
+)
     foreach(layout IN ITEMS mono stereo mono-to-stereo)
         set(case_name "direct-${kind}-${layout}")
         add_test(

@@ -1,4 +1,5 @@
-/// Tests MS Control's host contracts: the accepted and rejected bus layouts, zero latency and tail in every layout,
+/// Tests MS Control's host contracts: the accepted and rejected bus layouts,
+/// zero latency and tail in every layout in minimum-phase mode,
 /// the plugin name, and a mono input feeding both outputs of the mono to stereo layout.
 
 #include "MSControlProcessor.h"
@@ -43,7 +44,7 @@ TEST(HostContracts, AcceptsOnlyMonoStereoAndMonoToStereoLayouts)
     EXPECT_FALSE(processor.checkBusesLayoutSupported(layout(juce::AudioChannelSet::disabled(), stereo)));
 }
 
-/// Every supported layout reports zero latency and no tail after preparation.
+/// Every supported layout reports zero latency and no tail after preparation in the default minimum-phase mode.
 TEST(HostContracts, ReportsZeroLatencyAndTailInEveryLayout)
 {
     const auto mono = juce::AudioChannelSet::mono();
