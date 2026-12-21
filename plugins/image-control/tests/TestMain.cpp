@@ -13,11 +13,14 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
+#include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
+#include "ui/FullBandPanel.h"
 #include "ui/SettingsPanel.h"
 
 #include <gtest/gtest.h>
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
@@ -41,6 +44,9 @@ struct EditorScene {
     bool compactBands {false};
 };
 
+/// Peak levels the full-band meters show in the pictures, in dBFS: one inside the range and one above 0 dBFS.
+constexpr float SNAPSHOT_MID_PEAK_DB {-9.0F};
+constexpr float SNAPSHOT_SIDE_PEAK_DB {3.0F};
 /// The editor layouts whose pictures the snapshot mode writes.
 constexpr std::array EDITOR_SCENES {
     EditorScene {.name = "editor", .fullBandPanel = false, .history = false, .compactBands = false},
@@ -90,6 +96,15 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     MeterDisplayTestAccess access(editor);
                     access.disableDisplayCallbacks();
                     access.refresh(0.0);
+                    // The meters show a Mid level below 0 dBFS and a Side level above it,
+                    // so the bars, the hold markers, and the alert colour are in the picture.
+                    if (auto* panel = settingsControl<FullBandPanel>(editor, "full-band-panel")) {
+                        panel->pushPeaks(
+                            juce::Decibels::decibelsToGain(SNAPSHOT_MID_PEAK_DB),
+                            juce::Decibels::decibelsToGain(SNAPSHOT_SIDE_PEAK_DB),
+                            0.0
+                        );
+                    }
                     const auto name = "image-control-" + juce::String(scene.name) + "-" + themeName + "-" + size.name
                         + "-" + juce::String(scale);
                     written = plugin_shared::test::writeSnapshot(editor, options.directory, name) && written;
