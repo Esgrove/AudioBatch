@@ -481,7 +481,11 @@ It requires both installed formats, so it is not a routine check.
   Accessibility checks use native component peers.
 - To look at a design by eye while changing the UI, write pictures of the real components instead of running tests:
   `ImageControlTests --snapshots <directory>` and `MSControlTests --snapshots <directory>`.
-  They write PNGs at twice the size of the Settings panel and the editors in their main layouts, in both themes.
+  They write PNGs of the Settings panel and the editors in their main layouts, in both themes.
+  `--size` selects the content sizes: `small` for the editor's minimum, `medium` for its default,
+  `large` for 1920 by 1080, a custom `<width>x<height>`, or `all`, and each editor clamps a size to its limits.
+  `--scale` selects the editor scales, `100`, `125`, `150`, `200`, or `all`.
+  Both take comma-separated lists and write every combination, by default `medium` at `100`.
   Add a scene to the plugin's `tests/TestMain.cpp` when a new layout needs a picture.
   The pictures are a tool, not a test, so write them outside the repository and never compare them in a test.
   The OpenGL spectrogram is not captured, so its area stays empty.

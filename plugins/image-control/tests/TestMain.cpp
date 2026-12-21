@@ -1,6 +1,7 @@
 /// Runs the ImageControl unit tests with GoogleTest inside an initialised JUCE environment,
 /// so tests can create processors, value trees, and threads.
 /// With `--snapshots <directory>` it writes pictures of the Settings panel and the editor instead,
+/// at the content sizes of `--size` and the editor scales of `--scale`,
 /// for looking at a design by eye.
 
 #include "ImageControlEditor.h"
@@ -8,6 +9,7 @@
 #include "Parameters.h"
 #include "shared/tests/SnapshotSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
@@ -47,38 +49,52 @@ constexpr std::array EDITOR_SCENES {
     EditorScene {.name = "editor-compact-full-band", .fullBandPanel = true, .history = true, .compactBands = true},
 };
 
-/// Writes the Settings panel and every editor scene in both themes, and returns whether all were written.
+/// Writes the Settings panel at every selected scale, and every editor scene at every selected size and scale,
+/// in both themes, and returns whether all were written.
 /// The editors draw without OpenGL or display callbacks, so the spectrogram area stays empty.
-bool writeSnapshots(const juce::File& directory)
+bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
     bool written = true;
     for (const auto theme : {plugin_shared::Theme::dark, plugin_shared::Theme::light}) {
         const plugin_shared::test::ScopedTheme scoped(theme);
-        const juce::String suffix = theme == plugin_shared::Theme::dark ? "-dark" : "-light";
+        const juce::String themeName = theme == plugin_shared::Theme::dark ? "dark" : "light";
         ImageControlProcessor processor;
         auto& state = processor.getEditorState();
-        {
-            plugin_shared::PluginLookAndFeel lookAndFeel;
-            lookAndFeel.applyTheme();
-            SettingsPanel panel(state);
-            panel.setLookAndFeel(&lookAndFeel);
-            plugin_shared::refreshTheme(panel);
-            written
-                = plugin_shared::test::writeSnapshot(panel, directory, "image-control-settings" + suffix) && written;
-            panel.setLookAndFeel(nullptr);
-        }
-        for (const auto& scene : EDITOR_SCENES) {
-            state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, scene.fullBandPanel, nullptr);
-            state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, scene.history, nullptr);
-            state.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, scene.compactBands, nullptr);
-            ImageControlEditor editor(processor);
-            MeterDisplayTestAccess access(editor);
-            access.disableDisplayCallbacks();
-            access.refresh(0.0);
-            written = plugin_shared::test::writeSnapshot(
-                          editor, directory, "image-control-" + juce::String(scene.name) + suffix
-                      )
-                && written;
+        for (const int scale : options.scales) {
+            const auto ending = "-" + themeName + "-" + juce::String(scale);
+            state.setProperty(EDITOR_SCALE_PROPERTY, scale, nullptr);
+            {
+                plugin_shared::PluginLookAndFeel lookAndFeel;
+                lookAndFeel.applyTheme();
+                SettingsPanel panel(state);
+                panel.setLookAndFeel(&lookAndFeel);
+                plugin_shared::refreshTheme(panel);
+                // The panel has no editor around it to scale it, so the picture is magnified instead.
+                const auto imageScale = static_cast<float>(plugin_shared::editorScaleFactor(scale));
+                written = plugin_shared::test::writeSnapshot(
+                              panel, options.directory, "image-control-settings" + ending, imageScale
+                          )
+                    && written;
+                panel.setLookAndFeel(nullptr);
+            }
+            for (const auto& size : options.sizes) {
+                for (const auto& scene : EDITOR_SCENES) {
+                    // Every editor saves the size it opened with, so each scene asks for the selected size again.
+                    plugin_shared::test::requestSnapshotLayout(
+                        state, size, scale, EDITOR_WIDTH_PROPERTY, EDITOR_HEIGHT_PROPERTY
+                    );
+                    state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, scene.fullBandPanel, nullptr);
+                    state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, scene.history, nullptr);
+                    state.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, scene.compactBands, nullptr);
+                    ImageControlEditor editor(processor);
+                    MeterDisplayTestAccess access(editor);
+                    access.disableDisplayCallbacks();
+                    access.refresh(0.0);
+                    const auto name = "image-control-" + juce::String(scene.name) + "-" + themeName + "-" + size.name
+                        + "-" + juce::String(scale);
+                    written = plugin_shared::test::writeSnapshot(editor, options.directory, name) && written;
+                }
+            }
         }
     }
     return written;

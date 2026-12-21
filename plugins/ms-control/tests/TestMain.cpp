@@ -1,6 +1,7 @@
 /// Runs the MS Control unit tests with GoogleTest inside an initialised JUCE environment,
 /// so tests can create processors, value trees, and editors.
-/// With `--snapshots <directory>` it writes pictures of the editor instead, for looking at a design by eye.
+/// With `--snapshots <directory>` it writes pictures of the editor instead,
+/// at the content sizes of `--size` and the editor scales of `--scale`, for looking at a design by eye.
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
@@ -22,22 +23,32 @@ namespace esgrove::ms_control::test
 {
 namespace
 {
-/// Writes the editor for every band count in both themes, and returns whether all were written.
-bool writeSnapshots(const juce::File& directory)
+/// Writes the editor for every band count at every selected size and scale, in both themes,
+/// and returns whether all were written.
+bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
     bool written = true;
     for (const auto theme : {plugin_shared::Theme::dark, plugin_shared::Theme::light}) {
         const plugin_shared::test::ScopedTheme scoped(theme);
-        const juce::String suffix = theme == plugin_shared::Theme::dark ? "-dark" : "-light";
+        const juce::String themeName = theme == plugin_shared::Theme::dark ? "dark" : "light";
         MSControlProcessor processor;
-        // The plain value of the band count choice is its index, one less than the number of bands.
-        for (const int bands : {1, 2, 3}) {
-            auto* bandCount = processor.getParameters().getParameter(BAND_COUNT_ID);
-            bandCount->setValueNotifyingHost(bandCount->convertTo0to1(static_cast<float>(bands - 1)));
-            MSControlEditor editor(processor);
-            editor.refresh();
-            const auto name = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band" : "-bands") + suffix;
-            written = plugin_shared::test::writeSnapshot(editor, directory, name) && written;
+        auto* bandCount = processor.getParameters().getParameter(BAND_COUNT_ID);
+        for (const int scale : options.scales) {
+            for (const auto& size : options.sizes) {
+                for (const int bands : {1, 2, 3}) {
+                    // Every editor saves the size it opened with, so each one asks for the selected size again.
+                    plugin_shared::test::requestSnapshotLayout(
+                        processor.getEditorState(), size, scale, EDITOR_WIDTH_PROPERTY, EDITOR_HEIGHT_PROPERTY
+                    );
+                    // The plain value of the band count choice is its index, one less than the number of bands.
+                    bandCount->setValueNotifyingHost(bandCount->convertTo0to1(static_cast<float>(bands - 1)));
+                    MSControlEditor editor(processor);
+                    editor.refresh();
+                    const auto name = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-")
+                        + themeName + "-" + size.name + "-" + juce::String(scale);
+                    written = plugin_shared::test::writeSnapshot(editor, options.directory, name) && written;
+                }
+            }
         }
     }
     return written;
