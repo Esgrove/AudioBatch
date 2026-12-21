@@ -2,11 +2,13 @@
 /// so the editor draws what the crossovers do rather than their ideal targets.
 /// The linear-phase kernels are modelled as their target smoothed by the main lobe of the window's spectrum,
 /// which matters below about 100 Hz, where the kernel cannot resolve a one-octave transition.
+/// The minimum-phase crossovers are Linkwitz-Riley filters in a tree, whose magnitudes are analytical.
 
 #pragma once
 
 #include "Parameters.h"
 #include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
 
 #include <array>
 #include <vector>
@@ -20,6 +22,10 @@ using BandMagnitudes = std::array<double, BAND_COUNT>;
 struct BandResponseSettings final {
     /// Sample rate the crossovers are designed for, in Hz.
     double sampleRate {plugin_shared::REFERENCE_SAMPLE_RATE};
+    /// Phase mode of the crossovers, which selects the linear-phase kernels or the Linkwitz-Riley tree.
+    plugin_shared::PhaseMode phase {plugin_shared::PhaseMode::linear};
+    /// Slope of the minimum-phase crossovers.
+    plugin_shared::CrossoverSlope slope {plugin_shared::CrossoverSlope::decibels24};
 };
 
 /// Evaluates realized band magnitudes for one sample rate.
@@ -31,6 +37,8 @@ public:
     [[nodiscard]] BandMagnitudes magnitudes(double frequency, const Crossovers& crossovers) const;
     [[nodiscard]] const BandResponseSettings& getSettings() const noexcept;
     [[nodiscard]] double lowpassMagnitude(double frequency, double crossover) const;
+
+    [[nodiscard]] bool hasSettings(const BandResponseSettings& candidate) const noexcept;
 
     void configure(const BandResponseSettings& newSettings);
 

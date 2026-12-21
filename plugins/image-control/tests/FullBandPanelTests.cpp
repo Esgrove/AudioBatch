@@ -11,6 +11,7 @@
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/RadioChoice.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -338,6 +339,58 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
         dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(editor, "Full band Side"))->getValue(), -6.0, 1.0e-4
     );
     EXPECT_FALSE(history.canUndo());
+}
+
+/// The Phase and Slope choices sit in the open panel with stable ids, edit their parameters with undo and redo,
+/// and Slope is dimmed while linear-phase mode leaves it without effect, yet stays selectable.
+TEST(FullBandPanel, PhaseAndSlopeChoicesEditTheirParametersAndDimSlopeInLinearMode)
+{
+    ImageControlProcessor processor;
+    processor.getEditorState().setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    auto& history = processor.getHistory();
+    auto* phase = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Phase"));
+    auto* slope = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Slope"));
+    ASSERT_NE(phase, nullptr);
+    ASSERT_NE(slope, nullptr);
+    EXPECT_EQ(phase->getComponentID(), PHASE_ID);
+    EXPECT_EQ(slope->getComponentID(), SLOPE_ID);
+    EXPECT_TRUE(phase->isVisible());
+    EXPECT_FALSE(phase->getBounds().isEmpty());
+    EXPECT_EQ(phase->selectedIndex(), 0U);
+    EXPECT_EQ(phase->option(0).getButtonText(), "Linear");
+    EXPECT_EQ(phase->option(1).getButtonText(), "Minimum");
+    access.refresh(0.0);
+    EXPECT_LT(slope->getAlpha(), 1.0F);
+
+    slope->setSelectedIndex(1, juce::sendNotificationSync);
+    EXPECT_FLOAT_EQ(parameterValue(processor, SLOPE_ID), 1.0F);
+    phase->setSelectedIndex(1, juce::sendNotificationSync);
+    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 1.0F);
+    access.refresh(0.0);
+    EXPECT_FLOAT_EQ(slope->getAlpha(), 1.0F);
+
+    ASSERT_TRUE(history.undo());
+    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 0.0F);
+    EXPECT_EQ(phase->selectedIndex(), 0U);
+    access.refresh(0.0);
+    EXPECT_LT(slope->getAlpha(), 1.0F);
+    ASSERT_TRUE(history.redo());
+    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 1.0F);
+
+    // Host changes move the choice without entering local history.
+    ASSERT_TRUE(history.undo());
+    ASSERT_TRUE(history.undo());
+    setParameterInGesture(*processor.getParameters().getParameter(PHASE_ID), 1.0F);
+    EXPECT_EQ(phase->selectedIndex(), 1U);
+    EXPECT_FALSE(history.canUndo());
+
+    // Collapsing the panel hides the choices with the rest of the panel.
+    clickChevron(editor);
+    EXPECT_FALSE(phase->isVisible());
+    EXPECT_FALSE(slope->isVisible());
 }
 
 TEST(FullBandPanel, HistoryLaneAndCorrelationAppearOnlyWhenTheyFit)

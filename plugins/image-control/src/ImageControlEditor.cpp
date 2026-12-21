@@ -12,6 +12,8 @@
 #include "analysis/SpatialAnalyzer.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/ParameterSupport.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -427,7 +429,14 @@ void ImageControlEditor::applyViewSettings()
     updateCorrelationMonitoring();
     const double sampleRate = imageControlProcessor.getSampleRate();
     const double effectiveSampleRate = sampleRate > 0.0 ? sampleRate : ANALYZER_DEFAULT_SAMPLE_RATE;
-    spectrogram.setBandResponseSettings({.sampleRate = effectiveSampleRate});
+    const auto& parameters = imageControlProcessor.getParameters();
+    const auto phase = plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load());
+    spectrogram.setBandResponseSettings({
+        .sampleRate = effectiveSampleRate,
+        .phase = phase,
+        .slope = plugin_shared::crossoverSlopeFromValue(parameters.getRawParameterValue(SLOPE_ID)->load()),
+    });
+    fullBandPanel->setSlopeActive(phase == plugin_shared::PhaseMode::minimum);
     if (!juce::exactlyEqual(analysisSettings.sampleRate, effectiveSampleRate)) {
         analysisSettings.sampleRate = effectiveSampleRate;
         analysisSettingsDirty = true;

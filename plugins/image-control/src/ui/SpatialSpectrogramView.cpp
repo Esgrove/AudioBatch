@@ -327,11 +327,11 @@ void SpatialSpectrogramView::setFrequencyScale(const FrequencyScale newScale)
     }
 }
 
-/// Sets what the band response overlay depends on besides the crossovers, such as the sample rate,
-/// and rebuilds the overlay only when they change.
+/// Sets what the band response overlay depends on besides the crossovers:
+/// the sample rate, the phase mode, and the slope, and rebuilds the overlay only when they change.
 void SpatialSpectrogramView::setBandResponseSettings(const BandResponseSettings& settings)
 {
-    if (juce::exactlyEqual(responseModel.getSettings().sampleRate, settings.sampleRate)) {
+    if (responseModel.hasSettings(settings)) {
         return;
     }
     responseModel.configure(settings);

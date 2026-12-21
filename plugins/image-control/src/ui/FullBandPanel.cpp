@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/RadioChoice.h"
 #include "ui/BandStrip.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -13,6 +14,7 @@
 
 #include <functional>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace esgrove::image_control
@@ -29,6 +31,12 @@ constexpr int SLIDER_LABEL_HEIGHT {18};
 constexpr int SLIDER_HEIGHT {26};
 /// Number of slider rows in the open panel.
 constexpr int SLIDER_ROWS {3};
+/// Height of a radio choice row, in pixels.
+constexpr int CHOICE_HEIGHT {22};
+/// Number of captioned choice rows: Phase and Slope.
+constexpr int CHOICE_ROWS {2};
+/// Opacity of the Slope choice while linear-phase mode leaves it without effect.
+constexpr float INACTIVE_ALPHA {0.45F};
 /// Height of a horizontal peak meter row, in pixels.
 constexpr int METER_ROW_HEIGHT {14};
 /// Gap between the two peak meter rows, in pixels.
@@ -64,9 +72,10 @@ constexpr double WIDTH_WHEEL_STEP {0.01};
 
 static_assert(
     FULL_BAND_PANEL_MIN_HEIGHT
-        == MARGIN * 2 + TITLE_HEIGHT + ROW_GAP + SLIDER_ROWS * (SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT) + ROW_GAP
-            + METER_ROW_HEIGHT * 2 + METER_GAP + SCALE_HEIGHT,
-    "The minimum panel height fits exactly the title, the slider rows, and the peak meters with their scale"
+        == MARGIN * 2 + TITLE_HEIGHT + ROW_GAP + SLIDER_ROWS * (SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT)
+            + CHOICE_ROWS * (SLIDER_LABEL_HEIGHT + CHOICE_HEIGHT) + ROW_GAP + METER_ROW_HEIGHT * 2 + METER_GAP
+            + SCALE_HEIGHT,
+    "The minimum panel height fits exactly the title, the slider and choice rows, and the peak meters with their scale"
 );
 static_assert(
     FULL_BAND_RAIL_WIDTH >= RAIL_METER_WIDTH * 2 + RAIL_SCALE_WIDTH,
@@ -92,7 +101,7 @@ juce::DrawablePath chevronDrawable(const bool pointsRight, const juce::Colour co
 
 }  // namespace
 
-/// Creates the sliders, attaches them to the full-band parameters, and starts as a rail.
+/// Creates the sliders and choices, attaches them to the full-band and crossover parameters, and starts as a rail.
 FullBandPanel::FullBandPanel(
     juce::AudioProcessorValueTreeState& parameters,
     plugin_shared::ParameterHistory& history,
@@ -146,6 +155,32 @@ FullBandPanel::FullBandPanel(
     widthAttachment
         = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_WIDTH_ID, widthSlider, history);
 
+    for (const auto& [label, choice, parameterId, text] :
+         {
+             std::tuple {&phaseLabel, &phaseChoice, PHASE_ID, "Phase"},
+             std::tuple {&slopeLabel, &slopeChoice, SLOPE_ID, "Slope"},
+         })
+    {
+        choice->setComponentID(parameterId);
+        choice->setTitle(juce::String("Crossover ") + text);
+        addChildComponent(*choice);
+        label->setText(text, juce::dontSendNotification);
+        label->setFont(plugin_shared::textFont(LABEL_FONT_HEIGHT));
+        label->setJustificationType(juce::Justification::centredLeft);
+        label->setBorderSize({});
+        addChildComponent(*label);
+    }
+    phaseChoice.setTooltip(
+        "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
+        "Minimum-phase crossovers have no latency and shift the phase around each crossover"
+    );
+    slopeChoice.setTooltip("Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave");
+    phaseAttachment
+        = std::make_unique<plugin_shared::HistoryChoiceAttachment>(parameters, PHASE_ID, phaseChoice, history);
+    slopeAttachment
+        = std::make_unique<plugin_shared::HistoryChoiceAttachment>(parameters, SLOPE_ID, slopeChoice, history);
+    setSlopeActive(false);
+
     for (auto* meter : {&midMeter, &sideMeter, &railMidMeter, &railSideMeter}) {
         addChildComponent(*meter);
     }
@@ -167,6 +202,8 @@ FullBandPanel::~FullBandPanel()
     midAttachment.reset();
     sideAttachment.reset();
     widthAttachment.reset();
+    phaseAttachment.reset();
+    slopeAttachment.reset();
 }
 
 /// Reports whether the panel is open rather than a rail.
@@ -236,9 +273,13 @@ void FullBandPanel::setExpanded(const bool expanded)
              &midLabel,
              &sideLabel,
              &widthLabel,
+             &phaseLabel,
+             &slopeLabel,
              &midSlider,
              &sideSlider,
              &widthSlider,
+             &phaseChoice,
+             &slopeChoice,
              &midMeter,
              &sideMeter,
              &meterScale,
@@ -262,6 +303,15 @@ void FullBandPanel::setExpanded(const bool expanded)
     chevron.setTooltip(action);
     resized();
     repaint();
+}
+
+/// Dims the Slope choice and its caption while linear-phase mode leaves the slope without effect.
+/// The choice stays editable, so a slope can be chosen before switching to minimum-phase mode.
+void FullBandPanel::setSlopeActive(const bool active)
+{
+    const float alpha = active ? 1.0F : INACTIVE_ALPHA;
+    slopeChoice.setAlpha(alpha);
+    slopeLabel.setAlpha(alpha);
 }
 
 /// Selects the readings the history lane plots, as the band lanes do.
@@ -312,7 +362,7 @@ void FullBandPanel::configureSlider(plugin_shared::ControlSlider& slider, juce::
     addChildComponent(label);
 }
 
-/// Lays out the open panel from the top: the title with the chevron, each slider below its caption,
+/// Lays out the open panel from the top: the title with the chevron, each slider and choice below its caption,
 /// the Mid and Side meters with the scale under their tracks,
 /// then the correlation meter and the history lane only while they fit.
 void FullBandPanel::layOutPanel()
@@ -331,6 +381,10 @@ void FullBandPanel::layOutPanel()
     {
         label->setBounds(area.removeFromTop(SLIDER_LABEL_HEIGHT));
         slider->setBounds(area.removeFromTop(SLIDER_HEIGHT));
+    }
+    for (const auto& [label, choice] : {std::pair {&phaseLabel, &phaseChoice}, std::pair {&slopeLabel, &slopeChoice}}) {
+        label->setBounds(area.removeFromTop(SLIDER_LABEL_HEIGHT));
+        choice->setBounds(area.removeFromTop(CHOICE_HEIGHT));
     }
     area.removeFromTop(ROW_GAP);
     midMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));

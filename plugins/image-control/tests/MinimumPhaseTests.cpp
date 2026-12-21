@@ -1,9 +1,10 @@
 /// Tests ImageControl's minimum-phase mode through the real MultibandImager:
 /// zero latency through causal impulse responses, the Linkwitz-Riley band magnitudes against their analytical laws,
 /// the flat magnitude of the band sum, silent Delta and exact bypass, block-split and offline independence,
-/// and the faded switches between the phase modes and the slopes,
+/// the overlay model of the realized bands, and the faded switches between the phase modes and the slopes,
 /// and through the processor the latency publication, bypass, and real-time and offline Phase changes.
 
+#include "dsp/BandResponse.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
@@ -247,6 +248,32 @@ TEST(MinimumPhase, MonoBandsHaveLinkwitzRileyMagnitudes)
             MAGNITUDE_TOLERANCE
         ) << frequency
           << " Hz";
+    }
+}
+
+/// The overlay's response model draws the bands minimum-phase mode realizes:
+/// its magnitudes match the measured magnitudes of each soloed band for both slopes.
+TEST(MinimumPhase, OverlayModelMatchesTheRealizedBands)
+{
+    for (const auto slope : {plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48}) {
+        BandResponseModel model;
+        model.configure({.sampleRate = TEST_SAMPLE_RATE, .phase = plugin_shared::PhaseMode::minimum, .slope = slope});
+        for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+            SCOPED_TRACE(testing::Message() << static_cast<int>(slope) << " band " << band);
+            MultibandImager imager;
+            imager.setSolos(soloOnly(band));
+            prepareMinimum(imager, 2, slope);
+            auto buffer = makeImpulse(RESPONSE_LENGTH, 0, false);
+            processInBlocks(imager, buffer);
+            for (const double frequency : CHECK_FREQUENCIES) {
+                EXPECT_NEAR(
+                    model.magnitudes(frequency, DEFAULT_CROSSOVERS).at(band),
+                    magnitudeAt(buffer, 0, frequency),
+                    MAGNITUDE_TOLERANCE
+                ) << frequency
+                  << " Hz";
+            }
+        }
     }
 }
 

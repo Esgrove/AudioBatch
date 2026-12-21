@@ -4,6 +4,9 @@
 
 #include "Parameters.h"
 #include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+
+#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +25,14 @@ constexpr int LOBE_SAMPLES {129};
 constexpr double DIRICHLET_SINGULARITY {1.0e-15};
 /// Half width of the four-term Blackman-Harris main lobe, in DFT bins of a kernel of 2 * halfLength taps.
 constexpr double LOBE_HALF_WIDTH_BINS {4.0};
+
+/// Lowpass and highpass magnitudes of one Linkwitz-Riley crossover at a frequency.
+struct LinkwitzRileyMagnitudes {
+    /// Magnitude of the lowpass.
+    double lowpass {1.0};
+    /// Magnitude of the highpass.
+    double highpass {0.0};
+};
 
 /// Returns the Dirichlet kernel of a symmetric window of 2 * halfLength + 1 taps at an angular frequency.
 double dirichlet(const double angle, const int halfLength)
@@ -46,6 +57,28 @@ double windowSpectrum(const double angle, const int halfLength)
             * (dirichlet(angle - offset, halfLength) + dirichlet(angle + offset, halfLength));
     }
     return value;
+}
+
+/// Returns the Linkwitz-Riley lowpass and highpass magnitudes of a minimum-phase crossover at a frequency.
+/// The filters are designed with the bilinear transform at the prewarped crossover,
+/// so with Ω = tan(πf / fs) / tan(πfc / fs) the lowpass is 1 / (1 + Ω^n) and the highpass Ω^n / (1 + Ω^n),
+/// where n is 4 for 24 dB per octave and 8 for 48 dB per octave. At and above Nyquist only the highpass passes.
+LinkwitzRileyMagnitudes linkwitzRileyMagnitudes(
+    const double frequency,
+    const double crossover,
+    const double sampleRate,
+    const plugin_shared::CrossoverSlope slope
+)
+{
+    const double nyquist = sampleRate * 0.5;
+    if (frequency >= nyquist) {
+        return {.lowpass = 0.0, .highpass = 1.0};
+    }
+    const double warped
+        = std::tan(std::numbers::pi * frequency / sampleRate) / std::tan(std::numbers::pi * crossover / sampleRate);
+    const double power
+        = slope == plugin_shared::CrossoverSlope::decibels24 ? std::pow(warped, 4.0) : std::pow(warped, 8.0);
+    return {.lowpass = 1.0 / (1.0 + power), .highpass = power / (1.0 + power)};
 }
 }  // namespace
 
@@ -73,6 +106,13 @@ void BandResponseModel::configure(const BandResponseSettings& newSettings)
     for (auto& weight : lobeWeights) {
         weight /= sum;
     }
+}
+
+/// Returns whether the model was configured with these settings, so a caller can skip an unchanged configuration.
+bool BandResponseModel::hasSettings(const BandResponseSettings& candidate) const noexcept
+{
+    return juce::exactlyEqual(settings.sampleRate, candidate.sampleRate) && settings.phase == candidate.phase
+        && settings.slope == candidate.slope;
 }
 
 /// Returns the settings the model was configured with.
@@ -105,8 +145,23 @@ double BandResponseModel::lowpassMagnitude(const double frequency, const double 
 
 /// Returns the realized magnitude of each band at a frequency, for crossovers in ascending order.
 /// The linear-phase bands are differences of zero-phase lowpasses, so their magnitudes are those differences.
+/// The minimum-phase bands come from a Linkwitz-Riley tree: each band is the highpasses of every crossover below it
+/// and the lowpass of the crossover above it, and the allpasses that align the lower bands have a unit magnitude.
 BandMagnitudes BandResponseModel::magnitudes(const double frequency, const Crossovers& crossovers) const
 {
+    if (settings.phase == plugin_shared::PhaseMode::minimum) {
+        BandMagnitudes result {};
+        double highpassed = 1.0;
+        for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+            const auto filters = linkwitzRileyMagnitudes(
+                frequency, static_cast<double>(crossovers.at(crossover)), settings.sampleRate, settings.slope
+            );
+            result.at(crossover) = highpassed * filters.lowpass;
+            highpassed *= filters.highpass;
+        }
+        result.back() = highpassed;
+        return result;
+    }
     std::array<double, BAND_COUNT + 1> lowpasses {};
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
         lowpasses.at(crossover + 1) = lowpassMagnitude(frequency, static_cast<double>(crossovers.at(crossover)));
