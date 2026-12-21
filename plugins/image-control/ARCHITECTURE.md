@@ -151,8 +151,9 @@ Gesture ownership is captured at pointer-down so Link changes or teardown cannot
 
 `ProcessingState.*` represents detached plain-unit parameter snapshots using stable IDs.
 Its versioned XML codec validates sound settings before applying them.
-Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, and Mono.
-Sound states are version 2.
+Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, Mono, Phase, and Slope.
+Sound states are version 3.
+Version-2 states must be complete without Phase and Slope, which then load in linear-phase mode at 24 dB per octave.
 Version-1 states must be complete without the full-band parameters, which then load at 0 dB and Width 1,
 so older presets, A/B slots, and provenance baselines keep their sound.
 Preset import and host restore pass untrusted XML through these codecs,
