@@ -54,10 +54,12 @@ constexpr ColourRole PEAK_ZERO_LINE_ROLE {ColourRole::textSecondary};
 [[nodiscard]] std::vector<int> peakScaleLabelPriority(MeterRange range);
 
 /// A read-only peak meter of one signal, horizontal when wider than tall and vertical otherwise,
+/// where a meter with a readout has a thicker bar,
 /// with a short caption, such as "M", before its bar in its own colour.
 /// The bar rises instantly and falls at PEAK_BAR_RELEASE_DB_PER_SECOND, so it follows the music smoothly.
 /// A thin marker holds the recent peak for PEAK_HOLD_SECONDS, then falls at PEAK_HOLD_RELEASE_DB_PER_SECOND.
-/// The optional readout shows the highest peak since it was last clicked, highlighted above 0 dBFS.
+/// The optional readout shows the highest peak since it was last clicked, highlighted above 0 dBFS,
+/// beside a horizontal bar and below a vertical one.
 /// Ballistics run on the message thread from the elapsed seconds the editor supplies.
 class PeakMeter final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -66,6 +68,7 @@ public:
 
     [[nodiscard]] juce::Colour colour() const;
     [[nodiscard]] juce::Rectangle<float> levelBounds() const;
+    [[nodiscard]] juce::Rectangle<float> readoutBounds() const;
     [[nodiscard]] juce::Rectangle<float> trackBounds() const;
     [[nodiscard]] MeterRange meterRange() const noexcept;
     [[nodiscard]] juce::String caption() const;

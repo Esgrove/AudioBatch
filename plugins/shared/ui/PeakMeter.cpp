@@ -64,6 +64,8 @@ struct MeterGeometry {
 
 /// Thickness of a peak meter bar, in pixels.
 constexpr float TRACK_THICKNESS {6.0F};
+/// Thickness of the bar track of a vertical meter with a readout, the large meter of an open panel, in pixels.
+constexpr float READOUT_TRACK_THICKNESS {12.0F};
 /// Thickness of the peak-hold marker, in pixels.
 constexpr float HOLD_MARKER_THICKNESS {2.0F};
 /// How far the peak-hold marker moves from the bar colour towards the strong text colour,
@@ -75,9 +77,11 @@ constexpr float CAPTION_WIDTH {12.0F};
 constexpr float CAPTION_HEIGHT {13.0F};
 /// Gap between a caption and its bar, in pixels.
 constexpr float CAPTION_GAP {4.0F};
+/// Height of the readout below a vertical peak meter, in pixels.
+constexpr float READOUT_HEIGHT {13.0F};
 /// Width of the readout beside a horizontal peak meter, in pixels.
 constexpr float READOUT_WIDTH {58.0F};
-/// Gap between a horizontal meter and its readout, in pixels.
+/// Gap between a meter and its readout, in pixels.
 constexpr float READOUT_GAP {4.0F};
 /// Length of a scale tick, in pixels.
 constexpr float SCALE_TICK_LENGTH {3.0F};
@@ -303,14 +307,30 @@ juce::Rectangle<float> PeakMeter::levelBounds() const
                                                 : track.reduced(PEAK_TRACK_RADIUS, 0.0F);
 }
 
+/// Returns where the held-peak readout is drawn, in local coordinates: at the right end of a horizontal meter
+/// and below the track of a vertical one, or nowhere for a meter without a readout.
+juce::Rectangle<float> PeakMeter::readoutBounds() const
+{
+    if (!readout) {
+        return {};
+    }
+    const auto bounds = getLocalBounds().toFloat();
+    return bounds.getHeight() > bounds.getWidth() ? bounds.withTop(bounds.getBottom() - READOUT_HEIGHT)
+                                                  : bounds.withTrimmedLeft(bounds.getWidth() - READOUT_WIDTH);
+}
+
 /// Returns the bar's whole track in local coordinates, with its rounded ends:
-/// after the caption, and before the readout of a horizontal meter.
+/// after the caption, and before the readout, which a horizontal meter has at its right and a vertical one below.
 juce::Rectangle<float> PeakMeter::trackBounds() const
 {
     auto area = getLocalBounds().toFloat();
     if (area.getHeight() > area.getWidth()) {
         area.removeFromTop(CAPTION_HEIGHT + CAPTION_GAP);
-        return area.withSizeKeepingCentre(std::min(area.getWidth(), TRACK_THICKNESS), area.getHeight());
+        if (readout) {
+            area.removeFromBottom(READOUT_HEIGHT + READOUT_GAP);
+        }
+        const float thickness = readout ? READOUT_TRACK_THICKNESS : TRACK_THICKNESS;
+        return area.withSizeKeepingCentre(std::min(area.getWidth(), thickness), area.getHeight());
     }
     area.removeFromLeft(CAPTION_WIDTH + CAPTION_GAP);
     if (readout) {
@@ -466,10 +486,11 @@ void PeakMeter::paint(juce::Graphics& graphics)
         const bool over = heldPeak.has_value() && *heldPeak > 0.0F;
         graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
         graphics.setColour(juce::Colour(over ? activePalette().alert : activePalette().textSecondary));
+        // A vertical meter narrower than the readout of a horizontal one leaves the unit to its scale.
         graphics.drawText(
-            readoutText() + " dB",
-            bounds.withTrimmedLeft(bounds.getWidth() - READOUT_WIDTH),
-            juce::Justification::centredRight
+            geometry.vertical && bounds.getWidth() < READOUT_WIDTH ? readoutText() : readoutText() + " dB",
+            readoutBounds(),
+            geometry.vertical ? juce::Justification::centred : juce::Justification::centredRight
         );
     }
     graphics.setColour(juce::Colour(activePalette().control));
