@@ -12,7 +12,6 @@
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
-#include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
@@ -30,7 +29,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <iterator>
 #include <limits>
 #include <utility>
@@ -380,80 +378,6 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
     EXPECT_FALSE(history.canUndo());
 }
 
-/// The Phase and Slope choices start their second options at one x and keep room for every option's whole text.
-TEST(FullBandPanel, PhaseAndSlopeChoicesLineTheirOptionsUpInColumns)
-{
-    ImageControlProcessor processor;
-    processor.getEditorState().setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
-    ImageControlEditor editor(processor);
-    MeterDisplayTestAccess access(editor);
-    access.disableDisplayCallbacks();
-    const auto* phase = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Phase"));
-    const auto* slope = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Slope"));
-    ASSERT_NE(phase, nullptr);
-    ASSERT_NE(slope, nullptr);
-    EXPECT_EQ(phase->getX(), slope->getX());
-    EXPECT_EQ(phase->option(1).getX(), slope->option(1).getX());
-    for (const auto* choice : {phase, slope}) {
-        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
-            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option));
-            EXPECT_TRUE(choice->getLocalBounds().contains(choice->option(option).getBounds()));
-        }
-    }
-}
-
-/// The Phase and Slope choices sit in the open panel with stable ids, edit their parameters with undo and redo,
-/// and Slope is dimmed while linear-phase mode leaves it without effect, yet stays selectable.
-TEST(FullBandPanel, PhaseAndSlopeChoicesEditTheirParametersAndDimSlopeInLinearMode)
-{
-    ImageControlProcessor processor;
-    processor.getEditorState().setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
-    ImageControlEditor editor(processor);
-    MeterDisplayTestAccess access(editor);
-    access.disableDisplayCallbacks();
-    auto& history = processor.getHistory();
-    auto* phase = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Phase"));
-    auto* slope = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Slope"));
-    ASSERT_NE(phase, nullptr);
-    ASSERT_NE(slope, nullptr);
-    EXPECT_EQ(phase->getComponentID(), PHASE_ID);
-    EXPECT_EQ(slope->getComponentID(), SLOPE_ID);
-    EXPECT_TRUE(phase->isVisible());
-    EXPECT_FALSE(phase->getBounds().isEmpty());
-    EXPECT_EQ(phase->selectedIndex(), 0U);
-    EXPECT_EQ(phase->option(0).getButtonText(), "Linear");
-    EXPECT_EQ(phase->option(1).getButtonText(), "Minimum");
-    access.refresh(0.0);
-    EXPECT_LT(slope->getAlpha(), 1.0F);
-
-    slope->setSelectedIndex(1, juce::sendNotificationSync);
-    EXPECT_FLOAT_EQ(parameterValue(processor, SLOPE_ID), 1.0F);
-    phase->setSelectedIndex(1, juce::sendNotificationSync);
-    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 1.0F);
-    access.refresh(0.0);
-    EXPECT_FLOAT_EQ(slope->getAlpha(), 1.0F);
-
-    ASSERT_TRUE(history.undo());
-    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 0.0F);
-    EXPECT_EQ(phase->selectedIndex(), 0U);
-    access.refresh(0.0);
-    EXPECT_LT(slope->getAlpha(), 1.0F);
-    ASSERT_TRUE(history.redo());
-    EXPECT_FLOAT_EQ(parameterValue(processor, PHASE_ID), 1.0F);
-
-    // Host changes move the choice without entering local history.
-    ASSERT_TRUE(history.undo());
-    ASSERT_TRUE(history.undo());
-    setParameterInGesture(*processor.getParameters().getParameter(PHASE_ID), 1.0F);
-    EXPECT_EQ(phase->selectedIndex(), 1U);
-    EXPECT_FALSE(history.canUndo());
-
-    // Collapsing the panel hides the choices with the rest of the panel.
-    clickChevron(editor);
-    EXPECT_FALSE(phase->isVisible());
-    EXPECT_FALSE(slope->isVisible());
-}
-
 TEST(FullBandPanel, HistoryLaneAndCorrelationAppearOnlyWhenTheyFit)
 {
     ImageControlProcessor processor;
@@ -511,7 +435,7 @@ TEST(FullBandPanel, SettingsAndOlderStatesControlThePersistedVisibility)
     restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     EXPECT_FALSE(booleanSetting(state, SHOW_FULL_BAND_PANEL_PROPERTY));
 
-    SettingsPanel settings(state);
+    SettingsPanel settings(restored.getParameters(), restored.getHistory(), state);
     auto* toggle = buttonWithText(settings, "Show full band controls");
     ASSERT_NE(toggle, nullptr);
     toggle->setToggleState(true, juce::sendNotificationSync);

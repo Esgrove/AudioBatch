@@ -72,7 +72,7 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
             {
                 plugin_shared::PluginLookAndFeel lookAndFeel;
                 lookAndFeel.applyTheme();
-                SettingsPanel panel(state);
+                SettingsPanel panel(processor.getParameters(), processor.getHistory(), state);
                 panel.setLookAndFeel(&lookAndFeel);
                 plugin_shared::refreshTheme(panel);
                 // The panel has no editor around it to scale it, so the picture is magnified instead.

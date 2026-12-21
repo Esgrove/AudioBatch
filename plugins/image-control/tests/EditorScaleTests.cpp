@@ -240,7 +240,7 @@ TEST(EditorScale, SettingsChoiceSelectsAndSetsTheScale)
     auto& state = processor.getEditorState();
     ImageControlEditor editor(processor);
     MeterDisplayTestAccess access(editor);
-    const SettingsPanel panel(state);
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), state);
     auto* choice = settingsControl<plugin_shared::RadioChoice>(panel, EDITOR_SCALE_PROPERTY);
     ASSERT_NE(choice, nullptr);
     ASSERT_EQ(choice->optionCount(), EDITOR_SCALES.size());

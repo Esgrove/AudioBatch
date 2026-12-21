@@ -1,5 +1,6 @@
-/// Declares SettingsPanel, the bounded, scrollable display preferences panel.
-/// Controls bind only to editor settings and never change sound parameters or presets.
+/// Declares SettingsPanel, the bounded, scrollable settings panel.
+/// Its Processing section edits the crossover phase and slope parameters with undo.
+/// Every other control binds only to editor settings and never changes sound parameters or presets.
 
 #pragma once
 
@@ -8,18 +9,30 @@
 #include "shared/ui/SettingsControls.h"
 #include "ui/KeyboardShortcutsPanel.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <optional>
 
+namespace esgrove::plugin_shared
+{
+class ParameterHistory;
+}  // namespace esgrove::plugin_shared
+
 namespace esgrove::image_control
 {
-/// Groups appearance, stereo display mapping, correlation, and display behavior without sound parameters.
+/// Groups the crossover processing choices, appearance, stereo display mapping, correlation, display behavior,
+/// and the interface settings. The APVTS and the processor-owned history outlive the panel.
 /// The caller owns the message-thread editor state for the lifetime of the panel.
 class SettingsPanel final : public juce::Component, private juce::FocusChangeListener, private juce::ValueTree::Listener
 {
 public:
-    explicit SettingsPanel(juce::ValueTree& editorState, std::optional<int> maximumHeight = std::nullopt);
+    SettingsPanel(
+        juce::AudioProcessorValueTreeState& parameters,
+        plugin_shared::ParameterHistory& history,
+        juce::ValueTree& editorState,
+        std::optional<int> maximumHeight = std::nullopt
+    );
 
     ~SettingsPanel() override;
 
@@ -31,6 +44,7 @@ public:
     [[nodiscard]] int getNaturalHeight() const;
 
     void resetDisplayAppearance();
+    void setSlopeActive(bool active);
     void showKeyboardShortcuts();
     void showPreferences();
 
@@ -52,6 +66,8 @@ private:
     juce::Component content;
     /// Scrollable viewport containing the preference controls.
     juce::Viewport viewport;
+    /// Phase and slope of the crossovers, bound to their parameters with undo. A child of the content.
+    plugin_shared::ProcessingSettings processingSettings;
     /// Theme, editor scale, and meter range, which MS Control's settings show too. A child of the content.
     plugin_shared::InterfaceSettings interfaceSettings;
 

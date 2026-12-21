@@ -66,7 +66,7 @@ constexpr std::array SHORTCUTS {
     Shortcut {.identifier = "delta", .action = "Toggle Delta audition", .keys = DELTA_KEYS},
     Shortcut {.identifier = "solo", .action = "Solo band under pointer", .keys = "S"},
     Shortcut {.identifier = "focus", .action = "Next / previous control", .keys = "Tab / Shift+Tab"},
-    Shortcut {.identifier = "settings", .action = "Display settings", .keys = SETTINGS_KEYS},
+    Shortcut {.identifier = "settings", .action = "Settings", .keys = SETTINGS_KEYS},
     Shortcut {.identifier = "help", .action = "Keyboard shortcuts", .keys = "F1"},
     Shortcut {.identifier = "close", .action = "Back / close Settings", .keys = "Escape"},
     Shortcut {.identifier = "divider", .action = "Resize focused divider", .keys = "Up / Down (Shift: fine)"},

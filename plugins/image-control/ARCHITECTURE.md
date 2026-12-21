@@ -798,7 +798,11 @@ Up/Down uses the slider's ordinary fine/coarse nudge path.
 Wheel input over the focused numeric editor uses the slider's wheel accumulation and Shift steps,
 with the same host and history gestures.
 It retains numeric editing after a changed value. Substep and clamped events preserve the uncommitted text.
-`SettingsPanel` uses natural content height up to the editor's available bottom edge,
+`SettingsPanel` opens with the shared `ProcessingSettings` section,
+whose Phase and Slope choices bind through `HistoryChoiceAttachment`, so a selection is an undoable sound edit,
+and Slope is dimmed while linear-phase mode leaves it without effect.
+Every other control of the panel edits only the editor state.
+It uses natural content height up to the editor's available bottom edge,
 bounds any remaining scrolling content to that space, keeps focused controls visible,
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
 Choices with two or three options are `RadioChoice` rows of radio buttons, so every option stays visible.

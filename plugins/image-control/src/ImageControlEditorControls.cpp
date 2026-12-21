@@ -77,7 +77,7 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
 void ImageControlEditor::configureHeaderIcons()
 {
     settingsButton.setComponentID("display-settings");
-    settingsButton.setTitle("Display settings");
+    settingsButton.setTitle("Settings");
     settingsButton.setDescription("Open display settings and controls help");
     settingsButton.setWantsKeyboardFocus(true);
     plugin_shared::configureSettingsButton(settingsButton);

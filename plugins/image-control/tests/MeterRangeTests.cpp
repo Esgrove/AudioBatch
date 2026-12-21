@@ -324,7 +324,7 @@ TEST(MeterRange, SettingsChoicesSelectAndShowTheRange)
 {
     ImageControlProcessor processor;
     auto& state = processor.getEditorState();
-    SettingsPanel settings(state);
+    SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     auto* bottom = settingsControl<juce::ComboBox>(settings, plugin_shared::METER_MIN_DB_PROPERTY);
     auto* top = settingsControl<juce::ComboBox>(settings, plugin_shared::METER_MAX_DB_PROPERTY);
     ASSERT_NE(bottom, nullptr);

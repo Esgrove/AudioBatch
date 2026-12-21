@@ -289,7 +289,7 @@ TEST(StereoHistoryEditor, SettingsChooseTheReadingsOfEveryLaneAndOlderStatesPlot
         lanes.push_back(lane);
     }
 
-    SettingsPanel settings(state);
+    SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     auto* choice = settingsControl<plugin_shared::RadioChoice>(settings, HISTORY_TRACES_PROPERTY);
     ASSERT_NE(choice, nullptr);
     ASSERT_EQ(choice->optionCount(), 3U);
@@ -468,7 +468,7 @@ TEST(StereoHistoryEditor, SettingsBindVisibilityAndSpanAndTheAppearanceResetRest
 {
     ImageControlProcessor processor;
     auto& state = processor.getEditorState();
-    SettingsPanel settings(state);
+    SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     auto* show = buttonWithText(settings, "Show correlation and width history");
     auto* span = settingsControl<juce::ComboBox>(settings, HISTORY_SECONDS_PROPERTY);
     ASSERT_NE(show, nullptr);

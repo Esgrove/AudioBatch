@@ -274,7 +274,7 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     ImageControlEditor editor(processor);
     ImageControlEditorTestAccess access(editor);
     access.disableDisplayCallbacks();
-    const SettingsPanel settings(state);
+    const SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     juce::ToggleButton* toggle = nullptr;
     SpatialSpectrogramView* view = nullptr;
     juce::Component* disclosure = nullptr;
@@ -562,7 +562,7 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
     const auto anchor = editor.getLocalArea(opener, opener->getLocalBounds());
     const int exactFitHeight = anchor.getBottom() + border * 2 + naturalHeight;
     int previousHeight = 0;
-    for (const int height : {600, 680, exactFitHeight - 1, exactFitHeight, 1100, 600, 1100}) {
+    for (const int height : {600, 680, exactFitHeight - 1, exactFitHeight, 1200, 600, 1200}) {
         SCOPED_TRACE(height);
         editor.setSize(editor.getWidth(), height);
         const auto currentAnchor = editor.getLocalArea(opener, opener->getLocalBounds());
@@ -578,7 +578,7 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
         if (height == 680) {
             EXPECT_GT(panel->getHeight(), previousHeight);
         }
-        if (height == 1100) {
+        if (height == 1200) {
             EXPECT_GT(panel->getHeight(), 640);
             EXPECT_EQ(content->getWidth(), viewport->getWidth());
         }
@@ -594,7 +594,7 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
     panel->showPreferences();
     EXPECT_TRUE(viewport->isVisible());
     EXPECT_TRUE(viewport->getVerticalScrollBar().isVisible());
-    editor.setSize(editor.getWidth(), 1100);
+    editor.setSize(editor.getWidth(), 1200);
     EXPECT_EQ(panel->getHeight(), naturalHeight);
     EXPECT_FALSE(viewport->getVerticalScrollBar().isVisible());
     EXPECT_EQ(childOfType<juce::CallOutBox>(editor), callout);
@@ -799,7 +799,7 @@ TEST(ImageControlEditor, CompactCorrelationRowKeepsExpandedHeightAndAlignsWithSt
     const ImageControlEditor editor(processor);
     const int withCorrelation = editor.getHeight();
     EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 900);
-    const SettingsPanel settings(state);
+    const SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     auto* show = buttonWithText(settings, "Show band correlation");
     ASSERT_NE(show, nullptr);
     auto* post = buttonWithText(editor, "Post");
@@ -847,7 +847,7 @@ TEST(ImageControlEditor, SmoothCorrelationNumbersPropagatesToEveryMeterAndRestor
         ImageControlEditor editor(processor);
         editor.addToDesktop(0);
         editor.setVisible(true);
-        const SettingsPanel settings(state);
+        const SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
         auto* smooth = buttonWithText(settings, "Smooth correlation numbers");
         auto* post = buttonWithText(editor, "Post");
         ASSERT_NE(smooth, nullptr);

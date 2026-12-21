@@ -130,7 +130,7 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
 {
     ImageControlProcessor processor;
     auto& state = processor.getEditorState();
-    SettingsPanel panel(state, 300);
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), state, 300);
     const std::array ids {
         PERSISTENCE_PROPERTY,
         CONTRAST_PROPERTY,
@@ -215,7 +215,7 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
 TEST(SettingsPanel, AppearanceChoicesLineTheirOptionsUpInColumns)
 {
     ImageControlProcessor processor;
-    const SettingsPanel panel(processor.getEditorState());
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     std::vector<int> secondColumns;
     for (const auto* property : {PHASE_COLOURS_PROPERTY, MEL_SCALE_PROPERTY, SOLID_RENDERING_PROPERTY}) {
         SCOPED_TRACE(property);
@@ -271,7 +271,7 @@ TEST(SettingsPanel, PercentageReadoutsKeepPercentAdjacentToNumber)
 {
     ImageControlProcessor processor;
     plugin_shared::PluginLookAndFeel lookAndFeel;
-    SettingsPanel panel(processor.getEditorState());
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     panel.setLookAndFeel(&lookAndFeel);
     auto* slider = settingsControl<plugin_shared::ControlSlider>(panel, CONTRAST_PROPERTY);
     ASSERT_NE(slider, nullptr);
@@ -290,7 +290,7 @@ TEST(SettingsPanel, PercentageReadoutsKeepPercentAdjacentToNumber)
 TEST(SettingsPanel, NumericEntryIsFiniteFullTokenAndPreservesInvalidValues)
 {
     ImageControlProcessor processor;
-    const SettingsPanel panel(processor.getEditorState());
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     const std::array settings {
         std::pair<const char*, const char*> {PERSISTENCE_PROPERTY, "s"},
         std::pair<const char*, const char*> {CONTRAST_PROPERTY, "%"},
@@ -368,7 +368,7 @@ TEST(SettingsPanel, AppearanceResetLeavesSoundVisibilityLayoutLinksAndStoppedAna
     state.setProperty(BAND_SECTION_HEIGHT_PROPERTY, 310, nullptr);
     auto& gain = *processor.getParameters().getParameter(midGainParameterId(0));
     gain.setValueNotifyingHost(gain.convertTo0to1(-7.0F));
-    const SettingsPanel panel(state);
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), state);
     auto* reset = settingsControl<juce::TextButton>(panel, "resetDisplayAppearance");
     ASSERT_NE(reset, nullptr);
     reset->onClick();
@@ -401,7 +401,9 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
     ImageControlProcessor processor;
     for (const int maximumHeight : {1, 180, 320, 640, 2000}) {
         SCOPED_TRACE(maximumHeight);
-        const SettingsPanel panel(processor.getEditorState(), maximumHeight);
+        const SettingsPanel panel(
+            processor.getParameters(), processor.getHistory(), processor.getEditorState(), maximumHeight
+        );
         EXPECT_LE(panel.getHeight(), maximumHeight);
         auto* viewport = childOfType<juce::Viewport>(panel);
         ASSERT_NE(viewport, nullptr);
@@ -455,7 +457,7 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
 TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
 {
     ImageControlProcessor processor;
-    const SettingsPanel panel(processor.getEditorState());
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
     ASSERT_NE(buildInfo, nullptr);
     const auto text = buildInfo->getText();
@@ -473,7 +475,7 @@ TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
 TEST(SettingsPanel, ResizeUsesFullWidthAndOnlyScrollsBelowNaturalHeight)
 {
     ImageControlProcessor processor;
-    SettingsPanel panel(processor.getEditorState(), 240);
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState(), 240);
     auto* viewport = settingsControl<juce::Viewport>(panel, "displaySettingsViewport");
     ASSERT_NE(viewport, nullptr);
     auto* content = viewport->getViewedComponent();
@@ -500,7 +502,7 @@ TEST(SettingsPanel, KeyboardShortcutsFooterEntersNestedViewAndReturnsWithoutChan
 {
     ImageControlProcessor processor;
     auto& state = processor.getEditorState();
-    const SettingsPanel panel(state, 300);
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), state, 300);
     auto* shortcuts = settingsControl<juce::TextButton>(panel, "showKeyboardShortcuts");
     auto* back = settingsControl<juce::TextButton>(panel, "keyboardShortcutsBack");
     auto* reference = settingsControl<juce::Component>(panel, "keyboardShortcuts");
@@ -551,7 +553,7 @@ TEST(SettingsPanel, KeyboardShortcutsFooterEntersNestedViewAndReturnsWithoutChan
 TEST(SettingsPanel, SubmenuBackKeysLeavePreferenceDismissalToOwner)
 {
     ImageControlProcessor processor;
-    SettingsPanel panel(processor.getEditorState(), 300);
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState(), 300);
     auto* reference = settingsControl<juce::Component>(panel, "keyboardShortcuts");
     auto* viewport = settingsControl<juce::Viewport>(panel, "displaySettingsViewport");
     ASSERT_NE(reference, nullptr);
@@ -577,7 +579,7 @@ TEST(SettingsPanel, SubmenuBackKeysLeavePreferenceDismissalToOwner)
 TEST(SettingsPanel, DisplayOnlyGroupsHaveReadableTypographyAndFullAccessibleControlTitles)
 {
     ImageControlProcessor processor;
-    const SettingsPanel panel(processor.getEditorState());
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     EXPECT_EQ(settingsControl<juce::Label>(panel, "displaySettingsTitle"), nullptr);
     EXPECT_EQ(settingsControl<juce::Label>(panel, "displaySettingsDescription"), nullptr);
     const auto* viewport = childOfType<juce::Viewport>(panel);
@@ -600,9 +602,6 @@ TEST(SettingsPanel, DisplayOnlyGroupsHaveReadableTypographyAndFullAccessibleCont
         EXPECT_EQ(heading->getJustificationType(), juce::Justification(juce::Justification::centredLeft));
         EXPECT_GE(static_cast<float>(heading->getHeight()), heading->getFont().getHeight());
         EXPECT_GT(heading->getY(), previousY);
-        if (previousY == 0) {
-            EXPECT_EQ(heading->getY(), 4);
-        }
         int firstRowY = content->getHeight();
         int previousBottom = 0;
         for (const auto* child : content->getChildren()) {
@@ -634,7 +633,7 @@ TEST(SettingsPanel, DisplayOnlyGroupsHaveReadableTypographyAndFullAccessibleCont
 TEST(SettingsPanel, SubmenuResizePreservesPreferenceScrollAndControlLifetime)
 {
     ImageControlProcessor processor;
-    SettingsPanel panel(processor.getEditorState(), 300);
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState(), 300);
     auto* viewport = settingsControl<juce::Viewport>(panel, "displaySettingsViewport");
     auto* shortcuts = settingsControl<juce::TextButton>(panel, "showKeyboardShortcuts");
     auto* reference = settingsControl<juce::Component>(panel, "keyboardShortcuts");
@@ -660,7 +659,7 @@ TEST(SettingsPanel, SubmenuResizePreservesPreferenceScrollAndControlLifetime)
 TEST(SettingsPanel, FocusedControlsScrollIntoView)
 {
     ImageControlProcessor processor;
-    SettingsPanel panel(processor.getEditorState(), 240);
+    SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState(), 240);
     panel.addToDesktop(0);
     panel.setVisible(true);
     panel.toFront(true);
@@ -743,7 +742,7 @@ TEST(SettingsPanel, PanMidpointPushesTheEdgeWithoutRecursiveNotifications)
     auto& state = processor.getEditorState();
     state.setProperty(PAN_MIDPOINT_PROPERTY, MIN_PAN_MIDPOINT_DB, nullptr);
     state.setProperty(PAN_EDGE_PROPERTY, MIN_PAN_EDGE_DB, nullptr);
-    const SettingsPanel panel(state);
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), state);
     auto* midpoint = settingsControl<juce::Slider>(panel, PAN_MIDPOINT_PROPERTY);
     auto* edge = settingsControl<juce::Slider>(panel, PAN_EDGE_PROPERTY);
     ASSERT_NE(midpoint, nullptr);
@@ -781,7 +780,7 @@ TEST(SettingsPanel, PanEdgePushesTheMidpointAndSavesTheCoupledValues)
     state.setProperty(PAN_MIDPOINT_PROPERTY, MAX_PAN_MIDPOINT_DB, nullptr);
     state.setProperty(PAN_EDGE_PROPERTY, MAX_PAN_EDGE_DB, nullptr);
     {
-        const SettingsPanel panel(state);
+        const SettingsPanel panel(processor.getParameters(), processor.getHistory(), state);
         auto* midpoint = settingsControl<juce::Slider>(panel, PAN_MIDPOINT_PROPERTY);
         auto* edge = settingsControl<juce::Slider>(panel, PAN_EDGE_PROPERTY);
         ASSERT_NE(midpoint, nullptr);
@@ -807,7 +806,7 @@ TEST(SettingsPanel, PanEdgePushesTheMidpointAndSavesTheCoupledValues)
     processor.getStateInformation(saved);
     ImageControlProcessor restored;
     restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
-    const SettingsPanel reopened(restored.getEditorState());
+    const SettingsPanel reopened(restored.getParameters(), restored.getHistory(), restored.getEditorState());
     auto* midpoint = settingsControl<juce::Slider>(reopened, PAN_MIDPOINT_PROPERTY);
     auto* edge = settingsControl<juce::Slider>(reopened, PAN_EDGE_PROPERTY);
     ASSERT_NE(midpoint, nullptr);
@@ -1028,7 +1027,7 @@ TEST(SettingsPanel, SmoothCorrelationNumbersDefaultsOnAndBindsBothDirections)
     ImageControlProcessor processor;
     auto& state = processor.getEditorState();
     EXPECT_TRUE(static_cast<bool>(state.getProperty(SMOOTH_CORRELATION_READOUT_PROPERTY)));
-    const SettingsPanel settings(state);
+    const SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
     auto* smooth = buttonWithText(settings, "Smooth correlation numbers");
     ASSERT_NE(smooth, nullptr);
     EXPECT_TRUE(smooth->getToggleState());

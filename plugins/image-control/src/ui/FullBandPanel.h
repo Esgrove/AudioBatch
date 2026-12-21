@@ -1,6 +1,6 @@
-/// Declares FullBandPanel, the collapsible right-side inspector for the full-band Mid, Side, and Width stage
-/// and the phase mode and slope of the crossovers,
-/// with the shared Mid and Side peak meters of the final output and their dB scale.
+/// Declares FullBandPanel,
+/// the collapsible right-side inspector for the full-band Mid, Side, and Width stage with the shared Mid
+/// and Side peak meters of the final output and their dB scale.
 /// Collapsed, the panel is a narrow rail with a chevron and two small live peak meters on a shared scale.
 
 #pragma once
@@ -10,7 +10,6 @@
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
-#include "shared/ui/RadioChoice.h"
 #include "ui/BandStrip.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -36,11 +35,10 @@ namespace esgrove::image_control
 constexpr int FULL_BAND_PANEL_WIDTH {260};
 /// Width of the collapsed full-band rail, which fits two captioned meters around a numbered scale, in pixels.
 constexpr int FULL_BAND_RAIL_WIDTH {44};
-/// Smallest height that fits the panel's title, captioned sliders and choices, and peak meters with their scale,
+/// Smallest height that fits the panel's title, captioned sliders, and peak meters with their scale,
 /// in pixels.
-constexpr int FULL_BAND_PANEL_MIN_HEIGHT {310};
+constexpr int FULL_BAND_PANEL_MIN_HEIGHT {230};
 /// The full-band inspector: captioned Mid, Side, and Width sliders laid out as in the band strips,
-/// the captioned Phase and Slope choices of the crossovers, with Slope dimmed while it has no effect,
 /// Mid and Side peak meters of the final output on a shared scale,
 /// a full-band correlation meter, and a full-band history lane when the remaining height fits it.
 /// Sliders attach through HistorySliderAttachment, so local edits create undo entries outside host automation.
@@ -72,7 +70,6 @@ public:
     void setExpanded(bool expanded);
     void setHistoryTraces(HistoryTraces traces);
     void setMeterRange(plugin_shared::MeterRange range);
-    void setSlopeActive(bool active);
     void setSmoothedReadout(bool smoothed);
     void setToggleCallback(std::function<void()> callback);
 
@@ -96,10 +93,6 @@ private:
     juce::Label sideLabel;
     /// Width slider caption.
     juce::Label widthLabel;
-    /// Phase choice caption.
-    juce::Label phaseLabel;
-    /// Slope choice caption.
-    juce::Label slopeLabel;
 
     /// Full-band Mid gain.
     plugin_shared::ControlSlider midSlider;
@@ -107,11 +100,6 @@ private:
     plugin_shared::ControlSlider sideSlider;
     /// Full-band Width.
     plugin_shared::ControlSlider widthSlider;
-
-    /// Selects linear-phase or minimum-phase crossovers.
-    plugin_shared::RadioChoice phaseChoice {{"Linear", "Minimum"}};
-    /// Selects the slope of the minimum-phase crossovers.
-    plugin_shared::RadioChoice slopeChoice {{"24 dB/oct", "48 dB/oct"}};
 
     /// Mid peak of the final output in the open panel.
     plugin_shared::PeakMeter midMeter;
@@ -136,10 +124,6 @@ private:
     std::unique_ptr<plugin_shared::HistorySliderAttachment> sideAttachment;
     /// Binds the Width slider to its parameter, destroyed before the slider.
     std::unique_ptr<plugin_shared::HistorySliderAttachment> widthAttachment;
-    /// Binds the Phase choice to its parameter, destroyed before the choice.
-    std::unique_ptr<plugin_shared::HistoryChoiceAttachment> phaseAttachment;
-    /// Binds the Slope choice to its parameter, destroyed before the choice.
-    std::unique_ptr<plugin_shared::HistoryChoiceAttachment> slopeAttachment;
 
     /// Whether the panel is open rather than a rail.
     bool open {false};

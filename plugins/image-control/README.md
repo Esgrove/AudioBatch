@@ -47,7 +47,7 @@ with small chevrons beside the label and at the right.
 The same visibility choices are available in Settings.
 The band controls' chevron switches between full strips and a compact Mid/Side/Width/Pan value row.
 Compact controls give their space to the spectrogram without resizing its window or changing sound settings.
-`Editor scale` in Display settings enlarges every control and the window together,
+`Editor scale` in Settings enlarges every control and the window together,
 and the host project keeps the scale and the window size.
 
 A and B hold independently editable sound settings, with a copy action for the other slot.
@@ -91,9 +91,9 @@ Text fields keep their own editing shortcuts instead of triggering plugin-wide c
 | Action | Shortcut |
 | --- | --- |
 | Focus next / previous control | Tab / Shift+Tab |
-| Open Display settings | Cmd+comma (macOS) / Ctrl+comma (Windows) |
+| Open Settings | Cmd+comma (macOS) / Ctrl+comma (Windows) |
 | Open the Keyboard shortcuts submenu | F1 or Keyboard shortcuts in Settings |
-| Return from shortcuts / dismiss Display settings / cancel a preset dialog | Escape |
+| Return from shortcuts / dismiss Settings / cancel a preset dialog | Escape |
 | Resize with the divider focused | Up / Down, 8 pixels per press |
 | Resize the divider finely | Shift+Up / Shift+Down, 1 pixel per press |
 
@@ -130,7 +130,7 @@ Mid gain edits follow the band's Link setting, while Side gain edits leave Mid u
 
 ## Processing and transparency
 
-`Phase` in the full-band panel chooses the crossovers.
+`Phase` in the Processing section of Settings chooses the crossovers.
 Linear, the default, splits the signal with linear-phase crossovers into complementary bands
 that sum back to the delayed input.
 At neutral settings the output is the input delayed by the plugin latency, bit for bit.
@@ -207,28 +207,27 @@ Readings also clear when processing stops, the meters are hidden, or no new call
 The coloured marker shows the live reading, a yellow highlight shows its smoothed trend,
 and a soft trail fills the recently observed range, fading its older portions within the same persistence window.
 The number and accessible value follow the smoothed trend by default.
-Turn off `Smooth correlation numbers` in Display settings for live numbers without resetting meter history.
+Turn off `Smooth correlation numbers` in Settings for live numbers without resetting meter history.
 `Persistence` controls both trend smoothing and the range duration, as well as the spectrogram fade.
-`Show band correlation` in Display settings controls the row independently of spectrogram visibility.
+`Show band correlation` in Settings controls the row independently of spectrogram visibility.
 
 The optional History lanes below the correlation row plot each band's recent correlation in yellow, from -1 to +1,
 and its measured Side to Mid width in blue, from mono at 0 to twice as wide as Mid at 2,
 with the newest reading at the right edge and the latest values in each lane's header.
 Wider readings sit on the top edge with a marker, and silence leaves gaps.
 Open them with the `History` handle at the right above the band controls,
-or `Show correlation and width history` in Display settings.
+or `Show correlation and width history` in Settings.
 `History span` selects 5, 10, 30, or 60 seconds, and `History shows` plots correlation, width, or both.
 The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
 
 The full-band panel on the right holds the full-band Mid, Side, and Width sliders,
-the Phase and Slope choices,
 peak meters of the final output with Mid in blue and Side in green on a numbered -48 to +6 dBFS scale,
 the full-band correlation, and the full-band history when the window is tall enough.
 The bars rise instantly and fall at 24 dB per second,
 while a thin marker holds the recent peak for a second and then falls at 12 dB per second.
 Each readout keeps the highest peak, highlighted above 0 dBFS, until you click it.
 Closed, the panel is a narrow rail with a chevron and live M and S peak meters around the same scale.
-Open it with the chevron or `Show full band controls` in Display settings.
+Open it with the chevron or `Show full band controls` in Settings.
 It takes its width from the spectrogram and band strips, widening only a window narrower than its new minimum.
 
 ## Build and install

@@ -4,6 +4,9 @@
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
+#include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/ParameterSupport.h"
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/SettingsControls.h"
 #include "ui/SettingsPanel.h"
@@ -42,7 +45,15 @@ void ImageControlEditor::openSettings()
         settingsCallout->dismiss();
         return;
     }
-    settingsPanel = std::make_unique<SettingsPanel>(imageControlProcessor.getEditorState());
+    settingsPanel = std::make_unique<SettingsPanel>(
+        imageControlProcessor.getParameters(),
+        imageControlProcessor.getHistory(),
+        imageControlProcessor.getEditorState()
+    );
+    settingsPanel->setSlopeActive(
+        plugin_shared::phaseModeFromValue(imageControlProcessor.getParameters().getRawParameterValue(PHASE_ID)->load())
+        == plugin_shared::PhaseMode::minimum
+    );
     const juce::Component::SafePointer<ImageControlEditor> safeThis(this);
     const auto placement
         = getPeer() != nullptr ? plugin_shared::OVERLAY_PLACEMENT : plugin_shared::OverlayPlacement::child;

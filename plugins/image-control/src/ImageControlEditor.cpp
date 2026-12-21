@@ -168,7 +168,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         = std::make_unique<plugin_shared::HistoryButtonAttachment>(parameters, MONO_ID, monoButton, owner.getHistory());
     content.addAndMakeVisible(monoButton);
 
-    settingsButton.setTooltip("Display settings and controls help (" + shortcutModifier + "+comma, F1 for help)");
+    settingsButton.setTooltip("Settings and controls help (" + shortcutModifier + "+comma, F1 for help)");
     settingsButton.onClick = [this] { openSettings(); };
     content.addAndMakeVisible(settingsButton);
 
@@ -497,7 +497,9 @@ void ImageControlEditor::applyViewSettings()
         .phase = phase,
         .slope = plugin_shared::crossoverSlopeFromValue(parameters.getRawParameterValue(SLOPE_ID)->load()),
     });
-    fullBandPanel->setSlopeActive(phase == plugin_shared::PhaseMode::minimum);
+    if (settingsPanel != nullptr) {
+        settingsPanel->setSlopeActive(phase == plugin_shared::PhaseMode::minimum);
+    }
     if (!juce::exactlyEqual(analysisSettings.sampleRate, effectiveSampleRate)) {
         analysisSettings.sampleRate = effectiveSampleRate;
         analysisSettingsDirty = true;

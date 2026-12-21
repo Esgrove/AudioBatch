@@ -16,6 +16,7 @@
 #include <iterator>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace esgrove::image_control
 {
@@ -33,6 +34,28 @@ constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
 /// History trace selections in the order of the History shows options.
 constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
+
+/// Returns the Phase and Slope choices of the crossovers for the Processing section.
+std::vector<plugin_shared::ProcessingChoice> crossoverChoices()
+{
+    return {
+        {
+            .parameterId = PHASE_ID,
+            .caption = "Phase",
+            .title = "Crossover Phase",
+            .options = {"Linear", "Minimum"},
+            .tooltip = "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
+                       "Minimum-phase crossovers have no latency and shift the phase around each crossover",
+        },
+        {
+            .parameterId = SLOPE_ID,
+            .caption = "Slope",
+            .title = "Crossover Slope",
+            .options = {"24 dB/oct", "48 dB/oct"},
+            .tooltip = "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave",
+        },
+    };
+}
 
 /// Accepts a finite, full numeric token and at most one matching optional suffix.
 /// Returning the current value prevents malformed edits from silently becoming zero or a partial number.
@@ -76,14 +99,20 @@ void configureChoice(plugin_shared::RadioChoice& choice, juce::ValueTree& state,
 }  // namespace
 
 /// Creates message-thread setting bindings and caps the visible height without clipping any controls.
-SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<int> maximumHeight) :
+SettingsPanel::SettingsPanel(
+    juce::AudioProcessorValueTreeState& parameters,
+    plugin_shared::ParameterHistory& history,
+    juce::ValueTree& editorState,
+    const std::optional<int> maximumHeight
+) :
     state(editorState),
+    processingSettings(parameters, history, crossoverChoices()),
     interfaceSettings(editorState)
 {
-    plugin_shared::identifySettingsControl(*this, "displaySettings", "Display settings");
+    plugin_shared::identifySettingsControl(*this, "displaySettings", "Settings");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
-    plugin_shared::identifySettingsControl(content, "displaySettingsContent", "Display preferences");
-    plugin_shared::identifySettingsControl(viewport, "displaySettingsViewport", "Scrollable display settings");
+    plugin_shared::identifySettingsControl(content, "displaySettingsContent", "Preferences");
+    plugin_shared::identifySettingsControl(viewport, "displaySettingsViewport", "Scrollable settings");
     viewport.setViewedComponent(&content, false);
     viewport.setScrollBarsShown(true, false);
     viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
@@ -305,10 +334,12 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     plugin_shared::configureBuildInfoLabel(
         buildInfoLabel, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT
     );
+    content.addAndMakeVisible(processingSettings);
     content.addAndMakeVisible(interfaceSettings);
+    setSlopeActive(false);
     content.addAndMakeVisible(buildInfoLabel);
 
-    plugin_shared::identifySettingsControl(backButton, "keyboardShortcutsBack", "Back to Display Settings");
+    plugin_shared::identifySettingsControl(backButton, "keyboardShortcutsBack", "Back to Settings");
     backButton.onClick = [this] { showPreferences(); };
     addChildComponent(backButton);
     addChildComponent(shortcutsPanel);
@@ -444,6 +475,13 @@ void SettingsPanel::syncChoices()
     }
 }
 
+/// Dims the Slope choice while linear-phase mode leaves the slope without effect.
+/// The choice stays editable, so a slope can be chosen before switching to minimum-phase mode.
+void SettingsPanel::setSlopeActive(const bool active)
+{
+    processingSettings.setChoiceActive(SLOPE_ID, active);
+}
+
 /// State callbacks are message-thread-only, matching the processor's live editor-tree ownership contract.
 void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const juce::Identifier& property)
 {
@@ -496,6 +534,7 @@ void SettingsPanel::layoutPreferences(const int width)
         heading.setBounds(takeRow(plugin_shared::SETTINGS_SECTION_HEIGHT));
         nextY += plugin_shared::SETTINGS_SECTION_BOTTOM_GAP;
     };
+    processingSettings.setBounds(takeRow(processingSettings.naturalHeight()));
     placeHeading(appearanceLabel);
     for (const auto& [label, choice] :
          std::array {

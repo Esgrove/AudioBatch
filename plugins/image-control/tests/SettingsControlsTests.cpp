@@ -13,6 +13,7 @@
 #include "tests/CompactBandTestSupport.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
+#include "tests/ViewInteractionTestSupport.h"
 #include "ui/SettingsPanel.h"
 
 #include <gtest/gtest.h>
@@ -29,7 +30,7 @@ namespace esgrove::image_control::test
 TEST(SettingsControls, InterfaceSectionHoldsThemeScaleAndMeterRangeInRows)
 {
     ImageControlProcessor processor;
-    const SettingsPanel panel(processor.getEditorState());
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
     const auto* heading = settingsControl<juce::Label>(panel, "interfaceSection");
     auto* theme = settingsControl<plugin_shared::RadioChoice>(panel, "theme");
     auto* scale = settingsControl<plugin_shared::RadioChoice>(panel, EDITOR_SCALE_PROPERTY);
@@ -131,5 +132,116 @@ TEST(SettingsControls, EditorOpensTheSharedCalloutWithTheInterfaceSection)
     const auto* heading = editingControl(*callout, "interfaceSection");
     ASSERT_NE(heading, nullptr);
     EXPECT_NE(dynamic_cast<plugin_shared::InterfaceSettings*>(heading->getParentComponent()), nullptr);
+}
+
+/// The Processing section opens the settings with the Phase and Slope choices of the crossovers,
+/// whose options line up in columns with room for their whole text, and the full-band panel has no such choices.
+TEST(SettingsControls, ProcessingSectionHoldsThePhaseAndSlopeChoices)
+{
+    ImageControlProcessor processor;
+    processor.getEditorState().setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
+    const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
+    const auto* heading = settingsControl<juce::Label>(panel, "processingSection");
+    const auto* phase = settingsControl<plugin_shared::RadioChoice>(panel, PHASE_ID);
+    const auto* slope = settingsControl<plugin_shared::RadioChoice>(panel, SLOPE_ID);
+    const auto* appearance = settingsControl<juce::Label>(panel, "displayAppearanceSection");
+    ASSERT_NE(heading, nullptr);
+    ASSERT_NE(phase, nullptr);
+    ASSERT_NE(slope, nullptr);
+    ASSERT_NE(appearance, nullptr);
+    const auto* section = dynamic_cast<plugin_shared::ProcessingSettings*>(heading->getParentComponent());
+    ASSERT_NE(section, nullptr);
+    EXPECT_EQ(heading->getText(), "Processing");
+    EXPECT_EQ(phase->getTitle(), "Crossover Phase");
+    EXPECT_EQ(slope->getTitle(), "Crossover Slope");
+    EXPECT_EQ(phase->option(0).getButtonText(), "Linear");
+    EXPECT_EQ(phase->option(1).getButtonText(), "Minimum");
+    EXPECT_EQ(section->getHeight(), section->naturalHeight());
+    EXPECT_EQ(section->getY(), 4);
+    EXPECT_GE(appearance->getY() - section->getBottom(), 12);
+    EXPECT_GE(phase->getY(), heading->getBottom());
+    EXPECT_GE(slope->getY(), phase->getBottom());
+    EXPECT_EQ(phase->getX(), slope->getX());
+    EXPECT_EQ(phase->option(1).getX(), slope->option(1).getX());
+    for (const auto* choice : {phase, slope}) {
+        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
+            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option));
+            EXPECT_TRUE(choice->getLocalBounds().contains(choice->option(option).getBounds()));
+        }
+    }
+
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess(editor).disableDisplayCallbacks();
+    EXPECT_EQ(childWithTitle(editor, "Crossover Phase"), nullptr);
+    EXPECT_EQ(childWithTitle(editor, "Crossover Slope"), nullptr);
+}
+
+/// The Phase and Slope choices of the open settings edit their parameters with undo and redo,
+/// follow host changes without entering the history,
+/// and Slope is dimmed while linear-phase mode leaves it without effect, yet stays selectable.
+TEST(SettingsControls, PhaseAndSlopeChoicesEditTheirParametersAndDimSlopeInLinearMode)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    auto* settings = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "display-settings"));
+    ASSERT_NE(settings, nullptr);
+    settings->onClick();
+    auto* callout = settingsCallout(editor);
+    ASSERT_NE(callout, nullptr);
+    auto& history = processor.getHistory();
+    auto* phase = dynamic_cast<plugin_shared::RadioChoice*>(editingControl(*callout, PHASE_ID));
+    auto* slope = dynamic_cast<plugin_shared::RadioChoice*>(editingControl(*callout, SLOPE_ID));
+    ASSERT_NE(phase, nullptr);
+    ASSERT_NE(slope, nullptr);
+    EXPECT_EQ(phase->selectedIndex(), 0U);
+    EXPECT_LT(slope->getAlpha(), 1.0F);
+
+    slope->setSelectedIndex(1, juce::sendNotificationSync);
+    EXPECT_FLOAT_EQ(processor.getParameters().getRawParameterValue(SLOPE_ID)->load(), 1.0F);
+    phase->setSelectedIndex(1, juce::sendNotificationSync);
+    EXPECT_FLOAT_EQ(processor.getParameters().getRawParameterValue(PHASE_ID)->load(), 1.0F);
+    access.refresh(0.0);
+    EXPECT_FLOAT_EQ(slope->getAlpha(), 1.0F);
+
+    ASSERT_TRUE(history.undo());
+    EXPECT_FLOAT_EQ(processor.getParameters().getRawParameterValue(PHASE_ID)->load(), 0.0F);
+    EXPECT_EQ(phase->selectedIndex(), 0U);
+    access.refresh(0.0);
+    EXPECT_LT(slope->getAlpha(), 1.0F);
+    ASSERT_TRUE(history.redo());
+    EXPECT_FLOAT_EQ(processor.getParameters().getRawParameterValue(PHASE_ID)->load(), 1.0F);
+
+    // Host changes move the choice without entering local history.
+    ASSERT_TRUE(history.undo());
+    ASSERT_TRUE(history.undo());
+    auto* parameter = processor.getParameters().getParameter(PHASE_ID);
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost(1.0F);
+    parameter->endChangeGesture();
+    EXPECT_EQ(phase->selectedIndex(), 1U);
+    EXPECT_FALSE(history.canUndo());
+}
+
+/// Settings opened in minimum-phase mode show Slope at full strength from the start.
+TEST(SettingsControls, SlopeChoiceIsActiveWhenSettingsOpenInMinimumPhaseMode)
+{
+    ImageControlProcessor minimumPhase;
+    minimumPhase.getParameters().getParameter(PHASE_ID)->setValueNotifyingHost(1.0F);
+    ImageControlEditor minimumEditor(minimumPhase);
+    MeterDisplayTestAccess(minimumEditor).disableDisplayCallbacks();
+    minimumEditor.addToDesktop(0);
+    minimumEditor.setVisible(true);
+    auto* minimumSettings = dynamic_cast<juce::DrawableButton*>(editingControl(minimumEditor, "display-settings"));
+    ASSERT_NE(minimumSettings, nullptr);
+    minimumSettings->onClick();
+    auto* minimumCallout = settingsCallout(minimumEditor);
+    ASSERT_NE(minimumCallout, nullptr);
+    const auto* minimumSlope = editingControl(*minimumCallout, SLOPE_ID);
+    ASSERT_NE(minimumSlope, nullptr);
+    EXPECT_FLOAT_EQ(minimumSlope->getAlpha(), 1.0F);
 }
 }  // namespace esgrove::image_control::test
