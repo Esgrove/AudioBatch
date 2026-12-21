@@ -76,7 +76,8 @@ Slope has no effect there, and the editor dims it, as it does with one band.
 
 Changing Phase or Slope fades the output out over 10 ms, switches while it is silent,
 and fades the input of the new path in over 10 ms.
-The host learns a new latency at once, or within 50 ms when it automates Phase during playback.
+The host learns a new latency at once, or within 50 ms when Phase changes off the message thread,
+such as during a state restore on a worker thread.
 
 ## Editing and presets
 
@@ -97,7 +98,7 @@ The preset menu saves, updates, renames, deletes, imports, and exports MS Contro
 as ImageControl's menu does.
 The library is shared by MS Control instances and formats, separately from ImageControl's library.
 It lives in `~/Library/Application Support/esgrove/MSControl/Presets` on macOS
-and `%APPDATA%\\esgrove\\MSControl\\Presets` on Windows.
+and `%APPDATA%\esgrove\MSControl\Presets` on Windows.
 Projects save their sound independently of these files.
 
 ## Build and install

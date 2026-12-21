@@ -31,7 +31,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
   and `src/dsp/StripControls.*` the control glides both strips share.
   They use no components and no parameter tree, so tests drive them directly.
-- `tests/` holds the GoogleTest suites, one topic per file, `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
+- `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
+  and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
 
 ## Shared code
@@ -50,11 +51,15 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `PhaseSwitch.*` fades the output out and the new path in when the phase mode or the slope changes.
 - `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,
   the local `ParameterHistory`, and the `PresetLibrary`.
-  A plugin's `SoundSchema` names its sound parameters, its state versions and element names,
-  the fallbacks for parameters missing from older states, and its preset file identity and library folder,
-  so ImageControl and MS Control keep separate, independently versioned formats.
+  A plugin's `SoundSchema` gives its plugin identity, its sound state version,
+  the parameters later versions add with their fallbacks for older states, its audition parameters,
+  and its preset file identity and library folder, so each plugin versions its sound state independently.
+  The element names and the comparison, provenance, and preset file versions are shared by both plugins.
 - `ui/`: `ControlSlider`, the peak and correlation meters, `RadioChoice`, the history attachments,
-  the processing toolbar with its A/B and preset workflows, and `PluginLookAndFeel`.
+  the processing toolbar with its A/B and preset workflows, `TooltipOverlay`, the `DesktopOverlay` placement helpers,
+  `EditorScale`, and `PluginLookAndFeel`.
+- `tests/`: test support that both plugins' suites include,
+  `PresetWorkflowTestSupport.h` for the toolbar workflows and `SystemErrorTestSupport.h` for system error text.
 
 ## Ownership and threads
 
@@ -197,6 +202,9 @@ The processor accepts mono to mono, stereo to stereo, and mono to stereo main bu
 Mono to stereo copies the input to both channels and processes a stereo signal with no Side,
 so Pan places the track and later stereo processing in the chain gets a stereo signal.
 Mono to mono processes the single channel through the Mid gains, the band Mid trims, Invert L, and Output.
+The input channel count comes from the bus layout at preparation, and processing never reads past the buffer's channels,
+so a block processed before preparation stays within the buffer.
+The linear-phase strip clears such a block until its bank is prepared.
 The editor dims the controls that have no effect on the signal the strip produces for the layout and polarities,
 so mono to stereo with one channel inverted dims Mid instead of Side,
 and it dims Recover while no band's effective Width is below 1.
@@ -215,8 +223,8 @@ Mono output has no Side, correlation, or width, so those readings are NaN and th
 
 `EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
 and the editor state, which holds the editor scale and the content size.
-MS Control's `SoundSchema` versions its formats from 1 and lists its sound parameters,
-everything except Listen and Bypass.
+MS Control's `SoundSchema` versions its sound state from 1 and lists Listen and Bypass as audition parameters,
+so every other parameter is part of the sound.
 Sound state version 2 adds Phase and Slope, so version-1 sounds load in minimum-phase mode at 24 dB/oct.
 A/B, presets, and undo recall exactly those, so Listen and Bypass stay live audition controls.
 The band count, Phase, Slope, and Pan law are sound settings that hosts cannot automate.
@@ -224,6 +232,7 @@ Presets live in the `esgrove/MSControl/Presets` library folder, separate from Im
 
 The editor scale multiplies one content component that holds every control in logical pixels,
 independently of the host's display scaling, and the window size limits follow it.
+The content ranges from 740 by 340 to 1600 by 720 logical pixels.
 It is an editor setting, outside sound snapshots, A/B, presets, and undo.
 
 ## Validation boundaries

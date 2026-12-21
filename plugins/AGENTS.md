@@ -102,7 +102,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and `render_benchmark.py` pairs its runs with the Rust renderer benchmark.
   It also holds `PresetWriter.cpp` for `ImageControlPresetWriter`,
   and `compare_formats.py`, which compares the VST3 and the Audio Unit through the AudioBatch CLI.
-  Benchmarks run locally only, never in CI.
+  `render_workload.py` generates the shared GPU workload, and `render_compare.py` compares saved render captures.
+  Benchmarks run locally only. CI only builds the console tools and checks their `--help`.
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
@@ -112,10 +113,11 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and the phase switch that fades between the modes.
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
-  and `shared/ui/` the slider, the meters, the toolbar, the tooltip bubble, the desktop overlay helpers,
-  and the look and feel.
-  A plugin's `SoundSchema` gives the shared state code its parameters, versions, and preset identity,
-  so each plugin keeps its own formats.
+  and `shared/ui/` the slider, the radio choice, the history attachments, the meters, the toolbar,
+  the tooltip bubble, the desktop overlay helpers, the editor scale, and the look and feel.
+  A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
+  the parameters later versions add, its audition parameters, and its preset identity.
+  The comparison, provenance, and preset file versions are shared constants, so a bump changes both plugins.
   `shared/tests/` holds test support that both plugins' suites include.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
@@ -208,11 +210,14 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   so real-time and offline renders and any host block split give the same output.
 - **Mono to mono, stereo to stereo, and mono to stereo main buses are supported.**
   Mono to stereo is stereo processing of identical channels.
+  A block processed before preparation never reads past the buffer's channels,
+  and linear-phase mode clears it until the bank is prepared, as ImageControl does.
 - **Real-time callbacks do not allocate, lock, block, print, or log.**
   Preparation allocates the linear-phase buffers and kernels and starts the bank's design thread,
   which designs crossover kernels except while the host renders offline, as in ImageControl.
-- **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound, comparison, provenance,
-  and preset formats independently of ImageControl's, starting at 1, with the same migration rules.
+- **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound state independently of ImageControl's,
+  starting at 1, with the same migration rules.
+  The comparison, provenance, and preset file formats are shared with ImageControl and carry the same versions.
   Listen and Bypass stay out of sound snapshots, and its preset library is `esgrove/MSControl/Presets`.
 
 ## Dependencies
@@ -231,7 +236,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
 - {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
-  only for the console tools: the benchmark, the preset writer, and the RTSan test host.
+  only for the console tools: the benchmarks, the preset writer, the parity host, and the RTSan test hosts.
   It is never linked into the plugin or its format wrappers.
 - Do not edit third-party code. Fix warnings and build issues in plugin code or plugin configuration first.
 
@@ -305,7 +310,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Use `juce::exactlyEqual` only where a bit-exact comparison is the intent, such as neutral-setting checks.
   Direct `==` and `!=` on floating-point values trigger `-Wfloat-equal`, which is an error.
 - Index per-sample audio loops with `operator[]`, not the throwing `at()`.
-- Plugin code in `image-control/src/` never prints to stdout or stderr.
+- Plugin code in `image-control/src/`, `ms-control/src/`, and `shared/` never prints to stdout or stderr.
   It runs inside hosts without a console, and output from the audio thread would break the real-time contract.
   `DBG` is acceptable only for debug-build diagnostics off the audio thread,
   such as the shader link failure in `SpectrogramRenderer.cpp`, because Release builds compile it out.
@@ -400,6 +405,7 @@ The extension is sandboxed, so it has its own preset library container.
 and `./install.sh --validate` also validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 `./install.sh --auv3` also installs the AUv3 app into `~/Applications`
 and registers it with Launch Services and PlugInKit.
+`./install.sh --help` lists the other build options and the macOS `--notarize` mode.
 Both change the installed plugins and the Audio Unit registry,
 so run them only when the user asks for an installation or installed-format validation.
 
@@ -438,10 +444,13 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
 
 Run the sanitizers after changing ownership, threading, buffer handling, or callback code.
 
-Benchmarks are not tests, and `--test` does not build them:
+Benchmarks are not tests, and `--test` does not build them.
+They need a workspace configured with the tests, which `./build.sh --test` does:
 
 ```shell
+./build.sh --test
 cmake --build cmake-build-release --config Release --target ImageControlBenchmark
+# On macOS. The Visual Studio generator writes cmake-build-release/Release/ImageControlBenchmark.exe.
 ./cmake-build-release/ImageControlBenchmark --quick
 ```
 
@@ -475,9 +484,10 @@ It requires both installed formats, so it is not a routine check.
 - The tests' `.clang-tidy` links disable `readability-magic-numbers`, since tests compare against literal expected values.
 - CI runs `../.github/workflows/plugins.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
-  clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
+  and, on macOS only, clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
+  and coverage.
+  It builds the parity host and the console tools, and checks the tools' `--help`, but runs no benchmarks.
   It also builds, tests, and validates the Rust implementation and compares both packaged implementations.
-  It runs no benchmarks.
 
 ## Formatting
 
@@ -503,7 +513,9 @@ It requires both installed formats, so it is not a routine check.
   `./lint.sh --changed` lints only the files changed since the last commit, including untracked ones,
   and `./lint.sh --staged` only the staged ones.
   A changed header also lints the source file of the same name next to it.
-- Lint prepares a Debug build with the tests and benchmark enabled to get its compilation database.
+- Lint prepares a Debug build with the tests enabled to get its compilation database,
+  building the tests, the console tools, and the parity host.
+  `--build-dir` selects another compile database, and `--jobs` the number of parallel clang-tidy processes.
   It lints the `RealtimeTests.cpp` files only when the RealtimeSanitizer workspace exists,
   so run `./sanitize.sh --realtime` first on macOS to include them.
 - If a clang-tidy check is genuinely a poor fit, disable it in the shared `.clang-tidy` with a comment explaining why,
