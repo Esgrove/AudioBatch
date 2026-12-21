@@ -2,7 +2,7 @@
 /// Checks delay, symmetry, endpoint zeros, finite passband bounds, complementary bands, and crossover ordering.
 
 #include "dsp/BandResponse.h"
-#include "dsp/CrossoverDesign.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
 #include "tests/TestSignals.h"
 
@@ -78,16 +78,16 @@ double kernelMagnitude(
 
 TEST(Crossover, HalfLengthScalesWithSampleRate)
 {
-    EXPECT_EQ(kernelHalfLength(44'100.0), 4096);
-    EXPECT_EQ(kernelHalfLength(48'000.0), 4096);
-    EXPECT_EQ(kernelHalfLength(88'200.0), 8192);
-    EXPECT_EQ(kernelHalfLength(96'000.0), 8192);
-    EXPECT_EQ(kernelHalfLength(192'000.0), 16'384);
+    EXPECT_EQ(plugin_shared::kernelHalfLength(44'100.0), 4096);
+    EXPECT_EQ(plugin_shared::kernelHalfLength(48'000.0), 4096);
+    EXPECT_EQ(plugin_shared::kernelHalfLength(88'200.0), 8192);
+    EXPECT_EQ(plugin_shared::kernelHalfLength(96'000.0), 8192);
+    EXPECT_EQ(plugin_shared::kernelHalfLength(192'000.0), 16'384);
 }
 
 TEST(Crossover, KernelIsSymmetricWithUnityDcGain)
 {
-    const auto kernel = designLowpassKernel(1000.0, TEST_SAMPLE_RATE, 4096);
+    const auto kernel = plugin_shared::designLowpassKernel(1000.0, TEST_SAMPLE_RATE, 4096);
     ASSERT_EQ(kernel.size(), 8193U);
     for (std::size_t tap = 0; tap < kernel.size() / 2; ++tap) {
         ASSERT_NEAR(kernel[tap], kernel[kernel.size() - 1 - tap], 1.0e-7F);
@@ -100,12 +100,12 @@ TEST(Crossover, MagnitudeFollowsTheOneOctaveStep)
 {
     for (const double crossover : {120.0, 1000.0, 10'000.0}) {
         SCOPED_TRACE(crossover);
-        const auto kernel = designLowpassKernel(crossover, TEST_SAMPLE_RATE, 4096);
+        const auto kernel = plugin_shared::designLowpassKernel(crossover, TEST_SAMPLE_RATE, 4096);
         EXPECT_NEAR(kernelMagnitude(kernel, crossover), 0.5, 0.02);
         EXPECT_NEAR(kernelMagnitude(kernel, crossover * 0.5), 1.0, 0.005);
         EXPECT_NEAR(kernelMagnitude(kernel, crossover * 2.0), 0.0, 0.005);
         const double insideStep = crossover * std::pow(2.0, -0.25);
-        EXPECT_NEAR(kernelMagnitude(kernel, insideStep), crossoverLowpassMagnitude(insideStep, crossover), 0.05);
+        EXPECT_NEAR(kernelMagnitude(kernel, insideStep), plugin_shared::crossoverLowpassMagnitude(insideStep, crossover), 0.05);
     }
 }
 
@@ -123,12 +123,12 @@ TEST(Crossover, LowestCrossoversAreBroaderThanTheirTarget)
     };
     for (const auto& [crossover, bound] : bounds) {
         SCOPED_TRACE(crossover);
-        const auto kernel = designLowpassKernel(crossover, TEST_SAMPLE_RATE, kernelHalfLength(TEST_SAMPLE_RATE));
+        const auto kernel = plugin_shared::designLowpassKernel(crossover, TEST_SAMPLE_RATE, plugin_shared::kernelHalfLength(TEST_SAMPLE_RATE));
         double largest = 0.0;
         for (int point = 0; point <= 200; ++point) {
             const double frequency = crossover * std::pow(2.0, -2.0 + 4.0 * point / 200.0);
             const double error
-                = std::abs(kernelMagnitude(kernel, frequency) - crossoverLowpassMagnitude(frequency, crossover));
+                = std::abs(kernelMagnitude(kernel, frequency) - plugin_shared::crossoverLowpassMagnitude(frequency, crossover));
             largest = std::max(largest, error);
         }
         EXPECT_LT(largest, bound);
@@ -145,11 +145,11 @@ TEST(Crossover, RealizedResponseModelMatchesDesignedKernels)
         SCOPED_TRACE(sampleRate);
         BandResponseModel model;
         model.configure({.sampleRate = sampleRate});
-        const int halfLength = kernelHalfLength(sampleRate);
+        const int halfLength = plugin_shared::kernelHalfLength(sampleRate);
         const double highest = std::min(20'000.0, sampleRate * 0.45);
         for (const double crossover : {20.0, 30.0, 50.0, 100.0, 1000.0, 15'000.0}) {
             SCOPED_TRACE(crossover);
-            const auto kernel = designLowpassKernel(crossover, sampleRate, halfLength);
+            const auto kernel = plugin_shared::designLowpassKernel(crossover, sampleRate, halfLength);
             for (int point = 0; point <= 48; ++point) {
                 const double frequency = 10.0 * std::pow(highest / 10.0, point / 48.0);
                 EXPECT_NEAR(
@@ -182,9 +182,9 @@ TEST(Crossover, QuadratureHasExactTypeThreeSymmetryAndEndpointZeros)
 {
     for (const double sampleRate : QUADRATURE_SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const int halfLength = kernelHalfLength(sampleRate);
+        const int halfLength = plugin_shared::kernelHalfLength(sampleRate);
         for (const auto crossover : {std::optional<double> {}, std::optional<double> {100.0}}) {
-            const auto kernel = designQuadratureKernel(sampleRate, halfLength, crossover);
+            const auto kernel = plugin_shared::designQuadratureKernel(sampleRate, halfLength, crossover);
             ASSERT_EQ(kernel.size(), static_cast<std::size_t>(2 * halfLength + 1));
             EXPECT_EQ(std::bit_cast<std::uint32_t>(kernel[static_cast<std::size_t>(halfLength)]), 0U);
             for (std::size_t tap = 0; tap < kernel.size() / 2; ++tap) {
@@ -203,7 +203,7 @@ TEST(Crossover, FullbandQuadratureMatchesAnalyticalWindowedCotangentImpulse)
 {
     constexpr int halfLength {64};
     constexpr int designSize {256};
-    const auto kernel = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
+    const auto kernel = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
     for (int offset = 1; offset <= halfLength; ++offset) {
         SCOPED_TRACE(offset);
         // The inverse sine sum of a flat imaginary spectrum is 2 cot(pi n / N) / N on odd offsets.
@@ -221,7 +221,7 @@ TEST(Crossover, QuadratureLowpassMatchesIndependentWindowedSineSum)
     constexpr int halfLength {64};
     constexpr int designSize {256};
     constexpr double crossover {6000.0};
-    const auto kernel = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, crossover);
+    const auto kernel = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, crossover);
     for (int offset = 1; offset <= halfLength; ++offset) {
         SCOPED_TRACE(offset);
         double impulse = 0.0;
@@ -244,7 +244,7 @@ TEST(Crossover, FullbandQuadratureBoundsUsefulAudioResponseAtEveryRate)
 {
     for (const double sampleRate : QUADRATURE_SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const auto kernel = designQuadratureKernel(sampleRate, kernelHalfLength(sampleRate));
+        const auto kernel = plugin_shared::designQuadratureKernel(sampleRate, plugin_shared::kernelHalfLength(sampleRate));
         // Include 20, 21, 25 and 30 Hz explicitly, where the finite DC transition is most significant.
         for (const double frequency : {20.0, 21.0, 25.0, 30.0}) {
             const auto response = centredKernelResponse(kernel, frequency, sampleRate);
@@ -265,11 +265,11 @@ TEST(Crossover, QuadratureLowpassesMatchOrdinaryPassbandsAndAnalyticalTransition
 {
     for (const double sampleRate : QUADRATURE_SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const int halfLength = kernelHalfLength(sampleRate);
+        const int halfLength = plugin_shared::kernelHalfLength(sampleRate);
         for (const double crossover : {100.0, 1000.0, 10'000.0}) {
             SCOPED_TRACE(crossover);
-            const auto ordinary = designLowpassKernel(crossover, sampleRate, halfLength);
-            const auto quadrature = designQuadratureKernel(sampleRate, halfLength, crossover);
+            const auto ordinary = plugin_shared::designLowpassKernel(crossover, sampleRate, halfLength);
+            const auto quadrature = plugin_shared::designQuadratureKernel(sampleRate, halfLength, crossover);
             for (int step = 0; step <= 16; ++step) {
                 const double frequency = 20.0 * std::pow(1000.0, static_cast<double>(step) / 16.0);
                 SCOPED_TRACE(frequency);
@@ -292,9 +292,9 @@ TEST(Crossover, MinimumCrossoverRetainsFiniteOrdinaryResponseWithoutDcNormalizat
 {
     for (const double sampleRate : QUADRATURE_SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const int halfLength = kernelHalfLength(sampleRate);
-        const auto ordinary = designLowpassKernel(20.0, sampleRate, halfLength);
-        const auto quadrature = designQuadratureKernel(sampleRate, halfLength, 20.0);
+        const int halfLength = plugin_shared::kernelHalfLength(sampleRate);
+        const auto ordinary = plugin_shared::designLowpassKernel(20.0, sampleRate, halfLength);
+        const auto quadrature = plugin_shared::designQuadratureKernel(sampleRate, halfLength, 20.0);
         for (const double frequency : {20.0, 21.0, 25.0, 30.0, 40.0, 100.0}) {
             const auto response = centredKernelResponse(quadrature, frequency, sampleRate);
             EXPECT_NEAR(response.real(), 0.0, 1.0e-12);
@@ -311,10 +311,10 @@ TEST(Crossover, MinimumCrossoverRetainsFiniteOrdinaryResponseWithoutDcNormalizat
 TEST(Crossover, QuadratureBandDifferencesAreComplementaryToFullband)
 {
     constexpr int halfLength {4096};
-    const auto low = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 100.0);
-    const auto middle = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 500.0);
-    const auto high = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 5000.0);
-    const auto fullband = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
+    const auto low = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 100.0);
+    const auto middle = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 500.0);
+    const auto high = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, 5000.0);
+    const auto fullband = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
     std::array<std::vector<float>, 4> bands;
     for (auto& band : bands) {
         band.resize(fullband.size());
@@ -344,10 +344,10 @@ TEST(Crossover, QuadratureBandDifferencesAreComplementaryToFullband)
 
 TEST(Crossover, TargetMagnitudeIsComplementaryStep)
 {
-    EXPECT_DOUBLE_EQ(crossoverLowpassMagnitude(0.0, 100.0), 1.0);
-    EXPECT_DOUBLE_EQ(crossoverLowpassMagnitude(70.0, 100.0), 1.0);
-    EXPECT_NEAR(crossoverLowpassMagnitude(100.0, 100.0), 0.5, 1.0e-12);
-    EXPECT_DOUBLE_EQ(crossoverLowpassMagnitude(142.0, 100.0), 0.0);
+    EXPECT_DOUBLE_EQ(plugin_shared::crossoverLowpassMagnitude(0.0, 100.0), 1.0);
+    EXPECT_DOUBLE_EQ(plugin_shared::crossoverLowpassMagnitude(70.0, 100.0), 1.0);
+    EXPECT_NEAR(plugin_shared::crossoverLowpassMagnitude(100.0, 100.0), 0.5, 1.0e-12);
+    EXPECT_DOUBLE_EQ(plugin_shared::crossoverLowpassMagnitude(142.0, 100.0), 0.0);
 }
 
 TEST(Crossover, OrderingKeepsDefaultsAndSeparatesBands)

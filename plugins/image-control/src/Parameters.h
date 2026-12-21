@@ -201,5 +201,4 @@ enum class HistoryTraces {
 
 [[nodiscard]] float bandGainFromDecibels(float decibels);
 [[nodiscard]] float outputGainFromDecibels(float decibels);
-[[nodiscard]] int sampleRateDoublings(double sampleRate, double referenceSampleRate);
 }  // namespace esgrove::image_control

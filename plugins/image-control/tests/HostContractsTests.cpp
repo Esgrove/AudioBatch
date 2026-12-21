@@ -3,7 +3,7 @@
 /// These processor-level contracts complement the isolated convolver and steady-state imaging tests.
 
 #include "analysis/StereoSampleFifo.h"
-#include "dsp/CrossoverDesign.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
@@ -128,7 +128,7 @@ TEST(HostContracts, TailCoversAnEndpointImpulseAtEverySupportedRate)
         processor.setNonRealtime(true);
         setPlain(processor, soloParameterId(0), 1.0F);
         processor.prepareToPlay(rate, 257);
-        const int halfLength = kernelHalfLength(rate);
+        const int halfLength = plugin_shared::kernelHalfLength(rate);
         const int latency = processor.getLatencySamples();
         const int tail = static_cast<int>(std::ceil(processor.getTailLengthSeconds() * rate));
         EXPECT_GE(tail, halfLength);
@@ -138,7 +138,7 @@ TEST(HostContracts, TailCoversAnEndpointImpulseAtEverySupportedRate)
         buffer.setSample(0, endpoint - 1, 1.0F);
         buffer.setSample(1, endpoint - 1, 1.0F);
         processBuffer(processor, buffer, 257);
-        const auto kernel = designLowpassKernel(static_cast<double>(DEFAULT_CROSSOVERS[0]), rate, halfLength);
+        const auto kernel = plugin_shared::designLowpassKernel(static_cast<double>(DEFAULT_CROSSOVERS[0]), rate, halfLength);
         for (std::size_t tap = 0; tap < kernel.size(); ++tap) {
             const int sample = endpoint - 1 + PARTITION_SIZE + static_cast<int>(tap);
             ASSERT_NEAR(buffer.getSample(0, sample), kernel[tap], 2.0e-6F) << tap;

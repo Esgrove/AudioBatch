@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// The frequency-domain partitions of several FIR kernels, ready for PartitionedConvolver.
 /// Each kernel is cut into partitions of partitionSize taps,
@@ -81,4 +81,4 @@ private:
     /// Samples per partition.
     std::size_t partitionSize {0};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

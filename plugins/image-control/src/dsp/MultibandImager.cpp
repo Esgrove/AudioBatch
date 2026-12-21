@@ -1,43 +1,29 @@
-/// Implements MultibandImager and its KernelDesignThread.
-/// The audio callback buffers the input into partitions, delays it by the kernel half length,
-/// and retains raw Mid/Side convolution history even when the neutral-copy path needs no filter outputs.
-/// Active processing runs the required kernels and mixes the bands with smoothed controls.
-/// New crossovers are designed into a spare kernel slot off the audio thread,
-/// and the audio thread switches to that slot with a crossfade over one partition.
+/// Implements MultibandImager.
+/// The audio callback buffers the input into partitions for the shared linear-phase bank,
+/// which delays it by the kernel half length and retains raw Mid/Side convolution history even
+/// when the neutral-copy path needs no filter outputs.
+/// Active processing requests the required filter outputs and mixes the bands with smoothed controls.
 
 #include "dsp/MultibandImager.h"
 
 #include "dsp/BandCorrelation.h"
-#include "dsp/CrossoverDesign.h"
-#include "dsp/PartitionedConvolver.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/LinearPhaseBank.h"
 #include "shared/dsp/SmoothedGain.h"
 #include "shared/dsp/StereoMoments.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <mutex>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace esgrove::image_control
 {
 namespace
 {
-/// How often the design thread checks for moved crossovers, in milliseconds.
-constexpr int DESIGN_POLL_MILLISECONDS {20};
-/// First quadrature lowpass in the shared kernel slot, after the ordinary lowpasses.
-constexpr std::size_t QUADRATURE_FIRST_KERNEL {CROSSOVER_COUNT};
-/// Full-band quadrature reference, after the quadrature lowpasses.
-constexpr std::size_t QUADRATURE_FULL_KERNEL {CROSSOVER_COUNT * 2};
-
 /// Reports whether any smoother in a per-band array is actively gliding.
 bool anyBandSmoothing(const std::array<plugin_shared::SmoothedGain, BAND_COUNT>& smoothers)
 {
@@ -83,7 +69,7 @@ bool isSettledAtCentre(const plugin_shared::SmoothedGain& pan)
 /// The bands are the lowest lowpass, the differences between neighbouring lowpasses,
 /// and the delayed signal minus the highest lowpass.
 float bandSample(
-    const std::array<std::vector<float>, CROSSOVER_COUNT>& lowpassed,
+    const plugin_shared::LowpassSignals& lowpassed,
     const std::size_t band,
     const std::size_t sample,
     const float delayed
@@ -99,7 +85,7 @@ float bandSample(
 /// and the delayed signal minus the highest lowpass.
 float sumBands(
     const BandGains& gains,
-    const std::array<std::vector<float>, CROSSOVER_COUNT>& lowpassed,
+    const plugin_shared::LowpassSignals& lowpassed,
     const std::size_t sample,
     const float delayed
 )
@@ -114,7 +100,7 @@ float sumBands(
 float recoveredMidSum(
     const bool active,
     const BandGains& gains,
-    const std::array<std::vector<float>, CROSSOVER_COUNT>& lowpassed,
+    const plugin_shared::LowpassSignals& lowpassed,
     const std::span<const float> fullband,
     const std::size_t sample
 )
@@ -126,7 +112,7 @@ float recoveredMidSum(
 float recoveredBandSample(
     const bool active,
     const float gain,
-    const std::array<std::vector<float>, CROSSOVER_COUNT>& lowpassed,
+    const plugin_shared::LowpassSignals& lowpassed,
     const std::span<const float> fullband,
     const std::size_t band,
     const std::size_t sample
@@ -151,35 +137,6 @@ std::span<float> channelSamples(juce::AudioBuffer<float>& buffer, const int chan
     return {buffer.getWritePointer(channel), static_cast<std::size_t>(buffer.getNumSamples())};
 }
 }  // namespace
-
-/// A background thread that calls its work function at a fixed interval until it is stopped.
-/// The imager uses it to design new crossover kernels when the crossovers move during real-time playback.
-class KernelDesignThread final : public juce::Thread
-{
-public:
-    explicit KernelDesignThread(std::function<void()> task);
-
-    void run() override;
-
-private:
-    /// The function called at every poll.
-    std::function<void()> work;
-};
-
-/// Creates a design thread that calls the work function every DESIGN_POLL_MILLISECONDS once started.
-KernelDesignThread::KernelDesignThread(std::function<void()> task) :
-    juce::Thread("ImageControl kernel design"),
-    work(std::move(task))
-{}
-
-/// Calls the work function at a fixed interval until the thread is asked to exit.
-void KernelDesignThread::run()
-{
-    while (!threadShouldExit()) {
-        work();
-        wait(DESIGN_POLL_MILLISECONDS);
-    }
-}
 
 /// Creates an imager with every gain at unity, every pan at the centre, and every band heard. It must be prepared
 /// before processing.
@@ -237,79 +194,48 @@ MeasuredWidths MultibandImager::getMeasuredWidths() const noexcept
 /// Returns the maximum post-ringing after compensating for the plugin latency.
 double MultibandImager::getTailLengthSeconds() const noexcept
 {
-    return static_cast<double>(halfLength) / sampleRate;
+    return static_cast<double>(linearBank.getHalfLength()) / sampleRate;
 }
 
 /// Returns the crossovers of the kernels the audio thread currently uses.
 /// Reads audio thread state, so call it from the audio thread or while processing is stopped.
 Crossovers MultibandImager::getActiveCrossovers() const
 {
-    return slotCrossovers.at(static_cast<std::size_t>(activeSlot));
+    return linearBank.getActiveCrossovers();
 }
 
 /// Returns the latency of the processing in samples: the kernel half length and one partition.
 int MultibandImager::getLatencySamples() const
 {
-    return halfLength + PARTITION_SIZE;
+    return linearBank.getLatencySamples();
 }
 
 /// Allocates every buffer for a sample rate and a mono or stereo channel count,
 /// designs the kernels of the crossovers synchronously, clears the signal history,
-/// and starts the design thread.
+/// and starts the bank's design thread.
 /// Gains, Width, Recover, pans, and solos jump to their current targets, so processing starts without a glide.
 void MultibandImager::prepare(const double newSampleRate, const int newChannelCount, const Crossovers& crossovers)
 {
     release();
 
-    sampleRate = std::isfinite(newSampleRate) && newSampleRate > 0.0 ? newSampleRate : REFERENCE_SAMPLE_RATE;
+    sampleRate
+        = std::isfinite(newSampleRate) && newSampleRate > 0.0 ? newSampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
     channelCount = std::clamp(newChannelCount, 1, 2);
-    halfLength = kernelHalfLength(sampleRate);
-    crossoverDesigner.prepare(sampleRate, halfLength);
-
-    const Crossovers ordered = orderCrossovers(crossovers);
     lastCrossoverInput = crossovers;
-    crossoverRequest = ordered;
-    lastOfflineRendering = false;
-    offlineRendering.store(false, std::memory_order_release);
-    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-        requestedCrossovers.at(crossover).store(ordered.at(crossover), std::memory_order_relaxed);
-    }
-    const auto initialKernels = crossoverDesigner.designKernelSet(ordered);
-    kernelSlots[0] = KernelSpectra(initialKernels, PARTITION_SIZE);
-    kernelSlots[1] = {};
-    slotCrossovers[0] = ordered;
-    slotCrossovers[1] = {};
-    activeSlot = 0;
-    publishedActiveSlot.store(0);
-    switchPending.store(false);
+    orderedCrossovers = orderCrossovers(crossovers);
+    linearBank.prepare(sampleRate, channelCount, orderedCrossovers);
 
-    const std::size_t partitions = kernelSlots[0].getPartitionCount();
-    midConvolver.prepare(PARTITION_SIZE, partitions);
-    sideConvolver.prepare(PARTITION_SIZE, partitions);
-
-    delayLine.setSize(channelCount, halfLength);
     delayedBlock.setSize(channelCount, PARTITION_SIZE);
     inputBlock.setSize(channelCount, PARTITION_SIZE);
     outputBlock.setSize(channelCount, PARTITION_SIZE);
-    delayLine.clear();
-    delayedBlock.clear();
-    inputBlock.clear();
-    outputBlock.clear();
 
     const auto partitionSamples = static_cast<std::size_t>(PARTITION_SIZE);
-    for (auto& lowpassed : midLowpassed) {
-        lowpassed.assign(partitionSamples, 0.0F);
+    for (auto* lowpasses : {&bands.midLowpassed, &bands.sideLowpassed, &bands.quadratureLowpassed}) {
+        for (auto& lowpassed : *lowpasses) {
+            lowpassed.assign(partitionSamples, 0.0F);
+        }
     }
-    for (auto& lowpassed : sideLowpassed) {
-        lowpassed.assign(partitionSamples, 0.0F);
-    }
-    for (auto& lowpassed : quadratureLowpassed) {
-        lowpassed.assign(partitionSamples, 0.0F);
-    }
-    quadratureFull.assign(partitionSamples, 0.0F);
-    midInput.assign(partitionSamples, 0.0F);
-    sideInput.assign(partitionSamples, 0.0F);
-    fadeScratch.assign(partitionSamples, 0.0F);
+    bands.quadratureFull.assign(partitionSamples, 0.0F);
 
     for (auto& gain : midGainSmoothers) {
         gain.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
@@ -346,36 +272,26 @@ void MultibandImager::prepare(const double newSampleRate, const int newChannelCo
 
     correlation.prepare(sampleRate);
     reset();
-    prepared = true;
-
-    designThread = std::make_unique<KernelDesignThread>([this] { designRequestedKernels(true); });
-    designThread->startThread(juce::Thread::Priority::low);
 }
 
-/// Stops the design thread. Processing must not run again before the next prepare.
+/// Stops the bank's design thread. Processing must not run again before the next prepare.
 void MultibandImager::release()
 {
-    if (designThread != nullptr) {
-        designThread->stopThread();
-        designThread.reset();
-    }
-    prepared = false;
+    linearBank.release();
 }
 
 /// Clears delayed audio and convolution history without changing parameters, kernels, or allocating.
 /// Call on the processing thread or while callbacks are stopped. The design thread never accesses these buffers.
 void MultibandImager::reset() noexcept
 {
-    delayLine.clear();
+    linearBank.reset();
     delayedBlock.clear();
     inputBlock.clear();
     outputBlock.clear();
-    midConvolver.reset();
-    sideConvolver.reset();
-    for (auto& lowpassed : quadratureLowpassed) {
+    for (auto& lowpassed : bands.quadratureLowpassed) {
         std::ranges::fill(lowpassed, 0.0F);
     }
-    std::ranges::fill(quadratureFull, 0.0F);
+    std::ranges::fill(bands.quadratureFull, 0.0F);
     for (auto& width : widthSmoothers) {
         width.setCurrentAndTargetValue(width.getTargetValue());
     }
@@ -383,7 +299,6 @@ void MultibandImager::reset() noexcept
         recovery.setCurrentAndTargetValue(recovery.getTargetValue());
     }
     blockPosition = 0;
-    delayPosition = 0;
     correlation.reset();
     for (auto& gain : midGainSmoothers) {
         gain.setCurrentAndTargetValue(gain.getTargetValue());
@@ -412,40 +327,18 @@ void MultibandImager::setCorrelationEnabled(const bool enabled) noexcept
     }
 }
 
-/// Orders crossover frequencies only when the raw input changes and publishes only a changed ordered request.
-/// During real-time playback the design thread picks the request up,
-/// and the audio thread crossfades to the new kernels when they are ready.
-/// During offline rendering the calling audio thread designs the kernels itself and the design thread stands by,
+/// Orders crossover frequencies only when the raw input changes and passes the ordered request to the bank.
+/// During real-time playback the bank's design thread designs the new kernels,
+/// and the audio thread crossfades to them when they are ready.
+/// During offline rendering the calling audio thread designs the kernels itself,
 /// so the output does not depend on thread timing.
-/// The three values are published as one snapshot, so the design thread never mixes two requests.
 void MultibandImager::setCrossovers(const Crossovers& crossovers, const bool offline)
 {
-    const bool modeChanged = offline != lastOfflineRendering;
-    if (modeChanged) {
-        offlineRendering.store(offline, std::memory_order_release);
-        lastOfflineRendering = offline;
-    }
-    bool requestChanged = false;
     if (!exactCrossovers(crossovers, lastCrossoverInput)) {
         lastCrossoverInput = crossovers;
-        const Crossovers ordered = orderCrossovers(crossovers);
-        requestChanged = !exactCrossovers(ordered, crossoverRequest);
-        if (requestChanged) {
-            crossoverRequest = ordered;
-            const std::uint32_t sequence = requestSequence.load(std::memory_order_relaxed);
-            requestSequence.store(sequence + 1, std::memory_order_relaxed);
-            std::atomic_thread_fence(std::memory_order_release);
-            for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-                requestedCrossovers[crossover].store(ordered[crossover], std::memory_order_relaxed);
-            }
-            requestSequence.store(sequence + 2, std::memory_order_release);
-        }
+        orderedCrossovers = orderCrossovers(crossovers);
     }
-    // Offline ownership joins an in-flight designer and supersedes any stale pending slot before processing.
-    // This also handles a return to the active kernels, where no replacement should be heard.
-    if (offline && prepared && (modeChanged || requestChanged)) {
-        designRequestedKernels(false);
-    }
+    linearBank.setCrossovers(orderedCrossovers, offline);
 }
 
 /// Turns delta mode on or off: with it on, the output is the processed output minus the delayed input,
@@ -520,7 +413,7 @@ void MultibandImager::setSolos(const BandGains& audible)
 /// Channels beyond the prepared channel count are cleared.
 void MultibandImager::process(juce::AudioBuffer<float>& buffer)
 {
-    if (!prepared || inputBlock.getNumSamples() < PARTITION_SIZE) {
+    if (!linearBank.isPrepared() || inputBlock.getNumSamples() < PARTITION_SIZE) {
         buffer.clear();
         return;
     }
@@ -542,27 +435,6 @@ void MultibandImager::process(juce::AudioBuffer<float>& buffer)
     }
     for (int channel = channels; channel < buffer.getNumChannels(); ++channel) {
         buffer.clear(channel, 0, samples);
-    }
-}
-
-/// Returns the requested crossovers as one consistent snapshot.
-/// The audio thread is the only writer and marks a write in progress with an odd sequence,
-/// so a reader retries until it read all three values between the same two even sequence values.
-Crossovers MultibandImager::readRequestedCrossovers() const
-{
-    Crossovers requested {};
-    while (true) {
-        const std::uint32_t before = requestSequence.load(std::memory_order_acquire);
-        if ((before & 1U) != 0) {
-            continue;
-        }
-        for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-            requested[crossover] = requestedCrossovers[crossover].load(std::memory_order_relaxed);
-        }
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if (requestSequence.load(std::memory_order_relaxed) == before) {
-            return requested;
-        }
     }
 }
 
@@ -618,73 +490,6 @@ bool MultibandImager::isRecoveryActive() const
         }
     }
     return false;
-}
-
-/// Designs a requested replacement into the spare slot, retaining an unconsumed publication during real-time playback.
-/// Offline processing owns the same mutex and supersedes stale publications before its next partition.
-/// The offline caller may allocate and destroy spare kernels. Real-time callbacks never call this function.
-void MultibandImager::designRequestedKernels(const bool fromDesignThread)
-{
-    const std::scoped_lock lock(designMutex);
-    if (fromDesignThread && offlineRendering.load(std::memory_order_acquire)) {
-        return;
-    }
-    const bool pending = switchPending.load(std::memory_order_acquire);
-    if (fromDesignThread && pending) {
-        return;
-    }
-
-    const Crossovers requested = readRequestedCrossovers();
-    const auto active = static_cast<std::size_t>(publishedActiveSlot.load(std::memory_order_acquire));
-    if (exactCrossovers(requested, slotCrossovers.at(active))) {
-        if (!fromDesignThread) {
-            // Only the processing owner can consume the slot, and the mutex excludes an in-flight designer.
-            // Keep its allocation in place until a later design or stopped lifecycle can replace it.
-            switchPending.store(false, std::memory_order_release);
-        }
-        return;
-    }
-
-    const std::size_t spare = 1 - active;
-    if (pending && exactCrossovers(requested, slotCrossovers.at(spare))) {
-        return;
-    }
-    const auto replacementKernels = crossoverDesigner.designKernelSet(requested);
-    kernelSlots.at(spare) = KernelSpectra(replacementKernels, PARTITION_SIZE);
-    slotCrossovers.at(spare) = requested;
-    switchPending.store(true, std::memory_order_release);
-}
-
-/// Convolves one ordinary or quadrature output, crossfading both coherent slots before publication.
-void MultibandImager::convolveSignal(
-    PartitionedConvolver& convolver,
-    const std::size_t kernel,
-    const std::span<float> output,
-    const bool crossfade
-)
-{
-    convolver.convolve(kernelSlots[static_cast<std::size_t>(activeSlot)], kernel, output);
-    if (crossfade) {
-        convolver.convolve(kernelSlots[static_cast<std::size_t>(1 - activeSlot)], kernel, fadeScratch);
-        constexpr float fadeStep {1.0F / static_cast<float>(PARTITION_SIZE)};
-        for (std::size_t sample = 0; sample < output.size(); ++sample) {
-            const float fade = static_cast<float>(sample + 1) * fadeStep;
-            output[sample] += (fadeScratch[sample] - output[sample]) * fade;
-        }
-    }
-}
-
-/// Runs a set of ordinary or quadrature lowpasses from the same raw input history.
-void MultibandImager::lowpassSignal(
-    PartitionedConvolver& convolver,
-    const std::span<std::vector<float>> outputs,
-    const bool crossfade,
-    const std::size_t firstKernel
-)
-{
-    for (std::size_t kernel = 0; kernel < outputs.size(); ++kernel) {
-        convolveSignal(convolver, firstKernel + kernel, outputs[kernel], crossfade);
-    }
 }
 
 /// Mixes bands with source trims, independent Width, optional quadrature recovery, Pan, and Solo.
@@ -761,9 +566,10 @@ void MultibandImager::mixSettledMonoPartition(
     const float fullBandMid = fullBandMidSmoother.getCurrentValue();
     for (std::size_t sample = 0; sample < outputLeft.size(); ++sample) {
         const float dry
-            = needsSoloDry ? sumBands(solos, midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
+            = needsSoloDry ? sumBands(solos, bands.midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
         outputLeft[sample]
-            = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain - delta * dry;
+            = sumBands(midGains, bands.midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain
+            - delta * dry;
     }
 }
 
@@ -795,16 +601,16 @@ void MultibandImager::mixSettledStereoPartition(
             float dryLeft = delayedLeft[sample];
             float dryRight = delayedRight[sample];
             if (needsSoloDry) {
-                const float dryMid = sumBands(solos, midLowpassed, sample, delayedMid);
-                const float drySide = sumBands(solos, sideLowpassed, sample, delayedSide);
+                const float dryMid = sumBands(solos, bands.midLowpassed, sample, delayedMid);
+                const float drySide = sumBands(solos, bands.sideLowpassed, sample, delayedSide);
                 dryLeft = dryMid + drySide;
                 dryRight = dryMid - drySide;
             }
             const float recoveredMid
-                = recoveredMidSum(recovering, recoveryGains, quadratureLowpassed, quadratureFull, sample);
+                = recoveredMidSum(recovering, recoveryGains, bands.quadratureLowpassed, bands.quadratureFull, sample);
             // The centred sum is already Mid and Side, and multiplying by unity full-band gains is exact.
-            const float mid = (sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
-            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide) * fullBandSide;
+            const float mid = (sumBands(midGains, bands.midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
+            const float side = sumBands(sideGains, bands.sideLowpassed, sample, delayedSide) * fullBandSide;
             outputLeft[sample] = (mid + side) * outputGain - delta * dryLeft;
             outputRight[sample] = (mid - side) * outputGain - delta * dryRight;
         }
@@ -817,8 +623,8 @@ void MultibandImager::mixSettledStereoPartition(
         float dryLeft = delayedLeft[sample];
         float dryRight = delayedRight[sample];
         if (needsSoloDry) {
-            const float dryMid = sumBands(solos, midLowpassed, sample, delayedMid);
-            const float drySide = sumBands(solos, sideLowpassed, sample, delayedSide);
+            const float dryMid = sumBands(solos, bands.midLowpassed, sample, delayedMid);
+            const float drySide = sumBands(solos, bands.sideLowpassed, sample, delayedSide);
             dryLeft = dryMid + drySide;
             dryRight = dryMid - drySide;
         }
@@ -826,10 +632,10 @@ void MultibandImager::mixSettledStereoPartition(
         float right = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
             const float recoveredMid = recoveredBandSample(
-                recovering, recoveryGains[band], quadratureLowpassed, quadratureFull, band, sample
+                recovering, recoveryGains[band], bands.quadratureLowpassed, bands.quadratureFull, band, sample
             );
-            const float mid = midGains[band] * bandSample(midLowpassed, band, sample, delayedMid) + recoveredMid;
-            const float side = sideGains[band] * bandSample(sideLowpassed, band, sample, delayedSide);
+            const float mid = midGains[band] * bandSample(bands.midLowpassed, band, sample, delayedMid) + recoveredMid;
+            const float side = sideGains[band] * bandSample(bands.sideLowpassed, band, sample, delayedSide);
             const float bandLeft = mid + side;
             const float bandRight = mid - side;
             const float toRight = std::max(pans[band], 0.0F);
@@ -885,9 +691,9 @@ void MultibandImager::mixSmoothingPartition(
         const float delta = deltaSmoother.getNextValue();
         if (!stereo) {
             const float dry
-                = needsSoloDry ? sumBands(solos, midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
+                = needsSoloDry ? sumBands(solos, bands.midLowpassed, sample, delayedLeft[sample]) : delayedLeft[sample];
             outputLeft[sample]
-                = sumBands(midGains, midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain
+                = sumBands(midGains, bands.midLowpassed, sample, delayedLeft[sample]) * fullBandMid * outputGain
                 - delta * dry;
             continue;
         }
@@ -897,17 +703,17 @@ void MultibandImager::mixSmoothingPartition(
         float dryLeft = delayedLeft[sample];
         float dryRight = delayedRight[sample];
         if (needsSoloDry) {
-            const float dryMid = sumBands(solos, midLowpassed, sample, delayedMid);
-            const float drySide = sumBands(solos, sideLowpassed, sample, delayedSide);
+            const float dryMid = sumBands(solos, bands.midLowpassed, sample, delayedMid);
+            const float drySide = sumBands(solos, bands.sideLowpassed, sample, delayedSide);
             dryLeft = dryMid + drySide;
             dryRight = dryMid - drySide;
         }
         if (centred) {
             const float recoveredMid
-                = recoveredMidSum(recovering, recoveryGains, quadratureLowpassed, quadratureFull, sample);
+                = recoveredMidSum(recovering, recoveryGains, bands.quadratureLowpassed, bands.quadratureFull, sample);
             // The centred sum is already Mid and Side, and multiplying by unity full-band gains is exact.
-            const float mid = (sumBands(midGains, midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
-            const float side = sumBands(sideGains, sideLowpassed, sample, delayedSide) * fullBandSide;
+            const float mid = (sumBands(midGains, bands.midLowpassed, sample, delayedMid) + recoveredMid) * fullBandMid;
+            const float side = sumBands(sideGains, bands.sideLowpassed, sample, delayedSide) * fullBandSide;
             outputLeft[sample] = (mid + side) * outputGain - delta * dryLeft;
             outputRight[sample] = (mid - side) * outputGain - delta * dryRight;
             continue;
@@ -916,10 +722,10 @@ void MultibandImager::mixSmoothingPartition(
         float right = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
             const float recoveredMid = recoveredBandSample(
-                recovering, recoveryGains[band], quadratureLowpassed, quadratureFull, band, sample
+                recovering, recoveryGains[band], bands.quadratureLowpassed, bands.quadratureFull, band, sample
             );
-            const float mid = midGains[band] * bandSample(midLowpassed, band, sample, delayedMid) + recoveredMid;
-            const float side = sideGains[band] * bandSample(sideLowpassed, band, sample, delayedSide);
+            const float mid = midGains[band] * bandSample(bands.midLowpassed, band, sample, delayedMid) + recoveredMid;
+            const float side = sideGains[band] * bandSample(bands.sideLowpassed, band, sample, delayedSide);
             const float bandLeft = mid + side;
             const float bandRight = mid - side;
             // Panning right by p keeps 1 - p of the left in the left and moves p of it to the right,
@@ -986,11 +792,13 @@ void MultibandImager::updateSettledCorrelationPartition(const bool stereo, const
         float sumLeft = 0.0F;
         float sumRight = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-            const float mid = midWeights[band] * bandSample(midLowpassed, band, sample, delayedMid)
+            const float mid
+                = midWeights[band] * bandSample(bands.midLowpassed, band, sample, delayedMid)
                 + recoveredBandSample(
-                                  recovering, recoveryWeights[band], quadratureLowpassed, quadratureFull, band, sample
+                      recovering, recoveryWeights[band], bands.quadratureLowpassed, bands.quadratureFull, band, sample
                 );
-            const float side = stereo ? sideWeights[band] * bandSample(sideLowpassed, band, sample, delayedSide) : 0.0F;
+            const float side
+                = stereo ? sideWeights[band] * bandSample(bands.sideLowpassed, band, sample, delayedSide) : 0.0F;
             const float left = mid + side;
             const float right = mid - side;
             const float toRight = toRightWeights[band];
@@ -1034,11 +842,14 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
             const float recovery = recovering ? recoveries[band].getNextValue() : 0.0F;
             const float recoveryWeight = sideGain * audible * recovery * std::max(0.0F, 1.0F - width);
             const float mid
-                = midGains[band].getNextValue() * audible * bandSample(midLowpassed, band, sample, delayedMid)
-                + recoveredBandSample(recovering, recoveryWeight, quadratureLowpassed, quadratureFull, band, sample);
+                = midGains[band].getNextValue() * audible * bandSample(bands.midLowpassed, band, sample, delayedMid)
+                + recoveredBandSample(
+                      recovering, recoveryWeight, bands.quadratureLowpassed, bands.quadratureFull, band, sample
+                );
             const float pan = pans[band].getNextValue();
-            const float side
-                = stereo ? sideGain * width * audible * bandSample(sideLowpassed, band, sample, delayedSide) : 0.0F;
+            const float side = stereo
+                ? sideGain * width * audible * bandSample(bands.sideLowpassed, band, sample, delayedSide)
+                : 0.0F;
             const float left = mid + side;
             const float right = mid - side;
             const float toRight = stereo ? std::max(pan, 0.0F) : 0.0F;
@@ -1051,19 +862,6 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
         }
         applyFullBand(sumLeft, sumRight, fullBandMidGain, stereo ? fullBandSideGain : 0.0F);
         correlation.push(FULL_BAND_METER, sumLeft, sumRight);
-    }
-}
-
-/// Computes ordinary and active recovery outputs from the current raw signal histories.
-void MultibandImager::convolvePartition(const bool stereo, const bool crossfade)
-{
-    lowpassSignal(midConvolver, midLowpassed, crossfade);
-    if (stereo) {
-        lowpassSignal(sideConvolver, sideLowpassed, crossfade);
-        if (isRecoveryActive()) {
-            lowpassSignal(sideConvolver, quadratureLowpassed, crossfade, QUADRATURE_FIRST_KERNEL);
-            convolveSignal(sideConvolver, QUADRATURE_FULL_KERNEL, quadratureFull, crossfade);
-        }
     }
 }
 
@@ -1095,54 +893,19 @@ void MultibandImager::copyNeutralPartition()
 }
 
 /// Processes one full input partition into the output partition.
-/// The raw input is delayed by the kernel half length to line up with the kernel outputs.
-/// Exact neutral copy or silent Delta can skip output convolutions, but still advances raw histories,
-/// inactive control glides, and coherent kernel publication. Visible correlation always needs the band outputs.
+/// The bank delays the raw input by the kernel half length to line up with the kernel outputs.
+/// Exact neutral copy or silent Delta can skip output convolutions, but the bank still advances raw histories
+/// and coherent kernel publication, and the inactive control glides advance.
+/// Visible correlation always needs the band outputs.
 void MultibandImager::processPartition()
 {
-    const auto ringMask = static_cast<std::size_t>(halfLength - 1);
-    std::size_t position = 0;
-    for (int channel = 0; channel < channelCount; ++channel) {
-        const auto ring = channelSamples(delayLine, channel);
-        const auto input = channelSamples(inputBlock, channel);
-        const auto delayed = channelSamples(delayedBlock, channel);
-        position = static_cast<std::size_t>(delayPosition);
-        for (std::size_t sample = 0; sample < input.size(); ++sample) {
-            delayed[sample] = ring[position];
-            ring[position] = input[sample];
-            position = (position + 1) & ringMask;
-        }
-    }
-    delayPosition = static_cast<int>(position);
-
-    const bool stereo = channelCount == 2;
-    const auto left = channelSamples(inputBlock, 0);
-    if (stereo) {
-        const auto right = channelSamples(inputBlock, 1);
-        for (std::size_t sample = 0; sample < left.size(); ++sample) {
-            midInput[sample] = (left[sample] + right[sample]) * 0.5F;
-            sideInput[sample] = (left[sample] - right[sample]) * 0.5F;
-        }
-    } else {
-        std::ranges::copy(left, midInput.begin());
-    }
-
-    midConvolver.pushInput(midInput);
-    if (stereo) {
-        sideConvolver.pushInput(sideInput);
-    }
-
     const bool neutralCopy = isNeutral() && (isDeltaSettled(0.0F) || isDeltaSettled(1.0F));
-    const bool crossfade = switchPending.load(std::memory_order_acquire);
-    // Every partition keeps raw histories warm. Only output convolutions are optional on the neutral-copy path.
-    if (!neutralCopy || correlationEnabled) {
-        convolvePartition(stereo, crossfade);
-    }
-    if (crossfade) {
-        activeSlot = 1 - activeSlot;
-        publishedActiveSlot.store(activeSlot, std::memory_order_release);
-        switchPending.store(false, std::memory_order_release);
-    }
+    linearBank.processPartition(
+        inputBlock,
+        delayedBlock,
+        {.lowpasses = !neutralCopy || correlationEnabled, .quadrature = isRecoveryActive()},
+        bands
+    );
 
     // At neutral settings the processed output is the delayed input itself,
     // so the output is that copy, or exact silence in delta mode.

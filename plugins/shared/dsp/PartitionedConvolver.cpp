@@ -6,7 +6,7 @@
 /// Spectra are stored split, with the real parts of all bins followed by the imaginary parts,
 /// so the multiply-add over the bins is lane-by-lane arithmetic suitable for compiler vectorization.
 
-#include "dsp/PartitionedConvolver.h"
+#include "shared/dsp/PartitionedConvolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -218,4 +218,4 @@ void PartitionedConvolver::convolve(const KernelSpectra& kernels, const std::siz
     fft->performRealOnlyInverseTransform(workspace.data());
     std::copy_n(workspace.begin() + static_cast<std::ptrdiff_t>(partitionSize), partitionSize, output.begin());
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

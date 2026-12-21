@@ -2,9 +2,7 @@
 /// Ordinary lowpasses sample a real, even spectrum and normalize to unity DC gain.
 /// Quadrature kernels sample an imaginary, odd spectrum and retain zero DC gain without normalization.
 
-#include "dsp/CrossoverDesign.h"
-
-#include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -19,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -123,9 +121,10 @@ void CrossoverDesigner::prepare(const double newSampleRate, const int newHalfLen
     fullQuadratureKernel = finishQuadratureKernel(quadratureSpectrum, window, halfLength, fftSize);
 }
 
-/// Designs the three ordinary lowpasses, three quadrature lowpasses, and cached fullband quadrature kernel.
+/// Designs an ordinary and a quadrature lowpass for each crossover, followed by the cached fullband quadrature kernel:
+/// the ordinary lowpasses first, then the quadrature lowpasses, then the fullband kernel.
 /// Evaluates crossoverLowpassMagnitude once per bin for each crossover pair.
-std::vector<std::vector<float>> CrossoverDesigner::designKernelSet(const Crossovers& crossovers)
+std::vector<std::vector<float>> CrossoverDesigner::designKernelSet(const std::span<const float> crossovers)
 {
     if (fft == nullptr) {
         prepare(sampleRate, halfLength);
@@ -135,8 +134,8 @@ std::vector<std::vector<float>> CrossoverDesigner::designKernelSet(const Crossov
 
     std::vector<std::vector<float>> ordinary;
     std::vector<std::vector<float>> quadrature;
-    ordinary.reserve(CROSSOVER_COUNT);
-    quadrature.reserve(CROSSOVER_COUNT);
+    ordinary.reserve(crossovers.size());
+    quadrature.reserve(crossovers.size());
 
     for (const float crossover : crossovers) {
         const auto target = static_cast<double>(crossover);
@@ -161,7 +160,7 @@ std::vector<std::vector<float>> CrossoverDesigner::designKernelSet(const Crossov
     }
 
     std::vector<std::vector<float>> kernels;
-    kernels.reserve(CROSSOVER_COUNT * 2 + 1);
+    kernels.reserve(crossovers.size() * 2 + 1);
     for (auto& kernel : ordinary) {
         kernels.push_back(std::move(kernel));
     }
@@ -289,4 +288,17 @@ int kernelHalfLength(const double sampleRate)
     }
     return halfLength;
 }
-}  // namespace esgrove::image_control
+
+/// Returns how many times a sample rate doubles above a reference rate, or 0 at or below it.
+/// Processing and analysis lengths double with each doubling, so their frequency resolution stays the same.
+int sampleRateDoublings(const double sampleRate, const double referenceSampleRate)
+{
+    if (!std::isfinite(sampleRate) || !std::isfinite(referenceSampleRate) || sampleRate <= 0.0
+        || referenceSampleRate <= 0.0 || sampleRate <= referenceSampleRate)
+    {
+        return 0;
+    }
+    constexpr double maxDoublings {16.0};
+    return static_cast<int>(std::min(maxDoublings, std::ceil(std::log2(sampleRate / referenceSampleRate))));
+}
+}  // namespace esgrove::plugin_shared

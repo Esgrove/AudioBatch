@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "dsp/CrossoverDesign.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
 
 #include <array>
@@ -19,7 +19,7 @@ using BandMagnitudes = std::array<double, BAND_COUNT>;
 /// What the realized band responses depend on besides the crossovers.
 struct BandResponseSettings final {
     /// Sample rate the crossovers are designed for, in Hz.
-    double sampleRate {REFERENCE_SAMPLE_RATE};
+    double sampleRate {plugin_shared::REFERENCE_SAMPLE_RATE};
 };
 
 /// Evaluates realized band magnitudes for one sample rate.

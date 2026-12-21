@@ -4,6 +4,7 @@
 #include "analysis/SpatialAnalyzer.h"
 
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 
 #include <algorithm>
 #include <array>
@@ -198,7 +199,7 @@ void SpatialAnalyzer::clear()
 void SpatialAnalyzer::prepare(const double newSampleRate)
 {
     sampleRate = newSampleRate;
-    const int doublings = sampleRateDoublings(sampleRate, TIER_REFERENCE_SAMPLE_RATE);
+    const int doublings = plugin_shared::sampleRateDoublings(sampleRate, TIER_REFERENCE_SAMPLE_RATE);
     tiers.clear();
     std::size_t longestWindow = 0;
     std::size_t mostPoints = 0;

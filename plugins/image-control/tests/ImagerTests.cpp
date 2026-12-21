@@ -4,7 +4,7 @@
 /// mono processing, band pans that move a band toward one channel after its gains,
 /// solos that keep only the soloed bands and their delta, and crossover moves that switch kernels without a click.
 
-#include "dsp/CrossoverDesign.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
 #include "tests/TestSignals.h"
@@ -60,10 +60,10 @@ std::array<std::vector<double>, 2> handoffImpulseResponse(
     std::array<std::vector<float>, CROSSOVER_COUNT> quadrature;
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
         const auto frequency = static_cast<double>(crossovers[crossover]);
-        ordinary[crossover] = designLowpassKernel(frequency, TEST_SAMPLE_RATE, halfLength);
-        quadrature[crossover] = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, frequency);
+        ordinary[crossover] = plugin_shared::designLowpassKernel(frequency, TEST_SAMPLE_RATE, halfLength);
+        quadrature[crossover] = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength, frequency);
     }
-    const auto fullQuadrature = designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
+    const auto fullQuadrature = plugin_shared::designQuadratureKernel(TEST_SAMPLE_RATE, halfLength);
     std::array<std::vector<double>, 2> result {std::vector<double>(taps), std::vector<double>(taps)};
     for (std::size_t tap = 0; tap < taps; ++tap) {
         double mid = 0.0;

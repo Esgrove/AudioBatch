@@ -40,7 +40,8 @@ The code is divided by responsibility rather than by plugin format:
   display conversions, crossover ordering, and editor-setting property names.
   The finite-value parameter class and its parsing are the shared `FiniteParameter` in
   [`../shared/ParameterSupport.h`](../shared/ParameterSupport.h).
-- [`dsp/`](src/dsp/MultibandImager.h) contains filter design, partitioned convolution, imaging, and band correlation.
+- [`dsp/`](src/dsp/MultibandImager.h) contains imaging, the realized band responses, and band correlation.
+  The linear-phase filter design, partitioned convolution, and crossover bank are shared in `../shared/dsp/`.
 - [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the audio-to-editor SPSC queue and spatial spectral analysis.
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
@@ -69,8 +70,9 @@ The main execution domains are:
 - **Host processing thread.** Reads parameter atomics once per host block, sets DSP targets,
   processes arbitrary block lengths, applies the final Mono fold, and pushes the chosen analysis tap.
   It owns all mutable convolution history, gain ramps, correlation moments, and Mono smoothing.
-- **Kernel design thread.** A low-priority `KernelDesignThread` polls crossover requests every 20 ms.
-  It allocates and transforms replacement kernels into a spare slot.
+- **Kernel design thread.**
+  A low-priority `KernelDesignThread` of the shared `LinearPhaseBank` polls crossover requests every 20 ms. It allocates
+  and transforms replacement kernels into a spare slot.
 - **JUCE message thread.** Owns components, parameter attachments, live editor settings,
   layout, tooltips, VBlank refresh, and application of queued host editor-state restores.
 - **Spectrogram worker.** Owns `SpatialAnalyzer` and `SpectrogramParticleBuilder`.
@@ -271,7 +273,7 @@ Otherwise it reconstructs and pans each band before summing.
 
 ### Crossover design
 
-[`CrossoverDesign.cpp`](src/dsp/CrossoverDesign.cpp) designs symmetric FIR lowpasses by frequency sampling.
+[`CrossoverDesign.cpp`](../shared/dsp/CrossoverDesign.cpp) designs symmetric FIR lowpasses by frequency sampling.
 The desired magnitude transitions from one to zero over one octave on a logarithmic frequency axis,
 using a raised-cosine step centered on the crossover.
 The design samples that response on an FFT grid four times the kernel half-length,
@@ -341,7 +343,8 @@ Global polarity inversion remains consistent with the linear signal law for fixe
 
 ### Partitioned convolution and latency
 
-[`PartitionedConvolver.cpp`](src/dsp/PartitionedConvolver.cpp) implements uniform overlap-save convolution.
+[`PartitionedConvolver.cpp`](../shared/dsp/PartitionedConvolver.cpp) implements uniform overlap-save convolution,
+and the shared [`LinearPhaseBank`](../shared/dsp/LinearPhaseBank.h) owns the convolvers, kernel slots, and delay line.
 The processing partition $P$ is 256 samples and the transform size is $2P=512$.
 Each kernel partition is zero-padded and transformed once during kernel design.
 Each Mid or Side input partition is transformed together with the previous partition and retained in a spectral ring.

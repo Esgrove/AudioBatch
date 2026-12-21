@@ -76,7 +76,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and its sound state codecs, which forward to the shared codecs in `shared/state/`.
   `image-control/src/UserPresets.*` is the shared preset library with that schema and ImageControl's folder.
   The local undo history is the shared `shared/state/ParameterHistory.*`.
-- `image-control/src/dsp/` holds the filter design, the partitioned convolution, the imager, and the band correlation.
+- `image-control/src/dsp/` holds the imager, the realized band responses, and the band correlation.
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
 - `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
@@ -104,8 +104,10 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
-  `shared/dsp/` holds the control glide and the stereo moments,
-  `shared/state/` the `EditableProcessor` base, the sound snapshots and codecs, the history, and the preset library,
+  `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
+  the linear-phase filter design, partitioned convolution, and crossover bank,
+  and the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair.
+  `shared/state/` holds the `EditableProcessor` base, the sound snapshots and codecs, the history, and the preset library,
   and `shared/ui/` the slider, the meters, the toolbar, and the look and feel.
   A plugin's `SoundSchema` gives the shared state code its parameters, versions, and preset identity,
   so each plugin keeps its own formats.

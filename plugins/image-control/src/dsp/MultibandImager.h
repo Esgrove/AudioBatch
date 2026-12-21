@@ -1,4 +1,4 @@
-/// Declares MultibandImager, the audio processing of ImageControl, and the KernelDesignThread it owns.
+/// Declares MultibandImager, the audio processing of ImageControl.
 /// The imager splits stereo into Mid/Side and four linear-phase bands, then applies source trims and Width/Recover.
 /// It reconstructs and pans each band before summing.
 /// The bands telescope to the delayed input algebraically.
@@ -7,34 +7,23 @@
 #pragma once
 
 #include "dsp/BandCorrelation.h"
-#include "dsp/CrossoverDesign.h"
-#include "dsp/PartitionedConvolver.h"
 #include "Parameters.h"
+#include "shared/dsp/LinearPhaseBank.h"
 #include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
-#include <cstdint>
-#include <memory>
-#include <mutex>
-#include <span>
 #include <vector>
 
 namespace esgrove::image_control
 {
-/// Samples per convolution partition.
-/// The imager processes whole partitions, so this adds to the latency.
-constexpr int PARTITION_SIZE {256};
+/// Samples per convolution partition of the linear-phase bank, which adds to the latency.
+constexpr int PARTITION_SIZE {plugin_shared::PARTITION_SIZE};
 /// Time gains, Width, Recover, Pan, Solo, and Delta take to glide to a new value, in seconds.
 constexpr double GAIN_SMOOTHING_SECONDS {0.02};
-
-/// The background thread that designs kernels while the crossovers move during real-time playback.
-/// Defined in MultibandImager.cpp, its only user.
-class KernelDesignThread;
 
 /// Multiband mid/side processing with linear-phase crossovers.
 ///
@@ -97,8 +86,6 @@ public:
     void setWidths(const BandWidths& widths);
 
 private:
-    [[nodiscard]] Crossovers readRequestedCrossovers() const;
-
     [[nodiscard]] bool isCentred() const;
     [[nodiscard]] bool isDeltaSettled(float target) const;
     [[nodiscard]] bool isFullBandNeutral() const;
@@ -106,16 +93,7 @@ private:
     [[nodiscard]] bool isRecoveryActive() const;
     [[nodiscard]] bool isUnsoloed() const;
 
-    void convolvePartition(bool stereo, bool crossfade);
-    void convolveSignal(PartitionedConvolver& convolver, std::size_t kernel, std::span<float> output, bool crossfade);
     void copyNeutralPartition();
-    void designRequestedKernels(bool fromDesignThread);
-    void lowpassSignal(
-        PartitionedConvolver& convolver,
-        std::span<std::vector<float>> outputs,
-        bool crossfade,
-        std::size_t firstKernel = 0
-    );
     void mixPartition(int channels);
     void mixSettledMonoPartition(
         const BandGains& midGains,
@@ -145,8 +123,6 @@ private:
     /// Audio-thread-owned correlation history with atomically published independent readings.
     BandCorrelation correlation;
 
-    /// Ring buffer per channel that delays the raw input by the kernel half length.
-    juce::AudioBuffer<float> delayLine;
     /// The delayed input of the current partition.
     juce::AudioBuffer<float> delayedBlock;
     /// The input partition being filled by process.
@@ -154,28 +130,15 @@ private:
     /// The output partition being read by process.
     juce::AudioBuffer<float> outputBlock;
 
-    /// Convolver of the mid signal.
-    PartitionedConvolver midConvolver;
-    /// Convolver of the side signal.
-    PartitionedConvolver sideConvolver;
-    /// Reuses the design FFT, window, and fullband quadrature kernel under designMutex or stopped prepare.
-    CrossoverDesigner crossoverDesigner;
+    /// Linear-phase crossovers of Mid and Side, with the delayed input as the reference of the bands.
+    plugin_shared::LinearPhaseBank linearBank;
+    /// Lowpassed Mid, Side, and quadrature Side of the current partition.
+    plugin_shared::BandSignals bands;
 
-    /// Designs kernels during real-time playback. Created in prepare and stopped in release.
-    std::unique_ptr<KernelDesignThread> designThread;
-
-    /// The active kernels and the spare slot new kernels are designed into.
-    std::array<KernelSpectra, 2> kernelSlots;
-    /// Crossovers each kernel slot was designed for.
-    std::array<Crossovers, 2> slotCrossovers {};
-    /// Crossovers last requested by the host, ordered, read as one snapshot through requestSequence.
-    std::array<std::atomic<float>, CROSSOVER_COUNT> requestedCrossovers {};
     /// Last raw crossover input, accessed only by the audio thread or during stopped preparation.
     Crossovers lastCrossoverInput {};
-    /// Ordered request owned by the audio thread, distinct from a pending or active kernel slot.
-    Crossovers crossoverRequest {};
-    /// Last rendering mode supplied by the audio thread, avoiding unchanged atomic publications.
-    bool lastOfflineRendering {false};
+    /// Ordered crossovers last passed to the bank, accessed only by the audio thread or during stopped preparation.
+    Crossovers orderedCrossovers {};
 
     /// Glides of the mid gain of each band.
     std::array<plugin_shared::SmoothedGain, BAND_COUNT> midGainSmoothers;
@@ -198,48 +161,13 @@ private:
     /// Glide of the delta mix, from 0 for the processed output to 1 for the output minus the delayed input.
     plugin_shared::SmoothedGain deltaSmoother;
 
-    /// Outputs of the three lowpass kernels for the mid signal of the current partition.
-    std::array<std::vector<float>, CROSSOVER_COUNT> midLowpassed;
-    /// Outputs of the three lowpass kernels for the side signal of the current partition.
-    std::array<std::vector<float>, CROSSOVER_COUNT> sideLowpassed;
-    /// Quadrature Side lowpasses, sharing the ordinary crossover delay and raw Side history.
-    std::array<std::vector<float>, CROSSOVER_COUNT> quadratureLowpassed;
-    /// Full-band quadrature Side reference for the highest recovery band.
-    std::vector<float> quadratureFull;
-    /// The mid signal of the current input partition.
-    std::vector<float> midInput;
-    /// The side signal of the current input partition.
-    std::vector<float> sideInput;
-    /// The output of the new kernels during a crossfade.
-    std::vector<float> fadeScratch;
-
-    /// Serializes kernel design between the design thread and non-real-time rendering.
-    std::mutex designMutex;
-
-    /// Kernel slot the audio thread uses, published for the design thread.
-    std::atomic<int> publishedActiveSlot {0};
-    /// Even while requestedCrossovers holds a complete request, and odd while the audio thread writes one.
-    std::atomic<std::uint32_t> requestSequence {0};
-    /// Whether the host renders offline, so the design thread leaves kernel design to the audio thread.
-    std::atomic<bool> offlineRendering {false};
-    /// Set by a designer when the spare slot holds new kernels, and cleared by the audio thread after switching.
-    std::atomic<bool> switchPending {false};
-
     /// Whether this processing pass computes band correlation, set only by the audio thread.
     bool correlationEnabled {false};
-    /// Whether buffers and initial kernels have been prepared and remain valid for processing.
-    bool prepared {false};
     /// Sample rate the imager was prepared for.
-    double sampleRate {REFERENCE_SAMPLE_RATE};
-    /// Kernel slot the audio thread uses.
-    int activeSlot {0};
+    double sampleRate {plugin_shared::REFERENCE_SAMPLE_RATE};
     /// Position in the current input and output partitions.
     int blockPosition {0};
     /// Number of channels the imager was prepared for, one or two.
     int channelCount {2};
-    /// Position of the next sample in the delay line.
-    int delayPosition {0};
-    /// Kernel half length, which is also the delay of the kernels, in samples.
-    int halfLength {REFERENCE_HALF_LENGTH};
 };
 }  // namespace esgrove::image_control

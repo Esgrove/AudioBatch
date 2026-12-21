@@ -272,18 +272,4 @@ bool sameCrossovers(const Crossovers& first, const Crossovers& second)
         return juce::approximatelyEqual(left, right);
     });
 }
-
-/// Returns how many times a sample rate doubles above a reference rate, or 0 at or below it.
-/// Processing and analysis lengths double with each doubling, so their frequency resolution stays the same.
-int sampleRateDoublings(const double sampleRate, const double referenceSampleRate)
-{
-    if (!std::isfinite(sampleRate) || !std::isfinite(referenceSampleRate) || sampleRate <= 0.0
-        || referenceSampleRate <= 0.0 || sampleRate <= referenceSampleRate)
-    {
-        return 0;
-    }
-    constexpr double maxDoublings {16.0};
-    return static_cast<int>(std::min(maxDoublings, std::ceil(std::log2(sampleRate / referenceSampleRate))));
-}
-
 }  // namespace esgrove::image_control

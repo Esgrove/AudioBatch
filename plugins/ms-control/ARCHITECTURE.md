@@ -38,6 +38,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   and the dB, percent, and pan conversions.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
+  `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,
+  `PartitionedConvolver.*` convolves with them,
+  and `LinearPhaseBank.*` runs them on Mid and Side with their design thread.
   `QuadratureAllpass.*` designs and runs the zero-latency quadrature allpass pair of the recovery,
   and `LinkwitzRileySplitter.*` the minimum-phase Linkwitz-Riley band split.
 - `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,

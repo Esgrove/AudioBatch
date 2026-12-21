@@ -1,20 +1,19 @@
-/// Declares the design of the linear-phase lowpass and quadrature kernels that split ImageControl's bands.
+/// Declares the design of the linear-phase lowpass and quadrature kernels that split both plugins' bands.
 /// Ordinary lowpasses are symmetric, and their quadrature partners are antisymmetric with the same centre and support.
 /// Their targets fall from one to zero over a raised-cosine step one octave wide on a logarithmic frequency axis.
 /// Differences of the lowpasses and a fullband kernel form complementary bands in either signal path.
 
 #pragma once
 
-#include "Parameters.h"
-
 #include <juce_dsp/juce_dsp.h>
 
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Width of each crossover's transition from pass to stop, in octaves.
 constexpr double TRANSITION_OCTAVES {1.0};
@@ -32,7 +31,7 @@ constexpr std::array<double, 4> BLACKMAN_HARRIS {0.358'75, 0.488'29, 0.141'28, 0
 class CrossoverDesigner
 {
 public:
-    [[nodiscard]] std::vector<std::vector<float>> designKernelSet(const Crossovers& crossovers);
+    [[nodiscard]] std::vector<std::vector<float>> designKernelSet(std::span<const float> crossovers);
     void prepare(double newSampleRate, int newHalfLength);
 
 private:
@@ -64,4 +63,5 @@ private:
 [[nodiscard]] double crossoverLowpassMagnitude(double frequency, double crossover);
 
 [[nodiscard]] int kernelHalfLength(double sampleRate);
-}  // namespace esgrove::image_control
+[[nodiscard]] int sampleRateDoublings(double sampleRate, double referenceSampleRate);
+}  // namespace esgrove::plugin_shared

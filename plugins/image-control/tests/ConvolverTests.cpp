@@ -1,8 +1,8 @@
-/// Tests that PartitionedConvolver computes the same causal convolution as a direct time-domain sum,
+/// Tests that the shared PartitionedConvolver computes the same causal convolution as a direct time-domain sum,
 /// for several kernels sharing one input history.
 
-#include "dsp/CrossoverDesign.h"
-#include "dsp/PartitionedConvolver.h"
+#include "shared/dsp/CrossoverDesign.h"
+#include "shared/dsp/PartitionedConvolver.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -39,11 +39,11 @@ TEST(Convolver, MatchesDirectConvolutionForEveryKernel)
         makeNoise(0.1F, 1000, 2),
         makeNoise(0.1F, 1000, 3),
     };
-    const KernelSpectra spectra(kernels, partitionSize);
+    const plugin_shared::KernelSpectra spectra(kernels, partitionSize);
     ASSERT_EQ(spectra.getKernelCount(), 3U);
     ASSERT_EQ(spectra.getPartitionCount(), 16U);
 
-    PartitionedConvolver convolver;
+    plugin_shared::PartitionedConvolver convolver;
     convolver.prepare(partitionSize, spectra.getPartitionCount());
     const auto input = makeNoise(1.0F, 4096, 4);
     std::vector<std::vector<float>> outputs(kernels.size(), std::vector<float>(input.size()));
@@ -71,8 +71,8 @@ TEST(Convolver, PartitionBoundaryLengthsMatchEverySampleThroughTheTail)
     for (const std::size_t length : {1U, 32U, 33U}) {
         SCOPED_TRACE(length);
         const std::vector<std::vector<float>> kernels {makeNoise(0.25F, length, 92)};
-        const KernelSpectra spectra(kernels, partitionSize);
-        PartitionedConvolver convolver;
+        const plugin_shared::KernelSpectra spectra(kernels, partitionSize);
+        plugin_shared::PartitionedConvolver convolver;
         convolver.prepare(partitionSize, spectra.getPartitionCount());
         const std::size_t outputLength = source.size() + length - 1;
         const std::size_t paddedLength = (outputLength + partitionSize - 1) / partitionSize * partitionSize;
@@ -94,8 +94,8 @@ TEST(Convolver, ResetClearsHistory)
 {
     constexpr int partitionSize = 32;
     const std::vector<std::vector<float>> kernels {makeNoise(0.5F, 100, 5)};
-    const KernelSpectra spectra(kernels, partitionSize);
-    PartitionedConvolver convolver;
+    const plugin_shared::KernelSpectra spectra(kernels, partitionSize);
+    plugin_shared::PartitionedConvolver convolver;
     convolver.prepare(partitionSize, spectra.getPartitionCount());
     const auto noise = makeNoise(1.0F, partitionSize, 6);
     convolver.pushInput(noise);
@@ -115,11 +115,11 @@ TEST(Convolver, ResetClearsHistory)
 /// The high band is the delayed input minus the lowpass, whose error is the convolution's rounding error.
 TEST(Convolver, CrossoverKernelRoundingStaysBelowTheNoiseFloorBound)
 {
-    const int halfLength = kernelHalfLength(TEST_SAMPLE_RATE);
-    const auto kernel = designLowpassKernel(100.0, TEST_SAMPLE_RATE, halfLength);
+    const int halfLength = plugin_shared::kernelHalfLength(TEST_SAMPLE_RATE);
+    const auto kernel = plugin_shared::designLowpassKernel(100.0, TEST_SAMPLE_RATE, halfLength);
     const std::vector<std::vector<float>> kernels {kernel};
-    const KernelSpectra spectra(kernels, CONVOLVER_TEST_PARTITION);
-    PartitionedConvolver convolver;
+    const plugin_shared::KernelSpectra spectra(kernels, CONVOLVER_TEST_PARTITION);
+    plugin_shared::PartitionedConvolver convolver;
     convolver.prepare(CONVOLVER_TEST_PARTITION, spectra.getPartitionCount());
     const auto input = makeNoise(1.0F, kernel.size() * 3, 5);
     std::vector<float> output(input.size());

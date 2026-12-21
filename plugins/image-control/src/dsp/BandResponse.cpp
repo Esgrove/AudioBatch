@@ -2,7 +2,7 @@
 
 #include "dsp/BandResponse.h"
 
-#include "dsp/CrossoverDesign.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
 
 #include <algorithm>
@@ -40,9 +40,9 @@ double windowSpectrum(const double angle, const int halfLength)
 {
     const double shift = std::numbers::pi / static_cast<double>(halfLength);
     double value = 0.0;
-    for (std::size_t term = 0; term < BLACKMAN_HARRIS.size(); ++term) {
+    for (std::size_t term = 0; term < plugin_shared::BLACKMAN_HARRIS.size(); ++term) {
         const double offset = shift * static_cast<double>(term);
-        value += BLACKMAN_HARRIS.at(term) * 0.5
+        value += plugin_shared::BLACKMAN_HARRIS.at(term) * 0.5
             * (dirichlet(angle - offset, halfLength) + dirichlet(angle + offset, halfLength));
     }
     return value;
@@ -54,7 +54,7 @@ double windowSpectrum(const double angle, const int halfLength)
 void BandResponseModel::configure(const BandResponseSettings& newSettings)
 {
     settings = newSettings;
-    const int halfLength = kernelHalfLength(settings.sampleRate);
+    const int halfLength = plugin_shared::kernelHalfLength(settings.sampleRate);
     const double lobeAngle = LOBE_HALF_WIDTH_BINS * std::numbers::pi / static_cast<double>(halfLength);
     lobeHalfWidth = lobeAngle * settings.sampleRate / (2.0 * std::numbers::pi);
     lobeOffsets.assign(LOBE_SAMPLES, 0.0);
@@ -86,10 +86,10 @@ const BandResponseSettings& BandResponseModel::getSettings() const noexcept
 /// Frequencies whose whole lobe lies in the passband or the stopband return the target exactly.
 double BandResponseModel::lowpassMagnitude(const double frequency, const double crossover) const
 {
-    const double transitionLow = crossover * std::pow(2.0, -TRANSITION_OCTAVES * 0.5);
-    const double transitionHigh = crossover * std::pow(2.0, TRANSITION_OCTAVES * 0.5);
+    const double transitionLow = crossover * std::pow(2.0, -plugin_shared::TRANSITION_OCTAVES * 0.5);
+    const double transitionHigh = crossover * std::pow(2.0, plugin_shared::TRANSITION_OCTAVES * 0.5);
     if (lobeWeights.empty() || frequency + lobeHalfWidth <= transitionLow) {
-        return crossoverLowpassMagnitude(frequency, crossover);
+        return plugin_shared::crossoverLowpassMagnitude(frequency, crossover);
     }
     if (frequency - lobeHalfWidth >= transitionHigh) {
         return 0.0;
@@ -97,7 +97,7 @@ double BandResponseModel::lowpassMagnitude(const double frequency, const double 
     double value = 0.0;
     for (std::size_t sample = 0; sample < lobeWeights.size(); ++sample) {
         // The target of a real filter is even in frequency, so negative frequencies fold back.
-        value += lobeWeights[sample] * crossoverLowpassMagnitude(std::abs(frequency - lobeOffsets[sample]), crossover);
+        value += lobeWeights[sample] * plugin_shared::crossoverLowpassMagnitude(std::abs(frequency - lobeOffsets[sample]), crossover);
     }
     return value;
 }
