@@ -1,5 +1,6 @@
 /// Declares MSControlEditor, MS Control's compact editor,
-/// with its header of history, comparison, and preset controls, the Mid/Side controls, the band trims,
+/// with its header of history, comparison, and preset controls, the Mid/Side controls,
+/// the band count with the crossover Phase and Slope, the band trims,
 /// the Listen choice, and the output meters, all drawn by the CPU with JUCE graphics.
 
 #pragma once
@@ -183,6 +184,14 @@ private:
     juce::Label bandsCaption;
     /// Number of bands.
     ParameterChoice bandCount {{"1", "2", "3"}};
+    /// Caption of the Phase choice.
+    juce::Label phaseCaption;
+    /// Crossover phase, Linear or Minimum.
+    ParameterChoice phase {{"Linear", "Minimum"}};
+    /// Caption of the Slope choice.
+    juce::Label slopeCaption;
+    /// Slope of the minimum-phase crossovers.
+    ParameterChoice slope {{"24 dB/oct", "48 dB/oct"}};
     /// Column captions of the band rows: Mid, Side, Width, and Crossover.
     std::array<juce::Label, 4> bandColumnCaptions;
     /// The trims of each band.

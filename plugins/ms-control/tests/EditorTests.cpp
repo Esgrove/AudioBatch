@@ -1,6 +1,7 @@
 /// Tests MSControlEditor through its real components:
 /// the controls and their accessible names and roles, the layout at its size limits,
-/// the band rows that follow the band count, the dimmed controls, and the shared slider gestures with local undo.
+/// the band rows that follow the band count, the Phase and Slope choices, the dimmed controls,
+/// and the shared slider gestures with local undo.
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
@@ -143,6 +144,8 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
             .checkable = true,
         },
         {.id = BAND_COUNT_ID, .title = "Bands", .role = juce::AccessibilityRole::group, .checkable = false},
+        {.id = PHASE_ID, .title = "Crossover phase", .role = juce::AccessibilityRole::group, .checkable = false},
+        {.id = SLOPE_ID, .title = "Crossover slope", .role = juce::AccessibilityRole::group, .checkable = false},
         {.id = "band1_mid", .title = "Band 1 Mid", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "band2_side", .title = "Band 2 Side", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "band3_width", .title = "Band 3 Width", .role = juce::AccessibilityRole::slider, .checkable = false},
@@ -243,6 +246,41 @@ TEST(Editor, BandCountChoiceIsOneUndoableEdit)
     editor.refresh();
     EXPECT_EQ(editor.shownBandCount(), 1);
     EXPECT_EQ(bands->selectedIndex(), 0U);
+}
+
+/// Choosing Phase and Slope in the editor writes each parameter as one undoable edit,
+/// switches the reported latency, and dims Slope while it has no effect: in Linear mode or with one band.
+TEST(Editor, PhaseAndSlopeChoicesAreUndoableAndDimSlopeWithoutEffect)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto* phase = control<plugin_shared::RadioChoice>(editor, PHASE_ID);
+    auto* slope = control<plugin_shared::RadioChoice>(editor, SLOPE_ID);
+    ASSERT_NE(phase, nullptr);
+    ASSERT_NE(slope, nullptr);
+    EXPECT_EQ(phase->selectedIndex(), 1U);
+    EXPECT_TRUE(isDimmed(*slope));
+    setPlainValue(processor, BAND_COUNT_ID, 1.0F);
+    editor.refresh();
+    EXPECT_FALSE(isDimmed(*slope));
+
+    slope->option(1).setToggleState(true, juce::sendNotificationSync);
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(SLOPE_ID)), 1.0F);
+    phase->option(0).setToggleState(true, juce::sendNotificationSync);
+    const auto& phaseParameter = *processor.getParameters().getParameter(PHASE_ID);
+    EXPECT_FLOAT_EQ(plainValue(phaseParameter), 0.0F);
+    EXPECT_GT(processor.getLatencySamples(), 0);
+    editor.refresh();
+    EXPECT_TRUE(isDimmed(*slope));
+
+    ASSERT_TRUE(processor.getHistory().undo());
+    EXPECT_FLOAT_EQ(plainValue(phaseParameter), 1.0F);
+    EXPECT_EQ(processor.getLatencySamples(), 0);
+    editor.refresh();
+    EXPECT_FALSE(isDimmed(*slope));
+    EXPECT_EQ(phase->selectedIndex(), 1U);
+    ASSERT_TRUE(processor.getHistory().undo());
+    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(SLOPE_ID)), 0.0F);
 }
 
 /// Mono to stereo dims the controls that need Side, mono to mono also dims Pan, the Pan law, and Invert R,

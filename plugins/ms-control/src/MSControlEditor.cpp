@@ -1,11 +1,13 @@
 /// Implements MSControlEditor: the construction and bindings of its controls, their layout,
-/// the band rows that follow the band count, the controls dimmed for mono layouts and Width at or above 1,
-/// the output meters, and the history shortcuts.
+/// the band rows that follow the band count, the controls dimmed for mono layouts, Width at or above 1,
+/// and the slope of linear-phase or single-band settings, the output meters, and the history shortcuts.
 
 #include "MSControlEditor.h"
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/ParameterSupport.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -55,6 +57,10 @@ constexpr int UTILITY_WIDTH {88};
 constexpr int CHOICE_CAPTION_WIDTH {52};
 /// Width of the band count choice.
 constexpr int BAND_COUNT_WIDTH {132};
+/// Width of the Phase choice.
+constexpr int PHASE_WIDTH {156};
+/// Width of the Slope choice.
+constexpr int SLOPE_WIDTH {176};
 /// Width of the Listen choice.
 constexpr int LISTEN_WIDTH {300};
 /// Width of the measured width readout at the end of the meter row.
@@ -554,7 +560,26 @@ void MSControlEditor::configureControls()
         owner,
         BAND_COUNT_ID,
         "Bands",
-        "Splits Mid and Side into bands with their own trims, using zero-latency Linkwitz-Riley crossovers"
+        "Splits Mid and Side into bands with their own trims, using the crossovers of the chosen Phase"
+    );
+    configureCaption(phaseCaption, "Phase", content);
+    bindChoice(
+        phase,
+        content,
+        owner,
+        PHASE_ID,
+        "Crossover phase",
+        "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
+        "Minimum-phase crossovers have no latency and shift the phase around each crossover"
+    );
+    configureCaption(slopeCaption, "Slope", content);
+    bindChoice(
+        slope,
+        content,
+        owner,
+        SLOPE_ID,
+        "Crossover slope",
+        "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave"
     );
     constexpr std::array<const char*, 4> columnCaptions {"Mid", "Side", "Width", "Crossover"};
     for (std::size_t column = 0; column < bandColumnCaptions.size(); ++column) {
@@ -631,13 +656,19 @@ void MSControlEditor::configureControls()
     );
 }
 
-/// Lays out the band count, the column captions, and one row per shown band,
+/// Lays out the band count with the crossover Phase and Slope, the column captions, and one row per shown band,
 /// with the crossover at the top of each band but the highest.
 void MSControlEditor::layoutBands(juce::Rectangle<int> area)
 {
     auto header = area.removeFromTop(CHOICE_HEIGHT);
     bandsCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
     bandCount.choice.setBounds(header.removeFromLeft(BAND_COUNT_WIDTH));
+    header.removeFromLeft(CONTROL_GAP);
+    phaseCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
+    phase.choice.setBounds(header.removeFromLeft(PHASE_WIDTH));
+    header.removeFromLeft(CONTROL_GAP);
+    slopeCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
+    slope.choice.setBounds(header.removeFromLeft(SLOPE_WIDTH));
     area.removeFromTop(TIGHT_GAP);
 
     const int shown = bandRowsShown;
@@ -784,6 +815,7 @@ void MSControlEditor::updateBands()
 /// Mono to mono keeps only Mid, the band Mid trims, Output, and Invert L, which inverts the channel.
 /// Mono to stereo has no Side, so Side, Width, Recover, Swap, and the band Side and Width trims have no effect.
 /// Recover also has no effect while every shown band's Width, the global Width times its trim, is at or above 1.
+/// Slope only shapes the minimum-phase crossovers, so it has no effect in linear-phase mode or with one band.
 void MSControlEditor::updateDimming()
 {
     const bool monoInput = msControlProcessor.getMainBusNumInputChannels() == 1;
@@ -809,6 +841,11 @@ void MSControlEditor::updateDimming()
     }
     setDimmed(recover.control.slider, monoInput || !recoveryPossible);
     setDimmed(recover.caption, monoInput || !recoveryPossible);
+    const bool slopeAudible = count > 1
+        && plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
+            == plugin_shared::PhaseMode::minimum;
+    setDimmed(slope.choice, !slopeAudible);
+    setDimmed(slopeCaption, !slopeAudible);
     for (auto& row : bandRows) {
         setDimmed(row.side.slider, monoInput);
         setDimmed(row.width.slider, monoInput);
