@@ -156,6 +156,25 @@ jobs:
         working-directory: plugins
         run: ./build.sh --test --build-type Debug
 
+      # The console tools never run measurements in CI.
+      # Compiling them and printing their help keeps them building on both platforms.
+      - name: Build C++ console tools and check their help
+        id: cpp_tools
+        if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
+        timeout-minutes: 20
+        working-directory: plugins
+        run: |
+          tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
+          cmake --build cmake-build-debug --config Debug --target "${tools[@]}"
+          for tool in "${tools[@]}"; do
+            executable=$(find cmake-build-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
+            if [ -z "$executable" ]; then
+              echo "::error::$tool was not built"
+              exit 1
+            fi
+            "$executable" --help > /dev/null
+          done
+
       # These targets build the exact pluginval revision pinned in cpp/cmake/Pluginval.cmake.
       # Failure or absence of the validator must fail CI, not silently skip validation.
       - name: Validate C++ Debug VST3s with pinned pluginval
