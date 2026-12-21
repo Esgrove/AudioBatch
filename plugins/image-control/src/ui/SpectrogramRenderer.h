@@ -262,6 +262,7 @@ private:
     void measureGpuTimeBegin();
     void measureGpuTimeEnd();
     void releaseResources();
+    void releaseTargets();
 
     /// The context this renderer is attached to, owned by the editor.
     juce::OpenGLContext& openGLContext;
@@ -310,6 +311,9 @@ private:
     std::array<SpectrogramRenderTarget, SPECTROGRAM_BLOOM_LEVEL_COUNT> bloomLevels;
     /// Density field of the solid layers, copied from one glow-chain level before adding its smaller levels.
     SpectrogramRenderTarget solidField;
+    /// Physical plot size whose render targets could not be created, empty while none failed.
+    /// The renderer retries once the plot changes size, so a size that fits restores the spectrogram.
+    std::optional<juce::Point<int>> failedTargetSize;
 
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
     /// GPU timer queries in flight, read later only after availability is confirmed.

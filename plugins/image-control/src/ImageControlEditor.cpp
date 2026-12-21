@@ -720,9 +720,12 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode, sizeScale);
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;
+    // A renderer whose targets failed at one plot size retries at another, so a changed plot repaints once.
+    const bool plotChanged = lastSubmittedPlot != plotInSurface;
+    lastSubmittedPlot = plotInSurface;
     const bool animatingSpectrogram = isShowing() && !spectrogramRenderer.isUnavailable()
         && (mode == SpectrogramRenderMode::particles || mode == SpectrogramRenderMode::solid);
-    if (animatingSpectrogram || modeChanged || renderBenchmark != nullptr) {
+    if (animatingSpectrogram || modeChanged || plotChanged || renderBenchmark != nullptr) {
         openGLContext.triggerRepaint();
     }
 

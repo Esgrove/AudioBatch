@@ -849,6 +849,8 @@ The frame pipeline is:
 
 macOS uses half-float accumulation textures, while Windows uses full-float textures.
 Shader or framebuffer failure marks rendering unavailable, leaving processing and ordinary controls usable.
+A framebuffer failure frees only the render targets and is retried once the plot changes size,
+so a size that fits restores the spectrogram without a new context.
 Context creation and closure own GL allocation and destruction.
 Debug builds use timer queries read several frames later, avoiding a synchronous GPU completion wait for timing.
 No production DSP depends on a successful graphics context.

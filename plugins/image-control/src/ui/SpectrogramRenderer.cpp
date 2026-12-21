@@ -400,12 +400,23 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
     if (!canRender) {
         return false;
     }
+    // A size whose targets failed is not retried every frame, only once the plot changes size.
+    const juce::Point targetSize {plot.getWidth(), plot.getHeight()};
+    if (failedTargetSize == targetSize) {
+        return false;
+    }
     const ScopedSpectrogramBindings bindings;
     const auto& viewport = bindings.viewport();
-    if (!resizeTargets(plot.getWidth(), plot.getHeight())) {
+    if (!resizeTargets(targetSize.x, targetSize.y)) {
+        // The programs and buffers stay, so another size can render without a new context.
+        releaseTargets();
+        failedTargetSize = targetSize;
         unavailable = true;
-        releaseResources();
         return false;
+    }
+    if (failedTargetSize.has_value()) {
+        failedTargetSize.reset();
+        unavailable = false;
     }
 
     measureGpuTimeBegin();
@@ -881,11 +892,7 @@ void SpectrogramRenderer::releaseResources()
             *vertexArray = 0;
         }
     }
-    releaseRenderTarget(accumulation);
-    for (auto& level : bloomLevels) {
-        releaseRenderTarget(level);
-    }
-    releaseRenderTarget(solidField);
+    releaseTargets();
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
     releaseRenderTarget(benchmarkOutput);
     benchmarkGpuSamples.clear();
@@ -901,8 +908,20 @@ void SpectrogramRenderer::releaseResources()
     pendingTimerQueries = {};
     timerQueryActive = false;
 #endif
+    failedTargetSize.reset();
     gpuMilliseconds = -1.0;
     ready = false;
+}
+
+/// Frees the accumulation target, the glow chain, and the solid field on the GL thread with the context current.
+/// The next frame creates them again at the plot size.
+void SpectrogramRenderer::releaseTargets()
+{
+    releaseRenderTarget(accumulation);
+    for (auto& level : bloomLevels) {
+        releaseRenderTarget(level);
+    }
+    releaseRenderTarget(solidField);
 }
 
 /// Returns whether a context can run the renderer: desktop OpenGL 3.3 or newer with shaders

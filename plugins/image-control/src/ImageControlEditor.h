@@ -264,6 +264,8 @@ private:
     std::optional<bool> shownMaximized;
     /// Render mode last submitted to the OpenGL thread, so transitions repaint once before idling.
     std::optional<SpectrogramRenderMode> lastSubmittedRenderMode;
+    /// Plot bounds last submitted to the OpenGL thread, so a resize repaints even while rendering is unavailable.
+    std::optional<juce::Rectangle<float>> lastSubmittedPlot;
     /// Last Undo tooltip set on the header button, avoiding per-VBlank accessibility mutations.
     juce::String shownUndoTooltip;
     /// Last Redo tooltip set on the header button, avoiding per-VBlank accessibility mutations.
