@@ -138,8 +138,8 @@ MidSideResponses measureResponses(
         buffer.setSample(1, 0, sideImpulse ? -1.0F : 1.0F);
         strip.process(buffer, 2);
         for (int sample = 0; sample < IMPULSE_SAMPLES; ++sample) {
-            const double left = buffer.getSample(0, sample);
-            const double right = buffer.getSample(1, sample);
+            const auto left = static_cast<double>(buffer.getSample(0, sample));
+            const auto right = static_cast<double>(buffer.getSample(1, sample));
             if (sideImpulse) {
                 responses.side.push_back(0.5 * (left - right));
                 responses.sideToMid.push_back(0.5 * (left + right));
@@ -170,15 +170,15 @@ std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(
 )
 {
     return {
-        crossoverResponse(TEST_CROSSOVERS[0], angularFrequency, slope),
-        crossoverResponse(TEST_CROSSOVERS[1], angularFrequency, slope),
+        crossoverResponse(static_cast<double>(TEST_CROSSOVERS[0]), angularFrequency, slope),
+        crossoverResponse(static_cast<double>(TEST_CROSSOVERS[1]), angularFrequency, slope),
     };
 }
 
 /// Returns the analytical response of the highest test crossover, which only four bands use.
 CrossoverResponse topTestCrossover(const double angularFrequency)
 {
-    return crossoverResponse(TEST_CROSSOVERS[2], angularFrequency);
+    return crossoverResponse(static_cast<double>(TEST_CROSSOVERS[2]), angularFrequency);
 }
 
 /// Returns targets whose bands above the band count hold extreme trims, which must not act.
@@ -212,8 +212,8 @@ std::pair<double, double> sineMidSideRms(const StripTargets& targets, const doub
     double midEnergy {0.0};
     double sideEnergy {0.0};
     for (int sample = settle; sample < buffer.getNumSamples(); ++sample) {
-        const double mid = 0.5 * (buffer.getSample(0, sample) + buffer.getSample(1, sample));
-        const double side = 0.5 * (buffer.getSample(0, sample) - buffer.getSample(1, sample));
+        const double mid = 0.5 * static_cast<double>(buffer.getSample(0, sample) + buffer.getSample(1, sample));
+        const double side = 0.5 * static_cast<double>(buffer.getSample(0, sample) - buffer.getSample(1, sample));
         midEnergy += mid * mid;
         sideEnergy += side * side;
     }
@@ -613,7 +613,7 @@ TEST(Bands, MonoToMonoAppliesBandMidTrims)
     strip.process(buffer, 1);
     std::vector<double> impulseResponse(IMPULSE_SAMPLES);
     for (int sample = 0; sample < IMPULSE_SAMPLES; ++sample) {
-        impulseResponse[static_cast<std::size_t>(sample)] = buffer.getSample(0, sample);
+        impulseResponse[static_cast<std::size_t>(sample)] = static_cast<double>(buffer.getSample(0, sample));
     }
     expectResponse(impulseResponse, [](const double angularFrequency) {
         return testCrossovers(angularFrequency).first.highpass;

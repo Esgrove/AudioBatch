@@ -36,7 +36,7 @@ double blendFiltered(const float weight, const double direct, const double filte
     if (juce::exactlyEqual(weight, 0.0F)) {
         return direct;
     }
-    return (1.0 - weight) * direct + weight * filtered;
+    return (1.0 - static_cast<double>(weight)) * direct + static_cast<double>(weight) * filtered;
 }
 
 /// Writes the cumulative sums of one sample's bands as the lowpasses, and returns the sum of every band.
@@ -106,12 +106,12 @@ void MinimumPhaseSplit::process(
             design(crossovers);
         }
         if (!stereo) {
-            const auto bands = splitters[MID_SIGNAL].process(left[sample], coefficients);
+            const auto bands = splitters[MID_SIGNAL].process(static_cast<double>(left[sample]), coefficients);
             referenceLeft[sample] = static_cast<float>(writeCumulative(bands, signals.midLowpassed, sample));
             continue;
         }
-        const double mid = (static_cast<double>(left[sample]) + right[sample]) * 0.5;
-        const double side = (static_cast<double>(left[sample]) - right[sample]) * 0.5;
+        const double mid = (static_cast<double>(left[sample]) + static_cast<double>(right[sample])) * 0.5;
+        const double side = (static_cast<double>(left[sample]) - static_cast<double>(right[sample])) * 0.5;
         const float weight = allpassSmoother.getNextValue();
         const double sourceMid = blendFiltered(weight, mid, referenceMid.process(mid));
         const double sourceSide = blendFiltered(weight, side, referenceSide.process(side));

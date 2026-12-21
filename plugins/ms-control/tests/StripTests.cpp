@@ -68,8 +68,10 @@ struct StereoSample final {
 /// Applies the Mid and Side gains and Width to one input sample with the documented matrix.
 StereoSample expectedMatrix(const StripTargets& targets, const float left, const float right)
 {
-    const double mid = 0.5 * (static_cast<double>(left) + right) * targets.midGain;
-    const double side = 0.5 * (static_cast<double>(left) - right) * targets.sideGain * targets.width;
+    const double mid
+        = 0.5 * (static_cast<double>(left) + static_cast<double>(right)) * static_cast<double>(targets.midGain);
+    const double side = 0.5 * (static_cast<double>(left) - static_cast<double>(right))
+        * static_cast<double>(targets.sideGain) * static_cast<double>(targets.width);
     return {.left = static_cast<float>(mid + side), .right = static_cast<float>(mid - side)};
 }
 

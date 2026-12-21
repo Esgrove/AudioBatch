@@ -111,7 +111,7 @@ double midMagnitude(const juce::AudioBuffer<float>& buffer, const double frequen
     std::complex<double> sum {0.0, 0.0};
     const double step = 2.0 * std::numbers::pi * frequency / TEST_SAMPLE_RATE;
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
-        const double mid = 0.5 * (buffer.getSample(0, sample) + buffer.getSample(1, sample));
+        const double mid = 0.5 * static_cast<double>(buffer.getSample(0, sample) + buffer.getSample(1, sample));
         sum += mid * std::polar(1.0, -step * static_cast<double>(sample));
     }
     return std::abs(sum);
@@ -349,7 +349,8 @@ TEST(LinearPhase, BandsFollowTheSharedCrossoverMagnitudesWithLinearPhase)
     );
     for (const double frequency : {40.0, 150.0, 250.0, 300.0, 360.0, 600.0, 2000.0, 12'000.0}) {
         SCOPED_TRACE(frequency);
-        const double lowpass = plugin_shared::crossoverLowpassMagnitude(frequency, TEST_CROSSOVERS[0]);
+        const double lowpass
+            = plugin_shared::crossoverLowpassMagnitude(frequency, static_cast<double>(TEST_CROSSOVERS[0]));
         EXPECT_NEAR(midMagnitude(low, frequency), lowpass, MAGNITUDE_TOLERANCE);
         EXPECT_NEAR(midMagnitude(high, frequency), 1.0 - lowpass, MAGNITUDE_TOLERANCE);
     }
@@ -379,10 +380,10 @@ TEST(LinearPhase, RecoveryAddsTheQuadratureSideWithoutFilteringMid)
     double inputEnergy {0.0};
     double crossEnergy {0.0};
     for (int sample = 2 * LATENCY; sample < samples; ++sample) {
-        const double mid = 0.5 * (narrowed.getSample(0, sample) + narrowed.getSample(1, sample));
-        const double side = 0.5 * (narrowed.getSample(0, sample) - narrowed.getSample(1, sample));
-        const double inputSide
-            = 0.5 * (sideOnly.getSample(0, sample - LATENCY) - sideOnly.getSample(1, sample - LATENCY));
+        const double mid = 0.5 * static_cast<double>(narrowed.getSample(0, sample) + narrowed.getSample(1, sample));
+        const double side = 0.5 * static_cast<double>(narrowed.getSample(0, sample) - narrowed.getSample(1, sample));
+        const double inputSide = 0.5
+            * static_cast<double>(sideOnly.getSample(0, sample - LATENCY) - sideOnly.getSample(1, sample - LATENCY));
         midEnergy += mid * mid;
         sideEnergy += side * side;
         inputEnergy += inputSide * inputSide;

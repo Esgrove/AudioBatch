@@ -113,10 +113,10 @@ double bandMagnitude(const std::size_t band, const double frequency, const plugi
 {
     double magnitude = 1.0;
     for (std::size_t lower = 0; lower < band; ++lower) {
-        magnitude *= linkwitzRiley(frequency, DEFAULT_CROSSOVERS.at(lower), slope)[1];
+        magnitude *= linkwitzRiley(frequency, static_cast<double>(DEFAULT_CROSSOVERS.at(lower)), slope)[1];
     }
     if (band < CROSSOVER_COUNT) {
-        magnitude *= linkwitzRiley(frequency, DEFAULT_CROSSOVERS.at(band), slope)[0];
+        magnitude *= linkwitzRiley(frequency, static_cast<double>(DEFAULT_CROSSOVERS.at(band)), slope)[0];
     }
     return magnitude;
 }

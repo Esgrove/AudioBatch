@@ -87,7 +87,7 @@ juce::AudioBuffer<float> sideTone(const int samples, const int firstSample = 0)
     juce::AudioBuffer<float> buffer(2, samples);
     for (int sample = 0; sample < samples; ++sample) {
         const auto phase = 2.0 * std::numbers::pi * SIDE_TONE_FREQUENCY * (firstSample + sample) / TEST_SAMPLE_RATE;
-        const auto value = static_cast<float>(SIDE_TONE_AMPLITUDE * std::sin(phase));
+        const auto value = static_cast<float>(static_cast<double>(SIDE_TONE_AMPLITUDE) * std::sin(phase));
         buffer.setSample(0, sample, value);
         buffer.setSample(1, sample, -value);
     }
@@ -112,8 +112,8 @@ SignalMeasurements measureMidSide(const juce::AudioBuffer<float>& buffer, const 
     double product {0.0};
     const int count = buffer.getNumSamples() - start;
     for (int sample = start; sample < buffer.getNumSamples(); ++sample) {
-        const double left = buffer.getSample(0, sample);
-        const double right = buffer.getSample(1, sample);
+        const auto left = static_cast<double>(buffer.getSample(0, sample));
+        const auto right = static_cast<double>(buffer.getSample(1, sample));
         const double mid = 0.5 * (left + right);
         const double side = 0.5 * (left - right);
         midEnergy += mid * mid;
@@ -211,9 +211,9 @@ TEST(Recovery, AddsQuadratureSideToMidByTheRecoveryLaw)
         const auto output
             = processSettled({.width = 0.5F, .recovery = recovery}, sideTone(SETTLE_SAMPLES + MEASURE_SAMPLES));
         const auto measured = measureMidSide(output, SETTLE_SAMPLES);
-        const double inputRms = SIDE_TONE_AMPLITUDE / std::numbers::sqrt2;
+        const double inputRms = static_cast<double>(SIDE_TONE_AMPLITUDE) / std::numbers::sqrt2;
         EXPECT_NEAR(measured.sideRms, 0.5 * inputRms, 0.005 * inputRms);
-        EXPECT_NEAR(measured.midRms, recovery * 0.5 * inputRms, 0.005 * inputRms);
+        EXPECT_NEAR(measured.midRms, static_cast<double>(recovery) * 0.5 * inputRms, 0.005 * inputRms);
         EXPECT_LT(
             std::abs(measured.correlation),
             std::sin(plugin_shared::QUADRATURE_PHASE_TOLERANCE_DEGREES * std::numbers::pi / 180.0)

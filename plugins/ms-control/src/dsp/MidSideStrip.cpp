@@ -201,9 +201,9 @@ FilteredSample MidSideStrip::filter(const float left, const float right) noexcep
     return {
         .mid = mid,
         .side = side,
-        .referenceMid = static_cast<float>(referenceMid.process(mid)),
-        .referenceSide = static_cast<float>(referenceSide.process(side)),
-        .quadratureSide = static_cast<float>(quadratureSide.process(side)),
+        .referenceMid = static_cast<float>(referenceMid.process(static_cast<double>(mid))),
+        .referenceSide = static_cast<float>(referenceSide.process(static_cast<double>(side))),
+        .quadratureSide = static_cast<float>(quadratureSide.process(static_cast<double>(side))),
     };
 }
 
@@ -216,8 +216,8 @@ FilteredSample MidSideStrip::filterDry(const float left, const float right) noex
     return {
         .mid = mid,
         .side = side,
-        .referenceMid = static_cast<float>(dryReferenceMid.process(mid)),
-        .referenceSide = static_cast<float>(dryReferenceSide.process(side)),
+        .referenceMid = static_cast<float>(dryReferenceMid.process(static_cast<double>(mid))),
+        .referenceSide = static_cast<float>(dryReferenceSide.process(static_cast<double>(side))),
     };
 }
 
@@ -248,8 +248,8 @@ DrySample MidSideStrip::alignDry(
         }
         auto& splitters = bandSplitters[topology - 1];
         const auto& coefficients = bandCoefficients[topology - 1];
-        const auto mids = splitters[DRY_MID_SIGNAL].process(sourceMid, coefficients);
-        const auto sides = splitters[DRY_SIDE_SIGNAL].process(sourceSide, coefficients);
+        const auto mids = splitters[DRY_MID_SIGNAL].process(static_cast<double>(sourceMid), coefficients);
+        const auto sides = splitters[DRY_SIDE_SIGNAL].process(static_cast<double>(sourceSide), coefficients);
         for (std::size_t band = 0; band <= topology; ++band) {
             mid += weight * (values.bandLevels[band] * static_cast<float>(mids[band]));
             side += weight * (values.bandLevels[band] * static_cast<float>(sides[band]));
@@ -286,7 +286,9 @@ float MidSideStrip::alignMonoDry(const StripValues& values, const float sample) 
         if (isZero(weight)) {
             continue;
         }
-        const auto split = bandSplitters[topology - 1][DRY_MID_SIGNAL].process(sample, bandCoefficients[topology - 1]);
+        const auto split = bandSplitters[topology - 1][DRY_MID_SIGNAL].process(
+            static_cast<double>(sample), bandCoefficients[topology - 1]
+        );
         for (std::size_t band = 0; band <= topology; ++band) {
             result += weight * (values.bandLevels[band] * static_cast<float>(split[band]));
         }
@@ -325,9 +327,9 @@ MidSideSample MidSideStrip::processBands(const StripValues& values, const Filter
         const auto& coefficients = bandCoefficients[topology - 1];
         const auto sum = sumBands(
             bandValues,
-            splitters[MID_SIGNAL].process(sourceMid, coefficients),
-            splitters[SIDE_SIGNAL].process(sourceSide, coefficients),
-            splitters[QUADRATURE_SIGNAL].process(filtered.quadratureSide, coefficients),
+            splitters[MID_SIGNAL].process(static_cast<double>(sourceMid), coefficients),
+            splitters[SIDE_SIGNAL].process(static_cast<double>(sourceSide), coefficients),
+            splitters[QUADRATURE_SIGNAL].process(static_cast<double>(filtered.quadratureSide), coefficients),
             topology + 1
         );
         result.mid += values.topologies[topology] * sum.mid;
@@ -352,7 +354,9 @@ float MidSideStrip::processMonoBands(const StripValues& values, const float samp
         if (isZero(values.topologies[topology])) {
             continue;
         }
-        const auto bands = bandSplitters[topology - 1][MID_SIGNAL].process(sample, bandCoefficients[topology - 1]);
+        const auto bands = bandSplitters[topology - 1][MID_SIGNAL].process(
+            static_cast<double>(sample), bandCoefficients[topology - 1]
+        );
         float sum {0.0F};
         for (std::size_t band = 0; band <= topology; ++band) {
             sum += values.bandLevels[band]
