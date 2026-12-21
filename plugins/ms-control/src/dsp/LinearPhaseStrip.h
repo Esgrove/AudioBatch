@@ -19,14 +19,14 @@ namespace esgrove::ms_control
 {
 /// The linear-phase Mid/Side processing of one track, with the latency of the shared bank,
 /// its kernel half length plus one partition.
-/// Every band of two or three is the difference of neighbouring linear-phase lowpasses,
+/// Every band of two to four is the difference of neighbouring linear-phase lowpasses,
 /// so the bands sum to the delayed input whatever their crossovers,
 /// and recovery adds the bank's quadrature Side, so Mid and Side never pass an allpass.
 /// The input enters the current partition while the output comes from the previous one,
 /// and the controls apply per output sample, so a glide starts at the first sample of the block that changed it,
 /// whatever the host block size.
 /// The bank computes the band filters of a partition only once a control needs them,
-/// so a neutral strip, or one with a single band and without recovery, only delays the input.
+/// so a neutral strip, or one without band trims, solos, or recovery, only delays the input.
 /// Neutral settings give the input delayed by the latency, bit for bit, for every band count.
 /// Preparation allocates every buffer and starts the bank's design thread,
 /// and processing allocates only while the host renders offline and the crossovers change.
@@ -80,7 +80,7 @@ private:
 
     /// Glides of every control.
     StripControls controls;
-    /// The linear-phase crossovers of both band topologies: the first crossover splits two bands, and both three.
+    /// The linear-phase crossovers of every band topology, which splits with the lowest ones, one fewer than its bands.
     plugin_shared::LinearPhaseBank bank;
     /// The bank's filter outputs for the partition being read out.
     plugin_shared::BandSignals signals;
@@ -104,7 +104,7 @@ private:
     juce::AudioBuffer<float> stageRing;
 
     /// Crossovers last requested, which the bank receives at the next partition boundary.
-    CrossoverValues requestedCrossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+    CrossoverValues requestedCrossovers {DEFAULT_CROSSOVERS};
 
     /// Sample rate the strip was prepared for.
     double sampleRate {plugin_shared::REFERENCE_SAMPLE_RATE};

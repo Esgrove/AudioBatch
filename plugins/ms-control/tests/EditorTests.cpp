@@ -14,6 +14,7 @@
 #include "shared/ui/Theme.h"
 #include "shared/ui/TooltipOverlay.h"
 #include "tests/EditorTestSupport.h"
+#include <initializer_list>
 
 #include <gtest/gtest.h>
 
@@ -131,7 +132,9 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
         {.id = "band2_side", .title = "Band 2 Side", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "band3_width", .title = "Band 3 Width", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "crossover1", .title = "Low crossover", .role = juce::AccessibilityRole::slider, .checkable = false},
-        {.id = "crossover2", .title = "High crossover", .role = juce::AccessibilityRole::slider, .checkable = false},
+        {.id = "band4_mid", .title = "Band 4 Mid", .role = juce::AccessibilityRole::slider, .checkable = false},
+        {.id = "crossover2", .title = "Mid crossover", .role = juce::AccessibilityRole::slider, .checkable = false},
+        {.id = "crossover3", .title = "High crossover", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = LISTEN_ID, .title = "Listen", .role = juce::AccessibilityRole::group, .checkable = false},
     };
     for (const auto& [controlId, title, role, checkable] : expected) {
@@ -154,8 +157,8 @@ TEST(Editor, LayoutFitsAtItsWidthLimitsForEveryBandCount)
     MSControlProcessor processor;
     MSControlEditor editor(processor);
     int previousHeight = 0;
-    for (const int bands : {1, 2, 3}) {
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+    for (const int bands : {2, 3, 4}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
         editor.refresh();
         const int height = editorContentHeight(bands);
         EXPECT_GT(height, previousHeight);
@@ -171,9 +174,11 @@ TEST(Editor, LayoutFitsAtItsWidthLimitsForEveryBandCount)
             expectTidyLayout(editor);
         }
     }
-    // One band has the height of the editor defaults, so a new instance opens without a resize.
-    EXPECT_EQ(editorContentHeight(0), editorContentHeight(1));
-    EXPECT_EQ(editorContentHeight(9), editorContentHeight(3));
+    // Two bands have the height of the editor defaults, so a new instance opens without a resize.
+    MSControlProcessor fresh;
+    EXPECT_EQ(static_cast<int>(fresh.getEditorState().getProperty(EDITOR_HEIGHT_PROPERTY)), editorContentHeight(2));
+    EXPECT_EQ(editorContentHeight(0), editorContentHeight(2));
+    EXPECT_EQ(editorContentHeight(9), editorContentHeight(4));
 }
 
 /// The cards lie inside the content without overlaps, the main ones side by side above Bands and Meters,
@@ -182,8 +187,8 @@ TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    for (const int bands : {1, 2, 3}) {
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+    for (const int bands : {2, 3, 4}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
         editor.refresh();
         for (const int contentWidth : {EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH}) {
             SCOPED_TRACE(juce::String(contentWidth) + " wide, " + juce::String(bands) + " bands");
@@ -289,41 +294,51 @@ TEST(Editor, RadioChoicesKeepTheWholeTextOfEveryOptionAtTheMinimumSize)
     }
 }
 
-/// Band trims and crossovers show only with two or three bands, with band names for the band count.
-TEST(Editor, BandTrimsShowOnlyWithTwoOrThreeBands)
+/// A new editor shows two bands. Each band count shows the trims of its bands and the crossovers between them,
+/// with band names for the band count.
+TEST(Editor, BandRowsFollowTheBandCount)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    EXPECT_EQ(editor.shownBandCount(), 1);
-    for (const auto* controlId : {"band1_mid", "band1_side", "band1_width", "crossover1", "crossover2"}) {
-        EXPECT_FALSE(control<juce::Component>(editor, controlId)->isVisible()) << controlId;
-    }
+    const auto expectVisible = [&editor](const std::initializer_list<const char*> controlIds, const bool visible) {
+        for (const auto* controlId : controlIds) {
+            EXPECT_EQ(control<juce::Component>(editor, controlId)->isVisible(), visible) << controlId;
+        }
+    };
+    const auto visibleNames = [&editor] {
+        std::vector<juce::String> names;
+        for (auto* child : editor.getContent().getChildren()) {
+            if (const auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->isVisible()) {
+                names.push_back(label->getText());
+            }
+        }
+        return names;
+    };
+    const auto expectNames = [&visibleNames](const std::initializer_list<const char*> expected, const bool shown) {
+        const auto names = visibleNames();
+        for (const auto* name : expected) {
+            EXPECT_EQ(std::ranges::contains(names, juce::String(name)), shown) << name;
+        }
+    };
+    EXPECT_EQ(editor.shownBandCount(), 2);
+    expectVisible({"band1_mid", "band2_side", "band2_width", "crossover1"}, true);
+    expectVisible({"band3_mid", "band3_side", "band4_width", "crossover2", "crossover3"}, false);
+    expectNames({"Low", "High"}, true);
+    expectNames({"Middle", "Low Mid", "High Mid"}, false);
 
     setPlainValue(processor, BAND_COUNT_ID, 1.0F);
     editor.refresh();
-    EXPECT_EQ(editor.shownBandCount(), 2);
-    for (const auto* controlId : {"band1_mid", "band2_side", "band2_width", "crossover1"}) {
-        EXPECT_TRUE(control<juce::Component>(editor, controlId)->isVisible()) << controlId;
-    }
-    for (const auto* controlId : {"band3_mid", "band3_side", "band3_width", "crossover2"}) {
-        EXPECT_FALSE(control<juce::Component>(editor, controlId)->isVisible()) << controlId;
-    }
+    EXPECT_EQ(editor.shownBandCount(), 3);
+    expectVisible({"band3_mid", "band3_side", "band3_width", "crossover1", "crossover2"}, true);
+    expectVisible({"band4_mid", "band4_side", "band4_width", "crossover3"}, false);
+    expectNames({"Low", "Middle", "High"}, true);
 
     setPlainValue(processor, BAND_COUNT_ID, 2.0F);
     editor.refresh();
-    EXPECT_EQ(editor.shownBandCount(), 3);
-    for (const auto* controlId : {"band3_mid", "band3_side", "band3_width", "crossover1", "crossover2"}) {
-        EXPECT_TRUE(control<juce::Component>(editor, controlId)->isVisible()) << controlId;
-    }
-    std::vector<juce::String> names;
-    for (auto* child : editor.getContent().getChildren()) {
-        if (const auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->isVisible()) {
-            names.push_back(label->getText());
-        }
-    }
-    for (const auto* name : {"Low", "Middle", "High"}) {
-        EXPECT_NE(std::ranges::find(names, juce::String(name)), names.end()) << name;
-    }
+    EXPECT_EQ(editor.shownBandCount(), 4);
+    expectVisible({"band4_mid", "band4_side", "band4_width", "crossover1", "crossover2", "crossover3"}, true);
+    expectNames({"Low", "Low Mid", "High Mid", "High"}, true);
+    expectNames({"Middle"}, false);
 }
 
 /// Selecting a band count in the editor writes the parameter as one undoable edit.
@@ -337,12 +352,12 @@ TEST(Editor, BandCountChoiceIsOneUndoableEdit)
     const auto& parameter = *processor.getParameters().getParameter(BAND_COUNT_ID);
     EXPECT_FLOAT_EQ(plainValue(parameter), 2.0F);
     editor.refresh();
-    EXPECT_EQ(editor.shownBandCount(), 3);
+    EXPECT_EQ(editor.shownBandCount(), 4);
     ASSERT_TRUE(processor.getHistory().canUndo());
     ASSERT_TRUE(processor.getHistory().undo());
     EXPECT_FLOAT_EQ(plainValue(parameter), 0.0F);
     editor.refresh();
-    EXPECT_EQ(editor.shownBandCount(), 1);
+    EXPECT_EQ(editor.shownBandCount(), 2);
     EXPECT_EQ(bands->selectedIndex(), 0U);
 }
 

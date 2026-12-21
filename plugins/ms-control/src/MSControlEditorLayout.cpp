@@ -63,12 +63,12 @@ constexpr int INPUT_BUTTON_WIDTH {88};
 constexpr int INPUT_BUTTON_COUNT {3};
 /// Width of the title of the Bands card before the band count.
 constexpr int BANDS_TITLE_WIDTH {52};
-/// Width of the band count choice.
-constexpr int BAND_COUNT_WIDTH {132};
+/// Width of the band count segments.
+constexpr int BAND_COUNT_WIDTH {120};
 /// Gap between the band count and the column captions.
 constexpr int BAND_HEADER_GAP {6};
 /// Width of the band names in front of the band rows.
-constexpr int BAND_NAME_WIDTH {44};
+constexpr int BAND_NAME_WIDTH {54};
 /// Width and height of the Solo button after a band name.
 constexpr int SOLO_BUTTON_SIZE {22};
 /// Height of a band row.
@@ -106,18 +106,19 @@ constexpr int METERS_CARD_HEIGHT {METERS_HEIGHT + CARD_PADDING * 2};
 constexpr std::size_t BANDS_CARD {MAIN_CARD_COUNT};
 /// Index of the Meters card among the cards.
 constexpr std::size_t METERS_CARD {MAIN_CARD_COUNT + 1};
-/// Band names for two bands, from the lowest band, with no third band.
-constexpr std::array<const char*, MAX_BANDS> TWO_BAND_NAMES {"Low", "High", ""};
-/// Band names for three bands, from the lowest band.
-constexpr std::array<const char*, MAX_BANDS> THREE_BAND_NAMES {"Low", "Middle", "High"};
+/// Band names for two, three, and four bands, each from the lowest band, with no name for a band above the count.
+constexpr std::array<std::array<const char*, MAX_BANDS>, BAND_COUNT_CHOICES> BAND_NAMES {
+    {
+        {"Low", "High", "", ""},
+        {"Low", "Middle", "High", ""},
+        {"Low", "Low Mid", "High Mid", "High"},
+    },
+};
 
-/// Returns the height of the Bands card:
-/// its title row, and with two or three bands the column captions and one row per band.
-/// With one band the trims have no effect, so the card holds only the band count.
+/// Returns the height of the Bands card: its title row, the column captions, and one row per band.
 constexpr int bandsCardHeight(const int bandCount)
 {
-    const int rows = bandCount > 1 ? BAND_HEADER_GAP + CAPTION_HEIGHT + BAND_ROW_HEIGHT * bandCount : 0;
-    return CARD_PADDING * 2 + BUTTON_HEIGHT + rows;
+    return CARD_PADDING * 2 + BUTTON_HEIGHT + BAND_HEADER_GAP + CAPTION_HEIGHT + BAND_ROW_HEIGHT * bandCount;
 }
 
 /// Places a caption above a slider in one column.
@@ -139,7 +140,7 @@ juce::Rectangle<int> buttonSlot(const juce::Rectangle<int> slot)
 /// the header, the toolbar, the main cards, the Bands card with its rows, and the Meters card.
 int editorContentHeight(const int bandCount)
 {
-    const int bands = std::clamp(bandCount, 1, static_cast<int>(MAX_BANDS));
+    const int bands = std::clamp(bandCount, static_cast<int>(MIN_BANDS), static_cast<int>(MAX_BANDS));
     return MARGIN * 2 + HEADER_HEIGHT + HEADER_GAP + plugin_shared::PROCESSING_TOOLBAR_HEIGHT + CARD_GAP * 3
         + MAIN_CARD_HEIGHT + bandsCardHeight(bands) + METERS_CARD_HEIGHT;
 }
@@ -206,7 +207,7 @@ void MSControlEditor::applyEditorState()
     resized();
 }
 
-/// Lays out the Bands card: its title and the band count, and with two or three bands the column captions
+/// Lays out the Bands card: its title and the band count, the column captions,
 /// and one row per band, with the crossover at the top of each band but the highest.
 void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
 {
@@ -216,21 +217,19 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
     bandCount.choice.setBounds(header.removeFromLeft(BAND_COUNT_WIDTH));
     area.removeFromTop(BAND_HEADER_GAP);
 
-    const int shown = bandRowsShown;
-    const bool banded = shown > 1;
+    const int shown = std::clamp(bandRowsShown, static_cast<int>(MIN_BANDS), static_cast<int>(MAX_BANDS));
     auto captions = area.removeFromTop(CAPTION_HEIGHT);
     captions.removeFromLeft(BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + CONTROL_GAP);
     const int columnWidth = (captions.getWidth() - CONTROL_GAP * (BAND_COLUMNS - 1)) / BAND_COLUMNS;
     for (auto& caption : bandColumnCaptions) {
         caption.setBounds(captions.removeFromLeft(columnWidth));
         captions.removeFromLeft(CONTROL_GAP);
-        caption.setVisible(banded);
     }
 
-    const auto& names = std::cmp_equal(shown, MAX_BANDS) ? THREE_BAND_NAMES : TWO_BAND_NAMES;
+    const auto& names = BAND_NAMES.at(static_cast<std::size_t>(shown) - MIN_BANDS);
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         auto& row = bandRows.at(band);
-        const bool visible = std::cmp_less(band, shown) && banded;
+        const bool visible = std::cmp_less(band, shown);
         auto line = area.removeFromTop(BAND_ROW_HEIGHT).withSizeKeepingCentre(area.getWidth(), SLIDER_HEIGHT);
         row.name.setText(names.at(band), juce::dontSendNotification);
         row.name.setBounds(line.removeFromLeft(BAND_NAME_WIDTH));

@@ -16,11 +16,14 @@ namespace esgrove::ms_control
 {
 /// Length of every control glide, in seconds.
 constexpr double SMOOTHING_SECONDS {0.02};
-/// Number of band topologies: one band, two bands, and three bands.
+/// Number of band topologies: the single band, which plays while every band in use is neutral,
+/// and the splits into two, three, and four bands.
 constexpr std::size_t TOPOLOGY_COUNT {MAX_BANDS};
 
 /// Per-band values, from the lowest band to the highest.
 using BandValues = std::array<float, MAX_BANDS>;
+/// Band values that leave every band unchanged.
+constexpr BandValues UNITY_BANDS {1.0F, 1.0F, 1.0F, 1.0F};
 /// Crossover frequencies in Hz, from the lowest to the highest.
 using CrossoverValues = std::array<float, CROSSOVER_COUNT>;
 
@@ -39,17 +42,17 @@ struct StripTargets final {
     /// Linear output gain.
     float outputGain {1.0F};
     /// Ordered crossover frequencies in Hz.
-    CrossoverValues crossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
-    /// Linear Mid trim of each band, which only acts with more than one band.
-    BandValues bandMidGains {1.0F, 1.0F, 1.0F};
+    CrossoverValues crossovers {DEFAULT_CROSSOVERS};
+    /// Linear Mid trim of each band. Only the trims of the bands in use act.
+    BandValues bandMidGains {UNITY_BANDS};
     /// Linear Side trim of each band.
-    BandValues bandSideGains {1.0F, 1.0F, 1.0F};
+    BandValues bandSideGains {UNITY_BANDS};
     /// Width trim of each band, which multiplies the global Width.
-    BandValues bandWidths {1.0F, 1.0F, 1.0F};
-    /// Whether each band is soloed. Solos of the bands in use mute the other bands, and a single band ignores them.
+    BandValues bandWidths {UNITY_BANDS};
+    /// Whether each band is soloed. Solos of the bands in use mute the other bands.
     BandSolos bandSolos {};
-    /// Number of bands, from 1 to MAX_BANDS.
-    int bandCount {1};
+    /// Number of bands, from MIN_BANDS to MAX_BANDS.
+    int bandCount {static_cast<int>(MIN_BANDS)};
     /// How Pan moves the signal.
     PanLaw panLaw {PanLaw::transfer};
     /// What the output carries.
@@ -106,17 +109,18 @@ struct StripValues final {
     /// Weight of the Mono fold of the final output.
     float mono {0.0F};
     /// Linear Mid trim of each band.
-    BandValues bandMidGains {1.0F, 1.0F, 1.0F};
+    BandValues bandMidGains {UNITY_BANDS};
     /// Linear Side trim of each band.
-    BandValues bandSideGains {1.0F, 1.0F, 1.0F};
+    BandValues bandSideGains {UNITY_BANDS};
     /// Width trim of each band.
-    BandValues bandWidths {1.0F, 1.0F, 1.0F};
+    BandValues bandWidths {UNITY_BANDS};
     /// How much of each band is heard, 1 unless the solos of other bands mute it.
-    BandValues bandLevels {1.0F, 1.0F, 1.0F};
-    /// Weight of the one-, two-, and three-band topologies, which sum to 1.
-    std::array<float, TOPOLOGY_COUNT> topologies {1.0F, 0.0F, 0.0F};
+    BandValues bandLevels {UNITY_BANDS};
+    /// Weight of the single band, and of the two-, three-, and four-band topologies after it. They sum to 1.
+    /// The single band carries the whole weight while every trim of the bands in use is neutral and no solo mutes one.
+    std::array<float, TOPOLOGY_COUNT> topologies {1.0F};
     /// Crossover frequencies in Hz.
-    CrossoverValues crossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+    CrossoverValues crossovers {DEFAULT_CROSSOVERS};
 };
 
 /// Mid and Side of one sample after the gains, Width, recovery, and band trims.

@@ -245,7 +245,7 @@ private:
     /// Title of the Bands card.
     juce::Label bandsTitle;
     /// Number of bands.
-    ParameterChoice bandCount {{"1", "2", "3"}};
+    ParameterChoice bandCount {{"2", "3", "4"}, plugin_shared::RadioStyle::segments};
     /// Column captions of the band rows: Mid, Side, Width, and Crossover.
     std::array<juce::Label, 4> bandColumnCaptions;
     /// The trims of each band.

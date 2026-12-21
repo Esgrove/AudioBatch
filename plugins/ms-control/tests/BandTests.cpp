@@ -43,7 +43,7 @@ constexpr double RESPONSE_TOLERANCE {1.0e-4};
 /// Samples one glide takes at the test sample rate.
 constexpr int GLIDE_SAMPLES {static_cast<int>(SMOOTHING_SECONDS * TEST_SAMPLE_RATE)};
 /// Crossovers of the band tests, in Hz.
-constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F};
+constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F, 12'000.0F};
 
 /// A complex response at one normalized angular frequency.
 using Response = std::complex<double>;
@@ -163,7 +163,7 @@ void expectResponse(const std::vector<double>& impulseResponse, const std::funct
     }
 }
 
-/// Returns the analytical responses of both test crossovers at a normalized angular frequency.
+/// Returns the analytical responses of the two lowest test crossovers at a normalized angular frequency.
 std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(
     const double angularFrequency,
     const plugin_shared::CrossoverSlope slope = plugin_shared::CrossoverSlope::decibels24
@@ -173,6 +173,23 @@ std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(
         crossoverResponse(TEST_CROSSOVERS[0], angularFrequency, slope),
         crossoverResponse(TEST_CROSSOVERS[1], angularFrequency, slope),
     };
+}
+
+/// Returns the analytical response of the highest test crossover, which only four bands use.
+CrossoverResponse topTestCrossover(const double angularFrequency)
+{
+    return crossoverResponse(TEST_CROSSOVERS[2], angularFrequency);
+}
+
+/// Returns targets whose bands above the band count hold extreme trims, which must not act.
+StripTargets withUnusedTrims(StripTargets targets)
+{
+    for (auto band = static_cast<std::size_t>(targets.bandCount); band < MAX_BANDS; ++band) {
+        targets.bandMidGains[band] = 0.0F;
+        targets.bandSideGains[band] = 4.0F;
+        targets.bandWidths[band] = 0.0F;
+    }
+    return targets;
 }
 
 /// Returns the root mean square of the Mid and Side of a strip's output for a stereo sine,
@@ -248,7 +265,7 @@ StripTargets withOnlyBands(StripTargets targets, const unsigned mask)
     return targets;
 }
 
-/// Returns whether a three-band strip with active trims gives finite output within a fixed bound,
+/// Returns whether a four-band strip with active trims gives finite output within a fixed bound,
 /// at a sample rate with ordered crossovers and a slope, which an unstable crossover filter exceeds within the render.
 bool isStableAt(const double sampleRate, const CrossoverValues& crossovers, const plugin_shared::CrossoverSlope slope)
 {
@@ -258,9 +275,9 @@ bool isStableAt(const double sampleRate, const CrossoverValues& crossovers, cons
     strip.setTargets({
         .width = 1.3F,
         .crossovers = crossovers,
-        .bandMidGains = {0.5F, 1.5F, 0.8F},
-        .bandSideGains = {1.2F, 0.6F, 1.4F},
-        .bandCount = 3,
+        .bandMidGains = {0.5F, 1.5F, 0.8F, 1.2F},
+        .bandSideGains = {1.2F, 0.6F, 1.4F, 0.9F},
+        .bandCount = 4,
     });
     strip.setSlope(slope);
     strip.prepare(sampleRate);
@@ -278,32 +295,85 @@ bool isStableAt(const double sampleRate, const CrossoverValues& crossovers, cons
 }
 }  // namespace
 
-/// Neutral band trims sum to one common allpass with flat magnitude:
-/// the first crossover's allpass for two bands, and both crossovers' allpasses for three.
-TEST(Bands, NeutralBandsSumToTheAnalyticalAllpass)
+/// While every trim of the bands in use is neutral, every band count skips the crossovers
+/// and passes the input bit for bit, whatever the trims of the bands above the count hold.
+TEST(Bands, NeutralBandsSkipTheCrossovers)
 {
-    const auto twoBands = measureResponses({.crossovers = TEST_CROSSOVERS, .bandCount = 2});
-    expectResponse(twoBands.mid, [](const double angularFrequency) {
+    for (const int bandCount : {2, 3, 4}) {
+        SCOPED_TRACE(bandCount);
+        auto buffer = analyticalBuffer(2, 1024);
+        MidSideStrip strip;
+        strip.setTargets(withUnusedTrims({.crossovers = TEST_CROSSOVERS, .bandCount = bandCount}));
+        strip.prepare(TEST_SAMPLE_RATE);
+        EXPECT_TRUE(strip.isSettledNeutral());
+        strip.process(buffer, 2);
+        EXPECT_TRUE(bitIdentical(buffer, analyticalBuffer(2, 1024)));
+    }
+}
+
+/// Once a trim engages the crossovers,
+/// a signal whose own trims are neutral sums to one common allpass with flat magnitude:
+/// the first crossover's allpass for two bands, the allpasses of the first two for three,
+/// and those of all three for four.
+TEST(Bands, UntrimmedSignalSumsToTheAnalyticalAllpass)
+{
+    constexpr BandValues trimmed {0.5F, 1.0F, 1.0F, 1.0F};
+    const auto twoBandMid
+        = measureResponses({.crossovers = TEST_CROSSOVERS, .bandSideGains = trimmed, .bandCount = 2}).mid;
+    expectResponse(twoBandMid, [](const double angularFrequency) {
         return testCrossovers(angularFrequency).first.allpass;
     });
-    expectResponse(twoBands.side, [](const double angularFrequency) {
+    const auto twoBandSide
+        = measureResponses({.crossovers = TEST_CROSSOVERS, .bandMidGains = trimmed, .bandCount = 2}).side;
+    expectResponse(twoBandSide, [](const double angularFrequency) {
         return testCrossovers(angularFrequency).first.allpass;
     });
-    const auto threeBands = measureResponses({.crossovers = TEST_CROSSOVERS, .bandCount = 3});
-    expectResponse(threeBands.mid, [](const double angularFrequency) {
+    const auto threeBandMid
+        = measureResponses({.crossovers = TEST_CROSSOVERS, .bandSideGains = trimmed, .bandCount = 3}).mid;
+    expectResponse(threeBandMid, [](const double angularFrequency) {
         const auto [low, high] = testCrossovers(angularFrequency);
         return low.allpass * high.allpass;
     });
+    const auto fourBandMid
+        = measureResponses({.crossovers = TEST_CROSSOVERS, .bandSideGains = trimmed, .bandCount = 4}).mid;
+    expectResponse(fourBandMid, [](const double angularFrequency) {
+        const auto [low, high] = testCrossovers(angularFrequency);
+        return low.allpass * high.allpass * topTestCrossover(angularFrequency).allpass;
+    });
     for (int point = 0; point < RESPONSE_POINTS; ++point) {
-        EXPECT_NEAR(std::abs(transform(threeBands.mid, comparisonFrequency(point))), 1.0, RESPONSE_TOLERANCE);
+        EXPECT_NEAR(std::abs(transform(fourBandMid, comparisonFrequency(point))), 1.0, RESPONSE_TOLERANCE);
     }
+}
+
+/// Four bands weight the analytical Linkwitz-Riley bands of all three crossovers:
+/// each band is the lowpass of its crossover behind the highpasses of the lower ones,
+/// and passes the allpasses of the higher ones, so the bands stay in phase.
+TEST(Bands, FourBandTrimsWeightTheAnalyticalBands)
+{
+    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F, 1.5F};
+    constexpr BandValues sideTrims {2.0F, 0.0F, 1.5F, 0.5F};
+    const auto responses = measureResponses(
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = midTrims, .bandSideGains = sideTrims, .bandCount = 4}
+    );
+    const auto bandSum = [](const BandValues& trims) {
+        return [trims](const double angularFrequency) {
+            const auto [low, high] = testCrossovers(angularFrequency);
+            const auto top = topTestCrossover(angularFrequency);
+            return static_cast<double>(trims[0]) * top.allpass * high.allpass * low.lowpass
+                + static_cast<double>(trims[1]) * top.allpass * high.lowpass * low.highpass
+                + static_cast<double>(trims[2]) * top.lowpass * high.highpass * low.highpass
+                + static_cast<double>(trims[3]) * top.highpass * high.highpass * low.highpass;
+        };
+    };
+    expectResponse(responses.mid, bandSum(midTrims));
+    expectResponse(responses.side, bandSum(sideTrims));
 }
 
 /// Band Mid and Side trims weight the analytical Linkwitz-Riley bands.
 TEST(Bands, TrimsWeightTheAnalyticalBands)
 {
-    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F};
-    constexpr BandValues sideTrims {2.0F, 0.0F, 1.5F};
+    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F, 1.0F};
+    constexpr BandValues sideTrims {2.0F, 0.0F, 1.5F, 1.0F};
     const auto responses = measureResponses(
         {.crossovers = TEST_CROSSOVERS, .bandMidGains = midTrims, .bandSideGains = sideTrims, .bandCount = 3}
     );
@@ -323,7 +393,7 @@ TEST(Bands, TrimsWeightTheAnalyticalBands)
 TEST(Bands, BandWidthMultipliesGlobalWidth)
 {
     const auto responses = measureResponses(
-        {.width = 0.5F, .crossovers = TEST_CROSSOVERS, .bandWidths = {2.0F, 1.0F, 1.0F}, .bandCount = 2}
+        {.width = 0.5F, .crossovers = TEST_CROSSOVERS, .bandWidths = {2.0F, 1.0F, 1.0F, 1.0F}, .bandCount = 2}
     );
     expectResponse(responses.side, [](const double angularFrequency) {
         const auto low = testCrossovers(angularFrequency).first;
@@ -337,7 +407,7 @@ TEST(Bands, RecoveryFollowsEachBandsWidth)
     const StripTargets targets {
         .recovery = 1.0F,
         .crossovers = TEST_CROSSOVERS,
-        .bandWidths = {1.0F, 0.5F, 1.0F},
+        .bandWidths = {1.0F, 0.5F, 1.0F, 1.0F},
         .bandCount = 2,
     };
     const auto [highMid, highSide] = sineMidSideRms(targets, 8000.0, true);
@@ -349,39 +419,24 @@ TEST(Bands, RecoveryFollowsEachBandsWidth)
 /// Crossovers keep their order and at least a third of an octave between them, within the frequency range.
 TEST(Bands, CrossoversKeepTheirOrderAndMinimumRatio)
 {
+    constexpr float ratio {MIN_CROSSOVER_RATIO};
     const auto expectOrdered = [](const CrossoverValues& requested, const CrossoverValues& expected) {
         const auto ordered = orderCrossovers(requested);
-        EXPECT_FLOAT_EQ(ordered[0], expected[0]);
-        EXPECT_FLOAT_EQ(ordered[1], expected[1]);
+        for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+            EXPECT_FLOAT_EQ(ordered.at(crossover), expected.at(crossover)) << crossover;
+        }
     };
-    expectOrdered({200.0F, 3000.0F}, {200.0F, 3000.0F});
-    expectOrdered({1000.0F, 900.0F}, {1000.0F, 1000.0F * MIN_CROSSOVER_RATIO});
-    expectOrdered({20'000.0F, 20'000.0F}, {20'000.0F / MIN_CROSSOVER_RATIO, 20'000.0F});
-    expectOrdered({5.0F, 1.0F}, {20.0F, 20.0F * MIN_CROSSOVER_RATIO});
-    expectOrdered({std::numeric_limits<float>::quiet_NaN(), 3000.0F}, {DEFAULT_LOW_CROSSOVER, 3000.0F});
+    expectOrdered({200.0F, 3000.0F, 9000.0F}, {200.0F, 3000.0F, 9000.0F});
+    expectOrdered({1000.0F, 900.0F, 800.0F}, {1000.0F, 1000.0F * ratio, 1000.0F * ratio * ratio});
+    expectOrdered({20'000.0F, 20'000.0F, 20'000.0F}, {20'000.0F / ratio / ratio, 20'000.0F / ratio, 20'000.0F});
+    expectOrdered({5.0F, 1.0F, 1.0F}, {20.0F, 20.0F * ratio, 20.0F * ratio * ratio});
+    const float missing = std::numeric_limits<float>::quiet_NaN();
+    expectOrdered({missing, 3000.0F, missing}, {DEFAULT_CROSSOVERS[0], 3000.0F, DEFAULT_CROSSOVERS[2]});
 }
 
-/// One band ignores every band trim, and two bands ignore the third band's trims, bit for bit.
+/// Two bands ignore the trims of the third and fourth bands, and three those of the fourth, bit for bit.
 TEST(Bands, TrimsOutsideTheBandCountHaveNoEffect)
 {
-    const StripTargets extremeTrims {
-        .bandMidGains = {0.0F, 4.0F, 0.0F},
-        .bandSideGains = {4.0F, 0.0F, 0.0F},
-        .bandWidths = {0.0F, 2.0F, 0.0F},
-    };
-    auto single = analyticalBuffer(2, 1024);
-    MidSideStrip strip;
-    strip.setTargets(extremeTrims);
-    strip.prepare(TEST_SAMPLE_RATE);
-    strip.process(single, 2);
-    EXPECT_TRUE(bitIdentical(single, analyticalBuffer(2, 1024)));
-
-    auto withThirdTrims = extremeTrims;
-    withThirdTrims.bandCount = 2;
-    auto neutralThird = withThirdTrims;
-    neutralThird.bandMidGains[2] = 1.0F;
-    neutralThird.bandSideGains[2] = 1.0F;
-    neutralThird.bandWidths[2] = 1.0F;
     const auto render = [](const StripTargets& targets) {
         auto buffer = analyticalBuffer(2, 1024);
         MidSideStrip bandStrip;
@@ -390,7 +445,59 @@ TEST(Bands, TrimsOutsideTheBandCountHaveNoEffect)
         bandStrip.process(buffer, 2);
         return buffer;
     };
-    EXPECT_TRUE(bitIdentical(render(withThirdTrims), render(neutralThird)));
+    for (const int bandCount : {2, 3}) {
+        SCOPED_TRACE(bandCount);
+        const StripTargets trimmed {
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {0.5F, 2.0F, 1.0F, 1.0F},
+            .bandSideGains = {2.0F, 0.5F, 1.0F, 1.0F},
+            .bandCount = bandCount,
+        };
+        EXPECT_TRUE(bitIdentical(render(withUnusedTrims(trimmed)), render(trimmed)));
+        EXPECT_FALSE(bitIdentical(render(trimmed), analyticalBuffer(2, 1024)));
+    }
+}
+
+/// The first band trim to leave neutral fades the crossovers in and the last to return fades them out,
+/// so the output never jumps, and the strip passes the input bit for bit again once the glides settle.
+TEST(Bands, CrossoversFadeInAndOutWithTheTrims)
+{
+    constexpr int stageSamples {3 * GLIDE_SAMPLES};
+    constexpr int samples {stageSamples * 3};
+    juce::AudioBuffer<float> signal(2, samples);
+    for (int sample = 0; sample < samples; ++sample) {
+        const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * 300.0 / TEST_SAMPLE_RATE;
+        signal.setSample(0, sample, static_cast<float>(0.5 * std::sin(phase)));
+        signal.setSample(1, sample, static_cast<float>(0.5 * std::sin(1.5 * phase)));
+    }
+    for (const int bandCount : {2, 4}) {
+        SCOPED_TRACE(bandCount);
+        const StripTargets neutral {.crossovers = TEST_CROSSOVERS, .bandCount = bandCount};
+        auto trimmed = neutral;
+        trimmed.bandMidGains[0] = 1.5F;
+        trimmed.bandSideGains[1] = 0.5F;
+        MidSideStrip strip;
+        strip.setTargets(neutral);
+        strip.prepare(TEST_SAMPLE_RATE);
+        auto output = signal;
+        const auto stage = [&](const int index) {
+            return juce::AudioBuffer<float>(output.getArrayOfWritePointers(), 2, index * stageSamples, stageSamples);
+        };
+        const std::array<StripTargets, 3> stages {trimmed, neutral, neutral};
+        for (std::size_t index = 0; index < stages.size(); ++index) {
+            strip.setTargets(stages.at(index));
+            auto block = stage(static_cast<int>(index));
+            strip.process(block, 2);
+        }
+        EXPECT_LT(largestStep(output), 1.5F * largestStep(signal));
+        EXPECT_FALSE(
+            bitIdentical(stage(0), juce::AudioBuffer<float>(signal.getArrayOfWritePointers(), 2, 0, stageSamples))
+        );
+        EXPECT_TRUE(strip.isSettledNeutral());
+        EXPECT_TRUE(bitIdentical(
+            stage(2), juce::AudioBuffer<float>(signal.getArrayOfWritePointers(), 2, 2 * stageSamples, stageSamples)
+        ));
+    }
 }
 
 /// Soloed bands play what turning the Mid and Side trims of the other bands off plays,
@@ -398,16 +505,16 @@ TEST(Bands, TrimsOutsideTheBandCountHaveNoEffect)
 /// Soloing every band is soloing none, and solos of bands outside the band count do nothing, bit for bit.
 TEST(Bands, SolosPlayOnlyTheSoloedBands)
 {
-    for (const int bandCount : {2, 3}) {
+    for (const int bandCount : {2, 3, 4}) {
         const StripTargets base {
             .midGain = 1.2F,
             .sideGain = 0.7F,
             .width = 0.6F,
             .recovery = 1.0F,
             .crossovers = TEST_CROSSOVERS,
-            .bandMidGains = {0.5F, 1.5F, 0.8F},
-            .bandSideGains = {1.2F, 0.6F, 1.4F},
-            .bandWidths = {1.0F, 0.5F, 1.5F},
+            .bandMidGains = {0.5F, 1.5F, 0.8F, 1.3F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F, 0.7F},
+            .bandWidths = {1.0F, 0.5F, 1.5F, 0.8F},
             .bandCount = bandCount,
         };
         const unsigned every = (1U << static_cast<unsigned>(bandCount)) - 1U;
@@ -424,12 +531,16 @@ TEST(Bands, SolosPlayOnlyTheSoloedBands)
             EXPECT_GT(largestDifference(renderSettled(withSolos(base, mask)), renderSettled(base)), 1.0e-3F);
         }
         EXPECT_TRUE(bitIdentical(renderSettled(withSolos(base, every)), renderSettled(base)));
-        EXPECT_TRUE(bitIdentical(renderSettled(withSolos(base, every | 4U)), renderSettled(base)));
+        EXPECT_TRUE(bitIdentical(renderSettled(withSolos(base, every | 8U)), renderSettled(base)));
     }
-    const StripTargets twoBands {.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.5F, 1.5F, 1.0F}, .bandCount = 2};
+    const StripTargets twoBands {
+        .crossovers = TEST_CROSSOVERS,
+        .bandMidGains = {0.5F, 1.5F, 1.0F, 1.0F},
+        .bandCount = 2,
+    };
     EXPECT_TRUE(bitIdentical(renderSettled(withSolos(twoBands, 4U)), renderSettled(twoBands)));
-    const StripTargets single {.bandSolos = {false, true, false}};
-    EXPECT_TRUE(bitIdentical(renderSettled(single), analyticalBuffer(2, 2048)));
+    const StripTargets neutral {.bandSolos = {false, false, true, true}};
+    EXPECT_TRUE(bitIdentical(renderSettled(neutral), analyticalBuffer(2, 2048)));
 }
 
 /// With solos, Delta subtracts only the soloed bands of the input.
@@ -437,15 +548,15 @@ TEST(Bands, SolosPlayOnlyTheSoloedBands)
 /// so each plays what the processing changes in its band, in stereo and mono to mono.
 TEST(Bands, DeltaSubtractsOnlyTheSoloedBands)
 {
-    for (const int bandCount : {2, 3}) {
+    for (const int bandCount : {2, 3, 4}) {
         SCOPED_TRACE(bandCount);
         const StripTargets neutral {.crossovers = TEST_CROSSOVERS, .bandCount = bandCount, .delta = true};
         const StripTargets active {
             .midGain = 1.2F,
             .width = 0.7F,
             .crossovers = TEST_CROSSOVERS,
-            .bandMidGains = {0.5F, 1.5F, 0.8F},
-            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandMidGains = {0.5F, 1.5F, 0.8F, 1.3F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F, 0.7F},
             .bandCount = bandCount,
             .swap = true,
             .invertLeft = true,
@@ -475,7 +586,7 @@ TEST(Bands, SoloedBandPassesOnlyItsFrequencies)
     constexpr double lowFrequency {40.0};
     constexpr double highFrequency {12'000.0};
     const double inputRms = 0.5 / std::numbers::sqrt2;
-    const StripTargets bands {.bandCount = 3};
+    const StripTargets bands {.crossovers = TEST_CROSSOVERS, .bandCount = 3};
     const auto low = withSolos(bands, 1U);
     const auto high = withSolos(bands, 4U);
     for (const bool sideOnly : {false, true}) {
@@ -494,7 +605,7 @@ TEST(Bands, SoloedBandPassesOnlyItsFrequencies)
 TEST(Bands, MonoToMonoAppliesBandMidTrims)
 {
     MidSideStrip strip;
-    strip.setTargets({.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F}, .bandCount = 2});
+    strip.setTargets({.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F, 1.0F}, .bandCount = 2});
     strip.prepare(TEST_SAMPLE_RATE);
     juce::AudioBuffer<float> buffer(1, IMPULSE_SAMPLES);
     buffer.clear();
@@ -513,19 +624,20 @@ TEST(Bands, MonoToMonoAppliesBandMidTrims)
 TEST(Bands, TopologyChangesAreContinuous)
 {
     constexpr int stageSamples {3 * GLIDE_SAMPLES};
-    const std::array<int, 4> bandCounts {1, 3, 2, 1};
+    const std::array<int, 4> bandCounts {2, 4, 3, 2};
     constexpr int samples {stageSamples * 4};
     juce::AudioBuffer<float> signal(2, samples);
     for (int sample = 0; sample < samples; ++sample) {
         const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * 50.0 / TEST_SAMPLE_RATE;
+        // Both channels start at zero, so the crossovers of the first band count start without a step.
         signal.setSample(0, sample, static_cast<float>(0.5 * std::sin(phase)));
-        signal.setSample(1, sample, static_cast<float>(0.5 * std::cos(phase)));
+        signal.setSample(1, sample, static_cast<float>(0.5 * std::sin(1.5 * phase)));
     }
     const float signalStep = largestStep(signal);
     StripTargets targets {
         .crossovers = TEST_CROSSOVERS,
-        .bandMidGains = {2.0F, 0.5F, 1.0F},
-        .bandSideGains = {0.5F, 2.0F, 1.0F},
+        .bandMidGains = {2.0F, 0.5F, 1.0F, 1.5F},
+        .bandSideGains = {0.5F, 2.0F, 1.0F, 0.5F},
     };
     MidSideStrip strip;
     strip.setTargets(targets);
@@ -542,7 +654,8 @@ TEST(Bands, TopologyChangesAreContinuous)
     EXPECT_LT(largestStep(output), 4.0F * signalStep);
 }
 
-/// A crossover gliding across a low-frequency sine keeps the neutral band sum near its static unity magnitude.
+/// A crossover gliding across a low-frequency sine keeps the band sum near its static unity magnitude.
+/// One trim a hair off neutral keeps the crossovers engaged, because neutral bands skip them.
 /// The bands sum to an allpass for every fixed crossover, so a well-behaved time-varying filter barely overshoots.
 /// Direct-form biquads whose coefficients glide build up large internal state at low frequencies,
 /// which swells the output far above the input while the crossover moves.
@@ -552,9 +665,13 @@ TEST(Bands, CrossoverGlidesKeepTheNeutralSumBounded)
     constexpr double frequency {50.0};
     constexpr int stages {8};
     constexpr int stageSamples {2 * GLIDE_SAMPLES};
-    for (const int bandCount : {2, 3}) {
+    for (const int bandCount : {2, 3, 4}) {
         SCOPED_TRACE(bandCount);
-        StripTargets targets {.crossovers = {20.0F, 8000.0F}, .bandCount = bandCount};
+        StripTargets targets {
+            .crossovers = {20.0F, 8000.0F, 16'000.0F},
+            .bandSideGains = {1.0001F, 1.0F, 1.0F, 1.0F},
+            .bandCount = bandCount,
+        };
         MidSideStrip strip;
         strip.setTargets(targets);
         strip.prepare(TEST_SAMPLE_RATE);
@@ -581,7 +698,7 @@ TEST(Bands, ProcessorAppliesBandParameters)
         MSControlProcessor processor;
         for (const auto& [parameterId, value] :
              std::vector<std::pair<juce::String, float>> {
-                 {BAND_COUNT_ID, 1.0F},
+                 {BAND_COUNT_ID, 0.0F},
                  {crossoverParameterId(0), 500.0F},
                  {bandMidParameterId(0), plugin_shared::GAIN_OFF_DB},
              })
@@ -609,7 +726,7 @@ TEST(Bands, ProcessorAppliesBandParameters)
 TEST(Bands, SteeperSlopeWeightsTheAnalyticalEighthOrderBands)
 {
     constexpr auto slope = plugin_shared::CrossoverSlope::decibels48;
-    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F};
+    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F, 1.0F};
     const auto responses
         = measureResponses({.crossovers = TEST_CROSSOVERS, .bandMidGains = midTrims, .bandCount = 3}, slope);
     expectResponse(responses.mid, [&midTrims](const double angularFrequency) {
@@ -646,6 +763,9 @@ TEST(Bands, ProcessorSlopeChangesFadeThroughSilence)
         MSControlProcessor processor;
         auto* bands = processor.getParameters().getParameter(BAND_COUNT_ID);
         bands->setValueNotifyingHost(bands->convertTo0to1(2.0F));
+        // A band trim engages the crossovers, whose slope neutral bands would not pass.
+        auto* trim = processor.getParameters().getParameter(bandMidParameterId(3));
+        trim->setValueNotifyingHost(trim->convertTo0to1(-6.0F));
         auto* slope = processor.getParameters().getParameter(SLOPE_ID);
         slope->setValueNotifyingHost(initialSlope);
         processor.prepareToPlay(TEST_SAMPLE_RATE, blockSize);
@@ -682,7 +802,7 @@ TEST(Bands, CrossoversAboveNyquistStayStableAtLowSampleRates)
 {
     for (const double sampleRate : {8000.0, 22'050.0, 32'000.0}) {
         for (const CrossoverValues& crossovers :
-             {CrossoverValues {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER}, CrossoverValues {5000.0F, 20'000.0F}})
+             {CrossoverValues {DEFAULT_CROSSOVERS}, CrossoverValues {5000.0F, 16'000.0F, 20'000.0F}})
         {
             for (const auto slope :
                  {plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48})

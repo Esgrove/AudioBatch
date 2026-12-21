@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <numbers>
 #include <span>
+#include <utility>
 
 namespace esgrove::ms_control::test
 {
@@ -61,7 +62,7 @@ void showMeterLevels(MSControlProcessor& processor, MSControlEditor& editor)
 }
 
 /// Turns the audition controls of the audition picture on or off:
-/// Listen Side, Mono, Delta, and the Solo of the middle band.
+/// Listen Side, Mono, Delta, and the Solo of the second band.
 void setAudition(MSControlProcessor& processor, const bool active)
 {
     const auto set = [&processor](const juce::String& parameterId, const float plain) {
@@ -75,8 +76,8 @@ void setAudition(MSControlProcessor& processor, const bool active)
 }
 
 /// Writes the editor of a processor with its current band count, named with an ending for the theme, size, and scale:
-/// the editor itself, with its Settings open for one band, which leaves them the least room,
-/// and with its audition controls on for three bands. Returns whether all were written.
+/// the editor itself, with its Settings open for two bands, which leave them the least room,
+/// and with its audition controls on for four bands. Returns whether all were written.
 bool writeEditorSnapshots(
     MSControlProcessor& processor,
     const int bands,
@@ -87,13 +88,13 @@ bool writeEditorSnapshots(
     MSControlEditor editor(processor);
     editor.refresh();
     showMeterLevels(processor, editor);
-    const auto name = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-") + ending;
+    const auto name = "ms-control-editor-" + juce::String(bands) + "-bands-" + ending;
     bool written = plugin_shared::test::writeSnapshot(editor, directory, name);
-    if (bands == 1) {
+    if (std::cmp_equal(bands, MIN_BANDS)) {
         editor.openSettings();
         written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-settings-" + ending) && written;
     }
-    if (bands == 3) {
+    if (std::cmp_equal(bands, MAX_BANDS)) {
         setAudition(processor, true);
         editor.refresh();
         written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-audition-" + ending) && written;
@@ -114,13 +115,15 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
         auto* bandCount = processor.getParameters().getParameter(BAND_COUNT_ID);
         for (const int scale : options.scales) {
             for (const auto& size : options.sizes) {
-                for (const int bands : {1, 2, 3}) {
+                for (const int bands : {2, 3, 4}) {
                     // Every editor saves the size it opened with, so each one asks for the selected size again.
                     plugin_shared::test::requestSnapshotLayout(
                         processor.getEditorState(), size, scale, EDITOR_WIDTH_PROPERTY, EDITOR_HEIGHT_PROPERTY
                     );
-                    // The plain value of the band count choice is its index, one less than the number of bands.
-                    bandCount->setValueNotifyingHost(bandCount->convertTo0to1(static_cast<float>(bands - 1)));
+                    // The plain value of the band count choice is its index, which counts from the fewest bands.
+                    bandCount->setValueNotifyingHost(
+                        bandCount->convertTo0to1(static_cast<float>(bands - static_cast<int>(MIN_BANDS)))
+                    );
                     const auto ending = themeName + "-" + size.name + "-" + juce::String(scale);
                     written = writeEditorSnapshots(processor, bands, ending, options.directory) && written;
                 }

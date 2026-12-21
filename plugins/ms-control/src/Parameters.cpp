@@ -18,13 +18,24 @@ namespace
 {
 /// Version that MS Control writes its sound states with.
 /// Version 1 sounds lack Phase and Slope, which restore to Minimum and 24 dB/oct, the processing they were made with.
-constexpr int SOUND_STATE_VERSION {2};
+/// Sounds before version 3 lack the third crossover and the fourth band and count their bands from one,
+/// which migrateOlderSound turns into the count from two.
+constexpr int SOUND_STATE_VERSION {3};
 /// Sound state version that added the Phase and Slope parameters.
 constexpr int PHASE_SOUND_STATE_VERSION {2};
+/// Sound state version that added the third crossover and the fourth band, and counts the bands from two.
+constexpr int BAND_SOUND_STATE_VERSION {3};
+/// Number of bands of the first parameter layout, which is also the highest band count of older sounds.
+/// Their parameters keep their place in the host order, and those of later bands append to the layout.
+constexpr std::size_t FIRST_LAYOUT_BANDS {3};
+/// Number of crossovers of the first parameter layout.
+constexpr std::size_t FIRST_LAYOUT_CROSSOVERS {FIRST_LAYOUT_BANDS - 1};
 /// Display names of the crossovers, from the lowest to the highest.
-constexpr std::array<const char*, CROSSOVER_COUNT> CROSSOVER_NAMES {"Low Crossover", "High Crossover"};
-/// Default frequencies of the crossovers, from the lowest to the highest.
-constexpr std::array<float, CROSSOVER_COUNT> CROSSOVER_DEFAULTS {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+constexpr std::array<const char*, CROSSOVER_COUNT> CROSSOVER_NAMES {"Low Crossover", "Mid Crossover", "High Crossover"};
+/// Plain value of a band's Mid and Side trim that leaves the band unchanged, in dB.
+constexpr float NEUTRAL_TRIM_DB {0.0F};
+/// Plain value of a band's Width trim that leaves the band unchanged.
+constexpr float NEUTRAL_BAND_WIDTH {1.0F};
 
 /// Returns the id of a per-band parameter, from band1 upwards.
 juce::String bandParameterId(const std::size_t band, const char* suffix)
@@ -38,9 +49,88 @@ juce::String bandParameterName(const std::size_t band, const char* control)
     return "Band " + juce::String(band + 1) + ": " + control;
 }
 
+/// Turns a sound saved before sound state version 3 into the same sound with the current band count choices.
+/// Those sounds count their bands from one, so two and three bands keep their count on the choice one lower.
+/// Their single band played without crossovers and band trims.
+/// It becomes two bands with every band trim neutral, which play the same, because neutral bands skip the crossovers.
+void migrateOlderSound(plugin_shared::ProcessingSnapshot& sound, const int version)
+{
+    const auto bandCount = sound.find(BAND_COUNT_ID);
+    if (version >= BAND_SOUND_STATE_VERSION || bandCount == sound.end()) {
+        return;
+    }
+    const int savedChoice = static_cast<int>(std::lround(bandCount->second));
+    const auto savedBands
+        = static_cast<std::size_t>(std::clamp(savedChoice, 0, static_cast<int>(FIRST_LAYOUT_BANDS) - 1)) + 1;
+    if (savedBands < MIN_BANDS) {
+        for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+            sound.insert_or_assign(bandMidParameterId(band), NEUTRAL_TRIM_DB);
+            sound.insert_or_assign(bandSideParameterId(band), NEUTRAL_TRIM_DB);
+            sound.insert_or_assign(bandWidthParameterId(band), NEUTRAL_BAND_WIDTH);
+        }
+    }
+    bandCount->second = static_cast<float>(std::max(savedBands, MIN_BANDS) - MIN_BANDS);
+}
+
+/// Adds one crossover to a layout with a version hint.
+void addCrossover(
+    juce::AudioProcessorValueTreeState::ParameterLayout& layout,
+    const std::size_t crossover,
+    const int versionHint
+)
+{
+    layout.add(
+        plugin_shared::makeFrequencyParameter(
+            crossoverParameterId(crossover),
+            CROSSOVER_NAMES.at(crossover),
+            DEFAULT_CROSSOVERS.at(crossover),
+            versionHint
+        )
+    );
+}
+
+/// Adds the Mid, Side, and Width trims of one band to a layout with a version hint.
+void addBandTrims(
+    juce::AudioProcessorValueTreeState::ParameterLayout& layout,
+    const std::size_t band,
+    const int versionHint
+)
+{
+    layout.add(
+        plugin_shared::makeGainParameter(
+            bandMidParameterId(band),
+            bandParameterName(band, "Mid"),
+            plugin_shared::GAIN_OFF_DB,
+            GAIN_MAX_DB,
+            versionHint
+        ),
+        plugin_shared::makeGainParameter(
+            bandSideParameterId(band),
+            bandParameterName(band, "Side"),
+            plugin_shared::GAIN_OFF_DB,
+            GAIN_MAX_DB,
+            versionHint
+        ),
+        plugin_shared::makeWidthParameter(bandWidthParameterId(band), bandParameterName(band, "Width"), versionHint)
+    );
+}
+
+/// Adds the Solo switch of one band to a layout with a version hint.
+void addBandSolo(
+    juce::AudioProcessorValueTreeState::ParameterLayout& layout,
+    const std::size_t band,
+    const int versionHint
+)
+{
+    layout.add(
+        plugin_shared::makeBooleanParameter(bandSoloParameterId(band), bandParameterName(band, "Solo"), versionHint)
+    );
+}
+
 /// Builds MS Control's sound identity.
 /// Listen, Bypass, Delta, Mono, and the band solos are audition controls,
 /// so A/B, presets, and undo snapshots never recall them.
+/// The ids of the parameters that version 3 adds are those of the third crossover and the fourth band's trims.
 plugin_shared::SoundSchema makeSoundSchema()
 {
     std::vector<juce::String> audition {LISTEN_ID, BYPASS_ID, DELTA_ID, MONO_ID};
@@ -53,7 +143,16 @@ plugin_shared::SoundSchema makeSoundSchema()
         .addedParameters = {
             {.id = PHASE_ID, .neutralValue = 1.0F, .version = PHASE_SOUND_STATE_VERSION},
             {.id = SLOPE_ID, .neutralValue = 0.0F, .version = PHASE_SOUND_STATE_VERSION},
+            {
+                .id = "crossover3",
+                .neutralValue = DEFAULT_CROSSOVERS.back(),
+                .version = BAND_SOUND_STATE_VERSION,
+            },
+            {.id = "band4_mid", .neutralValue = NEUTRAL_TRIM_DB, .version = BAND_SOUND_STATE_VERSION},
+            {.id = "band4_side", .neutralValue = NEUTRAL_TRIM_DB, .version = BAND_SOUND_STATE_VERSION},
+            {.id = "band4_width", .neutralValue = NEUTRAL_BAND_WIDTH, .version = BAND_SOUND_STATE_VERSION},
         },
+        .migrateOlderSound = migrateOlderSound,
         .auditionParameters = audition,
         .presets = {
             .fileTag = "MSControlPreset",
@@ -73,10 +172,12 @@ const plugin_shared::SoundSchema& msControlSoundSchema()
     return schema;
 }
 
-/// Creates the parameters in their fixed host order: the global strip, the band choice and crossovers,
-/// the band trims, the utility switches, the output gain, Listen, Bypass, the Phase and Slope of the crossovers,
-/// and Delta, Mono, and the band solos.
+/// Creates the parameters in their fixed host order: the global strip, the band choice,
+/// the two crossovers and the trims of the three bands of the first layout,
+/// the utility switches, the output gain, Listen, Bypass, the Phase and Slope of the crossovers,
+/// Delta, Mono, and the solos of those three bands, and then the third crossover and the fourth band.
 /// Pan law, the band count, Phase, and Slope switch the processing topology, so they are not automatable.
+/// The band count offers two to four bands and defaults to two.
 /// Phase defaults to Minimum, the zero-latency processing of states saved before it existed.
 /// Listen keeps its Delta choice for hosts and projects from before the Delta switch.
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
@@ -89,38 +190,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         plugin_shared::makeRecoverParameter(RECOVER_ID, "Recover", PARAMETER_VERSION),
         plugin_shared::makePanParameter(PAN_ID, "Pan", PARAMETER_VERSION),
         plugin_shared::makeChoiceParameter(PAN_LAW_ID, "Pan Law", {"Transfer", "Balance"}, 0, PARAMETER_VERSION, false),
-        plugin_shared::makeChoiceParameter(BAND_COUNT_ID, "Bands", {"1", "2", "3"}, 0, PARAMETER_VERSION, false)
+        plugin_shared::makeChoiceParameter(BAND_COUNT_ID, "Bands", {"2", "3", "4"}, 0, PARAMETER_VERSION, false)
     );
-    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-        layout.add(
-            plugin_shared::makeFrequencyParameter(
-                crossoverParameterId(crossover),
-                CROSSOVER_NAMES.at(crossover),
-                CROSSOVER_DEFAULTS.at(crossover),
-                PARAMETER_VERSION
-            )
-        );
+    for (std::size_t crossover = 0; crossover < FIRST_LAYOUT_CROSSOVERS; ++crossover) {
+        addCrossover(layout, crossover, PARAMETER_VERSION);
     }
-    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-        layout.add(
-            plugin_shared::makeGainParameter(
-                bandMidParameterId(band),
-                bandParameterName(band, "Mid"),
-                plugin_shared::GAIN_OFF_DB,
-                GAIN_MAX_DB,
-                PARAMETER_VERSION
-            ),
-            plugin_shared::makeGainParameter(
-                bandSideParameterId(band),
-                bandParameterName(band, "Side"),
-                plugin_shared::GAIN_OFF_DB,
-                GAIN_MAX_DB,
-                PARAMETER_VERSION
-            ),
-            plugin_shared::makeWidthParameter(
-                bandWidthParameterId(band), bandParameterName(band, "Width"), PARAMETER_VERSION
-            )
-        );
+    for (std::size_t band = 0; band < FIRST_LAYOUT_BANDS; ++band) {
+        addBandTrims(layout, band, PARAMETER_VERSION);
     }
     layout.add(
         plugin_shared::makeBooleanParameter(SWAP_ID, "Swap L/R", PARAMETER_VERSION),
@@ -142,12 +218,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         plugin_shared::makeBooleanParameter(DELTA_ID, "Delta", AUDITION_PARAMETER_VERSION),
         plugin_shared::makeBooleanParameter(MONO_ID, "Mono", AUDITION_PARAMETER_VERSION)
     );
-    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-        layout.add(
-            plugin_shared::makeBooleanParameter(
-                bandSoloParameterId(band), bandParameterName(band, "Solo"), AUDITION_PARAMETER_VERSION
-            )
-        );
+    for (std::size_t band = 0; band < FIRST_LAYOUT_BANDS; ++band) {
+        addBandSolo(layout, band, AUDITION_PARAMETER_VERSION);
+    }
+    for (std::size_t crossover = FIRST_LAYOUT_CROSSOVERS; crossover < CROSSOVER_COUNT; ++crossover) {
+        addCrossover(layout, crossover, BAND_PARAMETER_VERSION);
+    }
+    for (std::size_t band = FIRST_LAYOUT_BANDS; band < MAX_BANDS; ++band) {
+        addBandTrims(layout, band, BAND_PARAMETER_VERSION);
+        addBandSolo(layout, band, BAND_PARAMETER_VERSION);
     }
     return layout;
 }
@@ -166,7 +245,7 @@ std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSS
             upperLimit /= MIN_CROSSOVER_RATIO;
         }
         const auto frequency
-            = std::isfinite(requested.at(crossover)) ? requested.at(crossover) : CROSSOVER_DEFAULTS.at(crossover);
+            = std::isfinite(requested.at(crossover)) ? requested.at(crossover) : DEFAULT_CROSSOVERS.at(crossover);
         ordered.at(crossover) = std::clamp(frequency, lowerLimit, upperLimit);
         lowerLimit = ordered.at(crossover) * MIN_CROSSOVER_RATIO;
     }
@@ -197,7 +276,7 @@ juce::String bandWidthParameterId(const std::size_t band)
     return bandParameterId(band, "width");
 }
 
-/// Returns the id of a crossover, "crossover1" for the lower and "crossover2" for the upper one.
+/// Returns the id of a crossover, from "crossover1" for the lowest one upwards.
 juce::String crossoverParameterId(const std::size_t crossover)
 {
     return "crossover" + juce::String(crossover + 1);

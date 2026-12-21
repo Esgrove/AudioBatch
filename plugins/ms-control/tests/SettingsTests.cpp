@@ -30,16 +30,16 @@ namespace esgrove::ms_control::test
 /// so nothing in it is cut off or needs scrolling.
 TEST(Settings, OpenInACalloutBelowTheGearInsideTheEditor)
 {
-    for (const int bands : {1, 2, 3}) {
+    for (const int bands : {2, 3, 4}) {
         SCOPED_TRACE(bands);
         MSControlProcessor processor;
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
         MSControlEditor editor(processor);
         editor.setSize(EDITOR_MIN_WIDTH, editor.getHeight());
         auto* gear = control<juce::Button>(editor, "settings");
         ASSERT_NE(gear, nullptr);
         EXPECT_FALSE(editor.getSettingsPanel().has_value());
-        if (bands == 1) {
+        if (bands == 2) {
             gear->onClick();
         } else {
             ASSERT_TRUE(editor.keyPressed(juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0)));
@@ -128,7 +128,7 @@ TEST(Settings, ProcessingChoicesEditTheirParametersWithUndo)
     EXPECT_FALSE(history.canUndo());
 }
 
-/// Settings dim Slope while it has no effect, in Linear mode or with one band,
+/// Settings dim Slope while it has no effect, in Linear mode,
 /// and the Pan law while the output is mono. The choices stay editable.
 TEST(Settings, DimTheChoicesWithoutEffect)
 {
@@ -139,11 +139,8 @@ TEST(Settings, DimTheChoicesWithoutEffect)
     ASSERT_NE(panLaw, nullptr);
     ASSERT_NE(slope, nullptr);
     // Settings open with the right state, before the next refresh.
-    EXPECT_LT(slope->getAlpha(), 1.0F);
-    EXPECT_FLOAT_EQ(panLaw->getAlpha(), 1.0F);
-    setPlainValue(processor, BAND_COUNT_ID, 1.0F);
-    editor.refresh();
     EXPECT_FLOAT_EQ(slope->getAlpha(), 1.0F);
+    EXPECT_FLOAT_EQ(panLaw->getAlpha(), 1.0F);
     setPlainValue(processor, PHASE_ID, 0.0F);
     editor.refresh();
     EXPECT_LT(slope->getAlpha(), 1.0F);

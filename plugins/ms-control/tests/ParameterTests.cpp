@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <vector>
@@ -32,6 +34,8 @@ struct ExpectedParameter final {
 
 /// Largest difference between a declared and a stored plain value that the range's step snapping causes.
 constexpr float SNAPPING_TOLERANCE {1.0e-4F};
+/// Largest such difference as a share of the value, which the logarithmic frequency range causes at high frequencies.
+constexpr float RELATIVE_SNAPPING_TOLERANCE {1.0e-6F};
 
 /// Lists every parameter in the host order the layout must keep, with its range, default, and automation flag.
 std::vector<ExpectedParameter> expectedParameters()
@@ -44,8 +48,8 @@ std::vector<ExpectedParameter> expectedParameters()
         {.id = PAN_ID, .minimum = -100.0F, .maximum = 100.0F, .defaultValue = 0.0F},
         {.id = PAN_LAW_ID, .minimum = 0.0F, .maximum = 1.0F, .defaultValue = 0.0F, .automatable = false},
         {.id = BAND_COUNT_ID, .minimum = 0.0F, .maximum = 2.0F, .defaultValue = 0.0F, .automatable = false},
-        {.id = "crossover1", .minimum = 20.0F, .maximum = 20'000.0F, .defaultValue = 200.0F},
-        {.id = "crossover2", .minimum = 20.0F, .maximum = 20'000.0F, .defaultValue = 3000.0F},
+        {.id = "crossover1", .minimum = 20.0F, .maximum = 20'000.0F, .defaultValue = 120.0F},
+        {.id = "crossover2", .minimum = 20.0F, .maximum = 20'000.0F, .defaultValue = 500.0F},
     };
     for (int band = 1; band <= 3; ++band) {
         const auto prefix = "band" + juce::String(band) + "_";
@@ -92,6 +96,36 @@ std::vector<ExpectedParameter> expectedParameters()
             .versionHint = AUDITION_PARAMETER_VERSION,
         });
     }
+    expected.push_back({
+        .id = "crossover3",
+        .minimum = 20.0F,
+        .maximum = 20'000.0F,
+        .defaultValue = 5000.0F,
+        .versionHint = BAND_PARAMETER_VERSION,
+    });
+    for (const auto* trim : {"band4_mid", "band4_side"}) {
+        expected.push_back({
+            .id = trim,
+            .minimum = -60.0F,
+            .maximum = 12.0F,
+            .defaultValue = 0.0F,
+            .versionHint = BAND_PARAMETER_VERSION,
+        });
+    }
+    expected.push_back({
+        .id = "band4_width",
+        .minimum = 0.0F,
+        .maximum = 2.0F,
+        .defaultValue = 1.0F,
+        .versionHint = BAND_PARAMETER_VERSION,
+    });
+    expected.push_back({
+        .id = "band4_solo",
+        .minimum = 0.0F,
+        .maximum = 1.0F,
+        .defaultValue = 0.0F,
+        .versionHint = BAND_PARAMETER_VERSION,
+    });
     return expected;
 }
 
@@ -123,8 +157,10 @@ TEST(Parameters, LayoutKeepsItsIdsOrderRangesAndDefaults)
         const auto& range = ranged->getNormalisableRange();
         EXPECT_FLOAT_EQ(range.start, contract.minimum);
         EXPECT_FLOAT_EQ(range.end, contract.maximum);
-        EXPECT_NEAR(range.convertFrom0to1(ranged->getDefaultValue()), contract.defaultValue, SNAPPING_TOLERANCE);
-        EXPECT_NEAR(plainValue(*ranged), contract.defaultValue, SNAPPING_TOLERANCE);
+        const float tolerance
+            = std::max(SNAPPING_TOLERANCE, std::abs(contract.defaultValue) * RELATIVE_SNAPPING_TOLERANCE);
+        EXPECT_NEAR(range.convertFrom0to1(ranged->getDefaultValue()), contract.defaultValue, tolerance);
+        EXPECT_NEAR(plainValue(*ranged), contract.defaultValue, tolerance);
     }
 }
 
@@ -152,7 +188,14 @@ TEST(Parameters, ChoicesShowAndAcceptTheirNames)
         EXPECT_FLOAT_EQ(listen.getValueForText(juce::String(choice)), normalized);
     }
     const auto& bands = parameter(processor, BAND_COUNT_ID);
-    EXPECT_EQ(bands.getText(bands.convertTo0to1(2.0F), 32), "3");
+    // The band count names its choices by their bands, from two, and a name wins over the index it could also be.
+    const juce::StringArray bandNames {"2", "3", "4"};
+    for (int choice = 0; choice < bandNames.size(); ++choice) {
+        const auto normalized = bands.convertTo0to1(static_cast<float>(choice));
+        EXPECT_EQ(bands.getText(normalized, 32), bandNames[choice]);
+        EXPECT_FLOAT_EQ(bands.getValueForText(bandNames[choice]), normalized);
+    }
+    EXPECT_FLOAT_EQ(bands.getDefaultValue(), bands.convertTo0to1(0.0F));
     const auto& phase = parameter(processor, PHASE_ID);
     EXPECT_EQ(phase.getText(0.0F, 32), "Linear");
     EXPECT_EQ(phase.getText(1.0F, 32), "Minimum");

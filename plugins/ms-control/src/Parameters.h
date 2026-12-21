@@ -32,13 +32,19 @@ constexpr int PHASE_PARAMETER_VERSION {2};
 /// Version hint of the Delta, Mono, and band Solo parameters.
 constexpr int AUDITION_PARAMETER_VERSION {3};
 
+/// Version hint of the third crossover and of the fourth band's trims and Solo.
+constexpr int BAND_PARAMETER_VERSION {4};
+
+/// Lowest number of bands. The bands trim beside the full-band controls, so a single band would only repeat those.
+constexpr std::size_t MIN_BANDS {2};
 /// Highest number of bands.
-constexpr std::size_t MAX_BANDS {3};
-/// Number of crossovers, which split two bands with the first one and three bands with both.
+constexpr std::size_t MAX_BANDS {4};
+/// Number of band counts to choose from.
+constexpr int BAND_COUNT_CHOICES {static_cast<int>(MAX_BANDS - MIN_BANDS) + 1};
+/// Number of crossovers. A band count uses the lowest ones, one fewer than its bands.
 constexpr std::size_t CROSSOVER_COUNT {MAX_BANDS - 1};
 /// Default crossover frequencies, in Hz, from the lowest to the highest.
-constexpr float DEFAULT_LOW_CROSSOVER {200.0F};
-constexpr float DEFAULT_HIGH_CROSSOVER {3000.0F};
+constexpr std::array<float, CROSSOVER_COUNT> DEFAULT_CROSSOVERS {120.0F, 500.0F, 5000.0F};
 /// Smallest ratio between neighbouring crossovers, one third of an octave, as in ImageControl.
 constexpr float MIN_CROSSOVER_RATIO {1.259'921'05F};
 

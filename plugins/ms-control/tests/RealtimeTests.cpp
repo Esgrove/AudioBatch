@@ -85,10 +85,10 @@ void setPlain(MSControlProcessor& processor, const juce::String& identifier, con
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
 }
 
-/// Sets the number of bands, from 1 to MAX_BANDS, through the band count choice.
+/// Sets the number of bands, from MIN_BANDS to MAX_BANDS, through the band count choice.
 void setBandCount(MSControlProcessor& processor, const std::size_t bands)
 {
-    setPlain(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+    setPlain(processor, BAND_COUNT_ID, static_cast<float>(bands - MIN_BANDS));
 }
 
 /// Sets nonneutral Mid, Side, Pan, output, and band trims, and engages recovery when asked,
@@ -204,7 +204,7 @@ void runDirect(const std::string_view scenario)
         if (active) {
             for (const bool recovery : {true, false}) {
                 activate(processor, recovery);
-                for (std::size_t bands = 1; bands <= MAX_BANDS; ++bands) {
+                for (std::size_t bands = MIN_BANDS; bands <= MAX_BANDS; ++bands) {
                     setBandCount(processor, bands);
                     directPhase(processor, storage, inputChannels);
                 }

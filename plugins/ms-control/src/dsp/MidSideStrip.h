@@ -1,6 +1,6 @@
 /// Declares MidSideStrip, MS Control's zero-latency minimum-phase processing of one track:
 /// the L/R swap and polarity inversion, the Mid and Side gains, Width, the quadrature recovery of narrowed Side,
-/// the band trims and solos of two or three Linkwitz-Riley bands, Pan with either law, the output gain,
+/// the band trims and solos of two to four Linkwitz-Riley bands, Pan with either law, the output gain,
 /// Delta, the Listen selection, the bypass crossfade, and the Mono fold, each gliding over SMOOTHING_SECONDS.
 /// It uses no components and no parameter tree, so tests drive it directly with targets.
 
@@ -22,6 +22,12 @@ namespace esgrove::ms_control
 /// Number of signals the band topologies split: the processed Mid, the ordinary Side, and the quadrature Side,
 /// and the unprocessed Mid and Side that Delta subtracts.
 constexpr std::size_t SPLIT_SIGNAL_COUNT {5};
+
+/// Number of band topologies that split the signal: two, three, and four bands.
+constexpr std::size_t SPLIT_TOPOLOGY_COUNT {TOPOLOGY_COUNT - 1};
+
+/// The splitters of one band topology, one per split signal.
+using TopologySplitters = std::array<plugin_shared::LinkwitzRileySplitter, SPLIT_SIGNAL_COUNT>;
 
 /// Band signals of one input sample, from the lowest band to the highest. Unused bands stay zero.
 using BandSamples = std::array<double, plugin_shared::MAX_SPLIT_BANDS>;
@@ -103,23 +109,20 @@ private:
     /// Reference allpass path of the unprocessed Side.
     plugin_shared::AllpassPath dryReferenceSide;
 
-    /// Two-band splits of the processed Mid, Side, and quadrature Side, and the unprocessed Mid and Side.
-    /// The Mid splits also split a mono to mono signal.
-    std::array<plugin_shared::LinkwitzRileySplitter, SPLIT_SIGNAL_COUNT> twoBandSplitters;
-    /// Three-band splits of the processed Mid, Side, and quadrature Side, and the unprocessed Mid and Side.
-    std::array<plugin_shared::LinkwitzRileySplitter, SPLIT_SIGNAL_COUNT> threeBandSplitters;
-    /// Coefficients of the first crossover, which every two-band splitter shares.
-    plugin_shared::SplitCoefficients twoBandCoefficients;
-    /// Coefficients of both crossovers, which every three-band splitter shares.
-    plugin_shared::SplitCoefficients threeBandCoefficients;
+    /// Splits of the processed Mid, Side, and quadrature Side, and the unprocessed Mid and Side,
+    /// into two, three, and four bands. The Mid splits also split a mono to mono signal.
+    std::array<TopologySplitters, SPLIT_TOPOLOGY_COUNT> bandSplitters;
+    /// Coefficients that the splitters of each of those topologies share:
+    /// the lowest crossovers, one fewer than its bands.
+    std::array<plugin_shared::SplitCoefficients, SPLIT_TOPOLOGY_COUNT> bandCoefficients;
     /// Slope of the crossovers.
     plugin_shared::CrossoverSlope slope {plugin_shared::CrossoverSlope::decibels24};
 
     /// Crossover frequencies the splitters were last designed for.
-    CrossoverValues designedCrossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
+    CrossoverValues designedCrossovers {DEFAULT_CROSSOVERS};
     /// Sample rate the strip is prepared for.
     double preparedSampleRate {48'000.0};
     /// Whether each topology was audible on the previous sample, so a multi-band one is cleared when it returns.
-    std::array<bool, TOPOLOGY_COUNT> audibleTopologies {true, false, false};
+    std::array<bool, TOPOLOGY_COUNT> audibleTopologies {true};
 };
 }  // namespace esgrove::ms_control

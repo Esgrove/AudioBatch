@@ -40,7 +40,7 @@ juce::ValueTree defaultEditorState()
     juce::ValueTree defaults(plugin_shared::EDITOR_STATE_TAG);
     defaults.setProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE, nullptr);
     defaults.setProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH, nullptr);
-    defaults.setProperty(EDITOR_HEIGHT_PROPERTY, editorContentHeight(1), nullptr);
+    defaults.setProperty(EDITOR_HEIGHT_PROPERTY, editorContentHeight(static_cast<int>(MIN_BANDS)), nullptr);
     plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});
     return defaults;
 }
@@ -63,6 +63,7 @@ std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandValues(
         std::ref(rawValue(parameters, parameterId(0).toRawUTF8())),
         std::ref(rawValue(parameters, parameterId(1).toRawUTF8())),
         std::ref(rawValue(parameters, parameterId(2).toRawUTF8())),
+        std::ref(rawValue(parameters, parameterId(3).toRawUTF8())),
     };
 }
 
@@ -122,6 +123,7 @@ MSControlProcessor::MSControlProcessor() :
     crossoverValues({
         std::ref(rawValue(getParameters(), crossoverParameterId(0).toRawUTF8())),
         std::ref(rawValue(getParameters(), crossoverParameterId(1).toRawUTF8())),
+        std::ref(rawValue(getParameters(), crossoverParameterId(2).toRawUTF8())),
     }),
     bandMidValues(bandValues(getParameters(), bandMidParameterId)),
     bandSideValues(bandValues(getParameters(), bandSideParameterId)),
@@ -324,7 +326,7 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
         = inputChannels == 1 ? 0.0F : recoverValue.load(std::memory_order_relaxed) / plugin_shared::PERCENT_PER_UNIT,
         .pan = plugin_shared::panFromPercent(panValue.load(std::memory_order_relaxed)),
         .outputGain = outputGainFromDecibels(outputGainValue.load(std::memory_order_relaxed)),
-        .bandCount = choiceIndex(bandCountValue, static_cast<int>(MAX_BANDS)) + 1,
+        .bandCount = choiceIndex(bandCountValue, BAND_COUNT_CHOICES) + static_cast<int>(MIN_BANDS),
         .panLaw = static_cast<PanLaw>(choiceIndex(panLawValue, PAN_LAW_COUNT)),
         .listen = static_cast<Listen>(choiceIndex(listenValue, LISTEN_COUNT)),
         .swap = isOn(swapValue),

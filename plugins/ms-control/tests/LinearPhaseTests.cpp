@@ -42,7 +42,7 @@ constexpr int LATENCY {plugin_shared::REFERENCE_HALF_LENGTH + plugin_shared::PAR
 /// Kernel half length at the test sample rate.
 constexpr int HALF_LENGTH {plugin_shared::REFERENCE_HALF_LENGTH};
 /// Crossovers of the band tests, in Hz.
-constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F};
+constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F, 12'000.0F};
 /// Largest difference between a realized band magnitude and the shared crossover target at the test crossovers.
 constexpr double MAGNITUDE_TOLERANCE {0.01};
 
@@ -160,14 +160,14 @@ TEST(LinearPhase, NeutralOutputIsTheDelayedInputBitForBit)
     const auto mono = juce::AudioChannelSet::mono();
     const auto stereo = juce::AudioChannelSet::stereo();
     for (const auto& [input, output] : {std::pair {mono, mono}, std::pair {stereo, stereo}, std::pair {mono, stereo}}) {
-        for (std::size_t bands = 1; bands <= MAX_BANDS; ++bands) {
+        for (std::size_t bands = MIN_BANDS; bands <= MAX_BANDS; ++bands) {
             SCOPED_TRACE(
                 input.getDescription() + " to " + output.getDescription() + ", " + juce::String(bands) + " bands"
             );
             MSControlProcessor processor;
             ASSERT_TRUE(processor.setBusesLayout(busLayout(input, output)));
             setPlain(processor, PHASE_ID, 0.0F);
-            setPlain(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+            setPlain(processor, BAND_COUNT_ID, static_cast<float>(bands - MIN_BANDS));
             processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
             const int samples = LATENCY + 4 * BLOCK_SIZE;
             const auto source = analyticalBuffer(input.size(), samples);
@@ -279,8 +279,8 @@ TEST(LinearPhase, PreparationOffTheMessageThreadRepublishesItsLatency)
 /// rather than crossfading from the first request.
 TEST(LinearPhase, IdleStripFollowsTheNewestCrossovers)
 {
-    constexpr CrossoverValues first {200.0F, 3000.0F};
-    constexpr CrossoverValues last {450.0F, 6000.0F};
+    constexpr CrossoverValues first {200.0F, 3000.0F, 9000.0F};
+    constexpr CrossoverValues last {450.0F, 6000.0F, 12'000.0F};
     LinearPhaseStrip strip;
     strip.setTargets({.bandCount = 3});
     strip.prepare(TEST_SAMPLE_RATE, 2);
@@ -314,10 +314,16 @@ TEST(LinearPhase, BandsSumToTheDelayedInput)
     juce::AudioBuffer<float> sum(2, samples);
     sum.clear();
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-        BandValues alone {0.0F, 0.0F, 0.0F};
+        BandValues alone {};
         alone[band] = 1.0F;
         const auto output = renderStrip(
-            {.crossovers = TEST_CROSSOVERS, .bandMidGains = alone, .bandSideGains = alone, .bandCount = 3}, input
+            {
+                .crossovers = TEST_CROSSOVERS,
+                .bandMidGains = alone,
+                .bandSideGains = alone,
+                .bandCount = static_cast<int>(MAX_BANDS),
+            },
+            input
         );
         for (int channel = 0; channel < 2; ++channel) {
             sum.addFrom(channel, 0, output, channel, 0, samples);
@@ -336,10 +342,10 @@ TEST(LinearPhase, BandsFollowTheSharedCrossoverMagnitudesWithLinearPhase)
 {
     const int samples = LATENCY + HALF_LENGTH + 1;
     const auto high = renderStrip(
-        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F}, .bandCount = 2}, midImpulse(samples)
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.0F, 1.0F, 1.0F, 1.0F}, .bandCount = 2}, midImpulse(samples)
     );
     const auto low = renderStrip(
-        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {1.0F, 0.0F, 0.0F}, .bandCount = 2}, midImpulse(samples)
+        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {1.0F, 0.0F, 0.0F, 1.0F}, .bandCount = 2}, midImpulse(samples)
     );
     for (const double frequency : {40.0, 150.0, 250.0, 300.0, 360.0, 600.0, 2000.0, 12'000.0}) {
         SCOPED_TRACE(frequency);
@@ -399,7 +405,12 @@ TEST(LinearPhase, NeutralDeltaIsSilent)
     EXPECT_LT(delta.getMagnitude(0, samples), 1.0e-6F);
 
     const auto trimmed = renderStrip(
-        {.crossovers = TEST_CROSSOVERS, .bandMidGains = {2.0F, 1.0F, 1.0F}, .bandCount = 3, .listen = Listen::delta},
+        {
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {2.0F, 1.0F, 1.0F, 1.0F},
+            .bandCount = 3,
+            .listen = Listen::delta,
+        },
         input
     );
     EXPECT_GT(trimmed.getMagnitude(LATENCY, samples - LATENCY), 0.1F);
@@ -417,8 +428,8 @@ TEST(LinearPhase, SolosPlayOnlyTheSoloedBands)
             .width = 0.6F,
             .recovery = 1.0F,
             .crossovers = TEST_CROSSOVERS,
-            .bandMidGains = {0.5F, 1.5F, 0.8F},
-            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandMidGains = {0.5F, 1.5F, 0.8F, 1.0F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F, 1.0F},
             .bandCount = bandCount,
         };
         for (const int channels : {1, 2}) {
@@ -472,8 +483,8 @@ TEST(LinearPhase, DeltaSubtractsOnlyTheSoloedBands)
             .midGain = 1.2F,
             .width = 0.7F,
             .crossovers = TEST_CROSSOVERS,
-            .bandMidGains = {0.5F, 1.5F, 0.8F},
-            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandMidGains = {0.5F, 1.5F, 0.8F, 1.0F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F, 1.0F},
             .bandCount = bandCount,
             .swap = true,
             .invertLeft = true,
@@ -629,7 +640,7 @@ TEST(LinearPhase, MonoToMonoAppliesBandMidTrims)
         MSControlProcessor processor;
         EXPECT_TRUE(processor.setBusesLayout(busLayout(juce::AudioChannelSet::mono(), juce::AudioChannelSet::mono())));
         setPlain(processor, PHASE_ID, 0.0F);
-        setPlain(processor, BAND_COUNT_ID, 1.0F);
+        setPlain(processor, BAND_COUNT_ID, 0.0F);
         setPlain(processor, crossoverParameterId(0), 500.0F);
         setPlain(processor, bandMidParameterId(0), plugin_shared::GAIN_OFF_DB);
         processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);

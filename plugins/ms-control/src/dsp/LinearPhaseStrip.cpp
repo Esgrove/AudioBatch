@@ -71,13 +71,16 @@ BandSplit splitSample(
     return bands;
 }
 
-/// Returns the number of bands whose trims the audible topologies apply: 3, 2, or 0 while only the single band sounds.
+/// Returns the number of bands whose trims the audible topologies apply:
+/// the bands of the widest audible split, or 0 while only the single band sounds.
 std::size_t trimmedBands(const StripValues& values)
 {
-    if (!isZero(values.topologies[2])) {
-        return MAX_BANDS;
+    for (std::size_t topology = TOPOLOGY_COUNT - 1; topology > 0; --topology) {
+        if (!isZero(values.topologies[topology])) {
+            return topology + 1;
+        }
     }
-    return isZero(values.topologies[1]) ? 0 : 2;
+    return 0;
 }
 
 /// Returns whether any band trim of the audible topologies differs from unity, or the solos mute any of their bands.
@@ -290,7 +293,7 @@ void LinearPhaseStrip::setTargets(const StripTargets& targets) noexcept
 }
 
 /// Applies the gains, Width, recovery, and band trims of every audible topology to one sample:
-/// the single band, the two bands of the first crossover, and the three bands of both.
+/// the single band, and the two, three, and four bands that the lowest crossovers split.
 MidSideSample LinearPhaseStrip::processBands(
     const StripValues& values,
     const float mid,

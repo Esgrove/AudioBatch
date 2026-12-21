@@ -480,8 +480,8 @@ TEST(Strip, SettledBypassKeepsTheCrossoversRunning)
             StripTargets active {
                 .midGain = 1.2F,
                 .width = 1.4F,
-                .bandMidGains = {0.5F, 1.5F, 0.8F},
-                .bandSideGains = {1.3F, 0.7F, 1.1F},
+                .bandMidGains = {0.5F, 1.5F, 0.8F, 1.0F},
+                .bandSideGains = {1.3F, 0.7F, 1.1F, 1.0F},
                 .bandCount = bandCount,
             };
             auto bypassed = active;
@@ -519,7 +519,7 @@ TEST(Strip, NonFiniteInputRecoversWithinOneBlock)
 {
     constexpr int blockSize {512};
     constexpr int recoveryBlocks {4};
-    for (const int bandCount : {1, 2, 3}) {
+    for (const int bandCount : {2, 3, 4}) {
         for (const int channels : {1, 2}) {
             for (const bool startNeutral : {false, true}) {
                 SCOPED_TRACE(
@@ -528,12 +528,12 @@ TEST(Strip, NonFiniteInputRecoversWithinOneBlock)
                 const StripTargets active {
                     .width = 1.4F,
                     .recovery = 0.6F,
-                    .bandMidGains = {0.5F, 1.5F, 0.8F},
-                    .bandSideGains = {1.3F, 0.7F, 1.1F},
+                    .bandMidGains = {0.5F, 1.5F, 0.8F, 1.2F},
+                    .bandSideGains = {1.3F, 0.7F, 1.1F, 0.9F},
                     .bandCount = bandCount,
                     .listen = Listen::delta,
                 };
-                auto strip = settledStrip(startNeutral ? StripTargets {.bandCount = 1} : active);
+                auto strip = settledStrip(startNeutral ? StripTargets {} : active);
                 auto poisoned = analyticalBuffer(channels, blockSize);
                 poisoned.setSample(0, 100, std::numeric_limits<float>::quiet_NaN());
                 strip.process(poisoned, channels);

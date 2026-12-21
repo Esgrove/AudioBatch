@@ -152,14 +152,14 @@ TEST(Processing, AuditionSwitchesReachTheProcessing)
     }
     EXPECT_TRUE(bitIdentical(delta, renderWith({{MID_ID, 6.0F}, {LISTEN_ID, static_cast<float>(Listen::delta)}})));
 
-    const auto soloed = renderWith({{BAND_COUNT_ID, 1.0F}, {MID_ID, 3.0F}, {bandSoloParameterId(1), 1.0F}});
+    const auto soloed = renderWith({{BAND_COUNT_ID, 0.0F}, {MID_ID, 3.0F}, {bandSoloParameterId(1), 1.0F}});
     const auto trimmed = renderWith({
-        {BAND_COUNT_ID, 1.0F},
+        {BAND_COUNT_ID, 0.0F},
         {MID_ID, 3.0F},
         {bandMidParameterId(0), plugin_shared::GAIN_OFF_DB},
         {bandSideParameterId(0), plugin_shared::GAIN_OFF_DB},
     });
-    const auto whole = renderWith({{BAND_COUNT_ID, 1.0F}, {MID_ID, 3.0F}});
+    const auto whole = renderWith({{BAND_COUNT_ID, 0.0F}, {MID_ID, 3.0F}});
     float difference {0.0F};
     float change {0.0F};
     for (int channel = 0; channel < 2; ++channel) {

@@ -1,5 +1,5 @@
 /// Pins MS Control's saved formats against committed literal documents:
-/// the version-two sound state and the version-one sound state it migrates,
+/// the version-three sound state and the version-one and version-two sound states it migrates,
 /// the version-one comparison state of the host state, a version-one preset file, and the host state layout.
 /// The documents are written out here rather than built with the current encoder,
 /// so a change to the shared state code that breaks a committed format fails these tests.
@@ -8,6 +8,7 @@
 #include "Parameters.h"
 #include "shared/state/PresetLibrary.h"
 #include "shared/state/ProcessingState.h"
+#include "shared/state/SoundSchema.h"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,7 @@
 #include <juce_core/juce_core.h>
 
 #include <memory>
+#include <optional>
 
 namespace esgrove::ms_control::test
 {
@@ -52,20 +54,54 @@ constexpr auto WIDE_SOUND_VERSION_TWO_LINEAR {
     R"(<Param id="swap" value="0.0"/><Param id="width" value="1.5"/></SoundState>)",
 };
 
-/// The version-one sound migrated to the version-two format:
-/// minimum-phase mode at 24 dB per octave, the processing it was made with.
-constexpr auto WIDE_SOUND_VERSION_TWO_MIGRATED {
-    R"(<SoundState version="2" plugin="com.esgrove.mscontrol"><Param id="band1_mid" value="-1.341104507446289e-6"/>)"
-    R"(<Param id="band1_side" value="-1.341104507446289e-6"/><Param id="band1_width" value="1.0"/>)"
-    R"(<Param id="band2_mid" value="-1.341104507446289e-6"/><Param id="band2_side" value="-1.341104507446289e-6"/>)"
-    R"(<Param id="band2_width" value="1.0"/><Param id="band3_mid" value="-1.341104507446289e-6"/>)"
-    R"(<Param id="band3_side" value="-1.341104507446289e-6"/><Param id="band3_width" value="1.0"/>)"
+/// The version-one sound migrated to the version-three format:
+/// minimum-phase mode at 24 dB per octave, the processing it was made with,
+/// and its single band as two bands with neutral trims, beside the neutral fourth band and third crossover.
+constexpr auto WIDE_SOUND_FROM_VERSION_ONE {
+    R"(<SoundState version="3" plugin="com.esgrove.mscontrol"><Param id="band1_mid" value="0.0"/>)"
+    R"(<Param id="band1_side" value="0.0"/><Param id="band1_width" value="1.0"/><Param id="band2_mid" value="0.0"/>)"
+    R"(<Param id="band2_side" value="0.0"/><Param id="band2_width" value="1.0"/><Param id="band3_mid" value="0.0"/>)"
+    R"(<Param id="band3_side" value="0.0"/><Param id="band3_width" value="1.0"/><Param id="band4_mid" value="0.0"/>)"
+    R"(<Param id="band4_side" value="0.0"/><Param id="band4_width" value="1.0"/>)"
     R"(<Param id="band_count" value="0.0"/><Param id="crossover1" value="200.0000610351562"/>)"
-    R"(<Param id="crossover2" value="3000.0"/><Param id="invert_left" value="0.0"/><Param id="invert_right" value="0.0"/>)"
+    R"(<Param id="crossover2" value="3000.0"/><Param id="crossover3" value="5000.0"/>)"
+    R"(<Param id="invert_left" value="0.0"/><Param id="invert_right" value="0.0"/>)"
     R"(<Param id="mid" value="-1.341104507446289e-6"/><Param id="output_gain" value="-5.364418029785156e-7"/>)"
     R"(<Param id="pan" value="0.0"/><Param id="pan_law" value="1.0"/><Param id="phase" value="1.0"/>)"
-    R"(<Param id="recover" value="0.0"/><Param id="side" value="-1.341104507446289e-6"/><Param id="slope" value="0.0"/>)"
-    R"(<Param id="swap" value="0.0"/><Param id="width" value="1.5"/></SoundState>)",
+    R"(<Param id="recover" value="0.0"/><Param id="side" value="-1.341104507446289e-6"/>)"
+    R"(<Param id="slope" value="0.0"/><Param id="swap" value="0.0"/><Param id="width" value="1.5"/></SoundState>)",
+};
+
+/// The version-two sound migrated to the version-three format, which keeps its phase mode and slope.
+constexpr auto WIDE_SOUND_FROM_VERSION_TWO {
+    R"(<SoundState version="3" plugin="com.esgrove.mscontrol"><Param id="band1_mid" value="0.0"/>)"
+    R"(<Param id="band1_side" value="0.0"/><Param id="band1_width" value="1.0"/><Param id="band2_mid" value="0.0"/>)"
+    R"(<Param id="band2_side" value="0.0"/><Param id="band2_width" value="1.0"/><Param id="band3_mid" value="0.0"/>)"
+    R"(<Param id="band3_side" value="0.0"/><Param id="band3_width" value="1.0"/><Param id="band4_mid" value="0.0"/>)"
+    R"(<Param id="band4_side" value="0.0"/><Param id="band4_width" value="1.0"/>)"
+    R"(<Param id="band_count" value="0.0"/><Param id="crossover1" value="200.0000610351562"/>)"
+    R"(<Param id="crossover2" value="3000.0"/><Param id="crossover3" value="5000.0"/>)"
+    R"(<Param id="invert_left" value="0.0"/><Param id="invert_right" value="0.0"/>)"
+    R"(<Param id="mid" value="-1.341104507446289e-6"/><Param id="output_gain" value="-5.364418029785156e-7"/>)"
+    R"(<Param id="pan" value="0.0"/><Param id="pan_law" value="1.0"/><Param id="phase" value="0.0"/>)"
+    R"(<Param id="recover" value="0.0"/><Param id="side" value="-1.341104507446289e-6"/>)"
+    R"(<Param id="slope" value="1.0"/><Param id="swap" value="0.0"/><Param id="width" value="1.5"/></SoundState>)",
+};
+
+/// A version-three sound with four trimmed bands, as the committed fuzzer seed sound-v3-four-bands holds it.
+constexpr auto FOUR_BAND_SOUND_VERSION_THREE {
+    R"(<SoundState version="3" plugin="com.esgrove.mscontrol"><Param id="band1_mid" value="-3.0"/>)"
+    R"(<Param id="band1_side" value="1.5"/><Param id="band1_width" value="1.0"/><Param id="band2_mid" value="2.0"/>)"
+    R"(<Param id="band2_side" value="-6.0"/><Param id="band2_width" value="0.5"/>)"
+    R"(<Param id="band3_mid" value="0.0"/><Param id="band3_side" value="3.0"/><Param id="band3_width" value="1.5"/>)"
+    R"(<Param id="band4_mid" value="-1.5"/><Param id="band4_side" value="0.0"/>)"
+    R"(<Param id="band4_width" value="2.0"/><Param id="band_count" value="2.0"/>)"
+    R"(<Param id="crossover1" value="150.0"/><Param id="crossover2" value="1000.0"/>)"
+    R"(<Param id="crossover3" value="6000.0"/><Param id="invert_left" value="0.0"/>)"
+    R"(<Param id="invert_right" value="1.0"/><Param id="mid" value="0.0"/><Param id="output_gain" value="-2.0"/>)"
+    R"(<Param id="pan" value="25.0"/><Param id="pan_law" value="0.0"/><Param id="phase" value="1.0"/>)"
+    R"(<Param id="recover" value="50.0"/><Param id="side" value="1.0"/><Param id="slope" value="1.0"/>)"
+    R"(<Param id="swap" value="0.0"/><Param id="width" value="1.25"/></SoundState>)",
 };
 
 /// Identity of the committed preset, a UUID as 32 lowercase hexadecimal digits.
@@ -102,20 +138,108 @@ juce::File scratchDirectory()
 }
 }  // namespace
 
-/// A committed version-two sound reads as a complete sound and writes back byte for byte.
-TEST(StateFormat, VersionTwoSoundRoundTripsTheCommittedFormat)
+/// A committed version-three sound reads as a complete sound and writes back byte for byte.
+TEST(StateFormat, VersionThreeSoundRoundTripsTheCommittedFormat)
 {
-    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_TWO_LINEAR), WIDE_SOUND_VERSION_TWO_LINEAR);
+    EXPECT_EQ(rewrittenSound(FOUR_BAND_SOUND_VERSION_THREE), FOUR_BAND_SOUND_VERSION_THREE);
 }
 
-/// A committed version-one sound loads in minimum-phase mode at 24 dB per octave and writes back as version two.
-TEST(StateFormat, VersionOneSoundMigratesToTheCommittedVersionTwoFormat)
+/// A committed version-one sound loads in minimum-phase mode at 24 dB per octave,
+/// a committed version-two sound keeps its phase mode and slope,
+/// and both write back as version three with their single band as two neutral bands.
+TEST(StateFormat, OlderSoundsMigrateToTheCommittedVersionThreeFormat)
 {
-    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_ONE), WIDE_SOUND_VERSION_TWO_MIGRATED);
+    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_ONE), WIDE_SOUND_FROM_VERSION_ONE);
+    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_TWO_LINEAR), WIDE_SOUND_FROM_VERSION_TWO);
+}
+
+/// Sounds before version three count their bands from one.
+/// Two and three bands keep their count and trims on the choice one lower,
+/// and a single band, which ignored its band trims, becomes two bands with every trim neutral.
+TEST(StateFormat, OlderBandCountsKeepTheirBands)
+{
+    const MSControlProcessor processor;
+    const auto load = [&processor](const char* savedBandCount) {
+        const auto document
+            = juce::String(WIDE_SOUND_VERSION_TWO_LINEAR)
+                  .replace(R"(id="band_count" value="0.0")", savedBandCount)
+                  .replace(R"(id="band2_mid" value="-1.341104507446289e-6")", R"(id="band2_mid" value="-3.0")")
+                  .replace(R"(id="band3_width" value="1.0")", R"(id="band3_width" value="0.5")");
+        const auto xml = juce::parseXML(document);
+        return xml == nullptr
+            ? std::optional<plugin_shared::ProcessingSnapshot> {}
+            : plugin_shared::processingStateFromXml(msControlSoundSchema(), *xml, processor.getParameters());
+    };
+    const auto single = load(R"(id="band_count" value="0.0")").value_or(plugin_shared::ProcessingSnapshot {});
+    ASSERT_FALSE(single.empty());
+    EXPECT_FLOAT_EQ(single.at(BAND_COUNT_ID), 0.0F);
+    EXPECT_TRUE(juce::exactlyEqual(single.at(bandMidParameterId(1)), 0.0F));
+    EXPECT_TRUE(juce::exactlyEqual(single.at(bandWidthParameterId(2)), 1.0F));
+
+    const auto two = load(R"(id="band_count" value="1.0")").value_or(plugin_shared::ProcessingSnapshot {});
+    ASSERT_FALSE(two.empty());
+    EXPECT_FLOAT_EQ(two.at(BAND_COUNT_ID), 0.0F);
+    EXPECT_FLOAT_EQ(two.at(bandMidParameterId(1)), -3.0F);
+    EXPECT_FLOAT_EQ(two.at(bandWidthParameterId(2)), 0.5F);
+
+    const auto three = load(R"(id="band_count" value="2.0")").value_or(plugin_shared::ProcessingSnapshot {});
+    ASSERT_FALSE(three.empty());
+    EXPECT_FLOAT_EQ(three.at(BAND_COUNT_ID), 1.0F);
+    EXPECT_FLOAT_EQ(three.at(bandMidParameterId(1)), -3.0F);
+    EXPECT_FLOAT_EQ(three.at(bandWidthParameterId(2)), 0.5F);
+    EXPECT_FLOAT_EQ(three.at(crossoverParameterId(2)), DEFAULT_CROSSOVERS[2]);
+    EXPECT_FLOAT_EQ(three.at(bandMidParameterId(3)), 0.0F);
+}
+
+/// A host state saved before version three has no parameters of the fourth band and counts its bands from one.
+/// It restores with the same bands as a preset of its age: three bands stay three with their trims,
+/// and a single band becomes two neutral bands.
+TEST(StateFormat, OlderHostStateKeepsItsBands)
+{
+    const auto olderState = [](const float savedBandCount) {
+        MSControlProcessor source;
+        juce::MemoryBlock saved;
+        source.getStateInformation(saved);
+        const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+        // Older states hold only the parameters of their version, and their comparison slots are optional.
+        for (const auto* added : {"crossover3", "band4_mid", "band4_side", "band4_width", "band4_solo"}) {
+            xml->removeChildElement(xml->getChildByAttribute("id", added), true);
+        }
+        xml->removeChildElement(xml->getChildByName("ComparisonState"), true);
+        xml->getChildByAttribute("id", BAND_COUNT_ID)->setAttribute("value", static_cast<double>(savedBandCount));
+        xml->getChildByAttribute("id", "band2_mid")->setAttribute("value", -3.0);
+        juce::MemoryBlock older;
+        juce::AudioProcessor::copyXmlToBinary(*xml, older);
+        return older;
+    };
+    const auto restoredValue = [](const juce::MemoryBlock& state, const juce::String& parameterId) {
+        MSControlProcessor processor;
+        processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        return processor.getParameters().getRawParameterValue(parameterId)->load();
+    };
+    // A restored gain lands on the parameter grid, a rounding step off its saved value.
+    constexpr float gridTolerance {1.0e-4F};
+    const auto three = olderState(2.0F);
+    EXPECT_FLOAT_EQ(restoredValue(three, BAND_COUNT_ID), 1.0F);
+    EXPECT_NEAR(restoredValue(three, "band2_mid"), -3.0F, gridTolerance);
+    const auto two = olderState(1.0F);
+    EXPECT_FLOAT_EQ(restoredValue(two, BAND_COUNT_ID), 0.0F);
+    EXPECT_NEAR(restoredValue(two, "band2_mid"), -3.0F, gridTolerance);
+    const auto single = olderState(0.0F);
+    EXPECT_FLOAT_EQ(restoredValue(single, BAND_COUNT_ID), 0.0F);
+    EXPECT_NEAR(restoredValue(single, "band2_mid"), 0.0F, gridTolerance);
+
+    // A state of the current version keeps its choice, which counts from two bands.
+    MSControlProcessor current;
+    auto* bandCount = current.getParameters().getParameter(BAND_COUNT_ID);
+    bandCount->setValueNotifyingHost(bandCount->convertTo0to1(2.0F));
+    juce::MemoryBlock saved;
+    current.getStateInformation(saved);
+    EXPECT_FLOAT_EQ(restoredValue(saved, BAND_COUNT_ID), 2.0F);
 }
 
 /// A committed version-one comparison state with a version-one and a version-two slot keeps its selection,
-/// migrates the older slot, and writes back in the committed comparison layout.
+/// migrates both slots, and writes back in the committed comparison layout.
 TEST(StateFormat, VersionOneComparisonKeepsItsCommittedLayout)
 {
     const MSControlProcessor processor;
@@ -133,7 +257,7 @@ TEST(StateFormat, VersionOneComparisonKeepsItsCommittedLayout)
     );
     ASSERT_NE(xml, nullptr);
     const auto expected = juce::String(R"(<ComparisonState version="1" active="1"><Slot id="0">)")
-        + WIDE_SOUND_VERSION_TWO_MIGRATED + R"(</Slot><Slot id="1">)" + WIDE_SOUND_VERSION_TWO_LINEAR
+        + WIDE_SOUND_FROM_VERSION_ONE + R"(</Slot><Slot id="1">)" + WIDE_SOUND_FROM_VERSION_TWO
         + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*xml), expected);
 }
@@ -163,7 +287,7 @@ TEST(StateFormat, VersionOnePresetFileLoads)
         ASSERT_TRUE(loaded.has_value());
         const auto xml = plugin_shared::processingStateToXml(msControlSoundSchema(), loaded->snapshot);
         ASSERT_NE(xml, nullptr);
-        EXPECT_EQ(singleLine(*xml), WIDE_SOUND_VERSION_TWO_MIGRATED);
+        EXPECT_EQ(singleLine(*xml), WIDE_SOUND_FROM_VERSION_ONE);
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
@@ -185,7 +309,7 @@ TEST(StateFormat, HostStateKeepsItsCommittedLayout)
     const auto sound = plugin_shared::processingStateToXml(msControlSoundSchema(), processor.getSoundSnapshot());
     ASSERT_NE(sound, nullptr);
     EXPECT_TRUE(sound->hasTagName("SoundState"));
-    EXPECT_EQ(sound->getStringAttribute("version"), "2");
+    EXPECT_EQ(sound->getStringAttribute("version"), "3");
     const auto expected = juce::String(R"(<ComparisonState version="1" active="0"><Slot id="0">)") + singleLine(*sound)
         + R"(</Slot><Slot id="1">)" + singleLine(*sound) + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*comparison), expected);

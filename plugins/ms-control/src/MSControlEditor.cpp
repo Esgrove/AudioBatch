@@ -211,11 +211,10 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
     }
 }
 
-/// Returns whether Slope shapes the sound: only minimum-phase crossovers between two or three bands have a slope.
-bool isSlopeAudible(const juce::AudioProcessorValueTreeState& parameters, const int bandCount)
+/// Returns whether Slope shapes the sound: only minimum-phase crossovers have a slope.
+bool isSlopeAudible(const juce::AudioProcessorValueTreeState& parameters)
 {
-    return bandCount > 1
-        && plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
+    return plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
         == plugin_shared::PhaseMode::minimum;
 }
 }  // namespace
@@ -464,11 +463,15 @@ std::array<float, CROSSOVER_COUNT> MSControlEditor::appliedCrossovers() const
     return orderCrossovers(requested);
 }
 
-/// Returns the band count of the parameter, from 1 to MAX_BANDS.
+/// Returns the band count of the parameter, from MIN_BANDS to MAX_BANDS. Its choices count from MIN_BANDS.
 int MSControlEditor::parameterBandCount() const
 {
     const auto* value = msControlProcessor.getParameters().getRawParameterValue(BAND_COUNT_ID);
-    return std::clamp(static_cast<int>(std::lround(value->load())) + 1, 1, static_cast<int>(MAX_BANDS));
+    return std::clamp(
+        static_cast<int>(std::lround(value->load())) + static_cast<int>(MIN_BANDS),
+        static_cast<int>(MIN_BANDS),
+        static_cast<int>(MAX_BANDS)
+    );
 }
 
 /// Creates the controls of the Bands card: its title, the band count, the column captions,
@@ -483,7 +486,8 @@ void MSControlEditor::configureBands()
         owner,
         BAND_COUNT_ID,
         "Bands",
-        "Splits Mid and Side into bands with their own trims, using the crossover Phase and Slope of Settings"
+        "Number of bands that split Mid and Side for their own trims, "
+        "using the crossover Phase and Slope of Settings. Bands at neutral leave the signal untouched"
     );
     constexpr std::array<const char*, 4> columnCaptions {"Mid", "Side", "Width", "Crossover"};
     for (std::size_t column = 0; column < bandColumnCaptions.size(); ++column) {
@@ -528,7 +532,11 @@ void MSControlEditor::configureBands()
             "Width of this band, multiplying the Width of the image. Double-click to reset"
         );
     }
-    constexpr std::array<const char*, CROSSOVER_COUNT> crossoverTitles {"Low crossover", "High crossover"};
+    constexpr std::array<const char*, CROSSOVER_COUNT> crossoverTitles {
+        "Low crossover",
+        "Mid crossover",
+        "High crossover",
+    };
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
         bindSlider(
             crossovers.at(crossover),
@@ -538,7 +546,7 @@ void MSControlEditor::configureBands()
             crossoverTitles.at(crossover),
             "Frequency between this band and the one above it. Double-click to reset"
         );
-        // The text shows the frequency the processor applies after ordering, which the other crossover can move.
+        // The text shows the frequency the processor applies after ordering, which the other crossovers can move.
         const auto& parameter = *owner.getParameters().getParameter(crossoverParameterId(crossover));
         crossovers.at(crossover).slider.textFromValueFunction = [this, &parameter, crossover](double) {
             return parameter.getText(parameter.convertTo0to1(appliedCrossovers().at(crossover)), 0);
@@ -768,7 +776,6 @@ void MSControlEditor::toggleDelta()
 
 /// Shows one band row per band and the crossovers between them when the band count changes,
 /// and resizes the editor to the content height of that band count.
-/// With one band, the trims are hidden, because they have no effect.
 void MSControlEditor::updateBands()
 {
     const int count = parameterBandCount();
@@ -780,7 +787,7 @@ void MSControlEditor::updateBands()
 }
 
 /// Updates the crossover sliders' text when the applied frequencies change,
-/// because a change of one crossover can move the frequency the other one shows.
+/// because a change of one crossover can move the frequencies the others show.
 void MSControlEditor::updateCrossoverText()
 {
     const auto applied = appliedCrossovers();
@@ -817,7 +824,7 @@ void MSControlEditor::updateDimming()
     const int count = parameterBandCount();
     bool recoveryPossible = false;
     for (std::size_t band = 0; std::cmp_less(band, count); ++band) {
-        const float trim = count > 1 ? parameters.getRawParameterValue(bandWidthParameterId(band))->load() : 1.0F;
+        const float trim = parameters.getRawParameterValue(bandWidthParameterId(band))->load();
         recoveryPossible = recoveryPossible || globalWidth * trim < 1.0F;
     }
     for (juce::Component* control :
@@ -856,7 +863,7 @@ void MSControlEditor::updateDimming()
     }
     if (settingsPanel != nullptr) {
         settingsPanel->setPanLawActive(!monoOutput);
-        settingsPanel->setSlopeActive(isSlopeAudible(parameters, count));
+        settingsPanel->setSlopeActive(isSlopeAudible(parameters));
     }
 }
 

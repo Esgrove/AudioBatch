@@ -8,6 +8,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/state/PresetLibrary.h"
 #include "shared/state/ProcessingState.h"
+#include "shared/state/SoundSchema.h"
 #include "shared/tests/PresetWorkflowTestSupport.h"
 #include "shared/tests/SystemErrorTestSupport.h"
 #include "shared/ui/ProcessingToolbar.h"
@@ -90,6 +91,7 @@ TEST(State, SoundHoldsEveryParameterExceptTheAuditionControls)
         bandSoloParameterId(0),
         bandSoloParameterId(1),
         bandSoloParameterId(2),
+        bandSoloParameterId(3),
     };
     for (const auto* parameter : processor.getParameters().processor.getParameters()) {
         const auto parameterId = dynamic_cast<const juce::AudioProcessorParameterWithID*>(parameter)->paramID;
@@ -140,6 +142,7 @@ TEST(State, ComparisonSlotsRecallSoundsButNotAuditionControls)
 
 /// Version-1 sounds, saved before Phase and Slope existed, load with Minimum phase and 24 dB/oct,
 /// the processing they were made with. A version-2 sound must carry both, and a version-1 sound neither.
+/// Neither holds the third crossover or the fourth band, which version 3 added.
 TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
 {
     MSControlProcessor processor;
@@ -151,7 +154,11 @@ TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
     sound.at(SIDE_ID) = 3.0F;
     const auto xml = plugin_shared::processingStateToXml(schema, sound);
     ASSERT_NE(xml, nullptr);
-    EXPECT_EQ(xml->getIntAttribute("version"), 2);
+    EXPECT_EQ(xml->getIntAttribute("version"), 3);
+    for (const auto* added : {"crossover3", "band4_mid", "band4_side", "band4_width"}) {
+        xml->removeChildElement(xml->getChildByAttribute("id", added), true);
+    }
+    const auto versionTwo = std::make_unique<juce::XmlElement>(*xml);
     for (const auto* parameterId : {PHASE_ID, SLOPE_ID}) {
         xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
     }
@@ -166,9 +173,16 @@ TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
 
     xml->setAttribute("version", 2);
     EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *xml, parameters).has_value());
-    const auto withPhase = plugin_shared::processingStateToXml(schema, sound);
-    withPhase->setAttribute("version", 1);
-    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *withPhase, parameters).has_value());
+    versionTwo->setAttribute("version", 1);
+    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *versionTwo, parameters).has_value());
+    versionTwo->setAttribute("version", 2);
+    EXPECT_TRUE(plugin_shared::processingStateFromXml(schema, *versionTwo, parameters).has_value());
+    // A version-3 sound must carry the parameters version 3 added, and an older one none of them.
+    versionTwo->setAttribute("version", 3);
+    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *versionTwo, parameters).has_value());
+    const auto withFourthBand = plugin_shared::processingStateToXml(schema, sound);
+    withFourthBand->setAttribute("version", 2);
+    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *withFourthBand, parameters).has_value());
 }
 
 /// Loading a sound records one undo step, which undo and redo apply as a whole.
@@ -298,7 +312,7 @@ TEST(State, HostRestoreKeepsBothSlotsAndTheirProvenance)
         auto presetSound = source.getSoundSnapshot();
         presetSound.at(MID_ID) = 2.0F;
         presetSound.at(BAND_COUNT_ID) = 1.0F;
-        const auto preset = library.saveAs("Two bands", presetSound);
+        const auto preset = library.saveAs("Three bands", presetSound);
         ASSERT_TRUE(preset.has_value());
         presetId = preset->id;
         ASSERT_TRUE(source.loadUserPreset(*preset, source.getHistory().generation(), 0));
@@ -325,7 +339,7 @@ TEST(State, HostRestoreKeepsBothSlotsAndTheirProvenance)
     const auto provenance = restored.getPresetProvenance();
     ASSERT_TRUE(provenance.has_value());
     EXPECT_EQ(provenance.value_or(plugin_shared::PresetProvenance {}).id, presetId);
-    EXPECT_EQ(provenance.value_or(plugin_shared::PresetProvenance {}).name, "Two bands");
+    EXPECT_EQ(provenance.value_or(plugin_shared::PresetProvenance {}).name, "Three bands");
     EXPECT_FLOAT_EQ(valueOf(restored, LISTEN_ID), static_cast<float>(Listen::mid));
 }
 

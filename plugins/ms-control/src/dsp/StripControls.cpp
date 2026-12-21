@@ -30,26 +30,45 @@ float polarity(const bool inverted)
     return inverted ? -1.0F : 1.0F;
 }
 
-/// Returns the topology weights of a band count: 1 for its topology and 0 for the others.
-float topologyWeight(const int bandCount, const std::size_t topology)
+/// Returns the number of bands in use, the band count within its limits.
+std::size_t usedBands(const StripTargets& targets)
 {
-    return switchWeight(std::clamp(bandCount, 1, static_cast<int>(TOPOLOGY_COUNT)) == static_cast<int>(topology) + 1);
+    return static_cast<std::size_t>(
+        std::clamp(targets.bandCount, static_cast<int>(MIN_BANDS), static_cast<int>(MAX_BANDS))
+    );
 }
 
 /// Returns how much of each band is heard from the solos of the bands in use:
 /// every band while none or all of them are soloed, and otherwise only the soloed ones.
-/// A single band has nothing to solo against, and the solos of bands above the count do not act.
+/// The solos of bands above the count do not act.
 BandValues heardBands(const StripTargets& targets)
 {
-    const auto bands = static_cast<std::size_t>(std::clamp(targets.bandCount, 1, static_cast<int>(MAX_BANDS)));
-    const auto used = std::span(targets.bandSolos).first(bands);
-    BandValues levels {1.0F, 1.0F, 1.0F};
-    if (bands > 1 && std::ranges::any_of(used, std::identity {})) {
-        for (std::size_t band = 0; band < bands; ++band) {
+    const auto used = std::span(targets.bandSolos).first(usedBands(targets));
+    BandValues levels {UNITY_BANDS};
+    if (std::ranges::any_of(used, std::identity {})) {
+        for (std::size_t band = 0; band < used.size(); ++band) {
             levels[band] = switchWeight(used[band]);
         }
     }
     return levels;
+}
+
+/// Returns the index of the topology that targets play.
+/// While every trim of the bands in use is neutral and the solos leave every band heard,
+/// the bands would sum to the signal behind the phase shift of their crossovers,
+/// so the single band plays it without them, which keeps a neutral strip bit-exact.
+/// Any other targets play the split into their band count.
+std::size_t playedTopology(const StripTargets& targets, const BandValues& levels)
+{
+    const std::size_t bands = usedBands(targets);
+    for (std::size_t band = 0; band < bands; ++band) {
+        if (!isUnity(targets.bandMidGains[band]) || !isUnity(targets.bandSideGains[band])
+            || !isUnity(targets.bandWidths[band]) || !isUnity(levels[band]))
+        {
+            return bands - 1;
+        }
+    }
+    return 0;
 }
 }  // namespace
 
@@ -212,6 +231,8 @@ void StripControls::prepare(const double sampleRate)
 /// Starts gliding every control to its new target from the next processed sample.
 /// An unchanged target keeps its glide running, so repeating targets every block never restarts a glide.
 /// The Delta choice of Listen is the stereo signal with Delta on.
+/// The band topologies crossfade like every other control,
+/// so the crossovers fade in when a band trim or solo first leaves neutral and out when the last returns.
 void StripControls::setTargets(const StripTargets& targets) noexcept
 {
     const bool listenDelta = targets.listen == Listen::delta;
@@ -239,8 +260,9 @@ void StripControls::setTargets(const StripTargets& targets) noexcept
         bandWidthSmoothers[band].setTargetValue(targets.bandWidths[band]);
         bandLevelSmoothers[band].setTargetValue(levels[band]);
     }
+    const std::size_t played = playedTopology(targets, levels);
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
-        topologySmoothers[topology].setTargetValue(topologyWeight(targets.bandCount, topology));
+        topologySmoothers[topology].setTargetValue(switchWeight(topology == played));
     }
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
         crossoverSmoothers[crossover].setTargetValue(targets.crossovers[crossover]);

@@ -83,7 +83,7 @@ void SettingsPanel::setPanLawActive(const bool active)
     processingSettings.setChoiceActive(PAN_LAW_ID, active);
 }
 
-/// Shows whether Slope has an effect, which it has only for minimum-phase crossovers between two or three bands.
+/// Shows whether Slope has an effect, which it has only for minimum-phase crossovers.
 void SettingsPanel::setSlopeActive(const bool active)
 {
     processingSettings.setChoiceActive(plugin_shared::SLOPE_ID, active);

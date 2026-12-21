@@ -163,8 +163,8 @@ TEST(Audition, BandRowsHaveSoloButtons)
     MSControlEditor editor(processor);
     editor.addToDesktop(0);
     editor.setVisible(true);
-    for (const int bands : {1, 2, 3}) {
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+    for (const int bands : {2, 3, 4}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
         editor.refresh();
         const auto bandsCard = editor.getCards()[MAIN_CARD_COUNT];
         for (std::size_t band = 0; band < MAX_BANDS; ++band) {
@@ -173,7 +173,7 @@ TEST(Audition, BandRowsHaveSoloButtons)
             auto* solo = control<juce::DrawableButton>(editor, soloId);
             ASSERT_NE(solo, nullptr);
             EXPECT_EQ(solo->getTitle(), "Band " + juce::String(band + 1) + " Solo");
-            const bool shown = bands > 1 && std::cmp_less(band, bands);
+            const bool shown = std::cmp_less(band, bands);
             EXPECT_EQ(solo->isVisible(), shown);
             if (!shown) {
                 continue;
