@@ -59,8 +59,9 @@ public:
     juce::Component controlsContent;
     /// Collapses or expands the bottom section.
     juce::DrawableButton previewSectionButton {"Collapse bottom section", juce::DrawableButton::ImageFitted};
-    /// Slider captions.
+    /// Caption of the gain slider.
     juce::Label gainLabel {"GainLabel"};
+    /// Caption of the zoom slider.
     juce::Label zoomLabel {"Zoom"};
     /// Waveform zoom in percent.
     juce::Slider zoomSlider {"ZoomSlider"};

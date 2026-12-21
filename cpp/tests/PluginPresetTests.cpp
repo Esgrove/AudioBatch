@@ -239,6 +239,7 @@ void storeChain(juce::PropertiesFile& settings, const std::vector<SavedChainSlot
     settings.setValue("pluginChain", plugin_presets::createChainXml(slots)->toString());
 }
 
+/// Checks chain presets on disk, and the output of the repository's test VST3 loaded from one.
 class PluginPresetTests final : public juce::UnitTest
 {
 public:

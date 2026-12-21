@@ -287,10 +287,13 @@ private:
     /// Source identity captured before decoding, never resampled during publication.
     std::optional<utils::FileIdentity> sourceIdentity;
 
-    /// Analysis histories and Serato tags, null until available.
+    /// Short-term loudness of the source, null until available.
     std::shared_ptr<const ShortTermLoudnessHistory> loudnessHistory;
+    /// Source overload flags, null until available.
     std::shared_ptr<const OverloadHistory> overloadHistory;
+    /// Serato cue points and loops, null until available.
     std::shared_ptr<const serato::Markers> seratoMarkers;
+    /// Serato overview that colours the waveform, null until available.
     std::shared_ptr<const serato::Overview> seratoOverview;
 
     /// Recreated for each file, after the cache and before its destruction.
@@ -308,8 +311,9 @@ private:
     bool showSampleOverloads {true};
     /// Display-only true peak cap visibility, independent of retained source histories.
     bool showTruePeakOverloads {true};
-    /// Loudness axis limits in LUFS.
+    /// Top of the loudness axis in LUFS.
     double loudnessMaximum {AudioPreviewPreferences::DEFAULT_LOUDNESS_GRAPH_MAXIMUM};
+    /// Bottom of the loudness axis in LUFS.
     double loudnessMinimum {AudioPreviewPreferences::DEFAULT_LOUDNESS_GRAPH_MINIMUM};
     /// Linear display gain reflecting the custom gain.
     float displayGain {1.0f};

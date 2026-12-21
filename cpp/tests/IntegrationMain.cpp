@@ -42,6 +42,7 @@ namespace audiobatch
 {
 namespace
 {
+/// The driven workflows, one per GoogleTest case, each run against its own view and storage.
 enum class IntegrationWorkflow : std::uint8_t {
     storage,
     openAndSort,

@@ -21,6 +21,7 @@ namespace audiobatch
 /// Helpers for collecting and describing the normalization format support.
 namespace
 {
+/// Whether this build can normalize one registered audio format, and why.
 struct AudioNormalizationFormatSupport {
     /// Why the format can or cannot be normalized, for the support dialog.
     juce::String detail;

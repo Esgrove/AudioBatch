@@ -201,11 +201,16 @@ private:
     /// Block size of the device that is starting, until the message thread prepares for it.
     std::atomic<int> pendingBlockSize {512};
 
-    /// Playback state published under exclusive control or callback admission after each change and rendered block.
-    /// The message thread reads it without excluding callbacks. Excluded callbacks leave these values untouched.
+    /// Whether playback failed.
+    /// This and the other published values are the playback state,
+    /// published under exclusive control or callback admission after each change and rendered block.
+    /// The message thread reads them without excluding callbacks. Excluded callbacks leave them untouched.
     std::atomic<bool> publishedFailed {false};
+    /// Whether the transport was playing at the last publication.
     std::atomic<bool> publishedPlaying {false};
+    /// Whether playback was stopping at the last publication.
     std::atomic<bool> publishedStopping {false};
+    /// Playback position at the last publication, in seconds.
     std::atomic<double> publishedPosition {0.0};
 
     /// Device state saved by an earlier session, used and cleared by the first open.
@@ -229,8 +234,9 @@ private:
     /// Holds new files silent until cue metadata resolves. Explicit seeks cancel the wait.
     bool waitingForInitialPosition {false};
 
-    /// Rate and block size at which the input and chain are prepared.
+    /// Sample rate at which the input and chain are prepared.
     double sampleRate {utils::DEFAULT_SAMPLE_RATE};
+    /// Block size at which the input and chain are prepared.
     int blockSize {512};
     /// Last applied tail, avoiding unnecessary rendering-lock acquisitions.
     juce::int64 appliedTailSamples {-1};
