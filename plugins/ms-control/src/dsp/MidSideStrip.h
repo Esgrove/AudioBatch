@@ -19,6 +19,9 @@
 
 namespace esgrove::ms_control
 {
+/// Sample rate assumed until the host prepares the processing.
+constexpr double DEFAULT_SAMPLE_RATE {48'000.0};
+
 /// Number of signals the band topologies split: the processed Mid, the ordinary Side, and the quadrature Side,
 /// and the unprocessed Mid and Side that Delta subtracts.
 constexpr std::size_t SPLIT_SIGNAL_COUNT {5};
@@ -121,7 +124,7 @@ private:
     /// Crossover frequencies the splitters were last designed for.
     CrossoverValues designedCrossovers {DEFAULT_CROSSOVERS};
     /// Sample rate the strip is prepared for.
-    double preparedSampleRate {48'000.0};
+    double preparedSampleRate {DEFAULT_SAMPLE_RATE};
     /// Whether each topology was audible on the previous sample, so a multi-band one is cleared when it returns.
     std::array<bool, TOPOLOGY_COUNT> audibleTopologies {true};
 };

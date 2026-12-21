@@ -4,7 +4,7 @@
 #include "shared/state/ParameterHistory.h"
 
 #include "shared/ParameterSupport.h"
-#include "shared/state/ProcessingState.h"
+#include "shared/state/SoundSchema.h"
 
 #include <atomic>
 #include <cstddef>

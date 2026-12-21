@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 
@@ -182,7 +183,7 @@ using BandSolos = std::array<bool, BAND_COUNT>;
 
 /// Readings that the history graphs plot, saved by name in HISTORY_TRACES_PROPERTY.
 /// States without the setting, or with an unknown name, plot both.
-enum class HistoryTraces {
+enum class HistoryTraces : std::uint8_t {
     both,
     correlation,
     width,

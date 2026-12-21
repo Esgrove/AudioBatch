@@ -130,7 +130,7 @@ std::optional<float> choiceValueFromText(const juce::String& token, const juce::
     {
         return std::nullopt;
     }
-    return *value;
+    return value;
 }
 
 /// Parses the supported units and pan notation without letting invalid text become a zero value.

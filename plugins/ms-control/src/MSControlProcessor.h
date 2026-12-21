@@ -140,7 +140,7 @@ private:
     /// Exponentially weighted moments of the output, owned by the audio thread.
     plugin_shared::CorrelationMoments outputMoments;
     /// Weight of one sample in the output moments at the prepared sample rate.
-    double momentWeight {plugin_shared::correlationSampleWeight(48'000.0)};
+    double momentWeight {plugin_shared::correlationSampleWeight(DEFAULT_SAMPLE_RATE)};
 
     /// Whether an editor shows the meters. Never serialized.
     std::atomic<bool> meteringEnabled {false};

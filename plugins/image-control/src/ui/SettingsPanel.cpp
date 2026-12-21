@@ -468,10 +468,10 @@ void SettingsPanel::syncChoices()
     renderingChoice.setSelectedIndex(
         booleanSetting(state, SOLID_RENDERING_PROPERTY) ? 1 : 0, juce::dontSendNotification
     );
-    const auto traces = std::ranges::find(HISTORY_TRACE_CHOICES, historyTracesSetting(state));
-    historyTracesChoice.setSelectedIndex(
-        static_cast<std::size_t>(std::distance(HISTORY_TRACE_CHOICES.begin(), traces)), juce::dontSendNotification
+    const auto traces = std::ranges::distance(
+        HISTORY_TRACE_CHOICES.begin(), std::ranges::find(HISTORY_TRACE_CHOICES, historyTracesSetting(state))
     );
+    historyTracesChoice.setSelectedIndex(static_cast<std::size_t>(traces), juce::dontSendNotification);
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {

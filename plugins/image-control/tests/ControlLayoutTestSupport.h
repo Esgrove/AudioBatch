@@ -21,6 +21,9 @@ inline const juce::Component& lookupRoot(const juce::Component& parent)
     return parent;
 }
 
+/// Rejects a temporary parent, which would leave the returned reference dangling.
+const juce::Component& lookupRoot(const juce::Component&& parent) = delete;
+
 /// Finds a direct panel or editor child without depending on its position in the child list.
 /// The returned observer is null when absent and otherwise remains valid while the parent owns the child.
 template<typename Child>

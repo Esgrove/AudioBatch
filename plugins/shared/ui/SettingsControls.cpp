@@ -314,16 +314,11 @@ void InterfaceSettings::resized()
 /// Reflects the theme, the scale, and the range in the choices without writing them back.
 void InterfaceSettings::syncChoices()
 {
-    const auto theme = std::ranges::find(THEME_CHOICES, activeTheme());
-    themeChoice.setSelectedIndex(
-        static_cast<std::size_t>(std::distance(THEME_CHOICES.begin(), theme)), juce::dontSendNotification
-    );
-    const auto scale = std::ranges::find(
-        EDITOR_SCALES, validEditorScale(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)))
-    );
-    editorScaleChoice.setSelectedIndex(
-        static_cast<std::size_t>(std::distance(EDITOR_SCALES.begin(), scale)), juce::dontSendNotification
-    );
+    const auto theme = std::ranges::distance(THEME_CHOICES.begin(), std::ranges::find(THEME_CHOICES, activeTheme()));
+    themeChoice.setSelectedIndex(static_cast<std::size_t>(theme), juce::dontSendNotification);
+    const int savedScale = validEditorScale(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)));
+    const auto scale = std::ranges::distance(EDITOR_SCALES.begin(), std::ranges::find(EDITOR_SCALES, savedScale));
+    editorScaleChoice.setSelectedIndex(static_cast<std::size_t>(scale), juce::dontSendNotification);
     const auto range = meterRangeSetting(state);
     selectMeterEnd(meterMinChoice, METER_MIN_DB_CHOICES, range.minDb);
     selectMeterEnd(meterMaxChoice, METER_MAX_DB_CHOICES, range.maxDb);

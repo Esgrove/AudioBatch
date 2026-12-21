@@ -21,6 +21,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdio>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -121,10 +122,11 @@ inline std::optional<std::vector<SnapshotSize>> snapshotSizes(const std::string_
             std::ranges::for_each(SNAPSHOT_SIZE_PRESETS, add);
             continue;
         }
-        if (const auto preset = std::ranges::find(SNAPSHOT_SIZE_PRESETS, name, &SnapshotSizePreset::name);
-            preset != SNAPSHOT_SIZE_PRESETS.end())
-        {
-            add(*preset);
+        const auto preset = static_cast<std::size_t>(std::ranges::distance(
+            SNAPSHOT_SIZE_PRESETS.begin(), std::ranges::find(SNAPSHOT_SIZE_PRESETS, name, &SnapshotSizePreset::name)
+        ));
+        if (preset < SNAPSHOT_SIZE_PRESETS.size()) {
+            add(SNAPSHOT_SIZE_PRESETS.at(preset));
             continue;
         }
         const auto width = snapshotLength(token.upToFirstOccurrenceOf("x", false, false));
