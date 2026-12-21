@@ -804,7 +804,15 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/TestMain.cpp"
     )
     add_executable(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})
-    target_link_libraries(ImageControlTests PRIVATE ImageControl ImageControlAssets GTest::gtest rapidcheck fmt::fmt)
+    target_link_libraries(
+        ImageControlTests
+        PRIVATE
+            ImageControl
+            ImageControlAssets
+            GTest::gtest
+            rapidcheck
+            fmt::fmt
+    )
     target_include_directories(ImageControlTests PRIVATE "${IMAGE_CONTROL_DIR}")
     target_compile_definitions(
         ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${IMAGE_CONTROL_DIR}/src/ui/shaders"
