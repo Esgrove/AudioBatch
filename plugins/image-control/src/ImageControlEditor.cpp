@@ -62,18 +62,20 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogram(owner.getParameters(), owner.getEditorState(), owner.getHistory()),
     spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer),
     layoutGeneration(owner.getHistory().generation()),
-    tooltips(*this, OVERLAY_PLACEMENT),
+    tooltips(content, OVERLAY_PLACEMENT),
     vblankAttachment(this, [this](const double timestamp) { refreshDisplay(timestamp); })
 {
     setLookAndFeel(&lookAndFeel);
     // Clicks on controls that take no keyboard focus focus the editor, so its shortcuts work.
     setWantsKeyboardFocus(true);
+    content.setComponentID("content");
+    addAndMakeVisible(content);
     auto& editorState = owner.getEditorState();
     auto& parameters = owner.getParameters();
     titleLabel.setText("ImageControl", juce::dontSendNotification);
     titleLabel.setFont(plugin_shared::semiboldTextFont(TITLE_FONT_HEIGHT));
     titleLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
-    addAndMakeVisible(titleLabel);
+    content.addAndMakeVisible(titleLabel);
     spectrogramDisclosure.setComponentID("spectrogram-disclosure");
     correlationDisclosure.setComponentID("correlation-disclosure");
     historyDisclosure.setComponentID("history-disclosure");
@@ -98,10 +100,10 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, !historyShown, nullptr);
         applyViewSettings();
     };
-    addAndMakeVisible(spectrogramDisclosure);
-    addAndMakeVisible(correlationDisclosure);
-    addAndMakeVisible(historyDisclosure);
-    addAndMakeVisible(bandControlsDisclosure);
+    content.addAndMakeVisible(spectrogramDisclosure);
+    content.addAndMakeVisible(correlationDisclosure);
+    content.addAndMakeVisible(historyDisclosure);
+    content.addAndMakeVisible(bandControlsDisclosure);
     configureHeaderIcons();
     undoButton.onClick = [this] {
         processingToolbar.undo();
@@ -117,9 +119,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         state.setProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, !shown, nullptr);
         applyViewSettings();
     };
-    addAndMakeVisible(undoButton);
-    addAndMakeVisible(redoButton);
-    addAndMakeVisible(processingToolbarButton);
+    content.addAndMakeVisible(undoButton);
+    content.addAndMakeVisible(redoButton);
+    content.addAndMakeVisible(processingToolbarButton);
 
     for (auto* button : {&monoButton, &deltaButton, &bypassButton}) {
         button->setWantsKeyboardFocus(true);
@@ -139,7 +141,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     bypassAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
         parameters, BYPASS_ID, bypassButton, owner.getHistory()
     );
-    addAndMakeVisible(bypassButton);
+    content.addAndMakeVisible(bypassButton);
 
     deltaButton.setClickingTogglesState(true);
     deltaButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::YELLOW));
@@ -151,7 +153,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     deltaAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
         parameters, DELTA_ID, deltaButton, owner.getHistory()
     );
-    addAndMakeVisible(deltaButton);
+    content.addAndMakeVisible(deltaButton);
 
     monoButton.setClickingTogglesState(true);
     monoButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::BLUE));
@@ -160,11 +162,11 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     );
     monoAttachment
         = std::make_unique<plugin_shared::HistoryButtonAttachment>(parameters, MONO_ID, monoButton, owner.getHistory());
-    addAndMakeVisible(monoButton);
+    content.addAndMakeVisible(monoButton);
 
     settingsButton.setTooltip("Display settings and controls help (" + shortcutModifier + "+comma, F1 for help)");
     settingsButton.onClick = [this] { openSettings(); };
-    addAndMakeVisible(settingsButton);
+    content.addAndMakeVisible(settingsButton);
 
     // The two halves of the analyzer tap switch follow the editor setting in applyViewSettings,
     // so a restored state shows the right half.
@@ -174,11 +176,11 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     postButton.setTooltip("Show the output of the plugin in the spectrogram, or the difference while Delta is on");
     preButton.onClick = [this] { setAnalyzeOutput(false); };
     postButton.onClick = [this] { setAnalyzeOutput(true); };
-    addAndMakeVisible(preButton);
-    addAndMakeVisible(postButton);
+    content.addAndMakeVisible(preButton);
+    content.addAndMakeVisible(postButton);
 
     outputLabel.setText("Output", juce::dontSendNotification);
-    addAndMakeVisible(outputLabel);
+    content.addAndMakeVisible(outputLabel);
     outputSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, VALUE_BOX_WIDTH, VALUE_BOX_HEIGHT);
     outputSlider.setDoubleClickReturnValue(true, 0.0);
     outputSlider.setTooltip("Level of the output after the bands are joined. Double-click to reset");
@@ -186,10 +188,10 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     outputAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
         parameters, OUTPUT_GAIN_ID, outputSlider, owner.getHistory()
     );
-    addAndMakeVisible(outputSlider);
+    content.addAndMakeVisible(outputSlider);
 
-    addAndMakeVisible(processingToolbar);
-    addAndMakeVisible(spectrogram);
+    content.addAndMakeVisible(processingToolbar);
+    content.addAndMakeVisible(spectrogram);
     divider.setDragCallback([this](const int delta) {
         const auto& state = imageControlProcessor.getEditorState();
         if (layoutGeneration != imageControlProcessor.getHistory().generation()) {
@@ -208,11 +210,11 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         bandStrips.at(band) = std::make_unique<BandStrip>(parameters, editorState, band, owner.getHistory());
         constexpr int firstBandFocusOrder {16};
         bandStrips.at(band)->setExplicitFocusOrder(firstBandFocusOrder + static_cast<int>(band));
-        addAndMakeVisible(*bandStrips.at(band));
+        content.addAndMakeVisible(*bandStrips.at(band));
         correlationMeters.at(band) = std::make_unique<plugin_shared::CorrelationMeter>(bandName(band));
-        addAndMakeVisible(*correlationMeters.at(band));
+        content.addAndMakeVisible(*correlationMeters.at(band));
         historyLanes.at(band) = std::make_unique<StereoHistoryLane>(stereoHistory, band, bandName(band));
-        addChildComponent(*historyLanes.at(band));
+        content.addChildComponent(*historyLanes.at(band));
     }
     fullBandPanel = std::make_unique<FullBandPanel>(parameters, owner.getHistory(), stereoHistory);
     fullBandPanel->setComponentID("full-band-panel");
@@ -221,14 +223,14 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, !fullBandPanelShown, nullptr);
         applyViewSettings();
     });
-    addAndMakeVisible(*fullBandPanel);
-    addAndMakeVisible(divider);
+    content.addAndMakeVisible(*fullBandPanel);
+    content.addAndMakeVisible(divider);
     spectrogramDisclosure.toFront(false);
     correlationDisclosure.toFront(false);
     historyDisclosure.toFront(false);
     bandControlsDisclosure.toFront(false);
     if (tooltips.getPlacement() == OverlayPlacement::child) {
-        addChildComponent(tooltips);
+        content.addChildComponent(tooltips);
     }
     updateBandRanges();
 
@@ -298,11 +300,23 @@ ImageControlEditor::~ImageControlEditor()
     setLookAndFeel(nullptr);
 }
 
+/// Returns the content component that holds every control, in logical pixels.
+const juce::Component& ImageControlEditor::getContent() const noexcept
+{
+    return content;
+}
+
+/// Returns the content component that holds every control, for changing it.
+juce::Component& ImageControlEditor::getContent() noexcept
+{
+    return content;
+}
+
 /// Fills the background, leaving the plot of the spectrogram unpainted so an editor-wide OpenGL picture shows through.
 void ImageControlEditor::paint(juce::Graphics& graphics)
 {
     if (spectrogram.isVisible()) {
-        const auto plot = spectrogram.getPlotBounds() + spectrogram.getPosition().toFloat();
+        const auto plot = getLocalArea(&spectrogram, spectrogram.getPlotBounds());
         graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
     }
     graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
@@ -674,7 +688,7 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const auto mode = renderMode();
     const auto plotInSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram
         ? spectrogram.getPlotBounds()
-        : spectrogram.getPlotBounds() + spectrogram.getPosition().toFloat();
+        : getLocalArea(&spectrogram, spectrogram.getPlotBounds());
     spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode);
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;

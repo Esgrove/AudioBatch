@@ -61,6 +61,7 @@ struct MeterDisplayTestAccess;
 /// OPENGL_SURFACE attaches the context to the whole editor on macOS and to the spectrogram alone on Windows,
 /// where the other components paint through JUCE's native renderer for grid-fitted text.
 /// Overlays that can cover the spectrogram then open in their own windows, as OVERLAY_PLACEMENT says.
+/// Every control lives in one content component that fills the editor.
 /// The display settings live in a panel that the Settings button opens,
 /// and the editor applies them from the editor settings on every refresh.
 class ImageControlEditor final :
@@ -78,6 +79,9 @@ public:
     ImageControlEditor(ImageControlEditor&&) = delete;
     ImageControlEditor& operator=(const ImageControlEditor&) = delete;
     ImageControlEditor& operator=(ImageControlEditor&&) = delete;
+
+    [[nodiscard]] const juce::Component& getContent() const noexcept;
+    [[nodiscard]] juce::Component& getContent() noexcept;
 
     bool keyPressed(const juce::KeyPress& key) override;
     void paint(juce::Graphics& graphics) override;
@@ -105,6 +109,7 @@ private:
     void applyViewSettings();
     void configureHeaderIcons();
     void layoutBandControlsDisclosure();
+    void layoutContent();
     void layoutHeader(juce::Rectangle<int> header);
     void layoutMeterDisclosures(
         juce::Rectangle<int> correlationArea,
@@ -114,7 +119,7 @@ private:
     void measureFramesPerSecond(double elapsed);
     void openKeyboardShortcuts();
     void openSettings();
-    void placeSpectrogramDisclosure(juce::Rectangle<int> boundsInEditor);
+    void placeSpectrogramDisclosure(juce::Rectangle<int> boundsInContent);
     void refreshDisplay(double timestamp);
     void restoreSavedLayout();
     void setAnalyzeOutput(bool output);
@@ -141,6 +146,8 @@ private:
 
     /// The look and feel of every control, set on the editor and cleared before it is destroyed.
     plugin_shared::PluginLookAndFeel lookAndFeel;
+    /// Holds every control in logical pixels. Declared before the controls, so it outlives them.
+    juce::Component content;
     /// Local editing commands and the plugin-owned preset library.
     plugin_shared::ProcessingToolbar processingToolbar;
     /// The spatial spectrogram's box, axes, and overlays.

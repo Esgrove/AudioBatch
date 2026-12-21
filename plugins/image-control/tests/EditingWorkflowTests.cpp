@@ -9,6 +9,7 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "tests/CompactBandTestSupport.h"
+#include "tests/ControlLayoutTestSupport.h"
 #include "tests/TestSignals.h"
 #include "ui/BandStrip.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -75,7 +76,7 @@ private:
 void expectEditingControlsContained(const juce::Component& parent, const int maximumTop, const int minimumHeight)
 {
     std::vector<juce::Rectangle<int>> bounds;
-    for (const auto* child : parent.getChildren()) {
+    for (const auto* child : lookupRoot(parent).getChildren()) {
         if (!child->isVisible() || child->getY() >= maximumTop) {
             continue;
         }
@@ -105,9 +106,9 @@ TEST(EditingWorkflow, ToolbarFitsMinimumWidthAndCompactLayout)
     ASSERT_NE(undo, nullptr);
     ASSERT_NE(redo, nullptr);
     ASSERT_NE(toggle, nullptr);
-    EXPECT_EQ(undo->getParentComponent(), &editor);
-    EXPECT_EQ(redo->getParentComponent(), &editor);
-    EXPECT_EQ(toggle->getParentComponent(), &editor);
+    EXPECT_EQ(undo->getParentComponent(), &editor.getContent());
+    EXPECT_EQ(redo->getParentComponent(), &editor.getContent());
+    EXPECT_EQ(toggle->getParentComponent(), &editor.getContent());
     EXPECT_NE(undo->getNormalImage(), nullptr);
     EXPECT_NE(redo->getNormalImage(), nullptr);
     EXPECT_NE(toggle->getNormalImage(), nullptr);
@@ -129,7 +130,7 @@ TEST(EditingWorkflow, ToolbarFitsMinimumWidthAndCompactLayout)
         EXPECT_EQ(toolbar->getHeight(), inHeader ? 28 : plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
         EXPECT_TRUE(editor.getLocalBounds().contains(toolbar->getBounds()));
         std::vector<juce::Rectangle<int>> headerBounds;
-        for (const auto* child : editor.getChildren()) {
+        for (const auto* child : editor.getContent().getChildren()) {
             if (child->isVisible() && child->getY() < 36
                 && (child == toolbar || dynamic_cast<const juce::Button*>(child) != nullptr
                     || dynamic_cast<const juce::Label*>(child) != nullptr
@@ -190,7 +191,7 @@ TEST(EditingWorkflow, ToolbarCompressesContinuouslyBeforeShrinkingOutput)
     juce::Button* bypass = nullptr;
     juce::Button* delta = nullptr;
     juce::Button* mono = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* button = dynamic_cast<juce::Button*>(child)) {
             if (button->getButtonText() == "Mono") {
                 mono = button;
@@ -259,7 +260,7 @@ TEST(EditingWorkflow, WideHeaderExpandsTheGapBetweenPresetsAndMono)
     auto* undo = editingControl(editor, "processing-undo");
     juce::Button* mono = nullptr;
     juce::Button* post = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* button = dynamic_cast<juce::Button*>(child)) {
             if (button->getButtonText() == "Mono") {
                 mono = button;
@@ -305,7 +306,7 @@ TEST(EditingWorkflow, HeaderResizingNeverOscillatesOrChangesButtonWidthsBackward
     {
         editor.setSize(minimumWidth, editor.getHeight());
         std::vector<juce::Component*> controls;
-        for (auto* child : editor.getChildren()) {
+        for (auto* child : editor.getContent().getChildren()) {
             if (child->isVisible() && child->getY() < 36
                 && (dynamic_cast<juce::Button*>(child) != nullptr || dynamic_cast<juce::Slider*>(child) != nullptr
                     || dynamic_cast<juce::Label*>(child) != nullptr
@@ -381,7 +382,7 @@ TEST(EditingWorkflow, PresetsMoveIntoHeaderAndRestoreRememberedRowVisibility)
             EXPECT_EQ(static_cast<bool>(state.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY)), rowShown);
             EXPECT_EQ(editingControl(editor, "preset-selector"), selector);
             EXPECT_EQ(editingControl(editor, "comparison-a"), slotA);
-            EXPECT_EQ(toolbar->getParentComponent(), &editor);
+            EXPECT_EQ(toolbar->getParentComponent(), &editor.getContent());
             EXPECT_LE(selector->getWidth(), 320);
             if (toolbar->isVisible()) {
                 EXPECT_GE(selector->getWidth(), 100);
@@ -389,7 +390,7 @@ TEST(EditingWorkflow, PresetsMoveIntoHeaderAndRestoreRememberedRowVisibility)
             if (inlineControls) {
                 EXPECT_LT(toolbar->getY(), 36);
                 EXPECT_LE(toolbar->getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH);
-                EXPECT_TRUE(std::ranges::all_of(editor.getChildren(), [toolbar](const auto* child) {
+                EXPECT_TRUE(std::ranges::all_of(editor.getContent().getChildren(), [toolbar](const auto* child) {
                     return child == toolbar || !child->isVisible() || child->getY() >= 36
                         || !toolbar->getBounds().intersects(child->getBounds());
                 }));
@@ -456,7 +457,7 @@ TEST(EditingWorkflow, InlinePresetThresholdKeepsControlsContainedAndFocusIntact)
     auto* redo = editingControl(editor, "processing-redo");
     auto* output = editingChild<plugin_shared::ControlSlider>(editor);
     juce::Button* mono = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* button = dynamic_cast<juce::Button*>(child); button != nullptr && button->getButtonText() == "Mono") {
             mono = button;
         }
@@ -591,7 +592,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
         EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 900);
         // A restored property is applied by the same production settings path used on every display refresh.
         state.setProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true, nullptr);
-        for (auto* child : reopened.getChildren()) {
+        for (auto* child : reopened.getContent().getChildren()) {
             if (const auto* button = dynamic_cast<juce::Button*>(child);
                 button != nullptr && button->getButtonText() == "Post")
             {
@@ -605,7 +606,7 @@ TEST(EditingWorkflow, ToolbarDisclosurePreservesExpandedHeightAndUpdatesCompactH
         if (hidden) {
             toggle->onClick();
             state.setProperty(HIDE_SPECTROGRAM_PROPERTY, false, nullptr);
-            for (auto* child : reopened.getChildren()) {
+            for (auto* child : reopened.getContent().getChildren()) {
                 if (const auto* button = dynamic_cast<juce::Button*>(child);
                     button != nullptr && button->getButtonText() == "Post")
                 {
@@ -771,7 +772,7 @@ TEST(EditingWorkflow, RestoredPresetIdentityStaysInSelectorAndFitsLongNames)
         EXPECT_FLOAT_EQ(title->getFont().getHeight(), 18.0F);
         EXPECT_EQ(title->getBounds().getCentreY(), 22);
         EXPECT_TRUE(editor.getLocalBounds().contains(title->getBounds()));
-        for (const auto* child : editor.getChildren()) {
+        for (const auto* child : editor.getContent().getChildren()) {
             if (child != title && child->isVisible() && child->getY() < 36) {
                 EXPECT_FALSE(title->getBounds().intersects(child->getBounds()));
             }
@@ -819,7 +820,7 @@ TEST(EditingWorkflow, HostRestoreDiscardsUnchangedOutputText)
         EXPECT_FLOAT_EQ(plainValue(parameter), original);
         processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
         // Route through the production settings path without requiring a display refresh.
-        for (auto* child : editor.getChildren()) {
+        for (auto* child : editor.getContent().getChildren()) {
             if (const auto* button = dynamic_cast<juce::Button*>(child);
                 button != nullptr && button->getButtonText() == "Post")
             {

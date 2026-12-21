@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/ProcessingToolbar.h"
+#include "tests/ControlLayoutTestSupport.h"
 #include "ui/BandStrip.h"
 
 #include <gtest/gtest.h>
@@ -78,7 +79,7 @@ inline constexpr int INLINE_PRESET_EDITOR_WIDTH {1106};
 template<typename Control>
 Control* compactControl(const juce::Component& parent, const juce::String& title)
 {
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         if (child->getTitle() == title) {
             return dynamic_cast<Control*>(child);
         }
@@ -231,7 +232,7 @@ inline std::pair<juce::String, double> compactEntryExample(const plugin_shared::
 template<typename Child>
 Child* editingChild(const juce::Component& parent)
 {
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         if (auto* result = dynamic_cast<Child*>(child)) {
             return result;
         }

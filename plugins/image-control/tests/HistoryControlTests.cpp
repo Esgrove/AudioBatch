@@ -6,6 +6,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "tests/ControlLayoutTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -156,7 +157,7 @@ juce::MouseWheelDetails historyNotch()
 template<typename Control>
 Control* historyControl(const juce::Component& parent, const juce::String& title)
 {
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         if (child->getTitle() == title) {
             return dynamic_cast<Control*>(child);
         }

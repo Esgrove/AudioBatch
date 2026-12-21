@@ -1,5 +1,5 @@
 /// Implements the ImageControl editor's owned Settings callout and nested keyboard shortcuts navigation.
-/// The callout is a child of the editor, or a desktop window owned by the host window
+/// The callout is a child of the editor content, or a desktop window owned by the host window
 /// where the native OpenGL window over the spectrogram would cover a child.
 
 #include "ImageControlEditor.h"
@@ -15,7 +15,7 @@ namespace esgrove::image_control
 namespace
 {
 /// Keeps the opening Settings button available as a release-driven close action while the callout is modal.
-/// A desktop callout draws at the editor's scale, so it matches the editor inside a scaled plugin window.
+/// A desktop callout draws at the editor content's scale, so it matches the content inside a scaled plugin window.
 class SettingsCallout final : public juce::CallOutBox
 {
 public:
@@ -60,9 +60,9 @@ private:
 /// Fits natural settings content below its actual anchor, reserving the native callout's border on both edges.
 int ImageControlEditor::settingsPanelHeight() const
 {
-    const auto anchor = getLocalArea(&settingsButton, settingsButton.getLocalBounds());
+    const auto anchor = content.getLocalArea(&settingsButton, settingsButton.getLocalBounds());
     const int availableHeight
-        = getLocalBounds().getBottom() - anchor.getBottom() - settingsCallout->getBorderSize() * 2;
+        = content.getLocalBounds().getBottom() - anchor.getBottom() - settingsCallout->getBorderSize() * 2;
     return std::clamp(availableHeight, 1, settingsPanel->getNaturalHeight());
 }
 
@@ -89,7 +89,7 @@ void ImageControlEditor::openSettings()
     settingsPanel = std::make_unique<SettingsPanel>(imageControlProcessor.getEditorState());
     const juce::Component::SafePointer<ImageControlEditor> safeThis(this);
     const auto placement = getPeer() != nullptr ? OVERLAY_PLACEMENT : OverlayPlacement::child;
-    settingsCallout = std::make_unique<SettingsCallout>(*settingsPanel, settingsButton, *this, placement);
+    settingsCallout = std::make_unique<SettingsCallout>(*settingsPanel, settingsButton, content, placement);
     // A desktop callout has no parent to inherit the editor's look and feel from,
     // and JUCE's default scheme would draw its controls in other colours.
     settingsCallout->setLookAndFeel(&lookAndFeel);
@@ -122,16 +122,18 @@ void ImageControlEditor::updateSettingsBounds()
         return;
     }
     settingsPanel->setSize(settingsPanel->getWidth(), settingsPanelHeight());
-    const auto anchor = getLocalArea(&settingsButton, settingsButton.getLocalBounds());
-    const auto available = getLocalBounds().withTrimmedTop(anchor.getBottom());
+    const auto anchor = content.getLocalArea(&settingsButton, settingsButton.getLocalBounds());
+    const auto available = content.getLocalBounds().withTrimmedTop(anchor.getBottom());
     if (!settingsCallout->isOnDesktop()) {
         settingsCallout->updatePosition(anchor, available);
         return;
     }
     // The window's native scale follows its monitor, so it is placed again once it has moved there.
     for (int pass = 0; pass < 2; ++pass) {
-        const float scale = desktopScaleMatching(*settingsCallout, *this);
-        settingsCallout->updatePosition(desktopAreaFor(*this, anchor, scale), desktopAreaFor(*this, available, scale));
+        const float scale = desktopScaleMatching(*settingsCallout, content);
+        settingsCallout->updatePosition(
+            desktopAreaFor(content, anchor, scale), desktopAreaFor(content, available, scale)
+        );
     }
 }
 }  // namespace esgrove::image_control

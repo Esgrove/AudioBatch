@@ -487,12 +487,12 @@ TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
     ASSERT_NE(spectrum, nullptr);
     const juce::Component* shownParent = OPENGL_SURFACE == OpenGLSurface::spectrogram
         ? static_cast<const juce::Component*>(view)
-        : static_cast<const juce::Component*>(&editor);
+        : static_cast<const juce::Component*>(&editor.getContent());
     EXPECT_EQ(spectrum->getParentComponent(), shownParent);
     spectrum->grabKeyboardFocus();
     ASSERT_TRUE(spectrum->hasKeyboardFocus(false));
     spectrum->onClick();
-    EXPECT_EQ(spectrum->getParentComponent(), &editor);
+    EXPECT_EQ(spectrum->getParentComponent(), &editor.getContent());
     EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
     EXPECT_TRUE(editor.getLocalBounds().contains(spectrum->getBounds()));
     spectrum->onClick();

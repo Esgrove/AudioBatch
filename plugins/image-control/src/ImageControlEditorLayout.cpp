@@ -222,13 +222,20 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     processingToolbarButton.setVisible(!processingToolbarInline);
 }
 
-/// Lays out the header, the spectrogram, the divider, and the band strips,
+/// Gives the content the whole editor and lays the controls out in it.
+void ImageControlEditor::resized()
+{
+    content.setBounds(getLocalBounds());
+    layoutContent();
+}
+
+/// Lays out the header, the spectrogram, the divider, and the band strips in the content,
 /// and remembers the size and the band section height in the editor settings once the saved layout is restored.
 /// While the spectrogram is hidden, the band strips fill the editor below the header,
 /// and the saved height stays the one to restore when the spectrogram is shown again.
-void ImageControlEditor::resized()
+void ImageControlEditor::layoutContent()
 {
-    auto area = getLocalBounds().reduced(GAP);
+    auto area = content.getLocalBounds().reduced(GAP);
     layoutHeader(area.removeFromTop(HEADER_HEIGHT - GAP));
     area.removeFromTop(GAP);
     if (!processingToolbarInline) {
@@ -353,15 +360,15 @@ void ImageControlEditor::layoutBandControlsDisclosure()
     );
 }
 
-/// Places the spectrogram's hide action on its top border, or its restore handle in the editor.
+/// Places the spectrogram's hide action on its top border, or its restore handle in the content.
 /// While the spectrogram alone owns the OpenGL context, its native window covers sibling components,
 /// so the shown action becomes a child of the spectrogram and is painted with it.
 /// Moving between parents keeps keyboard focus on the action.
-void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> boundsInEditor)
+void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> boundsInContent)
 {
     juce::Component& parent = OPENGL_SURFACE == OpenGLSurface::spectrogram && !spectrogramHidden
         ? static_cast<juce::Component&>(spectrogram)
-        : static_cast<juce::Component&>(*this);
+        : content;
     if (spectrogramDisclosure.getParentComponent() != &parent) {
         const bool focused = spectrogramDisclosure.hasKeyboardFocus(false);
         parent.addAndMakeVisible(spectrogramDisclosure);
@@ -369,7 +376,7 @@ void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> b
             spectrogramDisclosure.grabKeyboardFocus();
         }
     }
-    spectrogramDisclosure.setBounds(parent.getLocalArea(this, boundsInEditor));
+    spectrogramDisclosure.setBounds(parent.getLocalArea(&content, boundsInContent));
 }
 
 /// Returns the editor height that fits the header and the band strips without the spectrogram,

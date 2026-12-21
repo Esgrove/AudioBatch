@@ -7,6 +7,7 @@
 #include "ProcessingState.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "tests/ControlLayoutTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -26,7 +27,7 @@ namespace
 template<typename Child>
 Child* compactChild(juce::Component& parent)
 {
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         if (auto* found = dynamic_cast<Child*>(child)) {
             return found;
         }
@@ -37,7 +38,7 @@ Child* compactChild(juce::Component& parent)
 /// Finds the contextual band action without depending on its visible presentation.
 juce::Button* compactToggle(const juce::Component& parent)
 {
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         if (child->getComponentID() == "band-controls-disclosure") {
             return dynamic_cast<juce::Button*>(child);
         }
@@ -68,7 +69,7 @@ void expectExpandedHeadingRows(const ImageControlEditor& editor, const bool inli
 {
     int midY = -1;
     int rangeCount = 0;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         const auto* strip = dynamic_cast<const BandStrip*>(child);
         if (strip == nullptr) {
             continue;
@@ -96,7 +97,7 @@ void expectExpandedHeadingRows(const ImageControlEditor& editor, const bool inli
 void expectCompactColumns(const ImageControlEditor& editor, const int expectedHeight)
 {
     std::vector<juce::Rectangle<int>> strips;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         if (dynamic_cast<const BandStrip*>(child) == nullptr) {
             continue;
         }
@@ -110,7 +111,7 @@ void expectCompactColumns(const ImageControlEditor& editor, const int expectedHe
     EXPECT_EQ(strips.size(), BAND_COUNT);
     const auto* toggle = compactToggle(editor);
     ASSERT_NE(toggle, nullptr);
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         if (const auto* strip = dynamic_cast<const BandStrip*>(child)) {
             for (const auto* control : strip->getChildren()) {
                 if (dynamic_cast<const plugin_shared::ControlSlider*>(control) != nullptr && control->isVisible()) {
@@ -120,7 +121,7 @@ void expectCompactColumns(const ImageControlEditor& editor, const int expectedHe
             }
         }
     }
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         if ((dynamic_cast<const plugin_shared::CorrelationMeter*>(child) != nullptr && child->isVisible())
             || child->getComponentID() == "correlation-disclosure"
             || child->getComponentID() == "spectrogram-disclosure")
@@ -324,7 +325,7 @@ TEST(CompactLayout, ModeChangingHostRestoreDiscardsUnchangedParameterText)
     input->setText("-3 dB", false);
     processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     // Route through the real layout-settings path before the next display refresh.
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (const auto* button = dynamic_cast<juce::Button*>(child);
             button != nullptr && button->getButtonText() == "Post")
         {
@@ -419,7 +420,7 @@ TEST(CompactLayout, ExpandedFrequencyRangesWrapTogetherAcrossResizeAndCompactRou
         ImageControlEditor editor(processor);
         std::vector<int> thresholds;
         int stripSpace = 0;
-        for (const auto* child : editor.getChildren()) {
+        for (const auto* child : editor.getContent().getChildren()) {
             if (const auto* strip = dynamic_cast<const BandStrip*>(child)) {
                 thresholds.push_back(expandedHeadingWidth(*strip));
                 stripSpace += strip->getWidth();
@@ -476,7 +477,7 @@ TEST(CompactLayout, FullControlsDisclosureDoesNotOverlapCorrelationOrSpectrogram
     for (const int width : {760, 761, 939, 940, 1000, 1200}) {
         editor.setSize(width, editor.getHeight());
         EXPECT_FALSE(toggle->getBounds().intersects(spectrum->getBounds()));
-        for (const auto* child : editor.getChildren()) {
+        for (const auto* child : editor.getContent().getChildren()) {
             if (dynamic_cast<const plugin_shared::CorrelationMeter*>(child) != nullptr
                 || child->getComponentID() == "correlation-disclosure")
             {
@@ -558,7 +559,7 @@ TEST(CompactLayout, CollapsedAnalysisRowsRestoreAcrossTheirFullWidth)
     editor.setVisible(true);
     for (const auto* identifier : {"spectrogram-disclosure", "correlation-disclosure"}) {
         juce::Button* disclosure = nullptr;
-        for (auto* child : editor.getChildren()) {
+        for (auto* child : editor.getContent().getChildren()) {
             if (child->getComponentID() == identifier) {
                 disclosure = dynamic_cast<juce::Button*>(child);
             }

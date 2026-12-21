@@ -70,7 +70,7 @@ void clickChevron(const ImageControlEditor& editor)
 std::vector<const BandStrip*> stripsOf(const ImageControlEditor& editor)
 {
     std::vector<const BandStrip*> strips;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         if (const auto* strip = dynamic_cast<const BandStrip*>(child)) {
             strips.push_back(strip);
         }

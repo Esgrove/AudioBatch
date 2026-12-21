@@ -1,5 +1,6 @@
 /// Tests the nested shortcuts reference through native labels, stable identities, and responsive layout contracts.
 
+#include "tests/ControlLayoutTestSupport.h"
 #include "ui/KeyboardShortcutsPanel.h"
 
 #include <gtest/gtest.h>
@@ -19,7 +20,7 @@ namespace
 juce::Label* shortcutLabel(const juce::Component& parent, const juce::String& identifier)
 {
     std::vector<juce::Component*> pending;
-    for (auto* child : parent.getChildren()) {
+    for (auto* child : lookupRoot(parent).getChildren()) {
         pending.push_back(child);
     }
     while (!pending.empty()) {

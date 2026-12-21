@@ -328,7 +328,7 @@ TEST(CompactBands, EditorRecoveryLabelClickKeepsPercentFixedAndArrowGesturesInde
         dispatchCompactChanges();
         if (initiallyCompact) {
             juce::Button* disclosure = nullptr;
-            for (auto* child : editor.getChildren()) {
+            for (auto* child : editor.getContent().getChildren()) {
                 if (child->getComponentID() == "band-controls-disclosure") {
                     disclosure = dynamic_cast<juce::Button*>(child);
                 }
@@ -337,7 +337,7 @@ TEST(CompactBands, EditorRecoveryLabelClickKeepsPercentFixedAndArrowGesturesInde
             disclosure->onClick();
         }
         BandStrip* strip = nullptr;
-        for (auto* child : editor.getChildren()) {
+        for (auto* child : editor.getContent().getChildren()) {
             if (auto* candidate = dynamic_cast<BandStrip*>(child); candidate != nullptr
                 && compactControl<plugin_shared::ControlSlider>(*candidate, "Low Recover") != nullptr)
             {

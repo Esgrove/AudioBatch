@@ -133,7 +133,7 @@ namespace
 int widestBandHeading(const ImageControlEditor& editor)
 {
     int widest = 0;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         const auto* strip = dynamic_cast<const BandStrip*>(child);
         if (strip == nullptr) {
             continue;
@@ -161,7 +161,7 @@ int widestBandHeading(const ImageControlEditor& editor)
 void expectBandRangeRow(const ImageControlEditor& editor, const int expectedY)
 {
     int rangeCount = 0;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         const auto* strip = dynamic_cast<const BandStrip*>(child);
         if (strip == nullptr) {
             continue;
@@ -198,7 +198,7 @@ TEST(ImageControlEditorLayout, TitleUsesEmbeddedSemiboldAtExistingHeight)
     ImageControlEditorTestAccess access(editor);
     access.disableDisplayCallbacks();
     juce::Label* title = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->getText() == "ImageControl") {
             title = label;
         }
@@ -225,14 +225,14 @@ TEST(ImageControlEditorLayout, CrossoverChangesSynchronizeEveryFrequencyRangeRow
     access.updateBandRanges();
     const int requiredWidth = widestBandHeading(editor);
     int stripSpace = 0;
-    for (const auto* child : editor.getChildren()) {
+    for (const auto* child : editor.getContent().getChildren()) {
         if (dynamic_cast<const BandStrip*>(child) != nullptr) {
             stripSpace += child->getWidth();
         }
     }
     editor.setSize(editor.getWidth() - stripSpace + static_cast<int>(BAND_COUNT) * requiredWidth, editor.getHeight());
     juce::Button* toggle = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (child->getComponentID() == "band-controls-disclosure") {
             toggle = dynamic_cast<juce::Button*>(child);
         }
@@ -277,7 +277,7 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     juce::ToggleButton* toggle = nullptr;
     SpatialSpectrogramView* view = nullptr;
     juce::Component* disclosure = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* candidate = dynamic_cast<SpatialSpectrogramView*>(child)) {
             view = candidate;
         }
@@ -329,7 +329,7 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     EXPECT_TRUE(static_cast<bool>(restored.getEditorState().getProperty(MAXIMIZE_SPECTROGRAM_PROPERTY)));
     const ImageControlEditor reopened(restored);
-    for (const auto* child : reopened.getChildren()) {
+    for (const auto* child : reopened.getContent().getChildren()) {
         if (const auto* plot = dynamic_cast<const SpatialSpectrogramView*>(child)) {
             EXPECT_EQ(plot->getPlotBounds(), plot->getLocalBounds().toFloat().reduced(2.0F));
         }
@@ -652,7 +652,7 @@ TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAn
     editor.addToDesktop(0);
     editor.setVisible(true);
     SpatialSpectrogramView* view = nullptr;
-    for (auto* child : editor.getChildren()) {
+    for (auto* child : editor.getContent().getChildren()) {
         if (auto* candidate = dynamic_cast<SpatialSpectrogramView*>(child)) {
             view = candidate;
         }
@@ -742,7 +742,7 @@ TEST(ImageControlEditor, MonoIsComposedBeforeDeltaAndBypassAtMinimumWidthAndReta
         EXPECT_LE(mono->getRight(), delta->getX());
         EXPECT_LE(delta->getRight(), bypass->getX());
         EXPECT_TRUE(editor.getLocalBounds().contains(mono->getBounds()));
-        for (auto* child : editor.getChildren()) {
+        for (auto* child : editor.getContent().getChildren()) {
             if (child != mono && dynamic_cast<juce::Button*>(child) != nullptr) {
                 EXPECT_FALSE(mono->getBounds().intersects(child->getBounds()));
             }
