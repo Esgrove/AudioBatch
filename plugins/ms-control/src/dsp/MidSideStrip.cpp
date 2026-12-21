@@ -124,6 +124,7 @@ void MidSideStrip::prepare(const double sampleRate)
 /// so it is processed as a stereo signal with identical channels.
 /// A single channel is mono to mono, where only the left polarity, the Mid gain and band Mid trims,
 /// Listen, Output, and bypass act.
+/// A block that leaves any filter history non-finite clears the filters, so the next block starts without it.
 void MidSideStrip::process(juce::AudioBuffer<float>& buffer, const int inputChannels) noexcept
 {
     const int sampleCount = buffer.getNumSamples();
@@ -140,16 +141,17 @@ void MidSideStrip::process(juce::AudioBuffer<float>& buffer, const int inputChan
                 {buffer.getReadPointer(1), static_cast<std::size_t>(sampleCount)}
             );
         }
-        return;
-    }
-    if (buffer.getNumChannels() == 1) {
+    } else if (buffer.getNumChannels() == 1) {
         processMono({buffer.getWritePointer(0), static_cast<std::size_t>(sampleCount)});
-        return;
+    } else {
+        processStereo(
+            {buffer.getWritePointer(0), static_cast<std::size_t>(sampleCount)},
+            {buffer.getWritePointer(1), static_cast<std::size_t>(sampleCount)}
+        );
     }
-    processStereo(
-        {buffer.getWritePointer(0), static_cast<std::size_t>(sampleCount)},
-        {buffer.getWritePointer(1), static_cast<std::size_t>(sampleCount)}
-    );
+    if (!hasFiniteFilters()) {
+        clearFilters();
+    }
 }
 
 /// Jumps every glide to its target and clears the filters,
@@ -157,17 +159,8 @@ void MidSideStrip::process(juce::AudioBuffer<float>& buffer, const int inputChan
 void MidSideStrip::reset() noexcept
 {
     controls.jumpToTargets();
-    referenceMid.reset();
-    referenceSide.reset();
-    quadratureSide.reset();
-    dryReferenceMid.reset();
-    dryReferenceSide.reset();
+    clearFilters();
     const auto values = controls.currentValues();
-    for (auto* splitters : {&twoBandSplitters, &threeBandSplitters}) {
-        for (auto& splitter : *splitters) {
-            splitter.reset();
-        }
-    }
     designCrossovers(values.crossovers);
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         audibleTopologies[topology] = !isZero(values.topologies[topology]);
@@ -258,6 +251,19 @@ DrySample MidSideStrip::alignDry(
         addBands(values.topologies[2], threeBandSplitters, threeBandCoefficients, MAX_BANDS);
     }
     return {.left = mid + side, .right = mid - side};
+}
+
+/// Returns whether every allpass path and splitter holds a finite history.
+/// A non-finite input sample would stay in the recursive filter state,
+/// so process checks this once per block instead of per sample.
+bool MidSideStrip::hasFiniteFilters() const noexcept
+{
+    const auto finiteSplitters = [](const auto& splitters) {
+        return std::ranges::all_of(splitters, &plugin_shared::LinkwitzRileySplitter::hasFiniteState);
+    };
+    return referenceMid.hasFiniteState() && referenceSide.hasFiniteState() && quadratureSide.hasFiniteState()
+        && dryReferenceMid.hasFiniteState() && dryReferenceSide.hasFiniteState() && finiteSplitters(twoBandSplitters)
+        && finiteSplitters(threeBandSplitters);
 }
 
 /// Passes the unprocessed mono input through every audible band split summed without trims,
@@ -375,6 +381,21 @@ void MidSideStrip::advanceFilters(const std::span<const float> left, const std::
         [[maybe_unused]] const auto dry = filterDry(left[index], right[index]);
         applyPolarities(values, inputLeft, inputRight);
         [[maybe_unused]] const auto filtered = filter(inputLeft, inputRight);
+    }
+}
+
+/// Clears the history of every allpass path and splitter without changing the coefficients or the glides.
+void MidSideStrip::clearFilters() noexcept
+{
+    referenceMid.reset();
+    referenceSide.reset();
+    quadratureSide.reset();
+    dryReferenceMid.reset();
+    dryReferenceSide.reset();
+    for (auto* splitters : {&twoBandSplitters, &threeBandSplitters}) {
+        for (auto& splitter : *splitters) {
+            splitter.reset();
+        }
     }
 }
 

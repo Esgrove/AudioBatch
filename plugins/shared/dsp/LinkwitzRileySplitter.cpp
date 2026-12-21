@@ -37,6 +37,12 @@ std::size_t compensationIndex(const std::size_t band, const std::size_t crossove
 {
     return (band * MAX_SPLIT_CROSSOVERS + crossover) * MAX_BUTTERWORTH_SECTIONS + section;
 }
+
+/// Returns whether both integrator memories of a state variable section are finite.
+bool isFiniteState(const StateVariableState& state) noexcept
+{
+    return std::isfinite(state.integrator1) && std::isfinite(state.integrator2);
+}
 }  // namespace
 
 /// Designs the coefficients of every crossover for ascending frequencies and a positive sample rate.
@@ -135,6 +141,15 @@ std::array<double, MAX_SPLIT_BANDS> LinkwitzRileySplitter::process(
         }
     }
     return bands;
+}
+
+/// Returns whether every filter state is finite.
+/// A non-finite input sample stays in the recursive state forever,
+/// so the owner checks this once per block and resets the splitter when it fails.
+bool LinkwitzRileySplitter::hasFiniteState() const noexcept
+{
+    return std::ranges::all_of(crossoverStates, isFiniteState)
+        && std::ranges::all_of(compensationStates, isFiniteState);
 }
 
 /// Clears every filter state, so the next sample starts without history.

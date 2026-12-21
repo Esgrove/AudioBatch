@@ -22,8 +22,10 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <rapidcheck.h>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -566,6 +568,34 @@ TEST(MinimumPhase, IdleLinearBankFollowsTheNewestCrossovers)
     EXPECT_TRUE(sameCrossovers(imager.getActiveCrossovers(), fresh.getActiveCrossovers()));
 }
 
+/// One non-finite input sample makes that block non-finite,
+/// and the split clears its filter state at the end of the block, so the next blocks are finite again,
+/// for mono and stereo with recovery engaged.
+TEST(MinimumPhase, NonFiniteInputRecoversWithinOneBlock)
+{
+    constexpr int blockSize {512};
+    for (const int channels : {1, 2}) {
+        for (const float poison : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+            MultibandImager imager;
+            setActiveSound(imager);
+            prepareMinimum(imager, channels);
+            auto poisoned = makeBuffer({makeNoise(0.5F, blockSize, 97), makeNoise(0.5F, blockSize, 98)});
+            poisoned.setSize(channels, blockSize, true);
+            poisoned.setSample(0, 100, poison);
+            imager.process(poisoned);
+            for (int block = 0; block < 4; ++block) {
+                auto buffer = makeBuffer({makeNoise(0.5F, blockSize, 99), makeNoise(0.5F, blockSize, 100)});
+                buffer.setSize(channels, blockSize, true);
+                imager.process(buffer);
+                for (int channel = 0; channel < channels; ++channel) {
+                    const auto samples = std::span {buffer.getReadPointer(channel), std::size_t {blockSize}};
+                    EXPECT_TRUE(std::ranges::all_of(samples, [](const float value) { return std::isfinite(value); }))
+                        << "channels " << channels << ", block " << block;
+                }
+            }
+        }
+    }
+}
 /// Changing Phase on the message thread publishes the latency of the new mode at once,
 /// and the tail follows, so hosts compensate the zero-latency minimum-phase output.
 TEST(MinimumPhaseProcessor, PhaseChangesOnTheMessageThreadPublishTheLatencyAtOnce)

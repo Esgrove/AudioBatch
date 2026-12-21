@@ -48,6 +48,7 @@ public:
     void setSlope(plugin_shared::CrossoverSlope newSlope) noexcept;
 
 private:
+    void clearFilters() noexcept;
     void design(const Crossovers& crossovers) noexcept;
 
     /// Reference allpass path of Mid, used while recovery is engaged.

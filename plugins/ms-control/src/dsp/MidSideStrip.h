@@ -78,10 +78,12 @@ private:
     [[nodiscard]] FilteredSample filter(float left, float right) noexcept;
     [[nodiscard]] FilteredSample filterDry(float left, float right) noexcept;
     [[nodiscard]] MidSideSample processBands(const StripValues& values, const FilteredSample& filtered) noexcept;
+    [[nodiscard]] bool hasFiniteFilters() const noexcept;
     [[nodiscard]] float alignMonoDry(const StripValues& values, float sample) noexcept;
     [[nodiscard]] float processMonoBands(const StripValues& values, float sample) noexcept;
 
     void advanceFilters(std::span<const float> left, std::span<const float> right) noexcept;
+    void clearFilters() noexcept;
     void designCrossovers(const CrossoverValues& crossovers) noexcept;
     void prepareBands(const StripValues& values) noexcept;
     void processMono(std::span<float> samples) noexcept;

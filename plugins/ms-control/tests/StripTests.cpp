@@ -13,11 +13,14 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <rapidcheck.h>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -430,6 +433,48 @@ TEST(Strip, SettledBypassKeepsTheCrossoversRunning)
     }
 }
 
+/// One non-finite input sample makes that block non-finite,
+/// and the strip clears its filter state at the end of the block, so the next blocks are finite again.
+/// This holds for every band count, for mono and stereo, with recovery and Listen Delta,
+/// and for a neutral strip whose filters run in the background before a control changes.
+TEST(Strip, NonFiniteInputRecoversWithinOneBlock)
+{
+    constexpr int blockSize {512};
+    constexpr int recoveryBlocks {4};
+    for (const int bandCount : {1, 2, 3}) {
+        for (const int channels : {1, 2}) {
+            for (const bool startNeutral : {false, true}) {
+                SCOPED_TRACE(
+                    testing::Message() << bandCount << " bands, " << channels << " channels, neutral " << startNeutral
+                );
+                const StripTargets active {
+                    .width = 1.4F,
+                    .recovery = 0.6F,
+                    .bandMidGains = {0.5F, 1.5F, 0.8F},
+                    .bandSideGains = {1.3F, 0.7F, 1.1F},
+                    .bandCount = bandCount,
+                    .listen = Listen::delta,
+                };
+                auto strip = settledStrip(startNeutral ? StripTargets {.bandCount = 1} : active);
+                auto poisoned = analyticalBuffer(channels, blockSize);
+                poisoned.setSample(0, 100, std::numeric_limits<float>::quiet_NaN());
+                strip.process(poisoned, channels);
+                strip.setTargets(active);
+                for (int block = 0; block < recoveryBlocks; ++block) {
+                    auto buffer = analyticalBuffer(channels, blockSize);
+                    strip.process(buffer, channels);
+                    for (int channel = 0; channel < channels; ++channel) {
+                        const auto samples = std::span {buffer.getReadPointer(channel), std::size_t {blockSize}};
+                        EXPECT_TRUE(
+                            std::ranges::all_of(samples, [](const float value) { return std::isfinite(value); })
+                        ) << "block "
+                          << block;
+                    }
+                }
+            }
+        }
+    }
+}
 /// Every switch, choice, and gain change glides, so a slow sine never jumps between neighbouring samples.
 TEST(Strip, ControlChangesGlideWithoutJumps)
 {

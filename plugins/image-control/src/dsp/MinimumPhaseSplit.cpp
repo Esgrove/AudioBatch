@@ -80,6 +80,8 @@ void MinimumPhaseSplit::prepare(
 
 /// Splits the first length samples of the input's channels into the band signals and writes their reference,
 /// the sum of every band, into the reference buffer. A mono input has only Mid, so its Side signals stay unwritten.
+/// A non-finite input sample would stay in the recursive filter state,
+/// so a block that leaves any state non-finite clears the filters, and the next block starts without that history.
 /// Runs on the audio thread without allocating.
 void MinimumPhaseSplit::process(
     const juce::AudioBuffer<float>& input,
@@ -124,10 +126,16 @@ void MinimumPhaseSplit::process(
         referenceLeft[sample] = static_cast<float>(midSum + sideSum);
         referenceRight[sample] = static_cast<float>(midSum - sideSum);
     }
+    const bool finite = referenceMid.hasFiniteState() && referenceSide.hasFiniteState()
+        && quadratureSide.hasFiniteState()
+        && std::ranges::all_of(splitters, &plugin_shared::LinkwitzRileySplitter::hasFiniteState);
+    if (!finite) {
+        clearFilters();
+    }
 }
 
-/// Jumps the glides to their targets and clears every filter, so processing continues without old history.
-void MinimumPhaseSplit::reset() noexcept
+/// Clears the history of every allpass path and splitter without changing the coefficients or the glides.
+void MinimumPhaseSplit::clearFilters() noexcept
 {
     referenceMid.reset();
     referenceSide.reset();
@@ -135,6 +143,12 @@ void MinimumPhaseSplit::reset() noexcept
     for (auto& splitter : splitters) {
         splitter.reset();
     }
+}
+
+/// Jumps the glides to their targets and clears every filter, so processing continues without old history.
+void MinimumPhaseSplit::reset() noexcept
+{
+    clearFilters();
     allpassSmoother.setCurrentAndTargetValue(allpassSmoother.getTargetValue());
     Crossovers crossovers {};
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {

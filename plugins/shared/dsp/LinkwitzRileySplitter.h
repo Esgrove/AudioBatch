@@ -101,6 +101,8 @@ public:
         const SplitCoefficients& coefficients
     ) noexcept;
 
+    [[nodiscard]] bool hasFiniteState() const noexcept;
+
     void reset() noexcept;
 
 private:

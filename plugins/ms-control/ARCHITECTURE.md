@@ -151,6 +151,8 @@ The splitters of one topology share one coefficient set, designed once per sampl
 The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
 They glide like every other control, and the strip designs new coefficients only when a glided value changes.
 The one-, two-, and three-band topologies keep separate filter states and crossfade by weight.
+A block that leaves any allpass or splitter history non-finite, such as after one NaN input sample,
+clears every filter state at its end, so the next block is finite again without a per-sample check.
 A multi-band topology clears its filter states when it becomes audible again, so it never resumes stale ringing.
 With more than one band the signal always passes the crossovers, so neutral band trims are not bit-exact.
 Listen Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:

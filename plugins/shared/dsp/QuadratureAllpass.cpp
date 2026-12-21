@@ -188,6 +188,18 @@ void AllpassPath::configure(
     reset();
 }
 
+/// Returns whether the signal history is finite.
+/// A non-finite input sample stays in the recursive outputs forever,
+/// so the owner checks this once per block and resets the path when it fails.
+bool AllpassPath::hasFiniteState() const noexcept
+{
+    const auto finite = [](const AllpassSectionState& state) {
+        return std::isfinite(state.input1) && std::isfinite(state.input2) && std::isfinite(state.output1)
+            && std::isfinite(state.output2);
+    };
+    return std::isfinite(delayedInput) && std::ranges::all_of(states, finite);
+}
+
 /// Clears the signal history without changing the coefficients.
 void AllpassPath::reset() noexcept
 {

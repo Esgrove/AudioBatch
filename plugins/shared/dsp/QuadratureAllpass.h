@@ -60,6 +60,8 @@ class AllpassPath
 public:
     [[nodiscard]] double process(double input) noexcept;
 
+    [[nodiscard]] bool hasFiniteState() const noexcept;
+
     void configure(const std::array<double, MAX_QUADRATURE_SECTIONS>& coefficients, std::size_t sections, bool delayed);
     void reset() noexcept;
 

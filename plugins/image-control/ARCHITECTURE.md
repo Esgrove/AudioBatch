@@ -429,6 +429,8 @@ The splitter designs a crossover above 95 percent of the Nyquist frequency at th
 where prewarping would otherwise give unstable poles,
 so low sample rates such as 8 kHz stay stable and every rate from 44.1 kHz up designs each crossover exactly.
 The overlay model limits its crossovers the same way.
+A block that leaves any filter history non-finite, such as after one NaN input sample,
+clears every allpass and splitter state at its end, so the next block is finite again without a per-sample check.
 
 The quadrature Side comes from the shared [`QuadratureAllpass`](../shared/dsp/QuadratureAllpass.h) pair.
 While some band's recovery is engaged, Mid and the ordinary Side pass its reference path,
