@@ -2,9 +2,12 @@
 
 #include "shared/ui/RadioChoice.h"
 
+#include <initializer_list>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -49,6 +52,8 @@ constexpr float TEXT_GAP {6.0F};
 constexpr float DOT_SHARE {0.5F};
 /// Gap between two options, in pixels.
 constexpr int OPTION_GAP {16};
+/// Smallest gap between two options, which a row too narrow for the full gap keeps before it cuts any text.
+constexpr int MIN_OPTION_GAP {6};
 /// Radio group that every RadioChoice uses for its own buttons, which share no parent with another group.
 constexpr int RADIO_GROUP_ID {1};
 
@@ -145,16 +150,45 @@ juce::ToggleButton& RadioChoice::option(const std::size_t index) const
     return *buttons.at(index);
 }
 
+/// Returns the width one option needs for its indicator and its whole text at the choice's current height.
+int RadioChoice::naturalOptionWidth(const std::size_t index) const
+{
+    return naturalWidth(*buttons.at(index), getHeight());
+}
+
 /// Returns the number of options.
 std::size_t RadioChoice::optionCount() const noexcept
 {
     return buttons.size();
 }
 
+/// Returns the column width that fits every option before the last one with the full gap after it,
+/// or 0 for a single option. The last option starts a column and needs no room after it.
+int RadioChoice::preferredColumnWidth() const
+{
+    int widest = 0;
+    for (std::size_t index = 0; index + 1 < buttons.size(); ++index) {
+        widest = std::max(widest, naturalOptionWidth(index));
+    }
+    return buttons.size() > 1 ? widest + OPTION_GAP : 0;
+}
+
 /// Returns the index of the selected option.
 std::size_t RadioChoice::selectedIndex() const noexcept
 {
     return selected;
+}
+
+/// Starts every option at a multiple of the given width, or returns to natural widths with 0.
+/// The columns apply only while every option fits its column and the row,
+/// so a narrow row falls back to the natural layout instead of cutting text.
+void RadioChoice::setColumnWidth(const int width)
+{
+    const int column = std::max(0, width);
+    if (columnWidth != column) {
+        columnWidth = column;
+        resized();
+    }
 }
 
 /// Selects an option, ignoring an index outside the options.
@@ -187,21 +221,58 @@ std::unique_ptr<juce::AccessibilityHandler> RadioChoice::createAccessibilityHand
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
 }
 
-/// Lays the options out from the left at their natural widths,
-/// and shares the width equally when they do not fit side by side.
+/// Lays the options out from the left at their natural widths.
+/// With a column width, each option starts at a multiple of it while every option fits its column and the row.
+/// A row too narrow for the full gaps narrows them first,
+/// and only a row narrower than the texts themselves shares its width in proportion to them.
 void RadioChoice::resized()
 {
-    auto area = getLocalBounds();
-    const auto gaps = static_cast<int>(buttons.size() > 1 ? buttons.size() - 1 : 0) * OPTION_GAP;
-    int total = gaps;
-    for (const auto& button : buttons) {
-        total += naturalWidth(*button, area.getHeight());
+    if (buttons.empty()) {
+        return;
     }
-    const bool fits = total <= area.getWidth();
-    const int shared = buttons.empty() ? 0 : (area.getWidth() - gaps) / static_cast<int>(buttons.size());
+    const auto area = getLocalBounds();
+    const int height = area.getHeight();
+    const auto gapCount = static_cast<int>(buttons.size()) - 1;
+    int total = 0;
+    bool columnsFit = columnWidth > 0;
+    for (std::size_t index = 0; index < buttons.size(); ++index) {
+        const int natural = naturalWidth(*buttons.at(index), height);
+        total += natural;
+        columnsFit = columnsFit && (index + 1 == buttons.size() || natural + MIN_OPTION_GAP <= columnWidth);
+    }
+    const int lastWidth = naturalWidth(*buttons.back(), height);
+    if (columnsFit && gapCount * columnWidth + lastWidth <= area.getWidth()) {
+        int left = area.getX();
+        for (const auto& button : buttons) {
+            button->setBounds(left, area.getY(), naturalWidth(*button, height), height);
+            left += columnWidth;
+        }
+        return;
+    }
+    const int spare = area.getWidth() - total;
+    const bool wholeText = spare >= gapCount * MIN_OPTION_GAP;
+    const int gap = wholeText && gapCount > 0 ? std::min(OPTION_GAP, spare / gapCount) : MIN_OPTION_GAP;
+    const int shared = std::max(0, area.getWidth() - gapCount * MIN_OPTION_GAP);
+    int left = area.getX();
     for (const auto& button : buttons) {
-        button->setBounds(area.removeFromLeft(fits ? naturalWidth(*button, area.getHeight()) : shared));
-        area.removeFromLeft(OPTION_GAP);
+        const int natural = naturalWidth(*button, height);
+        const int width = wholeText || total == 0 ? natural : shared * natural / total;
+        button->setBounds(left, area.getY(), width, height);
+        left += width + gap;
+    }
+}
+
+/// Gives the choices one shared column width, the widest that any of them prefers at its current height,
+/// so choices stacked in rows line their options up in columns.
+/// Call it after the choices have their bounds, because the preferred width follows the row height.
+void alignRadioColumns(const std::initializer_list<std::reference_wrapper<RadioChoice>> choices)
+{
+    int column = 0;
+    for (const RadioChoice& choice : choices) {
+        column = std::max(column, choice.preferredColumnWidth());
+    }
+    for (RadioChoice& choice : choices) {
+        choice.setColumnWidth(column);
     }
 }
 }  // namespace esgrove::plugin_shared

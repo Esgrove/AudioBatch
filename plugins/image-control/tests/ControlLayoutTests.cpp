@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -207,6 +208,62 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
         settingsControl<juce::ToggleButton>(panel, BYPASS_RENDERING_PROPERTY)->getButtonText(),
         "Stop spectrogram analysis"
     );
+}
+
+/// The Colour, Frequency scale, and Rendering choices start their second options at one x,
+/// so the radio buttons of the three rows form two columns, and every option keeps room for its whole text.
+TEST(SettingsPanel, AppearanceChoicesLineTheirOptionsUpInColumns)
+{
+    ImageControlProcessor processor;
+    const SettingsPanel panel(processor.getEditorState());
+    std::vector<int> secondColumns;
+    for (const auto* property : {PHASE_COLOURS_PROPERTY, MEL_SCALE_PROPERTY, SOLID_RENDERING_PROPERTY}) {
+        SCOPED_TRACE(property);
+        const auto* choice = settingsControl<plugin_shared::RadioChoice>(panel, property);
+        ASSERT_NE(choice, nullptr);
+        ASSERT_EQ(choice->optionCount(), 2U);
+        EXPECT_EQ(choice->option(0).getX(), 0);
+        secondColumns.push_back(choice->getX() + choice->option(1).getX());
+        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
+            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option));
+            EXPECT_TRUE(choice->getLocalBounds().contains(choice->option(option).getBounds()));
+        }
+        EXPECT_GE(choice->option(1).getX(), choice->option(0).getRight());
+    }
+    ASSERT_EQ(secondColumns.size(), 3U);
+    EXPECT_EQ(secondColumns.at(0), secondColumns.at(1));
+    EXPECT_EQ(secondColumns.at(1), secondColumns.at(2));
+}
+
+/// A column width starts every option at a multiple of it,
+/// and a row too narrow for the columns or the full gaps narrows the gaps before it cuts any text.
+TEST(RadioChoice, ColumnsApplyWhileTheyFitAndNarrowRowsKeepWholeText)
+{
+    plugin_shared::RadioChoice choice({"Linear", "Minimum"});
+    choice.setSize(400, 24);
+    const int first = choice.naturalOptionWidth(0);
+    const int second = choice.naturalOptionWidth(1);
+    EXPECT_EQ(choice.preferredColumnWidth(), choice.option(1).getX());
+
+    choice.setColumnWidth(first + 60);
+    EXPECT_EQ(choice.option(0).getX(), 0);
+    EXPECT_EQ(choice.option(1).getX(), first + 60);
+    EXPECT_EQ(choice.option(1).getWidth(), second);
+
+    // The columns no longer fit, so the options return to their natural widths.
+    choice.setSize(first + second + 20, 24);
+    EXPECT_EQ(choice.option(1).getX(), first + 16);
+
+    // The full gap no longer fits, so the gap narrows while both texts stay whole.
+    choice.setSize(first + second + 8, 24);
+    EXPECT_EQ(choice.option(0).getWidth(), first);
+    EXPECT_EQ(choice.option(1).getWidth(), second);
+    EXPECT_EQ(choice.option(1).getRight(), choice.getWidth());
+    EXPECT_GE(choice.option(1).getX(), choice.option(0).getRight());
+
+    choice.setColumnWidth(0);
+    choice.setSize(400, 24);
+    EXPECT_EQ(choice.option(1).getX(), choice.preferredColumnWidth());
 }
 
 /// Percentage readouts keep the unit adjacent while the numeric editor retains a separate noneditable suffix.

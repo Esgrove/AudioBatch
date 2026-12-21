@@ -386,6 +386,7 @@ void FullBandPanel::layOutPanel()
         label->setBounds(area.removeFromTop(SLIDER_LABEL_HEIGHT));
         choice->setBounds(area.removeFromTop(CHOICE_HEIGHT));
     }
+    plugin_shared::alignRadioColumns({phaseChoice, slopeChoice});
     area.removeFromTop(ROW_GAP);
     midMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));
     area.removeFromTop(METER_GAP);

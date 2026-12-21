@@ -561,6 +561,7 @@ void SettingsPanel::layoutPreferences(const int width)
         label->setBounds(row.removeFromLeft(CHOICE_LABEL_WIDTH));
         choice->setBounds(row);
     }
+    plugin_shared::alignRadioColumns({colourChoice, frequencyChoice, renderingChoice});
     contrastLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     contrastSlider.setBounds(takeRow(ROW_HEIGHT));
     placeHeading(stereoPositionLabel);

@@ -224,6 +224,25 @@ TEST(Editor, LayoutFitsAtItsSizeLimitsForEveryBandCount)
     }
 }
 
+/// Every radio choice shows the whole text of each option at the smallest editor size.
+TEST(Editor, RadioChoicesKeepTheWholeTextOfEveryOptionAtTheMinimumSize)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
+    for (const auto* choiceId : {PAN_LAW_ID, BAND_COUNT_ID, PHASE_ID, SLOPE_ID, LISTEN_ID}) {
+        SCOPED_TRACE(choiceId);
+        const auto* choice = control<plugin_shared::RadioChoice>(editor, choiceId);
+        ASSERT_NE(choice, nullptr);
+        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
+            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option))
+                << choice->option(option).getButtonText();
+            EXPECT_TRUE(choice->getLocalBounds().contains(choice->option(option).getBounds()))
+                << choice->option(option).getButtonText();
+        }
+    }
+}
+
 /// Band trims and crossovers show only with two or three bands, with band names for the band count.
 TEST(Editor, BandTrimsShowOnlyWithTwoOrThreeBands)
 {

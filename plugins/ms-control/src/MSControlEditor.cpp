@@ -58,9 +58,9 @@ constexpr int CHOICE_CAPTION_WIDTH {52};
 /// Width of the band count choice.
 constexpr int BAND_COUNT_WIDTH {132};
 /// Width of the Phase choice.
-constexpr int PHASE_WIDTH {156};
+constexpr int PHASE_WIDTH {160};
 /// Width of the Slope choice.
-constexpr int SLOPE_WIDTH {176};
+constexpr int SLOPE_WIDTH {184};
 /// Width of the Listen choice.
 constexpr int LISTEN_WIDTH {300};
 /// Width of the measured width readout at the end of the meter row.

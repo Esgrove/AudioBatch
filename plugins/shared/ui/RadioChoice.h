@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <initializer_list>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstddef>
@@ -16,6 +18,8 @@ namespace esgrove::plugin_shared
 /// Each option is its own focusable button with the radio button accessibility role,
 /// so assistive technology announces the options and the selection.
 /// Selecting an option with the pointer, the keyboard, or assistive technology calls onChange.
+/// Options take their natural widths from the left, or start at multiples of a column width when one is set,
+/// so several choices stacked in rows line their options up in columns.
 /// Runs on the message thread.
 class RadioChoice final : public juce::Component
 {
@@ -30,8 +34,11 @@ public:
     RadioChoice& operator=(RadioChoice&&) = delete;
 
     [[nodiscard]] juce::ToggleButton& option(std::size_t index) const;
+    [[nodiscard]] int naturalOptionWidth(std::size_t index) const;
     [[nodiscard]] std::size_t optionCount() const noexcept;
+    [[nodiscard]] int preferredColumnWidth() const;
     [[nodiscard]] std::size_t selectedIndex() const noexcept;
+    void setColumnWidth(int width);
     void setSelectedIndex(std::size_t index, juce::NotificationType notification);
     void setTooltip(const juce::String& tooltip);
 
@@ -46,5 +53,9 @@ private:
     std::vector<std::unique_ptr<juce::ToggleButton>> buttons;
     /// Index of the selected option.
     std::size_t selected {0};
+    /// Distance between the left edges of two neighbouring options, in pixels, or 0 for natural widths.
+    int columnWidth {0};
 };
+
+void alignRadioColumns(std::initializer_list<std::reference_wrapper<RadioChoice>> choices);
 }  // namespace esgrove::plugin_shared

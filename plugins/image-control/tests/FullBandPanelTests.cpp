@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <vector>
 
@@ -339,6 +340,28 @@ TEST(FullBandPanel, SlidersEditTheFullBandParametersWithUndoAndRedo)
         dynamic_cast<plugin_shared::ControlSlider*>(childWithTitle(editor, "Full band Side"))->getValue(), -6.0, 1.0e-4
     );
     EXPECT_FALSE(history.canUndo());
+}
+
+/// The Phase and Slope choices start their second options at one x and keep room for every option's whole text.
+TEST(FullBandPanel, PhaseAndSlopeChoicesLineTheirOptionsUpInColumns)
+{
+    ImageControlProcessor processor;
+    processor.getEditorState().setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    const auto* phase = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Phase"));
+    const auto* slope = dynamic_cast<plugin_shared::RadioChoice*>(childWithTitle(editor, "Crossover Slope"));
+    ASSERT_NE(phase, nullptr);
+    ASSERT_NE(slope, nullptr);
+    EXPECT_EQ(phase->getX(), slope->getX());
+    EXPECT_EQ(phase->option(1).getX(), slope->option(1).getX());
+    for (const auto* choice : {phase, slope}) {
+        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
+            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option));
+            EXPECT_TRUE(choice->getLocalBounds().contains(choice->option(option).getBounds()));
+        }
+    }
 }
 
 /// The Phase and Slope choices sit in the open panel with stable ids, edit their parameters with undo and redo,
