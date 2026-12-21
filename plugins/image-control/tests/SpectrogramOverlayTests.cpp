@@ -2,7 +2,7 @@
 /// Geometry observations use the production view without requiring GPU rendering or pixel assertions.
 
 #include "analysis/SpatialAnalyzer.h"
-#include "dsp/CrossoverDesign.h"
+#include "dsp/BandResponse.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
@@ -466,12 +466,16 @@ TEST(SpectrogramOverlayCache, UnhoveredPaintsDoNotBuildOrRefreshResponseGeometry
     EXPECT_EQ(access.builds(), 2U);
 }
 
-/// Sparse CPU path observations verify all four complementary responses and the exact final curve sample.
-TEST(SpectrogramOverlayCache, ResponsesMatchTheLowpassesAndReachTheExactRightEndpoint)
+/// Sparse CPU path observations verify all four realized band responses and the exact final curve sample.
+/// The view draws what the designed kernels do at its sample rate, not their ideal targets.
+TEST(SpectrogramOverlayCache, ResponsesMatchTheRealizedBandsAndReachTheExactRightEndpoint)
 {
     ImageControlProcessor processor;
     SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
     view.setSize(999, 401);
+    BandResponseModel model;
+    model.configure({.sampleRate = 44'100.0});
+    view.setBandResponseSettings(model.getSettings());
     SpectrogramViewTestAccess access(view);
     for (const auto scale : {FrequencyScale::logarithmic, FrequencyScale::mel}) {
         view.setFrequencyScale(scale);
@@ -502,7 +506,7 @@ TEST(SpectrogramOverlayCache, ResponsesMatchTheLowpassesAndReachTheExactRightEnd
             std::array<double, BAND_COUNT + 1> lowpasses {};
             for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
                 lowpasses.at(crossover + 1)
-                    = crossoverLowpassMagnitude(frequency, static_cast<double>(responses.crossovers.at(crossover)));
+                    = model.lowpassMagnitude(frequency, static_cast<double>(responses.crossovers.at(crossover)));
             }
             lowpasses.back() = 1.0;
             double sum = 0.0;

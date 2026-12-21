@@ -1,6 +1,7 @@
 /// Tests ordinary and quadrature FIRs against analytical impulses and frequency responses.
 /// Checks delay, symmetry, endpoint zeros, finite passband bounds, complementary bands, and crossover ordering.
 
+#include "dsp/BandResponse.h"
 #include "dsp/CrossoverDesign.h"
 #include "Parameters.h"
 #include "tests/TestSignals.h"
@@ -25,6 +26,14 @@ namespace
 {
 /// Rates covering both standard audio clock families and every half-length up to 192 kHz.
 constexpr std::array<double, 6> QUADRATURE_SAMPLE_RATES {44'100.0, 48'000.0, 88'200.0, 96'000.0, 176'400.0, 192'000.0};
+
+/// The largest deviation of a designed lowpass from its target around one crossover frequency.
+struct RealizedBound final {
+    /// Crossover frequency, in Hz.
+    double crossover {0.0};
+    /// Upper bound of the largest magnitude deviation from the target.
+    double largestError {0.0};
+};
 
 /// Returns the complex FIR response with its centre delay removed, without assuming either tap symmetry.
 std::complex<double> centredKernelResponse(
@@ -97,6 +106,75 @@ TEST(Crossover, MagnitudeFollowsTheOneOctaveStep)
         EXPECT_NEAR(kernelMagnitude(kernel, crossover * 2.0), 0.0, 0.005);
         const double insideStep = crossover * std::pow(2.0, -0.25);
         EXPECT_NEAR(kernelMagnitude(kernel, insideStep), crossoverLowpassMagnitude(insideStep, crossover), 0.05);
+    }
+}
+
+/// The kernel cannot resolve a one-octave step much narrower than its window's main lobe,
+/// so the lowest crossovers are broader than their target, while the bands still sum exactly.
+/// The bounds pin the realized deviation that the documentation states, measured at 48 kHz.
+TEST(Crossover, LowestCrossoversAreBroaderThanTheirTarget)
+{
+    constexpr std::array bounds {
+        RealizedBound {.crossover = 20.0, .largestError = 0.22},
+        RealizedBound {.crossover = 30.0, .largestError = 0.15},
+        RealizedBound {.crossover = 50.0, .largestError = 0.08},
+        RealizedBound {.crossover = 100.0, .largestError = 0.03},
+        RealizedBound {.crossover = 200.0, .largestError = 0.01},
+    };
+    for (const auto& [crossover, bound] : bounds) {
+        SCOPED_TRACE(crossover);
+        const auto kernel = designLowpassKernel(crossover, TEST_SAMPLE_RATE, kernelHalfLength(TEST_SAMPLE_RATE));
+        double largest = 0.0;
+        for (int point = 0; point <= 200; ++point) {
+            const double frequency = crossover * std::pow(2.0, -2.0 + 4.0 * point / 200.0);
+            const double error
+                = std::abs(kernelMagnitude(kernel, frequency) - crossoverLowpassMagnitude(frequency, crossover));
+            largest = std::max(largest, error);
+        }
+        EXPECT_LT(largest, bound);
+        EXPECT_GT(largest, bound * 0.5);
+        EXPECT_NEAR(kernelMagnitude(kernel, crossover), 0.5, 0.015);
+    }
+}
+
+/// The band response model, the window-smoothed target, matches the designed kernels at every supported rate.
+/// The editor draws it, so the overlay shows the broad low crossovers rather than their ideal targets.
+TEST(Crossover, RealizedResponseModelMatchesDesignedKernels)
+{
+    for (const double sampleRate : {44'100.0, 48'000.0, 96'000.0, 192'000.0}) {
+        SCOPED_TRACE(sampleRate);
+        BandResponseModel model;
+        model.configure({.sampleRate = sampleRate});
+        const int halfLength = kernelHalfLength(sampleRate);
+        const double highest = std::min(20'000.0, sampleRate * 0.45);
+        for (const double crossover : {20.0, 30.0, 50.0, 100.0, 1000.0, 15'000.0}) {
+            SCOPED_TRACE(crossover);
+            const auto kernel = designLowpassKernel(crossover, sampleRate, halfLength);
+            for (int point = 0; point <= 48; ++point) {
+                const double frequency = 10.0 * std::pow(highest / 10.0, point / 48.0);
+                EXPECT_NEAR(
+                    model.lowpassMagnitude(frequency, crossover), kernelMagnitude(kernel, frequency, sampleRate), 0.003
+                ) << frequency;
+            }
+        }
+    }
+}
+
+/// Realized band magnitudes are non-negative and sum to one, because the bands telescope to the delayed input.
+TEST(Crossover, RealizedBandMagnitudesSumToOne)
+{
+    BandResponseModel model;
+    model.configure({.sampleRate = TEST_SAMPLE_RATE});
+    const Crossovers crossovers {20.0F, 30.0F, 5000.0F};
+    for (int point = 0; point <= 100; ++point) {
+        const double frequency = 5.0 * std::pow(4000.0, point / 100.0);
+        const auto magnitudes = model.magnitudes(frequency, crossovers);
+        double sum = 0.0;
+        for (const double magnitude : magnitudes) {
+            EXPECT_GE(magnitude, 0.0);
+            sum += magnitude;
+        }
+        EXPECT_NEAR(sum, 1.0, 1.0e-9) << frequency;
     }
 }
 

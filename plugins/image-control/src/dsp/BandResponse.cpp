@@ -1,0 +1,120 @@
+/// Implements BandResponseModel: the window-smoothed linear-phase targets and the band magnitudes derived from them.
+
+#include "dsp/BandResponse.h"
+
+#include "dsp/CrossoverDesign.h"
+#include "Parameters.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <vector>
+
+namespace esgrove::image_control
+{
+namespace
+{
+/// Number of samples across the window's main lobe, which bounds the model error well below a display pixel.
+constexpr int LOBE_SAMPLES {129};
+/// Below this magnitude the sine in the Dirichlet kernel's denominator is treated as zero, where the kernel peaks.
+constexpr double DIRICHLET_SINGULARITY {1.0e-15};
+/// Half width of the four-term Blackman-Harris main lobe, in DFT bins of a kernel of 2 * halfLength taps.
+constexpr double LOBE_HALF_WIDTH_BINS {4.0};
+
+/// Returns the Dirichlet kernel of a symmetric window of 2 * halfLength + 1 taps at an angular frequency.
+double dirichlet(const double angle, const int halfLength)
+{
+    const double denominator = std::sin(angle * 0.5);
+    if (std::abs(denominator) < DIRICHLET_SINGULARITY) {
+        return 2.0 * static_cast<double>(halfLength) + 1.0;
+    }
+    return std::sin((static_cast<double>(halfLength) + 0.5) * angle) / denominator;
+}
+
+/// Returns the spectrum of the centred Blackman-Harris window at an angular frequency.
+/// In centred coordinates every cosine term of the window is positive,
+/// so its spectrum is a sum of Dirichlet kernels shifted by multiples of pi / halfLength.
+double windowSpectrum(const double angle, const int halfLength)
+{
+    const double shift = std::numbers::pi / static_cast<double>(halfLength);
+    double value = 0.0;
+    for (std::size_t term = 0; term < BLACKMAN_HARRIS.size(); ++term) {
+        const double offset = shift * static_cast<double>(term);
+        value += BLACKMAN_HARRIS.at(term) * 0.5
+            * (dirichlet(angle - offset, halfLength) + dirichlet(angle + offset, halfLength));
+    }
+    return value;
+}
+}  // namespace
+
+/// Builds the lobe table of the window spectrum for the sample rate's kernel half length.
+/// The kernel's DC normalization makes the smoothed target exactly one at DC, so the weights sum to one.
+void BandResponseModel::configure(const BandResponseSettings& newSettings)
+{
+    settings = newSettings;
+    const int halfLength = kernelHalfLength(settings.sampleRate);
+    const double lobeAngle = LOBE_HALF_WIDTH_BINS * std::numbers::pi / static_cast<double>(halfLength);
+    lobeHalfWidth = lobeAngle * settings.sampleRate / (2.0 * std::numbers::pi);
+    lobeOffsets.assign(LOBE_SAMPLES, 0.0);
+    lobeWeights.assign(LOBE_SAMPLES, 0.0);
+    double sum = 0.0;
+    for (int sample = 0; sample < LOBE_SAMPLES; ++sample) {
+        const double position = static_cast<double>(sample) / static_cast<double>(LOBE_SAMPLES - 1) * 2.0 - 1.0;
+        const double angle = position * lobeAngle;
+        // Trapezoidal integration halves the two end samples.
+        const double edge = sample == 0 || sample == LOBE_SAMPLES - 1 ? 0.5 : 1.0;
+        const double weight = windowSpectrum(angle, halfLength) * edge;
+        lobeOffsets[static_cast<std::size_t>(sample)] = position * lobeHalfWidth;
+        lobeWeights[static_cast<std::size_t>(sample)] = weight;
+        sum += weight;
+    }
+    for (auto& weight : lobeWeights) {
+        weight /= sum;
+    }
+}
+
+/// Returns the settings the model was configured with.
+const BandResponseSettings& BandResponseModel::getSettings() const noexcept
+{
+    return settings;
+}
+
+/// Returns the magnitude of the designed linear-phase lowpass at a frequency:
+/// the target smoothed by the window's main lobe, which the kernel's finite length imposes.
+/// Frequencies whose whole lobe lies in the passband or the stopband return the target exactly.
+double BandResponseModel::lowpassMagnitude(const double frequency, const double crossover) const
+{
+    const double transitionLow = crossover * std::pow(2.0, -TRANSITION_OCTAVES * 0.5);
+    const double transitionHigh = crossover * std::pow(2.0, TRANSITION_OCTAVES * 0.5);
+    if (lobeWeights.empty() || frequency + lobeHalfWidth <= transitionLow) {
+        return crossoverLowpassMagnitude(frequency, crossover);
+    }
+    if (frequency - lobeHalfWidth >= transitionHigh) {
+        return 0.0;
+    }
+    double value = 0.0;
+    for (std::size_t sample = 0; sample < lobeWeights.size(); ++sample) {
+        // The target of a real filter is even in frequency, so negative frequencies fold back.
+        value += lobeWeights[sample] * crossoverLowpassMagnitude(std::abs(frequency - lobeOffsets[sample]), crossover);
+    }
+    return value;
+}
+
+/// Returns the realized magnitude of each band at a frequency, for crossovers in ascending order.
+/// The linear-phase bands are differences of zero-phase lowpasses, so their magnitudes are those differences.
+BandMagnitudes BandResponseModel::magnitudes(const double frequency, const Crossovers& crossovers) const
+{
+    std::array<double, BAND_COUNT + 1> lowpasses {};
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        lowpasses.at(crossover + 1) = lowpassMagnitude(frequency, static_cast<double>(crossovers.at(crossover)));
+    }
+    lowpasses.back() = 1.0;
+    BandMagnitudes result {};
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        result.at(band) = std::max(0.0, lowpasses.at(band + 1) - lowpasses.at(band));
+    }
+    return result;
+}
+}  // namespace esgrove::image_control

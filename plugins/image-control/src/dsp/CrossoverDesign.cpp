@@ -27,8 +27,6 @@ namespace
 /// Four meets the measured fullband gain-error bound of 0.00055 at 20 Hz to 20 kHz with the Blackman-Harris window.
 /// The analytical cotangent impulse test also pins its finite-grid endpoint behaviour.
 constexpr int DESIGN_OVERSAMPLING {4};
-/// Coefficients of the four-term Blackman-Harris window.
-constexpr std::array<double, 4> BLACKMAN_HARRIS {0.358'75, 0.488'29, 0.141'28, 0.011'68};
 
 /// Returns the Blackman-Harris window value at an index of a window with the given length:
 /// the sum of the coefficients times the cosines of the phase multiples, with alternating signs.

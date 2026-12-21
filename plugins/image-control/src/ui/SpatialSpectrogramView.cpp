@@ -5,7 +5,7 @@
 #include "ui/SpatialSpectrogramView.h"
 
 #include "analysis/SpatialAnalyzer.h"
-#include "dsp/CrossoverDesign.h"
+#include "dsp/BandResponse.h"
 #include "Parameters.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpectrogramParticles.h"
@@ -265,6 +265,7 @@ SpatialSpectrogramView::SpatialSpectrogramView(
     // The rounded corners show the editor background and the plot shows the GPU picture,
     // so the view does not fill its whole bounds.
     setOpaque(false);
+    responseModel.configure({});
     shownOverlay = currentOverlayState();
 }
 
@@ -324,6 +325,18 @@ void SpatialSpectrogramView::setFrequencyScale(const FrequencyScale newScale)
         scale = newScale;
         repaint();
     }
+}
+
+/// Sets what the band response overlay depends on besides the crossovers, such as the sample rate,
+/// and rebuilds the overlay only when they change.
+void SpatialSpectrogramView::setBandResponseSettings(const BandResponseSettings& settings)
+{
+    if (juce::exactlyEqual(responseModel.getSettings().sampleRate, settings.sampleRate)) {
+        return;
+    }
+    responseModel.configure(settings);
+    cachedBandResponses.reset();
+    repaint();
 }
 
 /// Changes only message-thread display geometry, balancing any drag before its coordinate system changes.
@@ -627,7 +640,7 @@ void SpatialSpectrogramView::paintBands(juce::Graphics& graphics, const Crossove
 }
 
 /// Rebuilds fixed response fills, stroke outlines, and band colours only when their projection changes.
-/// Each sampled frequency evaluates the three lowpasses once and derives all four complementary responses.
+/// Each sampled frequency evaluates the realized magnitudes of all four bands once.
 const SpectrogramBandResponses& SpatialSpectrogramView::bandResponses(const Crossovers& crossovers)
 {
     const auto plot = getPlotBounds();
@@ -653,14 +666,9 @@ const SpectrogramBandResponses& SpatialSpectrogramView::bandResponses(const Cros
     const float height = plot.getHeight() * RESPONSE_HEIGHT_SHARE;
     const auto appendPoint = [&](const float pixel, const bool first) {
         const double frequency = xToFrequency(pixel);
-        std::array<double, BAND_COUNT + 1> lowpasses {};
-        for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-            lowpasses.at(crossover + 1)
-                = crossoverLowpassMagnitude(frequency, static_cast<double>(crossovers.at(crossover)));
-        }
-        lowpasses.back() = 1.0;
+        const auto magnitudes = responseModel.magnitudes(frequency, crossovers);
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-            const auto response = static_cast<float>(lowpasses.at(band + 1) - lowpasses.at(band));
+            const auto response = static_cast<float>(magnitudes.at(band));
             const float level = baseline - response * height;
             auto& curve = responses.fills.at(band);
             if (first) {

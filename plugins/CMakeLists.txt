@@ -282,6 +282,8 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/analysis/StereoSampleFifo.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/BandCorrelation.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/BandCorrelation.h"
+    "${IMAGE_CONTROL_DIR}/src/dsp/BandResponse.cpp"
+    "${IMAGE_CONTROL_DIR}/src/dsp/BandResponse.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/CrossoverDesign.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/CrossoverDesign.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.cpp"

@@ -292,6 +292,16 @@ $$
 Their algebraic sum is the delayed input, independent of crossover placement.
 A separate neutral shortcut preserves bit-exact output rather than relying on floating-point cancellation.
 
+The window's main lobe spans about ±23 Hz at 48 kHz, which is wider than a one-octave transition below about 60 Hz.
+The lowest crossovers are therefore broader than their target, though they keep their half-amplitude point
+and never overshoot.
+At 48 kHz the largest deviation from the target is below 0.22 at a 20 Hz crossover, 0.08 at 50 Hz,
+0.03 at 100 Hz, and 0.01 at 200 Hz.
+`BandResponseModel` models each lowpass as its target smoothed by that lobe,
+within 0.003 of the designed kernels from 44.1 to 192 kHz,
+and the editor draws those realized band responses rather than the ideal targets.
+The float partitioned convolution stays more than 135 dB below a double-precision direct convolution.
+
 ### Finite quadrature recovery
 
 Recovery uses odd-length, Type III antisymmetric FIRs with the same half-length $H$ as the ordinary crossover kernels.

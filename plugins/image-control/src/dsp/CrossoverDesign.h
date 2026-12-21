@@ -9,6 +9,7 @@
 
 #include <juce_dsp/juce_dsp.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -22,6 +23,8 @@ constexpr double TRANSITION_OCTAVES {1.0};
 constexpr int REFERENCE_HALF_LENGTH {4096};
 /// Sample rate up to which REFERENCE_HALF_LENGTH applies. Higher rates double it per doubling of the rate.
 constexpr double REFERENCE_SAMPLE_RATE {48'000.0};
+/// Coefficients of the four-term Blackman-Harris window that every kernel is windowed with.
+constexpr std::array<double, 4> BLACKMAN_HARRIS {0.358'75, 0.488'29, 0.141'28, 0.011'68};
 
 /// Precomputes the shared design FFT, Blackman-Harris window,
 /// and crossover-independent fullband quadrature kernel for one prepared sample rate

@@ -427,6 +427,7 @@ void ImageControlEditor::applyViewSettings()
     updateCorrelationMonitoring();
     const double sampleRate = imageControlProcessor.getSampleRate();
     const double effectiveSampleRate = sampleRate > 0.0 ? sampleRate : ANALYZER_DEFAULT_SAMPLE_RATE;
+    spectrogram.setBandResponseSettings({.sampleRate = effectiveSampleRate});
     if (!juce::exactlyEqual(analysisSettings.sampleRate, effectiveSampleRate)) {
         analysisSettings.sampleRate = effectiveSampleRate;
         analysisSettingsDirty = true;

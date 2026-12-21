@@ -12,6 +12,7 @@
 #pragma once
 
 #include "analysis/SpatialAnalyzer.h"
+#include "dsp/BandResponse.h"
 #include "Parameters.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpectrogramParticles.h"
@@ -112,6 +113,7 @@ public:
 
     void advance(double seconds);
     void endDrag();
+    void setBandResponseSettings(const BandResponseSettings& settings);
     void setFrameStatistics(std::optional<double> rate, std::optional<double> gpuMilliseconds);
     void setFrequencyScale(FrequencyScale newScale);
     void setMaximized(bool maximized);
@@ -175,6 +177,8 @@ private:
     void updateCursor(const juce::ModifierKeys& modifiers);
     void updateHover(juce::Point<float> position);
 
+    /// Evaluates the realized band magnitudes the response overlay draws.
+    BandResponseModel responseModel;
     /// Geometry cached by plot bounds, scale, and ordered crossovers, excluding animated opacity.
     std::optional<SpectrogramBandResponses> cachedBandResponses;
     /// Number of cache rebuilds, observable by CPU-only regression tests through the test access friend.

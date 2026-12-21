@@ -1,12 +1,14 @@
 /// Tests that PartitionedConvolver computes the same causal convolution as a direct time-domain sum,
 /// for several kernels sharing one input history.
 
+#include "dsp/CrossoverDesign.h"
 #include "dsp/PartitionedConvolver.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -15,6 +17,9 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// Partition size of the processing convolution, which sets the transform size and the accumulated partitions.
+constexpr int CONVOLVER_TEST_PARTITION {256};
+
 /// Returns the causal convolution of a signal with a kernel at one output sample.
 double directConvolution(const std::vector<float>& signal, const std::vector<float>& kernel, const std::size_t sample)
 {
@@ -103,5 +108,40 @@ TEST(Convolver, ResetClearsHistory)
     for (const float value : output) {
         EXPECT_NEAR(value, 0.0F, 1.0e-7F);
     }
+}
+
+/// The float partitioned convolution of a full-length crossover kernel stays close to a double-precision one.
+/// The band differences cancel large signals, so this rounding error sets their noise floor.
+/// The high band is the delayed input minus the lowpass, whose error is the convolution's rounding error.
+TEST(Convolver, CrossoverKernelRoundingStaysBelowTheNoiseFloorBound)
+{
+    const int halfLength = kernelHalfLength(TEST_SAMPLE_RATE);
+    const auto kernel = designLowpassKernel(100.0, TEST_SAMPLE_RATE, halfLength);
+    const std::vector<std::vector<float>> kernels {kernel};
+    const KernelSpectra spectra(kernels, CONVOLVER_TEST_PARTITION);
+    PartitionedConvolver convolver;
+    convolver.prepare(CONVOLVER_TEST_PARTITION, spectra.getPartitionCount());
+    const auto input = makeNoise(1.0F, kernel.size() * 3, 5);
+    std::vector<float> output(input.size());
+    std::vector<float> partition(CONVOLVER_TEST_PARTITION);
+    for (std::size_t start = 0; start + CONVOLVER_TEST_PARTITION <= input.size(); start += CONVOLVER_TEST_PARTITION) {
+        convolver.pushInput(std::span<const float>(input).subspan(start, CONVOLVER_TEST_PARTITION));
+        convolver.convolve(spectra, 0, partition);
+        std::ranges::copy(partition, output.begin() + static_cast<std::ptrdiff_t>(start));
+    }
+
+    const auto delay = static_cast<std::size_t>(halfLength);
+    double errorPower = 0.0;
+    double signalPower = 0.0;
+    for (std::size_t sample = kernel.size(); sample + CONVOLVER_TEST_PARTITION < input.size(); sample += 31) {
+        const double reference = directConvolution(input, kernel, sample);
+        const double highBand = static_cast<double>(input[sample - delay]) - static_cast<double>(output[sample]);
+        const double referenceHighBand = static_cast<double>(input[sample - delay]) - reference;
+        errorPower += (highBand - referenceHighBand) * (highBand - referenceHighBand);
+        signalPower += static_cast<double>(input[sample]) * static_cast<double>(input[sample]);
+    }
+    const double floorDecibels = 10.0 * std::log10(errorPower / signalPower);
+    RecordProperty("noise_floor_db", juce::String(floorDecibels, 1).toStdString());
+    EXPECT_LT(floorDecibels, -135.0);
 }
 }  // namespace esgrove::image_control::test
