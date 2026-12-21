@@ -27,6 +27,15 @@
 
 namespace esgrove::image_control::test
 {
+namespace
+{
+/// How long a test lets the Settings callout settle before acting outside it, in milliseconds.
+/// JUCE raises a desktop callout and gives it focus 100 ms after it opens,
+/// even when it has already been dismissed, which takes focus from the window chosen meanwhile.
+/// Nobody can click elsewhere that quickly, so tests wait for that raise like a person would.
+constexpr double CALLOUT_SETTLE_MILLISECONDS {300.0};
+}  // namespace
+
 /// Hover affordances stay centered and focusable without requesting a strong selected outline.
 TEST(EditingWorkflow, DisclosuresUseCenteredHoverOnlyIndicators)
 {
@@ -435,6 +444,9 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
     auto* slider = editingChild<plugin_shared::ControlSlider>(editor);
     ASSERT_NE(slider, nullptr);
+    const auto settled = juce::Time::getMillisecondCounterHiRes() + CALLOUT_SETTLE_MILLISECONDS;
+    pumpEditing(*toolbar, [settled] { return juce::Time::getMillisecondCounterHiRes() >= settled; });
+    ASSERT_NE(safeCallout, nullptr);
     callout->exitModalState(0);
     slider->grabKeyboardFocus();
     pumpEditing(*toolbar, [&] { return safeCallout == nullptr; });
