@@ -4,9 +4,9 @@
 /// mono processing, band pans that move a band toward one channel after its gains,
 /// solos that keep only the soloed bands and their delta, and crossover moves that switch kernels without a click.
 
-#include "shared/dsp/CrossoverDesign.h"
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

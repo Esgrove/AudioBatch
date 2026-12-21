@@ -2,8 +2,8 @@
 
 #include "dsp/BandResponse.h"
 
-#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 
 #include <algorithm>
 #include <array>
@@ -97,7 +97,8 @@ double BandResponseModel::lowpassMagnitude(const double frequency, const double 
     double value = 0.0;
     for (std::size_t sample = 0; sample < lobeWeights.size(); ++sample) {
         // The target of a real filter is even in frequency, so negative frequencies fold back.
-        value += lobeWeights[sample] * plugin_shared::crossoverLowpassMagnitude(std::abs(frequency - lobeOffsets[sample]), crossover);
+        value += lobeWeights[sample]
+            * plugin_shared::crossoverLowpassMagnitude(std::abs(frequency - lobeOffsets[sample]), crossover);
     }
     return value;
 }

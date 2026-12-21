@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 
 #include <array>
 #include <vector>

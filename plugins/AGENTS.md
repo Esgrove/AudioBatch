@@ -107,7 +107,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
   and the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair.
-  `shared/state/` holds the `EditableProcessor` base, the sound snapshots and codecs, the history, and the preset library,
+  `shared/state/` holds the `EditableProcessor` base,
+  the sound snapshots and codecs, the history, and the preset library,
   and `shared/ui/` the slider, the meters, the toolbar, and the look and feel.
   A plugin's `SoundSchema` gives the shared state code its parameters, versions, and preset identity,
   so each plugin keeps its own formats.

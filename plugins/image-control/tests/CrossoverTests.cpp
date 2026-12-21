@@ -2,8 +2,8 @@
 /// Checks delay, symmetry, endpoint zeros, finite passband bounds, complementary bands, and crossover ordering.
 
 #include "dsp/BandResponse.h"
-#include "shared/dsp/CrossoverDesign.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -105,7 +105,9 @@ TEST(Crossover, MagnitudeFollowsTheOneOctaveStep)
         EXPECT_NEAR(kernelMagnitude(kernel, crossover * 0.5), 1.0, 0.005);
         EXPECT_NEAR(kernelMagnitude(kernel, crossover * 2.0), 0.0, 0.005);
         const double insideStep = crossover * std::pow(2.0, -0.25);
-        EXPECT_NEAR(kernelMagnitude(kernel, insideStep), plugin_shared::crossoverLowpassMagnitude(insideStep, crossover), 0.05);
+        EXPECT_NEAR(
+            kernelMagnitude(kernel, insideStep), plugin_shared::crossoverLowpassMagnitude(insideStep, crossover), 0.05
+        );
     }
 }
 
@@ -123,12 +125,15 @@ TEST(Crossover, LowestCrossoversAreBroaderThanTheirTarget)
     };
     for (const auto& [crossover, bound] : bounds) {
         SCOPED_TRACE(crossover);
-        const auto kernel = plugin_shared::designLowpassKernel(crossover, TEST_SAMPLE_RATE, plugin_shared::kernelHalfLength(TEST_SAMPLE_RATE));
+        const auto kernel = plugin_shared::designLowpassKernel(
+            crossover, TEST_SAMPLE_RATE, plugin_shared::kernelHalfLength(TEST_SAMPLE_RATE)
+        );
         double largest = 0.0;
         for (int point = 0; point <= 200; ++point) {
             const double frequency = crossover * std::pow(2.0, -2.0 + 4.0 * point / 200.0);
-            const double error
-                = std::abs(kernelMagnitude(kernel, frequency) - plugin_shared::crossoverLowpassMagnitude(frequency, crossover));
+            const double error = std::abs(
+                kernelMagnitude(kernel, frequency) - plugin_shared::crossoverLowpassMagnitude(frequency, crossover)
+            );
             largest = std::max(largest, error);
         }
         EXPECT_LT(largest, bound);
@@ -244,7 +249,8 @@ TEST(Crossover, FullbandQuadratureBoundsUsefulAudioResponseAtEveryRate)
 {
     for (const double sampleRate : QUADRATURE_SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const auto kernel = plugin_shared::designQuadratureKernel(sampleRate, plugin_shared::kernelHalfLength(sampleRate));
+        const auto kernel
+            = plugin_shared::designQuadratureKernel(sampleRate, plugin_shared::kernelHalfLength(sampleRate));
         // Include 20, 21, 25 and 30 Hz explicitly, where the finite DC transition is most significant.
         for (const double frequency : {20.0, 21.0, 25.0, 30.0}) {
             const auto response = centredKernelResponse(kernel, frequency, sampleRate);

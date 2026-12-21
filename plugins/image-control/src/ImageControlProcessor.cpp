@@ -6,11 +6,11 @@
 
 #include "analysis/StereoSampleFifo.h"
 #include "dsp/BandCorrelation.h"
-#include "shared/dsp/CrossoverDesign.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlEditor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <algorithm>
@@ -287,7 +287,8 @@ void ImageControlProcessor::changeProgramName(int /*index*/, const juce::String&
 /// and reports its latency to the host.
 void ImageControlProcessor::prepareToPlay(const double sampleRate, const int maximumBlockSize)
 {
-    const double validSampleRate = std::isfinite(sampleRate) && sampleRate > 0.0 ? sampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
+    const double validSampleRate
+        = std::isfinite(sampleRate) && sampleRate > 0.0 ? sampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
     updateProcessingTargets(bypassValue.load(std::memory_order_relaxed) >= 0.5F);
     imager.prepare(validSampleRate, getTotalNumOutputChannels(), getCrossovers());
     analyzerFifo.setSampleRate(validSampleRate);
