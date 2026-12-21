@@ -7,6 +7,7 @@
 
 #include "shared/state/ProcessingState.h"
 #include "shared/state/SoundSchema.h"
+#include <system_error>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -111,4 +112,5 @@ private:
 };
 
 [[nodiscard]] juce::File presetTemporaryFile(const juce::File& destination);
+[[nodiscard]] juce::String systemErrorText(const std::error_code& error);
 }  // namespace esgrove::plugin_shared

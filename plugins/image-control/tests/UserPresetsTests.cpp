@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/state/PresetLibrary.h"
+#include "shared/tests/SystemErrorTestSupport.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>
@@ -175,6 +176,15 @@ TEST_F(UserPresetsTest, LeftoverTemporaryFilesAreIgnored)
     ASSERT_EQ(listing->presets.size(), 1U);
     EXPECT_EQ(listing->presets.front().name, "Kept");
     EXPECT_TRUE(listing->rejectedFiles.empty());
+}
+
+/// System error text that is not valid UTF-8, such as a localized Windows message in the ANSI code page,
+/// reaches the user as the error number instead of garbled characters, and valid text is kept as it is.
+TEST_F(UserPresetsTest, SystemErrorTextIsNeverGarbled)
+{
+    const auto& category = plugin_shared::test::legacyCodePageCategory();
+    EXPECT_EQ(plugin_shared::systemErrorText(std::error_code(5, category)), "system error 5");
+    EXPECT_EQ(plugin_shared::systemErrorText(std::error_code(2, category)), "File not found.");
 }
 
 TEST_F(UserPresetsTest, NamesCollideCaseInsensitivelyIncludingCorruptFiles)

@@ -189,7 +189,7 @@ std::expected<std::vector<juce::File>, juce::String> children(const juce::File& 
         iterator.increment(error);
     }
     if (error) {
-        return std::unexpected(juce::String("Cannot read the preset directory: ") + juce::String(error.message()));
+        return std::unexpected(juce::String("Cannot read the preset directory: ") + systemErrorText(error));
     }
     return files;
 }
@@ -346,7 +346,7 @@ juce::Result checkExportFilenameCollision(const juce::File& parentDirectory, con
     }
     if (error) {
         return juce::Result::fail(
-            juce::String("Cannot read the export destination directory: ") + juce::String(error.message())
+            juce::String("Cannot read the export destination directory: ") + systemErrorText(error)
         );
     }
     return juce::Result::ok();
@@ -448,9 +448,7 @@ juce::Result writePreset(const juce::File& destination, const juce::String& text
     const auto publishError = published == 0 ? std::error_code {} : std::error_code(errno, std::generic_category());
 #endif
     if (publishError) {
-        return juce::Result::fail(
-            juce::String("Cannot publish the preset file: ") + juce::String(publishError.message())
-        );
+        return juce::Result::fail(juce::String("Cannot publish the preset file: ") + systemErrorText(publishError));
     }
     return juce::Result::ok();
 }
@@ -764,5 +762,19 @@ juce::Result PresetLibrary::remove(const UserPreset& selection) const
 juce::File presetTemporaryFile(const juce::File& destination)
 {
     return destination.getSiblingFile(".preset-" + juce::Uuid().toString() + ".tmp");
+}
+
+/// Returns the text of a system error for an English message to the user.
+/// The MSVC standard library asks Windows for US English text,
+/// but without those resources it returns the system language in the ANSI code page, which is not UTF-8,
+/// so text that is not valid UTF-8 gives the error number instead of garbled characters.
+juce::String systemErrorText(const std::error_code& error)
+{
+    const auto message = error.message();
+    const auto length = static_cast<int>(message.size());
+    if (!message.empty() && juce::CharPointer_UTF8::isValidString(message.data(), length)) {
+        return juce::String::fromUTF8(message.data(), length);
+    }
+    return "system error " + juce::String(error.value());
 }
 }  // namespace esgrove::plugin_shared

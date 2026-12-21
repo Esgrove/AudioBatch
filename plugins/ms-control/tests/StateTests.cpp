@@ -9,6 +9,7 @@
 #include "shared/state/PresetLibrary.h"
 #include "shared/state/ProcessingState.h"
 #include "shared/tests/PresetWorkflowTestSupport.h"
+#include "shared/tests/SystemErrorTestSupport.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/ProcessingToolbarContent.h"
 #include "tests/TestSignals.h"
@@ -262,6 +263,15 @@ TEST(State, LeftoverTemporaryFilesAreIgnored)
         EXPECT_TRUE(listing->rejectedFiles.empty());
     }
     EXPECT_TRUE(scratch.deleteRecursively());
+}
+
+/// System error text that is not valid UTF-8, such as a localized Windows message in the ANSI code page,
+/// reaches the user as the error number instead of garbled characters, and valid text is kept as it is.
+TEST(State, SystemErrorTextIsNeverGarbled)
+{
+    const auto& category = plugin_shared::test::legacyCodePageCategory();
+    EXPECT_EQ(plugin_shared::systemErrorText(std::error_code(5, category)), "system error 5");
+    EXPECT_EQ(plugin_shared::systemErrorText(std::error_code(2, category)), "File not found.");
 }
 
 /// Host state restores both comparison slots, the active slot, and the preset provenance of each slot,
