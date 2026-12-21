@@ -299,6 +299,7 @@ void ProcessingToolbarContent::acceptPresetResult(const PresetRequest& request, 
 }
 
 /// Retains library scan results but rejects stale sound, provenance, and binding publication after asynchronous work.
+/// A failure is always reported, as a warning when its request is stale and no longer owns an inline name edit.
 void ProcessingToolbarContent::acceptCompletion(PresetCompletion completion)
 {
     if (completion.listing) {
@@ -306,13 +307,14 @@ void ProcessingToolbarContent::acceptCompletion(PresetCompletion completion)
     }
     listingError = completion.listingError;
     const auto& request = completion.request;
-    if (request.operation != PresetOperation::list && !requestIsCurrent(request)) {
-        return;
-    }
+    const bool current = request.operation == PresetOperation::list || requestIsCurrent(request);
     if (completion.error.isNotEmpty()) {
         if (request.operation == PresetOperation::list) {
             listingError = completion.error;
-        } else if (request.operation == PresetOperation::saveAs || request.operation == PresetOperation::update) {
+        } else if (
+            current && (request.operation == PresetOperation::saveAs || request.operation == PresetOperation::update)
+        )
+        {
             nameError = completion.error;
             if (!nameEditContext) {
                 nameEditContext = request;
@@ -323,6 +325,9 @@ void ProcessingToolbarContent::acceptCompletion(PresetCompletion completion)
         } else {
             showError(completion.error);
         }
+        return;
+    }
+    if (!current) {
         return;
     }
     if (request.operation == PresetOperation::remove) {

@@ -403,6 +403,31 @@ TEST(State, ExportDialogStartsOutsideTheLibrary)
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
+
+/// A save that fails after the active comparison slot changed still reports its error,
+/// as a warning, because the stale request no longer owns an inline name edit.
+TEST(State, FailedSaveAfterASlotChangeIsReported)
+{
+    const auto scratch = scratchDirectory();
+    {
+        MSControlProcessor processor;
+        plugin_shared::ProcessingToolbar toolbar(
+            processor, scratch, plugin_shared::PresetDialogPresentation::nonRendering
+        );
+        toolbar.setSize(744, plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
+        const plugin_shared::test::PresetWorkflowTestAccess access(toolbar);
+        plugin_shared::test::waitForPreset(toolbar, [&] { return !access.busy(); });
+        const auto message = juce::String("The preset library is busy or its lock is unavailable.");
+        const auto request = access.request(plugin_shared::PresetOperation::saveAs);
+        ASSERT_TRUE(processor.selectComparisonSlot(1));
+        access.fail(request, message);
+        const auto* warning = access.dialog();
+        ASSERT_NE(warning, nullptr);
+        EXPECT_TRUE(warning->getDescription().contains(message));
+        EXPECT_FALSE(access.hasDraft());
+    }
+    EXPECT_TRUE(scratch.deleteRecursively());
+}
 /// Random complete legal sounds survive the sound state codec bit for bit.
 TEST(StateProperties, LegalSoundsRoundTripBitForBit)
 {

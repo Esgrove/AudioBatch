@@ -424,5 +424,25 @@ TEST_F(PresetWorkflowTest, ExportDialogStartsOutsideTheLibrary)
     EXPECT_NE(start.getParentDirectory(), preset.file.getParentDirectory());
     EXPECT_EQ(start.getFileName(), preset.file.getFileName());
 }
+
+/// A save that fails after the active comparison slot changed still reports its error,
+/// as a warning, because the stale request no longer owns an inline name edit.
+TEST_F(PresetWorkflowTest, FailedSaveAfterASlotChangeIsReported)
+{
+    saveAndLoad();
+    openToolbar();
+    for (const auto operation : {plugin_shared::PresetOperation::saveAs, plugin_shared::PresetOperation::update}) {
+        const auto message = juce::String("The preset library is busy or its lock is unavailable.");
+        const auto request = PresetWorkflowTestAccess(*toolbar).request(operation);
+        ASSERT_TRUE(processor.selectComparisonSlot(1));
+        PresetWorkflowTestAccess(*toolbar).fail(request, message);
+        const auto* warning = PresetWorkflowTestAccess(*toolbar).dialog();
+        ASSERT_NE(warning, nullptr);
+        EXPECT_TRUE(warning->getDescription().contains(message));
+        EXPECT_FALSE(PresetWorkflowTestAccess(*toolbar).hasDraft());
+        acceptDialog();
+        ASSERT_TRUE(processor.selectComparisonSlot(0));
+    }
+}
 }  // namespace
 }  // namespace esgrove::image_control::test

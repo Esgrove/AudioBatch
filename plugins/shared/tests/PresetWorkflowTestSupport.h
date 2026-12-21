@@ -111,6 +111,16 @@ struct PresetWorkflowTestAccess final {
         toolbar.refresh();
     }
 
+    /// Routes a detached failure through the same production acceptance guards as a successful completion.
+    void fail(PresetRequest request, const juce::String& error) const
+    {
+        PresetCompletion completion;
+        completion.request = std::move(request);
+        completion.error = error;
+        content().acceptCompletion(std::move(completion));
+        toolbar.refresh();
+    }
+
     /// Publishes a detached worker result through the real refresh path at a deterministic gesture boundary.
     void publish(PresetRequest request, std::optional<UserPreset> preset) const
     {
