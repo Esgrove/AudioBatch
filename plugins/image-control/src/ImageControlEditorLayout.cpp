@@ -541,6 +541,8 @@ bool ImageControlEditor::applyMeterRowSettings(const juce::ValueTree& editorStat
 {
     const bool showHistory = booleanSetting(editorState, SHOW_STEREO_HISTORY_PROPERTY);
     const bool showPanel = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
+    // The panel divides its own height, so its history lane changes no editor row.
+    fullBandPanel->setHistoryEnabled(static_cast<bool>(editorState.getProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, true)));
     if (historyShown == showHistory && fullBandPanelShown == showPanel) {
         return false;
     }

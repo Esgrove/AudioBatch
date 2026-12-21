@@ -174,6 +174,7 @@ SettingsPanel::SettingsPanel(
         std::pair<juce::ToggleButton*, const char*> {&showBandCorrelationButton, SHOW_BAND_CORRELATION_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {&showStereoHistoryButton, SHOW_STEREO_HISTORY_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {&showFullBandPanelButton, SHOW_FULL_BAND_PANEL_PROPERTY},
+        std::pair<juce::ToggleButton*, const char*> {&showFullBandHistoryButton, SHOW_FULL_BAND_HISTORY_PROPERTY},
         std::pair<juce::ToggleButton*, const char*> {
             &smoothCorrelationReadoutButton, SMOOTH_CORRELATION_READOUT_PROPERTY
         },
@@ -191,6 +192,10 @@ SettingsPanel::SettingsPanel(
     showFullBandPanelButton.setTooltip(
         "Open the right-side panel with full-band Mid, Side, and Width, their peak meters, and full-band "
         "correlation."
+    );
+    showFullBandHistoryButton.setTooltip(
+        "Show recent correlation and width of the whole output in the full band panel. "
+        "Off gives its height to the peak meters."
     );
     showStereoHistoryButton.setTooltip(
         "Show recent correlation and Side to Mid width of each processed band below the correlation row."
@@ -566,6 +571,7 @@ void SettingsPanel::layoutPreferences(const int width)
     historyTracesLabel.setBounds(tracesRow.removeFromLeft(plugin_shared::SETTINGS_CHOICE_LABEL_WIDTH));
     historyTracesChoice.setBounds(tracesRow);
     showFullBandPanelButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    showFullBandHistoryButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     placeHeading(displayLabel);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));

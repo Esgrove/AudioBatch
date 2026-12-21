@@ -227,6 +227,12 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, !fullBandPanelShown, nullptr);
         applyViewSettings();
     });
+    fullBandPanel->setHistoryToggleCallback([this] {
+        auto& state = imageControlProcessor.getEditorState();
+        const bool shown = static_cast<bool>(state.getProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, true));
+        state.setProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, !shown, nullptr);
+        applyViewSettings();
+    });
     content.addAndMakeVisible(*fullBandPanel);
     content.addAndMakeVisible(divider);
     spectrogramDisclosure.toFront(false);
@@ -254,6 +260,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     }
     fullBandPanelShown = booleanSetting(editorState, SHOW_FULL_BAND_PANEL_PROPERTY);
     fullBandPanel->setExpanded(fullBandPanelShown);
+    fullBandPanel->setHistoryEnabled(static_cast<bool>(editorState.getProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, true)));
 
     restoreSavedLayout();
     // After the first size, so hiding the spectrogram can shrink the editor from it.
@@ -546,7 +553,14 @@ void ImageControlEditor::updateDisplayDisclosures()
         available && historyShown
         && historyDisclosure.getActivationBounds().contains(historyDisclosure.getLocalPoint(this, pointer).toFloat())
     );
-    for (auto* disclosure : {&spectrogramDisclosure, &correlationDisclosure, &bandControlsDisclosure}) {
+    for (auto* disclosure :
+         {
+             &spectrogramDisclosure,
+             &correlationDisclosure,
+             &bandControlsDisclosure,
+             &fullBandPanel->getHistoryDisclosure(),
+         })
+    {
         if (available) {
             disclosure->setPointerPosition(disclosure->getLocalPoint(this, pointer).toFloat());
         } else {
@@ -740,7 +754,13 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
         updateSettingsBounds();
     }
     for (auto* disclosure :
-         {&spectrogramDisclosure, &correlationDisclosure, &historyDisclosure, &bandControlsDisclosure})
+         {
+             &spectrogramDisclosure,
+             &correlationDisclosure,
+             &historyDisclosure,
+             &bandControlsDisclosure,
+             &fullBandPanel->getHistoryDisclosure(),
+         })
     {
         disclosure->advance(step);
     }

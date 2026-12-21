@@ -70,6 +70,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_STEREO_HISTORY_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, false, nullptr);
+    defaults.setProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, true, nullptr);
     defaults.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
     defaults.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
     plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});

@@ -13,6 +13,7 @@
 #include "ui/StereoHistoryLane.h"
 #include <initializer_list>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -37,7 +38,7 @@ constexpr int METER_ROW_HEIGHT {14};
 constexpr int METER_GAP {2};
 /// Height of the horizontal scale under the peak meters, in pixels.
 constexpr int SCALE_HEIGHT {14};
-/// Gap between sections, in pixels.
+/// Gap between the meters, the correlation meter, and the history, in pixels.
 constexpr int ROW_GAP {6};
 /// Width of the value boxes, matching the band strips, in pixels.
 constexpr int TEXT_BOX_WIDTH {78};
@@ -65,16 +66,76 @@ constexpr float LABEL_FONT_HEIGHT {14.0F};
 /// Wheel step of the Width slider, matching the band strips.
 constexpr double WIDTH_WHEEL_STEP {0.01};
 
+/// Gap between the title, the sliders, and the meters, in pixels.
+constexpr int SECTION_GAP {10};
+/// Width of a vertical peak meter of the open panel, which fits its readout, in pixels.
+/// The two stand side by side, so the scale between their tracks is as wide as one of them without its track.
+constexpr int VERTICAL_METER_WIDTH {64};
+/// Height of the row above the history lane that holds its handle, in pixels.
+constexpr int HISTORY_HANDLE_HEIGHT {12};
+/// Width of the history handle's pointer target above the lane, in pixels.
+constexpr int HISTORY_HANDLE_WIDTH {48};
+/// Height of the labelled row at the bottom of the panel that restores a hidden history lane, in pixels.
+constexpr int HISTORY_RESTORE_HEIGHT {18};
+/// Height of the horizontal peak meters with their scale, in pixels.
+constexpr int HORIZONTAL_METERS_HEIGHT {METER_ROW_HEIGHT * 2 + METER_GAP + SCALE_HEIGHT};
+
+/// The rows of the open panel below its sliders and how tall they are.
+struct MeterRows {
+    /// Height of the peak meters, in pixels.
+    int metersHeight {HORIZONTAL_METERS_HEIGHT};
+    /// Height of the history lane, in pixels, or zero while it is hidden.
+    int historyHeight {0};
+    /// Whether the peak meters are vertical bars around the scale.
+    bool verticalMeters {false};
+    /// Whether the correlation meter fits.
+    bool correlation {false};
+    /// Whether the labelled row that restores a hidden history lane is shown.
+    bool restoreHandle {false};
+};
+
 static_assert(
     FULL_BAND_PANEL_MIN_HEIGHT
-        == MARGIN * 2 + TITLE_HEIGHT + ROW_GAP + SLIDER_ROWS * (SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT) + ROW_GAP
-            + METER_ROW_HEIGHT * 2 + METER_GAP + SCALE_HEIGHT,
+        == MARGIN * 2 + TITLE_HEIGHT + SECTION_GAP + SLIDER_ROWS * (SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT) + SECTION_GAP
+            + HORIZONTAL_METERS_HEIGHT,
     "The minimum panel height fits exactly the title, the slider rows, and the peak meters with their scale"
 );
 static_assert(
     FULL_BAND_RAIL_WIDTH >= RAIL_METER_WIDTH * 2 + RAIL_SCALE_WIDTH,
     "The rail fits both meters and the scale between them"
 );
+
+/// Divides the height below the sliders between the peak meters, the correlation meter, and the history lane.
+/// The correlation meter needs room below the horizontal meters, and the history lane room below both.
+/// A lane the setting hides leaves a labelled restore row where it would fit.
+/// The meters turn vertical when the rest leaves them FULL_BAND_VERTICAL_METERS_MIN_HEIGHT,
+/// with the lane no taller than FULL_BAND_HISTORY_MAX_HEIGHT. Otherwise the lane takes all the height left.
+MeterRows meterRows(const int height, const bool historyEnabled)
+{
+    MeterRows rows;
+    const int belowMeters = height - HORIZONTAL_METERS_HEIGHT;
+    rows.correlation = belowMeters >= ROW_GAP + BAND_CORRELATION_HEIGHT;
+    if (!rows.correlation) {
+        return rows;
+    }
+    const int belowCorrelation = belowMeters - ROW_GAP - BAND_CORRELATION_HEIGHT;
+    const bool historyFits = belowCorrelation >= HISTORY_HANDLE_HEIGHT + STEREO_HISTORY_HEIGHT;
+    rows.restoreHandle = historyFits && !historyEnabled;
+    int spare = belowCorrelation;
+    if (rows.restoreHandle) {
+        spare -= HISTORY_RESTORE_HEIGHT;
+    } else if (historyFits) {
+        rows.historyHeight = std::min(belowCorrelation - HISTORY_HANDLE_HEIGHT, FULL_BAND_HISTORY_MAX_HEIGHT);
+        spare -= HISTORY_HANDLE_HEIGHT + rows.historyHeight;
+    }
+    rows.verticalMeters = HORIZONTAL_METERS_HEIGHT + spare >= FULL_BAND_VERTICAL_METERS_MIN_HEIGHT;
+    if (rows.verticalMeters) {
+        rows.metersHeight = HORIZONTAL_METERS_HEIGHT + spare;
+    } else if (rows.historyHeight > 0) {
+        rows.historyHeight = belowCorrelation - HISTORY_HANDLE_HEIGHT;
+    }
+    return rows;
+}
 
 /// Returns a line chevron pointing left, toward opening, or right, toward closing, in the given colour.
 juce::DrawablePath chevronDrawable(const bool pointsRight, const juce::Colour colour)
@@ -160,6 +221,13 @@ FullBandPanel::FullBandPanel(
     addChildComponent(railScale);
     addChildComponent(correlationMeter);
     addChildComponent(historyLane);
+    historyDisclosure.setComponentID("full-band-history-disclosure");
+    historyDisclosure.onClick = [this] {
+        if (onHistoryToggle) {
+            onHistoryToggle();
+        }
+    };
+    addChildComponent(historyDisclosure);
     setExpanded(false);
 }
 
@@ -170,6 +238,19 @@ FullBandPanel::~FullBandPanel()
     midAttachment.reset();
     sideAttachment.reset();
     widthAttachment.reset();
+}
+
+/// Returns the handle that hides or restores the history lane,
+/// so the editor's display refresh can highlight it near the pointer like its other section handles.
+DisplayDisclosure& FullBandPanel::getHistoryDisclosure() noexcept
+{
+    return historyDisclosure;
+}
+
+/// Reports whether the open panel shows its peak meters as vertical bars around the scale.
+bool FullBandPanel::areMetersVertical() const noexcept
+{
+    return open && verticalMeters;
 }
 
 /// Reports whether the panel is open rather than a rail.
@@ -256,6 +337,7 @@ void FullBandPanel::setExpanded(const bool expanded)
     if (!expanded) {
         discardPendingEdits();
         historyLane.setVisible(false);
+        historyDisclosure.setVisible(false);
     }
     updateChevronIcons();
     const juce::String action = expanded ? "Hide full band controls" : "Show full band controls";
@@ -263,6 +345,22 @@ void FullBandPanel::setExpanded(const bool expanded)
     chevron.setTooltip(action);
     resized();
     repaint();
+}
+
+/// Shows the history lane when it fits, or hides it and gives its height to the peak meters.
+void FullBandPanel::setHistoryEnabled(const bool enabled)
+{
+    if (historyEnabled != enabled) {
+        historyEnabled = enabled;
+        resized();
+        repaint();
+    }
+}
+
+/// Sets the callback of the history handle, which asks the editor to change the setting rather than changing it.
+void FullBandPanel::setHistoryToggleCallback(std::function<void()> callback)
+{
+    onHistoryToggle = std::move(callback);
 }
 
 /// Selects the readings the history lane plots, as the band lanes do.
@@ -287,6 +385,7 @@ void FullBandPanel::setSmoothedReadout(const bool smoothed)
     correlationMeter.setSmoothedReadout(smoothed);
 }
 
+/// Sets the callback of the chevron, which asks the editor to open or close the panel.
 void FullBandPanel::setToggleCallback(std::function<void()> callback)
 {
     onToggle = std::move(callback);
@@ -329,16 +428,17 @@ void FullBandPanel::configureSlider(plugin_shared::ControlSlider& slider, juce::
     addChildComponent(label);
 }
 
-/// Lays out the open panel from the top: the title with the chevron, each slider and choice below its caption,
-/// the Mid and Side meters with the scale under their tracks,
-/// then the correlation meter and the history lane only while they fit.
+/// Lays out the open panel from the top: the title with the chevron, each slider below its caption,
+/// the peak meters, then the correlation meter and the history lane under its handle while they fit.
+/// The meters are vertical bars around their scale while the height they are left with fits them,
+/// which hiding the history lane gives them, and horizontal bars over the scale otherwise.
 void FullBandPanel::layOutPanel()
 {
     auto area = getLocalBounds().reduced(MARGIN);
     auto title = area.removeFromTop(TITLE_HEIGHT);
     chevron.setBounds(title.removeFromRight(TITLE_HEIGHT));
     titleLabel.setBounds(title);
-    area.removeFromTop(ROW_GAP);
+    area.removeFromTop(SECTION_GAP);
     for (const auto& [label, slider] :
          {
              std::pair {&midLabel, &midSlider},
@@ -349,20 +449,56 @@ void FullBandPanel::layOutPanel()
         label->setBounds(area.removeFromTop(SLIDER_LABEL_HEIGHT));
         slider->setBounds(area.removeFromTop(SLIDER_HEIGHT));
     }
-    area.removeFromTop(ROW_GAP);
-    midMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));
-    area.removeFromTop(METER_GAP);
-    sideMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));
-    const auto levels = sideMeter.levelBounds().toNearestInt() + sideMeter.getPosition();
-    meterScale.setBoundsAroundLevels({levels.getX(), area.getY(), levels.getWidth(), SCALE_HEIGHT});
-    area.removeFromTop(SCALE_HEIGHT);
-    area.removeFromTop(ROW_GAP);
-    const bool correlationFits = area.getHeight() >= BAND_CORRELATION_HEIGHT;
-    correlationMeter.setVisible(correlationFits);
-    correlationMeter.setBounds(correlationFits ? area.removeFromTop(BAND_CORRELATION_HEIGHT) : juce::Rectangle<int> {});
-    const bool historyFits = correlationFits && area.getHeight() >= STEREO_HISTORY_HEIGHT;
-    historyLane.setVisible(historyFits);
-    historyLane.setBounds(historyFits ? area : juce::Rectangle<int> {});
+    area.removeFromTop(SECTION_GAP);
+
+    const auto rows = meterRows(area.getHeight(), historyEnabled);
+    verticalMeters = rows.verticalMeters;
+    auto meters = area.removeFromTop(rows.metersHeight);
+    if (verticalMeters) {
+        layOutVerticalMeters(meters);
+    } else {
+        midMeter.setBounds(meters.removeFromTop(METER_ROW_HEIGHT));
+        meters.removeFromTop(METER_GAP);
+        sideMeter.setBounds(meters.removeFromTop(METER_ROW_HEIGHT));
+        const auto levels = sideMeter.levelBounds().toNearestInt() + sideMeter.getPosition();
+        meterScale.setBoundsAroundLevels({levels.getX(), meters.getY(), levels.getWidth(), SCALE_HEIGHT});
+    }
+    correlationMeter.setVisible(rows.correlation);
+    if (rows.correlation) {
+        area.removeFromTop(ROW_GAP);
+        correlationMeter.setBounds(area.removeFromTop(BAND_CORRELATION_HEIGHT));
+    } else {
+        correlationMeter.setBounds({});
+    }
+    historyLane.setVisible(rows.historyHeight > 0);
+    historyDisclosure.setVisible(rows.historyHeight > 0 || rows.restoreHandle);
+    historyDisclosure.setExpanded(rows.historyHeight > 0);
+    if (rows.historyHeight > 0) {
+        historyDisclosure.setBounds(
+            area.removeFromTop(HISTORY_HANDLE_HEIGHT).withSizeKeepingCentre(HISTORY_HANDLE_WIDTH, HISTORY_HANDLE_HEIGHT)
+        );
+        historyLane.setBounds(area.removeFromTop(rows.historyHeight));
+    } else {
+        historyLane.setBounds({});
+        historyDisclosure.setBounds(
+            rows.restoreHandle ? area.removeFromBottom(HISTORY_RESTORE_HEIGHT) : juce::Rectangle<int> {}
+        );
+    }
+}
+
+/// Lays out the vertical meters in the middle of an area: Mid and Side side by side, each with its caption above
+/// and its readout below, and the numbered scale between their tracks, spanning exactly the meter range on them.
+void FullBandPanel::layOutVerticalMeters(const juce::Rectangle<int> area)
+{
+    auto meters = area.withSizeKeepingCentre(VERTICAL_METER_WIDTH * 2, area.getHeight());
+    midMeter.setBounds(meters.removeFromLeft(VERTICAL_METER_WIDTH));
+    sideMeter.setBounds(meters);
+    const auto midTrack = midMeter.trackBounds().toNearestInt() + midMeter.getPosition();
+    const auto sideTrack = sideMeter.trackBounds().toNearestInt() + sideMeter.getPosition();
+    const auto levels = midMeter.levelBounds().toNearestInt() + midMeter.getPosition();
+    meterScale.setBoundsAroundLevels(
+        {midTrack.getRight(), levels.getY(), sideTrack.getX() - midTrack.getRight(), levels.getHeight()}
+    );
 }
 
 /// Lays out the rail:

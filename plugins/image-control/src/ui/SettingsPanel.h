@@ -135,6 +135,8 @@ private:
     juce::ToggleButton showBandCorrelationButton {"Show band correlation"};
     /// Opens the full-band panel or collapses it to its rail.
     juce::ToggleButton showFullBandPanelButton {"Show full band controls"};
+    /// Shows the history lane of the open full-band panel when it fits.
+    juce::ToggleButton showFullBandHistoryButton {"Show full band history"};
     /// Shows or hides the diagnostic frame-rate readout.
     juce::ToggleButton showFpsButton {"Show frame rate"};
     /// Shows or hides the per-band correlation and width history lanes.

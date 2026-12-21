@@ -221,8 +221,14 @@ or `Show correlation and width history` in Settings.
 The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
 
 The full-band panel on the right holds the full-band Mid, Side, and Width sliders,
-peak meters of the final output with Mid in blue and Side in green on a numbered -48 to +6 dBFS scale,
+peak meters of the final output with Mid in blue and Side in green on a numbered dBFS scale,
 the full-band correlation, and the full-band history when the window is tall enough.
+The scale runs from -48 to +6 dBFS until `Meter range` in Settings changes it.
+The meters are tall vertical bars around the scale while the panel has room for them,
+and horizontal bars above it in a short panel.
+The history takes at most 140 pixels from vertical meters.
+Hide it with the chevron above it or `Show full band history` in Settings to give its height to the meters,
+and bring it back from the `Full band history` row at the bottom of the panel.
 The bars rise instantly and fall at 24 dB per second,
 while a thin marker holds the recent peak for a second and then falls at 12 dB per second.
 Each readout keeps the highest peak, highlighted above 0 dBFS, until you click it.

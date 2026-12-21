@@ -40,6 +40,8 @@ struct EditorScene {
     bool fullBandPanel {false};
     /// Shows the correlation and width history lanes.
     bool history {false};
+    /// Shows the history lane of the open full-band panel, which otherwise gives its height to the meters.
+    bool fullBandHistory {true};
     /// Shows the band controls in their compact strip.
     bool compactBands {false};
 };
@@ -49,10 +51,34 @@ constexpr float SNAPSHOT_MID_PEAK_DB {-9.0F};
 constexpr float SNAPSHOT_SIDE_PEAK_DB {3.0F};
 /// The editor layouts whose pictures the snapshot mode writes.
 constexpr std::array EDITOR_SCENES {
-    EditorScene {.name = "editor", .fullBandPanel = false, .history = false, .compactBands = false},
-    EditorScene {.name = "editor-full-band", .fullBandPanel = true, .history = true, .compactBands = false},
-    EditorScene {.name = "editor-compact", .fullBandPanel = false, .history = false, .compactBands = true},
-    EditorScene {.name = "editor-compact-full-band", .fullBandPanel = true, .history = true, .compactBands = true},
+    EditorScene {
+        .name = "editor",
+        .fullBandPanel = false,
+        .history = false,
+        .fullBandHistory = true,
+        .compactBands = false,
+    },
+    EditorScene {
+        .name = "editor-full-band",
+        .fullBandPanel = true,
+        .history = true,
+        .fullBandHistory = true,
+        .compactBands = false,
+    },
+    EditorScene {
+        .name = "editor-compact",
+        .fullBandPanel = false,
+        .history = false,
+        .fullBandHistory = true,
+        .compactBands = true,
+    },
+    EditorScene {
+        .name = "editor-compact-full-band",
+        .fullBandPanel = true,
+        .history = true,
+        .fullBandHistory = false,
+        .compactBands = true,
+    },
 };
 
 /// Writes the Settings panel at every selected scale, and every editor scene at every selected size and scale,
@@ -91,6 +117,7 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     );
                     state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, scene.fullBandPanel, nullptr);
                     state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, scene.history, nullptr);
+                    state.setProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, scene.fullBandHistory, nullptr);
                     state.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, scene.compactBands, nullptr);
                     ImageControlEditor editor(processor);
                     MeterDisplayTestAccess access(editor);

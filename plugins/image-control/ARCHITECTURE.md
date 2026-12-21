@@ -754,6 +754,13 @@ The persisted `showFullBandPanel` property defaults to false, leaving older proj
 Opening the panel raises the minimum editor width by the difference from the rail and widens only a narrower window,
 and with the spectrogram hidden the fixed height also fits the panel's sliders and peak meters.
 The panel shows its correlation meter and full-band history lane only while the remaining height fits them.
+The persisted `showFullBandHistory` property defaults to true and hides the lane without changing the editor size.
+Its `DisplayDisclosure` sits above the lane, or as a labelled restore row at the bottom of the panel,
+and the editor highlights it with its other section handles.
+The peak meters stand as vertical bars around the scale, with their readouts below,
+while the rows below leave them 140 pixels, where the lane takes at most 140 pixels.
+Otherwise they lie over a horizontal scale and the lane takes the height that is left,
+so hiding the lane turns the meters vertical in all but the shortest panels.
 `PeakMeter` runs its ballistics on the message thread from elapsed seconds:
 a bar with instant attack and a 24 dB/s release, a peak-hold marker with a 1 s hold and a 12 dB/s release,
 and a held-peak readout that a click resets.

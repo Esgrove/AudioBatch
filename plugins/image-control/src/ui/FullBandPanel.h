@@ -11,6 +11,7 @@
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "ui/BandStrip.h"
+#include "ui/DisplayDisclosure.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
 
@@ -37,10 +38,16 @@ constexpr int FULL_BAND_PANEL_WIDTH {260};
 constexpr int FULL_BAND_RAIL_WIDTH {44};
 /// Smallest height that fits the panel's title, captioned sliders, and peak meters with their scale,
 /// in pixels.
-constexpr int FULL_BAND_PANEL_MIN_HEIGHT {230};
+constexpr int FULL_BAND_PANEL_MIN_HEIGHT {238};
+/// Tallest history lane of the panel while the height it leaves fits the vertical peak meters, in pixels.
+constexpr int FULL_BAND_HISTORY_MAX_HEIGHT {140};
+/// Smallest height the vertical peak meters take, with their captions and readouts, in pixels.
+constexpr int FULL_BAND_VERTICAL_METERS_MIN_HEIGHT {140};
 /// The full-band inspector: captioned Mid, Side, and Width sliders laid out as in the band strips,
 /// Mid and Side peak meters of the final output on a shared scale,
-/// a full-band correlation meter, and a full-band history lane when the remaining height fits it.
+/// tall vertical bars around the scale while the height fits them and horizontal bars over it otherwise,
+/// a full-band correlation meter, and a full-band history lane that its handle or the editor setting hides,
+/// when the remaining height fits them.
 /// Sliders attach through HistorySliderAttachment, so local edits create undo entries outside host automation.
 /// The APVTS, the processor-owned history, and the editor-owned stereo history outlive the panel.
 class FullBandPanel final : public juce::Component
@@ -59,6 +66,8 @@ public:
     FullBandPanel& operator=(const FullBandPanel&) = delete;
     FullBandPanel& operator=(FullBandPanel&&) = delete;
 
+    [[nodiscard]] DisplayDisclosure& getHistoryDisclosure() noexcept;
+    [[nodiscard]] bool areMetersVertical() const noexcept;
     [[nodiscard]] bool isExpanded() const noexcept;
     [[nodiscard]] bool isHistoryShown() const;
     void clearCorrelation();
@@ -68,6 +77,8 @@ public:
     void refreshHistory(double spanSeconds);
     void setCorrelation(float value, double elapsedSeconds, double persistenceSeconds);
     void setExpanded(bool expanded);
+    void setHistoryEnabled(bool enabled);
+    void setHistoryToggleCallback(std::function<void()> callback);
     void setHistoryTraces(HistoryTraces traces);
     void setMeterRange(plugin_shared::MeterRange range);
     void setSmoothedReadout(bool smoothed);
@@ -81,6 +92,7 @@ private:
     void configureSlider(plugin_shared::ControlSlider& slider, juce::Label& label, const juce::String& text);
     void layOutPanel();
     void layOutRail();
+    void layOutVerticalMeters(juce::Rectangle<int> area);
     void updateChevronIcons();
 
     /// Opens or closes the panel, drawn as a line chevron like the editor's other disclosures.
@@ -115,6 +127,8 @@ private:
     plugin_shared::PeakMeterScale railScale;
     /// Correlation of the full-band sum after the full-band stage.
     plugin_shared::CorrelationMeter correlationMeter {"Full band"};
+    /// Hides the history lane from the row above it, or restores it from a labelled row at the bottom of the panel.
+    DisplayDisclosure historyDisclosure {"Full band history", true, true};
     /// History of the full-band correlation and width.
     StereoHistoryLane historyLane;
 
@@ -125,8 +139,14 @@ private:
     /// Binds the Width slider to its parameter, destroyed before the slider.
     std::unique_ptr<plugin_shared::HistorySliderAttachment> widthAttachment;
 
+    /// Whether the editor setting shows the history lane when it fits.
+    bool historyEnabled {true};
     /// Whether the panel is open rather than a rail.
     bool open {false};
+    /// Whether the open panel shows its peak meters as tall vertical bars around the scale.
+    bool verticalMeters {false};
+    /// Called on the message thread when the history handle asks to show or hide the lane.
+    std::function<void()> onHistoryToggle;
     /// Called on the message thread when the chevron asks to open or close the panel.
     std::function<void()> onToggle;
 };
