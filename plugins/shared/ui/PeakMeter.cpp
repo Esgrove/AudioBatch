@@ -307,8 +307,9 @@ juce::Rectangle<float> PeakMeter::levelBounds() const
                                                 : track.reduced(PEAK_TRACK_RADIUS, 0.0F);
 }
 
-/// Returns where the held-peak readout is drawn, in local coordinates: at the right end of a horizontal meter
-/// and below the track of a vertical one, or nowhere for a meter without a readout.
+/// Returns where the held-peak readout is drawn, in local coordinates: at the right end of a horizontal meter,
+/// where its text starts right after the bar, and below the track of a vertical one,
+/// or nowhere for a meter without a readout.
 juce::Rectangle<float> PeakMeter::readoutBounds() const
 {
     if (!readout) {
@@ -490,7 +491,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
         graphics.drawText(
             geometry.vertical && bounds.getWidth() < READOUT_WIDTH ? readoutText() : readoutText() + " dB",
             readoutBounds(),
-            geometry.vertical ? juce::Justification::centred : juce::Justification::centredRight
+            geometry.vertical ? juce::Justification::centred : juce::Justification::centredLeft
         );
     }
     graphics.setColour(juce::Colour(activePalette().control));
