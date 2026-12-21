@@ -1,7 +1,8 @@
 /// Tests ImageControl's minimum-phase mode through the real MultibandImager:
 /// zero latency through causal impulse responses, the Linkwitz-Riley band magnitudes against their analytical laws,
 /// the flat magnitude of the band sum, silent Delta and exact bypass, block-split and offline independence,
-/// the overlay model of the realized bands, and the faded switches between the phase modes and the slopes,
+/// the overlay model of the realized bands, the faded switches between the phase modes and the slopes,
+/// stability at every supported sample rate,
 /// and through the processor the latency publication, bypass, and real-time and offline Phase changes.
 
 #include "dsp/BandResponse.h"
@@ -21,6 +22,7 @@
 #include <complex>
 #include <cstddef>
 #include <numbers>
+#include <rapidcheck.h>
 #include <thread>
 #include <vector>
 
@@ -145,6 +147,28 @@ void setActiveSound(MultibandImager& imager)
     imager.setWidths({0.5F, 1.5F, 1.0F, 0.75F});
     imager.setRecoveries({0.5F, 0.0F, 0.25F, 0.0F});
     imager.setFullBand(1.1F, 0.9F, 1.2F);
+}
+
+/// Returns whether an active minimum-phase imager gives finite output within a fixed bound for noise,
+/// at a sample rate with crossovers and a slope, which an unstable crossover filter exceeds within the render.
+bool isStableAt(const double sampleRate, const Crossovers& crossovers, const plugin_shared::CrossoverSlope slope)
+{
+    constexpr int samples {8192};
+    constexpr float bound {16.0F};
+    MultibandImager imager;
+    setActiveSound(imager);
+    imager.prepare(sampleRate, 2, crossovers, plugin_shared::PhaseMode::minimum, slope);
+    auto buffer = makeBuffer({makeNoise(0.5F, samples, 91), makeNoise(0.5F, samples, 92)});
+    processInBlocks(imager, buffer);
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = 0; sample < samples; ++sample) {
+            const float value = buffer.getSample(channel, sample);
+            if (!std::isfinite(value) || std::abs(value) > bound) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 }  // namespace
 
@@ -467,6 +491,40 @@ TEST(MinimumPhase, SlopeChangesInLinearPhaseModeLeaveTheOutputUnchanged)
         ASSERT_EQ(buffer.getSample(0, sample), expected) << "sample " << sample;
     }
 }
+
+/// Crossovers at or above the Nyquist frequency of a low sample rate keep the minimum-phase filters stable,
+/// including the default 5 kHz crossover at 8 kHz, for both slopes.
+TEST(MinimumPhase, CrossoversAboveNyquistStayStableAtLowSampleRates)
+{
+    for (const double sampleRate : {8000.0, 22'050.0, 32'000.0}) {
+        for (const Crossovers& crossovers : {DEFAULT_CROSSOVERS, Crossovers {100.0F, 5000.0F, MAX_FREQUENCY}}) {
+            for (const auto slope :
+                 {plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48})
+            {
+                SCOPED_TRACE(
+                    testing::Message() << sampleRate << " Hz, " << crossovers[2] << " Hz, " << static_cast<int>(slope)
+                );
+                EXPECT_TRUE(isStableAt(sampleRate, crossovers, slope));
+            }
+        }
+    }
+}
+
+/// The minimum-phase filters stay stable and bounded for any valid crossovers at any sample rate the plugin supports.
+TEST(MinimumPhase, CrossoversStayStableAtEverySampleRate)
+{
+    EXPECT_TRUE(rc::check([] {
+        const auto sampleRate = static_cast<double>(*rc::gen::inRange(8000, 192'001));
+        const auto slope
+            = *rc::gen::element(plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48);
+        Crossovers crossovers {};
+        for (auto& crossover : crossovers) {
+            crossover = static_cast<float>(*rc::gen::inRange(20, 20'001));
+        }
+        RC_ASSERT(isStableAt(sampleRate, crossovers, slope));
+    }));
+}
+
 /// Changing Phase on the message thread publishes the latency of the new mode at once,
 /// and the tail follows, so hosts compensate the zero-latency minimum-phase output.
 TEST(MinimumPhaseProcessor, PhaseChangesOnTheMessageThreadPublishTheLatencyAtOnce)

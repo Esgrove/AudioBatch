@@ -224,7 +224,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   so a submodule update must also pass the C++ workflow.
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
 - RapidCheck, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
-  only for the property tests of the versioned state codecs in the unit tests.
+  only for the property tests of the versioned state codecs and the minimum-phase filter stability in the unit tests.
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
 - {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,

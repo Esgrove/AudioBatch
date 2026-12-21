@@ -420,6 +420,10 @@ so the imager's band differences, Solo, Delta, and exact-neutral copy work uncha
 Neutral bands then sum to the reference, the input through the crossovers' allpasses,
 with a flat magnitude but a phase that shifts with frequency.
 The signal always passes the crossovers, so the output is not the input bit for bit at neutral settings.
+The splitter designs a crossover above 95 percent of the Nyquist frequency at that frequency,
+where prewarping would otherwise give unstable poles,
+so low sample rates such as 8 kHz stay stable and every rate from 44.1 kHz up designs each crossover exactly.
+The overlay model limits its crossovers the same way.
 
 The quadrature Side comes from the shared [`QuadratureAllpass`](../shared/dsp/QuadratureAllpass.h) pair.
 While some band's recovery is engaged, Mid and the ordinary Side pass its reference path,
@@ -889,7 +893,7 @@ Host and control tests cover parameter indices, old-state defaults, headless rea
 Post analysis, independent gestures, and initialization from the first FIR pre-ring.
 [MinimumPhaseTests.cpp](tests/MinimumPhaseTests.cpp) checks the minimum-phase mode:
 causal impulse responses, the band magnitudes against the analytical Linkwitz-Riley laws, a flat band sum,
-silent Delta, exact settled bypass, block-split and offline independence,
+silent Delta, exact settled bypass, block-split and offline independence, stability at every sample rate,
 and the faded switches with their latency publication.
 [EditorScaleTests.cpp](tests/EditorScaleTests.cpp) checks the scaled resize limits and layout,
 the compact height lock, the divider drag, and the restored scale.

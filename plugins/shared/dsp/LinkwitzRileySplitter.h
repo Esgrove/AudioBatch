@@ -20,6 +20,11 @@ constexpr std::size_t MAX_SPLIT_CROSSOVERS {3};
 constexpr std::size_t MAX_SPLIT_BANDS {MAX_SPLIT_CROSSOVERS + 1};
 /// Most second-order sections of one crossover's Butterworth filter, two for eighth-order Linkwitz-Riley.
 constexpr std::size_t MAX_BUTTERWORTH_SECTIONS {2};
+/// Highest crossover design frequency as a share of the sample rate, 95 percent of the Nyquist frequency.
+/// Prewarping maps frequencies at or above the Nyquist frequency to a non-positive cutoff with unstable poles,
+/// so designSplit designs a higher crossover at this frequency instead, and the overlay model follows it.
+/// At 44.1 kHz it is above 20 kHz, the highest crossover, so the clamp only acts at lower sample rates.
+constexpr double MAX_DESIGN_FREQUENCY_RATIO {0.475};
 /// State variable filter states of one crossover: the first section shared by its lowpass and highpass,
 /// the later sections of the first Butterworth pass for each of them, and every section of the second pass for each.
 constexpr std::size_t CROSSOVER_STATE_COUNT {4 * MAX_BUTTERWORTH_SECTIONS - 1};

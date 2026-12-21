@@ -132,6 +132,9 @@ Its filters are topology-preserving-transform state variable filters with prewar
 which match the bilinear transform of the analog crossovers
 and keep their states meaningful while the crossovers glide,
 so a moving crossover does not swell the output as direct-form biquads do at low frequencies.
+A crossover above 95 percent of the Nyquist frequency is designed at that frequency,
+where prewarping would otherwise give unstable poles,
+so low sample rates stay stable and every rate from 44.1 kHz up designs each crossover exactly.
 Two bands sum to one allpass at the crossover.
 Three bands split at the first crossover, split the upper part at the second,
 and pass the low band through the allpass of the second crossover,

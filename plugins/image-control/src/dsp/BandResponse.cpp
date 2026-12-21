@@ -63,6 +63,7 @@ double windowSpectrum(const double angle, const int halfLength)
 /// The filters are designed with the bilinear transform at the prewarped crossover,
 /// so with Ω = tan(πf / fs) / tan(πfc / fs) the lowpass is 1 / (1 + Ω^n) and the highpass Ω^n / (1 + Ω^n),
 /// where n is 4 for 24 dB per octave and 8 for 48 dB per octave. At and above Nyquist only the highpass passes.
+/// The crossover is limited to the highest design frequency, as the realized filters are.
 LinkwitzRileyMagnitudes linkwitzRileyMagnitudes(
     const double frequency,
     const double crossover,
@@ -74,8 +75,9 @@ LinkwitzRileyMagnitudes linkwitzRileyMagnitudes(
     if (frequency >= nyquist) {
         return {.lowpass = 0.0, .highpass = 1.0};
     }
+    const double designed = std::min(crossover, plugin_shared::MAX_DESIGN_FREQUENCY_RATIO * sampleRate);
     const double warped
-        = std::tan(std::numbers::pi * frequency / sampleRate) / std::tan(std::numbers::pi * crossover / sampleRate);
+        = std::tan(std::numbers::pi * frequency / sampleRate) / std::tan(std::numbers::pi * designed / sampleRate);
     const double power
         = slope == plugin_shared::CrossoverSlope::decibels24 ? std::pow(warped, 4.0) : std::pow(warped, 8.0);
     return {.lowpass = 1.0 / (1.0 + power), .highpass = power / (1.0 + power)};

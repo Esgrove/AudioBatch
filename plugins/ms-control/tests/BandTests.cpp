@@ -1,7 +1,8 @@
 /// Tests MS Control's bands against analytical Linkwitz-Riley responses,
 /// derived independently from the analog Butterworth prototypes through the prewarped bilinear transform:
 /// the band sums of both slopes, the band trims of Mid, Side, and Width, faded slope changes, the crossover ordering,
-/// recovery per band, trims that the band count leaves out, and continuous topology changes.
+/// recovery per band, trims that the band count leaves out, continuous topology changes,
+/// and stable filters at every supported sample rate.
 
 #include "dsp/MidSideStrip.h"
 #include "dsp/StripControls.h"
@@ -16,6 +17,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -23,6 +25,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <rapidcheck.h>
 #include <utility>
 #include <vector>
 
@@ -198,6 +201,35 @@ std::pair<double, double> sineMidSideRms(const StripTargets& targets, const doub
         sideEnergy += side * side;
     }
     return {std::sqrt(midEnergy / measured), std::sqrt(sideEnergy / measured)};
+}
+
+/// Returns whether a three-band strip with active trims gives finite output within a fixed bound,
+/// at a sample rate with ordered crossovers and a slope, which an unstable crossover filter exceeds within the render.
+bool isStableAt(const double sampleRate, const CrossoverValues& crossovers, const plugin_shared::CrossoverSlope slope)
+{
+    constexpr int samples {8192};
+    constexpr float bound {16.0F};
+    MidSideStrip strip;
+    strip.setTargets({
+        .width = 1.3F,
+        .crossovers = crossovers,
+        .bandMidGains = {0.5F, 1.5F, 0.8F},
+        .bandSideGains = {1.2F, 0.6F, 1.4F},
+        .bandCount = 3,
+    });
+    strip.setSlope(slope);
+    strip.prepare(sampleRate);
+    auto buffer = analyticalBuffer(2, samples);
+    strip.process(buffer, 2);
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = 0; sample < samples; ++sample) {
+            const float value = buffer.getSample(channel, sample);
+            if (!std::isfinite(value) || std::abs(value) > bound) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 }  // namespace
 
@@ -501,6 +533,41 @@ TEST(Bands, ProcessorSlopeChangesFadeThroughSilence)
             EXPECT_NEAR(switched.getSample(channel, sample), steeper.getSample(channel, sample), 1.0e-5F);
         }
     }
+}
+
+/// Crossovers at or above the Nyquist frequency of a low sample rate keep the band filters stable, for both slopes.
+TEST(Bands, CrossoversAboveNyquistStayStableAtLowSampleRates)
+{
+    for (const double sampleRate : {8000.0, 22'050.0, 32'000.0}) {
+        for (const CrossoverValues& crossovers :
+             {CrossoverValues {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER}, CrossoverValues {5000.0F, 20'000.0F}})
+        {
+            for (const auto slope :
+                 {plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48})
+            {
+                SCOPED_TRACE(
+                    testing::Message() << sampleRate << " Hz, " << crossovers[1] << " Hz, " << static_cast<int>(slope)
+                );
+                EXPECT_TRUE(isStableAt(sampleRate, crossovers, slope));
+            }
+        }
+    }
+}
+
+/// The band filters stay stable and bounded for any valid crossovers at any sample rate the plugin supports.
+TEST(Bands, CrossoversStayStableAtEverySampleRate)
+{
+    EXPECT_TRUE(rc::check([] {
+        const auto sampleRate = static_cast<double>(*rc::gen::inRange(8000, 192'001));
+        const auto slope
+            = *rc::gen::element(plugin_shared::CrossoverSlope::decibels24, plugin_shared::CrossoverSlope::decibels48);
+        CrossoverValues crossovers {};
+        for (auto& crossover : crossovers) {
+            crossover = static_cast<float>(*rc::gen::inRange(20, 20'001));
+        }
+        std::ranges::sort(crossovers);
+        RC_ASSERT(isStableAt(sampleRate, crossovers, slope));
+    }));
 }
 
 }  // namespace esgrove::ms_control::test

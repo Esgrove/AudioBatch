@@ -39,7 +39,9 @@ std::size_t compensationIndex(const std::size_t band, const std::size_t crossove
 }
 }  // namespace
 
-/// Designs the coefficients of every crossover for ascending frequencies below the Nyquist frequency.
+/// Designs the coefficients of every crossover for ascending frequencies and a positive sample rate.
+/// A frequency above MAX_DESIGN_FREQUENCY_RATIO of the sample rate is designed at that frequency,
+/// so every crossover stays stable at low sample rates, and lower frequencies keep their exact design.
 /// Runs on the audio thread while a crossover glides, so it neither allocates nor locks.
 SplitCoefficients designSplit(
     const std::span<const float> frequencies,
@@ -50,7 +52,9 @@ SplitCoefficients designSplit(
     SplitCoefficients result;
     result.crossoverCount = std::min(frequencies.size(), MAX_SPLIT_CROSSOVERS);
     for (std::size_t crossover = 0; crossover < result.crossoverCount; ++crossover) {
-        const double prewarped = std::tan(std::numbers::pi * static_cast<double>(frequencies[crossover]) / sampleRate);
+        const double frequency
+            = std::min(static_cast<double>(frequencies[crossover]), MAX_DESIGN_FREQUENCY_RATIO * sampleRate);
+        const double prewarped = std::tan(std::numbers::pi * frequency / sampleRate);
         auto& coefficients = result.crossovers.at(crossover);
         switch (slope) {
             case CrossoverSlope::decibels24:
