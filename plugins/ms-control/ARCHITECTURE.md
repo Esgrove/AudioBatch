@@ -59,11 +59,17 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   the parameters later versions add with their fallbacks for older states, its audition parameters,
   and its preset file identity and library folder, so each plugin versions its sound state independently.
   The element names and the comparison, provenance, and preset file versions are shared by both plugins.
-- `ui/`: `ControlSlider`, the peak and correlation meters, `RadioChoice`, the history attachments,
-  the processing toolbar with its A/B and preset workflows, `TooltipOverlay`, the `DesktopOverlay` placement helpers,
-  `EditorScale`, and `PluginLookAndFeel`.
+- `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`, `RadioChoice`,
+  the history attachments, the processing toolbar with its A/B and preset workflows and the undo and redo arrows,
+  `TooltipOverlay`, the `DesktopOverlay` placement helpers, `EditorScale`, and `PluginLookAndFeel`.
+  `SettingsControls.*` holds the gear button, the `SettingsCallout`,
+  and the Processing and Interface sections that each plugin's Settings panel composes.
+  `Theme.*` holds the dark and light palettes,
+  and `ThemePreference.*` the preference file that every editor of both plugins follows.
 - `tests/`: test support that both plugins' suites include,
-  `PresetWorkflowTestSupport.h` for the toolbar workflows and `SystemErrorTestSupport.h` for system error text.
+  `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
+  `ThemeTestSupport.h` for a scoped theme and contrast ratios,
+  and `SnapshotSupport.h` for the snapshot mode of the test executables.
 
 ## Ownership and threads
 

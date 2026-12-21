@@ -113,8 +113,9 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and the phase switch that fades between the modes.
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
-  and `shared/ui/` the slider, the radio choice, the history attachments, the meters, the toolbar,
+  and `shared/ui/` the slider, the radio choice, the history attachments, the meters and their range, the toolbar,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
+  the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, its audition parameters, and its preset identity.
