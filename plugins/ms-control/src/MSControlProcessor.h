@@ -63,7 +63,7 @@ public:
     [[nodiscard]] int getNumPrograms() override;
 
     void changeProgramName(int index, const juce::String& newName) override;
-    void prepareToPlay(double sampleRate, int maximumBlockSize) override;
+    void prepareToPlay(double hostSampleRate, int maximumBlockSize) override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
     void releaseResources() override;

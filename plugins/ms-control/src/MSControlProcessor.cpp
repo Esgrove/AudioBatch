@@ -8,6 +8,7 @@
 #include "dsp/StripControls.h"
 #include "MSControlEditor.h"
 #include "Parameters.h"
+#include "shared/dsp/CrossoverDesign.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/dsp/PhaseSwitch.h"
 #include "shared/dsp/StereoMoments.h"
@@ -195,8 +196,11 @@ void MSControlProcessor::changeProgramName(int /*index*/, const juce::String& /*
 /// Prepares both phase paths for the sample rate and the bus layout,
 /// and reports the latency of the selected phase mode to the host.
 /// Every control starts at its current parameter value without a glide, in the selected mode without a fade.
-void MSControlProcessor::prepareToPlay(const double sampleRate, int /*maximumBlockSize*/)
+/// A zero, negative, or non-finite host rate falls back to the reference rate, as in ImageControl.
+void MSControlProcessor::prepareToPlay(const double hostSampleRate, int /*maximumBlockSize*/)
 {
+    const double sampleRate
+        = std::isfinite(hostSampleRate) && hostSampleRate > 0.0 ? hostSampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
     inputChannels = getMainBusNumInputChannels();
     momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
     meteredPreviousBlock = false;

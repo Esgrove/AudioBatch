@@ -68,6 +68,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   through `EditableProcessor`.
 
 `prepareToPlay` designs the recovery and crossover filters for the sample rate,
+falling back to 48 kHz for a zero, negative, or non-finite host rate, as ImageControl does,
 prepares the linear-phase strip, which allocates its buffers and kernels and starts the bank's design thread,
 reports the latency of the selected mode, and starts every control at its current value without a glide.
 The minimum-phase strip allocates nothing, because every buffer is a fixed-size member.

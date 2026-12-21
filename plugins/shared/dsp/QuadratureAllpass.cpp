@@ -24,6 +24,9 @@ constexpr double TRANSITION_SHARE {0.9};
 constexpr std::size_t PHASE_CHECK_POINTS {512};
 /// Series terms smaller than this no longer change the elliptic sums.
 constexpr double SERIES_TERM_LIMIT {1e-100};
+/// Most terms an elliptic sum takes, far more than any valid design needs.
+/// A non-finite or out-of-range nome never reaches SERIES_TERM_LIMIT, so the bound ends its sum.
+constexpr int MAX_SERIES_TERMS {256};
 /// A quarter of pi, the angle that maps the halfband edge onto the elliptic selectivity factor.
 constexpr double QUARTER_PI {std::numbers::pi * 0.25};
 /// Phase difference that the two paths aim for, in degrees.
@@ -51,12 +54,13 @@ TransitionParameters transitionParameters(const double transition)
     return {.modulus = modulus, .nome = nome};
 }
 
-/// Sums the numerator series of one coefficient's elliptic function value.
+/// Sums the numerator series of one coefficient's elliptic function value,
+/// until a term falls below SERIES_TERM_LIMIT or after MAX_SERIES_TERMS terms.
 double numeratorSeries(const double nome, const int order, const int coefficient)
 {
     double sum = 0.0;
     double sign = 1.0;
-    for (int index = 0;; ++index) {
+    for (int index = 0; index < MAX_SERIES_TERMS; ++index) {
         const auto term = std::pow(nome, index * (index + 1))
             * std::sin(static_cast<double>((index * 2 + 1) * coefficient) * std::numbers::pi / order) * sign;
         sum += term;
@@ -65,14 +69,16 @@ double numeratorSeries(const double nome, const int order, const int coefficient
             return sum;
         }
     }
+    return sum;
 }
 
-/// Sums the denominator series of one coefficient's elliptic function value.
+/// Sums the denominator series of one coefficient's elliptic function value,
+/// until a term falls below SERIES_TERM_LIMIT or after MAX_SERIES_TERMS terms.
 double denominatorSeries(const double nome, const int order, const int coefficient)
 {
     double sum = 0.0;
     double sign = -1.0;
-    for (int index = 1;; ++index) {
+    for (int index = 1; index <= MAX_SERIES_TERMS; ++index) {
         const auto term = std::pow(nome, index * index)
             * std::cos(static_cast<double>(index * 2 * coefficient) * std::numbers::pi / order) * sign;
         sum += term;
@@ -81,6 +87,7 @@ double denominatorSeries(const double nome, const int order, const int coefficie
             return sum;
         }
     }
+    return sum;
 }
 
 /// Computes one allpass coefficient of a halfband polyphase design with `count` coefficients.

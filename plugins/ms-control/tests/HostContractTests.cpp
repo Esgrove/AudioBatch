@@ -1,12 +1,15 @@
 /// Tests MS Control's host contracts: the accepted and rejected bus layouts,
 /// zero latency and tail in every layout in minimum-phase mode,
-/// the plugin name, and a mono input feeding both outputs of the mono to stereo layout.
+/// the plugin name, a mono input feeding both outputs of the mono to stereo layout,
+/// and the fallback for invalid host sample rates.
 
 #include "MSControlProcessor.h"
+#include "Parameters.h"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace esgrove::ms_control::test
@@ -94,5 +97,48 @@ TEST(HostContracts, MonoInputFeedsBothStereoOutputs)
         }
     }
     processor.releaseResources();
+}
+
+/// A zero, negative, or non-finite host sample rate falls back to the reference rate, as in ImageControl,
+/// so preparation returns and active processing in both phase modes gives finite output.
+/// CTest's per-test timeout bounds the run, since an unchecked rate made the quadrature design loop forever.
+TEST(HostContracts, InvalidSampleRatesFallBackToTheReferenceRate)
+{
+    for (const double sampleRate : {0.0, -SAMPLE_RATE, std::numeric_limits<double>::quiet_NaN()}) {
+        for (const float phase : {0.0F, 1.0F}) {
+            SCOPED_TRACE(testing::Message() << sampleRate << " Hz, phase " << phase);
+            MSControlProcessor processor;
+            const auto& parameters = processor.getParameters();
+            for (const auto& [parameterId, value] :
+                 {
+                     std::pair {PHASE_ID, phase},
+                     std::pair {WIDTH_ID, 1.4F},
+                     std::pair {RECOVER_ID, 100.0F},
+                     std::pair {BAND_COUNT_ID, 2.0F},
+                 })
+            {
+                auto* parameter = parameters.getParameter(parameterId);
+                ASSERT_NE(parameter, nullptr) << parameterId;
+                parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+            }
+            processor.prepareToPlay(sampleRate, BLOCK_SIZE);
+            juce::MidiBuffer midi;
+            for (int block = 0; block < 40; ++block) {
+                juce::AudioBuffer<float> buffer(2, BLOCK_SIZE);
+                for (int sample = 0; sample < BLOCK_SIZE; ++sample) {
+                    const auto time = static_cast<float>(block * BLOCK_SIZE + sample);
+                    buffer.setSample(0, sample, 0.5F * std::sin(0.05F * time));
+                    buffer.setSample(1, sample, 0.4F * std::sin(0.031F * time));
+                }
+                processor.processBlock(buffer, midi);
+                for (int channel = 0; channel < 2; ++channel) {
+                    for (int sample = 0; sample < BLOCK_SIZE; ++sample) {
+                        ASSERT_TRUE(std::isfinite(buffer.getSample(channel, sample))) << block << ", " << sample;
+                    }
+                }
+            }
+            processor.releaseResources();
+        }
+    }
 }
 }  // namespace esgrove::ms_control::test

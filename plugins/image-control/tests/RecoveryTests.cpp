@@ -7,6 +7,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/QuadratureAllpass.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -936,4 +937,16 @@ INSTANTIATE_TEST_SUITE_P(
     RecoveryBands,
     testing::Values(std::size_t {0}, std::size_t {1}, std::size_t {2}, std::size_t {3})
 );
+
+/// The shared quadrature design returns for a zero, negative, or non-finite sample rate,
+/// whose elliptic sums never converge, rather than looping forever. CTest's per-test timeout bounds the run.
+TEST(Recovery, QuadratureDesignReturnsForInvalidSampleRates)
+{
+    for (const double sampleRate : {0.0, -48'000.0, std::numeric_limits<double>::quiet_NaN()}) {
+        SCOPED_TRACE(sampleRate);
+        const auto design = plugin_shared::designQuadraturePair(sampleRate);
+        EXPECT_LE(design.referenceSections, plugin_shared::MAX_QUADRATURE_SECTIONS);
+        EXPECT_LE(design.quadratureSections, plugin_shared::MAX_QUADRATURE_SECTIONS);
+    }
+}
 }  // namespace esgrove::image_control::test
