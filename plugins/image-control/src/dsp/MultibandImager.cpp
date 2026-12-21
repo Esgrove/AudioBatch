@@ -337,7 +337,6 @@ void MultibandImager::reset() noexcept
 {
     phaseSwitch.settle();
     minimumSplit.setSlope(phaseSwitch.getActiveSlope());
-    minimumSplit.reset();
     linearBank.reset();
     delayedBlock.clear();
     inputBlock.clear();
@@ -352,6 +351,10 @@ void MultibandImager::reset() noexcept
     for (auto& recovery : recoverySmoothers) {
         recovery.setCurrentAndTargetValue(recovery.getTargetValue());
     }
+    // The settled Recover targets engage the reference allpass at once, so the split starts settled,
+    // as processing would leave it, whether the targets were set before preparation or since the last block.
+    minimumSplit.setRecovering(channelCount == 2 && isRecoveryEngaged());
+    minimumSplit.reset();
     blockPosition = 0;
     correlation.reset();
     for (auto& gain : midGainSmoothers) {

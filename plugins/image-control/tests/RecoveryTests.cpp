@@ -1,10 +1,12 @@
 /// Tests independent Width and Recover signal laws, including the sign and latency of recovered quadrature.
 /// Analytical sinusoids and ideal Hilbert impulse taps are independent of the production filter designer.
-/// Metamorphic checks additionally cover exact neutrality, arbitrary blocks, automation, history, and finite tails.
+/// Metamorphic checks additionally cover exact neutrality, arbitrary blocks, automation, history, finite tails,
+/// and the settled minimum-phase recovery crossfade after preparation and reset.
 
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -656,6 +658,47 @@ TEST(Recovery, ResetClearsQuadratureHistoryAndRestartsWithEnabledTargets)
     for (int channel = 0; channel < 2; ++channel) {
         for (int sample = 0; sample < fresh.getNumSamples(); ++sample) {
             ASSERT_EQ(restarted.getSample(channel, sample), fresh.getSample(channel, sample)) << sample;
+        }
+    }
+}
+
+/// In minimum-phase mode a fresh imager with Recover set and one reset
+/// after processing start from the same settled reference allpass,
+/// so their first blocks are identical rather than one gliding into recovery.
+TEST(Recovery, MinimumPhasePrepareAndResetSettleTheRecoveryCrossfade)
+{
+    const auto input = makeBuffer({makeNoise(0.4F, 4096, 111), makeNoise(0.4F, 4096, 112)});
+    RecoveryControls controls;
+    controls.widths.fill(0.5F);
+    controls.recoveries.fill(1.0F);
+    const auto prepareMinimum = [&controls](MultibandImager& imager) {
+        setControls(imager, controls);
+        imager.prepare(
+            TEST_SAMPLE_RATE,
+            2,
+            DEFAULT_CROSSOVERS,
+            plugin_shared::PhaseMode::minimum,
+            plugin_shared::CrossoverSlope::decibels24
+        );
+    };
+    MultibandImager fresh;
+    prepareMinimum(fresh);
+    juce::AudioBuffer<float> freshOutput;
+    freshOutput.makeCopyOf(input);
+    renderSlice(fresh, freshOutput, 0, freshOutput.getNumSamples());
+
+    MultibandImager reused;
+    prepareMinimum(reused);
+    juce::AudioBuffer<float> warmUp;
+    warmUp.makeCopyOf(input);
+    renderSlice(reused, warmUp, 0, warmUp.getNumSamples());
+    reused.reset();
+    juce::AudioBuffer<float> resetOutput;
+    resetOutput.makeCopyOf(input);
+    renderSlice(reused, resetOutput, 0, resetOutput.getNumSamples());
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = 0; sample < freshOutput.getNumSamples(); ++sample) {
+            ASSERT_EQ(resetOutput.getSample(channel, sample), freshOutput.getSample(channel, sample)) << sample;
         }
     }
 }

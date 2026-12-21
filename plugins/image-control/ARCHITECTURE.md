@@ -278,6 +278,8 @@ Delta subtracts the delayed input after the stage, so it carries what the full-b
 Gain, Width, Recover, Pan, Solo, full-band, output gain, Delta, and Mono transitions use linear 20 ms ramps.
 Preparation and reset read the current parameter targets before settling the imager smoothers,
 so saved recovery applies even to the first FIR pre-ring rather than starting a fresh callback ramp.
+In minimum-phase mode they also settle the reference allpass that recovery engages,
+so a fresh and a reset imager give the same first block.
 When all Pans are centered, the mixer sums Mid and Side bands separately and reconstructs once.
 Otherwise it reconstructs and pans each band before summing.
 
