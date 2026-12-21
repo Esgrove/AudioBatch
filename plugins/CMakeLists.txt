@@ -232,6 +232,10 @@ endif()
 set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     "${PLUGIN_SHARED_DIR}/ParameterSupport.h"
+    "${PLUGIN_SHARED_DIR}/dsp/LinkwitzRileySplitter.cpp"
+    "${PLUGIN_SHARED_DIR}/dsp/LinkwitzRileySplitter.h"
+    "${PLUGIN_SHARED_DIR}/dsp/QuadratureAllpass.cpp"
+    "${PLUGIN_SHARED_DIR}/dsp/QuadratureAllpass.h"
     "${PLUGIN_SHARED_DIR}/dsp/SmoothedGain.h"
     "${PLUGIN_SHARED_DIR}/dsp/StereoMoments.cpp"
     "${PLUGIN_SHARED_DIR}/dsp/StereoMoments.h"

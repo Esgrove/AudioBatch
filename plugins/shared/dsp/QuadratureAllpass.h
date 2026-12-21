@@ -1,4 +1,4 @@
-/// Declares the zero-latency quadrature allpass pair that MS Control's Recover uses:
+/// Declares the zero-latency quadrature allpass pair that both plugins' minimum-phase Recover uses:
 /// two parallel IIR allpass paths whose outputs differ in phase by 90 degrees across the audio band.
 /// The reference path carries Mid and the ordinary Side, and the quadrature path the Side that recovery adds to Mid,
 /// so all three share one phase response and keep their magnitudes.
@@ -8,7 +8,7 @@
 #include <array>
 #include <cstddef>
 
-namespace esgrove::ms_control
+namespace esgrove::plugin_shared
 {
 /// Most coefficients a design may use, split evenly between the reference and quadrature paths.
 constexpr std::size_t MAX_QUADRATURE_COEFFICIENTS {32};
@@ -77,4 +77,4 @@ private:
 };
 
 [[nodiscard]] QuadratureDesign designQuadraturePair(double sampleRate);
-}  // namespace esgrove::ms_control
+}  // namespace esgrove::plugin_shared

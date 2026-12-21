@@ -11,6 +11,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -330,6 +331,24 @@ TEST(Strip, NeutralDeltaIsSilent)
 {
     const auto output = processSettled({.listen = Listen::delta});
     EXPECT_EQ(output.getMagnitude(0, BLOCK_SAMPLES), 0.0F);
+}
+
+/// Delta plays only what the processing changes.
+/// Neutral band trims and a Recover that Width 1 leaves without effect only pass the signal through allpass networks,
+/// so Delta, which subtracts the input passed through the same networks, stays silent.
+TEST(Strip, DeltaIsSilentWhenOnlyThePhaseNetworksAct)
+{
+    const std::array<StripTargets, 4> cases {
+        StripTargets {.bandCount = 2, .listen = Listen::delta},
+        StripTargets {.bandCount = 3, .listen = Listen::delta},
+        StripTargets {.recovery = 1.0F, .listen = Listen::delta},
+        StripTargets {.recovery = 2.0F, .bandCount = 3, .listen = Listen::delta},
+    };
+    for (const auto& targets : cases) {
+        SCOPED_TRACE(targets.bandCount);
+        EXPECT_LT(processSettled(targets).getMagnitude(0, BLOCK_SAMPLES), 1.0e-5F);
+        EXPECT_LT(processSettled(targets, 1, 1).getMagnitude(0, BLOCK_SAMPLES), 1.0e-5F);
+    }
 }
 
 /// Splitting the host blocks differently, with the same control changes at the same samples,

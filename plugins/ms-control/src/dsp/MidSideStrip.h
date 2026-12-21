@@ -6,9 +6,9 @@
 
 #pragma once
 
-#include "dsp/BandSplitter.h"
-#include "dsp/QuadratureAllpass.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/QuadratureAllpass.h"
 #include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -23,11 +23,16 @@ namespace esgrove::ms_control
 constexpr double SMOOTHING_SECONDS {0.02};
 /// Number of band topologies: one band, two bands, and three bands.
 constexpr std::size_t TOPOLOGY_COUNT {MAX_BANDS};
+/// Number of signals the band topologies split: the processed Mid, the ordinary Side, and the quadrature Side,
+/// and the unprocessed Mid and Side that Delta subtracts.
+constexpr std::size_t SPLIT_SIGNAL_COUNT {5};
 
 /// Per-band values, from the lowest band to the highest.
 using BandValues = std::array<float, MAX_BANDS>;
 /// Crossover frequencies in Hz, from the lowest to the highest.
 using CrossoverValues = std::array<float, CROSSOVER_COUNT>;
+/// Band signals of one input sample, from the lowest band to the highest. Unused bands stay zero.
+using BandSamples = std::array<double, plugin_shared::MAX_SPLIT_BANDS>;
 
 /// The targets of every control of the strip, in the linear units the processing applies.
 struct StripTargets final {
@@ -128,6 +133,15 @@ struct FilteredSample final {
     float quadratureSide {0.0F};
 };
 
+/// One stereo sample of the unprocessed input after the same phase networks as the processed signal,
+/// which Listen Delta subtracts.
+struct DrySample final {
+    /// Left channel.
+    float left {0.0F};
+    /// Right channel.
+    float right {0.0F};
+};
+
 /// Mid and Side of one sample after the gains, Width, recovery, and band trims.
 struct MidSideSample final {
     /// Processed Mid.
@@ -155,19 +169,28 @@ public:
     void setTargets(const StripTargets& targets) noexcept;
 
 private:
+    [[nodiscard]] DrySample alignDry(
+        const StripValues& values,
+        const FilteredSample& dry,
+        float left,
+        float right
+    ) noexcept;
     [[nodiscard]] FilteredSample filter(float left, float right) noexcept;
+    [[nodiscard]] FilteredSample filterDry(float left, float right) noexcept;
     [[nodiscard]] MidSideSample processBands(const StripValues& values, const FilteredSample& filtered) noexcept;
     [[nodiscard]] StripValues currentValues() const noexcept;
     [[nodiscard]] StripValues nextValues() noexcept;
 
     [[nodiscard]] bool isSmoothing() const noexcept;
 
+    [[nodiscard]] float alignMonoDry(const StripValues& values, float sample) noexcept;
     [[nodiscard]] float processMonoBands(const StripValues& values, float sample) noexcept;
 
     template<typename Function>
     void forEachSmoother(const Function& function);
 
     void advanceFilters(std::span<const float> left, std::span<const float> right) noexcept;
+    void designCrossovers(const CrossoverValues& crossovers) noexcept;
     void prepareBands(const StripValues& values) noexcept;
     void processMono(std::span<float> samples) noexcept;
     void processStereo(std::span<float> left, std::span<float> right) noexcept;
@@ -219,18 +242,27 @@ private:
     std::array<plugin_shared::SmoothedGain, CROSSOVER_COUNT> crossoverSmoothers;
 
     /// Reference allpass path of Mid, which runs on every stereo sample, so engaging recovery needs no warmup.
-    AllpassPath referenceMid;
+    plugin_shared::AllpassPath referenceMid;
     /// Reference allpass path of the ordinary Side.
-    AllpassPath referenceSide;
+    plugin_shared::AllpassPath referenceSide;
     /// Quadrature allpass path of the Side that recovery adds to Mid.
-    AllpassPath quadratureSide;
+    plugin_shared::AllpassPath quadratureSide;
+    /// Reference allpass path of the unprocessed Mid, which Delta subtracts.
+    plugin_shared::AllpassPath dryReferenceMid;
+    /// Reference allpass path of the unprocessed Side.
+    plugin_shared::AllpassPath dryReferenceSide;
 
-    /// Band split of Mid, which also splits a mono to mono signal.
-    BandSplitter midSplitter;
-    /// Band split of the ordinary Side.
-    BandSplitter sideSplitter;
-    /// Band split of the quadrature Side.
-    BandSplitter quadratureSplitter;
+    /// Two-band splits of the processed Mid, Side, and quadrature Side, and the unprocessed Mid and Side.
+    /// The Mid splits also split a mono to mono signal.
+    std::array<plugin_shared::LinkwitzRileySplitter, SPLIT_SIGNAL_COUNT> twoBandSplitters;
+    /// Three-band splits of the processed Mid, Side, and quadrature Side, and the unprocessed Mid and Side.
+    std::array<plugin_shared::LinkwitzRileySplitter, SPLIT_SIGNAL_COUNT> threeBandSplitters;
+    /// Coefficients of the first crossover, which every two-band splitter shares.
+    plugin_shared::SplitCoefficients twoBandCoefficients;
+    /// Coefficients of both crossovers, which every three-band splitter shares.
+    plugin_shared::SplitCoefficients threeBandCoefficients;
+    /// Slope of the crossovers.
+    plugin_shared::CrossoverSlope slope {plugin_shared::CrossoverSlope::decibels24};
 
     /// Crossover frequencies the splitters were last designed for.
     CrossoverValues designedCrossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};

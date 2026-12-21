@@ -25,8 +25,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
   the editor-state property names, and MS Control's `SoundSchema`.
 - `src/dsp/MidSideStrip.*` holds the whole per-sample processing,
-  `src/dsp/QuadratureAllpass.*` the recovery filter design, and `src/dsp/BandSplitter.*` the crossovers.
-  They use no components and no parameter tree, so tests drive them directly.
+  with the shared quadrature allpass pair and Linkwitz-Riley crossovers from `../shared/dsp/`.
+  It uses no components and no parameter tree, so tests drive it directly.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
 
@@ -38,6 +38,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   and the dB, percent, and pan conversions.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
+  `QuadratureAllpass.*` designs and runs the zero-latency quadrature allpass pair of the recovery,
+  and `LinkwitzRileySplitter.*` the minimum-phase Linkwitz-Riley band split.
 - `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,
   the local `ParameterHistory`, and the `PresetLibrary`.
   A plugin's `SoundSchema` names its sound parameters, its state versions and element names,
@@ -115,20 +117,29 @@ so the two plugins agree on control semantics and not on sample values.
 
 ## Bands
 
-`BandSplitter` splits a signal with fourth-order Linkwitz-Riley crossovers, each two cascaded Butterworth biquads,
-in double precision.
-Two bands sum to one second-order allpass at the crossover.
+The shared `LinkwitzRileySplitter` splits a signal with fourth-order Linkwitz-Riley crossovers in double precision,
+each a second-order Butterworth filter applied twice, and it also supports eighth-order crossovers.
+Its filters are topology-preserving-transform state variable filters with prewarped cutoffs,
+which match the bilinear transform of the analog crossovers
+and keep their states meaningful while the crossovers glide,
+so a moving crossover does not swell the output as direct-form biquads do at low frequencies.
+Two bands sum to one allpass at the crossover.
 Three bands split at the first crossover, split the upper part at the second,
-and pass the low band through an allpass at the second crossover,
+and pass the low band through the allpass of the second crossover,
 so all three bands sum to the same cascade of two allpasses with a flat magnitude.
 Mid, the ordinary Side, and the quadrature Side each have a splitter,
 so the band trims and the band Width apply to all three consistently.
+The splitters of one topology share one coefficient set, designed once per sample while a crossover glides.
 
 The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
 They glide like every other control, and the strip designs new coefficients only when a glided value changes.
 The one-, two-, and three-band topologies keep separate filter states and crossfade by weight.
 A multi-band topology clears its filter states when it becomes audible again, so it never resumes stale ringing.
 With more than one band the signal always passes the crossovers, so neutral band trims are not bit-exact.
+Listen Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:
+the reference allpass paths while Recover is engaged, and the band splits summed without trims.
+These networks run alongside the processed ones, so Delta hears only what the controls change,
+and neutral bands or a Recover that Width 1 leaves without effect give a silent Delta.
 
 ## Layouts
 

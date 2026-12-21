@@ -4,9 +4,9 @@
 
 #include "dsp/MidSideStrip.h"
 
-#include "dsp/BandSplitter.h"
-#include "dsp/QuadratureAllpass.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/QuadratureAllpass.h"
 #include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -21,6 +21,17 @@ namespace esgrove::ms_control
 {
 namespace
 {
+/// Index of Mid in the splitter arrays.
+constexpr std::size_t MID_SIGNAL {0};
+/// Index of the ordinary Side in the splitter arrays.
+constexpr std::size_t SIDE_SIGNAL {1};
+/// Index of the quadrature Side in the splitter arrays.
+constexpr std::size_t QUADRATURE_SIGNAL {2};
+/// Index of the unprocessed Mid in the splitter arrays, which also splits the unprocessed mono to mono signal.
+constexpr std::size_t DRY_MID_SIGNAL {3};
+/// Index of the unprocessed Side in the splitter arrays.
+constexpr std::size_t DRY_SIDE_SIGNAL {4};
+
 /// Returns whether a value is exactly one, which lets a stage skip a multiplication and stay bit-exact.
 bool isUnity(const float value)
 {
@@ -255,9 +266,11 @@ void MidSideStrip::prepare(const double sampleRate)
     forEachSmoother([sampleRate](plugin_shared::SmoothedGain& smoother) {
         smoother.reset(sampleRate, SMOOTHING_SECONDS);
     });
-    const auto design = designQuadraturePair(sampleRate);
+    const auto design = plugin_shared::designQuadraturePair(sampleRate);
     referenceMid.configure(design.reference, design.referenceSections, false);
     referenceSide.configure(design.reference, design.referenceSections, false);
+    dryReferenceMid.configure(design.reference, design.referenceSections, false);
+    dryReferenceSide.configure(design.reference, design.referenceSections, false);
     quadratureSide.configure(design.quadrature, design.quadratureSections, true);
     reset();
 }
@@ -305,15 +318,15 @@ void MidSideStrip::reset() noexcept
     referenceMid.reset();
     referenceSide.reset();
     quadratureSide.reset();
+    dryReferenceMid.reset();
+    dryReferenceSide.reset();
     const auto values = currentValues();
-    for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
-        splitter->resetTwo();
-        splitter->resetThree();
+    for (auto* splitters : {&twoBandSplitters, &threeBandSplitters}) {
+        for (auto& splitter : *splitters) {
+            splitter.reset();
+        }
     }
-    designedCrossovers = values.crossovers;
-    for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
-        splitter->setCrossovers(designedCrossovers, preparedSampleRate);
-    }
+    designCrossovers(values.crossovers);
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         audibleTopologies[topology] = !isZero(values.topologies[topology]);
     }
@@ -367,6 +380,80 @@ FilteredSample MidSideStrip::filter(const float left, const float right) noexcep
     };
 }
 
+/// Passes the unprocessed Mid and Side through the reference allpass paths.
+/// The paths run on every stereo sample, like the processed ones, so Delta needs no warmup when recovery engages.
+FilteredSample MidSideStrip::filterDry(const float left, const float right) noexcept
+{
+    const float mid = (left + right) * 0.5F;
+    const float side = (left - right) * 0.5F;
+    return {
+        .mid = mid,
+        .side = side,
+        .referenceMid = static_cast<float>(dryReferenceMid.process(mid)),
+        .referenceSide = static_cast<float>(dryReferenceSide.process(side)),
+    };
+}
+
+/// Passes the unprocessed input through the same phase networks as the processed signal:
+/// the reference allpass paths while recovery is engaged, and every audible band split summed without trims.
+/// Neutral bands sum to an allpass, so Delta, which subtracts the result,
+/// plays only what the processing changes and not the phase shift of the networks.
+/// A settled single band without recovery returns the input unchanged, so a neutral Delta stays exactly silent.
+DrySample MidSideStrip::alignDry(
+    const StripValues& values,
+    const FilteredSample& dry,
+    const float left,
+    const float right
+) noexcept
+{
+    if (isUnity(values.topologies[0]) && isZero(values.allpass)) {
+        return {.left = left, .right = right};
+    }
+    const float sourceMid = blendFiltered(values.allpass, dry.mid, dry.referenceMid);
+    const float sourceSide = blendFiltered(values.allpass, dry.side, dry.referenceSide);
+    float mid = values.topologies[0] * sourceMid;
+    float side = values.topologies[0] * sourceSide;
+    const auto addBands = [&](const float weight, auto& splitters, const auto& coefficients, const std::size_t bands) {
+        const auto mids = splitters[DRY_MID_SIGNAL].process(sourceMid, coefficients);
+        const auto sides = splitters[DRY_SIDE_SIGNAL].process(sourceSide, coefficients);
+        for (std::size_t band = 0; band < bands; ++band) {
+            mid += weight * static_cast<float>(mids[band]);
+            side += weight * static_cast<float>(sides[band]);
+        }
+    };
+    if (!isZero(values.topologies[1])) {
+        addBands(values.topologies[1], twoBandSplitters, twoBandCoefficients, 2);
+    }
+    if (!isZero(values.topologies[2])) {
+        addBands(values.topologies[2], threeBandSplitters, threeBandCoefficients, MAX_BANDS);
+    }
+    return {.left = mid + side, .right = mid - side};
+}
+
+/// Passes the unprocessed mono input through every audible band split summed without trims,
+/// so a mono to mono Delta plays only what the band trims change.
+/// A settled single band returns the input unchanged.
+float MidSideStrip::alignMonoDry(const StripValues& values, const float sample) noexcept
+{
+    if (isUnity(values.topologies[0])) {
+        return sample;
+    }
+    float result = values.topologies[0] * sample;
+    const auto addBands = [&](const float weight, auto& splitter, const auto& coefficients, const std::size_t bands) {
+        const auto split = splitter.process(sample, coefficients);
+        for (std::size_t band = 0; band < bands; ++band) {
+            result += weight * static_cast<float>(split[band]);
+        }
+    };
+    if (!isZero(values.topologies[1])) {
+        addBands(values.topologies[1], twoBandSplitters[DRY_MID_SIGNAL], twoBandCoefficients, 2);
+    }
+    if (!isZero(values.topologies[2])) {
+        addBands(values.topologies[2], threeBandSplitters[DRY_MID_SIGNAL], threeBandCoefficients, MAX_BANDS);
+    }
+    return result;
+}
+
 /// Applies the gains, Width, recovery, and band trims to one stereo sample's Mid and Side.
 /// While recovery is engaged, Mid and the ordinary Side come from the reference paths.
 /// The single band uses no crossovers, and the two- and three-band topologies split Mid, Side,
@@ -393,9 +480,9 @@ MidSideSample MidSideStrip::processBands(const StripValues& values, const Filter
     if (!isZero(values.topologies[1])) {
         const auto sum = sumBands(
             bandValues,
-            midSplitter.processTwo(sourceMid),
-            sideSplitter.processTwo(sourceSide),
-            quadratureSplitter.processTwo(filtered.quadratureSide),
+            twoBandSplitters[MID_SIGNAL].process(sourceMid, twoBandCoefficients),
+            twoBandSplitters[SIDE_SIGNAL].process(sourceSide, twoBandCoefficients),
+            twoBandSplitters[QUADRATURE_SIGNAL].process(filtered.quadratureSide, twoBandCoefficients),
             2
         );
         result.mid += values.topologies[1] * sum.mid;
@@ -404,9 +491,9 @@ MidSideSample MidSideStrip::processBands(const StripValues& values, const Filter
     if (!isZero(values.topologies[2])) {
         const auto sum = sumBands(
             bandValues,
-            midSplitter.processThree(sourceMid),
-            sideSplitter.processThree(sourceSide),
-            quadratureSplitter.processThree(filtered.quadratureSide),
+            threeBandSplitters[MID_SIGNAL].process(sourceMid, threeBandCoefficients),
+            threeBandSplitters[SIDE_SIGNAL].process(sourceSide, threeBandCoefficients),
+            threeBandSplitters[QUADRATURE_SIGNAL].process(filtered.quadratureSide, threeBandCoefficients),
             MAX_BANDS
         );
         result.mid += values.topologies[2] * sum.mid;
@@ -515,7 +602,7 @@ float MidSideStrip::processMonoBands(const StripValues& values, const float samp
         result += values.topologies[0] * single;
     }
     if (!isZero(values.topologies[1])) {
-        const auto bands = midSplitter.processTwo(sample);
+        const auto bands = twoBandSplitters[MID_SIGNAL].process(sample, twoBandCoefficients);
         float sum {0.0F};
         for (std::size_t band = 0; band < 2; ++band) {
             sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
@@ -523,7 +610,7 @@ float MidSideStrip::processMonoBands(const StripValues& values, const float samp
         result += values.topologies[1] * sum;
     }
     if (!isZero(values.topologies[2])) {
-        const auto bands = midSplitter.processThree(sample);
+        const auto bands = threeBandSplitters[MID_SIGNAL].process(sample, threeBandCoefficients);
         float sum {0.0F};
         for (std::size_t band = 0; band < MAX_BANDS; ++band) {
             sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
@@ -542,9 +629,18 @@ void MidSideStrip::advanceFilters(const std::span<const float> left, const std::
         float inputLeft = left[index];
         float inputRight = right[index];
         applySwap(values, inputLeft, inputRight);
+        [[maybe_unused]] const auto dry = filterDry(left[index], right[index]);
         applyPolarities(values, inputLeft, inputRight);
         [[maybe_unused]] const auto filtered = filter(inputLeft, inputRight);
     }
+}
+
+/// Designs the coefficients of both band topologies for crossover frequencies, once for every splitter.
+void MidSideStrip::designCrossovers(const CrossoverValues& crossovers) noexcept
+{
+    designedCrossovers = crossovers;
+    twoBandCoefficients = plugin_shared::designSplit(std::span(crossovers).first(1), preparedSampleRate, slope);
+    threeBandCoefficients = plugin_shared::designSplit(crossovers, preparedSampleRate, slope);
 }
 
 /// Keeps the splitters ready for one sample: it redesigns the crossovers when their glides moved them,
@@ -557,20 +653,13 @@ void MidSideStrip::prepareBands(const StripValues& values) noexcept
             [](const float first, const float second) { return juce::exactlyEqual(first, second); }
         ))
     {
-        designedCrossovers = values.crossovers;
-        for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
-            splitter->setCrossovers(designedCrossovers, preparedSampleRate);
-        }
+        designCrossovers(values.crossovers);
     }
     for (std::size_t topology = 1; topology < TOPOLOGY_COUNT; ++topology) {
         const bool audible = !isZero(values.topologies[topology]);
         if (audible && !audibleTopologies[topology]) {
-            for (auto* splitter : {&midSplitter, &sideSplitter, &quadratureSplitter}) {
-                if (topology == 1) {
-                    splitter->resetTwo();
-                } else {
-                    splitter->resetThree();
-                }
+            for (auto& splitter : topology == 1 ? twoBandSplitters : threeBandSplitters) {
+                splitter.reset();
             }
         }
         audibleTopologies[topology] = audible;
@@ -598,7 +687,8 @@ void MidSideStrip::processMono(const std::span<float> samples) noexcept
         if (!isUnity(values.outputGain)) {
             processed *= values.outputGain;
         }
-        sample = bypassSample(values.wet, listenSample(values, processed, processed, 0.0F, dry), dry);
+        const float reference = alignMonoDry(values, dry);
+        sample = bypassSample(values.wet, listenSample(values, processed, processed, 0.0F, reference), dry);
     }
 }
 
@@ -624,6 +714,7 @@ void MidSideStrip::processStereo(const std::span<float> left, const std::span<fl
         applySwap(values, processedLeft, processedRight);
         applyPolarities(values, processedLeft, processedRight);
         const auto filtered = filter(processedLeft, processedRight);
+        const auto reference = alignDry(values, filterDry(dryLeft, dryRight), dryLeft, dryRight);
         const bool unchanged = isUnity(values.topologies[0]) && !isRecovering(values) && isUnity(values.midGain)
             && isUnity(values.sideGain) && isUnity(values.width);
         if (!unchanged) {
@@ -638,8 +729,9 @@ void MidSideStrip::processStereo(const std::span<float> left, const std::span<fl
         }
         const float mid = (processedLeft + processedRight) * 0.5F;
         const float side = (processedLeft - processedRight) * 0.5F;
-        left[index] = bypassSample(values.wet, listenSample(values, processedLeft, mid, side, dryLeft), dryLeft);
-        right[index] = bypassSample(values.wet, listenSample(values, processedRight, mid, side, dryRight), dryRight);
+        left[index] = bypassSample(values.wet, listenSample(values, processedLeft, mid, side, reference.left), dryLeft);
+        right[index]
+            = bypassSample(values.wet, listenSample(values, processedRight, mid, side, reference.right), dryRight);
     }
 }
 }  // namespace esgrove::ms_control

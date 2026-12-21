@@ -341,6 +341,38 @@ TEST(Bands, TopologyChangesAreContinuous)
     EXPECT_LT(largestStep(output), 4.0F * signalStep);
 }
 
+/// A crossover gliding across a low-frequency sine keeps the neutral band sum near its static unity magnitude.
+/// The bands sum to an allpass for every fixed crossover, so a well-behaved time-varying filter barely overshoots.
+/// Direct-form biquads whose coefficients glide build up large internal state at low frequencies,
+/// which swells the output far above the input while the crossover moves.
+TEST(Bands, CrossoverGlidesKeepTheNeutralSumBounded)
+{
+    constexpr double amplitude {0.5};
+    constexpr double frequency {50.0};
+    constexpr int stages {8};
+    constexpr int stageSamples {2 * GLIDE_SAMPLES};
+    for (const int bandCount : {2, 3}) {
+        SCOPED_TRACE(bandCount);
+        StripTargets targets {.crossovers = {20.0F, 8000.0F}, .bandCount = bandCount};
+        MidSideStrip strip;
+        strip.setTargets(targets);
+        strip.prepare(TEST_SAMPLE_RATE);
+        juce::AudioBuffer<float> output(2, stageSamples * (stages + 1));
+        for (int sample = 0; sample < output.getNumSamples(); ++sample) {
+            const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * frequency / TEST_SAMPLE_RATE;
+            output.setSample(0, sample, static_cast<float>(amplitude * std::sin(phase)));
+            output.setSample(1, sample, static_cast<float>(amplitude * std::cos(phase)));
+        }
+        for (int stage = 0; stage <= stages; ++stage) {
+            targets.crossovers[0] = stage % 2 == 1 ? 2000.0F : 20.0F;
+            strip.setTargets(targets);
+            juce::AudioBuffer<float> block(output.getArrayOfWritePointers(), 2, stage * stageSamples, stageSamples);
+            strip.process(block, 2);
+        }
+        EXPECT_LT(output.getMagnitude(0, stageSamples, stageSamples * stages), static_cast<float>(1.5 * amplitude));
+    }
+}
+
 /// The processor reads the band count, the ordered crossovers, and the band trims from its parameters.
 TEST(Bands, ProcessorAppliesBandParameters)
 {

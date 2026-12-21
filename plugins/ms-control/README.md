@@ -55,6 +55,7 @@ which shifts the phase of the whole signal with frequency but keeps its magnitud
 Turning Recover on or off crossfades between the dry and allpass paths over 20 ms, which can briefly comb filter.
 With 2 or 3 bands, the signal always passes the crossovers,
 whose bands sum to an allpass with a flat magnitude, so neutral band trims are not bit-exact.
+Delta subtracts the input passed through the same allpass networks, so it plays only what the controls change.
 The recovered signal follows ImageControl's law with a different filter,
 so the two plugins agree on control semantics, not on sample values.
 

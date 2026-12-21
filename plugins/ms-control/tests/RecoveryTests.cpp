@@ -3,9 +3,9 @@
 /// and the recovery law, its limits, and its engagement in the processed signal.
 
 #include "dsp/MidSideStrip.h"
-#include "dsp/QuadratureAllpass.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/QuadratureAllpass.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -47,7 +47,7 @@ constexpr float SIDE_TONE_AMPLITUDE {0.5F};
 /// independently of the design code: each section is (c - z^-2) / (1 - c z^-2),
 /// and the quadrature path also delays by one sample.
 std::complex<long double> pathResponse(
-    const std::array<double, MAX_QUADRATURE_SECTIONS>& coefficients,
+    const std::array<double, plugin_shared::MAX_QUADRATURE_SECTIONS>& coefficients,
     const std::size_t sections,
     const bool delayed,
     const long double angularFrequency
@@ -68,7 +68,7 @@ std::complex<long double> pathResponse(
 /// Returns the highest frequency the phase bound covers at a sample rate.
 double highestCoveredFrequency(const double sampleRate)
 {
-    return std::min(QUADRATURE_HIGHEST_FREQUENCY, sampleRate * QUADRATURE_HIGHEST_SHARE);
+    return std::min(plugin_shared::QUADRATURE_HIGHEST_FREQUENCY, sampleRate * plugin_shared::QUADRATURE_HIGHEST_SHARE);
 }
 
 /// Returns a prepared strip that has jumped to its targets.
@@ -142,18 +142,18 @@ TEST(QuadratureDesign, PathsAreAllpassAndInQuadratureAcrossTheBand)
 {
     for (const double sampleRate : SAMPLE_RATES) {
         SCOPED_TRACE(sampleRate);
-        const auto design = designQuadraturePair(sampleRate);
+        const auto design = plugin_shared::designQuadraturePair(sampleRate);
         ASSERT_GT(design.referenceSections, 0U);
         ASSERT_GT(design.quadratureSections, 0U);
-        ASSERT_LE(design.referenceSections, MAX_QUADRATURE_SECTIONS);
-        ASSERT_LE(design.quadratureSections, MAX_QUADRATURE_SECTIONS);
+        ASSERT_LE(design.referenceSections, plugin_shared::MAX_QUADRATURE_SECTIONS);
+        ASSERT_LE(design.quadratureSections, plugin_shared::MAX_QUADRATURE_SECTIONS);
         for (std::size_t section = 0; section < design.referenceSections; ++section) {
             EXPECT_LT(std::abs(design.reference.at(section)), 1.0);
         }
         for (std::size_t section = 0; section < design.quadratureSections; ++section) {
             EXPECT_LT(std::abs(design.quadrature.at(section)), 1.0);
         }
-        const long double lowest = QUADRATURE_LOWEST_FREQUENCY;
+        const long double lowest = plugin_shared::QUADRATURE_LOWEST_FREQUENCY;
         const long double highest = highestCoveredFrequency(sampleRate);
         long double worstPhase {0.0L};
         long double worstMagnitude {0.0L};
@@ -170,20 +170,20 @@ TEST(QuadratureDesign, PathsAreAllpassAndInQuadratureAcrossTheBand)
             worstPhase = std::max(worstPhase, std::abs(degrees - 90.0L));
         }
         EXPECT_LT(worstMagnitude, 1.0e-12L);
-        EXPECT_LE(worstPhase, static_cast<long double>(QUADRATURE_PHASE_TOLERANCE_DEGREES));
+        EXPECT_LE(worstPhase, static_cast<long double>(plugin_shared::QUADRATURE_PHASE_TOLERANCE_DEGREES));
     }
 }
 
 /// The processed paths follow their transfer functions: a steady sine comes out with the evaluated gain and phase.
 TEST(QuadratureDesign, PathsProcessTheirTransferFunctions)
 {
-    const auto design = designQuadraturePair(TEST_SAMPLE_RATE);
+    const auto design = plugin_shared::designQuadraturePair(TEST_SAMPLE_RATE);
     for (const bool quadrature : {false, true}) {
         const auto& coefficients = quadrature ? design.quadrature : design.reference;
         const auto sections = quadrature ? design.quadratureSections : design.referenceSections;
         for (const double frequency : {60.0, 1000.0, 15'000.0}) {
             SCOPED_TRACE(std::to_string(frequency) + (quadrature ? " quadrature" : " reference"));
-            AllpassPath path;
+            plugin_shared::AllpassPath path;
             path.configure(coefficients, sections, quadrature);
             const double angularFrequency = 2.0 * std::numbers::pi * frequency / TEST_SAMPLE_RATE;
             const auto response = pathResponse(coefficients, sections, quadrature, angularFrequency);
@@ -214,7 +214,8 @@ TEST(Recovery, AddsQuadratureSideToMidByTheRecoveryLaw)
         EXPECT_NEAR(measured.sideRms, 0.5 * inputRms, 0.005 * inputRms);
         EXPECT_NEAR(measured.midRms, recovery * 0.5 * inputRms, 0.005 * inputRms);
         EXPECT_LT(
-            std::abs(measured.correlation), std::sin(QUADRATURE_PHASE_TOLERANCE_DEGREES * std::numbers::pi / 180.0)
+            std::abs(measured.correlation),
+            std::sin(plugin_shared::QUADRATURE_PHASE_TOLERANCE_DEGREES * std::numbers::pi / 180.0)
         );
     }
 }

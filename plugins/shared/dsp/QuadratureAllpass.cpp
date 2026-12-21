@@ -1,8 +1,8 @@
-/// Designs and runs MS Control's quadrature allpass pair.
+/// Designs and runs the shared quadrature allpass pair.
 /// The coefficients come from the elliptic polyphase halfband design,
 /// evaluated with a quarter-rate frequency shift so the two paths differ by 90 degrees instead of 180.
 
-#include "dsp/QuadratureAllpass.h"
+#include "shared/dsp/QuadratureAllpass.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <numbers>
 
-namespace esgrove::ms_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
@@ -208,4 +208,4 @@ double AllpassPath::process(const double input) noexcept
     }
     return signal;
 }
-}  // namespace esgrove::ms_control
+}  // namespace esgrove::plugin_shared
