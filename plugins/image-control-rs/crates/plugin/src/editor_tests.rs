@@ -7,7 +7,10 @@ use iced::{Rectangle, Theme};
 use image_control_dsp::{AnalysisStatus, CorrelationSnapshot};
 
 use super::chrome::{Chrome, Symbol};
-use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input, radio_choice};
+// The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
+#[cfg(debug_assertions)]
+use super::controls::radio_choice;
+use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 
