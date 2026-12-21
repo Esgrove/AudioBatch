@@ -38,10 +38,7 @@ impl StreamErrors {
     #[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
     #[cfg_attr(audiobatch_rtsan, inline(never))]
     pub(crate) fn report(&self, error: cpal::Error) {
-        if matches!(
-            error.kind(),
-            ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
-        ) {
+        if matches!(error.kind(), ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied) {
             return;
         }
         if is_stream_lost(error.kind()) {
@@ -111,9 +108,9 @@ mod test_reporting {
     }
 
     #[test]
-    fn notification_policy_filters_all_three_kinds_without_changing_flags() {
+    fn notification_policy_filters_both_kinds_without_changing_flags() {
         let (errors, receiver) = reporter();
-        for kind in [ErrorKind::Xrun, ErrorKind::DeviceChanged, ErrorKind::RealtimeDenied] {
+        for kind in [ErrorKind::DeviceChanged, ErrorKind::RealtimeDenied] {
             errors.report(cpal::Error::with_message(kind, "ignored native notification"));
             assert_eq!(receiver.try_recv(), Err(TryRecvError::Empty));
             assert!(errors.shared.playing.load(Ordering::Relaxed));
@@ -236,7 +233,7 @@ mod test_realtime {
     #[test]
     fn rtsan_borrowed_ignored_is_clean() {
         let (errors, receiver) = reporter();
-        let error = black_box(cpal::Error::with_message(ErrorKind::Xrun, OWNED_MESSAGE));
+        let error = black_box(cpal::Error::with_message(ErrorKind::DeviceChanged, OWNED_MESSAGE));
 
         errors.report(black_box(error));
 
@@ -248,7 +245,7 @@ mod test_realtime {
     #[test]
     fn rtsan_owned_ignored_is_blocked() {
         let (errors, receiver) = reporter();
-        let error = owned_error(ErrorKind::Xrun);
+        let error = owned_error(ErrorKind::DeviceChanged);
 
         errors.report(black_box(error));
 

@@ -569,7 +569,7 @@ impl Player {
         self.captures.push(Arc::clone(&capture));
         let opened = build_stream(&self.device, &self.config, self.sample_format, capture);
         match opened {
-            Ok(stream) => match stream.play() {
+            Ok(stream) => match stream.start() {
                 Ok(()) => self.stream = Some(stream),
                 Err(error) => {
                     // Invalidate and drain before the failing stream's backend captures can be disposed.
