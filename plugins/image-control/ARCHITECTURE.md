@@ -439,9 +439,9 @@ A Phase or Slope change goes through the shared [`PhaseSwitch`](../shared/dsp/Ph
 the output fades out over 10 ms, the new path starts cleared while it is silent,
 and its input fades in over 10 ms.
 The processor reports the latency of the selected mode through `latencySamplesFor`.
-A change on the message thread publishes it at once,
-and a change from any other thread is flagged and published by the message thread,
-so the audio thread never notifies the host.
+A change on the message thread publishes it at once, and a change from any other thread,
+such as host automation on the audio thread, sets an atomic flag that a 50 ms message-thread timer polls
+and publishes within one period, so the audio thread never notifies the host, locks, or allocates.
 
 ### Transparency, bypass, Delta, and Mono
 

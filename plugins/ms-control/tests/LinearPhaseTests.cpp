@@ -1,8 +1,9 @@
 /// Tests MS Control's linear-phase mode through LinearPhaseStrip and the real processor:
-/// the exact delayed neutral output in every layout and band count, the latency and tail
-/// after every way of changing the mode, bands that sum to the delayed input with the shared crossover magnitudes
-/// and a symmetric response, recovery that never filters Mid, a silent neutral Delta,
-/// block-split and offline independence, and the faded switches between the phase modes.
+/// the exact delayed neutral output in every layout and band count,
+/// the latency and tail after every way of changing the mode and on any thread,
+/// bands that sum to the delayed input with the shared crossover magnitudes and a symmetric response,
+/// recovery that never filters Mid, a silent neutral Delta, block-split and offline independence,
+/// and the faded switches between the phase modes.
 
 #include "dsp/LinearPhaseStrip.h"
 #include "dsp/StripControls.h"
@@ -12,6 +13,7 @@
 #include "shared/dsp/LinearPhaseBank.h"
 #include "shared/dsp/PhaseSwitch.h"
 #include "shared/ParameterSupport.h"
+#include "shared/tests/PresetWorkflowTestSupport.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -23,6 +25,7 @@
 #include <complex>
 #include <cstddef>
 #include <numbers>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -208,6 +211,25 @@ TEST(LinearPhase, LatencyAndTailFollowEveryWayOfChangingTheMode)
     }
     processor.setStateInformation(linearState.getData(), static_cast<int>(linearState.getSize()));
     EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+    processor.releaseResources();
+}
+
+/// A host that changes Phase off the message thread, as JUCE's VST3 wrapper does with automation during playback,
+/// gets the new latency from the message-thread timer within a bounded wait, never from the thread that changed it.
+TEST(LinearPhase, PhaseChangesOffTheMessageThreadPublishTheLatencyOnTheMessageThread)
+{
+    MSControlProcessor processor;
+    setPlain(processor, PHASE_ID, 0.0F);
+    processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+    ASSERT_EQ(processor.getLatencySamples(), LATENCY);
+    std::thread worker([&processor] { setPlain(processor, PHASE_ID, 1.0F); });
+    worker.join();
+    EXPECT_EQ(processor.getLatencySamples(), LATENCY);
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+    while (processor.getLatencySamples() != 0 && juce::Time::getMillisecondCounterHiRes() < deadline) {
+        plugin_shared::test::pumpPresetEvents();
+    }
+    EXPECT_EQ(processor.getLatencySamples(), 0);
     processor.releaseResources();
 }
 

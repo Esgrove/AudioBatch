@@ -546,7 +546,7 @@ TEST(MinimumPhaseProcessor, PhaseChangesOnTheMessageThreadPublishTheLatencyAtOnc
 }
 
 /// A host that changes Phase off the message thread, as during automation or a restore on a worker,
-/// gets the new latency once the message thread runs, never from the thread that changed it.
+/// gets the new latency from the message-thread timer within a bounded wait, never from the thread that changed it.
 TEST(MinimumPhaseProcessor, PhaseChangesOffTheMessageThreadPublishTheLatencyOnTheMessageThread)
 {
     ImageControlProcessor processor;

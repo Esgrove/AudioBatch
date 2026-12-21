@@ -163,7 +163,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   In linear-phase mode the latency is the kernel half-length plus one partition, 4352 samples at 48 kHz,
   and the tail covers the FIR ring beyond the latency-compensated endpoint.
   Minimum-phase mode has zero latency and no tail,
-  and the processor publishes the latency of a Phase change at once.
+  and the processor publishes the latency of a Phase change at once from the message thread,
+  and within one 50 ms timer period from any other thread.
   Update both reports when the filter design or partitioning changes. Bypass never changes latency.
 - **Real-time callbacks do not allocate, lock, block, print, or log.**
   Preparation allocates every buffer and the initial kernels.
@@ -196,7 +197,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Every minimum-phase path is a per-sample matrix or a low-order IIR filter.
   Do not add a stage that needs latency there without a deliberate, tested decision.
   Linear-phase mode reports the shared bank's latency, the kernel half length plus one partition,
-  and its half length as the tail, and the processor publishes the latency of a Phase change at once.
+  and its half length as the tail,
+  and the processor publishes the latency of a Phase change as ImageControl does.
 - **Neutral settings are bit-exact transparent** for every layout.
   In minimum-phase mode the output is the input with zero latency, through `MidSideStrip::isSettledNeutral`,
   and two or three bands always pass the crossovers, so they are exempt.

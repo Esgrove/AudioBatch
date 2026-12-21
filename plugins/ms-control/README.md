@@ -74,7 +74,7 @@ Slope has no effect there, and the editor dims it, as it does with one band.
 
 Changing Phase or Slope fades the output out over 10 ms, switches while it is silent,
 and fades the input of the new path in over 10 ms.
-The host learns a new latency at once.
+The host learns a new latency at once, or within 50 ms when it automates Phase during playback.
 
 ## Editing and presets
 

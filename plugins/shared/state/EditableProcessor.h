@@ -13,6 +13,7 @@
 #include "shared/state/SoundSchema.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_events/juce_events.h>
 
 #include <array>
 #include <atomic>
@@ -24,6 +25,9 @@ namespace esgrove::plugin_shared
 {
 /// Tag of the editor settings element inside the saved state, which every plugin's editor defaults must use.
 constexpr auto EDITOR_STATE_TAG {"EditorState"};
+/// Period of the message-thread timer that publishes the latency of a phase mode change made on another thread.
+/// Posting a message from the audio thread would lock and allocate there, so the message thread polls instead.
+constexpr int LATENCY_POLL_MILLISECONDS {50};
 
 /// One detached active-slot presentation, captured under the processor's host-state mutex without disk access.
 struct PresetPresentation final {
@@ -47,12 +51,15 @@ struct PresetPresentation final {
 /// Host save and restore serialize with local commands on one recursive mutex and never wait for the message thread.
 /// The live editor tree belongs to the message thread, which receives restores through a detached snapshot.
 /// A plugin with a phase mode parameter reports the latency of the selected mode through latencySamplesFor,
-/// which the base publishes on the message thread whenever the mode changes.
+/// which the base publishes at once for a change on the message thread,
+/// and for a change on another thread, such as host automation on the audio thread,
+/// within one LATENCY_POLL_MILLISECONDS period, from a message-thread timer that polls an atomic flag.
 class EditableProcessor :
     public juce::AudioProcessor,
     private juce::AudioProcessorValueTreeState::Listener,
     private juce::ValueTree::Listener,
-    private juce::AsyncUpdater
+    private juce::AsyncUpdater,
+    private juce::Timer
 {
 public:
     EditableProcessor(
@@ -111,6 +118,7 @@ private:
     void handleAsyncUpdate() override;
     void parameterChanged(const juce::String& parameterId, float newValue) override;
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
+    void timerCallback() override;
 
     void applyPendingEditorState();
     void publishLatency();
@@ -155,7 +163,7 @@ private:
     bool applyingSoundCommand {false};
     /// Prevents nested APVTS connection passes. Reentrant restores publish their target for the outer pass to apply.
     bool applyingParameterRestore {false};
-    /// Whether a phase mode change set off the message thread waits for its latency to be published there.
+    /// Whether a phase mode change set off the message thread waits for the timer to publish its latency.
     std::atomic<bool> latencyPending {false};
     /// Whether the message-thread tree needs the latest snapshot. Protected by editorStateMutex.
     bool editorStatePending {false};

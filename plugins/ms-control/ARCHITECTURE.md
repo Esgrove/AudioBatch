@@ -177,8 +177,8 @@ or designs them on the processing thread while the host renders offline.
 The idle linear-phase strip keeps following the crossovers while Minimum plays, so a switch starts with their kernels.
 A Phase or Slope change goes through `PhaseSwitch`: the output fades out over 10 ms,
 the new path starts cleared while it is silent, and its input fades in over 10 ms.
-The processor publishes the latency of the selected mode through `latencySamplesFor`,
-at once on the message thread, and from the message thread for a change on any other thread.
+The processor publishes the latency of the selected mode through `latencySamplesFor`, at once on the message thread,
+and for a change on any other thread within one 50 ms period of the message-thread timer that polls its atomic flag.
 
 ## Layouts
 

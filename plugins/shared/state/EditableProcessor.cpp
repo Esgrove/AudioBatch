@@ -153,6 +153,7 @@ EditableProcessor::EditableProcessor(
     editorState.addListener(this);
     if (parameters.getParameter(PHASE_ID) != nullptr) {
         parameters.addParameterListener(PHASE_ID, this);
+        startTimer(LATENCY_POLL_MILLISECONDS);
     }
 }
 
@@ -160,6 +161,7 @@ EditableProcessor::EditableProcessor(
 /// As with the editor and audio callbacks, the host must finish any in-flight callback before destruction.
 EditableProcessor::~EditableProcessor()
 {
+    stopTimer();
     cancelPendingUpdate();
     editorState.removeListener(this);
     parameters.removeParameterListener(PHASE_ID, this);
@@ -649,9 +651,6 @@ void EditableProcessor::applyPendingEditorState()
 void EditableProcessor::handleAsyncUpdate()
 {
     applyPendingEditorState();
-    if (latencyPending.load(std::memory_order_acquire)) {
-        publishLatency();
-    }
 }
 
 /// Returns the latency of a phase mode in samples, which a plugin with a phase mode parameter reports.
@@ -663,8 +662,9 @@ int EditableProcessor::latencySamplesFor(const PhaseMode /*mode*/) const
 }
 
 /// Publishes the latency of a changed phase mode.
-/// Hosts set the parameter from any thread, including the audio thread,
-/// so a change off the message thread only flags the latency and leaves its publication to the message thread.
+/// Hosts set the parameter from any thread, including the audio thread, where JUCE's VST3 wrapper applies automation,
+/// so a change off the message thread only sets an atomic flag, which neither locks nor allocates,
+/// and leaves its publication to the message-thread timer.
 void EditableProcessor::parameterChanged(const juce::String& /*parameterId*/, const float /*newValue*/)
 {
     if (isMessageThread()) {
@@ -672,7 +672,6 @@ void EditableProcessor::parameterChanged(const juce::String& /*parameterId*/, co
         return;
     }
     latencyPending.store(true, std::memory_order_release);
-    triggerAsyncUpdate();
 }
 
 /// Reports the latency of the current phase mode to the host. Runs on the message thread only.
@@ -685,6 +684,15 @@ void EditableProcessor::publishLatency()
         return;
     }
     setLatencySamples(latencySamplesFor(phaseModeFromValue(phase->load(std::memory_order_relaxed))));
+}
+
+/// Publishes the latency of a phase mode change made on another thread, polled every LATENCY_POLL_MILLISECONDS.
+/// Runs on the message thread, so it may notify the host.
+void EditableProcessor::timerCallback()
+{
+    if (latencyPending.load(std::memory_order_acquire)) {
+        publishLatency();
+    }
 }
 
 /// Publishes a message-thread property edit and marks it dirty, without publishing intermediate restore callbacks.
