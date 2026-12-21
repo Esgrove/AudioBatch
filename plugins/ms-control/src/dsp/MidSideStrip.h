@@ -166,6 +166,7 @@ public:
     void prepare(double sampleRate);
     void process(juce::AudioBuffer<float>& buffer, int inputChannels) noexcept;
     void reset() noexcept;
+    void setSlope(plugin_shared::CrossoverSlope newSlope) noexcept;
     void setTargets(const StripTargets& targets) noexcept;
 
 private:

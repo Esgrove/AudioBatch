@@ -2,6 +2,7 @@
 
 #include "Parameters.h"
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/SoundSchema.h"
 
@@ -14,8 +15,11 @@ namespace esgrove::ms_control
 {
 namespace
 {
-/// Version that MS Control writes its sound states with. Every saved sound so far has all parameters.
-constexpr int SOUND_STATE_VERSION {1};
+/// Version that MS Control writes its sound states with.
+/// Version 1 sounds lack Phase and Slope, which restore to Minimum and 24 dB/oct, the processing they were made with.
+constexpr int SOUND_STATE_VERSION {2};
+/// Sound state version that added the Phase and Slope parameters.
+constexpr int PHASE_SOUND_STATE_VERSION {2};
 /// Display names of the crossovers, from the lowest to the highest.
 constexpr std::array<const char*, CROSSOVER_COUNT> CROSSOVER_NAMES {"Low Crossover", "High Crossover"};
 /// Default frequencies of the crossovers, from the lowest to the highest.
@@ -41,7 +45,10 @@ const plugin_shared::SoundSchema& msControlSoundSchema()
     static const plugin_shared::SoundSchema schema {
         .pluginIdentity = "com.esgrove.mscontrol",
         .soundStateVersion = SOUND_STATE_VERSION,
-        .addedParameters = {},
+        .addedParameters = {
+            {.id = PHASE_ID, .neutralValue = 1.0F, .version = PHASE_SOUND_STATE_VERSION},
+            {.id = SLOPE_ID, .neutralValue = 0.0F, .version = PHASE_SOUND_STATE_VERSION},
+        },
         .auditionParameters = {LISTEN_ID, BYPASS_ID},
         .presets = {
             .fileTag = "MSControlPreset",
@@ -55,8 +62,9 @@ const plugin_shared::SoundSchema& msControlSoundSchema()
 }
 
 /// Creates the parameters in their fixed host order: the global strip, the band choice and crossovers,
-/// the band trims, the utility switches, the output gain, Listen, and Bypass.
-/// Pan law and the band count switch the processing topology, so they are not automatable.
+/// the band trims, the utility switches, the output gain, Listen, Bypass, and the Phase and Slope of the crossovers.
+/// Pan law, the band count, Phase, and Slope switch the processing topology, so they are not automatable.
+/// Phase defaults to Minimum, the zero-latency processing of states saved before it existed.
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -111,6 +119,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             LISTEN_ID, "Listen", {"Stereo", "Mid", "Side", "Delta"}, 0, PARAMETER_VERSION, true
         ),
         plugin_shared::makeBooleanParameter(BYPASS_ID, "Bypass", PARAMETER_VERSION)
+    );
+    layout.add(
+        plugin_shared::makePhaseParameter(plugin_shared::PhaseMode::minimum, PHASE_PARAMETER_VERSION),
+        plugin_shared::makeSlopeParameter(PHASE_PARAMETER_VERSION)
     );
     return layout;
 }

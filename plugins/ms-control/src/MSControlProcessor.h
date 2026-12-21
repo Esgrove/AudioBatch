@@ -6,6 +6,7 @@
 
 #include "dsp/MidSideStrip.h"
 #include "Parameters.h"
+#include "shared/dsp/PhaseSwitch.h"
 #include "shared/dsp/StereoMoments.h"
 #include "shared/state/EditableProcessor.h"
 
@@ -77,9 +78,12 @@ private:
 
     void meterOutput(const juce::AudioBuffer<float>& buffer) noexcept;
     void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
+    void switchPath() noexcept;
 
     /// The Mid/Side processing, owned by the audio thread once prepared.
     MidSideStrip strip;
+    /// Active and requested slope, and the fades between them, owned by the audio thread.
+    plugin_shared::PhaseSwitch phaseSwitch;
 
     /// Raw Mid gain in dB, owned by the parameter tree, which lives as long as the processor.
     std::atomic<float>& midValue;
@@ -107,6 +111,10 @@ private:
     std::atomic<float>& bypassValue;
     /// Raw band count choice.
     std::atomic<float>& bandCountValue;
+    /// Raw Phase choice.
+    std::atomic<float>& phaseValue;
+    /// Raw Slope choice.
+    std::atomic<float>& slopeValue;
     /// Raw crossover frequencies in Hz.
     std::array<std::reference_wrapper<std::atomic<float>>, CROSSOVER_COUNT> crossoverValues;
     /// Raw band Mid trims in dB.

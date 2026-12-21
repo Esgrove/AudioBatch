@@ -86,12 +86,14 @@ TEST(State, SoundHoldsEveryParameterExceptListenAndBypass)
         SCOPED_TRACE(parameterId.toStdString());
         EXPECT_EQ(sound.contains(parameterId), parameterId != LISTEN_ID && parameterId != BYPASS_ID);
     }
-    for (const auto* parameterId : {BAND_COUNT_ID, PAN_LAW_ID, SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID}) {
+    for (const auto* parameterId :
+         {BAND_COUNT_ID, PAN_LAW_ID, SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID, PHASE_ID, SLOPE_ID})
+    {
         EXPECT_TRUE(sound.contains(parameterId)) << parameterId;
     }
 }
 
-/// Switching between A and B recalls each slot's sound, including the band count and the Pan law,
+/// Switching between A and B recalls each slot's sound, including the band count, the Pan law, Phase, and Slope,
 /// keeps Listen and Bypass, and undo returns to the previous slot.
 TEST(State, ComparisonSlotsRecallSoundsButNotAuditionControls)
 {
@@ -103,6 +105,8 @@ TEST(State, ComparisonSlotsRecallSoundsButNotAuditionControls)
     const float midB = valueOf(processor, MID_ID);
     setValue(processor, BAND_COUNT_ID, 2.0F);
     setValue(processor, PAN_LAW_ID, static_cast<float>(PanLaw::balance));
+    setValue(processor, PHASE_ID, 0.0F);
+    setValue(processor, SLOPE_ID, 1.0F);
     setValue(processor, LISTEN_ID, static_cast<float>(Listen::side));
     setValue(processor, BYPASS_ID, 1.0F);
 
@@ -110,6 +114,8 @@ TEST(State, ComparisonSlotsRecallSoundsButNotAuditionControls)
     EXPECT_TRUE(juce::exactlyEqual(valueOf(processor, MID_ID), midA));
     EXPECT_FLOAT_EQ(valueOf(processor, BAND_COUNT_ID), 0.0F);
     EXPECT_FLOAT_EQ(valueOf(processor, PAN_LAW_ID), static_cast<float>(PanLaw::transfer));
+    EXPECT_FLOAT_EQ(valueOf(processor, PHASE_ID), 1.0F);
+    EXPECT_FLOAT_EQ(valueOf(processor, SLOPE_ID), 0.0F);
     EXPECT_FLOAT_EQ(valueOf(processor, LISTEN_ID), static_cast<float>(Listen::side));
     EXPECT_FLOAT_EQ(valueOf(processor, BYPASS_ID), 1.0F);
 
@@ -118,6 +124,39 @@ TEST(State, ComparisonSlotsRecallSoundsButNotAuditionControls)
     EXPECT_TRUE(juce::exactlyEqual(valueOf(processor, MID_ID), midB));
     EXPECT_FLOAT_EQ(valueOf(processor, BAND_COUNT_ID), 2.0F);
     EXPECT_FLOAT_EQ(valueOf(processor, PAN_LAW_ID), static_cast<float>(PanLaw::balance));
+    EXPECT_FLOAT_EQ(valueOf(processor, PHASE_ID), 0.0F);
+    EXPECT_FLOAT_EQ(valueOf(processor, SLOPE_ID), 1.0F);
+}
+
+/// Version-1 sounds, saved before Phase and Slope existed, load with Minimum phase and 24 dB/oct,
+/// the processing they were made with. A version-2 sound must carry both, and a version-1 sound neither.
+TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
+{
+    MSControlProcessor processor;
+    const auto& schema = msControlSoundSchema();
+    const auto& parameters = processor.getParameters();
+    auto sound = processor.getSoundSnapshot();
+    sound.at(PHASE_ID) = 0.0F;
+    sound.at(SLOPE_ID) = 1.0F;
+    sound.at(SIDE_ID) = 3.0F;
+    const auto xml = plugin_shared::processingStateToXml(schema, sound);
+    ASSERT_NE(xml, nullptr);
+    EXPECT_EQ(xml->getIntAttribute("version"), 2);
+    for (const auto* parameterId : {PHASE_ID, SLOPE_ID}) {
+        xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
+    }
+    xml->setAttribute("version", 1);
+    const auto parsed = plugin_shared::processingStateFromXml(schema, *xml, parameters);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(PHASE_ID), 1.0F));
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(SLOPE_ID), 0.0F));
+    EXPECT_TRUE(juce::exactlyEqual(parsed->at(SIDE_ID), 3.0F));
+
+    xml->setAttribute("version", 2);
+    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *xml, parameters).has_value());
+    const auto withPhase = plugin_shared::processingStateToXml(schema, sound);
+    withPhase->setAttribute("version", 1);
+    EXPECT_FALSE(plugin_shared::processingStateFromXml(schema, *withPhase, parameters).has_value());
 }
 
 /// Loading a sound records one undo step, which undo and redo apply as a whole.

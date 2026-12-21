@@ -26,6 +26,8 @@ struct ExpectedParameter final {
     float defaultValue {0.0F};
     /// Whether hosts may automate the parameter.
     bool automatable {true};
+    /// Version hint that hosts recognise the parameter by.
+    int versionHint {PARAMETER_VERSION};
 };
 
 /// Largest difference between a declared and a stored plain value that the range's step snapping causes.
@@ -57,6 +59,22 @@ std::vector<ExpectedParameter> expectedParameters()
     expected.push_back({.id = OUTPUT_GAIN_ID, .minimum = -24.0F, .maximum = 12.0F, .defaultValue = 0.0F});
     expected.push_back({.id = LISTEN_ID, .minimum = 0.0F, .maximum = 3.0F, .defaultValue = 0.0F});
     expected.push_back({.id = BYPASS_ID, .minimum = 0.0F, .maximum = 1.0F, .defaultValue = 0.0F});
+    expected.push_back(
+        {.id = PHASE_ID,
+         .minimum = 0.0F,
+         .maximum = 1.0F,
+         .defaultValue = 1.0F,
+         .automatable = false,
+         .versionHint = PHASE_PARAMETER_VERSION}
+    );
+    expected.push_back(
+        {.id = SLOPE_ID,
+         .minimum = 0.0F,
+         .maximum = 1.0F,
+         .defaultValue = 0.0F,
+         .automatable = false,
+         .versionHint = PHASE_PARAMETER_VERSION}
+    );
     return expected;
 }
 
@@ -83,7 +101,7 @@ TEST(Parameters, LayoutKeepsItsIdsOrderRangesAndDefaults)
         ASSERT_NE(ranged, nullptr);
         EXPECT_NE(dynamic_cast<const FiniteParameter*>(ranged), nullptr);
         EXPECT_EQ(ranged->paramID, contract.id);
-        EXPECT_EQ(ranged->getVersionHint(), PARAMETER_VERSION);
+        EXPECT_EQ(ranged->getVersionHint(), contract.versionHint);
         EXPECT_EQ(ranged->isAutomatable(), contract.automatable);
         const auto& range = ranged->getNormalisableRange();
         EXPECT_FLOAT_EQ(range.start, contract.minimum);
@@ -118,6 +136,13 @@ TEST(Parameters, ChoicesShowAndAcceptTheirNames)
     }
     const auto& bands = parameter(processor, BAND_COUNT_ID);
     EXPECT_EQ(bands.getText(bands.convertTo0to1(2.0F), 32), "3");
+    const auto& phase = parameter(processor, PHASE_ID);
+    EXPECT_EQ(phase.getText(0.0F, 32), "Linear");
+    EXPECT_EQ(phase.getText(1.0F, 32), "Minimum");
+    EXPECT_FLOAT_EQ(phase.getValueForText("linear"), 0.0F);
+    const auto& slope = parameter(processor, SLOPE_ID);
+    EXPECT_EQ(slope.getText(0.0F, 32), "24 dB/oct");
+    EXPECT_EQ(slope.getText(1.0F, 32), "48 dB/oct");
 }
 
 /// Every parameter keeps its value when a host sends a non-finite value or text it cannot parse.

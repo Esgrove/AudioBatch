@@ -6,6 +6,8 @@
 #include "dsp/MidSideStrip.h"
 #include "MSControlEditor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/PhaseSwitch.h"
 #include "shared/dsp/StereoMoments.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
@@ -108,6 +110,8 @@ MSControlProcessor::MSControlProcessor() :
     listenValue(rawValue(getParameters(), LISTEN_ID)),
     bypassValue(rawValue(getParameters(), BYPASS_ID)),
     bandCountValue(rawValue(getParameters(), BAND_COUNT_ID)),
+    phaseValue(rawValue(getParameters(), PHASE_ID)),
+    slopeValue(rawValue(getParameters(), SLOPE_ID)),
     crossoverValues({
         std::ref(rawValue(getParameters(), crossoverParameterId(0).toRawUTF8())),
         std::ref(rawValue(getParameters(), crossoverParameterId(1).toRawUTF8())),
@@ -191,6 +195,12 @@ void MSControlProcessor::prepareToPlay(const double sampleRate, int /*maximumBlo
     inputChannels = getMainBusNumInputChannels();
     momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
     meteredPreviousBlock = false;
+    phaseSwitch.prepare(
+        sampleRate,
+        plugin_shared::PhaseMode::minimum,
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
+    strip.setSlope(phaseSwitch.getActiveSlope());
     strip.setTargets(currentTargets(isOn(bypassValue)));
     strip.prepare(sampleRate);
     setLatencySamples(0);
@@ -212,10 +222,17 @@ void MSControlProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, 
 /// Releases nothing, since preparation allocates no buffers.
 void MSControlProcessor::releaseResources() {}
 
-/// Jumps every control to its current value when the host resets the processing, such as after a seek.
+/// Jumps every control to its current value, and completes a pending slope change without a fade,
+/// when the host resets the processing, such as after a seek.
 void MSControlProcessor::reset()
 {
     meteredPreviousBlock = false;
+    phaseSwitch.request(
+        plugin_shared::PhaseMode::minimum,
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
+    phaseSwitch.settle();
+    strip.setSlope(phaseSwitch.getActiveSlope());
     strip.setTargets(currentTargets(isOn(bypassValue)));
     strip.reset();
 }
@@ -308,11 +325,30 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
 /// Hands the current parameters to the strip and processes the block in place.
 /// Every control change glides from the block's first sample,
 /// so real-time and offline rendering, and any split of the host blocks, give the same output.
+/// A Slope change fades the output out, switches the crossovers while it is silent, and fades the input back in,
+/// because the slopes do not share filter states.
 void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool bypassed) noexcept
 {
     const juce::ScopedNoDenormals noDenormals;
     strip.setTargets(currentTargets(bypassed));
-    strip.process(buffer, inputChannels);
+    phaseSwitch.request(
+        plugin_shared::PhaseMode::minimum,
+        plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
+    );
+    const int channels = buffer.getNumChannels();
+    const int samples = buffer.getNumSamples();
+    int done = 0;
+    while (done < samples) {
+        const int length = phaseSwitch.beginSegment(samples - done);
+        juce::AudioBuffer<float> segment(buffer.getArrayOfWritePointers(), channels, done, length);
+        phaseSwitch.fadeInput(segment, inputChannels, 0, length);
+        strip.process(segment, inputChannels);
+        phaseSwitch.fadeOutput(segment, channels, 0, length);
+        done += length;
+        if (phaseSwitch.advance(length)) {
+            switchPath();
+        }
+    }
     if (meteringEnabled.load(std::memory_order_relaxed)) {
         meterOutput(buffer);
     } else {
@@ -353,6 +389,14 @@ void MSControlProcessor::meterOutput(const juce::AudioBuffer<float>& buffer) noe
                                 : plugin_shared::StereoReading {.correlation = unavailable, .width = unavailable};
     outputCorrelation.store(reading.correlation, std::memory_order_relaxed);
     outputWidth.store(reading.width, std::memory_order_relaxed);
+}
+
+/// Switches the crossovers to the active slope while the output is silent between the fades of a switch,
+/// and clears the filter history, so the new crossovers start from the faded-in input.
+void MSControlProcessor::switchPath() noexcept
+{
+    strip.setSlope(phaseSwitch.getActiveSlope());
+    strip.reset();
 }
 }  // namespace esgrove::ms_control
 

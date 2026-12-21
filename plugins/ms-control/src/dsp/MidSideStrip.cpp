@@ -332,6 +332,20 @@ void MidSideStrip::reset() noexcept
     }
 }
 
+/// Selects the slope of the crossovers, redesigns them, and clears the splitters,
+/// because the slopes do not share filter states.
+/// The caller changes the slope only while the output is silent, between the fades of a switch.
+void MidSideStrip::setSlope(const plugin_shared::CrossoverSlope newSlope) noexcept
+{
+    slope = newSlope;
+    for (auto* splitters : {&twoBandSplitters, &threeBandSplitters}) {
+        for (auto& splitter : *splitters) {
+            splitter.reset();
+        }
+    }
+    designCrossovers(designedCrossovers);
+}
+
 /// Starts gliding every control to its new target from the next processed sample.
 /// An unchanged target keeps its glide running, so repeating targets every block never restarts a glide.
 void MidSideStrip::setTargets(const StripTargets& targets) noexcept

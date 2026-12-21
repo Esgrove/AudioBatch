@@ -1,11 +1,13 @@
 /// Tests MS Control's bands against analytical Linkwitz-Riley responses,
 /// derived independently from the analog Butterworth prototypes through the prewarped bilinear transform:
-/// the band sums, the band trims of Mid, Side, and Width, the crossover ordering, recovery per band,
-/// trims that the band count leaves out, and continuous topology changes.
+/// the band sums of both slopes, the band trims of Mid, Side, and Width, faded slope changes, the crossover ordering,
+/// recovery per band, trims that the band count leaves out, and continuous topology changes.
 
 #include "dsp/MidSideStrip.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/PhaseSwitch.h"
 #include "shared/ParameterSupport.h"
 #include "tests/TestSignals.h"
 
@@ -42,30 +44,47 @@ constexpr CrossoverValues TEST_CROSSOVERS {300.0F, 4000.0F};
 /// A complex response at one normalized angular frequency.
 using Response = std::complex<double>;
 
-/// The second-order analog Butterworth prototypes of one crossover at a digital frequency,
-/// through the bilinear transform with the crossover frequency prewarped.
+/// The Linkwitz-Riley responses of one crossover at a digital frequency,
+/// from the analog Butterworth prototypes through the bilinear transform with the crossover frequency prewarped.
 struct CrossoverResponse final {
-    /// Fourth-order Linkwitz-Riley lowpass, the squared Butterworth lowpass.
+    /// Linkwitz-Riley lowpass, the squared Butterworth lowpass.
     Response lowpass;
-    /// Fourth-order Linkwitz-Riley highpass, the squared Butterworth highpass.
+    /// Linkwitz-Riley highpass, the squared Butterworth highpass.
     Response highpass;
-    /// Second-order allpass that the lowpass and highpass sum to.
+    /// Allpass that the lowpass and highpass sum to, the Butterworth denominator mirrored over its own.
     Response allpass;
 };
 
 /// Evaluates one crossover's analytical responses at a normalized angular frequency.
-CrossoverResponse crossoverResponse(const double crossover, const double angularFrequency)
+/// The 24 dB/oct slope squares the second-order Butterworth filter, with poles at damping sqrt(2),
+/// and the 48 dB/oct slope squares the fourth-order one, with section dampings 2 sin(pi / 8) and 2 sin(3 pi / 8).
+CrossoverResponse crossoverResponse(
+    const double crossover,
+    const double angularFrequency,
+    const plugin_shared::CrossoverSlope slope = plugin_shared::CrossoverSlope::decibels24
+)
 {
     const auto inverse = std::polar(1.0, -angularFrequency);
     const auto normalized
         = (1.0 - inverse) / ((1.0 + inverse) * std::tan(std::numbers::pi * crossover / TEST_SAMPLE_RATE));
-    const auto denominator = normalized * normalized + std::numbers::sqrt2 * normalized + 1.0;
+    const auto section
+        = [&normalized](const double damping) { return normalized * normalized + damping * normalized + 1.0; };
+    Response denominator = section(std::numbers::sqrt2);
+    Response mirrored = section(-std::numbers::sqrt2);
+    Response highpassNumerator = normalized * normalized;
+    if (slope == plugin_shared::CrossoverSlope::decibels48) {
+        const double inner = 2.0 * std::sin(std::numbers::pi / 8.0);
+        const double outer = 2.0 * std::sin(3.0 * std::numbers::pi / 8.0);
+        denominator = section(inner) * section(outer);
+        mirrored = section(-inner) * section(-outer);
+        highpassNumerator *= highpassNumerator;
+    }
     const auto lowpass = 1.0 / denominator;
-    const auto highpass = normalized * normalized / denominator;
+    const auto highpass = highpassNumerator / denominator;
     return {
         .lowpass = lowpass * lowpass,
         .highpass = highpass * highpass,
-        .allpass = (normalized * normalized - std::numbers::sqrt2 * normalized + 1.0) / denominator,
+        .allpass = mirrored / denominator,
     };
 }
 
@@ -97,13 +116,17 @@ struct MidSideResponses final {
     std::vector<double> sideToMid;
 };
 
-/// Measures the Mid and Side impulse responses of a settled strip with the given targets.
-MidSideResponses measureResponses(const StripTargets& targets)
+/// Measures the Mid and Side impulse responses of a settled strip with the given targets and crossover slope.
+MidSideResponses measureResponses(
+    const StripTargets& targets,
+    const plugin_shared::CrossoverSlope slope = plugin_shared::CrossoverSlope::decibels24
+)
 {
     MidSideResponses responses;
     for (const bool sideImpulse : {false, true}) {
         MidSideStrip strip;
         strip.setTargets(targets);
+        strip.setSlope(slope);
         strip.prepare(TEST_SAMPLE_RATE);
         juce::AudioBuffer<float> buffer(2, IMPULSE_SAMPLES);
         buffer.clear();
@@ -137,11 +160,14 @@ void expectResponse(const std::vector<double>& impulseResponse, const std::funct
 }
 
 /// Returns the analytical responses of both test crossovers at a normalized angular frequency.
-std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(const double angularFrequency)
+std::pair<CrossoverResponse, CrossoverResponse> testCrossovers(
+    const double angularFrequency,
+    const plugin_shared::CrossoverSlope slope = plugin_shared::CrossoverSlope::decibels24
+)
 {
     return {
-        crossoverResponse(TEST_CROSSOVERS[0], angularFrequency),
-        crossoverResponse(TEST_CROSSOVERS[1], angularFrequency),
+        crossoverResponse(TEST_CROSSOVERS[0], angularFrequency, slope),
+        crossoverResponse(TEST_CROSSOVERS[1], angularFrequency, slope),
     };
 }
 
@@ -403,4 +429,77 @@ TEST(Bands, ProcessorAppliesBandParameters)
     EXPECT_LT(render(50.0), 0.01F);
     EXPECT_NEAR(render(8000.0), 0.5F / std::numbers::sqrt2_v<float>, 0.01F);
 }
+/// The 48 dB/oct slope squares fourth-order Butterworth filters:
+/// band trims weight the analytical eighth-order bands, and neutral bands sum to the fourth-order allpasses.
+TEST(Bands, SteeperSlopeWeightsTheAnalyticalEighthOrderBands)
+{
+    constexpr auto slope = plugin_shared::CrossoverSlope::decibels48;
+    constexpr BandValues midTrims {0.5F, 2.0F, 0.25F};
+    const auto responses
+        = measureResponses({.crossovers = TEST_CROSSOVERS, .bandMidGains = midTrims, .bandCount = 3}, slope);
+    expectResponse(responses.mid, [&midTrims](const double angularFrequency) {
+        const auto [low, high] = testCrossovers(angularFrequency, slope);
+        return static_cast<double>(midTrims[0]) * high.allpass * low.lowpass
+            + static_cast<double>(midTrims[1]) * high.lowpass * low.highpass
+            + static_cast<double>(midTrims[2]) * high.highpass * low.highpass;
+    });
+    expectResponse(responses.side, [](const double angularFrequency) {
+        const auto [low, high] = testCrossovers(angularFrequency, slope);
+        return low.allpass * high.allpass;
+    });
+}
+
+/// Changing Slope fades the output out, switches the crossovers while it is silent, and fades the input back in,
+/// so the output never steps, the latency stays zero, and the output settles to that of the new slope.
+TEST(Bands, ProcessorSlopeChangesFadeThroughSilence)
+{
+    constexpr int blockSize {256};
+    constexpr int switchBlock {16};
+    constexpr int blocks {48};
+    constexpr int fadeSamples {static_cast<int>(plugin_shared::PHASE_SWITCH_FADE_SECONDS * TEST_SAMPLE_RATE)};
+    constexpr int switchSample {switchBlock * blockSize};
+    const auto signal = [] {
+        juce::AudioBuffer<float> buffer(2, blockSize * blocks);
+        for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+            const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * 1000.0 / TEST_SAMPLE_RATE;
+            buffer.setSample(0, sample, static_cast<float>(0.5 * std::sin(phase)));
+            buffer.setSample(1, sample, static_cast<float>(0.25 * std::cos(phase)));
+        }
+        return buffer;
+    }();
+    const auto render = [&signal](const bool switchSlope, const float initialSlope) {
+        MSControlProcessor processor;
+        auto* bands = processor.getParameters().getParameter(BAND_COUNT_ID);
+        bands->setValueNotifyingHost(bands->convertTo0to1(2.0F));
+        auto* slope = processor.getParameters().getParameter(SLOPE_ID);
+        slope->setValueNotifyingHost(initialSlope);
+        processor.prepareToPlay(TEST_SAMPLE_RATE, blockSize);
+        auto output = signal;
+        juce::MidiBuffer midi;
+        for (int block = 0; block < blocks; ++block) {
+            if (switchSlope && block == switchBlock) {
+                slope->setValueNotifyingHost(1.0F);
+            }
+            juce::AudioBuffer<float> view(output.getArrayOfWritePointers(), 2, block * blockSize, blockSize);
+            processor.processBlock(view, midi);
+            EXPECT_EQ(processor.getLatencySamples(), 0);
+        }
+        return output;
+    };
+    auto switched = render(true, 0.0F);
+    const auto steeper = render(false, 1.0F);
+    // The steps are compared around the switch, away from the start of the crossovers from silence.
+    const juce::AudioBuffer<float> aroundSwitch(
+        switched.getArrayOfWritePointers(), 2, switchSample - blockSize, 4 * fadeSamples
+    );
+    EXPECT_LT(largestStep(aroundSwitch), largestStep(signal) + 0.01F);
+    EXPECT_LT(switched.getMagnitude(switchSample + fadeSamples - 2, 4), 0.01F);
+    constexpr int settled {switchSample + 2 * fadeSamples + 2048};
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = settled; sample < switched.getNumSamples(); ++sample) {
+            EXPECT_NEAR(switched.getSample(channel, sample), steeper.getSample(channel, sample), 1.0e-5F);
+        }
+    }
+}
+
 }  // namespace esgrove::ms_control::test

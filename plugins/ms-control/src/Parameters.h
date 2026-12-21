@@ -16,11 +16,15 @@
 namespace esgrove::ms_control
 {
 using plugin_shared::FiniteParameter;
+using plugin_shared::PHASE_ID;
 using plugin_shared::plainValue;
+using plugin_shared::SLOPE_ID;
 
 /// Version hint of every parameter of the first version.
 /// Hosts use it to recognise parameters across plugin versions, so later additions use the next hint.
 constexpr int PARAMETER_VERSION {1};
+/// Version hint of the Phase and Slope parameters.
+constexpr int PHASE_PARAMETER_VERSION {2};
 
 /// Highest number of bands.
 constexpr std::size_t MAX_BANDS {3};
