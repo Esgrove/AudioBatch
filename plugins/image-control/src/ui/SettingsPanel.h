@@ -5,7 +5,7 @@
 
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/RadioChoice.h"
-#include "shared/ui/ThemePreference.h"
+#include "shared/ui/SettingsControls.h"
 #include "ui/KeyboardShortcutsPanel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -16,11 +16,7 @@ namespace esgrove::image_control
 {
 /// Groups appearance, stereo display mapping, correlation, and display behavior without sound parameters.
 /// The caller owns the message-thread editor state for the lifetime of the panel.
-class SettingsPanel final :
-    public juce::Component,
-    private juce::FocusChangeListener,
-    private juce::ValueTree::Listener,
-    private plugin_shared::ThemeListener
+class SettingsPanel final : public juce::Component, private juce::FocusChangeListener, private juce::ValueTree::Listener
 {
 public:
     explicit SettingsPanel(juce::ValueTree& editorState, std::optional<int> maximumHeight = std::nullopt);
@@ -50,16 +46,14 @@ private:
     void globalFocusChanged(juce::Component* focusedComponent) override;
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
-    void themeChanged() override;
-
     /// Processor-owned message-thread settings tree, which outlives the panel and its bound controls.
     juce::ValueTree& state;
-    /// The theme preference of this loaded plugin, which the Theme choice selects and follows.
-    juce::SharedResourcePointer<plugin_shared::ThemePreference> themePreference;
     /// Content must outlive the non-owning viewport, and controls detach before both are destroyed.
     juce::Component content;
     /// Scrollable viewport containing the preference controls.
     juce::Viewport viewport;
+    /// Theme, editor scale, and meter range, which MS Control's settings show too. A child of the content.
+    plugin_shared::InterfaceSettings interfaceSettings;
 
     /// Appearance section heading.
     juce::Label appearanceLabel;
@@ -73,18 +67,12 @@ private:
     juce::Label correlationLabel;
     /// Display behavior section heading.
     juce::Label displayLabel;
-    /// Editor scale choice caption.
-    juce::Label editorScaleLabel;
     /// Frequency-scale choice caption.
     juce::Label frequencyLabel;
     /// History span choice caption.
     juce::Label historySpanLabel;
     /// History traces choice caption.
     juce::Label historyTracesLabel;
-    /// Meter range choices caption.
-    juce::Label meterRangeLabel;
-    /// Word between the two meter range choices.
-    juce::Label meterRangeToLabel;
     /// Pan-edge slider caption.
     juce::Label panEdgeLabel;
     /// Pan-midpoint slider caption.
@@ -95,17 +83,9 @@ private:
     juce::Label renderingLabel;
     /// Stereo-position section heading.
     juce::Label stereoPositionLabel;
-    /// Theme choice caption.
-    juce::Label themeLabel;
-    /// Selects the level at the top of the peak meters.
-    juce::ComboBox meterMaxChoice;
-    /// Selects the level at the bottom of the peak meters.
-    juce::ComboBox meterMinChoice;
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
 
-    /// Selects the editor scale, one choice per entry of EDITOR_SCALES.
-    plugin_shared::RadioChoice editorScaleChoice {{"100%", "125%", "150%", "200%"}};
     /// Selects frequency or phase-coherence colours.
     plugin_shared::RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
     /// Selects logarithmic or mel frequency spacing.
@@ -114,9 +94,6 @@ private:
     plugin_shared::RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
     /// Selects particles or solid-layer rendering.
     plugin_shared::RadioChoice renderingChoice {{"Particles", "Solid layers"}};
-
-    /// Selects the dark or the light theme of every editor of both plugins, one choice per entry of THEME_CHOICES.
-    plugin_shared::RadioChoice themeChoice {{"Dark", "Light"}};
 
     /// Spectrogram contrast slider.
     plugin_shared::ControlSlider contrastSlider;

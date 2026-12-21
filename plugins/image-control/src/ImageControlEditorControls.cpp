@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
 
 #include <array>
@@ -79,32 +80,7 @@ void ImageControlEditor::configureHeaderIcons()
     settingsButton.setTitle("Display settings");
     settingsButton.setDescription("Open display settings and controls help");
     settingsButton.setWantsKeyboardFocus(true);
-    juce::Path gear;
-    constexpr int gearPoints {32};
-    for (int point = 0; point < gearPoints; ++point) {
-        const float angle
-            = static_cast<float>(point) * juce::MathConstants<float>::twoPi / static_cast<float>(gearPoints);
-        const float radius = point % 4 < 2 ? 8.0F : 6.5F;
-        const auto position = juce::Point<float>(10.0F, 10.0F).getPointOnCircumference(radius, angle);
-        if (point == 0) {
-            gear.startNewSubPath(position);
-        } else {
-            gear.lineTo(position);
-        }
-    }
-    gear.closeSubPath();
-    constexpr float gearHoleInset {7.0F};
-    constexpr float gearHoleDiameter {6.0F};
-    gear.addEllipse(gearHoleInset, gearHoleInset, gearHoleDiameter, gearHoleDiameter);
-    juce::DrawablePath settingsIcon;
-    settingsIcon.setPath(gear);
-    settingsIcon.setFill(juce::Colours::transparentBlack);
-    settingsIcon.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
-    settingsIcon.setStrokeThickness(ICON_STROKE_WIDTH);
-    settingsButton.setImages(&settingsIcon);
-    settingsButton.setEdgeIndent(4);
-    settingsButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
-    settingsButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
+    plugin_shared::configureSettingsButton(settingsButton);
     undoButton.setComponentID("processing-undo");
     undoButton.setTitle("Undo processing edit");
     undoButton.setDescription("Undo processing edit");

@@ -5,6 +5,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/SettingsControls.h"
 #include "ui/SettingsPanel.h"
 
 #include <algorithm>
@@ -12,52 +13,6 @@
 
 namespace esgrove::image_control
 {
-namespace
-{
-/// Keeps the opening Settings button available as a release-driven close action while the callout is modal.
-/// A desktop callout draws at the editor content's scale, so it matches the content inside a scaled plugin window.
-class SettingsCallout final : public juce::CallOutBox
-{
-public:
-    /// Retains only safe component observers, while the editor owns both this callout and its content.
-    /// A desktop callout names the opener as its associated component, so the opener's window owns it.
-    SettingsCallout(
-        juce::Component& content,
-        juce::Component& target,
-        juce::Component& editor,
-        const plugin_shared::OverlayPlacement placement
-    ) :
-        CallOutBox(content, target, placement == plugin_shared::OverlayPlacement::child ? &editor : nullptr),
-        button(&target),
-        owner(&editor)
-    {
-        setComponentID("display-settings-callout");
-    }
-
-    /// Lets only the opener complete its ordinary release-driven toggle while all other controls remain modal-blocked.
-    bool canModalEventBeSentToComponent(const juce::Component* target) override
-    {
-        return button != nullptr && (target == button.getComponent() || button->isParentOf(target));
-    }
-
-    /// Matches a desktop callout's scale to the editor's, and leaves a child callout to its parent.
-    [[nodiscard]] float getDesktopScaleFactor() const override
-    {
-        if (isOnDesktop() && owner != nullptr) {
-            return plugin_shared::desktopScaleMatching(*this, *owner)
-                * juce::Desktop::getInstance().getGlobalScaleFactor();
-        }
-        return CallOutBox::getDesktopScaleFactor();
-    }
-
-private:
-    /// Editor-owned opener, which can disappear during plugin teardown.
-    juce::Component::SafePointer<juce::Component> button;
-    /// The editor that owns this callout, whose scale a desktop callout follows.
-    juce::Component::SafePointer<juce::Component> owner;
-};
-}  // namespace
-
 /// Fits natural settings content below its actual anchor, reserving the native callout's border on both edges.
 int ImageControlEditor::settingsPanelHeight() const
 {
@@ -91,7 +46,9 @@ void ImageControlEditor::openSettings()
     const juce::Component::SafePointer<ImageControlEditor> safeThis(this);
     const auto placement
         = getPeer() != nullptr ? plugin_shared::OVERLAY_PLACEMENT : plugin_shared::OverlayPlacement::child;
-    settingsCallout = std::make_unique<SettingsCallout>(*settingsPanel, settingsButton, content, placement);
+    settingsCallout = std::make_unique<plugin_shared::SettingsCallout>(
+        *settingsPanel, settingsButton, content, placement, "display-settings-callout"
+    );
     // A desktop callout has no parent to inherit the editor's look and feel from,
     // and JUCE's default scheme would draw its controls in other colours.
     settingsCallout->setLookAndFeel(&lookAndFeel);

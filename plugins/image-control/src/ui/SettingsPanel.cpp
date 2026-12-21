@@ -5,12 +5,9 @@
 #include "BuildInfo.h"
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
 
 #include <algorithm>
 #include <array>
@@ -24,87 +21,18 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Preferred width before the caller bounds the visible height.
-constexpr int PANEL_WIDTH {390};
-/// Insets and compact row sizes keep the complete settings comfortably readable.
-constexpr int MARGIN {12};
-constexpr int ROW_HEIGHT {28};
+/// Space above the first section, in pixels.
 constexpr int TOP_INSET {4};
-constexpr int SECTION_HEIGHT {24};
-constexpr int SECTION_TOP_GAP {12};
-constexpr int SECTION_BOTTOM_GAP {8};
+/// Height of the caption above a slider, in pixels.
 constexpr int SLIDER_LABEL_HEIGHT {18};
-constexpr int FOOTER_GAP {8};
-/// The build information footer is a single short line of secondary text.
-constexpr int BUILD_INFO_HEIGHT {16};
-constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Value boxes leave enough room for the explicit units.
 constexpr int VALUE_BOX_WIDTH {76};
 constexpr int VALUE_BOX_HEIGHT {22};
-/// Choice captions align while preserving space for both full option names.
-constexpr int CHOICE_LABEL_WIDTH {112};
-/// Room for the word between the two meter range choices.
-constexpr int METER_RANGE_TO_WIDTH {28};
-/// Display typography follows the ordinary editor controls.
-constexpr float LABEL_FONT_HEIGHT {14.0F};
-constexpr float SECTION_FONT_HEIGHT {18.0F};
 /// Settings use their persisted precision rather than arbitrary keyboard-only increments.
 constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
 /// History trace selections in the order of the History shows options.
 constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
-/// Themes in the order of the Theme options.
-constexpr std::array THEME_CHOICES {plugin_shared::Theme::dark, plugin_shared::Theme::light};
-
-/// Gives a control a stable automation-test identity and a complete accessible name.
-void identifyControl(juce::Component& control, const juce::String& identifier, const juce::String& title)
-{
-    control.setComponentID(identifier);
-    control.setName(title);
-    control.setTitle(title);
-    control.setHasFocusOutline(true);
-}
-
-/// Returns the text of one end of the meter range, signed above 0 dBFS, such as "+6 dB" or "-48 dB".
-juce::String meterEndText(const int decibels)
-{
-    return (decibels > 0 ? "+" : "") + juce::String(decibels) + " dB";
-}
-
-/// Returns the level a meter range choice has selected, or nothing while it has no selection.
-template<std::size_t Count>
-std::optional<int> selectedMeterEnd(const juce::ComboBox& choice, const std::array<int, Count>& levels)
-{
-    const int selected = choice.getSelectedId();
-    if (selected < 1 || std::cmp_greater(selected, levels.size())) {
-        return std::nullopt;
-    }
-    return levels.at(static_cast<std::size_t>(selected - 1));
-}
-
-/// Selects the item of a meter range choice that shows a level, without writing it back to the settings.
-template<std::size_t Count>
-void selectMeterEnd(juce::ComboBox& choice, const std::array<int, Count>& levels, const int decibels)
-{
-    const auto level = std::ranges::find(levels, decibels);
-    if (level != levels.end()) {
-        choice.setSelectedId(static_cast<int>(std::distance(levels.begin(), level)) + 1, juce::dontSendNotification);
-    }
-}
-
-/// Sets up a readable section heading or slider label without introducing another tab stop.
-void configureLabel(juce::Label& label, const juce::String& text, const bool heading = false)
-{
-    label.setText(text, juce::dontSendNotification);
-    label.setFont(
-        heading ? plugin_shared::textFont(SECTION_FONT_HEIGHT).boldened() : plugin_shared::textFont(LABEL_FONT_HEIGHT)
-    );
-    if (heading) {
-        plugin_shared::setThemedColour(label, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
-    }
-    label.setBorderSize({});
-    label.setJustificationType(heading ? juce::Justification::centredLeft : juce::Justification::bottomLeft);
-}
 
 /// Accepts a finite, full numeric token and at most one matching optional suffix.
 /// Returning the current value prevents malformed edits from silently becoming zero or a partial number.
@@ -116,15 +44,6 @@ double settingValueFromText(const juce::String& text, const juce::String& suffix
     }
     const auto number = token.toStdString();
     return parseFiniteDouble(number, true).value_or(currentValue);
-}
-
-/// Joins the version, build date, and commit into one compact footer line,
-/// such as "v1.0.2 · 2026-12-19 · 1a2b3c4d".
-juce::String buildInfoText()
-{
-    const juce::String separator {juce::CharPointer_UTF8(" \xc2\xb7 ")};
-    return "v" + juce::String(build_info::VERSION) + separator + build_info::BUILD_DATE + separator
-        + build_info::COMMIT;
 }
 
 /// Binds a numeric setting while keeping JUCE's inline text editor strict and unit-aware.
@@ -157,54 +76,50 @@ void configureChoice(plugin_shared::RadioChoice& choice, juce::ValueTree& state,
 }  // namespace
 
 /// Creates message-thread setting bindings and caps the visible height without clipping any controls.
-SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<int> maximumHeight) : state(editorState)
+SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<int> maximumHeight) :
+    state(editorState),
+    interfaceSettings(editorState)
 {
-    identifyControl(*this, "displaySettings", "Display settings");
+    plugin_shared::identifySettingsControl(*this, "displaySettings", "Display settings");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
-    identifyControl(content, "displaySettingsContent", "Display preferences");
-    identifyControl(viewport, "displaySettingsViewport", "Scrollable display settings");
+    plugin_shared::identifySettingsControl(content, "displaySettingsContent", "Display preferences");
+    plugin_shared::identifySettingsControl(viewport, "displaySettingsViewport", "Scrollable display settings");
     viewport.setViewedComponent(&content, false);
     viewport.setScrollBarsShown(true, false);
     viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
     addAndMakeVisible(viewport);
 
-    configureLabel(appearanceLabel, "Appearance", true);
-    configureLabel(stereoPositionLabel, "Stereo position", true);
-    configureLabel(correlationLabel, "Correlation", true);
-    configureLabel(displayLabel, "Display behavior", true);
-    identifyControl(appearanceLabel, "displayAppearanceSection", "Spectrogram appearance");
-    identifyControl(stereoPositionLabel, "displayStereoPositionSection", "Stereo position display mapping");
-    identifyControl(correlationLabel, "displayCorrelationSection", "Correlation display");
-    identifyControl(displayLabel, "displayBehaviorSection", "Display behavior");
-    configureLabel(persistenceLabel, "Persistence");
-    configureLabel(contrastLabel, "Contrast");
-    configureLabel(panMidpointLabel, "Midpoint (50%)");
-    configureLabel(panEdgeLabel, "Edge (99%)");
-    configureLabel(colourLabel, "Colour");
-    configureLabel(frequencyLabel, "Frequency scale");
-    configureLabel(renderingLabel, "Rendering");
-    configureLabel(editorScaleLabel, "Editor scale");
-    configureLabel(themeLabel, "Theme");
-    configureLabel(historySpanLabel, "History span");
-    configureLabel(historyTracesLabel, "History shows");
-    configureLabel(meterRangeLabel, "Meter range");
-    configureLabel(meterRangeToLabel, "to");
-    // Choice captions share their row with the choice, so they centre on it like the option text.
-    for (auto* label :
-         {
-             &colourLabel,
-             &frequencyLabel,
-             &renderingLabel,
-             &historySpanLabel,
-             &historyTracesLabel,
-             &editorScaleLabel,
-             &themeLabel,
-             &meterRangeLabel,
-             &meterRangeToLabel,
-         })
-    {
-        label->setJustificationType(juce::Justification::centredLeft);
-    }
+    plugin_shared::configureSettingsLabel(appearanceLabel, "Appearance", plugin_shared::SettingsLabelStyle::heading);
+    plugin_shared::configureSettingsLabel(
+        stereoPositionLabel, "Stereo position", plugin_shared::SettingsLabelStyle::heading
+    );
+    plugin_shared::configureSettingsLabel(correlationLabel, "Correlation", plugin_shared::SettingsLabelStyle::heading);
+    plugin_shared::configureSettingsLabel(displayLabel, "Display behavior", plugin_shared::SettingsLabelStyle::heading);
+    plugin_shared::identifySettingsControl(appearanceLabel, "displayAppearanceSection", "Spectrogram appearance");
+    plugin_shared::identifySettingsControl(
+        stereoPositionLabel, "displayStereoPositionSection", "Stereo position display mapping"
+    );
+    plugin_shared::identifySettingsControl(correlationLabel, "displayCorrelationSection", "Correlation display");
+    plugin_shared::identifySettingsControl(displayLabel, "displayBehaviorSection", "Display behavior");
+    plugin_shared::configureSettingsLabel(
+        persistenceLabel, "Persistence", plugin_shared::SettingsLabelStyle::sliderCaption
+    );
+    plugin_shared::configureSettingsLabel(contrastLabel, "Contrast", plugin_shared::SettingsLabelStyle::sliderCaption);
+    plugin_shared::configureSettingsLabel(
+        panMidpointLabel, "Midpoint (50%)", plugin_shared::SettingsLabelStyle::sliderCaption
+    );
+    plugin_shared::configureSettingsLabel(panEdgeLabel, "Edge (99%)", plugin_shared::SettingsLabelStyle::sliderCaption);
+    plugin_shared::configureSettingsLabel(colourLabel, "Colour", plugin_shared::SettingsLabelStyle::rowCaption);
+    plugin_shared::configureSettingsLabel(
+        frequencyLabel, "Frequency scale", plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configureSettingsLabel(renderingLabel, "Rendering", plugin_shared::SettingsLabelStyle::rowCaption);
+    plugin_shared::configureSettingsLabel(
+        historySpanLabel, "History span", plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configureSettingsLabel(
+        historyTracesLabel, "History shows", plugin_shared::SettingsLabelStyle::rowCaption
+    );
     for (auto* label :
          {
              &appearanceLabel,
@@ -220,10 +135,6 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &renderingLabel,
              &historySpanLabel,
              &historyTracesLabel,
-             &editorScaleLabel,
-             &themeLabel,
-             &meterRangeLabel,
-             &meterRangeToLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -242,7 +153,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         std::pair<juce::ToggleButton*, const char*> {&maximizeSpectrogramButton, MAXIMIZE_SPECTROGRAM_PROPERTY},
     };
     for (const auto& [button, property] : toggles) {
-        identifyControl(*button, property, button->getButtonText());
+        plugin_shared::identifySettingsControl(*button, property, button->getButtonText());
         button->getToggleStateValue().referTo(state.getPropertyAsValue(property, nullptr));
         content.addAndMakeVisible(*button);
     }
@@ -271,9 +182,9 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureChoice(colourChoice, state, PHASE_COLOURS_PROPERTY);
     configureChoice(frequencyChoice, state, MEL_SCALE_PROPERTY);
     configureChoice(renderingChoice, state, SOLID_RENDERING_PROPERTY);
-    identifyControl(colourChoice, PHASE_COLOURS_PROPERTY, "Spectrogram colour");
-    identifyControl(frequencyChoice, MEL_SCALE_PROPERTY, "Spectrogram frequency scale");
-    identifyControl(renderingChoice, SOLID_RENDERING_PROPERTY, "Spectrogram rendering");
+    plugin_shared::identifySettingsControl(colourChoice, PHASE_COLOURS_PROPERTY, "Spectrogram colour");
+    plugin_shared::identifySettingsControl(frequencyChoice, MEL_SCALE_PROPERTY, "Spectrogram frequency scale");
+    plugin_shared::identifySettingsControl(renderingChoice, SOLID_RENDERING_PROPERTY, "Spectrogram rendering");
     colourChoice.setTooltip(
         "Frequency colours run from red bass to blue highs. Phase coherence runs from blue in-phase to red "
         "anti-phase."
@@ -293,74 +204,17 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
             );
         }
     };
-    identifyControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
+    plugin_shared::identifySettingsControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
     historySpanChoice.setTooltip("How many seconds of correlation and width the history graphs show.");
     historyTracesChoice.onChange = [this](const std::size_t index) {
         if (index < HISTORY_TRACE_CHOICES.size()) {
             state.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HISTORY_TRACE_CHOICES.at(index)), nullptr);
         }
     };
-    identifyControl(historyTracesChoice, HISTORY_TRACES_PROPERTY, "History graph readings");
+    plugin_shared::identifySettingsControl(historyTracesChoice, HISTORY_TRACES_PROPERTY, "History graph readings");
     historyTracesChoice.setTooltip("Plot correlation, Side to Mid width, or both in the history graphs.");
-    editorScaleChoice.onChange = [this](const std::size_t index) {
-        if (index < EDITOR_SCALES.size()) {
-            state.setProperty(EDITOR_SCALE_PROPERTY, EDITOR_SCALES.at(index), nullptr);
-        }
-    };
-    identifyControl(editorScaleChoice, EDITOR_SCALE_PROPERTY, "Editor scale");
-    editorScaleChoice.setTooltip(
-        "Scale every control of the editor. The window grows with it, and sound stays unchanged."
-    );
-    themeChoice.onChange = [this](const std::size_t index) {
-        if (index < THEME_CHOICES.size()) {
-            const auto written = themePreference->select(THEME_CHOICES.at(index));
-            juce::ignoreUnused(written);
-        }
-    };
-    identifyControl(themeChoice, "theme", "Theme");
-    themeChoice.setTooltip(
-        "Colours of the editor. Every ImageControl and MS Control editor uses the same theme, "
-        "and the spectrogram plot stays dark."
-    );
-    for (std::size_t index = 0; index < plugin_shared::METER_MIN_DB_CHOICES.size(); ++index) {
-        meterMinChoice.addItem(
-            meterEndText(plugin_shared::METER_MIN_DB_CHOICES.at(index)), static_cast<int>(index) + 1
-        );
-    }
-    for (std::size_t index = 0; index < plugin_shared::METER_MAX_DB_CHOICES.size(); ++index) {
-        meterMaxChoice.addItem(
-            meterEndText(plugin_shared::METER_MAX_DB_CHOICES.at(index)), static_cast<int>(index) + 1
-        );
-    }
-    meterMinChoice.onChange = [this] {
-        if (const auto level = selectedMeterEnd(meterMinChoice, plugin_shared::METER_MIN_DB_CHOICES)) {
-            plugin_shared::storeMeterRange(
-                state, plugin_shared::meterRangeWithMin(plugin_shared::meterRangeSetting(state), *level)
-            );
-        }
-    };
-    meterMaxChoice.onChange = [this] {
-        if (const auto level = selectedMeterEnd(meterMaxChoice, plugin_shared::METER_MAX_DB_CHOICES)) {
-            plugin_shared::storeMeterRange(
-                state, plugin_shared::meterRangeWithMax(plugin_shared::meterRangeSetting(state), *level)
-            );
-        }
-    };
-    identifyControl(meterMinChoice, plugin_shared::METER_MIN_DB_PROPERTY, "Meter range bottom");
-    identifyControl(meterMaxChoice, plugin_shared::METER_MAX_DB_PROPERTY, "Meter range top");
-    meterMinChoice.setTooltip(
-        "Level at the bottom of the Mid and Side peak meters. The top moves up when it would be closer than 12 dB."
-    );
-    meterMaxChoice.setTooltip(
-        "Level at the top of the Mid and Side peak meters. The bottom moves down when it would be closer than 12 dB."
-    );
-    meterRangeToLabel.setJustificationType(juce::Justification::centred);
-    content.addAndMakeVisible(meterMinChoice);
-    content.addAndMakeVisible(meterMaxChoice);
     content.addAndMakeVisible(historySpanChoice);
-    for (auto* choice :
-         {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice, &editorScaleChoice, &themeChoice})
-    {
+    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice}) {
         content.addAndMakeVisible(*choice);
     }
 
@@ -401,10 +255,10 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         DEFAULT_PAN_EDGE_DB,
         "dB"
     );
-    identifyControl(persistenceSlider, PERSISTENCE_PROPERTY, "Shared Persistence");
-    identifyControl(contrastSlider, CONTRAST_PROPERTY, "Spectrogram contrast");
-    identifyControl(panMidpointSlider, PAN_MIDPOINT_PROPERTY, "Display position midpoint (50%)");
-    identifyControl(panEdgeSlider, PAN_EDGE_PROPERTY, "Display position edge (99%)");
+    plugin_shared::identifySettingsControl(persistenceSlider, PERSISTENCE_PROPERTY, "Shared Persistence");
+    plugin_shared::identifySettingsControl(contrastSlider, CONTRAST_PROPERTY, "Spectrogram contrast");
+    plugin_shared::identifySettingsControl(panMidpointSlider, PAN_MIDPOINT_PROPERTY, "Display position midpoint (50%)");
+    plugin_shared::identifySettingsControl(panEdgeSlider, PAN_EDGE_PROPERTY, "Display position edge (99%)");
     persistenceSlider.setTooltip(
         "Particle fade time, correlation trend smoothing, and recent correlation range duration, in seconds."
     );
@@ -434,7 +288,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         }
     };
 
-    identifyControl(resetAppearanceButton, "resetDisplayAppearance", "Reset display appearance");
+    plugin_shared::identifySettingsControl(resetAppearanceButton, "resetDisplayAppearance", "Reset display appearance");
     resetAppearanceButton.setTooltip(
         "Reset colours, frequency scale, rendering, contrast, display position, Persistence, "
         "frame-rate readout, smooth correlation numbers, and history span and readings. "
@@ -443,31 +297,30 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     resetAppearanceButton.onClick = [this] { resetDisplayAppearance(); };
     content.addAndMakeVisible(resetAppearanceButton);
 
-    identifyControl(keyboardShortcutsButton, "showKeyboardShortcuts", "Show keyboard shortcuts");
+    plugin_shared::identifySettingsControl(keyboardShortcutsButton, "showKeyboardShortcuts", "Show keyboard shortcuts");
     keyboardShortcutsButton.setTooltip("Open the keyboard and pointer shortcuts submenu. F1.");
     keyboardShortcutsButton.onClick = [this] { showKeyboardShortcuts(); };
     content.addAndMakeVisible(keyboardShortcutsButton);
 
-    buildInfoLabel.setText(buildInfoText(), juce::dontSendNotification);
-    buildInfoLabel.setFont(plugin_shared::textFont(BUILD_INFO_FONT_HEIGHT));
-    plugin_shared::setThemedColour(buildInfoLabel, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
-    buildInfoLabel.setBorderSize({});
-    buildInfoLabel.setJustificationType(juce::Justification::centredLeft);
-    identifyControl(buildInfoLabel, "buildInfo", "Version, build date, and commit");
-    buildInfoLabel.setHasFocusOutline(false);
+    plugin_shared::configureBuildInfoLabel(
+        buildInfoLabel, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT
+    );
+    content.addAndMakeVisible(interfaceSettings);
     content.addAndMakeVisible(buildInfoLabel);
 
-    identifyControl(backButton, "keyboardShortcutsBack", "Back to Display Settings");
+    plugin_shared::identifySettingsControl(backButton, "keyboardShortcutsBack", "Back to Display Settings");
     backButton.onClick = [this] { showPreferences(); };
     addChildComponent(backButton);
     addChildComponent(shortcutsPanel);
 
     syncChoices();
     state.addListener(this);
-    themePreference->addListener(*this);
     juce::Desktop::getInstance().addFocusChangeListener(this);
-    layoutPreferences(PANEL_WIDTH);
-    setSize(PANEL_WIDTH, std::clamp(maximumHeight.value_or(getNaturalHeight()), 1, getNaturalHeight()));
+    layoutPreferences(plugin_shared::SETTINGS_PANEL_WIDTH);
+    setSize(
+        plugin_shared::SETTINGS_PANEL_WIDTH,
+        std::clamp(maximumHeight.value_or(getNaturalHeight()), 1, getNaturalHeight())
+    );
 }
 
 /// Detaches message-thread listeners before the settings bindings and viewport content are destroyed.
@@ -475,16 +328,11 @@ SettingsPanel::~SettingsPanel()
 {
     juce::Desktop::getInstance().removeFocusChangeListener(this);
     state.removeListener(this);
-    themePreference->removeListener(*this);
     colourChoice.onChange = nullptr;
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
-    meterMinChoice.onChange = nullptr;
-    meterMaxChoice.onChange = nullptr;
     historyTracesChoice.onChange = nullptr;
-    editorScaleChoice.onChange = nullptr;
-    themeChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
     for (auto* slider : {&persistenceSlider, &contrastSlider, &panMidpointSlider, &panEdgeSlider}) {
@@ -496,7 +344,7 @@ SettingsPanel::~SettingsPanel()
 /// so the preferred height always matches the real controls.
 int SettingsPanel::getNaturalHeight() const
 {
-    return buildInfoLabel.getBottom() + MARGIN;
+    return buildInfoLabel.getBottom() + plugin_shared::SETTINGS_MARGIN;
 }
 
 /// Resets display appearance only, leaving sound, links, presets, visibility, layout, and analysis enablement intact.
@@ -588,19 +436,6 @@ void SettingsPanel::syncChoices()
     historyTracesChoice.setSelectedIndex(
         static_cast<std::size_t>(std::distance(HISTORY_TRACE_CHOICES.begin(), traces)), juce::dontSendNotification
     );
-    const auto scale = std::ranges::find(
-        EDITOR_SCALES, plugin_shared::validEditorScale(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)))
-    );
-    editorScaleChoice.setSelectedIndex(
-        static_cast<std::size_t>(std::distance(EDITOR_SCALES.begin(), scale)), juce::dontSendNotification
-    );
-    const auto theme = std::ranges::find(THEME_CHOICES, plugin_shared::activeTheme());
-    themeChoice.setSelectedIndex(
-        static_cast<std::size_t>(std::distance(THEME_CHOICES.begin(), theme)), juce::dontSendNotification
-    );
-    const auto meterRange = plugin_shared::meterRangeSetting(state);
-    selectMeterEnd(meterMinChoice, plugin_shared::METER_MIN_DB_CHOICES, meterRange.minDb);
-    selectMeterEnd(meterMaxChoice, plugin_shared::METER_MAX_DB_CHOICES, meterRange.maxDb);
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
@@ -615,18 +450,10 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
         || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
         || property == juce::Identifier(HISTORY_SECONDS_PROPERTY)
-        || property == juce::Identifier(HISTORY_TRACES_PROPERTY) || property == juce::Identifier(EDITOR_SCALE_PROPERTY)
-        || property == juce::Identifier(plugin_shared::METER_MIN_DB_PROPERTY)
-        || property == juce::Identifier(plugin_shared::METER_MAX_DB_PROPERTY))
+        || property == juce::Identifier(HISTORY_TRACES_PROPERTY))
     {
         syncChoices();
     }
-}
-
-/// Shows the theme another editor or the other plugin selected in the Theme choice.
-void SettingsPanel::themeChanged()
-{
-    syncChoices();
 }
 
 /// Fills the panel background underneath its transparent viewport content.
@@ -644,9 +471,9 @@ void SettingsPanel::resized()
     layoutPreferences(width);
     content.setSize(width, getNaturalHeight());
     if (showingShortcuts) {
-        auto area = getLocalBounds().reduced(MARGIN);
-        backButton.setBounds(area.removeFromTop(ROW_HEIGHT));
-        area.removeFromTop(FOOTER_GAP);
+        auto area = getLocalBounds().reduced(plugin_shared::SETTINGS_MARGIN);
+        backButton.setBounds(area.removeFromTop(plugin_shared::SETTINGS_ROW_HEIGHT));
+        area.removeFromTop(plugin_shared::SETTINGS_FOOTER_GAP);
         shortcutsPanel.setBounds(area);
     }
 }
@@ -656,16 +483,18 @@ void SettingsPanel::layoutPreferences(const int width)
 {
     int nextY = TOP_INSET;
     const auto takeRow = [width, &nextY](const int height) {
-        const juce::Rectangle<int> row(MARGIN, nextY, std::max(1, width - MARGIN * 2), height);
+        const juce::Rectangle<int> row(
+            plugin_shared::SETTINGS_MARGIN, nextY, std::max(1, width - plugin_shared::SETTINGS_MARGIN * 2), height
+        );
         nextY += height;
         return row;
     };
     const auto placeHeading = [&nextY, &takeRow](juce::Label& heading) {
         if (nextY != TOP_INSET) {
-            nextY += SECTION_TOP_GAP;
+            nextY += plugin_shared::SETTINGS_SECTION_TOP_GAP;
         }
-        heading.setBounds(takeRow(SECTION_HEIGHT));
-        nextY += SECTION_BOTTOM_GAP;
+        heading.setBounds(takeRow(plugin_shared::SETTINGS_SECTION_HEIGHT));
+        nextY += plugin_shared::SETTINGS_SECTION_BOTTOM_GAP;
     };
     placeHeading(appearanceLabel);
     for (const auto& [label, choice] :
@@ -675,53 +504,43 @@ void SettingsPanel::layoutPreferences(const int width)
              std::pair<juce::Label*, plugin_shared::RadioChoice*> {&renderingLabel, &renderingChoice},
          })
     {
-        auto row = takeRow(ROW_HEIGHT).reduced(0, 2);
-        label->setBounds(row.removeFromLeft(CHOICE_LABEL_WIDTH));
+        auto row = takeRow(plugin_shared::SETTINGS_ROW_HEIGHT).reduced(0, 2);
+        label->setBounds(row.removeFromLeft(plugin_shared::SETTINGS_CHOICE_LABEL_WIDTH));
         choice->setBounds(row);
     }
     plugin_shared::alignRadioColumns({colourChoice, frequencyChoice, renderingChoice});
     contrastLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
-    contrastSlider.setBounds(takeRow(ROW_HEIGHT));
+    contrastSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     placeHeading(stereoPositionLabel);
     panMidpointLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
-    panMidpointSlider.setBounds(takeRow(ROW_HEIGHT));
+    panMidpointSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     panEdgeLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
-    panEdgeSlider.setBounds(takeRow(ROW_HEIGHT));
+    panEdgeSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     placeHeading(correlationLabel);
-    showBandCorrelationButton.setBounds(takeRow(ROW_HEIGHT));
-    smoothCorrelationReadoutButton.setBounds(takeRow(ROW_HEIGHT));
-    showStereoHistoryButton.setBounds(takeRow(ROW_HEIGHT));
-    auto historyRow = takeRow(ROW_HEIGHT).reduced(0, 2);
-    historySpanLabel.setBounds(historyRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    showBandCorrelationButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    smoothCorrelationReadoutButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    showStereoHistoryButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    auto historyRow = takeRow(plugin_shared::SETTINGS_ROW_HEIGHT).reduced(0, 2);
+    historySpanLabel.setBounds(historyRow.removeFromLeft(plugin_shared::SETTINGS_CHOICE_LABEL_WIDTH));
     historySpanChoice.setBounds(historyRow);
-    auto tracesRow = takeRow(ROW_HEIGHT).reduced(0, 2);
-    historyTracesLabel.setBounds(tracesRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    auto tracesRow = takeRow(plugin_shared::SETTINGS_ROW_HEIGHT).reduced(0, 2);
+    historyTracesLabel.setBounds(tracesRow.removeFromLeft(plugin_shared::SETTINGS_CHOICE_LABEL_WIDTH));
     historyTracesChoice.setBounds(tracesRow);
-    showFullBandPanelButton.setBounds(takeRow(ROW_HEIGHT));
+    showFullBandPanelButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     placeHeading(displayLabel);
-    auto scaleRow = takeRow(ROW_HEIGHT).reduced(0, 2);
-    editorScaleLabel.setBounds(scaleRow.removeFromLeft(CHOICE_LABEL_WIDTH));
-    editorScaleChoice.setBounds(scaleRow);
-    auto themeRow = takeRow(ROW_HEIGHT).reduced(0, 2);
-    themeLabel.setBounds(themeRow.removeFromLeft(CHOICE_LABEL_WIDTH));
-    themeChoice.setBounds(themeRow);
-    auto meterRow = takeRow(ROW_HEIGHT).reduced(0, 2);
-    meterRangeLabel.setBounds(meterRow.removeFromLeft(CHOICE_LABEL_WIDTH));
-    const int meterChoiceWidth = (meterRow.getWidth() - METER_RANGE_TO_WIDTH) / 2;
-    meterMinChoice.setBounds(meterRow.removeFromLeft(meterChoiceWidth));
-    meterRangeToLabel.setBounds(meterRow.removeFromLeft(METER_RANGE_TO_WIDTH));
-    meterMaxChoice.setBounds(meterRow.removeFromLeft(meterChoiceWidth));
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
-    persistenceSlider.setBounds(takeRow(ROW_HEIGHT));
-    maximizeSpectrogramButton.setBounds(takeRow(ROW_HEIGHT));
-    hideSpectrogramButton.setBounds(takeRow(ROW_HEIGHT));
-    bypassRenderingButton.setBounds(takeRow(ROW_HEIGHT));
-    showFpsButton.setBounds(takeRow(ROW_HEIGHT));
-    nextY += FOOTER_GAP;
-    resetAppearanceButton.setBounds(takeRow(ROW_HEIGHT));
-    nextY += FOOTER_GAP;
-    keyboardShortcutsButton.setBounds(takeRow(ROW_HEIGHT));
-    nextY += FOOTER_GAP;
-    buildInfoLabel.setBounds(takeRow(BUILD_INFO_HEIGHT));
+    persistenceSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    maximizeSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    hideSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    bypassRenderingButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    showFpsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    nextY += plugin_shared::SETTINGS_SECTION_TOP_GAP;
+    interfaceSettings.setBounds(takeRow(plugin_shared::INTERFACE_SETTINGS_HEIGHT));
+    nextY += plugin_shared::SETTINGS_FOOTER_GAP;
+    resetAppearanceButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    nextY += plugin_shared::SETTINGS_FOOTER_GAP;
+    keyboardShortcutsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    nextY += plugin_shared::SETTINGS_FOOTER_GAP;
+    buildInfoLabel.setBounds(takeRow(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
 }
 }  // namespace esgrove::image_control
