@@ -616,6 +616,9 @@ if(IMAGE_CONTROL_BUILD_TESTS)
                 direct-active-mono
                 direct-active-stereo
                 direct-transitions
+                direct-minimum-mono
+                direct-minimum-stereo
+                direct-phase-transitions
                 imager-handoff-neutral
                 imager-handoff-active
         )

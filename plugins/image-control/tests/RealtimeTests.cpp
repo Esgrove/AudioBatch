@@ -262,6 +262,50 @@ void runDirect(const std::string_view scenario)
     processor.releaseResources();
 }
 
+/// Exercises active minimum-phase mono or stereo callbacks, or the faded switches between the phase modes and slopes,
+/// including minimum-phase bypass, without marking parameter edits.
+void runPhase(const std::string_view scenario)
+{
+    const bool mono = scenario.ends_with("mono");
+    const bool transitions = scenario == "direct-phase-transitions";
+    ImageControlProcessor processor;
+    const auto layout = mono ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
+    require(
+        processor.setBusesLayout({.inputBuses = {layout}, .outputBuses = {layout}}),
+        "Processor rejected a supported layout"
+    );
+    processor.setNonRealtime(false);
+    processor.setCorrelationEnabled(true);
+    processor.setPeakMeteringEnabled(true);
+    if (!transitions) {
+        setPlain(processor, PHASE_ID, 1.0F);
+    }
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_SIZES.back());
+    activate(processor);
+    juce::AudioBuffer<float> storage(mono ? 1 : 2, BLOCK_SIZES.back());
+    onFreshThread([&] {
+        directPhase(processor, storage);
+        if (transitions) {
+            setPlain(processor, PHASE_ID, 1.0F);
+            directPhase(processor, storage);
+            setPlain(processor, SLOPE_ID, 1.0F);
+            directPhase(processor, storage);
+            setPlain(processor, BYPASS_ID, 1.0F);
+            directPhase(processor, storage);
+            setPlain(processor, BYPASS_ID, 0.0F);
+            directPhase(processor, storage, true);
+            setPlain(processor, PHASE_ID, 0.0F);
+            directPhase(processor, storage);
+        }
+    });
+    require(
+        std::isfinite(processor.getBandCorrelationSnapshot().fullBand.correlation),
+        "Enabled full-band meter did not publish"
+    );
+    require(processor.takeMidSidePeaks().mid > 0.0F, "Enabled Mid peak meter did not publish");
+    processor.releaseResources();
+}
+
 /// Publishes a real-time crossover request and processes its partition without marking the background designer.
 [[clang::noinline]] void processHandoff(
     MultibandImager& imager,
@@ -387,6 +431,12 @@ int run(const std::span<char*> arguments)
             || scenario == "direct-active-stereo" || scenario == "direct-transitions")
         {
             runDirect(scenario);
+        } else if (
+            scenario == "direct-minimum-mono" || scenario == "direct-minimum-stereo"
+            || scenario == "direct-phase-transitions"
+        )
+        {
+            runPhase(scenario);
         } else if (scenario == "imager-handoff-neutral" || scenario == "imager-handoff-active") {
             runHandoff(scenario == "imager-handoff-active");
         } else if (
