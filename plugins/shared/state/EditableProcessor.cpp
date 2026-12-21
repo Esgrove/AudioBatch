@@ -3,6 +3,7 @@
 
 #include "shared/state/EditableProcessor.h"
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/state/PresetLibrary.h"
@@ -150,6 +151,9 @@ EditableProcessor::EditableProcessor(
     });
     comparisonSlots.fill(captureProcessingState(schema, parameters));
     editorState.addListener(this);
+    if (parameters.getParameter(PHASE_ID) != nullptr) {
+        parameters.addParameterListener(PHASE_ID, this);
+    }
 }
 
 /// Cancels queued editor restores and stops listening to the editor settings.
@@ -158,6 +162,7 @@ EditableProcessor::~EditableProcessor()
 {
     cancelPendingUpdate();
     editorState.removeListener(this);
+    parameters.removeParameterListener(PHASE_ID, this);
 }
 
 /// Returns the plugin's sound identity and version history.
@@ -644,6 +649,42 @@ void EditableProcessor::applyPendingEditorState()
 void EditableProcessor::handleAsyncUpdate()
 {
     applyPendingEditorState();
+    if (latencyPending.load(std::memory_order_acquire)) {
+        publishLatency();
+    }
+}
+
+/// Returns the latency of a phase mode in samples, which a plugin with a phase mode parameter reports.
+/// Called on the message thread while processing may run, so it must read only what preparation sets.
+/// The default keeps the reported latency, for a plugin whose latency does not depend on its phase mode.
+int EditableProcessor::latencySamplesFor(const PhaseMode /*mode*/) const
+{
+    return getLatencySamples();
+}
+
+/// Publishes the latency of a changed phase mode.
+/// Hosts set the parameter from any thread, including the audio thread,
+/// so a change off the message thread only flags the latency and leaves its publication to the message thread.
+void EditableProcessor::parameterChanged(const juce::String& /*parameterId*/, const float /*newValue*/)
+{
+    if (isMessageThread()) {
+        publishLatency();
+        return;
+    }
+    latencyPending.store(true, std::memory_order_release);
+    triggerAsyncUpdate();
+}
+
+/// Reports the latency of the current phase mode to the host. Runs on the message thread only.
+void EditableProcessor::publishLatency()
+{
+    jassert(isMessageThread());
+    latencyPending.store(false, std::memory_order_relaxed);
+    const auto* phase = parameters.getRawParameterValue(PHASE_ID);
+    if (phase == nullptr) {
+        return;
+    }
+    setLatencySamples(latencySamplesFor(phaseModeFromValue(phase->load(std::memory_order_relaxed))));
 }
 
 /// Publishes a message-thread property edit and marks it dirty, without publishing intermediate restore callbacks.

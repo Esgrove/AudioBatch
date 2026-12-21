@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include <string_view>
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,6 +25,11 @@ namespace esgrove::plugin_shared
 /// std::nullopt represents absence. When engaged, use value->get() to access the original object without copying it.
 template<typename T>
 using OptionalRef = std::optional<std::reference_wrapper<T>>;
+
+/// Id of the phase mode parameter, which selects linear-phase or minimum-phase crossovers.
+constexpr auto PHASE_ID {"phase"};
+/// Id of the slope parameter, which selects the slope of the minimum-phase crossovers.
+constexpr auto SLOPE_ID {"slope"};
 
 /// Lowest frequency a frequency parameter can be set to, in Hz.
 constexpr float MIN_FREQUENCY {20.0F};
@@ -140,16 +146,21 @@ private:
     const juce::String& name,
     int version
 );
+[[nodiscard]] std::unique_ptr<FiniteParameter> makePhaseParameter(PhaseMode defaultMode, int version);
 [[nodiscard]] std::unique_ptr<FiniteParameter> makeRecoverParameter(
     const juce::String& parameterId,
     const juce::String& name,
     int version
 );
+[[nodiscard]] std::unique_ptr<FiniteParameter> makeSlopeParameter(int version);
 [[nodiscard]] std::unique_ptr<FiniteParameter> makeWidthParameter(
     const juce::String& parameterId,
     const juce::String& name,
     int version
 );
+
+[[nodiscard]] CrossoverSlope crossoverSlopeFromValue(float value);
+[[nodiscard]] PhaseMode phaseModeFromValue(float value);
 
 [[nodiscard]] juce::String formatFrequency(float frequency);
 [[nodiscard]] juce::String formatPan(float percent);

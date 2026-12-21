@@ -3,6 +3,7 @@
 
 #include "shared/ParameterSupport.h"
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include <string_view>
 
 #include <algorithm>
@@ -361,6 +362,34 @@ std::unique_ptr<FiniteParameter> makeChoiceParameter(
         ParameterKind::choice,
         choiceNames
     );
+}
+
+/// Creates the phase mode parameter, Linear or Minimum, with a default that keeps older projects sounding the same.
+/// Changing the mode changes the latency, so hosts never automate it.
+std::unique_ptr<FiniteParameter> makePhaseParameter(const PhaseMode defaultMode, const int version)
+{
+    return makeChoiceParameter(PHASE_ID, "Phase", {"Linear", "Minimum"}, static_cast<int>(defaultMode), version, false);
+}
+
+/// Creates the slope parameter of the minimum-phase crossovers, 24 or 48 dB per octave, defaulting to 24.
+/// Changing it switches the filter topology, so hosts never automate it.
+std::unique_ptr<FiniteParameter> makeSlopeParameter(const int version)
+{
+    return makeChoiceParameter(
+        SLOPE_ID, "Slope", {"24 dB/oct", "48 dB/oct"}, static_cast<int>(CrossoverSlope::decibels24), version, false
+    );
+}
+
+/// Returns the phase mode of a raw phase parameter value, rounding to the nearest choice.
+PhaseMode phaseModeFromValue(const float value)
+{
+    return value >= 0.5F ? PhaseMode::minimum : PhaseMode::linear;
+}
+
+/// Returns the crossover slope of a raw slope parameter value, rounding to the nearest choice.
+CrossoverSlope crossoverSlopeFromValue(const float value)
+{
+    return value >= 0.5F ? CrossoverSlope::decibels48 : CrossoverSlope::decibels24;
 }
 
 /// Creates a frequency parameter in Hz on the logarithmic frequency range.

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/state/PresetLibrary.h"
 #include "shared/state/ProcessingState.h"
@@ -14,6 +15,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -44,7 +46,13 @@ struct PresetPresentation final {
 /// and the optional preset provenance as child elements.
 /// Host save and restore serialize with local commands on one recursive mutex and never wait for the message thread.
 /// The live editor tree belongs to the message thread, which receives restores through a detached snapshot.
-class EditableProcessor : public juce::AudioProcessor, private juce::ValueTree::Listener, private juce::AsyncUpdater
+/// A plugin with a phase mode parameter reports the latency of the selected mode through latencySamplesFor,
+/// which the base publishes on the message thread whenever the mode changes.
+class EditableProcessor :
+    public juce::AudioProcessor,
+    private juce::AudioProcessorValueTreeState::Listener,
+    private juce::ValueTree::Listener,
+    private juce::AsyncUpdater
 {
 public:
     EditableProcessor(
@@ -94,14 +102,18 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
 protected:
+    [[nodiscard]] virtual int latencySamplesFor(PhaseMode mode) const;
+
     virtual void editorSettingsPublished(const juce::ValueTree& settings);
     virtual void migrateRestoredEditorSettings(juce::ValueTree& settings);
 
 private:
     void handleAsyncUpdate() override;
+    void parameterChanged(const juce::String& parameterId, float newValue) override;
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
     void applyPendingEditorState();
+    void publishLatency();
 
     [[nodiscard]] bool applySoundSnapshot(const ProcessingSnapshot& snapshot, std::uint64_t generation);
     void notifyComparisonChanged();
@@ -143,6 +155,8 @@ private:
     bool applyingSoundCommand {false};
     /// Prevents nested APVTS connection passes. Reentrant restores publish their target for the outer pass to apply.
     bool applyingParameterRestore {false};
+    /// Whether a phase mode change set off the message thread waits for its latency to be published there.
+    std::atomic<bool> latencyPending {false};
     /// Whether the message-thread tree needs the latest snapshot. Protected by editorStateMutex.
     bool editorStatePending {false};
     /// Message-thread-only guard suppressing snapshot, editor-setting, and dirty updates during tree restores.
