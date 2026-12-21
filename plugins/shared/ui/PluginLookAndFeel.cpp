@@ -85,6 +85,10 @@ constexpr int ALERT_BUTTON_HEIGHT {28};
 constexpr int ALERT_ICON_SPACE {80};
 /// Restrained symbol size inside JUCE's reserved icon column, in logical component units.
 constexpr float ALERT_ICON_SIZE {24.0F};
+/// Opacity of the drop shadow below the Settings callout.
+constexpr float CALLOUT_SHADOW_ALPHA {0.5F};
+/// Blur radius of the drop shadow below the Settings callout, in pixels.
+constexpr int CALLOUT_SHADOW_RADIUS {8};
 
 /// Returns the embedded Roboto typeface, created on first use.
 const juce::Typeface::Ptr& textTypeface()
@@ -451,6 +455,30 @@ void PluginLookAndFeel::drawAlertBox(
 float PluginLookAndFeel::getCallOutBoxCornerSize(const juce::CallOutBox& /*box*/)
 {
     return corner_radius::CALLOUT;
+}
+
+/// Draws the Settings bubble opaque in the panel colour of the active theme, with an outline and a drop shadow,
+/// so the controls it covers do not show through its rows.
+/// The cached image holds only the shadow, which does not depend on the theme.
+void PluginLookAndFeel::drawCallOutBoxBackground(
+    juce::CallOutBox& box,
+    juce::Graphics& graphics,
+    const juce::Path& path,
+    juce::Image& cachedImage
+)
+{
+    if (cachedImage.isNull()) {
+        cachedImage = juce::Image(juce::Image::ARGB, box.getWidth(), box.getHeight(), true);
+        juce::Graphics shadowGraphics(cachedImage);
+        juce::DropShadow(juce::Colours::black.withAlpha(CALLOUT_SHADOW_ALPHA), CALLOUT_SHADOW_RADIUS, {0, 2})
+            .drawForPath(shadowGraphics, path);
+    }
+    graphics.setColour(juce::Colours::black);
+    graphics.drawImageAt(cachedImage, 0, 0);
+    graphics.setColour(juce::Colour(activePalette().panel));
+    graphics.fillPath(path);
+    graphics.setColour(juce::Colour(activePalette().control));
+    graphics.strokePath(path, juce::PathStrokeType(1.0F));
 }
 
 /// Paints modestly rounded buttons with the usual enabled, hover, down, and connected-edge treatments.

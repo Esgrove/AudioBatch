@@ -74,6 +74,12 @@ public:
         const juce::Rectangle<int>& textArea,
         juce::TextLayout& textLayout
     ) override;
+    void drawCallOutBoxBackground(
+        juce::CallOutBox& box,
+        juce::Graphics& graphics,
+        const juce::Path& path,
+        juce::Image& cachedImage
+    ) override;
     void drawButtonBackground(
         juce::Graphics& graphics,
         juce::Button& button,
