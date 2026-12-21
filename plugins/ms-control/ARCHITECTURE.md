@@ -178,7 +178,8 @@ The latency is the kernel half length plus one partition, 4352 samples at 48 kHz
 and the tail the half length, in linear-phase mode only, whatever the band count or Recover.
 The bank designs new crossover kernels on its design thread and crossfades them in at a partition boundary,
 or designs them on the processing thread while the host renders offline.
-The idle linear-phase strip keeps following the crossovers while Minimum plays, so a switch starts with their kernels.
+The idle linear-phase strip keeps following the crossovers while Minimum plays,
+and its bank adopts finished kernels at once rather than waiting for a partition, so a switch starts with the newest.
 A Phase or Slope change goes through `PhaseSwitch`: the output fades out over 10 ms,
 the new path starts cleared while it is silent, and its input fades in over 10 ms.
 The processor publishes the latency of the selected mode through `latencySamplesFor`, at once on the message thread,

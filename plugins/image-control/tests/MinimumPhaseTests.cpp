@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -169,6 +170,14 @@ bool isStableAt(const double sampleRate, const Crossovers& crossovers, const plu
         }
     }
     return true;
+}
+
+/// Returns whether two crossover sets are equal bit for bit.
+bool sameCrossovers(const Crossovers& first, const Crossovers& second)
+{
+    return std::ranges::equal(first, second, [](const float left, const float right) {
+        return juce::exactlyEqual(left, right);
+    });
 }
 }  // namespace
 
@@ -523,6 +532,38 @@ TEST(MinimumPhase, CrossoversStayStableAtEverySampleRate)
         }
         RC_ASSERT(isStableAt(sampleRate, crossovers, slope));
     }));
+}
+
+/// Moving the crossovers twice while minimum phase plays leaves the idle linear-phase bank on the newest ones,
+/// so a switch to linear phase starts with the kernels of a fresh imager prepared with the final crossovers,
+/// rather than crossfading from the first request.
+TEST(MinimumPhase, IdleLinearBankFollowsTheNewestCrossovers)
+{
+    constexpr Crossovers first {150.0F, 900.0F, 7000.0F};
+    constexpr Crossovers last {250.0F, 2000.0F, 9000.0F};
+    MultibandImager imager;
+    prepareMinimum(imager, 2);
+    constexpr auto samples = static_cast<std::size_t>(PARTITION_SIZE);
+    auto buffer = makeBuffer({makeNoise(0.5F, samples, 95), makeNoise(0.5F, samples, 96)});
+    const auto playFor = [&](const Crossovers& crossovers, const double milliseconds) {
+        imager.setCrossovers(crossovers, false);
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + milliseconds;
+        while (!sameCrossovers(imager.getActiveCrossovers(), crossovers)
+               && juce::Time::getMillisecondCounterHiRes() < deadline)
+        {
+            imager.process(buffer);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    playFor(first, 3000.0);
+    playFor(last, 3000.0);
+    imager.setPhase(plugin_shared::PhaseMode::linear, plugin_shared::CrossoverSlope::decibels24);
+    for (int block = 0; block < 4; ++block) {
+        imager.process(buffer);
+    }
+    MultibandImager fresh;
+    fresh.prepare(TEST_SAMPLE_RATE, 2, last);
+    EXPECT_TRUE(sameCrossovers(imager.getActiveCrossovers(), fresh.getActiveCrossovers()));
 }
 
 /// Changing Phase on the message thread publishes the latency of the new mode at once,

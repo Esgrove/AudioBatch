@@ -21,10 +21,12 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <numbers>
+#include <span>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -59,6 +61,16 @@ void setPlain(MSControlProcessor& processor, const juce::String& parameterId, co
     auto* parameter = processor.getParameters().getParameter(parameterId);
     ASSERT_NE(parameter, nullptr) << parameterId;
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+}
+
+/// Returns whether the first crossovers a bank uses equal requested crossovers bit for bit.
+bool sameCrossovers(const plugin_shared::BankCrossovers& active, const CrossoverValues& requested)
+{
+    return std::ranges::equal(
+        std::span(active).first(requested.size()), requested, [](const float left, const float right) {
+            return juce::exactlyEqual(left, right);
+        }
+    );
 }
 
 /// Processes a buffer in place through a prepared processor, in blocks of a fixed size.
@@ -231,6 +243,38 @@ TEST(LinearPhase, PhaseChangesOffTheMessageThreadPublishTheLatencyOnTheMessageTh
     }
     EXPECT_EQ(processor.getLatencySamples(), 0);
     processor.releaseResources();
+}
+
+/// Moving the crossovers twice while the strip idles,
+/// as it does while minimum phase plays, leaves its bank on the newest ones,
+/// so a switch to linear phase starts with the kernels of a fresh strip prepared with the final crossovers,
+/// rather than crossfading from the first request.
+TEST(LinearPhase, IdleStripFollowsTheNewestCrossovers)
+{
+    constexpr CrossoverValues first {200.0F, 3000.0F};
+    constexpr CrossoverValues last {450.0F, 6000.0F};
+    LinearPhaseStrip strip;
+    strip.setTargets({.bandCount = 3});
+    strip.prepare(TEST_SAMPLE_RATE, 2);
+    const auto followFor = [&strip](const CrossoverValues& crossovers) {
+        strip.setTargets({.crossovers = crossovers, .bandCount = 3});
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+        while (!sameCrossovers(strip.getActiveCrossovers(), crossovers)
+               && juce::Time::getMillisecondCounterHiRes() < deadline)
+        {
+            strip.followCrossovers();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    followFor(first);
+    followFor(last);
+    LinearPhaseStrip fresh;
+    fresh.setTargets({.crossovers = last, .bandCount = 3});
+    fresh.prepare(TEST_SAMPLE_RATE, 2);
+    EXPECT_TRUE(sameCrossovers(strip.getActiveCrossovers(), last));
+    EXPECT_TRUE(sameCrossovers(fresh.getActiveCrossovers(), last));
+    strip.release();
+    fresh.release();
 }
 
 /// Each band alone, with the others off, sums with the others to the delayed input,

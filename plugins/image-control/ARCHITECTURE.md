@@ -400,6 +400,9 @@ The callback swaps indices rather than moving or destroying allocated spectra.
 With `isNonRealtime()` set by the host, the calling processing thread designs moved crossovers synchronously.
 A mutex serializes that work against any design already in flight, and the background designer stands aside.
 Realtime pending requests retain bounded slot ownership until their next partition handoff.
+While minimum phase plays, the idle bank pushes no partitions,
+so every block adopts finished kernels at once without a crossfade, and the designer moves on to the newest request.
+A switch to linear phase then starts with the kernels of the latest crossovers.
 Entering offline mode supersedes stale pending slots with the latest complete request before processing.
 Returning to the active frequencies cancels obsolete pending work instead of replaying it.
 Request identity is exact, so small accepted automation changes are not discarded by approximate display equality.

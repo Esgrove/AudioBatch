@@ -110,6 +110,13 @@ MidSideSample sumBands(const StripValues& values, const TopologySplit& split, co
 }
 }  // namespace
 
+/// Returns the crossovers of the kernels the bank currently uses.
+/// Reads processing state, so call it from the processing thread or while processing is stopped.
+plugin_shared::BankCrossovers LinearPhaseStrip::getActiveCrossovers() const
+{
+    return bank.getActiveCrossovers();
+}
+
 /// Returns the post-ringing beyond the latency-compensated output: the bank's kernel half length.
 double LinearPhaseStrip::getTailLengthSeconds() const noexcept
 {
@@ -126,14 +133,14 @@ int LinearPhaseStrip::getLatencySamples() const noexcept
 /// Hands the requested crossovers to the bank while the strip is idle at a partition boundary,
 /// such as while the minimum-phase path plays, so the bank designs their kernels in advance
 /// and a switch to linear-phase mode starts with them rather than crossfading from stale ones.
-/// The bank switches to the new kernels when the next partition is pushed.
+/// The idle bank adopts finished kernels at once, so it never holds an older request while a newer one waits.
 /// It does nothing partway through a partition, where the next boundary hands them over instead.
 void LinearPhaseStrip::followCrossovers()
 {
     if (position != 0) {
         return;
     }
-    bank.completePartition();
+    bank.adoptPendingKernels();
     bank.setCrossovers(requestedCrossovers, offline);
 }
 

@@ -499,6 +499,10 @@ void MultibandImager::process(juce::AudioBuffer<float>& buffer)
     const int channels = std::min(buffer.getNumChannels(), channelCount);
     const int samples = buffer.getNumSamples();
     minimumSplit.setRecovering(channelCount == 2 && isRecoveryEngaged());
+    if (phaseSwitch.getActiveMode() == plugin_shared::PhaseMode::minimum) {
+        // The idle bank adopts finished kernels, so a switch to linear phase starts with the newest crossovers.
+        linearBank.adoptPendingKernels();
+    }
     int done = 0;
     while (done < samples) {
         const int length = phaseSwitch.beginSegment(samples - done);

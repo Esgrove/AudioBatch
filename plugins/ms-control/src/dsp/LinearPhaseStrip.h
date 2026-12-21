@@ -42,6 +42,7 @@ public:
     LinearPhaseStrip& operator=(const LinearPhaseStrip&) = delete;
     LinearPhaseStrip& operator=(LinearPhaseStrip&&) = delete;
 
+    [[nodiscard]] plugin_shared::BankCrossovers getActiveCrossovers() const;
     [[nodiscard]] double getTailLengthSeconds() const noexcept;
 
     [[nodiscard]] int getLatencySamples() const noexcept;

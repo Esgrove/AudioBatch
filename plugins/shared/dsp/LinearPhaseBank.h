@@ -95,6 +95,7 @@ public:
     [[nodiscard]] int getHalfLength() const noexcept;
     [[nodiscard]] int getLatencySamples() const noexcept;
 
+    void adoptPendingKernels() noexcept;
     void completePartition() noexcept;
     void computeSignals(const BankRequest& request, BandSignals& signals);
     void prepare(double newSampleRate, int newChannelCount, std::span<const float> crossovers);

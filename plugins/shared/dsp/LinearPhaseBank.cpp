@@ -123,6 +123,23 @@ int LinearPhaseBank::getLatencySamples() const noexcept
     return halfLength + PARTITION_SIZE;
 }
 
+/// Switches at once to the kernels the design thread finished for an earlier request, without a crossfade,
+/// while the bank is idle and nothing of its output is heard, such as while a minimum-phase path plays.
+/// A pending switch otherwise completes only when a partition is pushed,
+/// and the design thread ignores newer requests until then, so an idle bank would keep the first request.
+/// Adopting the replacement frees the spare slot for the newest request.
+/// Runs on the processing thread, which owns the active slot, without allocating or locking.
+void LinearPhaseBank::adoptPendingKernels() noexcept
+{
+    completePartition();
+    if (!switchPending.load(std::memory_order_acquire)) {
+        return;
+    }
+    activeSlot = 1 - activeSlot;
+    publishedActiveSlot.store(activeSlot, std::memory_order_release);
+    switchPending.store(false, std::memory_order_release);
+}
+
 /// Completes the kernel switch of the latest partition, if it crossfaded to the spare slot,
 /// so the next partition uses the new kernels and the design thread may fill the other slot again.
 /// pushPartition calls it first, so a caller that computes its outputs late needs it only before setCrossovers.
