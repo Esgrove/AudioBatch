@@ -260,6 +260,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ControlSlider.h"
     "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.cpp"
     "${PLUGIN_SHARED_DIR}/ui/CorrelationMeter.h"
+    "${PLUGIN_SHARED_DIR}/ui/EditorScale.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/EditorScale.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.h"
     "${PLUGIN_SHARED_DIR}/ui/PeakMeter.cpp"

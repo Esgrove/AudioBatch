@@ -88,7 +88,6 @@ struct BandTrimRow final {
 };
 
 [[nodiscard]] juce::String widthReadoutText(float width);
-[[nodiscard]] int validEditorScale(int percent) noexcept;
 
 /// MS Control's editor.
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,

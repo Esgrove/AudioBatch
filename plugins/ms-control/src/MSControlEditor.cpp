@@ -11,6 +11,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -49,8 +50,6 @@ constexpr int TITLE_WIDTH {96};
 constexpr int HISTORY_BUTTON_WIDTH {52};
 /// Width of the Bypass and Settings buttons.
 constexpr int BYPASS_WIDTH {72};
-/// Percent of the unscaled size.
-constexpr double PERCENT {100.0};
 /// Width of the utility column with Swap, Invert L, and Invert R.
 constexpr int UTILITY_WIDTH {88};
 /// Width of a short caption before a choice, such as "Bands".
@@ -235,12 +234,6 @@ juce::String widthReadoutText(const float width)
     return std::isinf(width) ? juce::String("W Side only") : "W " + juce::String(width, 2);
 }
 
-/// Returns a saved editor scale if it is one of the choices, and the default scale otherwise.
-int validEditorScale(const int percent) noexcept
-{
-    return std::ranges::contains(EDITOR_SCALES, percent) ? percent : DEFAULT_EDITOR_SCALE;
-}
-
 /// Creates the radio buttons of the choice's options.
 ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(options) {}
 
@@ -340,7 +333,7 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
 /// Values other than the scale choices select the default scale.
 void MSControlEditor::setEditorScale(const int percent)
 {
-    editorState.setProperty(EDITOR_SCALE_PROPERTY, validEditorScale(percent), nullptr);
+    editorState.setProperty(EDITOR_SCALE_PROPERTY, plugin_shared::validEditorScale(percent), nullptr);
 }
 
 /// Handles undo, redo, Bypass, and Settings shortcuts unless a text editor has the focus.
@@ -387,10 +380,11 @@ void MSControlEditor::paint(juce::Graphics& graphics)
 /// and stores the content size in the editor state, so the next editor opens at the same size.
 void MSControlEditor::resized()
 {
-    const double scale = scalePercent / PERCENT;
-    const int contentWidth = juce::roundToInt(getWidth() / scale);
-    const int contentHeight = juce::roundToInt(getHeight() / scale);
-    content.setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
+    const int contentWidth = plugin_shared::logicalEditorLength(getWidth(), scalePercent);
+    const int contentHeight = plugin_shared::logicalEditorLength(getHeight(), scalePercent);
+    content.setTransform(
+        juce::AffineTransform::scale(static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)))
+    );
     content.setBounds(0, 0, contentWidth, contentHeight);
     layoutContent();
     if (!applyingEditorState) {
@@ -405,8 +399,9 @@ void MSControlEditor::resized()
 void MSControlEditor::applyEditorState()
 {
     const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
-    scalePercent
-        = validEditorScale(static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE)));
+    scalePercent = plugin_shared::validEditorScale(
+        static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
+    );
     const int contentWidth = std::clamp(
         static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH)),
         EDITOR_MIN_WIDTH,
@@ -417,8 +412,7 @@ void MSControlEditor::applyEditorState()
         EDITOR_MIN_HEIGHT,
         EDITOR_MAX_HEIGHT
     );
-    const double scale = scalePercent / PERCENT;
-    const auto scaled = [scale](const int length) { return juce::roundToInt(length * scale); };
+    const auto scaled = [this](const int length) { return plugin_shared::scaledEditorLength(length, scalePercent); };
     setResizeLimits(
         scaled(EDITOR_MIN_WIDTH), scaled(EDITOR_MIN_HEIGHT), scaled(EDITOR_MAX_WIDTH), scaled(EDITOR_MAX_HEIGHT)
     );
