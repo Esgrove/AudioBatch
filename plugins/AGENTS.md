@@ -119,7 +119,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
-  the parameters later versions add, its audition parameters, and its preset identity.
+  the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
+  its audition parameters, and its preset identity.
   The comparison, provenance, and preset file versions are shared constants, so a bump changes both plugins.
   `shared/tests/` holds test support that both plugins' suites include,
   with the snapshot mode of the test executables in `SnapshotSupport.h`,
@@ -203,7 +204,9 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 - **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
   Every parameter of the first version has hint 1, Phase and Slope have hint 2,
-  Delta, Mono, and the band solos have hint 3, and new parameters append with the next hint, currently 4.
+  Delta, Mono, and the band solos have hint 3, the third crossover and the fourth band have hint 4,
+  and new parameters append with the next hint, currently 5.
+  The band count keeps its id and position, and its choices are two, three, and four bands.
   The Listen parameter keeps its Delta choice, which plays Stereo with Delta, for hosts and saved projects.
 - **Zero latency and no tail in minimum-phase mode**, the default.
   Every minimum-phase path is a per-sample matrix or a low-order IIR filter.
@@ -213,7 +216,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   and the processor publishes the latency of a Phase change as ImageControl does.
 - **Neutral settings are bit-exact transparent** for every layout.
   In minimum-phase mode the output is the input with zero latency, through `MidSideStrip::isSettledNeutral`,
-  and two or three bands always pass the crossovers, so they are exempt.
+  for every band count, because bands with neutral trims and no muting Solo skip the crossovers.
   In linear-phase mode the output is the input delayed by the latency, bit for bit, for every band count.
 - **Every control glides from the first sample of the block that changed it**,
   so real-time and offline renders and any host block split give the same output.
@@ -226,6 +229,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   which designs crossover kernels except while the host renders offline, as in ImageControl.
 - **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound state independently of ImageControl's,
   starting at 1, with the same migration rules.
+  Version 3 counts the band count choice from two bands,
+  and `migrateOlderSound` in `Parameters.cpp` converts the band count of older sounds and host states.
   The comparison, provenance, and preset file formats are shared with ImageControl and carry the same versions.
   Listen, Bypass, Delta, Mono, and the band solos are audition parameters that stay out of sound snapshots,
   and its preset library is `esgrove/MSControl/Presets`.

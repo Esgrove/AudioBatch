@@ -56,7 +56,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,
   the local `ParameterHistory`, and the `PresetLibrary`.
   A plugin's `SoundSchema` gives its plugin identity, its sound state version,
-  the parameters later versions add with their fallbacks for older states, its audition parameters,
+  the parameters later versions add with their fallbacks for older states,
+  an optional migration of older sounds whose values changed their meaning, its audition parameters,
   and its preset file identity and library folder, so each plugin versions its sound state independently.
   The element names and the comparison, provenance, and preset file versions are shared by both plugins.
 - `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`,
@@ -97,7 +98,7 @@ In minimum-phase mode, `MidSideStrip::process` runs per sample, for stereo input
 
 1. The utility stage swaps L and R, then inverts the polarity of either channel.
 2. $M = (L+R)/2$ and $S = (L-R)/2$, then the Mid and Side gains $g_M$ and $g_S$,
-   multiplied by the band trims when there is more than one band.
+   multiplied by the band trims while the bands are split.
 3. Width and Recover give $S' = w\,g_S\,S$ and $M' = g_M\,M + r\,\max(0, 1-w)\,g_S\,Q(S)$,
    where $Q$ is the quadrature Side, $r$ the linear recovery amount, and $w$ the global Width times the band Width.
 4. Reconstruction and Pan.
@@ -113,20 +114,21 @@ and the level of each band that the solos leave are weights between 0 and 1,
 so each change crossfades instead of jumping,
 and the polarities glide between 1 and -1.
 `heardBands` in `StripControls.cpp` gives every band level 1 while none or all of the bands in use are soloed,
-and otherwise only the soloed ones. One band has nothing to solo against, and solos above the band count do not act.
+and otherwise only the soloed ones. Solos above the band count do not act.
 The Delta choice of the Listen parameter is the stereo signal with the Delta weight on,
 so it plays what the Delta switch plays, and the editor shows it as Stereo with Delta lit.
 Because glides start at block boundaries and advance per sample,
 real-time and offline renders and any split of the host blocks give the same output.
 
 `MidSideStrip::isSettledNeutral` holds when no glide is moving and every control sits exactly at its neutral value:
-one band, Recover 0, unity gains, Width 1, centred Pan, no swap or inversion, Listen Stereo, Mono off,
-Delta off unless the strip is bypassed, and Output 0 dB.
+neutral trims and no muting Solo in the bands in use, Recover 0, unity gains, Width 1, centred Pan,
+no swap or inversion, Listen Stereo, Mono off, Delta off unless the strip is bypassed, and Output 0 dB.
 Then `process` leaves the buffer untouched, so the output is the input bit for bit.
 The gain parameters store 0 dB on a 0.01 dB grid, so `gainFromDecibels` treats any value within half a step of 0 dB
 as exact unity, and a recalled neutral sound stays bit-exact.
-The bypass crossfades to the unprocessed input, and a settled bypass of one band also returns the input untouched.
-With two or three bands a settled bypass still runs the full path, which outputs the input bit for bit,
+The bypass crossfades to the unprocessed input, and a settled bypass of neutral bands also returns the input untouched.
+With a band trim or a muting Solo engaged, a settled bypass still runs the full path,
+which outputs the input bit for bit,
 so the crossovers keep running and the output after the release does not depend on the host block split.
 
 ## Zero-latency recovery
@@ -167,6 +169,8 @@ Two bands sum to one allpass at the crossover.
 Three bands split at the first crossover, split the upper part at the second,
 and pass the low band through the allpass of the second crossover,
 so all three bands sum to the same cascade of two allpasses with a flat magnitude.
+Four bands split once more at the third crossover and compensate the bands below it the same way,
+so they sum to the cascade of three allpasses.
 Mid, the ordinary Side, and the quadrature Side each have a splitter,
 so the band trims and the band Width apply to all three consistently.
 The splitters of one topology share one coefficient set, designed once per sample while a crossover glides.
@@ -174,11 +178,15 @@ The splitters of one topology share one coefficient set, designed once per sampl
 The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
 The crossover sliders show the ordered frequencies the processor applies, not the raw parameter values.
 They glide like every other control, and the strip designs new coefficients only when a glided value changes.
-The one-, two-, and three-band topologies keep separate filter states and crossfade by weight.
+The strip has four topologies: the single band without crossovers, and the splits into two, three, and four bands.
+`playedTopology` in `StripControls.cpp` plays the single band while every trim of the bands in use is neutral
+and no Solo mutes one of them, since those bands would only sum to the signal behind the phase shift of their crossovers.
+Any other targets play the split of the band count.
+So a neutral strip is bit-exact for every band count, and the first trim edit crossfades the crossovers in.
+The splits keep separate filter states and crossfade by weight.
 A block that leaves any allpass or splitter history non-finite, such as after one NaN input sample,
 clears every filter state at its end, so the next block is finite again without a per-sample check.
-A multi-band topology clears its filter states when it becomes audible again, so it never resumes stale ringing.
-With more than one band the signal always passes the crossovers, so neutral band trims are not bit-exact.
+A split clears its filter states when it becomes audible again, so it never resumes stale ringing.
 Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:
 the reference allpass paths while Recover is engaged, and the band splits summed without trims.
 These networks run alongside the processed ones, so Delta hears only what the controls change,
@@ -189,7 +197,7 @@ so a solo plays only its bands, and Delta with a solo only what the controls cha
 ## Linear-phase mode
 
 With Phase at Linear,
-`LinearPhaseStrip` runs the bands through the shared `LinearPhaseBank` with MS Control's two crossovers,
+`LinearPhaseStrip` runs the bands through the shared `LinearPhaseBank` with MS Control's three crossovers,
 the filters ImageControl's default mode uses.
 The swap and polarities act on the input before the bank.
 The bank delays Mid and Side and writes their linear-phase lowpasses and the quadrature Side, partition by partition,
@@ -251,6 +259,13 @@ MS Control's `SoundSchema` versions its sound state from 1
 and lists Listen, Bypass, Delta, Mono, and the band solos as audition parameters,
 so every other parameter is part of the sound.
 Sound state version 2 adds Phase and Slope, so version-1 sounds load in minimum-phase mode at 24 dB/oct.
+Version 3 adds the third crossover and the trims of the fourth band, and its band count choice counts from two bands.
+Older sounds count their bands from one, so the schema's `migrateOlderSound` hook moves two
+and three bands to the choice one lower, and turns a single band, which played without its band trims,
+into two bands with every band trim neutral, which plays the same.
+`processingStateFromXml` runs the hook on older sound states of presets and comparison slots.
+A host parameter tree carries no version, so `EditableProcessor::setStateInformation` takes a tree
+that lacks the parameters a version added as older than that version and runs the same hook on it.
 A/B, presets, and undo recall exactly those, so the audition parameters stay live controls.
 The band count, Phase, Slope, and Pan law are sound settings that hosts cannot automate.
 Presets live in the `esgrove/MSControl/Presets` library folder, separate from ImageControl's.

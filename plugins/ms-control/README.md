@@ -18,9 +18,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Pan after Width and Recover, with a Pan law choice in Settings:
   Transfer moves the signal of the attenuated channel into the receiving one, as ImageControl does,
   and Balance only attenuates.
-- Bands 1, 2, or 3. One band is a single strip.
-  With 2 or 3 bands, each band adds Mid, Side, and Width trims that stack on the global controls,
-  split by crossovers that default to 200 Hz and 3 kHz.
+- Bands 2, 3, or 4, two by default.
+  Each band adds Mid, Side, and Width trims that stack on the global controls,
+  split by crossovers that default to 120 Hz, 500 Hz, and 5 kHz.
   Recover and Pan stay global.
 - Swap L/R and polarity inversion of either channel, applied at the input.
 - Output gain from -24 dB to +12 dB.
@@ -32,7 +32,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Mono to mono, stereo to stereo, and mono to stereo layouts.
 - Zero-latency Linkwitz-Riley crossovers at 24 or 48 dB/oct by default,
   or ImageControl's linear-phase crossovers with its latency.
-- A bit-exact pass-through at neutral settings with one band, and with any band count in linear phase.
+- A bit-exact pass-through at neutral settings, with any band count in both phase modes.
 - A dark and a light theme, shared with ImageControl, and an editor scale of 100%, 125%, 150%, or 200%.
 
 Every control glides over 20 ms from the first sample of the block that changed it,
@@ -58,12 +58,14 @@ Mono to mono applies Mid, the band Mid trims, Output, and Invert L, and dims eve
 `Phase` chooses Minimum, the default, or Linear.
 
 Minimum trades ImageControl's linear phase for zero latency and no tail.
-With one band and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
+With neutral band trims and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
 While Recover is above 0%, Mid and Side pass through an IIR allpass network,
 which shifts the phase of the whole signal with frequency but keeps its magnitude.
 Turning Recover on or off crossfades between the dry and allpass paths over 20 ms, which can briefly comb filter.
-With 2 or 3 bands, the signal always passes the crossovers,
-whose bands sum to an allpass with a flat magnitude, so neutral band trims are not bit-exact.
+While a band trim is off neutral or a Solo mutes a band, the signal passes the crossovers,
+whose bands sum to an allpass with a flat magnitude that shifts the phase with frequency.
+While every trim of the bands in use is neutral, the signal skips the crossovers, so neutral bands stay bit-exact,
+and the first trim edit crossfades the crossovers in over 20 ms.
 `Slope` chooses fourth- or eighth-order Linkwitz-Riley crossovers, 24 or 48 dB/oct.
 Delta subtracts the input passed through the same allpass networks, so it plays only what the controls change.
 With soloed bands it subtracts only those bands of the input, so it plays what changes in them.
@@ -75,7 +77,7 @@ whose bands sum to the input delayed by the latency, about 90 ms at 48 kHz, whic
 Recover adds ImageControl's linear-phase quadrature Side without filtering Mid, so engaging it never comb filters.
 At neutral settings the output is the delayed input, bit for bit, with any band count,
 and Delta subtracts the delayed input.
-Slope has no effect there, and Settings dim it, as they do with one band.
+Slope has no effect there, and Settings dim it.
 
 Changing Phase or Slope fades the output out over 10 ms, switches while it is silent,
 and fades the input of the new path in over 10 ms.
