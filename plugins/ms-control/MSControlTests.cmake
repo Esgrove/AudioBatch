@@ -17,11 +17,12 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/TestSignals.h"
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"
     "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
+    "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
 )
 add_executable(MSControlTests ${MS_CONTROL_TEST_SOURCES})
-target_link_libraries(MSControlTests PRIVATE MSControl GTest::gtest rapidcheck)
+target_link_libraries(MSControlTests PRIVATE MSControl GTest::gtest rapidcheck fmt::fmt)
 target_include_directories(MSControlTests PRIVATE "${MS_CONTROL_DIR}")
 if(WIN32)
     # windows.h defines min and max macros that break std::min and std::max in the tests,

@@ -120,6 +120,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the parameters later versions add, its audition parameters, and its preset identity.
   The comparison, provenance, and preset file versions are shared constants, so a bump changes both plugins.
   `shared/tests/` holds test support that both plugins' suites include,
+  with the snapshot mode of the test executables in `SnapshotSupport.h`,
   and `shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file and its seed corpus.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
@@ -238,7 +239,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
 - {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
-  only for the console tools: the benchmarks, the preset writer, the parity host, and the RTSan test hosts.
+  only for the console tools: the benchmarks, the preset writer, the parity host, the RTSan test hosts,
+  and the snapshot mode of the test executables.
   It is never linked into the plugin or its format wrappers.
 - Do not edit third-party code. Fix warnings and build issues in plugin code or plugin configuration first.
 
@@ -477,6 +479,12 @@ It requires both installed formats, so it is not a routine check.
 - Keep unit tests focused and fast, with bounded waits for worker threads.
   Do not use installed plugins, physical audio devices, screenshots, or pixel assertions.
   Accessibility checks use native component peers.
+- To look at a design by eye while changing the UI, write pictures of the real components instead of running tests:
+  `ImageControlTests --snapshots <directory>` and `MSControlTests --snapshots <directory>`.
+  They write PNGs at twice the size of the Settings panel and the editors in their main layouts, in both themes.
+  Add a scene to the plugin's `tests/TestMain.cpp` when a new layout needs a picture.
+  The pictures are a tool, not a test, so write them outside the repository and never compare them in a test.
+  The OpenGL spectrogram is not captured, so its area stays empty.
 - Add tests for new DSP behaviour, parameters, state formats, and host lifecycle contracts.
   A new parameter needs tests of its host index, its default for older states,
   and its automation in real-time and offline processing.
