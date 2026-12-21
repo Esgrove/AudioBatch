@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -78,6 +79,16 @@ private:
 void dispatchControlChanges()
 {
 #if JUCE_MAC
+    // Messages arrive in order, so everything posted earlier has been delivered once this marker runs.
+    // Opening a window queues more messages than a fixed number of run loop passes delivers.
+    constexpr double timeoutMilliseconds = 500.0;
+    const auto delivered = std::make_shared<bool>(false);
+    juce::MessageManager::callAsync([delivered] { *delivered = true; });
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + timeoutMilliseconds;
+    while (!*delivered && juce::Time::getMillisecondCounterHiRes() < deadline) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true));
+    }
+    // The delivered messages can post follow-up notifications of their own.
     for (int pass = 0; pass < 8; ++pass) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true));
     }
