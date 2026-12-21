@@ -193,6 +193,7 @@ void SpatialSpectrogramView::mouseDoubleClick(const juce::MouseEvent& event)
 /// of the band's mid gain with Ctrl or Cmd held, of its side gain with Alt or Option held,
 /// or of the whole band under the pointer.
 /// A mid gain drag also moves Side, in the same gesture, while the band's Link is on and its side is not off.
+/// The dragged band or crossover stays highlighted until release.
 void SpatialSpectrogramView::mouseDown(const juce::MouseEvent& event)
 {
     endDrag();
@@ -205,6 +206,7 @@ void SpatialSpectrogramView::mouseDown(const juce::MouseEvent& event)
         draggedCrossover = crossover;
         beginHistoryEdit("Move crossover");
         crossoverParameters.at(*crossover).get().beginChangeGesture();
+        updateHover(event.position);
         return;
     }
     const auto band = bandAt(event.position.x);
@@ -225,6 +227,7 @@ void SpatialSpectrogramView::mouseDown(const juce::MouseEvent& event)
         if (!mid || dragLinked) {
             sideParameters.at(*band).get().beginChangeGesture();
         }
+        updateHover(event.position);
         return;
     }
     drag = SpectrogramDrag::band;
@@ -232,9 +235,10 @@ void SpatialSpectrogramView::mouseDown(const juce::MouseEvent& event)
     for (const auto edge : bandEdges(*band)) {
         crossoverParameters.at(edge).get().beginChangeGesture();
     }
+    updateHover(event.position);
 }
 
-/// Follows the pointer with the drag that mouseDown started.
+/// Follows the pointer with the drag that mouseDown started, keeping the dragged band or crossover highlighted.
 void SpatialSpectrogramView::mouseDrag(const juce::MouseEvent& event)
 {
     if (historyEditing && historyGeneration != history.generation()) {
@@ -246,15 +250,16 @@ void SpatialSpectrogramView::mouseDrag(const juce::MouseEvent& event)
             return;
         case SpectrogramDrag::crossover:
             moveCrossover(event);
-            return;
+            break;
         case SpectrogramDrag::band:
             moveBand(event);
-            return;
+            break;
         case SpectrogramDrag::midGain:
         case SpectrogramDrag::sideGain:
             changeBandGain(event);
-            return;
+            break;
     }
+    updateHover(event.position);
 }
 
 /// Clears the hover highlights when the pointer leaves the view.

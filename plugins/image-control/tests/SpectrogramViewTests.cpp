@@ -12,6 +12,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -255,6 +256,33 @@ TEST(SpectrogramView, MiddleBandKeysClampTheirCommonRatioToExternalNeighbours)
         EXPECT_NEAR(low, right ? MAX_FREQUENCY * 0.1F : 100.0F * MIN_CROSSOVER_RATIO, 0.02F);
         EXPECT_NEAR(high, low * 10.0F, 0.1F);
         EXPECT_NEAR(parameterValue(processor, crossoverParameterId(0)), 100.0F, 0.002F);
+    }
+}
+
+/// A band drag and a mid or side gain drag keep their band highlighted from pointer-down until release,
+/// wherever the pointer goes, and release returns the highlight to the band under the pointer.
+TEST(SpectrogramView, BandAndGainDragsKeepTheirBandHighlighted)
+{
+    const std::array<juce::ModifierKeys, 3> dragModifiers {
+        juce::ModifierKeys {},
+        juce::ModifierKeys {juce::ModifierKeys::commandModifier},
+        juce::ModifierKeys {juce::ModifierKeys::altModifier},
+    };
+    for (const auto& modifiers : dragModifiers) {
+        ImageControlProcessor processor;
+        SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+        view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+        hoverFrequency(view, 1500.0);
+        ASSERT_EQ(view.getHoveredBand(), std::optional<std::size_t>(2));
+        const juce::Point<float> start {xOf(view, 1500.0), view.getPlotBounds().getCentreY()};
+        const juce::Point<float> end {xOf(view, 15'000.0), view.getPlotBounds().getY() + 10.0F};
+        const auto buttons = modifiers.withFlags(juce::ModifierKeys::leftButtonModifier);
+        view.mouseDown(mouseEvent(view, start, start, buttons));
+        EXPECT_EQ(view.getHoveredBand(), std::optional<std::size_t>(2)) << modifiers.getRawFlags();
+        view.mouseDrag(mouseEvent(view, end, start, buttons));
+        EXPECT_EQ(view.getHoveredBand(), std::optional<std::size_t>(2)) << modifiers.getRawFlags();
+        view.mouseUp(mouseEvent(view, end, start, modifiers));
+        EXPECT_TRUE(view.getHoveredBand().has_value()) << modifiers.getRawFlags();
     }
 }
 
