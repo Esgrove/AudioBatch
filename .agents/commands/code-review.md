@@ -7,6 +7,8 @@ argument-hint: "[all|audiobatch|cpp|rust|plugins] [changes|base=<ref>] [focus]"
 # Review the project
 
 Perform an evidence-based code review. Do not modify code unless the user explicitly requests fixes.
+This command is for interactive reviews.
+Automated code-factory reviewer runs follow their role prompt and the Factory Work section of `AGENTS.md` instead.
 Arguments: $ARGUMENTS
 Treat arguments or instructions appended to this command as scope, review target, and focus.
 If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the text the user wrote after the command.

@@ -11,6 +11,8 @@ Arguments: $ARGUMENTS
 Treat arguments or instructions appended to this command as the pull request and any comment filter.
 If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the text the user wrote after the command.
 Without a pull request, use the one of the current branch.
+While code-factory is running, it owns the pull requests of `factory/` branches and repairs their findings itself.
+For those, only validate the comments and report, unless the user says the lane is paused or handed over.
 
 ## Collect the comments
 

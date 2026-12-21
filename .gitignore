@@ -81,3 +81,8 @@
 
 # Local Apple signing settings
 /.env.local
+
+# code-factory
+.factory-state/
+.worktrees/
+.factory.local.toml

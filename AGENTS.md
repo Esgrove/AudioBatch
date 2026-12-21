@@ -24,6 +24,7 @@ and scoped rules live in [`.agents/rules/`](.agents/rules/).
 `.claude/commands`, `.cursor/commands`, and `.opencode/commands` link to `.agents/commands/`.
 Each `.agents/skills/<name>/SKILL.md` links to `.agents/commands/<name>.md`,
 so Google Antigravity and other agents that discover slash commands as skills can use them.
+`.claude/skills` links to `.agents/skills/`.
 `.claude/rules` links to `.agents/rules/`,
 the `.mdc` files in `.cursor/rules/` link to its files because Cursor reads only `.mdc` rules there,
 and `opencode.json` loads them as opencode instructions.
@@ -49,11 +50,46 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
 - `/commit` commits completed work in separate, logical units with explicit-path staging.
 - `/plan-workflow [goal]` creates or adjusts an implementation plan with the scope, parity, commit,
   testing, and verification standards.
+- `/code-factory` turns the session into the producer that keeps the code-factory issue queue.
+- `/create-github-issue [change to file] [draft-only] [queue]` drafts or files one implementation-ready issue.
+- `/plan-github-issues [findings or request] [draft-only|file] [queue]` splits work into issues of one pull request each.
+- `/review-github-issues [all|issue]` reviews the implementation plans of open issues without editing.
 
 The review and check commands default to the whole repository.
 Scopes are `all`, `audiobatch` for both applications and shared support, `cpp`, `rust`, and `plugins` for the plugins,
 with `imagecontrol` and `image-control` as aliases of `plugins`.
 Each command documents its scope, safety boundaries, and reporting requirements.
+
+## Factory Work
+
+The `code-factory` CLI builds, reviews, and merges GitHub issues of
+this repository with local agents in git worktrees under `.worktrees/`.
+Its configuration is `.factory.local.toml`, which is untracked like its `.factory-state/` directory.
+These rules apply to its builder, reviewer, and estimator runs.
+
+- The role prompt and its task decide how to publish.
+  A builder pushes its own branch and opens its pull request ready for review,
+  even where the commands in `.agents/commands/` say not to push.
+- Do not run the `/code-review`, `/all-checks`, `/guidelines-review`, or `/audit-docs` commands in a role run.
+  Run the scoped checks of the touched projects, and leave the other platform and the full matrix to CI.
+- A worktree starts with an empty `cpp/JUCE`.
+  Before building C++ code, the plugins, or the test plugin,
+  initialize it from the worktree root with
+  `git submodule update --init --reference "$(git rev-parse --git-common-dir)/modules/JUCE" cpp/JUCE`,
+  which borrows the objects of the main checkout.
+  Leave it initialized and unmodified when the run ends.
+  code-factory removes a clean submodule with the worktree, but holds the worktree when the submodule has local changes.
+  Never run `git submodule deinit`, `sync`, or `set-url` in a worktree.
+  They change the configuration that all worktrees share.
+- The Rust tests that load the test plugin skip themselves when it is not built.
+  Build it with `test-plugin/build.sh` when the change affects plugin hosting, and never report skipped tests as passed.
+- The user works on the same machine.
+  Do not run the driven C++ GUI tier (`cpp/test.sh --integration`), which takes over the pointer and keyboard focus.
+  Run `tests/cli_integration.py` directly for the CLI contracts, and let CI run the GUI tier.
+  Never run an `install.sh` script, open audio devices, or use production application storage.
+- Classify changes to DSP, realtime callbacks, plugin hosting, unsafe code, file replacement, cache formats,
+  or numeric parity as `thorough`, and ordinary features in both applications as `balanced`.
+- Changes to the JUCE fork or another pinned fork need a push to that fork first, so they are not factory work.
 
 ## Platform Scope
 

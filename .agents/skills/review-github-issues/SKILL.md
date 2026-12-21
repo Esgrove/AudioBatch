@@ -1,0 +1,1 @@
+../../commands/review-github-issues.md

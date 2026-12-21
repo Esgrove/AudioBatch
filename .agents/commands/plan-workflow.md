@@ -34,6 +34,11 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   root `AGENTS.md`, `cpp/AGENTS.md`, `rust/AGENTS.md`,
   and `plugins/AGENTS.md`.
 
+## Factory issues
+
+- When the plan is meant for code-factory, write it as issues with `.agents/commands/plan-github-issues.md`,
+  and follow the Factory Work section of `AGENTS.md` for what a role run can check locally.
+
 ## Task and commit structure
 
 - Structure each subitem or task as one or more logical, self-contained commits.

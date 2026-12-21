@@ -7,6 +7,8 @@ argument-hint: "[all|audiobatch|cpp|rust|plugins] [check-only] [coverage] [fuzz]
 # Run all checks
 
 Run the project's checks, not just a plan or a list of commands.
+This command is for interactive runs.
+Automated code-factory runs use scoped checks, as the Factory Work section of `AGENTS.md` describes.
 Arguments: $ARGUMENTS
 Treat arguments or instructions appended to this command as the requested scope, mode, and constraints.
 If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the text the user wrote after the command.

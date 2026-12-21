@@ -21,4 +21,5 @@ Repeat for each remaining unit.
 
 Use the message format and prefix rules in `.agents/rules/commit-messages.md`.
 Do not amend existing commits or push changes.
+Only a code-factory builder run pushes, with the exact publish command from its task.
 Never run destructive git commands, such as `git checkout -- <file>`, `git restore`, `git reset --hard`, or `git clean`.
