@@ -264,8 +264,9 @@ private:
     juce::String nameError;
     /// Explicit Save As intent creates a new identity rather than updating the current binding.
     bool savingAs {false};
-    /// A load is cancelled logically once an observed edit or slot transition supersedes its captured sound.
-    std::optional<ProcessingSnapshot> pendingLoadSound;
+    /// Local history revision captured when the outstanding preset load began, empty without one.
+    /// A local edit, undo, redo, or slot change cancels the load logically, while host automation does not.
+    std::optional<std::uint64_t> pendingLoadRevision;
     /// Slot captured when the outstanding preset load began.
     int pendingLoadSlot {0};
     /// Sticky rejection flag after an observed intervening edit or comparison change.

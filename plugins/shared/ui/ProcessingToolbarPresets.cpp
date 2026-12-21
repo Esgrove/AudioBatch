@@ -223,7 +223,7 @@ void ProcessingToolbarContent::queueRequest(PresetRequest request)
     pendingLoadChanged = false;
     if (request.operation == PresetOperation::load) {
         pendingLoadSlot = request.comparisonSlot;
-        pendingLoadSound = request.sound;
+        pendingLoadRevision = processor.getHistory().localRevision();
     }
     const auto sharedMailbox = mailbox;
     // Destruction joins the pool before destroying library or its processor-owned parameter definitions.
@@ -254,10 +254,9 @@ void ProcessingToolbarContent::acceptPresetResult(const PresetRequest& request, 
         return;
     }
     if (request.operation == PresetOperation::load) {
-        if (pendingLoadChanged || !sameProcessingState(request.sound, processor.getSoundSnapshot())
-            || processor.getHistory().isEditing())
-        {
-            showError("The sound changed while the preset was being read. Select the preset again to load it.");
+        observePendingLoad();
+        if (pendingLoadChanged || processor.getHistory().isEditing()) {
+            showError("The sound was edited while the preset was being read. Select the preset again to load it.");
             return;
         }
         if (!processor.loadUserPreset(preset, request.generation, request.comparisonSlot)) {

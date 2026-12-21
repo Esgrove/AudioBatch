@@ -197,13 +197,13 @@ ProcessingToolbarContent::ProcessingToolbarContent(
     presetMenuButton.setTooltip("Save, Save As, Rename, Delete, Import, Export, and Reconnect presets");
     slotAButton.onClick = [this] {
         if (processor.selectComparisonSlot(0)) {
-            pendingLoadChanged = pendingLoadSound.has_value();
+            pendingLoadChanged = pendingLoadRevision.has_value();
             refresh();
         }
     };
     slotBButton.onClick = [this] {
         if (processor.selectComparisonSlot(1)) {
-            pendingLoadChanged = pendingLoadSound.has_value();
+            pendingLoadChanged = pendingLoadRevision.has_value();
             refresh();
         }
     };
@@ -322,7 +322,7 @@ void ProcessingToolbarContent::resized()
 void ProcessingToolbarContent::undo()
 {
     if (processor.getHistory().undo()) {
-        pendingLoadChanged = pendingLoadSound.has_value();
+        pendingLoadChanged = pendingLoadRevision.has_value();
     }
     refresh();
 }
@@ -331,7 +331,7 @@ void ProcessingToolbarContent::undo()
 void ProcessingToolbarContent::redo()
 {
     if (processor.getHistory().redo()) {
-        pendingLoadChanged = pendingLoadSound.has_value();
+        pendingLoadChanged = pendingLoadRevision.has_value();
     }
     refresh();
 }
@@ -363,7 +363,7 @@ void ProcessingToolbarContent::refresh()
         } else {
             busy = false;
             acceptCompletion(std::move(*completion));
-            pendingLoadSound.reset();
+            pendingLoadRevision.reset();
         }
     }
     const auto presentation = processor.getPresetPresentation();
@@ -509,15 +509,17 @@ juce::String ProcessingToolbarContent::currentPresetName() const
     return provenance ? provenance->name : juce::String();
 }
 
-/// Remembers observed edits and transitions even when an undo or A/B round trip restores the captured sound.
+/// Remembers local edits, undo, redo, and slot transitions since the pending load began,
+/// even when an undo or A/B round trip restores the captured sound.
+/// Host automation changes the sound without a local revision, so it never makes the load stale.
 void ProcessingToolbarContent::observePendingLoad()
 {
-    if (!pendingLoadSound || pendingLoadChanged) {
+    if (!pendingLoadRevision || pendingLoadChanged) {
         return;
     }
     pendingLoadChanged = processor.getHistory().isEditing() || processor.getHistory().isReplaying()
         || pendingLoadSlot != processor.getActiveComparisonSlot()
-        || !sameProcessingState(*pendingLoadSound, processor.getSoundSnapshot());
+        || processor.getHistory().localRevision() != *pendingLoadRevision;
 }
 
 /// Creates the processor-backed implementation without another editor refresh timer.

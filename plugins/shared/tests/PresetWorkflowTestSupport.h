@@ -56,6 +56,13 @@ struct PresetWorkflowTestAccess final {
         content().updatePresetSelector();
     }
 
+    /// Selects a listed preset by index without a ComboBox notification and starts its real asynchronous load.
+    void load(const int index) const
+    {
+        content().presetSelector.setSelectedId(index + 1, juce::dontSendNotification);
+        content().loadSelectedPreset();
+    }
+
     /// Returns the member-owned modal dialog, if the current action requires one.
     [[nodiscard]] juce::AlertWindow* dialog() const
     {

@@ -41,6 +41,7 @@ public:
     [[nodiscard]] bool redo();
     [[nodiscard]] bool undo();
     [[nodiscard]] std::uint64_t generation() const noexcept;
+    [[nodiscard]] std::uint64_t localRevision() const;
     void beginEdit(const juce::String& name);
     void endEdit();
     void invalidate() noexcept;

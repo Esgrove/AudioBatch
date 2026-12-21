@@ -364,5 +364,28 @@ TEST_F(PresetWorkflowTest, ImportCompletionDoesNotChangeActiveSoundOrProvenance)
     EXPECT_TRUE(sameProcessingState(processor.getSoundSnapshot(), sound));
     EXPECT_EQ(selection().fingerprint, preset.fingerprint);
 }
+
+/// Host automation while a preset is being read keeps the load, which then recalls the preset,
+/// while a local edit in the same interval makes the load stale and keeps the edited sound.
+TEST_F(PresetWorkflowTest, HostAutomationDuringALoadKeepsItWhileALocalEditRejectsIt)
+{
+    auto stored = processor.getSoundSnapshot();
+    stored.at(OUTPUT_GAIN_ID) = -9.0F;
+    const auto preset = library.saveAs("Automated", stored);
+    ASSERT_TRUE(preset.has_value());
+    openToolbar();
+    PresetWorkflowTestAccess(*toolbar).load(0);
+    setOutput(-3.0F);
+    waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
+    EXPECT_EQ(provenance().id, preset->id);
+    EXPECT_FLOAT_EQ(processor.getSoundSnapshot().at(OUTPUT_GAIN_ID), -9.0F);
+
+    auto edited = processor.getSoundSnapshot();
+    edited.at(OUTPUT_GAIN_ID) = -15.0F;
+    PresetWorkflowTestAccess(*toolbar).load(0);
+    ASSERT_TRUE(processor.loadSoundSnapshot(edited, "Local edit"));
+    waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
+    EXPECT_FLOAT_EQ(processor.getSoundSnapshot().at(OUTPUT_GAIN_ID), -15.0F);
+}
 }  // namespace
 }  // namespace esgrove::image_control::test

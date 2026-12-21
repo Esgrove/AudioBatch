@@ -78,6 +78,7 @@ public:
             return false;
         }
         const juce::ScopedValueSetter<bool> guard(applying, true);
+        ++revision;
         // Copy the command because callbacks may invalidate and cause deferred containers to be cleared.
         const auto command = entries.at(undo ? position - 1 : position);
         const auto expectedGeneration = observedGeneration;
@@ -150,6 +151,9 @@ public:
     std::atomic<std::uint64_t> invalidation {0};
     /// Generation represented by the message-thread-owned command containers.
     std::uint64_t observedGeneration {0};
+    /// Count of local edits begun and replays started on the message thread,
+    /// which tells a local change apart from host automation of the same parameters.
+    std::uint64_t revision {0};
     /// Number of nested open edits. Only the outermost end commits a command.
     std::size_t depth {0};
     /// Index immediately after the newest applied command.
@@ -228,6 +232,14 @@ std::uint64_t ParameterHistory::generation() const noexcept
     return implementation->invalidation.load(std::memory_order_acquire);
 }
 
+/// Returns the count of local edits begun and undo or redo replays started, on the message thread.
+/// Host automation never changes it, so a caller can tell whether the user changed the sound since a capture.
+std::uint64_t ParameterHistory::localRevision() const
+{
+    const auto stateLock = implementation->lock();
+    return implementation->revision;
+}
+
 /// Begins an explicitly named gesture. Nested edits join the outer command and retain its name.
 void ParameterHistory::beginEdit(const juce::String& name)
 {
@@ -238,6 +250,7 @@ void ParameterHistory::beginEdit(const juce::String& name)
     }
     if (implementation->depth == 0) {
         implementation->pending = {};
+        ++implementation->revision;
         implementation->pending.name = name;
     }
     ++implementation->depth;

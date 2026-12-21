@@ -201,6 +201,9 @@ Their results use the same asynchronous completion handlers without native modal
 The default production alert presentation remains visible, and library diagnostics stay in tooltips and menu feedback.
 Successful metadata completions wait for active local sound gestures before publication,
 then recheck restore generation, slot, baseline, and bound revision.
+A preset load is read on the worker and recalled when it completes,
+unless a local edit, undo, redo, or slot change came in between, which the history's local revision reveals.
+Host automation in that interval does not make the load stale.
 Project recall never reads the preset library.
 An independently versioned `PresetProvenanceState` root sibling stores each slot's optional UUID, name,
 and sound baseline.

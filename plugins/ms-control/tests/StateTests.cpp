@@ -314,6 +314,41 @@ TEST(State, ToolbarPresetMenuFollowsTheSelection)
     EXPECT_TRUE(scratch.deleteRecursively());
 }
 
+/// Host automation while a preset is being read keeps the load, which then recalls the preset,
+/// while a local edit in the same interval makes the load stale and keeps the edited sound.
+TEST(State, HostAutomationDuringALoadKeepsItWhileALocalEditRejectsIt)
+{
+    const auto scratch = scratchDirectory();
+    {
+        MSControlProcessor processor;
+        const plugin_shared::PresetLibrary library(msControlSoundSchema(), processor.getParameters(), scratch);
+        auto stored = processor.getSoundSnapshot();
+        stored.at(WIDTH_ID) = 1.5F;
+        const auto preset = library.saveAs("Automated", stored);
+        ASSERT_TRUE(preset.has_value());
+        plugin_shared::ProcessingToolbar toolbar(
+            processor, scratch, plugin_shared::PresetDialogPresentation::nonRendering
+        );
+        toolbar.setSize(744, plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
+        const auto idle = [&] { return !plugin_shared::test::PresetWorkflowTestAccess(toolbar).busy(); };
+        plugin_shared::test::waitForPreset(toolbar, idle);
+
+        plugin_shared::test::PresetWorkflowTestAccess(toolbar).load(0);
+        setValue(processor, WIDTH_ID, 0.5F);
+        toolbar.refresh();
+        plugin_shared::test::waitForPreset(toolbar, idle);
+        EXPECT_EQ(processor.getPresetProvenance().value_or(plugin_shared::PresetProvenance {}).id, preset->id);
+        EXPECT_FLOAT_EQ(valueOf(processor, WIDTH_ID), 1.5F);
+
+        auto edited = processor.getSoundSnapshot();
+        edited.at(WIDTH_ID) = 1.8F;
+        plugin_shared::test::PresetWorkflowTestAccess(toolbar).load(0);
+        ASSERT_TRUE(processor.loadSoundSnapshot(edited, "Local edit"));
+        plugin_shared::test::waitForPreset(toolbar, idle);
+        EXPECT_FLOAT_EQ(valueOf(processor, WIDTH_ID), 1.8F);
+    }
+    EXPECT_TRUE(scratch.deleteRecursively());
+}
 /// Random complete legal sounds survive the sound state codec bit for bit.
 TEST(StateProperties, LegalSoundsRoundTripBitForBit)
 {
