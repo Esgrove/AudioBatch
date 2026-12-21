@@ -7,6 +7,7 @@
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/Theme.h"
 #include "ui/BandStrip.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -107,10 +108,10 @@ FullBandPanel::FullBandPanel(
     plugin_shared::ParameterHistory& history,
     const StereoHistory& stereoHistory
 ) :
-    midMeter("Mid", juce::Colour(plugin_shared::palette::BLUE), true),
-    sideMeter("Side", juce::Colour(plugin_shared::palette::GREEN), true),
-    railMidMeter("Mid", juce::Colour(plugin_shared::palette::BLUE), false),
-    railSideMeter("Side", juce::Colour(plugin_shared::palette::GREEN), false),
+    midMeter("Mid", plugin_shared::ColourRole::accent, true),
+    sideMeter("Side", plugin_shared::ColourRole::side, true),
+    railMidMeter("Mid", plugin_shared::ColourRole::accent, false),
+    railSideMeter("Side", plugin_shared::ColourRole::side, false),
     historyLane(stereoHistory, FULL_BAND_METER, "Full band")
 {
     setTitle("Full band controls");
@@ -118,7 +119,7 @@ FullBandPanel::FullBandPanel(
     titleLabel.setText("Full band", juce::dontSendNotification);
     titleLabel.setFont(plugin_shared::semiboldTextFont(TITLE_FONT_HEIGHT));
     titleLabel.setBorderSize({});
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
+    plugin_shared::setThemedColour(titleLabel, juce::Label::textColourId, plugin_shared::ColourRole::textStrong);
     addChildComponent(titleLabel);
 
     chevron.setComponentID("full-band-chevron");
@@ -295,9 +296,7 @@ void FullBandPanel::setExpanded(const bool expanded)
         discardPendingEdits();
         historyLane.setVisible(false);
     }
-    const auto normal = chevronDrawable(expanded, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
-    const auto over = chevronDrawable(expanded, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
-    chevron.setImages(&normal, &over, &over);
+    updateChevronIcons();
     const juce::String action = expanded ? "Hide full band controls" : "Show full band controls";
     chevron.setTitle(action);
     chevron.setTooltip(action);
@@ -331,10 +330,16 @@ void FullBandPanel::setToggleCallback(std::function<void()> callback)
     onToggle = std::move(callback);
 }
 
+/// Draws the chevron again in the colours of the active theme.
+void FullBandPanel::lookAndFeelChanged()
+{
+    updateChevronIcons();
+}
+
 /// Fills the panel or rail background.
 void FullBandPanel::paint(juce::Graphics& graphics)
 {
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
     graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
 }
 
@@ -417,5 +422,13 @@ void FullBandPanel::layOutRail()
     railSideMeter.setBounds(meters.removeFromRight(RAIL_METER_WIDTH));
     const auto track = railMidMeter.trackBounds().toNearestInt() + railMidMeter.getPosition();
     railScale.setBounds(meters.getX(), track.getY(), meters.getWidth(), track.getHeight());
+}
+
+/// Points the chevron toward the action it performs, in the resting and hovered colours of the active theme.
+void FullBandPanel::updateChevronIcons()
+{
+    const auto normal = chevronDrawable(open, plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
+    const auto over = chevronDrawable(open, plugin_shared::themeColour(plugin_shared::ColourRole::textStrong));
+    chevron.setImages(&normal, &over, &over);
 }
 }  // namespace esgrove::image_control

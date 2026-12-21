@@ -10,8 +10,8 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/PeakMeter.h"
-#include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/Theme.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -97,7 +97,7 @@ void renderMidOnly(ImageControlProcessor& processor)
 
 TEST(PeakMeter, BarFallsSmoothlyWhileTheMarkerHoldsThenReleases)
 {
-    plugin_shared::PeakMeter meter("Mid", juce::Colour(plugin_shared::palette::BLUE), true);
+    plugin_shared::PeakMeter meter("Mid", plugin_shared::ColourRole::accent, true);
     EXPECT_EQ(meter.getTitle(), "Full band Mid peak");
     EXPECT_EQ(meter.caption(), "M");
     EXPECT_EQ(meter.valueText(), "No signal");
@@ -155,9 +155,9 @@ TEST(PeakMeter, BarFallsSmoothlyWhileTheMarkerHoldsThenReleases)
 /// a level below 0 dBFS, and a level above it, without pixel comparisons, and leaves the ballistics unchanged.
 TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
 {
-    plugin_shared::PeakMeter readoutMeter("Mid", juce::Colour(plugin_shared::palette::BLUE), true);
+    plugin_shared::PeakMeter readoutMeter("Mid", plugin_shared::ColourRole::accent, true);
     readoutMeter.setSize(200, 12);
-    plugin_shared::PeakMeter railMeter("Side", juce::Colour(plugin_shared::palette::GREEN), false);
+    plugin_shared::PeakMeter railMeter("Side", plugin_shared::ColourRole::side, false);
     railMeter.setSize(8, 120);
     const juce::Image image(juce::Image::ARGB, 200, 120, true);
     juce::Graphics graphics(image);
@@ -177,7 +177,7 @@ TEST(PeakMeter, SoftwarePaintPreservesLevelAndHeldPeak)
 
 TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
 {
-    plugin_shared::PeakMeter horizontal("Side", juce::Colour(plugin_shared::palette::GREEN), true);
+    plugin_shared::PeakMeter horizontal("Side", plugin_shared::ColourRole::side, true);
     horizontal.setSize(240, 14);
     EXPECT_EQ(horizontal.caption(), "S");
     const auto track = horizontal.trackBounds();
@@ -185,7 +185,7 @@ TEST(PeakMeter, TrackLeavesRoomForTheCaptionAndTheReadout)
     EXPECT_LT(track.getRight(), 240.0F - 40.0F);
     EXPECT_LE(track.getHeight(), 14.0F);
 
-    plugin_shared::PeakMeter vertical("Side", juce::Colour(plugin_shared::palette::GREEN), false);
+    plugin_shared::PeakMeter vertical("Side", plugin_shared::ColourRole::side, false);
     vertical.setSize(10, 160);
     const auto column = vertical.trackBounds();
     EXPECT_GT(column.getY(), 0.0F);

@@ -2,7 +2,7 @@
 
 #include "ui/SplitDivider.h"
 
-#include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <functional>
 #include <utility>
@@ -76,7 +76,7 @@ void SplitDivider::paint(juce::Graphics& graphics)
     const auto grip = getLocalBounds().toFloat().withSizeKeepingCentre(GRIP_WIDTH, GRIP_HEIGHT);
     graphics.setColour(
         juce::Colour(
-            dragging || focused ? plugin_shared::palette::GREY_MIDDLE_LIGHT : plugin_shared::palette::GREY_MIDDLE
+            dragging || focused ? plugin_shared::activePalette().textSecondary : plugin_shared::activePalette().muted
         )
     );
     graphics.fillRoundedRectangle(grip, GRIP_HEIGHT * 0.5F);

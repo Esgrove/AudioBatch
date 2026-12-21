@@ -74,6 +74,7 @@ public:
     void setSmoothedReadout(bool smoothed);
     void setToggleCallback(std::function<void()> callback);
 
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
@@ -81,6 +82,7 @@ private:
     void configureSlider(plugin_shared::ControlSlider& slider, juce::Label& label, const juce::String& text);
     void layOutPanel();
     void layOutRail();
+    void updateChevronIcons();
 
     /// Opens or closes the panel, drawn as a line chevron like the editor's other disclosures.
     juce::DrawableButton chevron {"Full band controls", juce::DrawableButton::ImageFitted};

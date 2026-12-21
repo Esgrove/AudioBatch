@@ -5,6 +5,7 @@
 
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -163,9 +164,9 @@ void TooltipOverlay::paint(juce::Graphics& graphics)
     outline.addRoundedRectangle(bubble, plugin_shared::corner_radius::PANEL);
     juce::DropShadow(juce::Colours::black.withAlpha(SHADOW_ALPHA), SHADOW_RADIUS, {0, 2})
         .drawForPath(graphics, outline);
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_MEDIUM_DARK).withAlpha(BACKGROUND_ALPHA));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().field).withAlpha(BACKGROUND_ALPHA));
     graphics.fillPath(outline);
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_MEDIUM));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().control));
     graphics.strokePath(outline, juce::PathStrokeType(1.0F));
     layout.draw(graphics, bubble.reduced(static_cast<float>(PADDING)));
     if (fadeInPaint) {
@@ -214,7 +215,7 @@ void TooltipOverlay::placeNear(const juce::Point<int> pointer)
 {
     juce::AttributedString attributed;
     attributed.append(
-        text, plugin_shared::textFont(FONT_HEIGHT), juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT)
+        text, plugin_shared::textFont(FONT_HEIGHT), juce::Colour(plugin_shared::activePalette().textStrong)
     );
     attributed.setWordWrap(juce::AttributedString::byWord);
     layout.createLayout(attributed, MAX_TEXT_WIDTH);

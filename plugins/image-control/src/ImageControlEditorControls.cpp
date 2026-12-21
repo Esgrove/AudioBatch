@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <array>
 #include <vector>
@@ -70,7 +71,8 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
 }
 }  // namespace
 
-/// Creates compact vector symbols with full button hit targets and stable, font-independent accessible identities.
+/// Creates compact vector symbols with full button hit targets and stable, font-independent accessible identities,
+/// drawn in the colours of the active theme.
 void ImageControlEditor::configureHeaderIcons()
 {
     settingsButton.setComponentID("display-settings");
@@ -97,7 +99,7 @@ void ImageControlEditor::configureHeaderIcons()
     juce::DrawablePath settingsIcon;
     settingsIcon.setPath(gear);
     settingsIcon.setFill(juce::Colours::transparentBlack);
-    settingsIcon.setStrokeFill(juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    settingsIcon.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
     settingsIcon.setStrokeThickness(ICON_STROKE_WIDTH);
     settingsButton.setImages(&settingsIcon);
     settingsButton.setEdgeIndent(4);
@@ -154,7 +156,7 @@ void ImageControlEditor::configureHeaderIcons()
     juce::DrawablePath arrow;
     arrow.setPath(arrowPath);
     arrow.setFill(juce::Colours::transparentBlack);
-    arrow.setStrokeFill(juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
+    arrow.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textStrong));
     arrow.setStrokeType(
         juce::PathStrokeType(ICON_STROKE_WIDTH, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
     );
@@ -170,7 +172,7 @@ void ImageControlEditor::configureHeaderIcons()
     juce::DrawablePath collapseChevron;
     collapseChevron.setPath(chevronPath);
     collapseChevron.setFill(juce::Colours::transparentBlack);
-    collapseChevron.setStrokeFill(juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    collapseChevron.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
     collapseChevron.setStrokeThickness(CHEVRON_STROKE_WIDTH);
     chevronPath.applyTransform(
         juce::AffineTransform::rotation(juce::MathConstants<float>::pi, CHEVRON_WIDTH * 0.5F, CHEVRON_HEIGHT * 0.5F)
@@ -178,7 +180,7 @@ void ImageControlEditor::configureHeaderIcons()
     juce::DrawablePath expandChevron;
     expandChevron.setPath(chevronPath);
     expandChevron.setFill(juce::Colours::transparentBlack);
-    expandChevron.setStrokeFill(juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    expandChevron.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
     expandChevron.setStrokeThickness(CHEVRON_STROKE_WIDTH);
     processingToolbarButton.setImages(&expandChevron, nullptr, nullptr, nullptr, &collapseChevron);
     processingToolbarButton.setEdgeIndent(CHEVRON_INSET);

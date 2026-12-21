@@ -1,18 +1,33 @@
-/// Implements PluginLookAndFeel: the AudioBatch colour scheme and control colours,
+/// Implements PluginLookAndFeel: the colour scheme and control colours of the active theme, the themed colours,
 /// and the Roboto fonts embedded from the repository's shared assets.
 
 #include "shared/ui/PluginLookAndFeel.h"
 
 #include "PluginFontsData.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 namespace esgrove::plugin_shared
 {
 namespace
 {
+/// A component colour that follows a role of the theme.
+struct ThemedColour final {
+    /// JUCE colour id of the component.
+    int colourId {0};
+    /// Role whose colour the id takes.
+    ColourRole role {ColourRole::text};
+};
+
+/// Prefix of the component properties that keep the role of a themed colour, followed by the colour id in hex.
+constexpr auto THEMED_COLOUR_PROPERTY_PREFIX {"themedColour:"};
+/// Number of colour roles, for validating a role read back from a component property.
+constexpr int COLOUR_ROLE_COUNT {static_cast<int>(ColourRole::caution) + 1};
+
 /// Opacity of the keyboard focus outline of ordinary controls.
 constexpr float CONTROL_FOCUS_OUTLINE_OPACITY {0.7F};
 /// Opacity of the keyboard focus outline of glyph buttons, whose rectangle is larger than their symbol.
@@ -37,7 +52,7 @@ public:
     void drawOutline(juce::Graphics& graphics, const int width, const int height) override
     {
         constexpr float thickness = 1.0F;
-        graphics.setColour(juce::Colour(palette::BLUE).withAlpha(opacity));
+        graphics.setColour(juce::Colour(activePalette().accent).withAlpha(opacity));
         graphics.drawRoundedRectangle(
             juce::Rectangle<float>(static_cast<float>(width), static_cast<float>(height)).reduced(thickness * 0.5F),
             corner_radius::CONTROL,
@@ -130,7 +145,44 @@ bool isGlyphButton(const juce::Component& component)
     return drawable != nullptr && drawable->getStyle() != juce::DrawableButton::ImageOnButtonBackground
         && drawable->getStyle() != juce::DrawableButton::ImageOnButtonBackgroundOriginalSize;
 }
+
+/// Sets every colour of a component tree that setThemedColour gave a role, from the active theme.
+/// A component's roles are collected before any is applied,
+/// because setting a colour changes the properties they are read from.
+void applyThemedColours(juce::Component& root)
+{
+    std::vector<juce::Component*> pending {&root};
+    std::vector<ThemedColour> themed;
+    while (!pending.empty()) {
+        auto* component = pending.back();
+        pending.pop_back();
+        themed.clear();
+        const auto& properties = component->getProperties();
+        for (int index = 0; index < properties.size(); ++index) {
+            const auto name = properties.getName(index).toString();
+            const int role = properties.getValueAt(index);
+            if (name.startsWith(THEMED_COLOUR_PROPERTY_PREFIX) && role >= 0 && role < COLOUR_ROLE_COUNT) {
+                themed.push_back({
+                    .colourId = name.fromFirstOccurrenceOf(":", false, false).getHexValue32(),
+                    .role = static_cast<ColourRole>(role),
+                });
+            }
+        }
+        for (const auto& entry : themed) {
+            component->setColour(entry.colourId, themeColour(entry.role));
+        }
+        for (auto* child : component->getChildren()) {
+            pending.push_back(child);
+        }
+    }
+}
 }  // namespace
+
+/// Returns a role's colour in the active theme.
+juce::Colour themeColour(const ColourRole role)
+{
+    return juce::Colour(paletteColour(activePalette(), role));
+}
 
 /// Reports whether a component's focus came from a pointer press rather than the keyboard,
 /// like the CSS focus-visible rule: a button is still down, or the last press landed on the component moments ago.
@@ -146,58 +198,10 @@ bool focusFollowsPointerPress(const juce::Component& component)
         && component.getScreenBounds().toFloat().contains(source.getLastMouseDownPosition());
 }
 
-/// Applies AudioBatch's dark colour scheme, its slider, button, label, and text editor colours,
-/// and Roboto as the default typeface.
+/// Applies the active theme's colours and Roboto as the default typeface.
 PluginLookAndFeel::PluginLookAndFeel()
 {
-    setColourScheme({
-        // windowBackground
-        palette::GREY_DARK,
-        // widgetBackground
-        palette::GREY_SEMI_DARK,
-        // menuBackground
-        palette::GREY_MEDIUM_DARK,
-        // outline
-        palette::GREY_MEDIUM,
-        // defaultText
-        palette::GREY_LIGHT,
-        // defaultFill
-        palette::GREY_MIDDLE,
-        // highlightedText
-        palette::GREY_SUPER_LIGHT,
-        // highlightedFill
-        palette::BLUE,
-        // menuText
-        palette::GREY_LIGHT,
-    });
-
-    setColour(juce::AlertWindow::backgroundColourId, colour(palette::GREY_SEMI_DARK));
-    setColour(juce::AlertWindow::textColourId, colour(palette::GREY_SUPER_LIGHT));
-    setColour(juce::AlertWindow::outlineColourId, colour(palette::GREY_MEDIUM));
-    setColour(juce::ResizableWindow::backgroundColourId, colour(palette::GREY_DARK));
-    setColour(juce::TextButton::buttonColourId, colour(palette::GREY_MEDIUM));
-    setColour(juce::TextButton::buttonOnColourId, colour(palette::BLUE));
-    setColour(
-        juce::TextButton::textColourOffId, colour(palette::GREY_SUPER_LIGHT).withAlpha(TEXT_BUTTON_OFF_TEXT_ALPHA)
-    );
-    setColour(juce::TextButton::textColourOnId, colour(palette::GREY_SUPER_LIGHT));
-    setColour(juce::Slider::backgroundColourId, colour(palette::GREY_MEDIUM));
-    setColour(juce::Slider::trackColourId, colour(palette::BLUE).withAlpha(SLIDER_TRACK_ALPHA));
-    setColour(juce::Slider::thumbColourId, colour(palette::GREY_SUPER_LIGHT));
-    setColour(juce::Slider::textBoxBackgroundColourId, colour(palette::GREY_MEDIUM_DARK));
-    setColour(juce::Slider::textBoxTextColourId, colour(palette::GREY_SUPER_LIGHT));
-    setColour(juce::Slider::textBoxOutlineColourId, colour(palette::GREY_MEDIUM));
-    setColour(juce::Label::textColourId, colour(palette::GREY_LIGHT));
-    setColour(juce::ToggleButton::textColourId, colour(palette::GREY_LIGHT));
-    setColour(juce::ToggleButton::tickColourId, colour(palette::BLUE));
-    setColour(juce::ToggleButton::tickDisabledColourId, colour(palette::GREY_MIDDLE));
-    setColour(juce::TextEditor::backgroundColourId, colour(palette::GREY_SEMI_DARK));
-    setColour(juce::TextEditor::highlightColourId, colour(palette::BLUE).withAlpha(TEXT_EDITOR_HIGHLIGHT_ALPHA));
-    setColour(juce::TextEditor::outlineColourId, colour(palette::GREY_MEDIUM));
-    setColour(juce::CaretComponent::caretColourId, colour(palette::BLUE));
-    setColour(juce::TooltipWindow::backgroundColourId, colour(palette::GREY_MEDIUM_DARK));
-    setColour(juce::TooltipWindow::textColourId, colour(palette::GREY_SUPER_LIGHT));
-
+    applyTheme();
     setDefaultSansSerifTypeface(textTypeface());
     juce::Desktop::getInstance().addFocusChangeListener(this);
 }
@@ -206,6 +210,59 @@ PluginLookAndFeel::PluginLookAndFeel()
 PluginLookAndFeel::~PluginLookAndFeel()
 {
     juce::Desktop::getInstance().removeFocusChangeListener(this);
+}
+
+/// Sets the colour scheme and the slider, button, label, and text editor colours from the active theme.
+/// An editor calls it on the message thread after the theme changed, then sends a look and feel change,
+/// so components that hold colours of their own fetch them again.
+void PluginLookAndFeel::applyTheme()
+{
+    const auto& roles = activePalette();
+    setColourScheme({
+        // windowBackground
+        roles.window,
+        // widgetBackground
+        roles.panel,
+        // menuBackground
+        roles.field,
+        // outline
+        roles.control,
+        // defaultText
+        roles.text,
+        // defaultFill
+        roles.muted,
+        // highlightedText
+        roles.textStrong,
+        // highlightedFill
+        roles.accent,
+        // menuText
+        roles.text,
+    });
+
+    setColour(juce::AlertWindow::backgroundColourId, colour(roles.panel));
+    setColour(juce::AlertWindow::textColourId, colour(roles.textStrong));
+    setColour(juce::AlertWindow::outlineColourId, colour(roles.control));
+    setColour(juce::ResizableWindow::backgroundColourId, colour(roles.window));
+    setColour(juce::TextButton::buttonColourId, colour(roles.control));
+    setColour(juce::TextButton::buttonOnColourId, colour(roles.accent));
+    setColour(juce::TextButton::textColourOffId, colour(roles.textStrong).withAlpha(TEXT_BUTTON_OFF_TEXT_ALPHA));
+    setColour(juce::TextButton::textColourOnId, colour(roles.onAccent));
+    setColour(juce::Slider::backgroundColourId, colour(roles.control));
+    setColour(juce::Slider::trackColourId, colour(roles.accent).withAlpha(SLIDER_TRACK_ALPHA));
+    setColour(juce::Slider::thumbColourId, colour(roles.textStrong));
+    setColour(juce::Slider::textBoxBackgroundColourId, colour(roles.field));
+    setColour(juce::Slider::textBoxTextColourId, colour(roles.textStrong));
+    setColour(juce::Slider::textBoxOutlineColourId, colour(roles.control));
+    setColour(juce::Label::textColourId, colour(roles.text));
+    setColour(juce::ToggleButton::textColourId, colour(roles.text));
+    setColour(juce::ToggleButton::tickColourId, colour(roles.accent));
+    setColour(juce::ToggleButton::tickDisabledColourId, colour(roles.muted));
+    setColour(juce::TextEditor::backgroundColourId, colour(roles.panel));
+    setColour(juce::TextEditor::highlightColourId, colour(roles.accent).withAlpha(TEXT_EDITOR_HIGHLIGHT_ALPHA));
+    setColour(juce::TextEditor::outlineColourId, colour(roles.control));
+    setColour(juce::CaretComponent::caretColourId, colour(roles.accent));
+    setColour(juce::TooltipWindow::backgroundColourId, colour(roles.field));
+    setColour(juce::TooltipWindow::textColourId, colour(roles.textStrong));
 }
 
 /// Opts ordinary JUCE buttons, including drawables and toggles, into the shared focus outline.
@@ -265,6 +322,26 @@ juce::Font semiboldTextFont(const float height)
 juce::Font textFont(const float height)
 {
     return juce::Font(juce::FontOptions(textTypeface())).withHeight(height);
+}
+
+/// Applies the active theme to a component tree drawn with a PluginLookAndFeel that already holds the theme.
+/// It sets every themed colour again, then tells each component its look changed,
+/// so sliders rebuild their value boxes and components with icons draw them in the new colours.
+/// An editor calls it for itself and for each of its desktop windows, on the message thread.
+void refreshTheme(juce::Component& root)
+{
+    applyThemedColours(root);
+    root.sendLookAndFeelChange();
+}
+
+/// Gives a component colour a role of the theme instead of a fixed colour.
+/// The role is kept in the component's properties, so refreshTheme can set the colour again in another theme.
+void setThemedColour(juce::Component& component, const int colourId, const ColourRole role)
+{
+    component.getProperties().set(
+        juce::String(THEMED_COLOUR_PROPERTY_PREFIX) + juce::String::toHexString(colourId), static_cast<int>(role)
+    );
+    component.setColour(colourId, themeColour(role));
 }
 
 /// Preserves ControlSlider's explicit numeric face so painting, measurement, and editing use the same weight.
@@ -351,7 +428,7 @@ void PluginLookAndFeel::drawAlertBox(
         } else {
             icon.addEllipse(iconBounds);
         }
-        graphics.setColour(colour(isWarning ? palette::YELLOW : palette::BLUE));
+        graphics.setColour(colour(isWarning ? activePalette().caution : activePalette().accent));
         graphics.strokePath(icon, juce::PathStrokeType(outlineThickness));
         graphics.setFont(getAlertWindowTitleFont());
         const juce::String symbol = isWarning ? "!" : "?";

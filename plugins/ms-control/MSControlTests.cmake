@@ -18,6 +18,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"
     "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"
+    "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
 )
 add_executable(MSControlTests ${MS_CONTROL_TEST_SOURCES})
 target_link_libraries(MSControlTests PRIVATE MSControl GTest::gtest rapidcheck)

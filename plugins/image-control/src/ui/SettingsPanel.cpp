@@ -8,6 +8,7 @@
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>
@@ -66,7 +67,7 @@ void configureLabel(juce::Label& label, const juce::String& text, const bool hea
         heading ? plugin_shared::textFont(SECTION_FONT_HEIGHT).boldened() : plugin_shared::textFont(LABEL_FONT_HEIGHT)
     );
     if (heading) {
-        label.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+        plugin_shared::setThemedColour(label, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
     }
     label.setBorderSize({});
     label.setJustificationType(heading ? juce::Justification::centredLeft : juce::Justification::bottomLeft);
@@ -352,7 +353,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
 
     buildInfoLabel.setText(buildInfoText(), juce::dontSendNotification);
     buildInfoLabel.setFont(plugin_shared::textFont(BUILD_INFO_FONT_HEIGHT));
-    buildInfoLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    plugin_shared::setThemedColour(buildInfoLabel, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
     buildInfoLabel.setBorderSize({});
     buildInfoLabel.setJustificationType(juce::Justification::centredLeft);
     identifyControl(buildInfoLabel, "buildInfo", "Version, build date, and commit");
@@ -514,7 +515,7 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
 /// Fills the panel background underneath its transparent viewport content.
 void SettingsPanel::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::activePalette().panel));
 }
 
 /// Lays out the full content independently of its bounded scrolling viewport.

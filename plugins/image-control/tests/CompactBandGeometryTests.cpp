@@ -5,6 +5,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -96,7 +97,7 @@ void expectExpandedBandHeadingThresholds(
             EXPECT_EQ(mid->getHeight(), 26);
             EXPECT_EQ(side->getHeight(), 26);
             EXPECT_EQ(
-                range->findColour(juce::Label::textColourId), juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT)
+                range->findColour(juce::Label::textColourId), juce::Colour(plugin_shared::activePalette().textSecondary)
             );
             if (inlineRange) {
                 EXPECT_EQ(range->getRight() + 8, solo->getX());

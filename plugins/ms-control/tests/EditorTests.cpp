@@ -7,8 +7,11 @@
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/Theme.h"
 #include "shared/ui/TooltipOverlay.h"
 
 #include <gtest/gtest.h>
@@ -529,5 +532,47 @@ TEST(Editor, TooltipsShowTheControlAndPresetLibraryFeedback)
     const auto feedback = client->getTooltip();
     ASSERT_TRUE(feedback.contains("Click the name to edit"));
     EXPECT_EQ(restPointerOver(editor, *selector), feedback);
+}
+
+/// The editor draws its background, the Bypass button, the slider value boxes, and the meters in the theme it applies,
+/// and returns to the dark colours with the dark theme.
+TEST(Editor, FollowsAThemeChange)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto* bypass = control<juce::TextButton>(editor, BYPASS_ID);
+    auto* mid = control<plugin_shared::ControlSlider>(editor, MID_ID);
+    ASSERT_NE(bypass, nullptr);
+    ASSERT_NE(mid, nullptr);
+    plugin_shared::PeakMeter* meter = nullptr;
+    for (auto* child : editor.getContent().getChildren()) {
+        if (auto* match = dynamic_cast<plugin_shared::PeakMeter*>(child); match != nullptr && meter == nullptr) {
+            meter = match;
+        }
+    }
+    ASSERT_NE(meter, nullptr);
+
+    const auto expectTheme = [&](const plugin_shared::Theme theme) {
+        const auto& palette = plugin_shared::paletteOf(theme);
+        EXPECT_EQ(editor.findColour(juce::ResizableWindow::backgroundColourId), juce::Colour(palette.window));
+        EXPECT_EQ(bypass->findColour(juce::TextButton::buttonOnColourId), juce::Colour(palette.alert));
+        EXPECT_EQ(meter->colour(), juce::Colour(palette.accent));
+        const juce::Label* valueBox = nullptr;
+        for (auto* child : mid->getChildren()) {
+            if (const auto* label = dynamic_cast<juce::Label*>(child)) {
+                valueBox = label;
+            }
+        }
+        ASSERT_NE(valueBox, nullptr);
+        EXPECT_EQ(valueBox->findColour(juce::Label::textColourId), juce::Colour(palette.textStrong));
+    };
+    expectTheme(plugin_shared::Theme::dark);
+    {
+        const plugin_shared::test::ScopedTheme light(plugin_shared::Theme::light);
+        editor.applyTheme();
+        expectTheme(plugin_shared::Theme::light);
+    }
+    editor.applyTheme();
+    expectTheme(plugin_shared::Theme::dark);
 }
 }  // namespace esgrove::ms_control::test

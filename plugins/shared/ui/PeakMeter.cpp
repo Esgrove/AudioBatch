@@ -3,6 +3,7 @@
 #include "shared/ui/PeakMeter.h"
 
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -62,6 +63,9 @@ struct ScaleLabelExtent final {
 constexpr float TRACK_THICKNESS {6.0F};
 /// Thickness of the peak-hold marker, in pixels.
 constexpr float HOLD_MARKER_THICKNESS {2.0F};
+/// How far the peak-hold marker moves from the bar colour towards the strong text colour,
+/// so it stands out from the bar.
+constexpr float HOLD_MARKER_EMPHASIS {0.33F};
 /// Width of the caption before a horizontal meter's bar, in pixels.
 constexpr float CAPTION_WIDTH {12.0F};
 /// Height of the caption above a vertical meter's bar, in pixels.
@@ -122,8 +126,8 @@ juce::String peakScaleText(const float decibels)
 }
 
 /// Names the meter after its signal and explains its ballistics.
-PeakMeter::PeakMeter(const juce::String& signal, const juce::Colour colour, const bool showReadout) :
-    barColour(colour),
+PeakMeter::PeakMeter(const juce::String& signal, const ColourRole role, const bool showReadout) :
+    barRole(role),
     shortCaption(signal.substring(0, 1).toUpperCase()),
     readout(showReadout)
 {
@@ -137,10 +141,10 @@ PeakMeter::PeakMeter(const juce::String& signal, const juce::Colour colour, cons
     );
 }
 
-/// Returns the colour of the bar and its caption.
-juce::Colour PeakMeter::colour() const noexcept
+/// Returns the colour of the bar and its caption in the active theme.
+juce::Colour PeakMeter::colour() const
 {
-    return barColour;
+    return juce::Colour(paletteColour(activePalette(), barRole));
 }
 
 /// Returns the bar's track in local coordinates: after the caption, and before the readout of a horizontal meter.
@@ -269,7 +273,7 @@ void PeakMeter::mouseDown(const juce::MouseEvent& event)
     }
 }
 
-/// Paints the caption, the track, the bar in the meter's colour with its part above 0 dBFS in orange,
+/// Paints the caption, the track, the bar in the meter's colour with its part above 0 dBFS in the alert colour,
 /// the peak-hold marker, the 0 dBFS tick, and the readout.
 void PeakMeter::paint(juce::Graphics& graphics)
 {
@@ -277,7 +281,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
     const bool vertical = bounds.getHeight() > bounds.getWidth();
     const auto track = trackBounds();
     graphics.setFont(semiboldTextFont(CAPTION_FONT_HEIGHT));
-    graphics.setColour(barColour);
+    graphics.setColour(colour());
     if (vertical) {
         graphics.drawText(shortCaption, bounds.withHeight(CAPTION_HEIGHT), juce::Justification::centred, false);
     } else {
@@ -286,7 +290,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
     if (readout) {
         const bool over = heldPeak.has_value() && *heldPeak > 0.0F;
         graphics.setFont(monoFont(READOUT_FONT_HEIGHT));
-        graphics.setColour(juce::Colour(over ? palette::ORANGE : palette::GREY_MIDDLE_LIGHT));
+        graphics.setColour(juce::Colour(over ? activePalette().alert : activePalette().textSecondary));
         graphics.drawText(
             readoutText() + " dB",
             bounds.withTrimmedLeft(bounds.getWidth() - READOUT_WIDTH),
@@ -294,7 +298,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
         );
     }
 
-    graphics.setColour(juce::Colour(palette::GREY_MEDIUM));
+    graphics.setColour(juce::Colour(activePalette().control));
     graphics.fillRoundedRectangle(track, corner_radius::CONTROL * 0.5F);
     const auto span = [&track, vertical](const float start, const float end) {
         return vertical
@@ -304,16 +308,19 @@ void PeakMeter::paint(juce::Graphics& graphics)
     const float zero = peakMeterProportion(0.0F);
     const float filled = std::isfinite(level) ? peakMeterProportion(level) : 0.0F;
     if (filled > 0.0F) {
-        graphics.setColour(barColour);
+        graphics.setColour(colour());
         graphics.fillRect(span(0.0F, std::min(filled, zero)));
         if (filled > zero) {
-            graphics.setColour(juce::Colour(palette::ORANGE));
+            graphics.setColour(juce::Colour(activePalette().alert));
             graphics.fillRect(span(zero, filled));
         }
     }
     if (std::isfinite(holdLevel) && holdLevel >= PEAK_METER_MIN_DB) {
         const float held = peakMeterProportion(holdLevel);
-        graphics.setColour(holdLevel > 0.0F ? juce::Colour(palette::ORANGE) : barColour.brighter(0.5F));
+        graphics.setColour(
+            holdLevel > 0.0F ? juce::Colour(activePalette().alert)
+                             : colour().interpolatedWith(juce::Colour(activePalette().textStrong), HOLD_MARKER_EMPHASIS)
+        );
         if (vertical) {
             const float y = track.getBottom() - track.getHeight() * held;
             graphics.fillRect(
@@ -332,7 +339,7 @@ void PeakMeter::paint(juce::Graphics& graphics)
             );
         }
     }
-    graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    graphics.setColour(juce::Colour(activePalette().textSecondary));
     if (vertical) {
         graphics.fillRect(track.getX(), track.getBottom() - track.getHeight() * zero, track.getWidth(), 1.0F);
     } else {
@@ -401,7 +408,7 @@ void PeakMeterScale::paint(juce::Graphics& graphics)
 {
     const auto bounds = getLocalBounds().toFloat();
     const bool vertical = bounds.getHeight() > bounds.getWidth();
-    graphics.setColour(juce::Colour(palette::GREY_MIDDLE));
+    graphics.setColour(juce::Colour(activePalette().muted));
     for (int tick = 0; tick < SCALE_TICK_COUNT; ++tick) {
         const float proportion = peakMeterProportion(PEAK_METER_MIN_DB + static_cast<float>(tick) * PEAK_SCALE_TICK_DB);
         if (vertical) {
@@ -415,7 +422,7 @@ void PeakMeterScale::paint(juce::Graphics& graphics)
     }
     const auto font = scaleFont();
     graphics.setFont(font);
-    graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    graphics.setColour(juce::Colour(activePalette().textSecondary));
     for (const float decibels : labelledDecibels()) {
         const auto text = peakScaleText(decibels);
         const float proportion = peakMeterProportion(decibels);

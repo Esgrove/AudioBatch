@@ -9,6 +9,7 @@
 #include "shared/state/ProcessingState.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbarContent.h"
+#include "shared/ui/Theme.h"
 #include <initializer_list>
 
 #include <algorithm>
@@ -296,6 +297,12 @@ bool ProcessingToolbarContent::requestMatchesPresentation(
                 && selected->fingerprint == request.binding->fingerprint));
 }
 
+/// Gives the preset menus and dialogs, which draw with a look and feel of their own, the active theme.
+void ProcessingToolbarContent::lookAndFeelChanged()
+{
+    dialogLookAndFeel.applyTheme();
+}
+
 /// Packs the selector directly beside its actions using the same dimensions as header admission.
 void ProcessingToolbarContent::resized()
 {
@@ -458,8 +465,8 @@ void ProcessingToolbarContent::updatePresetSelector(const PresetPresentation& pr
     const bool hasError = nameError.isNotEmpty();
     if (shownSelectorError != hasError) {
         shownSelectorError = hasError;
-        presetSelector.setColour(
-            juce::ComboBox::outlineColourId, juce::Colour(hasError ? palette::YELLOW : palette::GREY_MEDIUM)
+        setThemedColour(
+            presetSelector, juce::ComboBox::outlineColourId, hasError ? ColourRole::caution : ColourRole::control
         );
     }
 }

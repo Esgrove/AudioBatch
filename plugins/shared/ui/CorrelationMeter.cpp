@@ -5,6 +5,7 @@
 
 #include "shared/ParameterSupport.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>
@@ -304,17 +305,17 @@ void CorrelationMeter::paint(juce::Graphics& graphics)
     constexpr float markerExtension {2.0F};
     auto area = getLocalBounds().reduced(0, CORRELATION_VERTICAL_MARGIN);
     graphics.setFont(textFont(meterFontHeight));
-    graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    graphics.setColour(juce::Colour(activePalette().textSecondary));
     graphics.drawText("Correlation", area.removeFromTop(CORRELATION_LABEL_HEIGHT), juce::Justification::centredLeft);
     const auto track = trackBounds();
-    graphics.setColour(juce::Colour(palette::GREY_MEDIUM));
+    graphics.setColour(juce::Colour(activePalette().control));
     graphics.fillRoundedRectangle(track, trackHeight * 0.5F);
     const auto positionFor
         = [&track](const float value) { return track.getX() + (value + 1.0F) * 0.5F * track.getWidth(); };
     if (correlation.has_value() && track.getWidth() > 0.0F) {
         constexpr float rangeLightShare {0.35F};
-        const auto rangeColour
-            = juce::Colour(palette::BLUE).interpolatedWith(juce::Colour(palette::GREY_LIGHT), rangeLightShare);
+        const auto rangeColour = juce::Colour(activePalette().accent)
+                                     .interpolatedWith(juce::Colour(activePalette().text), rangeLightShare);
         // Lift faint, older coverage without changing its duration or introducing a hard opacity floor.
         const auto visibleAlpha = [](const float intensity) { return intensity * 2.0F / (1.0F + intensity); };
         juce::ColourGradient gradient(
@@ -340,7 +341,7 @@ void CorrelationMeter::paint(juce::Graphics& graphics)
             graphics.fillRoundedRectangle(track.expanded(0.0F, layerExtensions.at(layer)), trackHeight * 0.5F);
         }
     }
-    graphics.setColour(juce::Colour(palette::GREY_LIGHT));
+    graphics.setColour(juce::Colour(activePalette().text));
     graphics.fillRect(track.getCentreX(), track.getY() - markerExtension, 1.0F, trackHeight + markerExtension * 2.0F);
     if (trend.has_value()) {
         constexpr float trendGlowHalfWidth {12.0F};
@@ -351,7 +352,7 @@ void CorrelationMeter::paint(juce::Graphics& graphics)
         constexpr double trendLeftShoulder {0.25};
         constexpr double trendRightShoulder {1.0 - trendLeftShoulder};
         const float position = positionFor(*trend);
-        const auto yellow = juce::Colour(palette::YELLOW);
+        const auto yellow = juce::Colour(activePalette().caution);
         juce::ColourGradient glow(
             yellow.withAlpha(0.0F),
             position - trendGlowHalfWidth,
@@ -383,7 +384,7 @@ void CorrelationMeter::paint(juce::Graphics& graphics)
     }
     if (correlation.has_value()) {
         const float position = positionFor(*correlation);
-        graphics.setColour(juce::Colour(*correlation < 0.0F ? palette::ORANGE : palette::BLUE));
+        graphics.setColour(juce::Colour(*correlation < 0.0F ? activePalette().alert : activePalette().accent));
         graphics.fillRect(
             std::clamp(position - markerWidth * 0.5F, track.getX(), track.getRight() - markerWidth),
             track.getY() - markerExtension,
@@ -392,7 +393,7 @@ void CorrelationMeter::paint(juce::Graphics& graphics)
         );
     }
     area.removeFromTop(static_cast<int>(trackHeight) + 2);
-    graphics.setColour(juce::Colour(palette::GREY_MIDDLE_LIGHT));
+    graphics.setColour(juce::Colour(activePalette().textSecondary));
     graphics.drawText("-1", area, juce::Justification::centredLeft);
     graphics.drawText("0", area, juce::Justification::centred);
     graphics.drawText("+1", area, juce::Justification::centredRight);

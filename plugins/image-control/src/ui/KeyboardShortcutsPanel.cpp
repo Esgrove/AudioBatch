@@ -3,6 +3,7 @@
 #include "ui/KeyboardShortcutsPanel.h"
 
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>
@@ -116,9 +117,10 @@ void configureLabel(
     label.setFont(
         heading ? plugin_shared::textFont(LABEL_FONT_HEIGHT).boldened() : plugin_shared::textFont(LABEL_FONT_HEIGHT)
     );
-    label.setColour(
+    plugin_shared::setThemedColour(
+        label,
         juce::Label::textColourId,
-        juce::Colour(heading ? plugin_shared::palette::GREY_MIDDLE_LIGHT : plugin_shared::palette::GREY_LIGHT)
+        heading ? plugin_shared::ColourRole::textSecondary : plugin_shared::ColourRole::text
     );
     label.setBorderSize({});
     label.setJustificationType(juce::Justification::centredLeft);
@@ -149,7 +151,9 @@ KeyboardShortcutsPanel::KeyboardShortcutsPanel()
         "Editor controls while focused. Escape returns to Settings.",
         "Editor controls while focused. Escape returns to Settings."
     );
-    descriptionLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    plugin_shared::setThemedColour(
+        descriptionLabel, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary
+    );
     content.addAndMakeVisible(titleLabel);
     content.addAndMakeVisible(descriptionLabel);
 
@@ -181,7 +185,7 @@ KeyboardShortcutsPanel::KeyboardShortcutsPanel()
 /// Uses the shared display surface rather than drawing a separate text-editor background.
 void KeyboardShortcutsPanel::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::activePalette().panel));
 }
 
 /// Aligns action and gesture columns, retaining all rows when a smaller window requires scrolling.

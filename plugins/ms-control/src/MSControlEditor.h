@@ -113,6 +113,7 @@ public:
     [[nodiscard]] int editorScale() const noexcept;
     [[nodiscard]] int shownBandCount() const noexcept;
     void refresh();
+    void applyTheme();
     void setEditorScale(int percent);
     void updateMeters(double elapsedSeconds);
 

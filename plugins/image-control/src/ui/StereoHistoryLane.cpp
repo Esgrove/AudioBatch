@@ -6,6 +6,7 @@
 
 #include "Parameters.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 #include "ui/StereoHistory.h"
 
 #include <algorithm>
@@ -156,7 +157,7 @@ float widthY(const LaneGeometry& geometry, const float value)
 /// A bin without a reading ends that trace, so the next reading starts a new subpath.
 void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces& traces, const HistoryBin& bin)
 {
-    const auto blue = juce::Colour(plugin_shared::palette::BLUE);
+    const auto blue = juce::Colour(plugin_shared::activePalette().accent);
     const float left = timeX(geometry, bin.startSeconds);
     const float right = timeX(geometry, std::min(bin.endSeconds, geometry.nowSeconds));
     const float width = std::max(1.0F, right - left);
@@ -178,7 +179,7 @@ void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces
     if (geometry.correlationShown && bin.hasCorrelation) {
         if (bin.correlationMaximum > bin.correlationMinimum) {
             const float top = correlationY(geometry, bin.correlationMaximum);
-            graphics.setColour(juce::Colour(plugin_shared::palette::YELLOW).withAlpha(ENVELOPE_ALPHA));
+            graphics.setColour(juce::Colour(plugin_shared::activePalette().caution).withAlpha(ENVELOPE_ALPHA));
             graphics.fillRect(left, top, width, correlationY(geometry, bin.correlationMinimum) - top);
         }
         extendTrace(
@@ -374,20 +375,20 @@ std::unique_ptr<juce::AccessibilityHandler> StereoHistoryLane::createAccessibili
 /// Correlation 0 and width 1 share the centre line. Bins at the left edge are clipped to the plot.
 void StereoHistoryLane::paint(juce::Graphics& graphics)
 {
-    const auto yellow = juce::Colour(plugin_shared::palette::YELLOW);
-    const auto blue = juce::Colour(plugin_shared::palette::BLUE);
+    const auto yellow = juce::Colour(plugin_shared::activePalette().caution);
+    const auto blue = juce::Colour(plugin_shared::activePalette().accent);
     const auto header = getLocalBounds().reduced(0, LANE_VERTICAL_MARGIN).removeFromTop(HEADER_HEIGHT);
     graphics.setFont(plugin_shared::monoFont(READOUT_FONT_HEIGHT));
     const bool correlationShown = traces != HistoryTraces::width;
     const bool widthShown = traces != HistoryTraces::correlation;
     if (correlationShown) {
         const auto correlation = correlationText();
-        graphics.setColour(correlation.isEmpty() ? juce::Colour(plugin_shared::palette::GREY_MIDDLE) : yellow);
+        graphics.setColour(correlation.isEmpty() ? juce::Colour(plugin_shared::activePalette().muted) : yellow);
         graphics.drawText("Correlation " + correlation, header, juce::Justification::centredLeft);
     }
     if (widthShown) {
         const auto width = widthText();
-        graphics.setColour(width.isEmpty() ? juce::Colour(plugin_shared::palette::GREY_MIDDLE) : blue);
+        graphics.setColour(width.isEmpty() ? juce::Colour(plugin_shared::activePalette().muted) : blue);
         graphics.drawText(
             "Width " + width,
             header,
@@ -396,9 +397,9 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     }
 
     const auto plot = plotBounds();
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_MEDIUM_DARK));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().field));
     graphics.fillRoundedRectangle(plot, plugin_shared::corner_radius::CONTROL);
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_MEDIUM));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().control));
     graphics.fillRect(plot.getX(), std::round(plot.getCentreY()), plot.getWidth(), 1.0F);
     const int columns = static_cast<int>(plot.getWidth());
     const double now = history.nowSeconds();

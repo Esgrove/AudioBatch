@@ -20,6 +20,7 @@
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/Theme.h"
 #include "ui/BandStrip.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -76,7 +77,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     auto& parameters = owner.getParameters();
     titleLabel.setText("ImageControl", juce::dontSendNotification);
     titleLabel.setFont(plugin_shared::semiboldTextFont(TITLE_FONT_HEIGHT));
-    titleLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
+    plugin_shared::setThemedColour(titleLabel, juce::Label::textColourId, plugin_shared::ColourRole::textStrong);
     content.addAndMakeVisible(titleLabel);
     spectrogramDisclosure.setComponentID("spectrogram-disclosure");
     correlationDisclosure.setComponentID("correlation-disclosure");
@@ -131,7 +132,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     preButton.setWantsKeyboardFocus(true);
     postButton.setWantsKeyboardFocus(true);
     bypassButton.setClickingTogglesState(true);
-    bypassButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::ORANGE));
+    plugin_shared::setThemedColour(bypassButton, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::alert);
 #if JUCE_MAC
     const juce::String shortcutModifier = "Cmd";
 #else
@@ -146,8 +147,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     content.addAndMakeVisible(bypassButton);
 
     deltaButton.setClickingTogglesState(true);
-    deltaButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::YELLOW));
-    deltaButton.setColour(juce::TextButton::textColourOnId, juce::Colour(plugin_shared::palette::GREY_DARK));
+    plugin_shared::setThemedColour(deltaButton, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::caution);
+    plugin_shared::setThemedColour(deltaButton, juce::TextButton::textColourOnId, plugin_shared::ColourRole::window);
     deltaButton.setTooltip(
         "Output only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
         + "+D)"
@@ -158,7 +159,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     content.addAndMakeVisible(deltaButton);
 
     monoButton.setClickingTogglesState(true);
-    monoButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::BLUE));
+    plugin_shared::setThemedColour(monoButton, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::accent);
     monoButton.setTooltip(
         "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
     );
@@ -320,6 +321,17 @@ int ImageControlEditor::editorScale() const noexcept
     return scalePercent;
 }
 
+/// Draws the editor and its open Settings callout in the active theme.
+/// A desktop callout is not a child of the editor, so it is refreshed on its own.
+void ImageControlEditor::applyTheme()
+{
+    lookAndFeel.applyTheme();
+    plugin_shared::refreshTheme(*this);
+    if (settingsCallout != nullptr && !isParentOf(settingsCallout.get())) {
+        plugin_shared::refreshTheme(*settingsCallout);
+    }
+}
+
 /// Stores an editor scale in percent in the editor settings and applies it, keeping the content size.
 /// Values other than the scale choices select the default scale.
 void ImageControlEditor::setEditorScale(const int percent)
@@ -330,6 +342,12 @@ void ImageControlEditor::setEditorScale(const int percent)
     applyViewSettings();
 }
 
+/// Draws the header icons again in the colours of the active theme.
+void ImageControlEditor::lookAndFeelChanged()
+{
+    configureHeaderIcons();
+}
+
 /// Fills the background, leaving the plot of the spectrogram unpainted so an editor-wide OpenGL picture shows through.
 void ImageControlEditor::paint(juce::Graphics& graphics)
 {
@@ -337,7 +355,7 @@ void ImageControlEditor::paint(juce::Graphics& graphics)
         const auto plot = getLocalArea(&spectrogram, spectrogram.getPlotBounds());
         graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
     }
-    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 
 /// Returns the band under the mouse pointer, from the visible spectrogram first and then the band strips,

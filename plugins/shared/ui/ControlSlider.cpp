@@ -3,6 +3,7 @@
 #include "shared/ui/ControlSlider.h"
 
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -170,7 +171,7 @@ protected:
         textEditor->setColour(juce::TextEditor::textColourId, textColour);
         textEditor->setColour(juce::TextEditor::highlightedTextColourId, textColour);
         textEditor->setColour(
-            juce::TextEditor::highlightColourId, juce::Colour(palette::BLUE).withAlpha(NUMERIC_SELECTION_ALPHA)
+            juce::TextEditor::highlightColourId, juce::Colour(activePalette().accent).withAlpha(NUMERIC_SELECTION_ALPHA)
         );
         return textEditor.release();
     }

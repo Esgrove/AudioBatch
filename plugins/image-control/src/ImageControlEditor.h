@@ -85,9 +85,11 @@ public:
     [[nodiscard]] juce::Component& getContent() noexcept;
     [[nodiscard]] int editorScale() const noexcept;
 
+    void applyTheme();
     void setEditorScale(int percent);
 
     bool keyPressed(const juce::KeyPress& key) override;
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 

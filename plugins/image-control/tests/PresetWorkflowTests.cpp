@@ -5,6 +5,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/ProcessingToolbarContent.h"
+#include "shared/ui/Theme.h"
 #include "tests/PresetWorkflowTestSupport.h"
 
 #include <gtest/gtest.h>
@@ -619,10 +620,14 @@ TEST_F(PresetWorkflowTest, AlertLookAndFeelUsesPluginPaletteAndTypography)
 {
     plugin_shared::PluginLookAndFeel look;
     EXPECT_EQ(
-        look.findColour(juce::AlertWindow::backgroundColourId), juce::Colour(plugin_shared::palette::GREY_SEMI_DARK)
+        look.findColour(juce::AlertWindow::backgroundColourId), juce::Colour(plugin_shared::activePalette().panel)
     );
-    EXPECT_EQ(look.findColour(juce::AlertWindow::textColourId), juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
-    EXPECT_EQ(look.findColour(juce::AlertWindow::outlineColourId), juce::Colour(plugin_shared::palette::GREY_MEDIUM));
+    EXPECT_EQ(
+        look.findColour(juce::AlertWindow::textColourId), juce::Colour(plugin_shared::activePalette().textStrong)
+    );
+    EXPECT_EQ(
+        look.findColour(juce::AlertWindow::outlineColourId), juce::Colour(plugin_shared::activePalette().control)
+    );
     EXPECT_EQ(look.getAlertWindowTitleFont().getTypefaceName(), plugin_shared::textFont(16.0F).getTypefaceName());
     EXPECT_EQ(look.getAlertWindowMessageFont().getTypefaceName(), plugin_shared::textFont(13.0F).getTypefaceName());
     EXPECT_EQ(look.getAlertWindowFont().getTypefaceName(), plugin_shared::textFont(13.0F).getTypefaceName());

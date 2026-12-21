@@ -1,8 +1,10 @@
 /// Declares PluginLookAndFeel, the look and feel of the ImageControl and MS Control editors,
-/// and the palette they share with the AudioBatch application:
-/// the same greys, accent colours, and embedded Roboto fonts.
+/// which draws with the colours of the active theme of shared/ui/Theme.h
+/// and the fonts they share with the AudioBatch application.
 
 #pragma once
+
+#include "shared/ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -10,23 +12,6 @@
 
 namespace esgrove::plugin_shared
 {
-/// Opaque ARGB values of the palette, the same as AudioBatch's palette.
-namespace palette
-{
-constexpr juce::uint32 BLUE {0xff76A8DA};
-constexpr juce::uint32 GREEN {0xff69B786};
-constexpr juce::uint32 GREY_DARK {0xff121315};
-constexpr juce::uint32 GREY_LIGHT {0xffDCE0E5};
-constexpr juce::uint32 GREY_MEDIUM {0xff30343C};
-constexpr juce::uint32 GREY_MEDIUM_DARK {0xff202329};
-constexpr juce::uint32 GREY_MIDDLE {0xff686F79};
-constexpr juce::uint32 GREY_MIDDLE_LIGHT {0xffAAB0B9};
-constexpr juce::uint32 GREY_SEMI_DARK {0xff1A1C20};
-constexpr juce::uint32 GREY_SUPER_LIGHT {0xffF3F5F7};
-constexpr juce::uint32 ORANGE {0xffDD8B65};
-constexpr juce::uint32 YELLOW {0xffCEAF6C};
-}  // namespace palette
-
 /// Shared rounding in logical units, independent of display scale and component hit bounds.
 namespace corner_radius
 {
@@ -46,13 +31,16 @@ constexpr float CALLOUT {10.0F};
 /// so the look and feel neither opts it into the shared focus outline nor draws one for it.
 constexpr auto OWN_FOCUS_INDICATOR_PROPERTY {"ownFocusIndicator"};
 
+[[nodiscard]] juce::Colour themeColour(ColourRole role);
 [[nodiscard]] bool focusFollowsPointerPress(const juce::Component& component);
 [[nodiscard]] juce::Font monoFont(float height);
 [[nodiscard]] juce::Font semiboldMonoFont(float height);
 [[nodiscard]] juce::Font semiboldTextFont(float height);
 [[nodiscard]] juce::Font textFont(float height);
+void refreshTheme(juce::Component& root);
+void setThemedColour(juce::Component& component, int colourId, ColourRole role);
 
-/// The editors' look and feel: AudioBatch's dark colour scheme and control colours,
+/// The editors' look and feel: the colour scheme and control colours of the active theme,
 /// Roboto for text, and Roboto Mono for the value boxes of sliders so numbers line up.
 class PluginLookAndFeel final : public juce::LookAndFeel_V4, private juce::FocusChangeListener
 {
@@ -65,6 +53,8 @@ public:
     PluginLookAndFeel(PluginLookAndFeel&&) = delete;
     PluginLookAndFeel& operator=(const PluginLookAndFeel&) = delete;
     PluginLookAndFeel& operator=(PluginLookAndFeel&&) = delete;
+
+    void applyTheme();
 
     [[nodiscard]] std::unique_ptr<juce::FocusOutline> createFocusOutlineForComponent(
         juce::Component& component

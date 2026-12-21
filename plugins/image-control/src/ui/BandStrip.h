@@ -61,11 +61,13 @@ public:
     void setRangeOnSecondRow(bool secondRow);
     void setRangeText(const juce::String& text);
 
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
     void configureSlider(plugin_shared::ControlSlider& slider, juce::Label& label, const juce::String& text);
+    void updateSoloIcons();
 
     /// Label above the Mid slider.
     juce::Label midLabel;

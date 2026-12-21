@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "shared/ui/Theme.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
@@ -42,9 +44,9 @@ constexpr std::array<float, 10>
 class PeakMeter final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    PeakMeter(const juce::String& signal, juce::Colour barColour, bool showReadout);
+    PeakMeter(const juce::String& signal, ColourRole barRole, bool showReadout);
 
-    [[nodiscard]] juce::Colour colour() const noexcept;
+    [[nodiscard]] juce::Colour colour() const;
     [[nodiscard]] juce::Rectangle<float> trackBounds() const;
     [[nodiscard]] juce::String caption() const;
     [[nodiscard]] juce::String readoutText() const;
@@ -63,8 +65,8 @@ public:
 private:
     void notifyChanges(const juce::String& previousReadout, float previousLevel, float previousHold);
 
-    /// Colour of the bar and its caption.
-    juce::Colour barColour;
+    /// Role of the active theme that colours the bar and its caption.
+    ColourRole barRole;
     /// Short caption before the bar, the first letter of the signal.
     juce::String shortCaption;
     /// Highest peak since the readout was last reset, in dBFS, or empty before any signal.

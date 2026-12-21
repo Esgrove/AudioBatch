@@ -8,6 +8,7 @@
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <algorithm>
@@ -196,14 +197,14 @@ void paintLabelPill(
     const juce::String& text,
     const juce::Point<float> centre,
     const float opacity,
-    const juce::Colour textColour = juce::Colour(plugin_shared::palette::GREY_LIGHT)
+    const juce::Colour textColour = juce::Colour(plugin_shared::PLOT_PALETTE.text)
 )
 {
     const auto font = plugin_shared::textFont(LABEL_FONT_HEIGHT);
     const float width = juce::GlyphArrangement::getStringWidth(font, text) + PILL_PADDING * 2.0F;
     const float height = LABEL_FONT_HEIGHT + PILL_PADDING;
     const auto pill = juce::Rectangle<float>(width, height).withCentre(centre);
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_DARK).withAlpha(PILL_BACKGROUND_ALPHA * opacity));
+    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.window).withAlpha(PILL_BACKGROUND_ALPHA * opacity));
     graphics.fillRoundedRectangle(pill, height * 0.5F);
     graphics.setColour(textColour.withAlpha(opacity));
     graphics.setFont(font);
@@ -408,7 +409,7 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
     {
         const juce::Graphics::ScopedSaveState background(graphics);
         graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
-        graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
+        graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
     }
     juce::Path plotOutline;
     plotOutline.addRoundedRectangle(plot, SPECTROGRAM_PLOT_CORNER_RADIUS);
@@ -418,7 +419,7 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
     box.addRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
     box.addPath(plotOutline);
     box.setUsingNonZeroWinding(false);
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
     graphics.fillPath(box);
 
     {
@@ -607,7 +608,7 @@ void SpatialSpectrogramView::paintBands(juce::Graphics& graphics, const Crossove
         const float highlight = bandHighlights.at(band);
         const juce::Rectangle<float> region(left, plot.getY(), right - left, plot.getHeight());
         if (muted.at(band)) {
-            graphics.setColour(juce::Colour(plugin_shared::palette::GREY_DARK).withAlpha(MUTED_BAND_ALPHA));
+            graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.window).withAlpha(MUTED_BAND_ALPHA));
             graphics.fillRect(region);
         }
         if (highlight > 0.0F) {
@@ -626,7 +627,7 @@ void SpatialSpectrogramView::paintBands(juce::Graphics& graphics, const Crossove
 
         const juce::Rectangle<float> nameArea(left, plot.getY() + LABEL_INSET, right - left, LABEL_FONT_HEIGHT);
         graphics.setColour(
-            juce::Colour(plugin_shared::palette::GREY_LIGHT)
+            juce::Colour(plugin_shared::PLOT_PALETTE.text)
                 .withAlpha(BAND_LABEL_ALPHA + (1.0F - BAND_LABEL_ALPHA) * highlight)
         );
         graphics.drawText(bandName(band), nameArea, juce::Justification::centred);
@@ -755,7 +756,7 @@ juce::Rectangle<float> SpatialSpectrogramView::crossoverLabelBounds(const std::s
 void SpatialSpectrogramView::paintCrossovers(juce::Graphics& graphics, const Crossovers& crossovers) const
 {
     const auto plot = getPlotBounds();
-    const auto lineColour = juce::Colour(plugin_shared::palette::YELLOW);
+    const auto lineColour = juce::Colour(plugin_shared::PLOT_PALETTE.caution);
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
         const float x = frequencyToX(static_cast<double>(crossovers.at(crossover)));
         const float highlight = crossoverHighlights.at(crossover);
@@ -837,7 +838,7 @@ juce::Rectangle<float> SpatialSpectrogramView::positionAxisLabelBounds(const dou
 void SpatialSpectrogramView::paintAxisLabels(juce::Graphics& graphics) const
 {
     graphics.setFont(plugin_shared::textFont(LABEL_FONT_HEIGHT));
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_LIGHT).withAlpha(AXIS_LABEL_ALPHA));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().text).withAlpha(AXIS_LABEL_ALPHA));
     std::optional<juce::Rectangle<float>> previousLabel;
     const auto frequencies = gridFrequencies();
     const auto lastLabel = frequencyAxisLabelBounds(frequencies.back());
@@ -880,7 +881,7 @@ void SpatialSpectrogramView::paintFramesPerSecond(juce::Graphics& graphics) cons
         return;
     }
     graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_LIGHT));
+    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text));
     auto text = juce::String(juce::roundToInt(*framesPerSecond)) + " FPS";
     if (gpuFrameMilliseconds.has_value()) {
         text << " | " << juce::String(*gpuFrameMilliseconds, 1) << " ms GPU";
@@ -896,7 +897,7 @@ void SpatialSpectrogramView::paintRenderingStatus(juce::Graphics& graphics) cons
     }
     const auto* text = renderingUnavailable ? "GPU rendering unavailable" : "Rendering bypassed";
     graphics.setFont(plugin_shared::textFont(STATUS_FONT_HEIGHT));
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_LIGHT).withAlpha(STATUS_ALPHA));
+    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text).withAlpha(STATUS_ALPHA));
     graphics.drawText(text, getPlotBounds(), juce::Justification::centred);
 }
 
@@ -904,7 +905,7 @@ void SpatialSpectrogramView::paintRenderingStatus(juce::Graphics& graphics) cons
 void SpatialSpectrogramView::paintGrid(juce::Graphics& graphics) const
 {
     const auto plot = getPlotBounds();
-    const auto lineColour = juce::Colour(plugin_shared::palette::GREY_LIGHT);
+    const auto lineColour = juce::Colour(plugin_shared::PLOT_PALETTE.text);
     graphics.setColour(lineColour.withAlpha(GRID_ALPHA));
     for (const double frequency : gridFrequencies()) {
         graphics.drawVerticalLine(juce::roundToInt(frequencyToX(frequency)), plot.getY(), plot.getBottom());
@@ -928,8 +929,8 @@ void SpatialSpectrogramView::paintPositionCurve(juce::Graphics& graphics) const
         return;
     }
     const auto plot = getPlotBounds();
-    const auto guideColour = juce::Colour(plugin_shared::palette::GREY_LIGHT);
-    const auto settingColour = juce::Colour(plugin_shared::palette::YELLOW);
+    const auto guideColour = juce::Colour(plugin_shared::PLOT_PALETTE.text);
+    const auto settingColour = juce::Colour(plugin_shared::PLOT_PALETTE.caution);
     // The settings are labelled first, so the other guides skip labels that would overlap them.
     const std::array labelledDifferences {positionCurve.midpoint(), positionCurve.edge()};
     std::vector<juce::Rectangle<float>> labels;

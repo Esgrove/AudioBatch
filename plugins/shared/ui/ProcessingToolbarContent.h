@@ -155,6 +155,7 @@ public:
     void refresh();
     void undo();
 
+    void lookAndFeelChanged() override;
     void resized() override;
 
 private:

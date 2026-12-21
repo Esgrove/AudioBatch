@@ -276,6 +276,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ProcessingToolbarPresets.cpp"
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.cpp"
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.h"
+    "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/Theme.h"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.cpp"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
@@ -788,6 +790,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/MeterDisplayTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/StereoHistoryEditorTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/StereoHistoryTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/ThemeTests.cpp"
+        "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/TestMain.cpp"
     )
     add_executable(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})
@@ -846,6 +850,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
             "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
             "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+            "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     )
     target_include_directories(
         ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -886,6 +891,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
         "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
         "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
         TARGET_DIRECTORY
         ImageControlRenderBenchmark
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"

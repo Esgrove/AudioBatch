@@ -18,6 +18,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>
@@ -244,8 +245,8 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     msControlProcessor(owner),
     editorState(owner.getEditorState()),
     toolbar(owner),
-    midMeter("M", juce::Colour(plugin_shared::palette::BLUE), true),
-    sideMeter("S", juce::Colour(plugin_shared::palette::GREEN), true),
+    midMeter("M", plugin_shared::ColourRole::accent, true),
+    sideMeter("S", plugin_shared::ColourRole::side, true),
     tooltips(content, plugin_shared::OverlayPlacement::child),
     vblankAttachment(this, [this](const double timestampSeconds) { refreshFrame(timestampSeconds); })
 {
@@ -365,6 +366,13 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
     }
 }
 
+/// Draws the editor in the active theme.
+void MSControlEditor::applyTheme()
+{
+    lookAndFeel.applyTheme();
+    plugin_shared::refreshTheme(*this);
+}
+
 /// Sets the editor scale in percent and stores it in the editor state, keeping the content size.
 /// Values other than the scale choices select the default scale.
 void MSControlEditor::setEditorScale(const int percent)
@@ -406,10 +414,10 @@ bool MSControlEditor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-/// Fills the background in the editors' dark colour.
+/// Fills the background in the window colour of the active theme.
 void MSControlEditor::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(plugin_shared::palette::GREY_DARK));
+    graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 
 /// Gives the content the whole editor at the editor scale, lays the controls out in it,
@@ -517,7 +525,7 @@ void MSControlEditor::configureControls()
         "Bypass",
         "Passes the input through unchanged, with a short crossfade"
     );
-    bypass.button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(plugin_shared::palette::ORANGE));
+    plugin_shared::setThemedColour(bypass.button, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::alert);
 
     bindCaptionedSlider(mid, content, owner, MID_ID, "Mid", "Level of the Mid, before Width. Double-click to reset");
     bindCaptionedSlider(

@@ -7,6 +7,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>
@@ -37,8 +38,8 @@ constexpr int SOLO_GAP {6};
 constexpr int SOLO_ICON_INDENT {2};
 /// Gap separating the inline name, range, and heading buttons, in pixels.
 constexpr int HEADER_TEXT_GAP {8};
-/// How much brighter the headphone icon draws while the pointer is over the Solo button.
-constexpr float SOLO_HOVER_BRIGHTNESS {0.3F};
+/// How far the soloed headphone icon moves towards the strong text colour while the pointer is over the Solo button.
+constexpr float SOLO_HOVER_EMPHASIS {0.23F};
 /// Largest vertical gap between the range label and the first slider row, in pixels.
 /// The gap only takes height the slider rows do not need, so it is gone at the minimum strip height.
 constexpr int HEADER_SLIDER_GAP {16};
@@ -156,12 +157,12 @@ BandStrip::BandStrip(
     nameLabel.setText(bandName(band), juce::dontSendNotification);
     nameLabel.setFont(plugin_shared::semiboldTextFont(NAME_FONT_HEIGHT));
     nameLabel.setBorderSize({});
-    nameLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
+    plugin_shared::setThemedColour(nameLabel, juce::Label::textColourId, plugin_shared::ColourRole::textStrong);
     nameLabel.setJustificationType(juce::Justification::centredLeft);
     rangeLabel.setFont(plugin_shared::textFont(LABEL_FONT_HEIGHT));
     rangeLabel.setBorderSize({});
     rangeLabel.setJustificationType(juce::Justification::centredLeft);
-    rangeLabel.setColour(juce::Label::textColourId, juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
+    plugin_shared::setThemedColour(rangeLabel, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
     addAndMakeVisible(nameLabel);
     addAndMakeVisible(rangeLabel);
 
@@ -217,14 +218,7 @@ BandStrip::BandStrip(
     );
     addAndMakeVisible(linkButton);
 
-    const auto offIcon = headphoneIcon(juce::Colour(plugin_shared::palette::GREY_MIDDLE_LIGHT));
-    const auto offHoverIcon = headphoneIcon(juce::Colour(plugin_shared::palette::GREY_SUPER_LIGHT));
-    const auto onIcon = headphoneIcon(juce::Colour(plugin_shared::palette::YELLOW));
-    const auto onHoverIcon
-        = headphoneIcon(juce::Colour(plugin_shared::palette::YELLOW).brighter(SOLO_HOVER_BRIGHTNESS));
-    soloButton.setImages(
-        offIcon.get(), offHoverIcon.get(), onIcon.get(), nullptr, onIcon.get(), onHoverIcon.get(), onHoverIcon.get()
-    );
+    updateSoloIcons();
     soloButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
     soloButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
     soloButton.setEdgeIndent(SOLO_ICON_INDENT);
@@ -418,10 +412,16 @@ void BandStrip::setRangeOnSecondRow(const bool secondRow)
     }
 }
 
+/// Draws the Solo icon again in the colours of the active theme.
+void BandStrip::lookAndFeelChanged()
+{
+    updateSoloIcons();
+}
+
 /// Paints the rounded background of the strip.
 void BandStrip::paint(juce::Graphics& graphics)
 {
-    graphics.setColour(juce::Colour(plugin_shared::palette::GREY_SEMI_DARK));
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
     graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
 }
 
@@ -515,4 +515,18 @@ void BandStrip::configureSlider(plugin_shared::ControlSlider& slider, juce::Labe
     addAndMakeVisible(label);
 }
 
+/// Gives the Solo button its headphone icon in the active theme's colours:
+/// secondary text while off, the caution colour while soloed, and each emphasised under the pointer.
+void BandStrip::updateSoloIcons()
+{
+    const auto strong = plugin_shared::themeColour(plugin_shared::ColourRole::textStrong);
+    const auto soloed = plugin_shared::themeColour(plugin_shared::ColourRole::caution);
+    const auto offIcon = headphoneIcon(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
+    const auto offHoverIcon = headphoneIcon(strong);
+    const auto onIcon = headphoneIcon(soloed);
+    const auto onHoverIcon = headphoneIcon(soloed.interpolatedWith(strong, SOLO_HOVER_EMPHASIS));
+    soloButton.setImages(
+        offIcon.get(), offHoverIcon.get(), onIcon.get(), nullptr, onIcon.get(), onHoverIcon.get(), onHoverIcon.get()
+    );
+}
 }  // namespace esgrove::image_control
