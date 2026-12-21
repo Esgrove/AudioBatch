@@ -240,6 +240,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/dsp/LinkwitzRileySplitter.h"
     "${PLUGIN_SHARED_DIR}/dsp/PartitionedConvolver.cpp"
     "${PLUGIN_SHARED_DIR}/dsp/PartitionedConvolver.h"
+    "${PLUGIN_SHARED_DIR}/dsp/PhaseSwitch.cpp"
+    "${PLUGIN_SHARED_DIR}/dsp/PhaseSwitch.h"
     "${PLUGIN_SHARED_DIR}/dsp/QuadratureAllpass.cpp"
     "${PLUGIN_SHARED_DIR}/dsp/QuadratureAllpass.h"
     "${PLUGIN_SHARED_DIR}/dsp/SmoothedGain.h"

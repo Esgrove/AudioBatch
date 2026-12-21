@@ -197,13 +197,13 @@ MeasuredWidths MultibandImager::getMeasuredWidths() const noexcept
 /// Call it from the audio thread or while processing is stopped.
 plugin_shared::PhaseMode MultibandImager::getPhaseMode() const noexcept
 {
-    return activeMode;
+    return phaseSwitch.getActiveMode();
 }
 
 /// Returns the tail of the requested phase mode. Call it from the audio thread or while processing is stopped.
 double MultibandImager::getTailLengthSeconds() const noexcept
 {
-    return getTailLengthSeconds(requestedMode);
+    return getTailLengthSeconds(phaseSwitch.getRequestedMode());
 }
 
 /// Returns the maximum post-ringing of a phase mode after compensating for the plugin latency:
@@ -232,7 +232,7 @@ Crossovers MultibandImager::getActiveCrossovers() const
 /// Call it from the audio thread or while processing is stopped.
 int MultibandImager::getLatencySamples() const
 {
-    return getLatencySamples(requestedMode);
+    return getLatencySamples(phaseSwitch.getRequestedMode());
 }
 
 /// Returns the latency of a phase mode in samples for the prepared sample rate:
@@ -271,11 +271,7 @@ void MultibandImager::prepare(
     orderedCrossovers = orderCrossovers(crossovers);
     linearBank.prepare(sampleRate, channelCount, orderedCrossovers);
     minimumSplit.prepare(sampleRate, orderedCrossovers, slope);
-    activeMode = mode;
-    requestedMode = mode;
-    activeSlope = slope;
-    requestedSlope = slope;
-    switchFadeSamples = std::max(1, static_cast<int>(std::lround(sampleRate * PHASE_SWITCH_FADE_SECONDS)));
+    phaseSwitch.prepare(sampleRate, mode, slope);
 
     delayedBlock.setSize(channelCount, PARTITION_SIZE);
     inputBlock.setSize(channelCount, PARTITION_SIZE);
@@ -339,11 +335,8 @@ void MultibandImager::release()
 /// Call on the processing thread or while callbacks are stopped. The design thread never accesses these buffers.
 void MultibandImager::reset() noexcept
 {
-    activeMode = requestedMode;
-    activeSlope = requestedSlope;
-    switchStage = PhaseSwitchStage::steady;
-    switchFadePosition = 0;
-    minimumSplit.setSlope(activeSlope);
+    phaseSwitch.settle();
+    minimumSplit.setSlope(phaseSwitch.getActiveSlope());
     minimumSplit.reset();
     linearBank.reset();
     delayedBlock.clear();
@@ -386,7 +379,7 @@ void MultibandImager::reset() noexcept
 void MultibandImager::setBypassed(const bool bypassed)
 {
     const float target = bypassed ? 0.0F : 1.0F;
-    if (activeMode == plugin_shared::PhaseMode::linear) {
+    if (phaseSwitch.getActiveMode() == plugin_shared::PhaseMode::linear) {
         wetSmoother.setCurrentAndTargetValue(target);
         return;
     }
@@ -453,8 +446,7 @@ void MultibandImager::setGains(const BandGains& midGains, const BandGains& sideG
 /// when minimum-phase mode is selected, so it needs no fade.
 void MultibandImager::setPhase(const plugin_shared::PhaseMode mode, const plugin_shared::CrossoverSlope slope)
 {
-    requestedMode = mode;
-    requestedSlope = slope;
+    phaseSwitch.request(mode, slope);
 }
 
 /// Sets the target pan of each band, from -1 for fully left through 0 for the centre to 1 for fully right.
@@ -509,63 +501,22 @@ void MultibandImager::process(juce::AudioBuffer<float>& buffer)
     minimumSplit.setRecovering(channelCount == 2 && isRecoveryEngaged());
     int done = 0;
     while (done < samples) {
-        const int length = beginSwitchSegment(samples - done);
-        if (switchStage == PhaseSwitchStage::fadingIn) {
-            applySwitchFade(buffer, channels, done, length, true);
-        }
-        if (activeMode == plugin_shared::PhaseMode::minimum) {
+        const int length = phaseSwitch.beginSegment(samples - done);
+        phaseSwitch.fadeInput(buffer, channels, done, length);
+        if (phaseSwitch.getActiveMode() == plugin_shared::PhaseMode::minimum) {
             processMinimum(buffer, channels, done, length);
         } else {
             processLinear(buffer, channels, done, length);
         }
-        if (switchStage == PhaseSwitchStage::fadingOut) {
-            applySwitchFade(buffer, channels, done, length, false);
-        }
+        phaseSwitch.fadeOutput(buffer, channels, done, length);
         done += length;
-        advanceSwitch(length);
+        if (phaseSwitch.advance(length)) {
+            switchPath();
+        }
     }
     for (int channel = channels; channel < buffer.getNumChannels(); ++channel) {
         buffer.clear(channel, 0, samples);
     }
-}
-
-/// Starts the fade-out of a requested change of the phase mode or the slope,
-/// and returns how many of the remaining samples of a block the current stage of a switch covers:
-/// all of them while steady, and at most the rest of the current fade otherwise.
-/// A slope change matters only in minimum-phase mode, so it starts no switch in linear-phase mode.
-int MultibandImager::beginSwitchSegment(const int remaining)
-{
-    const bool switchRequested = requestedMode != activeMode
-        || (activeMode == plugin_shared::PhaseMode::minimum && requestedSlope != activeSlope);
-    if (switchStage == PhaseSwitchStage::steady && switchRequested) {
-        switchStage = PhaseSwitchStage::fadingOut;
-        switchFadePosition = 0;
-    }
-    if (switchStage == PhaseSwitchStage::steady) {
-        return remaining;
-    }
-    return std::min(remaining, switchFadeSamples - switchFadePosition);
-}
-
-/// Advances the switch fade by the samples just processed.
-/// A finished fade-out switches to the requested path and starts its fade-in,
-/// and a finished fade-in ends the switch.
-void MultibandImager::advanceSwitch(const int length)
-{
-    if (switchStage == PhaseSwitchStage::steady) {
-        return;
-    }
-    switchFadePosition += length;
-    if (switchFadePosition < switchFadeSamples) {
-        return;
-    }
-    if (switchStage == PhaseSwitchStage::fadingOut) {
-        switchPath();
-        switchStage = PhaseSwitchStage::fadingIn;
-    } else {
-        switchStage = PhaseSwitchStage::steady;
-    }
-    switchFadePosition = 0;
 }
 
 /// Processes part of a block through the linear-phase bank.
@@ -634,34 +585,12 @@ void MultibandImager::processMinimum(
     partitionLength = PARTITION_SIZE;
 }
 
-/// Applies one part of the switch fade to part of a block: rising from silence or falling to it,
-/// continuing from the samples of the fade already applied.
-void MultibandImager::applySwitchFade(
-    juce::AudioBuffer<float>& buffer,
-    const int channels,
-    const int start,
-    const int length,
-    const bool rising
-) const
-{
-    const float step = 1.0F / static_cast<float>(switchFadeSamples);
-    for (int sample = 0; sample < length; ++sample) {
-        const float progress = static_cast<float>(switchFadePosition + sample + 1) * step;
-        const float gain = rising ? progress : 1.0F - progress;
-        for (int channel = 0; channel < channels; ++channel) {
-            buffer.setSample(channel, start + sample, buffer.getSample(channel, start + sample) * gain);
-        }
-    }
-}
-
 /// Switches the output to the requested phase mode and slope while it is silent between the switch fades.
 /// Clears the history of both paths, so the new path starts from the faded-in input,
 /// and starts a new linear-phase partition, so the control glides of the new path start without delay.
 void MultibandImager::switchPath()
 {
-    activeMode = requestedMode;
-    activeSlope = requestedSlope;
-    minimumSplit.setSlope(activeSlope);
+    minimumSplit.setSlope(phaseSwitch.getActiveSlope());
     minimumSplit.reset();
     linearBank.reset();
     delayedBlock.clear();

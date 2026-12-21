@@ -11,6 +11,7 @@
 #include "Parameters.h"
 #include "shared/dsp/LinearPhaseBank.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
+#include "shared/dsp/PhaseSwitch.h"
 #include "shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -25,11 +26,6 @@ namespace esgrove::image_control
 {
 /// Samples per convolution partition of the linear-phase bank, which adds to the latency.
 constexpr int PARTITION_SIZE {plugin_shared::PARTITION_SIZE};
-/// Time the output fades out, and the newly selected path fades in, when the phase mode or the slope changes.
-constexpr double PHASE_SWITCH_FADE_SECONDS {0.01};
-
-/// Stage of a change of the phase mode or the slope.
-enum class PhaseSwitchStage : std::uint8_t { steady, fadingOut, fadingIn };
 
 /// Multiband mid/side processing with linear-phase crossovers.
 ///
@@ -112,10 +108,6 @@ private:
     [[nodiscard]] bool isRecoveryEngaged() const;
     [[nodiscard]] bool isUnsoloed() const;
 
-    [[nodiscard]] int beginSwitchSegment(int remaining);
-
-    void applySwitchFade(juce::AudioBuffer<float>& buffer, int channels, int start, int length, bool rising) const;
-    void advanceSwitch(int length);
     void copyNeutralPartition();
     void finishPartition(bool neutralCopy);
     void mixPartition(int channels);
@@ -192,16 +184,8 @@ private:
     /// Glide of the processed output against the dry input in minimum-phase mode, 0 while bypassed.
     plugin_shared::SmoothedGain wetSmoother;
 
-    /// Phase mode the output currently comes from.
-    plugin_shared::PhaseMode activeMode {plugin_shared::PhaseMode::linear};
-    /// Phase mode last requested, which the output switches to after its fade.
-    plugin_shared::PhaseMode requestedMode {plugin_shared::PhaseMode::linear};
-    /// Slope of the minimum-phase crossovers the output currently comes from.
-    plugin_shared::CrossoverSlope activeSlope {plugin_shared::CrossoverSlope::decibels24};
-    /// Slope of the minimum-phase crossovers last requested.
-    plugin_shared::CrossoverSlope requestedSlope {plugin_shared::CrossoverSlope::decibels24};
-    /// Stage of a change of the phase mode or the slope.
-    PhaseSwitchStage switchStage {PhaseSwitchStage::steady};
+    /// Active and requested phase mode and slope, and the fades between them.
+    plugin_shared::PhaseSwitch phaseSwitch;
 
     /// Whether this processing pass computes band correlation, set only by the audio thread.
     bool correlationEnabled {false};
@@ -212,10 +196,6 @@ private:
     std::size_t partitionLength {PARTITION_SIZE};
     /// Position in the current input and output partitions.
     int blockPosition {0};
-    /// Samples of the switch fade already applied.
-    int switchFadePosition {0};
-    /// Length of each half of a switch fade, in samples.
-    int switchFadeSamples {1};
     /// Number of channels the imager was prepared for, one or two.
     int channelCount {2};
 };
