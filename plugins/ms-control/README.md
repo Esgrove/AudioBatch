@@ -15,7 +15,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Mid and Side source gains from Off (-60 dB) to +12 dB, then Width from 0 to 2.
 - Recover from 0% to 200%, which adds a quadrature-rotated share of the Side that Width below 1 removes to Mid,
   as in ImageControl. Side Off prevents recovery, while Mid Off leaves recovered content audible.
-- Pan after Width and Recover, with a Pan law choice:
+- Pan after Width and Recover, with a Pan law choice in Settings:
   Transfer moves the signal of the attenuated channel into the receiving one, as ImageControl does,
   and Balance only attenuates.
 - Bands 1, 2, or 3. One band is a single strip.
@@ -31,7 +31,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Zero-latency Linkwitz-Riley crossovers at 24 or 48 dB/oct by default,
   or ImageControl's linear-phase crossovers with its latency.
 - A bit-exact pass-through at neutral settings with one band, and with any band count in linear phase.
-- An editor scale of 100%, 125%, 150%, or 200%.
+- A dark and a light theme, shared with ImageControl, and an editor scale of 100%, 125%, 150%, or 200%.
 
 Every control glides over 20 ms from the first sample of the block that changed it,
 so real-time and offline renders give the same output for any host block size.
@@ -72,7 +72,7 @@ whose bands sum to the input delayed by the latency, about 90 ms at 48 kHz, whic
 Recover adds ImageControl's linear-phase quadrature Side without filtering Mid, so engaging it never comb filters.
 At neutral settings the output is the delayed input, bit for bit, with any band count,
 and Delta subtracts the delayed input.
-Slope has no effect there, and the editor dims it, as it does with one band.
+Slope has no effect there, and Settings dim it, as they do with one band.
 
 Changing Phase or Slope fades the output out over 10 ms, switches while it is silent,
 and fades the input of the new path in over 10 ms.
@@ -81,14 +81,21 @@ such as during a state restore on a worker thread.
 
 ## Editing and presets
 
-The header holds Undo and Redo, the A/B selector with its copy action, the preset menu, Settings, and Bypass.
-The band count, Phase, and Slope head the band section.
+The header holds Settings, Undo and Redo, the Listen choice, and Bypass,
+above the A/B selector with its copy action and the preset menu.
+Cards group the controls below them: Input with Swap and the polarity switches, Levels with Mid and Side,
+Image with Width and Recover, Output with Pan and the output gain,
+Bands with the band count and one row of trims per band, and Meters with the output readings.
+The editor is as tall as its band count needs, so only its width resizes.
 The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
 Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, and Command comma opens Settings,
 with Control in place of Command on Windows.
-Settings chooses the editor scale, 100%, 125%, 150%, or 200%,
-which the host project saves with the editor size, outside the sound settings.
+The gear opens Settings, the same panel as in ImageControl.
+Its Processing section holds the Pan law and the crossover Phase and Slope, which are sound settings with undo.
+Its Interface section chooses the theme, which every editor of both plugins shares,
+the editor scale, and the range of the peak meters, from a bottom of -60 to -24 dBFS to a top of -24 to +12 dBFS.
+The host project saves the scale and the meter range with the editor width, outside the sound settings.
 
 A/B, presets, and undo recall every sound setting,
 including the band count, the crossovers, Phase, Slope, and the Pan law.

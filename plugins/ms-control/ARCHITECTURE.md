@@ -20,8 +20,12 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   the processing callback, and the output meters.
   It derives from `plugin_shared::EditableProcessor`,
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
-- `src/MSControlEditor.*` composes the header, the controls, the band rows, the Listen choice, and the meters,
-  all drawn by the CPU with JUCE graphics.
+- `src/MSControlEditor.*` composes the header, the toolbar, the cards of controls, the band rows, and the meters,
+  all drawn by the CPU with JUCE graphics, and `src/MSControlEditorLayout.cpp` lays them out.
+  `EditorSurface` holds every control as a direct child with a stable id and draws the cards behind them.
+- `src/SettingsPanel.*` is the content of the Settings callout:
+  the shared `ProcessingSettings` with the Pan law, Phase, and Slope, the shared `InterfaceSettings`,
+  and the build information from the generated `BuildInfo.h`, which carries MS Control's own version.
   The shared `TooltipOverlay` shows every tooltip, including the preset library feedback, as a bubble in the content,
   because plugin wrappers create no JUCE tooltip window.
 - `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
@@ -232,8 +236,15 @@ Presets live in the `esgrove/MSControl/Presets` library folder, separate from Im
 
 The editor scale multiplies one content component that holds every control in logical pixels,
 independently of the host's display scaling, and the window size limits follow it.
-The content ranges from 740 by 340 to 1600 by 720 logical pixels.
-It is an editor setting, outside sound snapshots, A/B, presets, and undo.
+The content is 740 to 1600 logical pixels wide, and `editorContentHeight` gives its height for the band count,
+so the resize limits fix the height and a band count change resizes the editor.
+The scale is an editor setting, outside sound snapshots, A/B, presets, and undo.
+The editor state also holds the content height, which the editor writes and never reads.
+
+Settings open in the shared `SettingsCallout` as a child of the content, so they scale and close with the editor.
+The panel always fits below the gear at its natural size, since the shortest content is taller than it.
+The Pan law, Phase, and Slope bind through `HistoryChoiceAttachment` there like the choices of the main editor,
+and the panel dims the Pan law for a mono output and Slope while it has no effect.
 
 ## Validation boundaries
 

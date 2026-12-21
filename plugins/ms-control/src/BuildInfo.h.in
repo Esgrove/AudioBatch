@@ -1,0 +1,15 @@
+/// Declares the build metadata that the settings panel footer shows.
+/// CMake generates BuildInfo.h in the build directory from this template when the project is configured,
+/// so only the files that include it rebuild when the commit or the configure date changes.
+
+#pragma once
+
+namespace esgrove::ms_control::build_info
+{
+/// Plugin version from MS_CONTROL_VERSION in MSControl.cmake.
+constexpr auto VERSION {"@MS_CONTROL_VERSION@"};
+/// UTC date of the CMake configure run, as "YYYY-MM-DD".
+constexpr auto BUILD_DATE {"@IMAGE_CONTROL_BUILD_DATE@"};
+/// Short hash of the checked out commit, or "unknown" without git.
+constexpr auto COMMIT {"@IMAGE_CONTROL_GIT_COMMIT@"};
+}  // namespace esgrove::ms_control::build_info

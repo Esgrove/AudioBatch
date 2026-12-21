@@ -1,11 +1,13 @@
-/// Declares MSControlEditor, MS Control's compact editor,
-/// with its header of history, comparison, and preset controls, the Mid/Side controls,
-/// the band count with the crossover Phase and Slope, the band trims,
-/// the Listen choice, and the output meters, all drawn by the CPU with JUCE graphics.
+/// Declares MSControlEditor, MS Control's compact editor:
+/// a header with Settings, the history, the Listen choice, and Bypass, the A/B and preset toolbar,
+/// and cards for the input switches, the Mid and Side levels, the image, the output, the bands, and the output meters,
+/// all drawn by the CPU with JUCE graphics.
 
 #pragma once
 
 #include "Parameters.h"
+#include "SettingsPanel.h"
+#include "shared/ParameterSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
@@ -20,7 +22,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <cstddef>
 #include <memory>
+#include <span>
 
 namespace esgrove::ms_control
 {
@@ -28,16 +32,14 @@ class MSControlProcessor;
 
 /// Default width of the editor content in logical pixels.
 constexpr int EDITOR_DEFAULT_WIDTH {800};
-/// Default height of the editor content in logical pixels.
-constexpr int EDITOR_DEFAULT_HEIGHT {380};
-/// Smallest content width, which keeps the header, the controls, and three band rows readable.
+/// Smallest content width, which keeps the header and the four sliders of a band row readable.
 constexpr int EDITOR_MIN_WIDTH {740};
-/// Smallest content height, which fits three band rows below the main controls.
-constexpr int EDITOR_MIN_HEIGHT {340};
 /// Largest content width in logical pixels.
 constexpr int EDITOR_MAX_WIDTH {1600};
-/// Largest content height in logical pixels.
-constexpr int EDITOR_MAX_HEIGHT {720};
+/// Number of cards with the main controls, side by side below the toolbar: Input, Levels, Image, and Output.
+constexpr std::size_t MAIN_CARD_COUNT {4};
+/// Number of cards: the main ones, then Bands and Meters below them.
+constexpr std::size_t CARD_COUNT {MAIN_CARD_COUNT + 2};
 /// Opacity of controls that have no effect in the current layout or settings.
 constexpr float DIMMED_ALPHA {0.4F};
 /// Component property set on dimmed controls, so tests and accessibility checks need no pixel reads.
@@ -77,7 +79,7 @@ struct ParameterChoice final {
     std::unique_ptr<plugin_shared::HistoryChoiceAttachment> attachment;
 };
 
-/// The trims of one band, in a row below the band count.
+/// The trims of one band, in a row of the Bands card.
 struct BandTrimRow final {
     /// Name of the band, such as "Low", which depends on the band count.
     juce::Label name;
@@ -89,11 +91,29 @@ struct BandTrimRow final {
     ParameterSlider width;
 };
 
+/// The component that holds every control of the editor in logical pixels, and draws the cards behind them.
+/// The cards are drawn rather than components, so every control stays a direct child with a stable id.
+class EditorSurface final : public juce::Component
+{
+public:
+    [[nodiscard]] std::span<const juce::Rectangle<int>> getCards() const noexcept;
+    void setCards(const std::array<juce::Rectangle<int>, CARD_COUNT>& bounds);
+
+    void paint(juce::Graphics& graphics) override;
+
+private:
+    /// Bounds of the cards in the order of the layout, from the Input card to the Meters card.
+    std::array<juce::Rectangle<int>, CARD_COUNT> cards;
+};
+
 [[nodiscard]] juce::String widthReadoutText(float width);
+[[nodiscard]] int editorContentHeight(int bandCount);
 
 /// MS Control's editor.
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,
-/// independently of the host's display scaling. The scale and the content size live in the editor state.
+/// independently of the host's display scaling.
+/// The content height follows the band count, so only the width resizes.
+/// The scale and the content width live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, the dimmed controls, and the meters.
 /// Runs on the message thread. The processor outlives the editor.
 class MSControlEditor final :
@@ -113,11 +133,13 @@ public:
 
     [[nodiscard]] juce::Component& getContent() noexcept;
     [[nodiscard]] plugin_shared::TooltipOverlay& getTooltips() noexcept;
-    [[nodiscard]] juce::PopupMenu settingsMenu() const;
+    [[nodiscard]] plugin_shared::OptionalRef<SettingsPanel> getSettingsPanel() const noexcept;
+    [[nodiscard]] std::span<const juce::Rectangle<int>> getCards() const noexcept;
     [[nodiscard]] int editorScale() const noexcept;
     [[nodiscard]] int shownBandCount() const noexcept;
-    void refresh();
     void applyTheme();
+    void openSettings();
+    void refresh();
     void setEditorScale(int percent);
     void updateMeters(double elapsedSeconds);
 
@@ -128,21 +150,26 @@ public:
 private:
     [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
     [[nodiscard]] int parameterBandCount() const;
-    void configureControls();
-    void layoutBands(juce::Rectangle<int> area);
+    void configureBands();
+    void configureHeader();
+    void configureMainControls();
+    void configureMeters();
+    void layoutBands(juce::Rectangle<int> card);
     void layoutContent();
-    void layoutFooter(juce::Rectangle<int> area);
     void layoutHeader(juce::Rectangle<int> area);
-    void layoutMainControls(juce::Rectangle<int> area);
+    void layoutMainCards(juce::Rectangle<int> area, std::span<juce::Rectangle<int>> mainCards);
+    void layoutMeters(juce::Rectangle<int> card);
+
     void applyEditorState();
     void applyMeterRange();
-    void openSettings();
     void refreshFrame(double timestampSeconds);
     void toggleBypass();
     void updateBands();
     void updateCrossoverText();
     void updateDimming();
     void updateHistoryButtons();
+    void updatePanTooltip();
+    void updateSettingsBounds();
 
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
@@ -155,24 +182,36 @@ private:
     juce::SharedResourcePointer<plugin_shared::ThemePreference> themePreference;
     /// Colours and fonts of every control. Declared before the controls, so it outlives them.
     plugin_shared::PluginLookAndFeel lookAndFeel;
-    /// Holds every control in logical pixels.
-    juce::Component content;
+    /// Holds every control in logical pixels and draws the cards.
+    EditorSurface content;
     /// The processor's editor settings, shared with the processor and used on the message thread only.
     juce::ValueTree editorState;
 
     /// Product name at the start of the header.
     juce::Label titleLabel;
+    /// Opens Settings, drawn as a gear.
+    juce::DrawableButton settingsButton {"Settings", juce::DrawableButton::ImageFitted};
     /// Undoes the last local edit.
-    juce::TextButton undoButton {"Undo"};
+    juce::DrawableButton undoButton {"Undo", juce::DrawableButton::ImageOnButtonBackgroundOriginalSize};
     /// Redoes the last undone local edit.
-    juce::TextButton redoButton {"Redo"};
-    /// A/B comparison and the preset library.
-    plugin_shared::ProcessingToolbar toolbar;
-    /// Opens the Settings menu with the editor scale.
-    juce::TextButton settingsButton {"Settings"};
+    juce::DrawableButton redoButton {"Redo", juce::DrawableButton::ImageOnButtonBackgroundOriginalSize};
+    /// Caption of the Listen choice.
+    juce::Label listenCaption;
+    /// Listen: Stereo, Mid, Side, or Delta.
+    ParameterChoice listen {{"Stereo", "Mid", "Side", "Delta"}};
     /// Host bypass, at the end of the header.
     ParameterToggle bypass;
+    /// A/B comparison and the preset library, in the row below the header.
+    plugin_shared::ProcessingToolbar toolbar;
 
+    /// Titles of the Input, Levels, Image, and Output cards.
+    std::array<juce::Label, MAIN_CARD_COUNT> mainCardTitles;
+    /// Swap of the input channels.
+    ParameterToggle swap;
+    /// Polarity inversion of the left input.
+    ParameterToggle invertLeft;
+    /// Polarity inversion of the right input.
+    ParameterToggle invertRight;
     /// Mid source trim.
     CaptionedSlider mid;
     /// Side source trim.
@@ -181,31 +220,15 @@ private:
     CaptionedSlider width;
     /// Recover, beneath Width.
     CaptionedSlider recover;
-    /// Pan, with its law beside its caption.
+    /// Pan, whose law is a setting.
     CaptionedSlider pan;
     /// Output gain.
     CaptionedSlider output;
-    /// Pan law, Transfer or Balance.
-    ParameterChoice panLaw {{"Transfer", "Balance"}};
-    /// Swap of the input channels.
-    ParameterToggle swap;
-    /// Polarity inversion of the left input.
-    ParameterToggle invertLeft;
-    /// Polarity inversion of the right input.
-    ParameterToggle invertRight;
 
-    /// Caption of the band count.
-    juce::Label bandsCaption;
+    /// Title of the Bands card.
+    juce::Label bandsTitle;
     /// Number of bands.
     ParameterChoice bandCount {{"1", "2", "3"}};
-    /// Caption of the Phase choice.
-    juce::Label phaseCaption;
-    /// Crossover phase, Linear or Minimum.
-    ParameterChoice phase {{"Linear", "Minimum"}};
-    /// Caption of the Slope choice.
-    juce::Label slopeCaption;
-    /// Slope of the minimum-phase crossovers.
-    ParameterChoice slope {{"24 dB/oct", "48 dB/oct"}};
     /// Column captions of the band rows: Mid, Side, Width, and Crossover.
     std::array<juce::Label, 4> bandColumnCaptions;
     /// The trims of each band.
@@ -215,26 +238,33 @@ private:
     /// Applied crossover frequencies the crossover sliders last showed.
     std::array<float, CROSSOVER_COUNT> shownCrossovers {};
 
-    /// Caption of the Listen choice.
-    juce::Label listenCaption;
-    /// Listen: Stereo, Mid, Side, or Delta.
-    ParameterChoice listen {{"Stereo", "Mid", "Side", "Delta"}};
     /// Peak of the output Mid.
     plugin_shared::PeakMeter midMeter;
     /// Peak of the output Side.
     plugin_shared::PeakMeter sideMeter;
+    /// Numbered scale below the two peak meters.
+    plugin_shared::PeakMeterScale meterScale;
     /// Correlation of the output.
     plugin_shared::CorrelationMeter correlationMeter {"Output"};
+    /// Caption of the measured width.
+    juce::Label widthCaption;
     /// Measured Side to Mid width of the output.
     juce::Label widthReadout;
     /// The tooltip bubble of every control, a child of the content above the controls.
     plugin_shared::TooltipOverlay tooltips;
 
+    /// The open Settings, or null. Declared before its callout, which refers to it.
+    std::unique_ptr<SettingsPanel> settingsPanel;
+    /// The callout that shows Settings below its button, a child of the content, or null.
+    std::unique_ptr<juce::CallOutBox> settingsCallout;
+
     /// Display time of the previous frame in seconds, zero before the first frame.
     double previousFrameSeconds {0.0};
 
-    /// Band count the rows were last laid out for, zero before the first layout.
-    int bandRowsShown {0};
+    /// Band count the rows and the content height are laid out for.
+    int bandRowsShown;
+    /// Index of the Pan law the tooltip of Pan names, or -1 before the first refresh.
+    int panLawShown {-1};
     /// Applied editor scale in percent.
     int scalePercent {DEFAULT_EDITOR_SCALE};
     /// Ignores editor state changes the editor writes itself while it applies the state.

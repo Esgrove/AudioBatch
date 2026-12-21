@@ -1,11 +1,13 @@
-/// Implements MSControlEditor: the construction and bindings of its controls, their layout,
-/// the band rows that follow the band count, the controls dimmed for mono layouts, Width at or above 1,
-/// and the slope of linear-phase or single-band settings, the output meters, and the history shortcuts.
+/// Implements MSControlEditor: the construction and bindings of its controls, the display refresh,
+/// the band rows that follow the band count, the controls dimmed for mono layouts and Width at or above 1,
+/// the output meters, the Settings callout, and the history shortcuts.
+/// MSControlEditorLayout.cpp lays the controls out.
 
 #include "MSControlEditor.h"
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "SettingsPanel.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/ParameterHistory.h"
@@ -19,6 +21,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
 
@@ -26,84 +29,44 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace esgrove::ms_control
 {
 namespace
 {
-/// Space around the content and between its sections, in logical pixels.
-constexpr int MARGIN {8};
-/// Gap between controls in a row.
-constexpr int CONTROL_GAP {12};
-/// Small gap between related controls, such as Undo and Redo.
-constexpr int TIGHT_GAP {4};
-/// Height of a caption above a slider, which also holds the Pan law.
-constexpr int CAPTION_HEIGHT {20};
-/// Height of a slider with its value box.
-constexpr int SLIDER_HEIGHT {24};
-/// Height of a band row.
-constexpr int BAND_ROW_HEIGHT {28};
-/// Height of a radio choice row or a toggle button.
-constexpr int CHOICE_HEIGHT {24};
-/// Width of the product name in the header.
-constexpr int TITLE_WIDTH {96};
-/// Width of the Undo and Redo buttons.
-constexpr int HISTORY_BUTTON_WIDTH {52};
-/// Width of the Bypass and Settings buttons.
-constexpr int BYPASS_WIDTH {72};
-/// Width of the utility column with Swap, Invert L, and Invert R.
-constexpr int UTILITY_WIDTH {88};
-/// Width of a short caption before a choice, such as "Bands".
-constexpr int CHOICE_CAPTION_WIDTH {52};
-/// Width of the band count choice.
-constexpr int BAND_COUNT_WIDTH {132};
-/// Width of the Phase choice.
-constexpr int PHASE_WIDTH {160};
-/// Width of the Slope choice.
-constexpr int SLOPE_WIDTH {184};
-/// Width of the Listen choice.
-constexpr int LISTEN_WIDTH {300};
-/// Width of the measured width readout at the end of the meter row.
-constexpr int WIDTH_READOUT_WIDTH {96};
-/// Gap between the meters.
-constexpr int METER_GAP {8};
-/// Number of meters that share the meter row before the width readout.
-constexpr int METER_COUNT {3};
 /// Longest frame interval the meters advance by, so a stalled display does not jump their ballistics.
 constexpr double MAX_FRAME_SECONDS {0.25};
-/// Width of the caption of the Pan column before the Pan law choice.
-constexpr int PAN_CAPTION_WIDTH {36};
-/// Width of the band names in front of the band rows.
-constexpr int BAND_NAME_WIDTH {64};
 /// Width of the value box of a slider.
 constexpr int TEXT_BOX_WIDTH {64};
 /// Height of the value box of a slider.
 constexpr int TEXT_BOX_HEIGHT {22};
-/// Height of caption and product name text.
-constexpr float CAPTION_FONT_HEIGHT {14.0F};
+/// Height of caption text.
+constexpr float CAPTION_FONT_HEIGHT {13.0F};
+/// Height of the title text of a card.
+constexpr float CARD_TITLE_FONT_HEIGHT {14.0F};
 /// Height of the product name text.
-constexpr float TITLE_FONT_HEIGHT {17.0F};
-/// Number of slider columns in each of the two rows of main controls.
-constexpr int MAIN_COLUMNS {3};
-/// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
-constexpr int BAND_COLUMNS {4};
-/// Gap between the rows of main controls.
-constexpr int MAIN_ROW_GAP {8};
-/// Gap between the band rows.
-constexpr int BAND_ROW_GAP {0};
+constexpr float TITLE_FONT_HEIGHT {18.0F};
+/// Height of the measured width text.
+constexpr float READOUT_FONT_HEIGHT {14.0F};
 /// Maximum length of a parameter name in a history description.
 constexpr int HISTORY_NAME_LENGTH {128};
-/// Band names for two bands, from the lowest band, with no third band.
-constexpr std::array<const char*, MAX_BANDS> TWO_BAND_NAMES {"Low", "High", ""};
-/// Band names for three bands, from the lowest band.
-constexpr std::array<const char*, MAX_BANDS> THREE_BAND_NAMES {"Low", "Middle", "High"};
-/// Themes in the order of the Settings menu items.
-constexpr std::array THEME_CHOICES {plugin_shared::Theme::dark, plugin_shared::Theme::light};
-/// Menu id of the first theme item, above every editor scale id.
-constexpr int THEME_MENU_ID {100};
+/// Names of the Pan laws in the order of the parameter's choices, as Settings shows them.
+constexpr std::array<const char*, PAN_LAW_COUNT> PAN_LAW_NAMES {"Transfer", "Balance"};
+/// Titles of the cards with the main controls, in the order of the layout.
+constexpr std::array<const char*, MAIN_CARD_COUNT> MAIN_CARD_TITLES {"Input", "Levels", "Image", "Output"};
+/// Component ids of the titles of the cards with the main controls.
+constexpr std::array<const char*, MAIN_CARD_COUNT> MAIN_CARD_TITLE_IDS {
+    "input-title",
+    "levels-title",
+    "image-title",
+    "output-title",
+};
 
 /// Configures a caption label in the caption font, left aligned without a border.
 void configureCaption(juce::Label& label, const juce::String& text, juce::Component& parent)
@@ -114,6 +77,20 @@ void configureCaption(juce::Label& label, const juce::String& text, juce::Compon
     label.setBorderSize({});
     label.setInterceptsMouseClicks(false, false);
     parent.addAndMakeVisible(label);
+}
+
+/// Configures the title of a card, in the semibold font and the strong text colour of the active theme.
+void configureCardTitle(
+    juce::Label& label,
+    const juce::String& text,
+    const juce::String& componentId,
+    juce::Component& parent
+)
+{
+    configureCaption(label, text, parent);
+    label.setComponentID(componentId);
+    label.setFont(plugin_shared::semiboldTextFont(CARD_TITLE_FONT_HEIGHT));
+    plugin_shared::setThemedColour(label, juce::Label::textColourId, plugin_shared::ColourRole::textStrong);
 }
 
 /// Binds a slider to its parameter with its accessible title, tooltip, and value box.
@@ -197,6 +174,15 @@ void bindChoice(
     );
 }
 
+/// Names a header icon button for assistive technology, since it shows no text, and makes it a tab stop.
+void identifyIconButton(juce::DrawableButton& button, const juce::String& componentId, const juce::String& title)
+{
+    button.setComponentID(componentId);
+    button.setTitle(title);
+    button.setDescription(title);
+    button.setWantsKeyboardFocus(true);
+}
+
 /// Dims a control that has no effect, without disabling it, so it stays editable for later use.
 /// The dimmed property lets tests and tools read the state without pixels.
 void setDimmed(juce::Component& component, const bool dimmed)
@@ -206,13 +192,6 @@ void setDimmed(juce::Component& component, const bool dimmed)
         component.setAlpha(alpha);
     }
     component.getProperties().set(DIMMED_PROPERTY, dimmed);
-}
-
-/// Places a caption above a slider in one column.
-void placeCaptioned(CaptionedSlider& control, juce::Rectangle<int> column)
-{
-    control.caption.setBounds(column.removeFromTop(CAPTION_HEIGHT));
-    control.control.slider.setBounds(column.removeFromTop(SLIDER_HEIGHT));
 }
 
 /// Toggles a switch parameter in one balanced host gesture and one local history edit.
@@ -230,6 +209,14 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
         history.endEdit();
     }
 }
+
+/// Returns whether Slope shapes the sound: only minimum-phase crossovers between two or three bands have a slope.
+bool isSlopeAudible(const juce::AudioProcessorValueTreeState& parameters, const int bandCount)
+{
+    return bandCount > 1
+        && plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
+        == plugin_shared::PhaseMode::minimum;
+}
 }  // namespace
 
 /// Formats the measured Side to Mid width for the readout:
@@ -237,15 +224,15 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
 juce::String widthReadoutText(const float width)
 {
     if (std::isnan(width)) {
-        return "W -";
+        return "-";
     }
-    return std::isinf(width) ? juce::String("W Side only") : "W " + juce::String(width, 2);
+    return std::isinf(width) ? juce::String("Side only") : juce::String(width, 2);
 }
 
 /// Creates the radio buttons of the choice's options.
 ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(options) {}
 
-/// Builds and binds every control, then sizes the editor to the default content size.
+/// Builds and binds every control, then sizes the editor to the content size of the editor state.
 MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     AudioProcessorEditor(owner),
     msControlProcessor(owner),
@@ -254,6 +241,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     midMeter("M", plugin_shared::ColourRole::accent, true),
     sideMeter("S", plugin_shared::ColourRole::side, true),
     tooltips(content, plugin_shared::OverlayPlacement::child),
+    bandRowsShown(parameterBandCount()),
     vblankAttachment(this, [this](const double timestampSeconds) { refreshFrame(timestampSeconds); })
 {
     setLookAndFeel(&lookAndFeel);
@@ -263,7 +251,10 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     content.setComponentID("content");
     content.setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     addAndMakeVisible(content);
-    configureControls();
+    configureHeader();
+    configureMainControls();
+    configureBands();
+    configureMeters();
     content.addChildComponent(tooltips);
     owner.setMeteringEnabled(true);
     setResizable(true, true);
@@ -275,9 +266,11 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     themePreference->refresh();
 }
 
-/// Detaches the look and feel before the controls that use it are destroyed.
+/// Closes Settings, then detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {
+    settingsCallout.reset();
+    settingsPanel.reset();
     themePreference->removeListener(*this);
     editorState.removeListener(this);
     msControlProcessor.setMeteringEnabled(false);
@@ -296,27 +289,20 @@ plugin_shared::TooltipOverlay& MSControlEditor::getTooltips() noexcept
     return tooltips;
 }
 
-/// Returns the Settings menu, with the editor scale choices and the themes, the current ones ticked.
-/// The scale items take ids from 1, and the theme items follow from THEME_MENU_ID.
-juce::PopupMenu MSControlEditor::settingsMenu() const
+/// Returns the open Settings, or nothing while they are closed.
+/// The editor owns the panel, which stays valid until Settings close.
+plugin_shared::OptionalRef<SettingsPanel> MSControlEditor::getSettingsPanel() const noexcept
 {
-    juce::PopupMenu menu;
-    menu.addSectionHeader("Editor scale");
-    for (std::size_t choice = 0; choice < EDITOR_SCALES.size(); ++choice) {
-        const int percent = EDITOR_SCALES.at(choice);
-        menu.addItem(static_cast<int>(choice) + 1, juce::String(percent) + "%", true, percent == scalePercent);
+    if (settingsPanel == nullptr) {
+        return std::nullopt;
     }
-    menu.addSectionHeader("Theme");
-    for (std::size_t choice = 0; choice < THEME_CHOICES.size(); ++choice) {
-        const auto theme = THEME_CHOICES.at(choice);
-        menu.addItem(
-            THEME_MENU_ID + static_cast<int>(choice),
-            theme == plugin_shared::Theme::dark ? "Dark" : "Light",
-            true,
-            theme == plugin_shared::activeTheme()
-        );
-    }
-    return menu;
+    return std::ref(*settingsPanel);
+}
+
+/// Returns the bounds of the cards in the content, from the Input card to the Meters card.
+std::span<const juce::Rectangle<int>> MSControlEditor::getCards() const noexcept
+{
+    return content.getCards();
 }
 
 /// Returns the applied editor scale in percent.
@@ -331,8 +317,54 @@ int MSControlEditor::shownBandCount() const noexcept
     return bandRowsShown;
 }
 
+/// Draws the editor, its header icons, and its open Settings in the active theme.
+void MSControlEditor::applyTheme()
+{
+    lookAndFeel.applyTheme();
+    plugin_shared::configureSettingsButton(settingsButton);
+    plugin_shared::setHistoryButtonImages(undoButton, redoButton);
+    plugin_shared::refreshTheme(*this);
+}
+
+/// Opens Settings in a callout below the gear, or closes them when they are open.
+/// The callout is a child of the content, so it scales with the editor and closes with it.
+/// Closing returns the keyboard focus to the gear unless a click outside has focused another control.
+void MSControlEditor::openSettings()
+{
+    if (settingsCallout != nullptr) {
+        settingsCallout->dismiss();
+        return;
+    }
+    settingsPanel = std::make_unique<SettingsPanel>(
+        msControlProcessor.getParameters(), msControlProcessor.getHistory(), editorState
+    );
+    settingsCallout = std::make_unique<plugin_shared::SettingsCallout>(
+        *settingsPanel, settingsButton, content, plugin_shared::OverlayPlacement::child, "settings-callout"
+    );
+    updateDimming();
+    updateSettingsBounds();
+    const juce::Component::SafePointer<MSControlEditor> safeThis(this);
+    const juce::Component::SafePointer<juce::CallOutBox> safeCallout(settingsCallout.get());
+    settingsCallout->enterModalState(true, juce::ModalCallbackFunction::create([safeThis, safeCallout](int) {
+                                         if (safeThis == nullptr || safeCallout == nullptr
+                                             || safeThis->settingsCallout.get() != safeCallout.getComponent())
+                                         {
+                                             return;
+                                         }
+                                         const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+                                         const bool restoreFocus = focused == nullptr
+                                             || focused == safeCallout.getComponent()
+                                             || safeCallout->isParentOf(focused) || focused == safeThis.getComponent();
+                                         safeThis->settingsCallout.reset();
+                                         safeThis->settingsPanel.reset();
+                                         if (restoreFocus && safeThis->isShowing()) {
+                                             safeThis->settingsButton.grabKeyboardFocus();
+                                         }
+                                     }));
+}
+
 /// Synchronizes the display with the processor once per frame:
-/// the toolbar, the history buttons, the band rows, and the dimmed controls.
+/// the toolbar, the history buttons, the band rows, the Pan tooltip, and the dimmed controls.
 /// Tests call it directly instead of waiting for a display refresh.
 void MSControlEditor::refresh()
 {
@@ -340,33 +372,15 @@ void MSControlEditor::refresh()
     updateHistoryButtons();
     updateBands();
     updateCrossoverText();
+    updatePanTooltip();
     updateDimming();
 }
 
-/// Returns the crossover frequencies the processor applies, its ordering of the requested parameter values.
-std::array<float, CROSSOVER_COUNT> MSControlEditor::appliedCrossovers() const
+/// Sets the editor scale in percent and stores it in the editor state, keeping the content size.
+/// Values other than the scale choices select the default scale.
+void MSControlEditor::setEditorScale(const int percent)
 {
-    std::array<float, CROSSOVER_COUNT> requested {};
-    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-        requested[crossover]
-            = msControlProcessor.getParameters().getRawParameterValue(crossoverParameterId(crossover))->load();
-    }
-    return orderCrossovers(requested);
-}
-
-/// Updates the crossover sliders' text when the applied frequencies change,
-/// because a change of one crossover can move the frequency the other one shows.
-void MSControlEditor::updateCrossoverText()
-{
-    const auto applied = appliedCrossovers();
-    if (std::ranges::equal(applied, shownCrossovers, juce::exactlyEqual<float>)) {
-        return;
-    }
-    shownCrossovers = applied;
-    for (auto& crossover : crossovers) {
-        crossover.slider.updateText();
-        crossover.slider.repaint();
-    }
+    editorState.setProperty(EDITOR_SCALE_PROPERTY, plugin_shared::validEditorScale(percent), nullptr);
 }
 
 /// Feeds the output readings since the previous frame to the meters and the width readout.
@@ -385,20 +399,6 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
     if (widthReadout.getText() != text) {
         widthReadout.setText(text, juce::dontSendNotification);
     }
-}
-
-/// Draws the editor in the active theme.
-void MSControlEditor::applyTheme()
-{
-    lookAndFeel.applyTheme();
-    plugin_shared::refreshTheme(*this);
-}
-
-/// Sets the editor scale in percent and stores it in the editor state, keeping the content size.
-/// Values other than the scale choices select the default scale.
-void MSControlEditor::setEditorScale(const int percent)
-{
-    editorState.setProperty(EDITOR_SCALE_PROPERTY, plugin_shared::validEditorScale(percent), nullptr);
 }
 
 /// Handles undo, redo, Bypass, and Settings shortcuts unless a text editor has the focus.
@@ -441,79 +441,15 @@ void MSControlEditor::paint(juce::Graphics& graphics)
     graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 
-/// Gives the content the whole editor at the editor scale, lays the controls out in it,
-/// and stores the content size in the editor state, so the next editor opens at the same size.
-void MSControlEditor::resized()
+/// Returns the crossover frequencies the processor applies, its ordering of the requested parameter values.
+std::array<float, CROSSOVER_COUNT> MSControlEditor::appliedCrossovers() const
 {
-    const int contentWidth = plugin_shared::logicalEditorLength(getWidth(), scalePercent);
-    const int contentHeight = plugin_shared::logicalEditorLength(getHeight(), scalePercent);
-    content.setTransform(
-        juce::AffineTransform::scale(static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)))
-    );
-    content.setBounds(0, 0, contentWidth, contentHeight);
-    layoutContent();
-    if (!applyingEditorState) {
-        const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
-        editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth, nullptr);
-        editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight, nullptr);
+    std::array<float, CROSSOVER_COUNT> requested {};
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        requested[crossover]
+            = msControlProcessor.getParameters().getRawParameterValue(crossoverParameterId(crossover))->load();
     }
-}
-
-/// Shows the meter range of the editor state on both peak meters.
-void MSControlEditor::applyMeterRange()
-{
-    const auto range = plugin_shared::meterRangeSetting(editorState);
-    midMeter.setMeterRange(range);
-    sideMeter.setMeterRange(range);
-}
-
-/// Applies the editor scale and the content size of the editor state.
-/// The resize limits follow the scale, and saved sizes are clamped to the content limits.
-void MSControlEditor::applyEditorState()
-{
-    const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
-    scalePercent = plugin_shared::validEditorScale(
-        static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
-    );
-    const int contentWidth = std::clamp(
-        static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH)),
-        EDITOR_MIN_WIDTH,
-        EDITOR_MAX_WIDTH
-    );
-    const int contentHeight = std::clamp(
-        static_cast<int>(editorState.getProperty(EDITOR_HEIGHT_PROPERTY, EDITOR_DEFAULT_HEIGHT)),
-        EDITOR_MIN_HEIGHT,
-        EDITOR_MAX_HEIGHT
-    );
-    const auto scaled = [this](const int length) { return plugin_shared::scaledEditorLength(length, scalePercent); };
-    setResizeLimits(
-        scaled(EDITOR_MIN_WIDTH), scaled(EDITOR_MIN_HEIGHT), scaled(EDITOR_MAX_WIDTH), scaled(EDITOR_MAX_HEIGHT)
-    );
-    setSize(scaled(contentWidth), scaled(contentHeight));
-    resized();
-}
-
-/// Opens the Settings menu below its button and applies the chosen editor scale or theme.
-/// The theme goes to the shared preference, which tells every editor, this one included.
-void MSControlEditor::openSettings()
-{
-    const juce::Component::SafePointer<MSControlEditor> safeThis(this);
-    settingsMenu().showMenuAsync(
-        juce::PopupMenu::Options().withTargetComponent(settingsButton), [safeThis](const int result) {
-            if (safeThis == nullptr || result <= 0) {
-                return;
-            }
-            if (std::cmp_less_equal(result, EDITOR_SCALES.size())) {
-                safeThis->setEditorScale(EDITOR_SCALES.at(static_cast<std::size_t>(result - 1)));
-            } else if (
-                const int theme = result - THEME_MENU_ID; theme >= 0 && std::cmp_less(theme, THEME_CHOICES.size())
-            ) {
-                const auto written
-                    = safeThis->themePreference->select(THEME_CHOICES.at(static_cast<std::size_t>(theme)));
-                juce::ignoreUnused(written);
-            }
-        }
-    );
+    return orderCrossovers(requested);
 }
 
 /// Returns the band count of the parameter, from 1 to MAX_BANDS.
@@ -523,38 +459,118 @@ int MSControlEditor::parameterBandCount() const
     return std::clamp(static_cast<int>(std::lround(value->load())) + 1, 1, static_cast<int>(MAX_BANDS));
 }
 
-/// Creates, names, and binds every control and adds it to the content.
-void MSControlEditor::configureControls()
+/// Creates the controls of the Bands card: its title, the band count, the column captions,
+/// the trims of every band, and the crossovers between them.
+void MSControlEditor::configureBands()
 {
     auto& owner = msControlProcessor;
+    configureCardTitle(bandsTitle, "Bands", "bands-title", content);
+    bindChoice(
+        bandCount,
+        content,
+        owner,
+        BAND_COUNT_ID,
+        "Bands",
+        "Splits Mid and Side into bands with their own trims, using the crossover Phase and Slope of Settings"
+    );
+    constexpr std::array<const char*, 4> columnCaptions {"Mid", "Side", "Width", "Crossover"};
+    for (std::size_t column = 0; column < bandColumnCaptions.size(); ++column) {
+        configureCaption(bandColumnCaptions.at(column), columnCaptions.at(column), content);
+    }
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        auto& row = bandRows.at(band);
+        const auto prefix = "Band " + juce::String(band + 1) + " ";
+        configureCaption(row.name, prefix.trimEnd(), content);
+        bindSlider(
+            row.mid,
+            content,
+            owner,
+            bandMidParameterId(band),
+            prefix + "Mid",
+            "Mid trim of this band, on top of the Mid level. Double-click to reset"
+        );
+        bindSlider(
+            row.side,
+            content,
+            owner,
+            bandSideParameterId(band),
+            prefix + "Side",
+            "Side trim of this band, on top of the Side level. Double-click to reset"
+        );
+        bindSlider(
+            row.width,
+            content,
+            owner,
+            bandWidthParameterId(band),
+            prefix + "Width",
+            "Width of this band, multiplying the Width of the image. Double-click to reset"
+        );
+    }
+    constexpr std::array<const char*, CROSSOVER_COUNT> crossoverTitles {"Low crossover", "High crossover"};
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        bindSlider(
+            crossovers.at(crossover),
+            content,
+            owner,
+            crossoverParameterId(crossover),
+            crossoverTitles.at(crossover),
+            "Frequency between this band and the one above it. Double-click to reset"
+        );
+        // The text shows the frequency the processor applies after ordering, which the other crossover can move.
+        const auto& parameter = *owner.getParameters().getParameter(crossoverParameterId(crossover));
+        crossovers.at(crossover).slider.textFromValueFunction = [this, &parameter, crossover](double) {
+            return parameter.getText(parameter.convertTo0to1(appliedCrossovers().at(crossover)), 0);
+        };
+    }
+}
+
+/// Creates the controls of the header and the toolbar row:
+/// the product name, the Settings gear, Undo and Redo, the Listen choice, Bypass, and the A/B and preset toolbar.
+void MSControlEditor::configureHeader()
+{
+    auto& owner = msControlProcessor;
+#if JUCE_MAC
+    const juce::String shortcutModifier = "Cmd";
+#else
+    const juce::String shortcutModifier = "Ctrl";
+#endif
     titleLabel.setText("MS Control", juce::dontSendNotification);
     titleLabel.setFont(plugin_shared::semiboldTextFont(TITLE_FONT_HEIGHT));
     titleLabel.setJustificationType(juce::Justification::centredLeft);
     titleLabel.setBorderSize({});
+    plugin_shared::setThemedColour(titleLabel, juce::Label::textColourId, plugin_shared::ColourRole::textStrong);
     content.addAndMakeVisible(titleLabel);
-    undoButton.setComponentID("undo");
-    undoButton.setTitle("Undo processing edit");
+
+    identifyIconButton(settingsButton, "settings", "Settings");
+    settingsButton.setTooltip("Settings (" + shortcutModifier + "+comma)");
+    settingsButton.onClick = [this] { openSettings(); };
+    identifyIconButton(undoButton, "undo", "Undo processing edit");
     undoButton.onClick = [this] {
         toolbar.undo();
         updateHistoryButtons();
     };
-    redoButton.setComponentID("redo");
-    redoButton.setTitle("Redo processing edit");
+    identifyIconButton(redoButton, "redo", "Redo processing edit");
     redoButton.onClick = [this] {
         toolbar.redo();
         updateHistoryButtons();
     };
-    undoButton.setWantsKeyboardFocus(true);
-    redoButton.setWantsKeyboardFocus(true);
-    content.addAndMakeVisible(undoButton);
-    content.addAndMakeVisible(redoButton);
-    content.addAndMakeVisible(toolbar);
-    settingsButton.setComponentID("settings");
-    settingsButton.setTitle("Settings");
-    settingsButton.setTooltip("Editor scale");
-    settingsButton.setWantsKeyboardFocus(true);
-    settingsButton.onClick = [this] { openSettings(); };
-    content.addAndMakeVisible(settingsButton);
+    plugin_shared::configureSettingsButton(settingsButton);
+    plugin_shared::setHistoryButtonImages(undoButton, redoButton);
+    for (auto* button : {&settingsButton, &undoButton, &redoButton}) {
+        content.addAndMakeVisible(button);
+    }
+
+    configureCaption(listenCaption, "Listen", content);
+    listenCaption.setJustificationType(juce::Justification::centredRight);
+    bindChoice(
+        listen,
+        content,
+        owner,
+        LISTEN_ID,
+        "Listen",
+        "Stereo plays the output. Mid checks mono compatibility, Side solos the stereo content, "
+        "and Delta plays only what the processing changes"
+    );
     bindToggle(
         bypass,
         content,
@@ -562,10 +578,40 @@ void MSControlEditor::configureControls()
         BYPASS_ID,
         "Bypass",
         "Bypass",
-        "Passes the input through unchanged, with a short crossfade"
+        "Passes the input through unchanged, with a short crossfade (" + shortcutModifier + "+B)"
     );
     plugin_shared::setThemedColour(bypass.button, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::alert);
+    content.addAndMakeVisible(toolbar);
+}
 
+/// Creates the controls of the Input, Levels, Image, and Output cards.
+void MSControlEditor::configureMainControls()
+{
+    auto& owner = msControlProcessor;
+    for (std::size_t card = 0; card < mainCardTitles.size(); ++card) {
+        configureCardTitle(mainCardTitles.at(card), MAIN_CARD_TITLES.at(card), MAIN_CARD_TITLE_IDS.at(card), content);
+    }
+    bindToggle(
+        swap, content, owner, SWAP_ID, "Swap L/R", "Swap L/R", "Swaps the input channels before the other processing"
+    );
+    bindToggle(
+        invertLeft,
+        content,
+        owner,
+        INVERT_LEFT_ID,
+        "Invert L",
+        "Invert left polarity",
+        "Inverts the polarity of the left input"
+    );
+    bindToggle(
+        invertRight,
+        content,
+        owner,
+        INVERT_RIGHT_ID,
+        "Invert R",
+        "Invert right polarity",
+        "Inverts the polarity of the right input"
+    );
     bindCaptionedSlider(mid, content, owner, MID_ID, "Mid", "Level of the Mid, before Width. Double-click to reset");
     bindCaptionedSlider(
         side,
@@ -591,275 +637,45 @@ void MSControlEditor::configureControls()
         "Recover",
         "Below Width 1, adds a 90 degree rotated share of the removed Side to Mid, keeping its energy"
     );
-    bindCaptionedSlider(
-        pan,
-        content,
-        owner,
-        PAN_ID,
-        "Pan",
-        "Moves the image left or right, after Width and Recover. Double-click to centre"
-    );
-    bindCaptionedSlider(output, content, owner, OUTPUT_GAIN_ID, "Output", "Output level. Double-click to reset");
-    bindChoice(
-        panLaw,
-        content,
-        owner,
-        PAN_LAW_ID,
-        "Pan law",
-        "Transfer moves signal into the receiving channel. Balance only attenuates the other channel"
-    );
-    bindToggle(
-        swap, content, owner, SWAP_ID, "Swap L/R", "Swap L/R", "Swaps the input channels before the other processing"
-    );
-    bindToggle(
-        invertLeft,
-        content,
-        owner,
-        INVERT_LEFT_ID,
-        "Invert L",
-        "Invert left polarity",
-        "Inverts the polarity of the left input"
-    );
-    bindToggle(
-        invertRight,
-        content,
-        owner,
-        INVERT_RIGHT_ID,
-        "Invert R",
-        "Invert right polarity",
-        "Inverts the polarity of the right input"
-    );
+    bindCaptionedSlider(pan, content, owner, PAN_ID, "Pan", {});
+    bindCaptionedSlider(output, content, owner, OUTPUT_GAIN_ID, "Gain", "Output level. Double-click to reset");
+    output.control.slider.setName("Output gain");
+    output.control.slider.setTitle("Output gain");
+}
 
-    configureCaption(bandsCaption, "Bands", content);
-    bindChoice(
-        bandCount,
-        content,
-        owner,
-        BAND_COUNT_ID,
-        "Bands",
-        "Splits Mid and Side into bands with their own trims, using the crossovers of the chosen Phase"
-    );
-    configureCaption(phaseCaption, "Phase", content);
-    bindChoice(
-        phase,
-        content,
-        owner,
-        PHASE_ID,
-        "Crossover phase",
-        "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
-        "Minimum-phase crossovers have no latency and shift the phase around each crossover"
-    );
-    configureCaption(slopeCaption, "Slope", content);
-    bindChoice(
-        slope,
-        content,
-        owner,
-        SLOPE_ID,
-        "Crossover slope",
-        "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave"
-    );
-    constexpr std::array<const char*, 4> columnCaptions {"Mid", "Side", "Width", "Crossover"};
-    for (std::size_t column = 0; column < bandColumnCaptions.size(); ++column) {
-        configureCaption(bandColumnCaptions.at(column), columnCaptions.at(column), content);
-    }
-    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-        auto& row = bandRows.at(band);
-        const auto prefix = "Band " + juce::String(band + 1) + " ";
-        configureCaption(row.name, prefix.trimEnd(), content);
-        bindSlider(
-            row.mid,
-            content,
-            owner,
-            bandMidParameterId(band),
-            prefix + "Mid",
-            "Mid trim of this band, on top of the global Mid. Double-click to reset"
-        );
-        bindSlider(
-            row.side,
-            content,
-            owner,
-            bandSideParameterId(band),
-            prefix + "Side",
-            "Side trim of this band, on top of the global Side. Double-click to reset"
-        );
-        bindSlider(
-            row.width,
-            content,
-            owner,
-            bandWidthParameterId(band),
-            prefix + "Width",
-            "Width of this band, multiplying the global Width. Double-click to reset"
-        );
-    }
-    constexpr std::array<const char*, CROSSOVER_COUNT> crossoverTitles {"Low crossover", "High crossover"};
-    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
-        bindSlider(
-            crossovers.at(crossover),
-            content,
-            owner,
-            crossoverParameterId(crossover),
-            crossoverTitles.at(crossover),
-            "Frequency between this band and the one above it. Double-click to reset"
-        );
-        // The text shows the frequency the processor applies after ordering, which the other crossover can move.
-        const auto& parameter = *owner.getParameters().getParameter(crossoverParameterId(crossover));
-        crossovers.at(crossover).slider.textFromValueFunction = [this, &parameter, crossover](double) {
-            return parameter.getText(parameter.convertTo0to1(appliedCrossovers().at(crossover)), 0);
-        };
-    }
-
+/// Creates the output meters of the Meters card: the Mid and Side peaks above their scale,
+/// the correlation, and the measured width.
+void MSControlEditor::configureMeters()
+{
     midMeter.setComponentID("mid-meter");
     midMeter.setTitle("Output Mid peak");
     sideMeter.setComponentID("side-meter");
     sideMeter.setTitle("Output Side peak");
+    meterScale.setComponentID("peak-scale");
     correlationMeter.setComponentID("correlation-meter");
+    configureCaption(widthCaption, "Width", content);
+    plugin_shared::setThemedColour(widthCaption, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
     widthReadout.setComponentID("width-readout");
     widthReadout.setTitle("Output width");
     widthReadout.setTooltip("Measured Side to Mid level ratio of the output");
-    widthReadout.setFont(plugin_shared::monoFont(CAPTION_FONT_HEIGHT));
-    widthReadout.setJustificationType(juce::Justification::centredRight);
+    widthReadout.setFont(plugin_shared::monoFont(READOUT_FONT_HEIGHT));
+    widthReadout.setJustificationType(juce::Justification::centredLeft);
     widthReadout.setBorderSize({});
     widthReadout.setText(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), juce::dontSendNotification);
     for (juce::Component* meter :
-         std::array<juce::Component*, 4> {&midMeter, &sideMeter, &correlationMeter, &widthReadout})
+         std::array<juce::Component*, 5> {&midMeter, &sideMeter, &meterScale, &correlationMeter, &widthReadout})
     {
         content.addAndMakeVisible(meter);
     }
-
-    configureCaption(listenCaption, "Listen", content);
-    bindChoice(
-        listen,
-        content,
-        owner,
-        LISTEN_ID,
-        "Listen",
-        "Stereo plays the output. Mid checks mono compatibility, Side solos the stereo content, "
-        "and Delta plays only what the processing changes"
-    );
 }
 
-/// Lays out the band count with the crossover Phase and Slope, the column captions, and one row per shown band,
-/// with the crossover at the top of each band but the highest.
-void MSControlEditor::layoutBands(juce::Rectangle<int> area)
+/// Shows the meter range of the editor state on both peak meters and their scale.
+void MSControlEditor::applyMeterRange()
 {
-    auto header = area.removeFromTop(CHOICE_HEIGHT);
-    bandsCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
-    bandCount.choice.setBounds(header.removeFromLeft(BAND_COUNT_WIDTH));
-    header.removeFromLeft(CONTROL_GAP);
-    phaseCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
-    phase.choice.setBounds(header.removeFromLeft(PHASE_WIDTH));
-    header.removeFromLeft(CONTROL_GAP);
-    slopeCaption.setBounds(header.removeFromLeft(CHOICE_CAPTION_WIDTH));
-    slope.choice.setBounds(header.removeFromLeft(SLOPE_WIDTH));
-    area.removeFromTop(TIGHT_GAP);
-
-    const int shown = bandRowsShown;
-    const bool banded = shown > 1;
-    auto captions = area.removeFromTop(CAPTION_HEIGHT);
-    captions.removeFromLeft(BAND_NAME_WIDTH + CONTROL_GAP);
-    const int columnWidth = (captions.getWidth() - CONTROL_GAP * (BAND_COLUMNS - 1)) / BAND_COLUMNS;
-    for (auto& caption : bandColumnCaptions) {
-        caption.setBounds(captions.removeFromLeft(columnWidth));
-        captions.removeFromLeft(CONTROL_GAP);
-        caption.setVisible(banded);
-    }
-
-    const auto& names = std::cmp_equal(shown, MAX_BANDS) ? THREE_BAND_NAMES : TWO_BAND_NAMES;
-    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-        auto& row = bandRows.at(band);
-        const bool visible = std::cmp_less(band, shown) && banded;
-        auto line = area.removeFromTop(BAND_ROW_HEIGHT).withSizeKeepingCentre(area.getWidth(), SLIDER_HEIGHT);
-        area.removeFromTop(BAND_ROW_GAP);
-        row.name.setText(names.at(band), juce::dontSendNotification);
-        row.name.setBounds(line.removeFromLeft(BAND_NAME_WIDTH));
-        line.removeFromLeft(CONTROL_GAP);
-        for (auto* trim : {&row.mid.slider, &row.side.slider, &row.width.slider}) {
-            trim->setBounds(line.removeFromLeft(columnWidth));
-            line.removeFromLeft(CONTROL_GAP);
-            trim->setVisible(visible);
-        }
-        row.name.setVisible(visible);
-        if (band < CROSSOVER_COUNT) {
-            auto& crossover = crossovers.at(band).slider;
-            crossover.setBounds(line.removeFromLeft(columnWidth));
-            crossover.setVisible(std::cmp_less(band, shown - 1));
-        }
-    }
-}
-
-/// Lays the content out from the top: the header, the main controls, the bands, and the Listen row at the bottom.
-void MSControlEditor::layoutContent()
-{
-    auto area = content.getLocalBounds().reduced(MARGIN);
-    layoutHeader(area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT));
-    area.removeFromTop(MARGIN);
-    layoutFooter(area.removeFromBottom(CHOICE_HEIGHT));
-    area.removeFromBottom(CONTROL_GAP);
-    layoutMainControls(area.removeFromTop(2 * (CAPTION_HEIGHT + SLIDER_HEIGHT) + MAIN_ROW_GAP));
-    area.removeFromTop(CONTROL_GAP);
-    layoutBands(area);
-}
-
-/// Lays out the bottom row: the Listen choice, the Mid and Side peak meters, the correlation meter,
-/// and the width readout at the end. The meters share the width after the Listen choice.
-void MSControlEditor::layoutFooter(juce::Rectangle<int> area)
-{
-    listenCaption.setBounds(area.removeFromLeft(CHOICE_CAPTION_WIDTH));
-    listen.choice.setBounds(area.removeFromLeft(LISTEN_WIDTH));
-    area.removeFromLeft(CONTROL_GAP);
-    widthReadout.setBounds(area.removeFromRight(WIDTH_READOUT_WIDTH));
-    area.removeFromRight(METER_GAP);
-    const int meterWidth = (area.getWidth() - METER_GAP * (METER_COUNT - 1)) / METER_COUNT;
-    for (juce::Component* meter : std::array<juce::Component*, METER_COUNT> {&midMeter, &sideMeter, &correlationMeter})
-    {
-        meter->setBounds(area.removeFromLeft(meterWidth));
-        area.removeFromLeft(METER_GAP);
-    }
-}
-
-/// Lays out the header: the product name, Undo and Redo, the A/B and preset toolbar, and Bypass at the end.
-/// The toolbar takes the remaining width within its inline limits.
-void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
-{
-    titleLabel.setBounds(area.removeFromLeft(TITLE_WIDTH));
-    const auto buttonArea
-        = [](juce::Rectangle<int> slot) { return slot.withSizeKeepingCentre(slot.getWidth(), CHOICE_HEIGHT); };
-    undoButton.setBounds(buttonArea(area.removeFromLeft(HISTORY_BUTTON_WIDTH)));
-    area.removeFromLeft(TIGHT_GAP);
-    redoButton.setBounds(buttonArea(area.removeFromLeft(HISTORY_BUTTON_WIDTH)));
-    area.removeFromLeft(CONTROL_GAP);
-    bypass.button.setBounds(buttonArea(area.removeFromRight(BYPASS_WIDTH)));
-    area.removeFromRight(TIGHT_GAP);
-    settingsButton.setBounds(buttonArea(area.removeFromRight(BYPASS_WIDTH)));
-    area.removeFromRight(CONTROL_GAP);
-    const int toolbarWidth = std::min(area.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH);
-    toolbar.setBounds(area.removeFromLeft(toolbarWidth));
-}
-
-/// Lays out the main controls in two rows of three columns, Mid, Side, and Width above Output, Pan, and Recover,
-/// so Recover sits beneath Width, with the utility switches in a column at the right.
-void MSControlEditor::layoutMainControls(juce::Rectangle<int> area)
-{
-    auto utility = area.removeFromRight(UTILITY_WIDTH);
-    area.removeFromRight(CONTROL_GAP);
-    for (auto* toggle : {&swap.button, &invertLeft.button, &invertRight.button}) {
-        toggle->setBounds(utility.removeFromTop(CHOICE_HEIGHT));
-        utility.removeFromTop(TIGHT_GAP);
-    }
-    const int columnWidth = (area.getWidth() - CONTROL_GAP * (MAIN_COLUMNS - 1)) / MAIN_COLUMNS;
-    const auto layoutRow
-        = [columnWidth](juce::Rectangle<int> row, const std::array<CaptionedSlider*, MAIN_COLUMNS>& controls) {
-              for (auto* control : controls) {
-                  placeCaptioned(*control, row.removeFromLeft(columnWidth));
-                  row.removeFromLeft(CONTROL_GAP);
-              }
-          };
-    layoutRow(area.removeFromTop(CAPTION_HEIGHT + SLIDER_HEIGHT), {&mid, &side, &width});
-    area.removeFromTop(MAIN_ROW_GAP);
-    layoutRow(area.removeFromTop(CAPTION_HEIGHT + SLIDER_HEIGHT), {&output, &pan, &recover});
-    auto panCaption = pan.caption.getBounds();
-    pan.caption.setBounds(panCaption.removeFromLeft(PAN_CAPTION_WIDTH));
-    panLaw.choice.setBounds(panCaption);
+    const auto range = plugin_shared::meterRangeSetting(editorState);
+    midMeter.setMeterRange(range);
+    sideMeter.setMeterRange(range);
+    meterScale.setMeterRange(range);
 }
 
 /// Refreshes the controls and advances the meters and the tooltip bubble by the time since the previous frame.
@@ -882,7 +698,8 @@ void MSControlEditor::toggleBypass()
     toggleParameter(parameter, msControlProcessor.getHistory());
 }
 
-/// Shows one band row per band and the crossovers between them when the band count changes.
+/// Shows one band row per band and the crossovers between them when the band count changes,
+/// and resizes the editor to the content height of that band count.
 /// With one band, the trims are hidden, because they have no effect.
 void MSControlEditor::updateBands()
 {
@@ -891,7 +708,22 @@ void MSControlEditor::updateBands()
         return;
     }
     bandRowsShown = count;
-    layoutContent();
+    applyEditorState();
+}
+
+/// Updates the crossover sliders' text when the applied frequencies change,
+/// because a change of one crossover can move the frequency the other one shows.
+void MSControlEditor::updateCrossoverText()
+{
+    const auto applied = appliedCrossovers();
+    if (std::ranges::equal(applied, shownCrossovers, juce::exactlyEqual<float>)) {
+        return;
+    }
+    shownCrossovers = applied;
+    for (auto& crossover : crossovers) {
+        crossover.slider.updateText();
+        crossover.slider.repaint();
+    }
 }
 
 /// Dims the controls that have no effect in the current bus layout or settings.
@@ -901,7 +733,8 @@ void MSControlEditor::updateBands()
 /// and the band Side and Width trims have no effect.
 /// With one channel inverted it has no Mid, so Mid and the band Mid trims have no effect instead.
 /// Recover also has no effect while every shown band's Width, the global Width times its trim, is at or above 1.
-/// Slope only shapes the minimum-phase crossovers, so it has no effect in linear-phase mode or with one band.
+/// The open Settings show the same for the Pan law, which needs a stereo output,
+/// and for Slope, which only shapes minimum-phase crossovers between bands.
 void MSControlEditor::updateDimming()
 {
     const bool monoInput = msControlProcessor.getMainBusNumInputChannels() == 1;
@@ -933,11 +766,6 @@ void MSControlEditor::updateDimming()
     setDimmed(mid.control.slider, noMid);
     setDimmed(recover.control.slider, noSide || !recoveryPossible);
     setDimmed(recover.caption, noSide || !recoveryPossible);
-    const bool slopeAudible = count > 1
-        && plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
-            == plugin_shared::PhaseMode::minimum;
-    setDimmed(slope.choice, !slopeAudible);
-    setDimmed(slopeCaption, !slopeAudible);
     for (auto& row : bandRows) {
         setDimmed(row.mid.slider, noMid);
         setDimmed(row.side.slider, noSide);
@@ -947,27 +775,76 @@ void MSControlEditor::updateDimming()
          std::array<juce::Component*, 7> {
              &pan.control.slider,
              &pan.caption,
-             &panLaw.choice,
              &invertRight.button,
              &sideMeter,
              &correlationMeter,
+             &widthCaption,
              &widthReadout,
          })
     {
         setDimmed(*control, monoOutput);
     }
+    if (settingsPanel != nullptr) {
+        settingsPanel->setPanLawActive(!monoOutput);
+        settingsPanel->setSlopeActive(isSlopeAudible(parameters, count));
+    }
 }
 
-/// Applies an editor scale, size, or meter range from the Settings menu, a host restore,
+/// Keeps the availability and tooltips of Undo and Redo in step with the processor-owned history.
+void MSControlEditor::updateHistoryButtons()
+{
+    const auto& history = msControlProcessor.getHistory();
+    const bool canUndo = history.canUndo() && !history.isEditing();
+    const bool canRedo = history.canRedo() && !history.isEditing();
+    const auto undoTooltip = canUndo ? "Undo " + history.undoDescription() : juce::String("No processing edit to undo");
+    const auto redoTooltip = canRedo ? "Redo " + history.redoDescription() : juce::String("No processing edit to redo");
+    if (undoButton.isEnabled() != canUndo) {
+        undoButton.setEnabled(canUndo);
+    }
+    if (redoButton.isEnabled() != canRedo) {
+        redoButton.setEnabled(canRedo);
+    }
+    if (undoButton.getTooltip() != undoTooltip) {
+        undoButton.setTooltip(undoTooltip);
+    }
+    if (redoButton.getTooltip() != redoTooltip) {
+        redoButton.setTooltip(redoTooltip);
+    }
+}
+
+/// Names the Pan law of Settings in the tooltip of Pan, since the law is not shown beside the slider.
+void MSControlEditor::updatePanTooltip()
+{
+    const auto* value = msControlProcessor.getParameters().getRawParameterValue(PAN_LAW_ID);
+    const int law = std::clamp(static_cast<int>(std::lround(value->load())), 0, PAN_LAW_COUNT - 1);
+    if (law == panLawShown) {
+        return;
+    }
+    panLawShown = law;
+    pan.control.slider.setTooltip(
+        "Moves the image left or right, after Width and Recover, with the "
+        + juce::String(PAN_LAW_NAMES.at(static_cast<std::size_t>(law))) + " pan law of Settings. Double-click to centre"
+    );
+}
+
+/// Keeps the open Settings callout below the gear, inside the content.
+void MSControlEditor::updateSettingsBounds()
+{
+    if (settingsCallout == nullptr) {
+        return;
+    }
+    const auto anchor = content.getLocalArea(&settingsButton, settingsButton.getLocalBounds());
+    settingsCallout->updatePosition(anchor, content.getLocalBounds().withTrimmedTop(anchor.getBottom()));
+}
+
+/// Applies an editor scale, width, or meter range from Settings, a host restore,
 /// or another editor of the same instance.
 void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
 {
     if (applyingEditorState || tree != editorState) {
         return;
     }
-    if (property == juce::Identifier(EDITOR_SCALE_PROPERTY) || property == juce::Identifier(EDITOR_WIDTH_PROPERTY)
-        || property == juce::Identifier(EDITOR_HEIGHT_PROPERTY))
-    {
+    if (property == juce::Identifier(EDITOR_SCALE_PROPERTY) || property == juce::Identifier(EDITOR_WIDTH_PROPERTY)) {
         applyEditorState();
     } else if (
         property == juce::Identifier(plugin_shared::METER_MAX_DB_PROPERTY)
@@ -982,21 +859,5 @@ void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce
 void MSControlEditor::themeChanged()
 {
     applyTheme();
-}
-
-/// Keeps the availability and tooltips of Undo and Redo in step with the processor-owned history.
-void MSControlEditor::updateHistoryButtons()
-{
-    const auto& history = msControlProcessor.getHistory();
-    const bool canUndo = history.canUndo() && !history.isEditing();
-    const bool canRedo = history.canRedo() && !history.isEditing();
-    if (undoButton.isEnabled() != canUndo) {
-        undoButton.setEnabled(canUndo);
-        undoButton.setTooltip(canUndo ? "Undo " + history.undoDescription() : "No processing edit to undo");
-    }
-    if (redoButton.isEnabled() != canRedo) {
-        redoButton.setEnabled(canRedo);
-        redoButton.setTooltip(canRedo ? "Redo " + history.redoDescription() : "No processing edit to redo");
-    }
 }
 }  // namespace esgrove::ms_control

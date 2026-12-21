@@ -1,0 +1,347 @@
+/// Implements the layout of MSControlEditor: the content height of each band count, the header and toolbar rows,
+/// the cards and the controls in them, the content size and scale from the editor state,
+/// and EditorSurface, which draws the cards.
+
+#include "MSControlEditor.h"
+#include "Parameters.h"
+#include "shared/ui/EditorScale.h"
+#include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/Theme.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <span>
+#include <utility>
+
+namespace esgrove::ms_control
+{
+namespace
+{
+/// Space around the content, in logical pixels.
+constexpr int MARGIN {10};
+/// Height of the header row.
+constexpr int HEADER_HEIGHT {32};
+/// Gap between the header row and the toolbar row.
+constexpr int HEADER_GAP {6};
+/// Gap between cards, and between the toolbar row and the first cards.
+constexpr int CARD_GAP {8};
+/// Space between the edge of a card and its controls.
+constexpr int CARD_PADDING {12};
+/// Height of the title of a card.
+constexpr int CARD_TITLE_HEIGHT {20};
+/// Gap between the title of a card and its controls.
+constexpr int CARD_TITLE_GAP {6};
+/// Height of a caption above a slider.
+constexpr int CAPTION_HEIGHT {18};
+/// Height of a slider with its value box.
+constexpr int SLIDER_HEIGHT {24};
+/// Gap between the two sliders of a card.
+constexpr int SLIDER_ROW_GAP {8};
+/// Height of a text button, an icon button, or a radio choice row.
+constexpr int BUTTON_HEIGHT {24};
+/// Gap between controls in a row.
+constexpr int CONTROL_GAP {12};
+/// Small gap between related controls, such as Undo and Redo.
+constexpr int TIGHT_GAP {4};
+/// Width of the product name in the header.
+constexpr int TITLE_WIDTH {104};
+/// Width of the Settings, Undo, and Redo icon buttons.
+constexpr int ICON_BUTTON_WIDTH {24};
+/// Width of the Bypass button.
+constexpr int BYPASS_WIDTH {72};
+/// Width of the caption before the Listen choice.
+constexpr int LISTEN_CAPTION_WIDTH {48};
+/// Width of the Listen choice.
+constexpr int LISTEN_WIDTH {284};
+/// Width of the Swap, Invert L, and Invert R buttons, which sets the width of the Input card.
+constexpr int INPUT_BUTTON_WIDTH {88};
+/// Number of switches in the Input card.
+constexpr int INPUT_BUTTON_COUNT {3};
+/// Width of the title of the Bands card before the band count.
+constexpr int BANDS_TITLE_WIDTH {52};
+/// Width of the band count choice.
+constexpr int BAND_COUNT_WIDTH {132};
+/// Gap between the band count and the column captions.
+constexpr int BAND_HEADER_GAP {6};
+/// Width of the band names in front of the band rows.
+constexpr int BAND_NAME_WIDTH {64};
+/// Height of a band row.
+constexpr int BAND_ROW_HEIGHT {28};
+/// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
+constexpr int BAND_COLUMNS {4};
+/// Height of one horizontal peak meter.
+constexpr int METER_ROW_HEIGHT {14};
+/// Gap between the Mid and Side peak meters.
+constexpr int METER_ROW_GAP {2};
+/// Height of the numbered scale below the peak meters.
+constexpr int SCALE_HEIGHT {14};
+/// Height of the controls of the Meters card, which the correlation meter fills.
+constexpr int METERS_HEIGHT {48};
+/// Gap between the peak meters, the correlation meter, and the measured width.
+constexpr int METER_SECTION_GAP {20};
+/// Width of the measured width with its caption, which fits "Side only".
+constexpr int WIDTH_READOUT_WIDTH {84};
+/// Share of the meter width that the peak meters take, the rest going to the correlation meter.
+constexpr float PEAK_METERS_SHARE {0.6F};
+/// Height of a slider with the caption above it.
+constexpr int CAPTIONED_SLIDER_HEIGHT {CAPTION_HEIGHT + SLIDER_HEIGHT};
+/// Height of the controls of a main card: its title and two captioned sliders.
+constexpr int MAIN_CARD_CONTENT_HEIGHT {
+    CARD_TITLE_HEIGHT + CARD_TITLE_GAP + CAPTIONED_SLIDER_HEIGHT * 2 + SLIDER_ROW_GAP,
+};
+/// Height of a main card.
+constexpr int MAIN_CARD_HEIGHT {MAIN_CARD_CONTENT_HEIGHT + CARD_PADDING * 2};
+/// Height of the Meters card.
+constexpr int METERS_CARD_HEIGHT {METERS_HEIGHT + CARD_PADDING * 2};
+/// Index of the Bands card among the cards.
+constexpr std::size_t BANDS_CARD {MAIN_CARD_COUNT};
+/// Index of the Meters card among the cards.
+constexpr std::size_t METERS_CARD {MAIN_CARD_COUNT + 1};
+/// Band names for two bands, from the lowest band, with no third band.
+constexpr std::array<const char*, MAX_BANDS> TWO_BAND_NAMES {"Low", "High", ""};
+/// Band names for three bands, from the lowest band.
+constexpr std::array<const char*, MAX_BANDS> THREE_BAND_NAMES {"Low", "Middle", "High"};
+
+/// Returns the height of the Bands card:
+/// its title row, and with two or three bands the column captions and one row per band.
+/// With one band the trims have no effect, so the card holds only the band count.
+constexpr int bandsCardHeight(const int bandCount)
+{
+    const int rows = bandCount > 1 ? BAND_HEADER_GAP + CAPTION_HEIGHT + BAND_ROW_HEIGHT * bandCount : 0;
+    return CARD_PADDING * 2 + BUTTON_HEIGHT + rows;
+}
+
+/// Places a caption above a slider in one column.
+void placeCaptioned(CaptionedSlider& control, juce::Rectangle<int> column)
+{
+    control.caption.setBounds(column.removeFromTop(CAPTION_HEIGHT));
+    control.control.slider.setBounds(column.removeFromTop(SLIDER_HEIGHT));
+}
+
+/// Returns a header slot at the height of a button, centred in the row.
+juce::Rectangle<int> buttonSlot(const juce::Rectangle<int> slot)
+{
+    return slot.withSizeKeepingCentre(slot.getWidth(), BUTTON_HEIGHT);
+}
+}  // namespace
+
+/// Returns the height of the editor content for a band count, in logical pixels.
+/// The content has no part that gains from more height, so each band count has one height:
+/// the header, the toolbar, the main cards, the Bands card with its rows, and the Meters card.
+int editorContentHeight(const int bandCount)
+{
+    const int bands = std::clamp(bandCount, 1, static_cast<int>(MAX_BANDS));
+    return MARGIN * 2 + HEADER_HEIGHT + HEADER_GAP + plugin_shared::PROCESSING_TOOLBAR_HEIGHT + CARD_GAP * 3
+        + MAIN_CARD_HEIGHT + bandsCardHeight(bands) + METERS_CARD_HEIGHT;
+}
+
+/// Returns the bounds of the cards, from the Input card to the Meters card.
+std::span<const juce::Rectangle<int>> EditorSurface::getCards() const noexcept
+{
+    return cards;
+}
+
+/// Sets the bounds of the cards and draws them again when they change.
+void EditorSurface::setCards(const std::array<juce::Rectangle<int>, CARD_COUNT>& bounds)
+{
+    if (cards != bounds) {
+        cards = bounds;
+        repaint();
+    }
+}
+
+/// Draws the cards in the panel colour of the active theme, on the window colour the editor draws behind them.
+void EditorSurface::paint(juce::Graphics& graphics)
+{
+    graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
+    for (const auto& card : cards) {
+        graphics.fillRoundedRectangle(card.toFloat(), plugin_shared::corner_radius::PANEL);
+    }
+}
+
+/// Gives the content the whole editor at the editor scale, lays the controls out in it,
+/// and stores the content size in the editor state, so the next editor opens at the same width.
+void MSControlEditor::resized()
+{
+    const int contentWidth = plugin_shared::logicalEditorLength(getWidth(), scalePercent);
+    const int contentHeight = plugin_shared::logicalEditorLength(getHeight(), scalePercent);
+    content.setTransform(
+        juce::AffineTransform::scale(static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)))
+    );
+    content.setBounds(0, 0, contentWidth, contentHeight);
+    layoutContent();
+    if (!applyingEditorState) {
+        const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
+        editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth, nullptr);
+        editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight, nullptr);
+    }
+}
+
+/// Applies the editor scale and the content width of the editor state, at the content height of the band count.
+/// The resize limits follow the scale and fix the height, and a saved width is clamped to the content limits.
+void MSControlEditor::applyEditorState()
+{
+    const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
+    scalePercent = plugin_shared::validEditorScale(
+        static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
+    );
+    const int contentWidth = std::clamp(
+        static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH)),
+        EDITOR_MIN_WIDTH,
+        EDITOR_MAX_WIDTH
+    );
+    const int contentHeight = editorContentHeight(bandRowsShown);
+    const auto scaled = [this](const int length) { return plugin_shared::scaledEditorLength(length, scalePercent); };
+    setResizeLimits(scaled(EDITOR_MIN_WIDTH), scaled(contentHeight), scaled(EDITOR_MAX_WIDTH), scaled(contentHeight));
+    setSize(scaled(contentWidth), scaled(contentHeight));
+    resized();
+}
+
+/// Lays out the Bands card: its title and the band count, and with two or three bands the column captions
+/// and one row per band, with the crossover at the top of each band but the highest.
+void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
+{
+    auto area = card.reduced(CARD_PADDING);
+    auto header = area.removeFromTop(BUTTON_HEIGHT);
+    bandsTitle.setBounds(header.removeFromLeft(BANDS_TITLE_WIDTH));
+    bandCount.choice.setBounds(header.removeFromLeft(BAND_COUNT_WIDTH));
+    area.removeFromTop(BAND_HEADER_GAP);
+
+    const int shown = bandRowsShown;
+    const bool banded = shown > 1;
+    auto captions = area.removeFromTop(CAPTION_HEIGHT);
+    captions.removeFromLeft(BAND_NAME_WIDTH + CONTROL_GAP);
+    const int columnWidth = (captions.getWidth() - CONTROL_GAP * (BAND_COLUMNS - 1)) / BAND_COLUMNS;
+    for (auto& caption : bandColumnCaptions) {
+        caption.setBounds(captions.removeFromLeft(columnWidth));
+        captions.removeFromLeft(CONTROL_GAP);
+        caption.setVisible(banded);
+    }
+
+    const auto& names = std::cmp_equal(shown, MAX_BANDS) ? THREE_BAND_NAMES : TWO_BAND_NAMES;
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        auto& row = bandRows.at(band);
+        const bool visible = std::cmp_less(band, shown) && banded;
+        auto line = area.removeFromTop(BAND_ROW_HEIGHT).withSizeKeepingCentre(area.getWidth(), SLIDER_HEIGHT);
+        row.name.setText(names.at(band), juce::dontSendNotification);
+        row.name.setBounds(line.removeFromLeft(BAND_NAME_WIDTH));
+        row.name.setVisible(visible);
+        line.removeFromLeft(CONTROL_GAP);
+        for (auto* trim : {&row.mid.slider, &row.side.slider, &row.width.slider}) {
+            trim->setBounds(line.removeFromLeft(columnWidth));
+            line.removeFromLeft(CONTROL_GAP);
+            trim->setVisible(visible);
+        }
+        if (band < CROSSOVER_COUNT) {
+            auto& crossover = crossovers.at(band).slider;
+            crossover.setBounds(line.removeFromLeft(columnWidth));
+            crossover.setVisible(std::cmp_less(band, shown - 1));
+        }
+    }
+}
+
+/// Lays the content out from the top: the header, the toolbar, the main cards side by side,
+/// the Bands card, and the Meters card. Open Settings follow their button.
+void MSControlEditor::layoutContent()
+{
+    auto area = content.getLocalBounds().reduced(MARGIN);
+    layoutHeader(area.removeFromTop(HEADER_HEIGHT));
+    area.removeFromTop(HEADER_GAP);
+    auto toolbarRow = area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
+    toolbar.setBounds(
+        toolbarRow.removeFromLeft(std::min(toolbarRow.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH))
+    );
+    area.removeFromTop(CARD_GAP);
+
+    std::array<juce::Rectangle<int>, CARD_COUNT> cards;
+    layoutMainCards(area.removeFromTop(MAIN_CARD_HEIGHT), std::span(cards).first(MAIN_CARD_COUNT));
+    area.removeFromTop(CARD_GAP);
+    cards.at(BANDS_CARD) = area.removeFromTop(bandsCardHeight(bandRowsShown));
+    layoutBands(cards.at(BANDS_CARD));
+    area.removeFromTop(CARD_GAP);
+    cards.at(METERS_CARD) = area.removeFromTop(METERS_CARD_HEIGHT);
+    layoutMeters(cards.at(METERS_CARD));
+    content.setCards(cards);
+    updateSettingsBounds();
+}
+
+/// Lays out the header: the product name, the Settings gear, Undo, and Redo from the left,
+/// and Bypass with the Listen choice before it from the right.
+void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
+{
+    titleLabel.setBounds(area.removeFromLeft(TITLE_WIDTH));
+    area.removeFromLeft(TIGHT_GAP);
+    settingsButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
+    area.removeFromLeft(CONTROL_GAP);
+    undoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
+    area.removeFromLeft(TIGHT_GAP);
+    redoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
+    bypass.button.setBounds(buttonSlot(area.removeFromRight(BYPASS_WIDTH)));
+    area.removeFromRight(CONTROL_GAP);
+    listen.choice.setBounds(buttonSlot(area.removeFromRight(LISTEN_WIDTH)));
+    area.removeFromRight(TIGHT_GAP * 2);
+    listenCaption.setBounds(buttonSlot(area.removeFromRight(LISTEN_CAPTION_WIDTH)));
+}
+
+/// Lays out the four main cards side by side and the controls in them, and returns their bounds through mainCards.
+/// The Input card is as wide as its switches, and Levels, Image, and Output share the rest:
+/// Mid above Side, Width above Recover, and Pan above the output gain.
+void MSControlEditor::layoutMainCards(juce::Rectangle<int> area, const std::span<juce::Rectangle<int>> mainCards)
+{
+    constexpr int sliderCards {static_cast<int>(MAIN_CARD_COUNT) - 1};
+    mainCards.front() = area.removeFromLeft(INPUT_BUTTON_WIDTH + CARD_PADDING * 2);
+    const int cardWidth = (area.getWidth() - CARD_GAP * sliderCards) / sliderCards;
+    for (std::size_t card = 1; card < mainCards.size(); ++card) {
+        area.removeFromLeft(CARD_GAP);
+        // The last card takes the pixels the division left over, so the cards end at the margin.
+        mainCards[card] = card + 1 < mainCards.size() ? area.removeFromLeft(cardWidth) : area;
+    }
+    const auto belowTitle = [this, &mainCards](const std::size_t card) {
+        auto inner = mainCards[card].reduced(CARD_PADDING);
+        mainCardTitles.at(card).setBounds(inner.removeFromTop(CARD_TITLE_HEIGHT));
+        inner.removeFromTop(CARD_TITLE_GAP);
+        return inner;
+    };
+
+    auto input = belowTitle(0);
+    const int buttonGap = (input.getHeight() - BUTTON_HEIGHT * INPUT_BUTTON_COUNT) / (INPUT_BUTTON_COUNT - 1);
+    for (auto* toggle : {&swap.button, &invertLeft.button, &invertRight.button}) {
+        toggle->setBounds(input.removeFromTop(BUTTON_HEIGHT));
+        input.removeFromTop(buttonGap);
+    }
+    const std::array<CaptionedSlider*, sliderCards> upper {&mid, &width, &pan};
+    const std::array<CaptionedSlider*, sliderCards> lower {&side, &recover, &output};
+    for (std::size_t column = 0; column < upper.size(); ++column) {
+        auto inner = belowTitle(column + 1);
+        placeCaptioned(*upper.at(column), inner.removeFromTop(CAPTIONED_SLIDER_HEIGHT));
+        inner.removeFromTop(SLIDER_ROW_GAP);
+        placeCaptioned(*lower.at(column), inner.removeFromTop(CAPTIONED_SLIDER_HEIGHT));
+    }
+}
+
+/// Lays out the Meters card:
+/// the Mid and Side peak meters above their scale, which spans exactly the meter range on them,
+/// then the correlation meter, and the measured width at the end.
+void MSControlEditor::layoutMeters(const juce::Rectangle<int> card)
+{
+    auto area = card.reduced(CARD_PADDING);
+    auto widthArea = area.removeFromRight(WIDTH_READOUT_WIDTH);
+    widthCaption.setBounds(widthArea.removeFromTop(CAPTION_HEIGHT));
+    widthReadout.setBounds(widthArea.removeFromTop(SLIDER_HEIGHT));
+    area.removeFromRight(METER_SECTION_GAP);
+
+    const int peakWidth = juce::roundToInt(static_cast<float>(area.getWidth()) * PEAK_METERS_SHARE);
+    auto peaks = area.removeFromLeft(peakWidth).withSizeKeepingCentre(
+        peakWidth, METER_ROW_HEIGHT * 2 + METER_ROW_GAP + SCALE_HEIGHT
+    );
+    midMeter.setBounds(peaks.removeFromTop(METER_ROW_HEIGHT));
+    peaks.removeFromTop(METER_ROW_GAP);
+    sideMeter.setBounds(peaks.removeFromTop(METER_ROW_HEIGHT));
+    const auto levels = sideMeter.levelBounds().toNearestInt() + sideMeter.getPosition();
+    meterScale.setBoundsAroundLevels({levels.getX(), peaks.getY(), levels.getWidth(), SCALE_HEIGHT});
+    area.removeFromLeft(METER_SECTION_GAP);
+    correlationMeter.setBounds(area);
+}
+}  // namespace esgrove::ms_control

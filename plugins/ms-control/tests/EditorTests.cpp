@@ -1,6 +1,6 @@
 /// Tests MSControlEditor through its real components:
 /// the controls and their accessible names and roles, the layout at its size limits,
-/// the band rows that follow the band count, the Phase and Slope choices, the dimmed controls,
+/// the cards, the band rows and the content height that follow the band count, the dimmed controls,
 /// the shared slider gestures with local undo, and the tooltip bubble with the preset library feedback.
 
 #include "MSControlEditor.h"
@@ -12,8 +12,8 @@
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
 #include "shared/ui/TooltipOverlay.h"
+#include "tests/EditorTestSupport.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <utility>
 #include <vector>
 
 namespace esgrove::ms_control::test
@@ -40,26 +39,6 @@ struct ExpectedControl final {
     /// Whether the control is a checkable toggle, which JUCE reports as a button with a checkable state.
     bool checkable;
 };
-
-/// Returns the content child with the given component id, cast to the expected type, or nullptr.
-template<typename Control>
-Control* control(MSControlEditor& editor, const juce::String& componentId)
-{
-    return dynamic_cast<Control*>(editor.getContent().findChildWithID(componentId));
-}
-
-/// Returns the plain value of a parameter.
-float plainValue(const juce::RangedAudioParameter& parameter)
-{
-    return parameter.convertFrom0to1(parameter.getValue());
-}
-
-/// Sets a parameter to a plain value as the host would.
-void setPlainValue(MSControlProcessor& processor, const juce::String& parameterId, const float value)
-{
-    auto* parameter = processor.getParameters().getParameter(parameterId);
-    parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
-}
 
 /// Builds a mouse event at a position in a component with the given modifiers.
 juce::MouseEvent mouseEvent(
@@ -94,28 +73,6 @@ bool isDimmed(const juce::Component& component)
     return static_cast<bool>(component.getProperties().getWithDefault(DIMMED_PROPERTY, false));
 }
 
-/// Expects every visible content child to lie within the content and no two of them to overlap.
-void expectTidyLayout(MSControlEditor& editor)
-{
-    const auto& content = editor.getContent();
-    std::vector<juce::Component*> visible;
-    for (auto* child : content.getChildren()) {
-        if (child->isVisible() && !child->getBounds().isEmpty()) {
-            visible.push_back(child);
-        }
-    }
-    for (std::size_t first = 0; first < visible.size(); ++first) {
-        EXPECT_TRUE(content.getLocalBounds().contains(visible[first]->getBounds()))
-            << visible[first]->getTitle() << visible[first]->getComponentID() << " at "
-            << visible[first]->getBounds().toString() << " in " << content.getLocalBounds().toString();
-        for (std::size_t second = first + 1; second < visible.size(); ++second) {
-            EXPECT_FALSE(visible[first]->getBounds().intersects(visible[second]->getBounds()))
-                << visible[first]->getTitle() << visible[first]->getComponentID() << " overlaps "
-                << visible[second]->getTitle() << visible[second]->getComponentID();
-        }
-    }
-}
-
 /// Rests a still pointer over a component through the editor's tooltip bubble for longer than its rest delay,
 /// in display-refresh steps, and returns the text the bubble shows.
 juce::String restPointerOver(MSControlEditor& editor, juce::Component& component)
@@ -133,20 +90,6 @@ juce::String restPointerOver(MSControlEditor& editor, juce::Component& component
     return tooltips.isVisible() ? tooltips.getShownText() : juce::String();
 }
 
-/// Returns the descendant of a component with the given component id, searching every level, or nullptr.
-juce::Component* findDescendant(const juce::Component& parent, const juce::String& componentId)
-{
-    std::vector<juce::Component*> pending(parent.getChildren().begin(), parent.getChildren().end());
-    while (!pending.empty()) {
-        auto* component = pending.back();
-        pending.pop_back();
-        if (component->getComponentID() == componentId) {
-            return component;
-        }
-        pending.insert(pending.end(), component->getChildren().begin(), component->getChildren().end());
-    }
-    return nullptr;
-}
 }  // namespace
 
 /// Every control is present with its accessible title and native role.
@@ -157,6 +100,7 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
     editor.addToDesktop(0);
     editor.setVisible(true);
     const std::vector<ExpectedControl> expected {
+        {.id = "settings", .title = "Settings", .role = juce::AccessibilityRole::button, .checkable = false},
         {.id = "undo", .title = "Undo processing edit", .role = juce::AccessibilityRole::button, .checkable = false},
         {.id = "redo", .title = "Redo processing edit", .role = juce::AccessibilityRole::button, .checkable = false},
         {.id = BYPASS_ID, .title = "Bypass", .role = juce::AccessibilityRole::button, .checkable = true},
@@ -165,8 +109,7 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
         {.id = WIDTH_ID, .title = "Width", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = RECOVER_ID, .title = "Recover", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = PAN_ID, .title = "Pan", .role = juce::AccessibilityRole::slider, .checkable = false},
-        {.id = OUTPUT_GAIN_ID, .title = "Output", .role = juce::AccessibilityRole::slider, .checkable = false},
-        {.id = PAN_LAW_ID, .title = "Pan law", .role = juce::AccessibilityRole::group, .checkable = false},
+        {.id = OUTPUT_GAIN_ID, .title = "Output gain", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = SWAP_ID, .title = "Swap L/R", .role = juce::AccessibilityRole::button, .checkable = true},
         {
             .id = INVERT_LEFT_ID,
@@ -181,8 +124,6 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
             .checkable = true,
         },
         {.id = BAND_COUNT_ID, .title = "Bands", .role = juce::AccessibilityRole::group, .checkable = false},
-        {.id = PHASE_ID, .title = "Crossover phase", .role = juce::AccessibilityRole::group, .checkable = false},
-        {.id = SLOPE_ID, .title = "Crossover slope", .role = juce::AccessibilityRole::group, .checkable = false},
         {.id = "band1_mid", .title = "Band 1 Mid", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "band2_side", .title = "Band 2 Side", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = "band3_width", .title = "Band 3 Width", .role = juce::AccessibilityRole::slider, .checkable = false},
@@ -202,28 +143,91 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
     EXPECT_NE(editor.getContent().findChildWithID("processing-toolbar"), nullptr);
 }
 
+/// The content height follows the band count, and only the width resizes.
 /// The layout keeps every visible control inside the content
-/// without overlaps at the minimum, default, and maximum sizes, for every band count.
-TEST(Editor, LayoutFitsAtItsSizeLimitsForEveryBandCount)
+/// without overlaps at the minimum, default, and maximum widths, for every band count.
+TEST(Editor, LayoutFitsAtItsWidthLimitsForEveryBandCount)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    for (const float bands : {0.0F, 1.0F, 2.0F}) {
-        setPlainValue(processor, BAND_COUNT_ID, bands);
+    int previousHeight = 0;
+    for (const int bands : {1, 2, 3}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
         editor.refresh();
-        for (const auto& [contentWidth, contentHeight] :
-             std::vector<std::pair<int, int>> {
-                 {EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT},
-                 {EDITOR_DEFAULT_WIDTH, EDITOR_DEFAULT_HEIGHT},
-                 {EDITOR_MAX_WIDTH, EDITOR_MAX_HEIGHT},
-             })
-        {
-            editor.setSize(contentWidth, contentHeight);
-            SCOPED_TRACE(
-                juce::String(contentWidth) + "x" + juce::String(contentHeight) + ", " + juce::String(bands + 1.0F)
-                + " bands"
-            );
+        const int height = editorContentHeight(bands);
+        EXPECT_GT(height, previousHeight);
+        previousHeight = height;
+        EXPECT_EQ(editor.getHeight(), height);
+        const auto* constrainer = editor.getConstrainer();
+        ASSERT_NE(constrainer, nullptr);
+        EXPECT_EQ(constrainer->getMinimumHeight(), height);
+        EXPECT_EQ(constrainer->getMaximumHeight(), height);
+        for (const int contentWidth : {EDITOR_MIN_WIDTH, EDITOR_DEFAULT_WIDTH, EDITOR_MAX_WIDTH}) {
+            editor.setSize(contentWidth, height);
+            SCOPED_TRACE(juce::String(contentWidth) + " wide, " + juce::String(bands) + " bands");
             expectTidyLayout(editor);
+        }
+    }
+    // One band has the height of the editor defaults, so a new instance opens without a resize.
+    EXPECT_EQ(editorContentHeight(0), editorContentHeight(1));
+    EXPECT_EQ(editorContentHeight(9), editorContentHeight(3));
+}
+
+/// The cards lie inside the content without overlaps, the main ones side by side above Bands and Meters,
+/// and every visible control below the toolbar sits inside one of them.
+TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    for (const int bands : {1, 2, 3}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 1));
+        editor.refresh();
+        for (const int contentWidth : {EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH}) {
+            SCOPED_TRACE(juce::String(contentWidth) + " wide, " + juce::String(bands) + " bands");
+            editor.setSize(contentWidth, editor.getHeight());
+            const auto cards = editor.getCards();
+            ASSERT_EQ(cards.size(), CARD_COUNT);
+            const auto& content = editor.getContent();
+            for (std::size_t first = 0; first < cards.size(); ++first) {
+                EXPECT_FALSE(cards[first].isEmpty());
+                EXPECT_TRUE(content.getLocalBounds().contains(cards[first]));
+                for (std::size_t second = first + 1; second < cards.size(); ++second) {
+                    EXPECT_FALSE(cards[first].intersects(cards[second])) << first << " and " << second;
+                }
+            }
+            for (std::size_t card = 1; card < MAIN_CARD_COUNT; ++card) {
+                EXPECT_EQ(cards[card].getY(), cards[0].getY());
+                EXPECT_EQ(cards[card].getHeight(), cards[0].getHeight());
+                EXPECT_GT(cards[card].getX(), cards[card - 1].getRight());
+            }
+            EXPECT_EQ(cards[MAIN_CARD_COUNT - 1].getRight(), cards[MAIN_CARD_COUNT].getRight());
+            EXPECT_GT(cards[MAIN_CARD_COUNT].getY(), cards[0].getBottom());
+            EXPECT_GT(cards[MAIN_CARD_COUNT + 1].getY(), cards[MAIN_CARD_COUNT].getBottom());
+            const auto* toolbar = content.findChildWithID("processing-toolbar");
+            ASSERT_NE(toolbar, nullptr);
+            EXPECT_LE(toolbar->getBottom(), cards[0].getY());
+            for (const auto* child : content.getChildren()) {
+                if (!child->isVisible() || child->getBounds().isEmpty() || child->getY() < toolbar->getBottom()) {
+                    continue;
+                }
+                EXPECT_TRUE(
+                    std::ranges::any_of(
+                        cards, [child](const juce::Rectangle<int>& card) { return card.contains(child->getBounds()); }
+                    )
+                ) << child->getTitle()
+                  << child->getComponentID();
+            }
+            // Each card holds its own controls.
+            const auto inCard = [&editor, &cards](const std::size_t card, const char* controlId) {
+                const auto* component = control<juce::Component>(editor, controlId);
+                return component != nullptr && cards[card].contains(component->getBounds());
+            };
+            EXPECT_TRUE(inCard(0, SWAP_ID) && inCard(0, INVERT_LEFT_ID) && inCard(0, INVERT_RIGHT_ID));
+            EXPECT_TRUE(inCard(1, MID_ID) && inCard(1, SIDE_ID));
+            EXPECT_TRUE(inCard(2, WIDTH_ID) && inCard(2, RECOVER_ID));
+            EXPECT_TRUE(inCard(3, PAN_ID) && inCard(3, OUTPUT_GAIN_ID));
+            EXPECT_TRUE(inCard(MAIN_CARD_COUNT, BAND_COUNT_ID));
+            EXPECT_TRUE(inCard(MAIN_CARD_COUNT + 1, "mid-meter") && inCard(MAIN_CARD_COUNT + 1, "width-readout"));
         }
     }
 }
@@ -233,8 +237,8 @@ TEST(Editor, RadioChoicesKeepTheWholeTextOfEveryOptionAtTheMinimumSize)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
-    for (const auto* choiceId : {PAN_LAW_ID, BAND_COUNT_ID, PHASE_ID, SLOPE_ID, LISTEN_ID}) {
+    editor.setSize(EDITOR_MIN_WIDTH, editor.getHeight());
+    for (const auto* choiceId : {BAND_COUNT_ID, LISTEN_ID}) {
         SCOPED_TRACE(choiceId);
         const auto* choice = control<plugin_shared::RadioChoice>(editor, choiceId);
         ASSERT_NE(choice, nullptr);
@@ -304,42 +308,7 @@ TEST(Editor, BandCountChoiceIsOneUndoableEdit)
     EXPECT_EQ(bands->selectedIndex(), 0U);
 }
 
-/// Choosing Phase and Slope in the editor writes each parameter as one undoable edit,
-/// switches the reported latency, and dims Slope while it has no effect: in Linear mode or with one band.
-TEST(Editor, PhaseAndSlopeChoicesAreUndoableAndDimSlopeWithoutEffect)
-{
-    MSControlProcessor processor;
-    MSControlEditor editor(processor);
-    auto* phase = control<plugin_shared::RadioChoice>(editor, PHASE_ID);
-    auto* slope = control<plugin_shared::RadioChoice>(editor, SLOPE_ID);
-    ASSERT_NE(phase, nullptr);
-    ASSERT_NE(slope, nullptr);
-    EXPECT_EQ(phase->selectedIndex(), 1U);
-    EXPECT_TRUE(isDimmed(*slope));
-    setPlainValue(processor, BAND_COUNT_ID, 1.0F);
-    editor.refresh();
-    EXPECT_FALSE(isDimmed(*slope));
-
-    slope->option(1).setToggleState(true, juce::sendNotificationSync);
-    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(SLOPE_ID)), 1.0F);
-    phase->option(0).setToggleState(true, juce::sendNotificationSync);
-    const auto& phaseParameter = *processor.getParameters().getParameter(PHASE_ID);
-    EXPECT_FLOAT_EQ(plainValue(phaseParameter), 0.0F);
-    EXPECT_GT(processor.getLatencySamples(), 0);
-    editor.refresh();
-    EXPECT_TRUE(isDimmed(*slope));
-
-    ASSERT_TRUE(processor.getHistory().undo());
-    EXPECT_FLOAT_EQ(plainValue(phaseParameter), 1.0F);
-    EXPECT_EQ(processor.getLatencySamples(), 0);
-    editor.refresh();
-    EXPECT_FALSE(isDimmed(*slope));
-    EXPECT_EQ(phase->selectedIndex(), 1U);
-    ASSERT_TRUE(processor.getHistory().undo());
-    EXPECT_FLOAT_EQ(plainValue(*processor.getParameters().getParameter(SLOPE_ID)), 0.0F);
-}
-
-/// Mono to stereo dims the controls that need Side, mono to mono also dims Pan, the Pan law, and Invert R,
+/// Mono to stereo dims the controls that need Side, mono to mono also dims Pan and Invert R,
 /// and stereo dims Recover only while Width is at or above 1 in every band.
 TEST(Editor, DimsControlsWithoutEffect)
 {
@@ -367,9 +336,7 @@ TEST(Editor, DimsControlsWithoutEffect)
     for (const auto* controlId : {SIDE_ID, WIDTH_ID, RECOVER_ID, SWAP_ID, "band1_side", "band2_width"}) {
         EXPECT_TRUE(dimmed(controlId)) << controlId;
     }
-    for (const auto* controlId :
-         {MID_ID, PAN_ID, PAN_LAW_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID, OUTPUT_GAIN_ID, "band1_mid"})
-    {
+    for (const auto* controlId : {MID_ID, PAN_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID, OUTPUT_GAIN_ID, "band1_mid"}) {
         EXPECT_FALSE(dimmed(controlId)) << controlId;
     }
     EXPECT_FLOAT_EQ(control<juce::Component>(editor, SIDE_ID)->getAlpha(), DIMMED_ALPHA);
@@ -379,7 +346,7 @@ TEST(Editor, DimsControlsWithoutEffect)
     monoToMono.outputBuses.add(juce::AudioChannelSet::mono());
     ASSERT_TRUE(processor.setBusesLayout(monoToMono));
     editor.refresh();
-    for (const auto* controlId : {SIDE_ID, WIDTH_ID, RECOVER_ID, PAN_ID, PAN_LAW_ID, SWAP_ID, INVERT_RIGHT_ID}) {
+    for (const auto* controlId : {SIDE_ID, WIDTH_ID, RECOVER_ID, PAN_ID, SWAP_ID, INVERT_RIGHT_ID}) {
         EXPECT_TRUE(dimmed(controlId)) << controlId;
     }
     for (const auto* controlId : {MID_ID, INVERT_LEFT_ID, OUTPUT_GAIN_ID, "band1_mid", "band2_mid"}) {
@@ -577,29 +544,4 @@ TEST(Editor, FollowsAThemeChange)
     expectTheme(plugin_shared::Theme::dark);
 }
 
-/// Every editor follows the shared theme preference at once, and the Settings menu ticks the selected theme.
-TEST(Editor, FollowsTheSharedThemePreference)
-{
-    const plugin_shared::test::ScopedTheme restore(plugin_shared::Theme::dark);
-    const juce::SharedResourcePointer<plugin_shared::ThemePreference> preference;
-    MSControlProcessor firstProcessor;
-    MSControlProcessor secondProcessor;
-    MSControlEditor first(firstProcessor);
-    MSControlEditor second(secondProcessor);
-    for (const auto theme : {plugin_shared::Theme::light, plugin_shared::Theme::dark}) {
-        EXPECT_TRUE(preference->select(theme).wasOk());
-        const auto window = juce::Colour(plugin_shared::paletteOf(theme).window);
-        for (const auto* editor : {&first, &second}) {
-            EXPECT_EQ(editor->findColour(juce::ResizableWindow::backgroundColourId), window);
-            juce::String ticked;
-            const auto menu = editor->settingsMenu();
-            for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();) {
-                if (const auto& item = iterator.getItem(); item.isTicked) {
-                    ticked = item.text;
-                }
-            }
-            EXPECT_EQ(ticked, juce::String(theme == plugin_shared::Theme::light ? "Light" : "Dark"));
-        }
-    }
-}
 }  // namespace esgrove::ms_control::test

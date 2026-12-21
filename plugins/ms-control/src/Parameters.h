@@ -77,6 +77,7 @@ constexpr int LISTEN_COUNT {4};
 /// Editor state property of the content width in logical pixels, before the scale.
 constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
 /// Editor state property of the content height in logical pixels, before the scale.
+/// The editor stores it with the width and opens at the height of its band count whatever it holds.
 constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
 
 [[nodiscard]] const plugin_shared::SoundSchema& msControlSoundSchema();

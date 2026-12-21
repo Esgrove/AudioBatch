@@ -124,8 +124,11 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and `shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file and its seed corpus.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
+  `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
+  and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections.
+  `BuildInfo.h.in` is the template of the generated header with MS Control's own version.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
-  `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
+  `TestSignals.h`, the editor suites' shared `EditorTestSupport.h`, and the RTSan-only `RealtimeTests.cpp`.
   `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness, its dictionary, and its seed corpus.
 - `ms-control/MSControl.cmake` adds the MS Control plugin with its own version,
   `ms-control/MSControlTests.cmake` its tests, and `ms-control/MSControlRealtime.cmake` its RTSan scenarios.

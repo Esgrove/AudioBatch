@@ -1,6 +1,6 @@
 /// Runs the MS Control unit tests with GoogleTest inside an initialised JUCE environment,
 /// so tests can create processors, value trees, and editors.
-/// With `--snapshots <directory>` it writes pictures of the editor instead,
+/// With `--snapshots <directory>` it writes pictures of the editor and its open Settings instead,
 /// at the content sizes of `--size` and the editor scales of `--scale`, for looking at a design by eye.
 
 #include "MSControlEditor.h"
@@ -16,15 +16,53 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
+#include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <span>
 
 namespace esgrove::ms_control::test
 {
 namespace
 {
+/// Sample rate of the signal the pictures meter.
+constexpr double SNAPSHOT_SAMPLE_RATE {48'000.0};
+/// Block size of the signal the pictures meter.
+constexpr int SNAPSHOT_BLOCK {512};
+/// Number of blocks rendered before a picture, about a quarter of a second.
+constexpr int SNAPSHOT_BLOCKS {24};
+/// Amplitude and frequency of the left and right sines.
+/// They differ, so the output has a Mid above 0 dBFS, a lower Side, and a correlation between the ends.
+constexpr float SNAPSHOT_LEFT_AMPLITUDE {0.9F};
+constexpr float SNAPSHOT_RIGHT_AMPLITUDE {0.5F};
+constexpr double SNAPSHOT_LEFT_FREQUENCY {1000.0};
+constexpr double SNAPSHOT_RIGHT_FREQUENCY {1500.0};
+
+/// Renders two sines through the processor and shows their readings on the editor's meters,
+/// so a picture shows the meters with levels instead of empty.
+void showMeterLevels(MSControlProcessor& processor, MSControlEditor& editor)
+{
+    processor.prepareToPlay(SNAPSHOT_SAMPLE_RATE, SNAPSHOT_BLOCK);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buffer(2, SNAPSHOT_BLOCK);
+    for (int block = 0; block < SNAPSHOT_BLOCKS; ++block) {
+        for (int sample = 0; sample < SNAPSHOT_BLOCK; ++sample) {
+            const double turns = 2.0 * std::numbers::pi * (block * SNAPSHOT_BLOCK + sample) / SNAPSHOT_SAMPLE_RATE;
+            buffer.setSample(
+                0, sample, SNAPSHOT_LEFT_AMPLITUDE * static_cast<float>(std::sin(turns * SNAPSHOT_LEFT_FREQUENCY))
+            );
+            buffer.setSample(
+                1, sample, SNAPSHOT_RIGHT_AMPLITUDE * static_cast<float>(std::sin(turns * SNAPSHOT_RIGHT_FREQUENCY))
+            );
+        }
+        processor.processBlock(buffer, midi);
+    }
+    editor.updateMeters(0.0);
+}
+
 /// Writes the editor for every band count at every selected size and scale, in both themes,
-/// and returns whether all were written.
+/// and the editor with its Settings open for one band, which leaves them the least room.
+/// Returns whether all were written.
 bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
     bool written = true;
@@ -44,9 +82,18 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     bandCount->setValueNotifyingHost(bandCount->convertTo0to1(static_cast<float>(bands - 1)));
                     MSControlEditor editor(processor);
                     editor.refresh();
-                    const auto name = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-")
-                        + themeName + "-" + size.name + "-" + juce::String(scale);
+                    showMeterLevels(processor, editor);
+                    const auto ending = themeName + "-" + size.name + "-" + juce::String(scale);
+                    const auto name
+                        = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-") + ending;
                     written = plugin_shared::test::writeSnapshot(editor, options.directory, name) && written;
+                    if (bands == 1) {
+                        editor.openSettings();
+                        written = plugin_shared::test::writeSnapshot(
+                                      editor, options.directory, "ms-control-settings-" + ending
+                                  )
+                            && written;
+                    }
                 }
             }
         }

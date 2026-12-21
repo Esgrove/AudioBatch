@@ -114,14 +114,14 @@ TEST(Meters, EditorMetersFollowTheirBallistics)
     auto* readout = dynamic_cast<juce::Label*>(editor.getContent().findChildWithID("width-readout"));
     ASSERT_NE(midMeter, nullptr);
     ASSERT_NE(readout, nullptr);
-    EXPECT_EQ(readout->getText(), "W -");
+    EXPECT_EQ(readout->getText(), "-");
 
     renderSines(processor, 0.5F, 0.25F);
     editor.updateMeters(0.0);
     const float peakDecibels = juce::Decibels::gainToDecibels(0.375F);
     EXPECT_NEAR(midMeter->levelDecibels(), peakDecibels, 1.0e-3F);
     EXPECT_NEAR(midMeter->holdDecibels(), peakDecibels, 1.0e-3F);
-    EXPECT_EQ(readout->getText(), "W 0.33");
+    EXPECT_EQ(readout->getText(), "0.33");
 
     constexpr double elapsed {0.5};
     editor.updateMeters(elapsed);
@@ -136,12 +136,13 @@ TEST(Meters, EditorMetersFollowTheirBallistics)
 /// The width readout shows two decimals, "Side only" for Side without Mid, and a dash without a reading.
 TEST(Meters, WidthReadoutText)
 {
-    EXPECT_EQ(widthReadoutText(0.627F), "W 0.63");
-    EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::infinity()), "W Side only");
-    EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), "W -");
+    EXPECT_EQ(widthReadoutText(0.627F), "0.63");
+    EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::infinity()), "Side only");
+    EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), "-");
 }
 
-/// The editor's peak meters show the range of the editor state and follow a change of either end.
+/// The editor's peak meters and the scale below them show the range of the editor state
+/// and follow a change of either end, and the scale spans exactly that range on the meters.
 /// The range is saved with the host state, and a state saved without it restores the default range.
 TEST(Meters, EditorMetersFollowTheSavedMeterRange)
 {
@@ -159,15 +160,28 @@ TEST(Meters, EditorMetersFollowTheSavedMeterRange)
     MSControlEditor editor(restored);
     const auto* midMeter = dynamic_cast<plugin_shared::PeakMeter*>(editor.getContent().findChildWithID("mid-meter"));
     const auto* sideMeter = dynamic_cast<plugin_shared::PeakMeter*>(editor.getContent().findChildWithID("side-meter"));
+    const auto* scale = dynamic_cast<plugin_shared::PeakMeterScale*>(editor.getContent().findChildWithID("peak-scale"));
     ASSERT_NE(midMeter, nullptr);
     ASSERT_NE(sideMeter, nullptr);
+    ASSERT_NE(scale, nullptr);
     EXPECT_EQ(midMeter->meterRange(), chosen);
     EXPECT_EQ(sideMeter->meterRange(), chosen);
+    EXPECT_EQ(scale->meterRange(), chosen);
+    const auto inContent = [](const juce::Component& component, const juce::Rectangle<float> bounds) {
+        return (bounds + component.getPosition().toFloat()).toNearestInt();
+    };
+    const auto sideLevels = inContent(*sideMeter, sideMeter->levelBounds());
+    const auto scaleLevels = inContent(*scale, scale->levelBounds());
+    EXPECT_EQ(inContent(*midMeter, midMeter->levelBounds()).getX(), sideLevels.getX());
+    EXPECT_EQ(scaleLevels.getX(), sideLevels.getX());
+    EXPECT_EQ(scaleLevels.getRight(), sideLevels.getRight());
+    EXPECT_GE(scale->getY(), sideMeter->getBottom());
 
     restored.getEditorState().setProperty(plugin_shared::METER_MAX_DB_PROPERTY, 12, nullptr);
     EXPECT_EQ(midMeter->meterRange(), (MeterRange {.minDb = -36, .maxDb = 12}));
     restored.getEditorState().setProperty(plugin_shared::METER_MIN_DB_PROPERTY, -60, nullptr);
     EXPECT_EQ(sideMeter->meterRange(), (MeterRange {.minDb = -60, .maxDb = 12}));
+    EXPECT_EQ(scale->meterRange(), (MeterRange {.minDb = -60, .maxDb = 12}));
     // A hand-edited bottom above the top gives way to the top.
     restored.getEditorState().setProperty(plugin_shared::METER_MAX_DB_PROPERTY, -24, nullptr);
     restored.getEditorState().setProperty(plugin_shared::METER_MIN_DB_PROPERTY, -24, nullptr);

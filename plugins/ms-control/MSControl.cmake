@@ -7,6 +7,10 @@
 set(MS_CONTROL_VERSION 1.0.0)
 set(MS_CONTROL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ms-control")
 
+# A generated header as for ImageControl, in a directory of its own, so each plugin includes its own BuildInfo.h.
+set(MS_CONTROL_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/ms-control")
+configure_file("${MS_CONTROL_DIR}/src/BuildInfo.h.in" "${MS_CONTROL_GENERATED_DIR}/BuildInfo.h" @ONLY)
+
 juce_add_plugin(
     MSControl
     ${PLUGIN_COMMON_OPTIONS}
@@ -30,16 +34,22 @@ set(MS_CONTROL_SOURCES
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/StripControls.cpp"
     "${MS_CONTROL_DIR}/src/dsp/StripControls.h"
+    "${MS_CONTROL_DIR}/src/BuildInfo.h.in"
     "${MS_CONTROL_DIR}/src/MSControlEditor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditor.h"
+    "${MS_CONTROL_DIR}/src/MSControlEditorLayout.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.h"
     "${MS_CONTROL_DIR}/src/Parameters.cpp"
     "${MS_CONTROL_DIR}/src/Parameters.h"
+    "${MS_CONTROL_DIR}/src/SettingsPanel.cpp"
+    "${MS_CONTROL_DIR}/src/SettingsPanel.h"
 )
 
 target_sources(MSControl PRIVATE ${MS_CONTROL_SOURCES})
-target_include_directories(MSControl PUBLIC "${MS_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(
+    MSControl PUBLIC "${MS_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" "${MS_CONTROL_GENERATED_DIR}"
+)
 target_compile_definitions(
     MSControl
     PUBLIC
