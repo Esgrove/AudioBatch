@@ -1,13 +1,13 @@
 # MS Control
 
-A zero-latency Mid/Side utility for single tracks,
+A Mid/Side utility for single tracks, zero-latency by default,
 built with JUCE as a companion to [ImageControl](../image-control/README.md).
 Available as a VST3 for macOS and Windows, and an Audio Unit for macOS.
 ImageControl usually sits on the master bus before the limiter.
 MS Control goes on individual tracks, for a quick Mid boost, a narrowing, or a pan.
 It keeps ImageControl's control semantics for Mid, Side, Width, Recover, and Pan,
 and the same A/B comparisons, user presets, and plugin-local undo,
-without the spectrogram, the fixed four bands, or ImageControl's latency.
+without the spectrogram, the fixed four bands, or, by default, ImageControl's latency.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and band designs, and the threading.
 
 ## Key features
@@ -20,7 +20,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
   and Balance only attenuates.
 - Bands 1, 2, or 3. One band is a single strip.
   With 2 or 3 bands, each band adds Mid, Side, and Width trims that stack on the global controls,
-  split by fourth-order Linkwitz-Riley crossovers that default to 200 Hz and 3 kHz.
+  split by crossovers that default to 200 Hz and 3 kHz.
   Recover and Pan stay global.
 - Swap L/R and polarity inversion of either channel, applied at the input.
 - Output gain from -24 dB to +12 dB.
@@ -28,11 +28,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Click-free Bypass, exposed as the host bypass parameter.
 - Mid and Side peak meters, a correlation meter, and a Side to Mid width readout of the output.
 - Mono to mono, stereo to stereo, and mono to stereo layouts.
-- Zero latency, and a bit-exact pass-through at neutral settings.
+- Zero-latency Linkwitz-Riley crossovers at 24 or 48 dB/oct by default,
+  or ImageControl's linear-phase crossovers with its latency.
+- A bit-exact pass-through at neutral settings with one band, and with any band count in linear phase.
+- An editor scale of 100%, 125%, 150%, or 200%.
 
 Every control glides over 20 ms from the first sample of the block that changed it,
 so real-time and offline renders give the same output for any host block size.
-The band count and Pan law are not automatable.
+The band count, Phase, Slope, and Pan law are not automatable.
 They change from the editor, a preset, A/B, undo, or a state restore, and crossfade between topologies.
 Band trims of bands above the current count keep their values but have no effect.
 See [Parameters.h](src/Parameters.h) for the parameter ids, ranges, and defaults.
@@ -48,21 +51,35 @@ Mono to mono applies Mid, the band Mid trims, Output, and Invert L, and dims eve
 
 ## Phase behavior
 
-MS Control trades ImageControl's linear phase for zero latency.
+`Phase` chooses Minimum, the default, or Linear.
+
+Minimum trades ImageControl's linear phase for zero latency and no tail.
 With one band and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
 While Recover is above 0%, Mid and Side pass through an IIR allpass network,
 which shifts the phase of the whole signal with frequency but keeps its magnitude.
 Turning Recover on or off crossfades between the dry and allpass paths over 20 ms, which can briefly comb filter.
 With 2 or 3 bands, the signal always passes the crossovers,
 whose bands sum to an allpass with a flat magnitude, so neutral band trims are not bit-exact.
+`Slope` chooses fourth- or eighth-order Linkwitz-Riley crossovers, 24 or 48 dB/oct.
 Delta subtracts the input passed through the same allpass networks, so it plays only what the controls change.
 The recovered signal follows ImageControl's law with a different filter,
 so the two plugins agree on control semantics, not on sample values.
 
+Linear runs the bands through ImageControl's linear-phase crossovers,
+whose bands sum to the input delayed by the latency, about 90 ms at 48 kHz, which the plugin reports to the host.
+Recover adds ImageControl's linear-phase quadrature Side without filtering Mid, so engaging it never comb filters.
+At neutral settings the output is the delayed input, bit for bit, with any band count,
+and Delta subtracts the delayed input.
+Slope has no effect there, and the editor dims it, as it does with one band.
+
+Changing Phase or Slope fades the output out over 10 ms, switches while it is silent,
+and fades the input of the new path in over 10 ms.
+The host learns a new latency at once.
+
 ## Editing and presets
 
-The header holds Undo and Redo, the A/B selector with its copy action, the preset menu, the band count,
-Settings, and Bypass.
+The header holds Undo and Redo, the A/B selector with its copy action, the preset menu, Settings, and Bypass.
+The band count, Phase, and Slope head the band section.
 The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
 Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, and Command comma opens Settings,
@@ -70,7 +87,8 @@ with Control in place of Command on Windows.
 Settings chooses the editor scale, 100%, 125%, 150%, or 200%,
 which the host project saves with the editor size, outside the sound settings.
 
-A/B, presets, and undo recall every sound setting, including the band count, the crossovers, and the Pan law.
+A/B, presets, and undo recall every sound setting,
+including the band count, the crossovers, Phase, Slope, and the Pan law.
 Listen and Bypass stay live audition controls.
 The history survives closing the editor but is not saved with a project, and host automation does not enter it.
 The preset menu saves, updates, renames, deletes, imports, and exports MS Control sound presets,
@@ -104,5 +122,4 @@ and `./bump-version.sh --ms-control` bumps its own version.
 - A Side high-pass that removes stereo low end without enabling bands.
 - A level match readout with a button that sets Output.
 - Factory presets as host programs.
-- A linear-phase mode that reuses ImageControl's filter design, with its latency.
 - A Rust implementation and an AUv3 build.

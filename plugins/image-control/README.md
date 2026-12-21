@@ -9,6 +9,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
 ## Key features
 
 - Four frequency bands: Low, Low Mid, High Mid, and High, with three adjustable crossovers.
+- Linear-phase crossovers by default, or zero-latency minimum-phase Linkwitz-Riley crossovers at 24 or 48 dB/oct.
 - Independent Mid and Side source trims, Width, and Recover per band.
   Width 0 removes Side, 1 leaves it unchanged, and 2 doubles it after the source trim.
   Recover defaults to 0% and adds a quadrature-rotated share of removed Side to Mid only below Width 1.
@@ -19,6 +20,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
   and correlation and width history.
 - A collapsible full-band panel with Mid and Side peak meters of the final output.
 - Plugin-local undo/redo, persistent A/B comparisons, and a portable user preset library.
+- An editor scale of 100%, 125%, 150%, or 200%.
 
 Crossover frequencies stay ordered and at least a third of an octave apart.
 Hosts can save and automate the processing parameters in real-time and offline renders.
@@ -45,10 +47,13 @@ with small chevrons beside the label and at the right.
 The same visibility choices are available in Settings.
 The band controls' chevron switches between full strips and a compact Mid/Side/Width/Pan value row.
 Compact controls give their space to the spectrogram without resizing its window or changing sound settings.
+`Editor scale` in Display settings enlarges every control and the window together,
+and the host project keeps the scale and the window size.
 
 A and B hold independently editable sound settings, with a copy action for the other slot.
 Both slots and the selected slot are saved with the host project.
-A/B and presets recall crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, and Mono.
+A/B and presets recall crossovers, Phase, Slope, Mid, Side, Width, Recover, Pan, the full-band controls,
+output gain, and Mono.
 Solo, Delta, Bypass, Link, and display preferences stay unchanged.
 Switching A/B, copying a slot, and loading a preset each form one undo step.
 
@@ -125,21 +130,33 @@ Mid gain edits follow the band's Link setting, while Side gain edits leave Mid u
 
 ## Processing and transparency
 
-Linear-phase crossovers split the signal into complementary bands that sum back to the delayed input.
+`Phase` in the full-band panel chooses the crossovers.
+Linear, the default, splits the signal with linear-phase crossovers into complementary bands
+that sum back to the delayed input.
 At neutral settings the output is the input delayed by the plugin latency, bit for bit.
+Its crossover filters are redesigned off the audio thread and crossfaded into place.
+Minimum splits the signal with Linkwitz-Riley crossovers, 24 or 48 dB/oct as `Slope` selects, with zero latency.
+Their bands sum to an allpass with a flat magnitude, so the signal always passes the crossovers,
+neutral settings shift its phase with frequency, and the crossovers glide when moved.
+Phase and Slope are not automatable, because they change the latency and the filters.
+Changing either fades the output out over 10 ms, switches while it is silent,
+and fades the input of the new path in over 10 ms.
 Gain, Width, Recover, pan, solo, full-band, Delta, Mono, and bypass changes are smoothed to avoid clicks.
-Crossover filters are redesigned off the audio thread and crossfaded into place.
 
-Delta monitors only what the processing changes, with the dry reference aligned to the output.
+Delta monitors only what the processing changes, with the dry reference aligned to the output,
+and in Minimum passed through the same crossovers.
 It is silent at neutral settings and respects the selected solo bands.
-Bypass restores the delayed input with processing disabled, ignoring solos and Delta, without changing latency.
+Bypass restores the input, delayed by the latency of the mode, with processing disabled,
+ignoring solos and Delta, without changing latency.
 Mono folds the full processed output equally into both channels after Delta or bypass, with a click-free transition.
 It is saved and automatable, applies to offline renders, and is reflected in the Post spectrogram.
 Pre analysis and per-band correlation meters remain independent of the final Mono fold.
 
-The FIR filters can ring beyond the latency-compensated input endpoint when bands have different settings.
+In Linear the FIR filters can ring beyond the latency-compensated input endpoint when bands have different settings.
 The plugin reports this finite tail to hosts so they can render it rather than truncate it.
-Recover uses finite quadrature FIRs without adding a second cascaded filter delay.
+Minimum reports no tail.
+Recover uses finite quadrature FIRs in Linear, without adding a second cascaded filter delay,
+and a quadrature allpass pair in Minimum, which also phases Mid and Side while some band recovers.
 It can retain the audibility of Side-derived detail, such as some reverb tails, when narrowing.
 Recover follows the amount of Side amplitude removed by Width, not a constant-power or automatic gain-compensation law.
 It does not turn on when pressing global Mono, and it cannot restore material already removed by the Side source trim.
@@ -149,10 +166,12 @@ Its quadrature response is zero at DC and Nyquist.
 
 The linear-phase filters introduce substantial latency: about 90 ms at 48 kHz.
 The plugin reports this to the host for compensation,
-making it better suited to mixing and offline processing than latency-sensitive live monitoring.
-Exact filter lengths and convolution details are in [CrossoverDesign.h](src/dsp/CrossoverDesign.h)
-and [PartitionedConvolver.h](src/dsp/PartitionedConvolver.h).
+making Linear better suited to mixing and offline processing than latency-sensitive live monitoring,
+where Minimum fits.
+Exact filter lengths and convolution details are in [CrossoverDesign.h](../shared/dsp/CrossoverDesign.h)
+and [PartitionedConvolver.h](../shared/dsp/PartitionedConvolver.h).
 [ImagerTests.cpp](tests/ImagerTests.cpp), [RecoveryTests.cpp](tests/RecoveryTests.cpp), [FullBandTests.cpp](tests/FullBandTests.cpp),
+[MinimumPhaseTests.cpp](tests/MinimumPhaseTests.cpp),
 and [ProcessorTests.cpp](tests/ProcessorTests.cpp) cover transparency and processing behavior.
 The [recovery DSP section](ARCHITECTURE.md#finite-quadrature-recovery) explains the filter design and its limitations.
 
@@ -202,6 +221,7 @@ or `Show correlation and width history` in Display settings.
 The lanes start hidden, and showing them raises the minimum window height so the spectrogram keeps its space.
 
 The full-band panel on the right holds the full-band Mid, Side, and Width sliders,
+the Phase and Slope choices,
 peak meters of the final output with Mid in blue and Side in green on a numbered -48 to +6 dBFS scale,
 the full-band correlation, and the full-band history when the window is tall enough.
 The bars rise instantly and fall at 24 dB per second,

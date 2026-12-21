@@ -40,8 +40,10 @@ The code is divided by responsibility rather than by plugin format:
   display conversions, crossover ordering, and editor-setting property names.
   The finite-value parameter class and its parsing are the shared `FiniteParameter` in
   [`../shared/ParameterSupport.h`](../shared/ParameterSupport.h).
-- [`dsp/`](src/dsp/MultibandImager.h) contains imaging, the realized band responses, and band correlation.
-  The linear-phase filter design, partitioned convolution, and crossover bank are shared in `../shared/dsp/`.
+- [`dsp/`](src/dsp/MultibandImager.h) contains imaging, the minimum-phase band split, the realized band responses,
+  and band correlation.
+  The linear-phase filter design, partitioned convolution, and crossover bank,
+  the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../shared/dsp/`.
 - [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the audio-to-editor SPSC queue and spatial spectral analysis.
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
@@ -53,7 +55,7 @@ Only `SpectrogramRenderer` implements the OpenGL backend.
 Its GLSL programs live in `src/ui/shaders/` with stage-specific extensions.
 `ImageControlAssets` embeds those files during the build, so the renderer needs no runtime shader files.
 Shader uniform locations are cached for each linked program and rebuilt with the context.
-Band-response overlay geometry is cached by plot bounds, frequency scale, and ordered crossovers,
+Band-response overlay geometry is cached by plot bounds, frequency scale, ordered crossovers, phase mode, and slope,
 so hover opacity changes reuse the paths.
 
 ## Ownership and execution threads
@@ -92,12 +94,18 @@ Neither worker uses timeout-based forcible termination.
 ## Host parameters and controls
 
 APVTS owns three crossover parameters and each band's Mid, Side, Width, Recover, Pan, and Solo parameters,
-plus output gain, Bypass, Delta, Mono, and the full-band Mid, Side, and Width.
+plus output gain, Bypass, Delta, Mono, and the full-band Mid, Side, and Width,
+and the Phase and Slope choices.
 Version hints distinguish parameter generations for hosts that use ordering hints, including Audio Unit hosts.
 Existing IDs and version hints are persistence and automation contracts, not refactoring details.
 The Width parameters append with version hint 6 after the existing Mono generation at hint 5,
 then the Recover parameters append with hint 7.
-`full_mid`, `full_side`, and `full_width` append last with hint 8, after every Recover parameter.
+`full_mid`, `full_side`, and `full_width` append with hint 8, after every Recover parameter,
+and `phase` and `slope` append last with hint 9.
+Phase selects Linear or Minimum and Slope 24 or 48 dB/oct, defaulting to Linear and 24 dB/oct.
+Neither is automatable, because they change the latency and the filter topology.
+They change from the editor, A/B, presets, undo, or a state restore,
+and sound state version 3 saves them, so older states load in linear-phase mode.
 Their gains share the band gain range and default to 0 dB, and Width ranges from 0 to 2 and defaults to 1.
 Width ranges from 0 to 2 and defaults to 1. Recover ranges from 0% to 200% and defaults to 0%.
 `widthParameterId(band)` and `recoverParameterId(band)` name `band1_width` through `band4_width`
@@ -221,7 +229,8 @@ $$
 M = \frac{L + R}{2}, \qquad S = \frac{L - R}{2}.
 $$
 
-Each signal is divided into four complementary bands.
+Each signal is divided into four complementary bands,
+by the linear-phase bank or, in minimum-phase mode, by the Linkwitz-Riley split described below.
 Source Mid and Side gains are applied before Width/Recover, followed by reconstruction into left and right,
 then per-band Pan and Solo contribution, summation, the full-band stage, output gain, Delta,
 the global Mono fold, and the Post tap.
@@ -366,7 +375,7 @@ JUCE supplies the platform FFT implementation.
 `MultibandImager::process` adapts any host block length by filling an input partition
 while returning samples from the already computed output partition.
 It never resizes buffers according to the incoming block length.
-That adapter adds one partition of latency, giving $H+P$ reported samples.
+In linear-phase mode that adapter adds one partition of latency, giving $H+P$ reported samples.
 At 48 kHz this is 4352 samples, about 90.7 ms.
 A delay ring aligns the dry reference with the filtered signals before the partition output delay.
 The finite tail beyond the latency-compensated endpoint is bounded by $\frac{H}{f_s}$ seconds.
@@ -396,9 +405,43 @@ Request identity is exact, so small accepted automation changes are not discarde
 This makes offline results independent of worker scheduling, but deliberately allows allocation and locking offline.
 It is not a real-time-safe mode switch policy for a host that mislabels its callbacks.
 
+### Minimum-phase mode
+
+[`MinimumPhaseSplit`](src/dsp/MinimumPhaseSplit.h) splits Mid, Side,
+and the quadrature Side with three shared [`LinkwitzRileySplitter`](../shared/dsp/LinkwitzRileySplitter.h)
+trees per sample, fourth- or eighth-order as Slope selects,
+built from topology-preserving-transform state variable filters whose state stays bounded
+while their coefficients glide.
+Each band is the highpasses of every crossover below it and the lowpass above it.
+The split writes the cumulative band sums as the lowpasses of the same `BandSignals` the linear-phase bank writes,
+and the sum of every band as the reference,
+so the imager's band differences, Solo, Delta, and exact-neutral copy work unchanged.
+Neutral bands then sum to the reference, the input through the crossovers' allpasses,
+with a flat magnitude but a phase that shifts with frequency.
+The signal always passes the crossovers, so the output is not the input bit for bit at neutral settings.
+
+The quadrature Side comes from the shared [`QuadratureAllpass`](../shared/dsp/QuadratureAllpass.h) pair.
+While some band's recovery is engaged, Mid and the ordinary Side pass its reference path,
+so the recovered Side stays 90 degrees from them,
+and engaging or releasing recovery crossfades between the direct and the allpass-filtered signals over 20 ms.
+Crossovers glide over 20 ms, and the coefficients follow them sample by sample instead of swapping kernels.
+Every filter runs on every sample, so engaging recovery or soloing a band needs no warmup.
+
+The imager processes each host block in chunks of at most one partition with zero latency and no tail,
+so band correlation, the meters, and the Post tap take variable-length chunks.
+Bypass crossfades the processed output to the dry input, which is exact once settled.
+A Phase or Slope change goes through the shared [`PhaseSwitch`](../shared/dsp/PhaseSwitch.h):
+the output fades out over 10 ms, the new path starts cleared while it is silent,
+and its input fades in over 10 ms.
+The processor reports the latency of the selected mode through `latencySamplesFor`.
+A change on the message thread publishes it at once,
+and a change from any other thread is flagged and published by the message thread,
+so the audio thread never notifies the host.
+
 ### Transparency, bypass, Delta, and Mono
 
-Once neutral controls settle, the imager copies delayed original channel samples directly.
+Once neutral controls settle, the imager copies its reference directly:
+the delayed original channel samples in linear-phase mode, and the allpassed input in minimum-phase mode.
 Neutrality includes unity Width and no effective recovery contribution, as well as unity gains and centered Pans.
 Recover alone at Width 1 or above does not make a contribution.
 It still advances convolution history, including during kernel replacements,
@@ -411,9 +454,10 @@ These shortcuts also operate during crossover crossfades.
 Bypass supplies unity source gains, unity Width, Recover off, centered Pans, all bands audible,
 and Delta off through the same ramps.
 It does not skip processing or change latency.
+In minimum-phase mode it also crossfades to the dry input, since the crossovers' allpass is not transparent.
 Both the exposed host bypass parameter and `processBlockBypassed` use this path.
 
-Delta subtracts an aligned ordinary dry reference from the processed result, including Width/Recover.
+Delta subtracts the aligned reference from the processed result, including Width/Recover.
 With solos active, its dry reference contains only the selected bands.
 Mono runs last in `ImageControlProcessor`, before the Post analyzer tap.
 It smoothly folds the full processed output to $\frac{L+R}{2}$ in both channels, including after Delta or bypass.
@@ -642,6 +686,12 @@ The resulting relative display is not an absolute output-level meter.
 
 ### Message-thread refresh and overlays
 
+Every control lives in one content component that the editor scales to 100%, 125%, 150%, or 200% with one transform,
+from the `editorScale` editor setting.
+The resize limits, including the fixed compact height, are the content limits times the scale,
+and the saved width and height are content sizes, so a scale change keeps the layout.
+The divider measures its drag in its parent's coordinates, so the strips follow the pointer at every scale.
+
 `ImageControlEditor` uses `juce::VBlankAttachment` rather than an always-running GL repaint loop.
 Every refresh applies changed display settings, wakes analysis, advances hover/tooltip animations,
 updates the correlation, history, and peak meter components,
@@ -760,10 +810,13 @@ so the shown spectrogram hide action becomes a child of the view,
 and the view fills the editor background around its rounded box.
 For the same reason the tooltip bubble and the Settings callout open as desktop windows owned by the host window.
 The Settings callout takes the editor's look and feel explicitly, since a desktop window has no parent to inherit it from.
-They draw at the editor's scale, combining its transforms with the ratio of both windows'
+They draw at the editor content's scale, combining its transforms with the ratio of both windows'
 native scales as JUCE's popup menus do.
 An editor without a window keeps its callout as a child, since there is no native OpenGL window to avoid.
 The renderer receives the plot in the coordinates of the component the context is attached to.
+On macOS that rendering scale leaves out the editor scale, which transforms only the content,
+so the editor passes the scale to the renderer to multiply the particle sizes, the corner radius, and the outline width.
+On Windows the spectrogram's rendering scale already includes it.
 The frame pipeline is:
 
 1. Size the accumulation target in physical display pixels and retain its image across a successful resize.
@@ -785,7 +838,8 @@ No production DSP depends on a successful graphics context.
 
 `getStateInformation` writes JUCE binary XML containing the APVTS parameter tree,
 comparison state, and an `EditorState` child.
-Editor properties include links, analysis mode, display preferences, correlation visibility, dimensions, and divider height.
+Editor properties include links, analysis mode, display preferences, correlation visibility, the editor scale,
+the content dimensions in logical pixels, and divider height.
 Live analysis, meter history, and GPU contents are not persisted.
 Mono is persisted with the other audio parameters.
 Missing editor properties restore from deterministic defaults, independently of the instance's previous edits.

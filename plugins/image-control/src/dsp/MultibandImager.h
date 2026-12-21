@@ -1,8 +1,9 @@
 /// Declares MultibandImager, the audio processing of ImageControl.
-/// The imager splits stereo into Mid/Side and four linear-phase bands, then applies source trims and Width/Recover.
+/// The imager splits stereo into Mid/Side and four linear-phase or minimum-phase bands,
+/// then applies source trims and Width/Recover.
 /// It reconstructs and pans each band before summing.
-/// The bands telescope to the delayed input algebraically.
-/// Exact neutral settings copy that delayed input rather than summing rounded filter outputs.
+/// The bands telescope to the reference algebraically, the delayed input or the crossovers' allpassed input.
+/// Exact neutral settings copy that reference rather than summing rounded filter outputs.
 
 #pragma once
 
@@ -27,7 +28,7 @@ namespace esgrove::image_control
 /// Samples per convolution partition of the linear-phase bank, which adds to the latency.
 constexpr int PARTITION_SIZE {plugin_shared::PARTITION_SIZE};
 
-/// Multiband mid/side processing with linear-phase crossovers.
+/// Multiband mid/side processing with linear-phase crossovers, or zero-latency minimum-phase ones.
 ///
 /// Mid and side each go through three lowpass kernels.
 /// The bands are the lowest lowpass, the differences between neighbouring lowpasses,
@@ -41,7 +42,8 @@ constexpr int PARTITION_SIZE {plugin_shared::PARTITION_SIZE};
 /// The bands are summed back and scaled by the output gain.
 /// Solos mute the bands that are not soloed, unless no band or every band is soloed.
 ///
-/// The latency is the kernel half length plus one partition.
+/// The latency is the kernel half length plus one partition in linear-phase mode, and zero in minimum-phase mode,
+/// where the bands come from MinimumPhaseSplit and sum to its allpassed reference instead of the delayed input.
 /// While every audible gain and Width satisfies settled unity, every audible pan is centred, and no band is muted,
 /// the output is the input delayed by the latency, bit for bit. Mono ignores Side, Width, Recover, and Pan.
 /// In delta mode the delayed input is subtracted from the output, so it carries only what the processing changed,

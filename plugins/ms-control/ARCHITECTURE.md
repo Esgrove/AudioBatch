@@ -1,9 +1,9 @@
 # Architecture
 
-MS Control is the zero-latency Mid/Side companion to ImageControl,
+MS Control is the Mid/Side companion to ImageControl, zero-latency by default,
 a second plugin target of the `plugins/` CMake project.
 This document explains how its parts work together: the targets, the threads, the signal flow,
-the recovery and band designs, the layouts, and the saved state.
+the recovery and band designs, the linear-phase mode, the layouts, and the saved state.
 [README.md](README.md) describes the features for users,
 and [`../AGENTS.md`](../AGENTS.md) the contracts and the commands.
 
@@ -24,9 +24,11 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   all drawn by the CPU with JUCE graphics.
 - `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
   the editor-state property names, and MS Control's `SoundSchema`.
-- `src/dsp/MidSideStrip.*` holds the whole per-sample processing,
+- `src/dsp/MidSideStrip.*` holds the per-sample minimum-phase processing,
   with the shared quadrature allpass pair and Linkwitz-Riley crossovers from `../shared/dsp/`.
-  It uses no components and no parameter tree, so tests drive it directly.
+  `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
+  and `src/dsp/StripControls.*` the control glides both strips share.
+  They use no components and no parameter tree, so tests drive them directly.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestSignals.h`, and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
 
@@ -43,6 +45,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   and `LinearPhaseBank.*` runs them on Mid and Side with their design thread.
   `QuadratureAllpass.*` designs and runs the zero-latency quadrature allpass pair of the recovery,
   and `LinkwitzRileySplitter.*` the minimum-phase Linkwitz-Riley band split.
+  `PhaseSwitch.*` fades the output out and the new path in when the phase mode or the slope changes.
 - `state/`: `EditableProcessor`, the detached sound snapshots and their versioned XML codecs,
   the local `ParameterHistory`, and the `PresetLibrary`.
   A plugin's `SoundSchema` names its sound parameters, its state versions and element names,
@@ -62,14 +65,16 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - Host state save and restore run on host threads with detached snapshots, as in ImageControl,
   through `EditableProcessor`.
 
-`prepareToPlay` designs the recovery and crossover filters for the sample rate, reports zero latency,
-and starts every control at its current value without a glide.
-Preparation allocates nothing, because every buffer is a fixed-size member.
-The reported tail is zero, since the IIR filters ring for only milliseconds.
+`prepareToPlay` designs the recovery and crossover filters for the sample rate,
+prepares the linear-phase strip, which allocates its buffers and kernels and starts the bank's design thread,
+reports the latency of the selected mode, and starts every control at its current value without a glide.
+The minimum-phase strip allocates nothing, because every buffer is a fixed-size member.
+In minimum-phase mode the latency and the reported tail are zero, since the IIR filters ring for only milliseconds.
+In linear-phase mode they are the bank's latency and kernel half length, as described below.
 
 ## Signal flow
 
-`MidSideStrip::process` runs per sample, for stereo input:
+In minimum-phase mode, `MidSideStrip::process` runs per sample, for stereo input:
 
 1. The utility stage swaps L and R, then inverts the polarity of either channel.
 2. $M = (L+R)/2$ and $S = (L-R)/2$, then the Mid and Side gains $g_M$ and $g_S$,
@@ -115,13 +120,14 @@ which can briefly comb filter. That is the main audible cost of zero latency.
 Mono input has no Side to recover, so Recover stays off and Mid never passes the allpass paths.
 
 The recovery follows ImageControl's law, adding $r\,\max(0, 1-w)$ of the quadrature Side to Mid,
-but ImageControl uses linear-phase FIR filters,
-so the two plugins agree on control semantics and not on sample values.
+but ImageControl's default mode uses linear-phase FIR filters,
+so there the two plugins agree on control semantics and not on sample values.
 
 ## Bands
 
 The shared `LinkwitzRileySplitter` splits a signal with fourth-order Linkwitz-Riley crossovers in double precision,
 each a second-order Butterworth filter applied twice, and it also supports eighth-order crossovers.
+Slope chooses between them.
 Its filters are topology-preserving-transform state variable filters with prewarped cutoffs,
 which match the bilinear transform of the analog crossovers
 and keep their states meaningful while the crossovers glide,
@@ -143,6 +149,33 @@ Listen Delta subtracts the unprocessed input passed through the same phase netwo
 the reference allpass paths while Recover is engaged, and the band splits summed without trims.
 These networks run alongside the processed ones, so Delta hears only what the controls change,
 and neutral bands or a Recover that Width 1 leaves without effect give a silent Delta.
+
+## Linear-phase mode
+
+With Phase at Linear,
+`LinearPhaseStrip` runs the bands through the shared `LinearPhaseBank` with MS Control's two crossovers,
+the filters ImageControl's default mode uses.
+The swap and polarities act on the input before the bank.
+The bank delays Mid and Side and writes their linear-phase lowpasses and the quadrature Side, partition by partition,
+and the bands are differences of the lowpasses, so they sum to the delayed input whatever the kernels are.
+The gains, Width, recovery, band trims, Pan, Listen, Output, and bypass glide per sample on
+that aligned output through the same `StripControls` as the minimum-phase strip,
+so every control still starts at the first sample of the block that changed it.
+Recovery adds the bank's Type III quadrature Side without filtering Mid or Side, so engaging it never comb filters.
+At neutral settings the strip copies the delayed input, bit for bit, for every band count,
+and Delta subtracts the delayed input.
+The bank computes its filter outputs only once a control needs them,
+so a neutral or single-band strip only delays the signal.
+
+The latency is the kernel half length plus one partition, 4352 samples at 48 kHz,
+and the tail the half length, in linear-phase mode only, whatever the band count or Recover.
+The bank designs new crossover kernels on its design thread and crossfades them in at a partition boundary,
+or designs them on the processing thread while the host renders offline.
+The idle linear-phase strip keeps following the crossovers while Minimum plays, so a switch starts with their kernels.
+A Phase or Slope change goes through `PhaseSwitch`: the output fades out over 10 ms,
+the new path starts cleared while it is silent, and its input fades in over 10 ms.
+The processor publishes the latency of the selected mode through `latencySamplesFor`,
+at once on the message thread, and from the message thread for a change on any other thread.
 
 ## Layouts
 
@@ -167,10 +200,11 @@ Mono output has no Side, correlation, or width, so those readings are NaN and th
 
 `EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
 and the editor state, which holds the editor scale and the content size.
-MS Control's `SoundSchema` starts every format at version 1 and lists its sound parameters,
+MS Control's `SoundSchema` versions its formats from 1 and lists its sound parameters,
 everything except Listen and Bypass.
+Sound state version 2 adds Phase and Slope, so version-1 sounds load in minimum-phase mode at 24 dB/oct.
 A/B, presets, and undo recall exactly those, so Listen and Bypass stay live audition controls.
-The band count and Pan law are sound settings that hosts cannot automate.
+The band count, Phase, Slope, and Pan law are sound settings that hosts cannot automate.
 Presets live in the `esgrove/MSControl/Presets` library folder, separate from ImageControl's.
 
 The editor scale multiplies one content component that holds every control in logical pixels,
@@ -180,13 +214,14 @@ It is an editor setting, outside sound snapshots, A/B, presets, and undo.
 ## Validation boundaries
 
 - `MSControlTests` checks the parameters, the processing against analytical L/R signals and their formulas,
-  the bit-exact neutral output of every layout, block-split and offline independence,
+  the bit-exact neutral output of every layout in both phase modes, block-split and offline independence,
+  the linear-phase bands, recovery, latency, tail, and mode switches,
   the designed recovery filters against an independent long double evaluation from 44.1 kHz to 192 kHz,
   the band sums and trims against analytical crossover responses, the editor, the meters, the state codecs,
   and the shared A/B, preset, and undo workflows, with RapidCheck properties for linearity, symmetry,
   and state round trips.
 - `MSControlRealtimeTests` runs the callback under RealtimeSanitizer on macOS,
   neutral, active over every band count with recovery engaged and released,
-  and through every transition, for each layout, each scenario in its own process.
+  and through every transition, for each layout in both phase modes, each scenario in its own process.
 - `MSControlStateFuzzer` fuzzes the state codecs with ASan and UBSan on macOS.
 - pluginval validates the VST3 on both platforms, and auval the Audio Unit on macOS.

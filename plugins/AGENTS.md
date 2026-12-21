@@ -77,14 +77,15 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and its sound state codecs, which forward to the shared codecs in `shared/state/`.
   `image-control/src/UserPresets.*` is the shared preset library with that schema and ImageControl's folder.
   The local undo history is the shared `shared/state/ParameterHistory.*`.
-- `image-control/src/dsp/` holds the imager, the realized band responses, and the band correlation.
+- `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
+  and the band correlation.
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
 - `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
-  its dictionary, and its seed corpus of valid version-1 and version-2 states and malformed ones.
+  its dictionary, and its seed corpus of valid version-1, version-2, and version-3 states and malformed ones.
   `SpectrogramOverlayTests.cpp` owns CPU-only overlay geometry and response-cache tests,
   and `ImageControlEditorTests.cpp` owns editor layout and analysis lifecycle tests.
   Processor correlation lifecycle tests live in `CorrelationTests.cpp`,
@@ -107,7 +108,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
   `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
-  and the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair.
+  the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,
+  and the phase switch that fades between the modes.
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
   and `shared/ui/` the slider, the meters, the toolbar, and the look and feel.
@@ -147,22 +149,27 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 - **Parameter ids and version hints are persistence and automation contracts.**
   Never rename, remove, reorder, or re-hint an existing parameter.
-  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 9,
+  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 10,
   and give it a default that keeps older projects sounding the same.
 - **Every parameter is a `FiniteParameter`.**
   It rejects non-finite values and invalid text while keeping the previous value.
-- **Neutral settings are bit-exact transparent.**
+- **Neutral settings are bit-exact transparent in linear-phase mode**, the default.
   At neutral settings the output is the input delayed by the latency, bit for bit,
   through the exact-neutral shortcut rather than floating-point cancellation.
+  Minimum-phase mode always passes the crossovers, so it is exempt,
+  but neutral settings still copy its allpassed reference exactly and give a silent Delta.
   Keep the processor and imager tests that check this passing without a tolerance.
 - **Latency and tail are reported to hosts.**
-  The latency is the kernel half-length plus one partition, 4352 samples at 48 kHz,
+  In linear-phase mode the latency is the kernel half-length plus one partition, 4352 samples at 48 kHz,
   and the tail covers the FIR ring beyond the latency-compensated endpoint.
+  Minimum-phase mode has zero latency and no tail,
+  and the processor publishes the latency of a Phase change at once.
   Update both reports when the filter design or partitioning changes. Bypass never changes latency.
 - **Real-time callbacks do not allocate, lock, block, print, or log.**
   Preparation allocates every buffer and the initial kernels.
   Crossover kernels are designed on the kernel design thread and swapped in at partition boundaries,
   except that the processing thread designs them synchronously when the host sets non-realtime mode.
+  Minimum-phase crossovers glide, with their coefficients designed per sample on the processing thread.
   The analyzer queue is single-producer, single-consumer, and drops frames instead of blocking.
   State save and restore allocate and lock, so they stay off the audio thread.
 - **Saved state stays loadable.**
@@ -183,7 +190,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 ### MS Control
 
 - **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
-  Every parameter of the first version has hint 1, and new parameters append with the next hint.
+  Every parameter of the first version has hint 1, Phase and Slope have hint 2,
+  and new parameters append with the next hint, currently 3.
 - **Zero latency and no tail in minimum-phase mode**, the default.
   Every minimum-phase path is a per-sample matrix or a low-order IIR filter.
   Do not add a stage that needs latency there without a deliberate, tested decision.
