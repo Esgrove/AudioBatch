@@ -1,10 +1,12 @@
 /// Implements the settings pieces both plugins share: the gear icon, the settings callout,
-/// the label styles and build information footer of a settings panel, and the Interface section.
+/// the label styles and build information footer of a settings panel, and the Interface and Processing sections.
 
 #include "shared/ui/SettingsControls.h"
 
+#include "shared/state/ParameterHistory.h"
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
@@ -15,8 +17,10 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace esgrove::plugin_shared
 {
@@ -26,6 +30,8 @@ namespace
 constexpr float LABEL_FONT_HEIGHT {14.0F};
 /// Font height of a section heading, in pixels.
 constexpr float SECTION_FONT_HEIGHT {18.0F};
+/// Opacity of a processing choice while another setting leaves it without effect.
+constexpr float INACTIVE_CHOICE_ALPHA {0.45F};
 /// Font height of the build information footer, in pixels.
 constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Room for the word between the two meter range choices, in pixels.
@@ -338,5 +344,73 @@ void InterfaceSettings::valueTreePropertyChanged(juce::ValueTree& /*tree*/, cons
 void InterfaceSettings::themeChanged()
 {
     syncChoices();
+}
+
+/// Creates a captioned radio choice for each given choice, identified by its parameter id,
+/// and binds it to its parameter through the local undo history.
+ProcessingSettings::ProcessingSettings(
+    juce::AudioProcessorValueTreeState& parameters,
+    ParameterHistory& history,
+    const std::vector<ProcessingChoice>& choices
+)
+{
+    configureSettingsLabel(headingLabel, "Processing", SettingsLabelStyle::heading);
+    headingLabel.setComponentID("processingSection");
+    addAndMakeVisible(headingLabel);
+    for (const auto& choice : choices) {
+        auto& row = *rows.emplace_back(std::make_unique<ProcessingRow>(choice.options));
+        configureSettingsLabel(row.label, choice.caption, SettingsLabelStyle::rowCaption);
+        identifySettingsControl(row.choice, choice.parameterId, choice.title);
+        row.choice.setTooltip(choice.tooltip);
+        row.attachment = std::make_unique<HistoryChoiceAttachment>(parameters, choice.parameterId, row.choice, history);
+        addAndMakeVisible(row.label);
+        addAndMakeVisible(row.choice);
+    }
+    setSize(SETTINGS_PANEL_WIDTH, naturalHeight());
+}
+
+/// Releases the parameter bindings before the choices they refer to.
+ProcessingSettings::~ProcessingSettings()
+{
+    for (const auto& row : rows) {
+        row->attachment.reset();
+    }
+}
+
+/// Returns the height of the heading and the rows, which does not depend on the width.
+int ProcessingSettings::naturalHeight() const noexcept
+{
+    return SETTINGS_SECTION_HEIGHT + SETTINGS_SECTION_BOTTOM_GAP + SETTINGS_ROW_HEIGHT * static_cast<int>(rows.size());
+}
+
+/// Dims the choice of a parameter and its caption while another setting leaves it without effect.
+/// The choice stays editable, so it can be set before the setting that gives it effect.
+void ProcessingSettings::setChoiceActive(const juce::String& parameterId, const bool active)
+{
+    for (const auto& row : rows) {
+        if (row->choice.getComponentID() == parameterId) {
+            const float alpha = active ? 1.0F : INACTIVE_CHOICE_ALPHA;
+            row->choice.setAlpha(alpha);
+            row->label.setAlpha(alpha);
+        }
+    }
+}
+
+/// Lays out the heading, then one row for each choice, with the options of every choice lined up in columns.
+void ProcessingSettings::resized()
+{
+    auto area = getLocalBounds();
+    headingLabel.setBounds(area.removeFromTop(SETTINGS_SECTION_HEIGHT));
+    area.removeFromTop(SETTINGS_SECTION_BOTTOM_GAP);
+    int column = 0;
+    for (const auto& row : rows) {
+        auto bounds = area.removeFromTop(SETTINGS_ROW_HEIGHT).reduced(0, 2);
+        row->label.setBounds(bounds.removeFromLeft(SETTINGS_CHOICE_LABEL_WIDTH));
+        row->choice.setBounds(bounds);
+        column = std::max(column, row->choice.preferredColumnWidth());
+    }
+    for (const auto& row : rows) {
+        row->choice.setColumnWidth(column);
+    }
 }
 }  // namespace esgrove::plugin_shared

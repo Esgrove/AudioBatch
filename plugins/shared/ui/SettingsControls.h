@@ -1,18 +1,23 @@
 /// Declares the pieces both plugins build their settings from:
 /// the gear icon of the button that opens them, SettingsCallout, the bounded callout that holds the panel,
 /// the row sizes and label styles of a settings panel, the build information footer,
-/// and InterfaceSettings, the section with the theme, the editor scale, and the meter range.
+/// InterfaceSettings, the section with the theme, the editor scale, and the meter range,
+/// and ProcessingSettings, a section of radio choices bound to processing parameters with undo.
 
 #pragma once
 
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/ThemePreference.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace esgrove::plugin_shared
 {
@@ -131,5 +136,65 @@ private:
     RadioChoice editorScaleChoice {{"100%", "125%", "150%", "200%"}};
     /// Selects the dark or the light theme of every editor of both plugins.
     RadioChoice themeChoice {{"Dark", "Light"}};
+};
+
+/// One radio choice of a ProcessingSettings section and the choice parameter it edits.
+struct ProcessingChoice {
+    /// Id of the choice parameter, which is also the stable component id of the choice.
+    juce::String parameterId;
+    /// Caption before the options.
+    juce::String caption;
+    /// Complete accessible name of the choice.
+    juce::String title;
+    /// Option names in the order of the parameter's choices.
+    juce::StringArray options;
+    /// Tooltip of the options.
+    juce::String tooltip;
+};
+
+/// One row of a ProcessingSettings section: a caption, its radio choice, and the binding to its parameter.
+struct ProcessingRow {
+    /// Creates the choice with its options. The section captions, identifies, and binds it.
+    explicit ProcessingRow(const juce::StringArray& options) : choice(options) {}
+
+    /// Caption before the options.
+    juce::Label label;
+    /// The options of the parameter.
+    RadioChoice choice;
+    /// Binds the choice to its parameter with undo, destroyed before the choice.
+    std::unique_ptr<HistoryChoiceAttachment> attachment;
+};
+
+/// The Processing section of a plugin's settings: a heading and one row for each of the given choices,
+/// which edit processing parameters that are set once rather than played, such as the phase of the crossovers.
+/// A selection is a sound edit like any other: it enters the local undo history, A/B, and presets,
+/// and host automation moves the choice without entering the history.
+/// The APVTS and the processor-owned history outlive the section.
+class ProcessingSettings final : public juce::Component
+{
+public:
+    ProcessingSettings(
+        juce::AudioProcessorValueTreeState& parameters,
+        ParameterHistory& history,
+        const std::vector<ProcessingChoice>& choices
+    );
+
+    ~ProcessingSettings() override;
+
+    ProcessingSettings(const ProcessingSettings&) = delete;
+    ProcessingSettings(ProcessingSettings&&) = delete;
+    ProcessingSettings& operator=(const ProcessingSettings&) = delete;
+    ProcessingSettings& operator=(ProcessingSettings&&) = delete;
+
+    [[nodiscard]] int naturalHeight() const noexcept;
+    void setChoiceActive(const juce::String& parameterId, bool active);
+
+    void resized() override;
+
+private:
+    /// Section heading.
+    juce::Label headingLabel;
+    /// The rows in the order of the given choices. Each row keeps its address, which its binding refers to.
+    std::vector<std::unique_ptr<ProcessingRow>> rows;
 };
 }  // namespace esgrove::plugin_shared
