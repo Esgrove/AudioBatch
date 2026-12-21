@@ -387,5 +387,31 @@ TEST_F(PresetWorkflowTest, HostAutomationDuringALoadKeepsItWhileALocalEditReject
     waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
     EXPECT_FLOAT_EQ(processor.getSoundSnapshot().at(OUTPUT_GAIN_ID), -15.0F);
 }
+
+/// Choosing the preset the selector already shows reloads it,
+/// so a revision saved by another instance replaces the sound, even though the selection does not change.
+TEST_F(PresetWorkflowTest, ReselectingTheShownPresetReloadsIt)
+{
+    auto stored = processor.getSoundSnapshot();
+    stored.at(OUTPUT_GAIN_ID) = -9.0F;
+    const auto preset = library.saveAs("Reloaded", stored);
+    ASSERT_TRUE(preset.has_value());
+    openToolbar();
+    const auto outputIs = [&](const float value) {
+        return juce::exactlyEqual(processor.getSoundSnapshot().at(OUTPUT_GAIN_ID), value)
+            && !PresetWorkflowTestAccess(*toolbar).busy();
+    };
+    PresetWorkflowTestAccess(*toolbar).choose(0);
+    waitForPreset(*toolbar, [&] { return outputIs(-9.0F); });
+
+    auto revised = stored;
+    revised.at(OUTPUT_GAIN_ID) = -12.0F;
+    ASSERT_TRUE(library.update(selection(), revised).has_value());
+    PresetWorkflowTestAccess(*toolbar).action(plugin_shared::PresetMenuAction::refresh);
+    waitForPreset(*toolbar, [&] { return !PresetWorkflowTestAccess(*toolbar).busy(); });
+    ASSERT_EQ(PresetWorkflowTestAccess(*toolbar).selector().getSelectedId(), 1);
+    PresetWorkflowTestAccess(*toolbar).choose(0);
+    waitForPreset(*toolbar, [&] { return outputIs(-12.0F); });
+}
 }  // namespace
 }  // namespace esgrove::image_control::test

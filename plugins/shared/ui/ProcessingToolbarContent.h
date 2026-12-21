@@ -190,6 +190,7 @@ private:
     void loadSelectedPreset();
     void observePendingLoad();
     void queueRequest(PresetRequest request);
+    void reloadChosenPreset(int itemId);
     void savePreset();
     void showDialog(
         const juce::String& title,

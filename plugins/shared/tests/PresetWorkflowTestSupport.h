@@ -63,6 +63,20 @@ struct PresetWorkflowTestAccess final {
         content().loadSelectedPreset();
     }
 
+    /// Chooses a listed preset by index as the selector's popup menu does:
+    /// it selects the item, which notifies only a changed selection, then posts the item's own action.
+    void choose(const int index) const
+    {
+        const int itemId = index + 1;
+        selector().setSelectedId(itemId);
+        for (juce::PopupMenu::MenuItemIterator iterator(*selector().getRootMenu()); iterator.next();) {
+            const auto& item = iterator.getItem();
+            if (item.itemID == itemId && item.action) {
+                juce::MessageManager::callAsync(item.action);
+            }
+        }
+    }
+
     /// Returns the member-owned modal dialog, if the current action requires one.
     [[nodiscard]] juce::AlertWindow* dialog() const
     {

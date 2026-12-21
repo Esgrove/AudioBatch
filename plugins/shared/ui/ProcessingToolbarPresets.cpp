@@ -235,6 +235,7 @@ void ProcessingToolbarContent::queueRequest(PresetRequest request)
 }
 
 /// Rebuilds selectable files without replacing the processor's provenance or exact bound revision.
+/// Each item reloads its preset when chosen again, through reloadChosenPreset.
 void ProcessingToolbarContent::applyListing(UserPresetListing listing)
 {
     presets = std::move(listing.presets);
@@ -243,7 +244,15 @@ void ProcessingToolbarContent::applyListing(UserPresetListing listing)
     shownPresetText.reset();
     int identifier = 1;
     for (const auto& preset : presets) {
-        presetSelector.addItem(preset.name, identifier++);
+        juce::PopupMenu::Item item(preset.name);
+        item.itemID = identifier;
+        item.action = [safeThis = juce::Component::SafePointer(this), identifier] {
+            if (safeThis != nullptr) {
+                safeThis->reloadChosenPreset(identifier);
+            }
+        };
+        presetSelector.getRootMenu()->addItem(std::move(item));
+        ++identifier;
     }
 }
 
@@ -343,6 +352,16 @@ void ProcessingToolbarContent::loadSelectedPreset()
     request.selection = presets.at(static_cast<std::size_t>(index));
     queueRequest(std::move(request));
     refresh();
+}
+
+/// Reloads the preset chosen from the selector's popup menu when it was already selected,
+/// because the selector notifies only a changed selection.
+/// For a changed selection the selector's change callback also loads, and whichever runs second finds the load busy.
+void ProcessingToolbarContent::reloadChosenPreset(const int itemId)
+{
+    if (presetSelector.getSelectedId() == itemId && !busy) {
+        loadSelectedPreset();
+    }
 }
 
 /// Builds inspectable menu contents without creating a platform popup window.

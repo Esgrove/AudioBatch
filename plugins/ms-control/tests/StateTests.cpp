@@ -349,6 +349,43 @@ TEST(State, HostAutomationDuringALoadKeepsItWhileALocalEditRejectsIt)
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
+
+/// Choosing the preset the selector already shows reloads it,
+/// so a revision saved by another instance replaces the sound, even though the selection does not change.
+TEST(State, ReselectingTheShownPresetReloadsIt)
+{
+    const auto scratch = scratchDirectory();
+    {
+        MSControlProcessor processor;
+        const plugin_shared::PresetLibrary library(msControlSoundSchema(), processor.getParameters(), scratch);
+        auto stored = processor.getSoundSnapshot();
+        stored.at(WIDTH_ID) = 1.5F;
+        const auto preset = library.saveAs("Reloaded", stored);
+        ASSERT_TRUE(preset.has_value());
+        plugin_shared::ProcessingToolbar toolbar(
+            processor, scratch, plugin_shared::PresetDialogPresentation::nonRendering
+        );
+        toolbar.setSize(744, plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
+        const plugin_shared::test::PresetWorkflowTestAccess access(toolbar);
+        const auto widthIs = [&](const float value) {
+            return juce::exactlyEqual(valueOf(processor, WIDTH_ID), value) && !access.busy();
+        };
+        plugin_shared::test::waitForPreset(toolbar, [&] { return !access.busy(); });
+        access.choose(0);
+        plugin_shared::test::waitForPreset(toolbar, [&] { return widthIs(1.5F); });
+
+        auto revised = stored;
+        revised.at(WIDTH_ID) = 1.8F;
+        const auto selection = processor.getSelectedUserPreset().value_or(plugin_shared::UserPreset {});
+        ASSERT_TRUE(library.update(selection, revised).has_value());
+        access.action(plugin_shared::PresetMenuAction::refresh);
+        plugin_shared::test::waitForPreset(toolbar, [&] { return !access.busy(); });
+        ASSERT_EQ(access.selector().getSelectedId(), 1);
+        access.choose(0);
+        plugin_shared::test::waitForPreset(toolbar, [&] { return widthIs(1.8F); });
+    }
+    EXPECT_TRUE(scratch.deleteRecursively());
+}
 /// Random complete legal sounds survive the sound state codec bit for bit.
 TEST(StateProperties, LegalSoundsRoundTripBitForBit)
 {
