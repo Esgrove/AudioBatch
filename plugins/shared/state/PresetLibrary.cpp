@@ -396,7 +396,7 @@ juce::Result writePreset(const juce::File& destination, const juce::String& text
     if (replace && !destination.existsAsFile()) {
         return juce::Result::fail("The selected preset is missing. Refresh the library.");
     }
-    const auto temporaryFile = destination.getSiblingFile(".imagecontrol-" + juce::Uuid().toString() + ".tmp");
+    const auto temporaryFile = presetTemporaryFile(destination);
     const juce::TemporaryFile temporary(destination, temporaryFile);
     {
         juce::FileOutputStream stream(temporaryFile);
@@ -755,5 +755,14 @@ juce::Result PresetLibrary::remove(const UserPreset& selection) const
         return juce::Result::fail(current.error());
     }
     return current->file.deleteFile() ? juce::Result::ok() : juce::Result::fail("Cannot delete the selected preset.");
+}
+
+/// Returns a unique hidden sibling of the destination that a save writes and flushes before replacing the destination.
+/// The name carries no plugin identity,
+/// because both plugins share the library code and each writes into its own folder.
+/// A leftover from an interrupted save has the .tmp extension, so a scan never lists it.
+juce::File presetTemporaryFile(const juce::File& destination)
+{
+    return destination.getSiblingFile(".preset-" + juce::Uuid().toString() + ".tmp");
 }
 }  // namespace esgrove::plugin_shared

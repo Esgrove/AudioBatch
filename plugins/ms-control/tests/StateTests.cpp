@@ -236,6 +236,34 @@ TEST(State, PresetLibraryUsesItsOwnFolderAndIdentity)
     EXPECT_TRUE(scratch.deleteRecursively());
 }
 
+/// A save writes its temporary file under a name that carries no plugin's identity,
+/// so MS Control's folder never holds an ImageControl-named file,
+/// and leftover temporary files of either naming never list or reject.
+TEST(State, LeftoverTemporaryFilesAreIgnored)
+{
+    MSControlProcessor processor;
+    const auto scratch = scratchDirectory();
+    {
+        const auto temporary = plugin_shared::presetTemporaryFile(scratch.getChildFile("preset.xml"));
+        EXPECT_EQ(temporary.getParentDirectory(), scratch);
+        EXPECT_TRUE(temporary.getFileName().startsWith(".preset-"));
+        EXPECT_FALSE(temporary.getFileName().containsIgnoreCase("imagecontrol"));
+        EXPECT_TRUE(temporary.hasFileExtension(".tmp"));
+
+        const plugin_shared::PresetLibrary library(msControlSoundSchema(), processor.getParameters(), scratch);
+        ASSERT_TRUE(library.saveAs("Kept", processor.getSoundSnapshot()).has_value());
+        for (const auto* leftover : {".imagecontrol-0123.tmp", ".preset-0123.tmp"}) {
+            ASSERT_TRUE(scratch.getChildFile(leftover).replaceWithText("<partial"));
+        }
+        const auto listing = library.list();
+        ASSERT_TRUE(listing.has_value());
+        ASSERT_EQ(listing->presets.size(), 1U);
+        EXPECT_EQ(listing->presets.front().name, "Kept");
+        EXPECT_TRUE(listing->rejectedFiles.empty());
+    }
+    EXPECT_TRUE(scratch.deleteRecursively());
+}
+
 /// Host state restores both comparison slots, the active slot, and the preset provenance of each slot,
 /// while Listen and Bypass restore as plain host parameters.
 TEST(State, HostRestoreKeepsBothSlotsAndTheirProvenance)

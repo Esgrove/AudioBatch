@@ -109,4 +109,6 @@ private:
     /// Configured storage path, created lazily by an explicit successful save or import.
     juce::File directory;
 };
+
+[[nodiscard]] juce::File presetTemporaryFile(const juce::File& destination);
 }  // namespace esgrove::plugin_shared

@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/state/PresetLibrary.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>
@@ -153,6 +154,27 @@ TEST_F(UserPresetsTest, SaveListLoadRoundTripsOnlyDetachedSound)
     EXPECT_EQ(loaded->fingerprint, saved->fingerprint);
     EXPECT_TRUE(sameProcessingState(loaded->snapshot, snapshot));
     EXPECT_NE(processor.getParameters().getRawParameterValue(OUTPUT_GAIN_ID)->load(), -6.0F);
+}
+
+/// A save writes its temporary file under a name that carries no plugin's identity,
+/// and leftover temporary files of either naming, such as from an interrupted save, never list or reject.
+TEST_F(UserPresetsTest, LeftoverTemporaryFilesAreIgnored)
+{
+    const auto destination = directory.getChildFile("preset.xml");
+    const auto temporary = plugin_shared::presetTemporaryFile(destination);
+    EXPECT_EQ(temporary.getParentDirectory(), directory);
+    EXPECT_TRUE(temporary.getFileName().startsWith(".preset-"));
+    EXPECT_TRUE(temporary.hasFileExtension(".tmp"));
+
+    ASSERT_TRUE(library.saveAs("Kept", sound()).has_value());
+    for (const auto* leftover : {".imagecontrol-0123.tmp", ".preset-0123.tmp"}) {
+        ASSERT_TRUE(directory.getChildFile(leftover).replaceWithText("<partial"));
+    }
+    const auto listing = library.list();
+    ASSERT_TRUE(listing.has_value());
+    ASSERT_EQ(listing->presets.size(), 1U);
+    EXPECT_EQ(listing->presets.front().name, "Kept");
+    EXPECT_TRUE(listing->rejectedFiles.empty());
 }
 
 TEST_F(UserPresetsTest, NamesCollideCaseInsensitivelyIncludingCorruptFiles)
