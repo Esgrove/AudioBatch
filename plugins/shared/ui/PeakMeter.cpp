@@ -447,9 +447,9 @@ std::vector<ScaleNumber> PeakMeterScale::numbers() const
             ? juce::Rectangle<float>(bounds.getCentreX() - textWidth * 0.5F, bounds.getY() + start, textWidth, size)
             : juce::Rectangle<float>(
                   bounds.getX() + start,
-                  bounds.getY() + SCALE_TICK_LENGTH,
+                  bounds.getY() + SCALE_TICK_LENGTH + SCALE_NUMBER_CLEARANCE,
                   size,
-                  std::max(0.0F, bounds.getHeight() - SCALE_TICK_LENGTH)
+                  std::max(0.0F, bounds.getHeight() - SCALE_TICK_LENGTH - SCALE_NUMBER_CLEARANCE)
               );
         const auto spaced
             = vertical ? area.expanded(0.0F, SCALE_LABEL_SPACING) : area.expanded(SCALE_LABEL_SPACING, 0.0F);

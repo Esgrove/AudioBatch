@@ -241,6 +241,8 @@ TEST(MeterRange, ScaleNumbersEveryTickOfItsRange)
         scale.setMeterRange(range);
         EXPECT_EQ(scale.meterRange(), range);
         scale.setSize(240, 14);
+        // A horizontal scale keeps the tick of every level above its numbers.
+        EXPECT_EQ(scale.ticks().size(), ticks.size());
         const auto wide = scale.labelledDecibels();
         EXPECT_TRUE(std::ranges::contains(wide, static_cast<float>(range.minDb)));
         EXPECT_TRUE(std::ranges::contains(wide, static_cast<float>(range.maxDb)));
