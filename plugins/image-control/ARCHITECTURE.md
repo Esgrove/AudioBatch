@@ -55,7 +55,8 @@ Only `SpectrogramRenderer` implements the OpenGL backend.
 Its GLSL programs live in `src/ui/shaders/` with stage-specific extensions.
 `ImageControlAssets` embeds those files during the build, so the renderer needs no runtime shader files.
 Shader uniform locations are cached for each linked program and rebuilt with the context.
-Band-response overlay geometry is cached by plot bounds, frequency scale, ordered crossovers, phase mode, and slope,
+Band-response overlay geometry is cached by plot bounds, frequency scale, and ordered crossovers,
+and rebuilt when the sample rate, phase mode, or slope of the response model changes,
 so hover opacity changes reuse the paths.
 
 ## Ownership and execution threads
@@ -886,6 +887,12 @@ It also measures endpoint zeros, sampled response, and complementary recovery ba
 warm activation, crossover handoffs, reset, finite tails, polarity, and adversarial cancellation.
 Host and control tests cover parameter indices, old-state defaults, headless real-time/offline processing,
 Post analysis, independent gestures, and initialization from the first FIR pre-ring.
+[MinimumPhaseTests.cpp](tests/MinimumPhaseTests.cpp) checks the minimum-phase mode:
+causal impulse responses, the band magnitudes against the analytical Linkwitz-Riley laws, a flat band sum,
+silent Delta, exact settled bypass, block-split and offline independence,
+and the faded switches with their latency publication.
+[EditorScaleTests.cpp](tests/EditorScaleTests.cpp) checks the scaled resize limits and layout,
+the compact height lock, the divider drag, and the restored scale.
 These numerical contracts do not establish the subjective sound of recovered reverb or transient detail.
 
 `cmake/Verification.cmake` adds plugin-specific sanitizer, libFuzzer, or source-coverage instrumentation.
@@ -900,6 +907,8 @@ It varies rates, block sizes, processing modes, correlation, analysis load, and 
 The baseline workloads explicitly set Width 1 and Recover Off.
 Matched narrowed workloads compare recovery Off, selected bands, and all bands,
 with correlation and analysis variants and paced moving-crossovers cases.
+Two minimum-phase workloads run the panned band workload through the zero-latency crossovers,
+without and with recovery.
 Direct imager probes cover centered/panned workloads and the same recovery comparisons.
 An isolated batched setter probe measures unchanged and changing `setWidths`/`setRecoveries` pairs,
 excluding the untimed processing used to advance ramps and observe results.
@@ -923,6 +932,8 @@ Passing throughput tests or wrapper validation must not be described as proof of
 
 `sanitize.sh --realtime` startup-links the selected Homebrew LLVM RTSan runtime into a dedicated test host.
 Direct processing and built VST3 probes check first callbacks on fresh threads, without unmarked processing warmup.
+The direct cases include active minimum-phase mono and stereo callbacks
+and the faded switches between the phase modes and slopes.
 Preparation, test coordination, assertions, and intentional offline kernel design stay outside marked regions.
 The host verifies one loaded RTSan runtime before checking the exact build-tree bundle.
 Clean callback cases reject every detected violation.

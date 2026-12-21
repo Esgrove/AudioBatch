@@ -165,7 +165,7 @@ Recovery adds the bank's Type III quadrature Side without filtering Mid or Side,
 At neutral settings the strip copies the delayed input, bit for bit, for every band count,
 and Delta subtracts the delayed input.
 The bank computes its filter outputs only once a control needs them,
-so a neutral or single-band strip only delays the signal.
+so a strip without band trims or recovery only delays the signal.
 
 The latency is the kernel half length plus one partition, 4352 samples at 48 kHz,
 and the tail the half length, in linear-phase mode only, whatever the band count or Recover.
