@@ -6,10 +6,14 @@
 
 #include <juce_core/juce_core.h>
 
+#include <map>
 #include <vector>
 
 namespace esgrove::plugin_shared
 {
+/// Parameter IDs mapped to their unnormalized, plain-unit values.
+using ProcessingSnapshot = std::map<juce::String, float>;
+
 /// One parameter that a newer sound state version adds, with the value that keeps older sounds unchanged.
 struct AddedSoundParameter final {
     /// Stable parameter id.
@@ -42,6 +46,11 @@ struct SoundSchema final {
     int soundStateVersion {1};
     /// Parameters that versions after the first add, which older states lack and take their neutral values for.
     std::vector<AddedSoundParameter> addedParameters;
+    /// Turns a complete sound of an older version, with its added parameters at their neutral values,
+    /// into the same sound in the values of the current version.
+    /// It receives the version the sound was saved with.
+    /// Null while no version has changed the meaning of an existing value.
+    void (*migrateOlderSound)(ProcessingSnapshot& sound, int version) {nullptr};
     /// Audition controls, such as Bypass and solos, that stay host parameters and undo targets but never enter a sound.
     std::vector<juce::String> auditionParameters;
     /// Identity of the user preset library.

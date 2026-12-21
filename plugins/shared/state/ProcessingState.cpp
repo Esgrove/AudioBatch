@@ -143,6 +143,7 @@ std::unique_ptr<juce::XmlElement> processingStateToXml(const SoundSchema& schema
 /// Range checks precede float conversion, so a slightly out-of-range double cannot round into the legal range.
 /// An older state must be complete without the parameters that later versions add, which it cannot contain,
 /// and those then take their neutral values, so older presets and comparison slots sound the same.
+/// The schema's migration then turns the values of an older state into those of the current version.
 std::optional<ProcessingSnapshot> processingStateFromXml(
     const SoundSchema& schema,
     const juce::XmlElement& xml,
@@ -187,6 +188,9 @@ std::optional<ProcessingSnapshot> processingStateFromXml(
     }
     if (snapshot.size() != known.size()) {
         return std::nullopt;
+    }
+    if (*version < schema.soundStateVersion && schema.migrateOlderSound != nullptr) {
+        schema.migrateOlderSound(snapshot, *version);
     }
     return snapshot;
 }

@@ -15,9 +15,6 @@
 
 namespace esgrove::plugin_shared
 {
-/// Parameter IDs mapped to their unnormalized, plain-unit values.
-using ProcessingSnapshot = std::map<juce::String, float>;
-
 /// Portable identity and immutable recall baseline, independent of a preset file's existence or exact revision.
 struct PresetProvenance final {
     /// Canonical nonzero UUID of the explicitly selected preset.

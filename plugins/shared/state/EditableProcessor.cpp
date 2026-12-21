@@ -11,6 +11,7 @@
 #include "shared/state/SoundSchema.h"
 #include <initializer_list>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -90,6 +91,43 @@ void sanitizeParameterState(
                 "value", static_cast<double>(parameter->convertFrom0to1(parameter->getDefaultValue())), nullptr
             );
             state.appendChild(child, nullptr);
+        }
+    }
+}
+
+/// Returns the sound state version a host parameter tree was saved with, which the tree does not record:
+/// the version before the earliest added parameter it lacks, or the current version when it has them all.
+/// APVTS writes every parameter, so only a tree of an older version lacks one.
+/// It reads the tree as the host saved it, before sanitizeParameterState fills the missing parameters in.
+int parameterTreeSoundVersion(const SoundSchema& schema, const juce::ValueTree& state)
+{
+    int version = schema.soundStateVersion;
+    for (const auto& added : schema.addedParameters) {
+        if (!state.getChildWithProperty("id", juce::String(added.id)).isValid()) {
+            version = std::min(version, added.version - 1);
+        }
+    }
+    return version;
+}
+
+/// Applies the schema's migration of older sounds to a sanitized host parameter tree of an older version,
+/// so a restored project and a preset of the same age turn into the same current values.
+/// The children of a ValueTree are shared handles, so the writes reach the tree of the caller.
+void migrateParameterState(
+    const SoundSchema& schema,
+    const juce::ValueTree& state,
+    const juce::AudioProcessorValueTreeState& parameters,
+    const int version
+)
+{
+    if (version >= schema.soundStateVersion || schema.migrateOlderSound == nullptr) {
+        return;
+    }
+    auto sound = soundFromParameterTree(schema, state, parameters);
+    schema.migrateOlderSound(sound, version);
+    for (const auto& [parameterId, value] : sound) {
+        if (auto child = state.getChildWithProperty("id", parameterId); child.isValid()) {
+            child.setProperty("value", static_cast<double>(value), nullptr);
         }
     }
 }
@@ -574,7 +612,9 @@ void EditableProcessor::setStateInformation(const void* data, const int sizeInBy
     const auto restoredParameters = juce::ValueTree::fromXml(*xml);
     {
         const std::scoped_lock stateLock(stateInformationMutex);
+        const int savedVersion = parameterTreeSoundVersion(schema, restoredParameters);
         sanitizeParameterState(schema, restoredParameters, parameters);
+        migrateParameterState(schema, restoredParameters, parameters, savedVersion);
         const auto acceptedParameters = acceptedParameterState(restoredParameters, parameters);
         const auto restoredSound = soundFromParameterTree(schema, acceptedParameters, parameters);
         if (!comparison) {
