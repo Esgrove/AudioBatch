@@ -280,6 +280,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.h"
     "${PLUGIN_SHARED_DIR}/ui/SettingsControls.cpp"
     "${PLUGIN_SHARED_DIR}/ui/SettingsControls.h"
+    "${PLUGIN_SHARED_DIR}/ui/SoloButton.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/SoloButton.h"
     "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     "${PLUGIN_SHARED_DIR}/ui/Theme.h"
     "${PLUGIN_SHARED_DIR}/ui/ThemePreference.cpp"

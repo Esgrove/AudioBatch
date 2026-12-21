@@ -7,6 +7,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/SoloButton.h"
 #include "shared/ui/Theme.h"
 
 #include <algorithm>
@@ -34,12 +35,8 @@ constexpr int TEXT_BOX_HEIGHT {22};
 constexpr int LINK_WIDTH {60};
 /// Gap between the Solo button and the Link toggle, in pixels.
 constexpr int SOLO_GAP {6};
-/// Insets only Solo artwork to 16 logical units inside its unchanged 20-by-20 interaction bounds.
-constexpr int SOLO_ICON_INDENT {2};
 /// Gap separating the inline name, range, and heading buttons, in pixels.
 constexpr int HEADER_TEXT_GAP {8};
-/// How far the soloed headphone icon moves towards the strong text colour while the pointer is over the Solo button.
-constexpr float SOLO_HOVER_EMPHASIS {0.23F};
 /// Largest vertical gap between the range label and the first slider row, in pixels.
 /// The gap only takes height the slider rows do not need, so it is gone at the minimum strip height.
 constexpr int HEADER_SLIDER_GAP {16};
@@ -57,12 +54,6 @@ constexpr double WIDTH_WHEEL_STEP {0.01};
 constexpr double RECOVER_WHEEL_STEP_PERCENT {1.0};
 /// Change of the Pan slider per mouse wheel step, in percent.
 constexpr double PAN_WHEEL_STEP {1.0};
-/// Side of the square box the headphone icon of the Solo button is drawn in, in icon units.
-constexpr float HEADPHONE_BOX {24.0F};
-/// Thickness of the headband of the headphone icon, in icon units.
-constexpr float HEADBAND_THICKNESS {2.0F};
-/// Corner radius of the ear cups of the headphone icon, in icon units.
-constexpr float EAR_CUP_CORNER {1.5F};
 /// Height of the compact editable value row, in pixels.
 constexpr int COMPACT_VALUE_HEIGHT {24};
 /// Narrow inset leaves room for four compact values at the minimum 180-pixel column width.
@@ -89,44 +80,6 @@ int headingLabelWidth(juce::Label& label)
                std::ceil(juce::GlyphArrangement::getStringWidth(lookAndFeel.getLabelFont(label), label.getText()))
            )
         + lookAndFeel.getLabelBorderSize(label).getLeftAndRight();
-}
-
-/// Returns a headphone icon in a HEADPHONE_BOX square: a headband arc over two ear cups.
-juce::Path headphonePath()
-{
-    constexpr float centreX {HEADPHONE_BOX * 0.5F};
-    constexpr float bandCentreY {13.0F};
-    constexpr float bandRadius {8.0F};
-    constexpr float cupTop {12.5F};
-    constexpr float cupWidth {5.0F};
-    constexpr float cupHeight {8.5F};
-    juce::Path headband;
-    headband.addCentredArc(
-        centreX,
-        bandCentreY,
-        bandRadius,
-        bandRadius,
-        0.0F,
-        -juce::MathConstants<float>::halfPi,
-        juce::MathConstants<float>::halfPi,
-        true
-    );
-    juce::Path icon;
-    juce::PathStrokeType(HEADBAND_THICKNESS, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-        .createStrokedPath(icon, headband);
-    icon.addRoundedRectangle(centreX - bandRadius - 1.0F, cupTop, cupWidth, cupHeight, EAR_CUP_CORNER);
-    icon.addRoundedRectangle(centreX + bandRadius + 1.0F - cupWidth, cupTop, cupWidth, cupHeight, EAR_CUP_CORNER);
-    return icon;
-}
-
-/// Returns the headphone icon filled with a colour.
-/// Every state of the Solo button uses the same path, so the icon does not move between them.
-std::unique_ptr<juce::Drawable> headphoneIcon(const juce::Colour colour)
-{
-    auto icon = std::make_unique<juce::DrawablePath>();
-    icon->setPath(headphonePath());
-    icon->setFill(colour);
-    return icon;
 }
 
 /// Sets a parameter to a plain value, inside the gesture already open, or in a gesture of its own.
@@ -218,11 +171,7 @@ BandStrip::BandStrip(
     );
     addAndMakeVisible(linkButton);
 
-    updateSoloIcons();
-    soloButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
-    soloButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
-    soloButton.setEdgeIndent(SOLO_ICON_INDENT);
-    soloButton.setClickingTogglesState(true);
+    plugin_shared::configureSoloButton(soloButton);
     soloButton.setTooltip(
         "Solo: listen to this band only. Solo several bands to hear them together. Press S over a band to toggle it"
     );
@@ -415,7 +364,7 @@ void BandStrip::setRangeOnSecondRow(const bool secondRow)
 /// Draws the Solo icon again in the colours of the active theme.
 void BandStrip::lookAndFeelChanged()
 {
-    updateSoloIcons();
+    plugin_shared::setSoloButtonImages(soloButton);
 }
 
 /// Paints the rounded background of the strip.
@@ -513,20 +462,5 @@ void BandStrip::configureSlider(plugin_shared::ControlSlider& slider, juce::Labe
     label.setJustificationType(juce::Justification::bottomLeft);
     label.setBorderSize({});
     addAndMakeVisible(label);
-}
-
-/// Gives the Solo button its headphone icon in the active theme's colours:
-/// secondary text while off, the caution colour while soloed, and each emphasised under the pointer.
-void BandStrip::updateSoloIcons()
-{
-    const auto strong = plugin_shared::themeColour(plugin_shared::ColourRole::textStrong);
-    const auto soloed = plugin_shared::themeColour(plugin_shared::ColourRole::caution);
-    const auto offIcon = headphoneIcon(plugin_shared::themeColour(plugin_shared::ColourRole::textSecondary));
-    const auto offHoverIcon = headphoneIcon(strong);
-    const auto onIcon = headphoneIcon(soloed);
-    const auto onHoverIcon = headphoneIcon(soloed.interpolatedWith(strong, SOLO_HOVER_EMPHASIS));
-    soloButton.setImages(
-        offIcon.get(), offHoverIcon.get(), onIcon.get(), nullptr, onIcon.get(), onHoverIcon.get(), onHoverIcon.get()
-    );
 }
 }  // namespace esgrove::image_control
