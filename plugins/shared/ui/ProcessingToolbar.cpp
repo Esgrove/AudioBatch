@@ -48,8 +48,36 @@ void identifyControl(
     control.setWantsKeyboardFocus(true);
     control.setExplicitFocusOrder(focusOrder);
 }
-
 }  // namespace
+
+/// Draws the undo and redo arrows on the header buttons of an editor, in the strong text colour of the active theme.
+/// The redo arrow mirrors the undo arrow. Call it again after the theme changes.
+/// The caller names the buttons for assistive technology, so their identities do not depend on a font.
+void setHistoryButtonImages(juce::DrawableButton& undoButton, juce::DrawableButton& redoButton)
+{
+    constexpr float strokeWidth {1.5F};
+    constexpr juce::Point<float> arrowEnd {12.0F, 11.0F};
+    constexpr juce::Point<float> arrowCurveFirst {15.0F, 4.0F};
+    constexpr juce::Point<float> arrowCurveSecond {7.0F, 0.0F};
+    constexpr juce::Point<float> arrowTip {1.0F, 6.0F};
+    constexpr juce::Point<float> arrowHeadTop {1.0F, 2.0F};
+    constexpr juce::Point<float> arrowHeadRight {5.0F, 6.0F};
+    juce::Path arrowPath;
+    arrowPath.startNewSubPath(arrowEnd);
+    arrowPath.cubicTo(arrowCurveFirst, arrowCurveSecond, arrowTip);
+    arrowPath.startNewSubPath(arrowHeadTop);
+    arrowPath.lineTo(arrowTip);
+    arrowPath.lineTo(arrowHeadRight);
+    juce::DrawablePath arrow;
+    arrow.setPath(arrowPath);
+    arrow.setFill(juce::Colours::transparentBlack);
+    arrow.setStrokeFill(themeColour(ColourRole::textStrong));
+    arrow.setStrokeType(juce::PathStrokeType(strokeWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    undoButton.setImages(&arrow);
+    arrowPath.applyTransform(juce::AffineTransform::scale(-1.0F, 1.0F));
+    arrow.setPath(arrowPath);
+    redoButton.setImages(&arrow);
+}
 
 /// Keeps naming local to the selector rather than using a modal JUCE label editor.
 PresetNameSelector::PresetNameSelector()

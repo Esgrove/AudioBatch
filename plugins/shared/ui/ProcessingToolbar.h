@@ -1,4 +1,5 @@
-/// Declares the plugins' A/B and preset row, with history commands shared by the editor's header and shortcuts.
+/// Declares the plugins' A/B and preset row, with history commands shared by the editor's header and shortcuts,
+/// and the undo and redo arrows of the header buttons that run those commands.
 /// File operations run on a serialized worker. All controls, dialogs, and sound changes belong to the message thread.
 
 #pragma once
@@ -41,6 +42,8 @@ inline constexpr int PROCESSING_TOOLBAR_INLINE_MIN_WIDTH {
 inline constexpr int PROCESSING_TOOLBAR_MAX_WIDTH {
     PROCESSING_TOOLBAR_FIXED_WIDTH + PROCESSING_TOOLBAR_MAX_SELECTOR_WIDTH,
 };
+
+void setHistoryButtonImages(juce::DrawableButton& undoButton, juce::DrawableButton& redoButton);
 
 /// A processor-backed toolbar whose refresh is driven by the editor's existing VBlank callback.
 /// The processor outlives this component. Destruction joins only independent filesystem work, never a UI callback.

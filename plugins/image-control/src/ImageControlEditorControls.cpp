@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
 
@@ -20,7 +21,6 @@ namespace
 constexpr float CHEVRON_WIDTH {7.0F};
 constexpr float CHEVRON_HEIGHT {3.0F};
 constexpr float CHEVRON_STROKE_WIDTH {1.0F};
-constexpr float ICON_STROKE_WIDTH {1.5F};
 constexpr int CHEVRON_INSET {9};
 /// Maximum host parameter label length used for a local history action.
 constexpr int HISTORY_NAME_LENGTH {100};
@@ -117,29 +117,7 @@ void ImageControlEditor::configureHeaderIcons()
         control->setExplicitFocusOrder(focusOrder++);
     }
 
-    constexpr juce::Point<float> arrowEnd {12.0F, 11.0F};
-    constexpr juce::Point<float> arrowCurveFirst {15.0F, 4.0F};
-    constexpr juce::Point<float> arrowCurveSecond {7.0F, 0.0F};
-    constexpr juce::Point<float> arrowTip {1.0F, 6.0F};
-    constexpr juce::Point<float> arrowHeadTop {1.0F, 2.0F};
-    constexpr juce::Point<float> arrowHeadRight {5.0F, 6.0F};
-    juce::Path arrowPath;
-    arrowPath.startNewSubPath(arrowEnd);
-    arrowPath.cubicTo(arrowCurveFirst, arrowCurveSecond, arrowTip);
-    arrowPath.startNewSubPath(arrowHeadTop);
-    arrowPath.lineTo(arrowTip);
-    arrowPath.lineTo(arrowHeadRight);
-    juce::DrawablePath arrow;
-    arrow.setPath(arrowPath);
-    arrow.setFill(juce::Colours::transparentBlack);
-    arrow.setStrokeFill(plugin_shared::themeColour(plugin_shared::ColourRole::textStrong));
-    arrow.setStrokeType(
-        juce::PathStrokeType(ICON_STROKE_WIDTH, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-    );
-    undoButton.setImages(&arrow);
-    arrowPath.applyTransform(juce::AffineTransform::scale(-1.0F, 1.0F));
-    arrow.setPath(arrowPath);
-    redoButton.setImages(&arrow);
+    plugin_shared::setHistoryButtonImages(undoButton, redoButton);
 
     juce::Path chevronPath;
     chevronPath.startNewSubPath(0.0F, CHEVRON_HEIGHT);
