@@ -3,6 +3,7 @@
 /// and the recovery law, its limits, and its engagement in the processed signal.
 
 #include "dsp/MidSideStrip.h"
+#include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "shared/dsp/QuadratureAllpass.h"

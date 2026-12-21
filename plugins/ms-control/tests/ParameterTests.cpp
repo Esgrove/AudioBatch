@@ -59,22 +59,22 @@ std::vector<ExpectedParameter> expectedParameters()
     expected.push_back({.id = OUTPUT_GAIN_ID, .minimum = -24.0F, .maximum = 12.0F, .defaultValue = 0.0F});
     expected.push_back({.id = LISTEN_ID, .minimum = 0.0F, .maximum = 3.0F, .defaultValue = 0.0F});
     expected.push_back({.id = BYPASS_ID, .minimum = 0.0F, .maximum = 1.0F, .defaultValue = 0.0F});
-    expected.push_back(
-        {.id = PHASE_ID,
-         .minimum = 0.0F,
-         .maximum = 1.0F,
-         .defaultValue = 1.0F,
-         .automatable = false,
-         .versionHint = PHASE_PARAMETER_VERSION}
-    );
-    expected.push_back(
-        {.id = SLOPE_ID,
-         .minimum = 0.0F,
-         .maximum = 1.0F,
-         .defaultValue = 0.0F,
-         .automatable = false,
-         .versionHint = PHASE_PARAMETER_VERSION}
-    );
+    expected.push_back({
+        .id = PHASE_ID,
+        .minimum = 0.0F,
+        .maximum = 1.0F,
+        .defaultValue = 1.0F,
+        .automatable = false,
+        .versionHint = PHASE_PARAMETER_VERSION,
+    });
+    expected.push_back({
+        .id = SLOPE_ID,
+        .minimum = 0.0F,
+        .maximum = 1.0F,
+        .defaultValue = 0.0F,
+        .automatable = false,
+        .versionHint = PHASE_PARAMETER_VERSION,
+    });
     return expected;
 }
 

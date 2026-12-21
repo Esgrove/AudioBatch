@@ -2,7 +2,7 @@
 /// the exact neutral output in every layout, parameter values reaching the processing,
 /// identical real-time and offline automation, and bypass transitions.
 
-#include "dsp/MidSideStrip.h"
+#include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "shared/ParameterSupport.h"

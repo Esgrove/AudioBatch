@@ -147,7 +147,9 @@ TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
     }
     xml->setAttribute("version", 1);
     const auto parsed = plugin_shared::processingStateFromXml(schema, *xml, parameters);
-    ASSERT_TRUE(parsed.has_value());
+    if (!parsed.has_value()) {
+        FAIL() << "A version-one sound state without the phase mode and slope must load";
+    }
     EXPECT_TRUE(juce::exactlyEqual(parsed->at(PHASE_ID), 1.0F));
     EXPECT_TRUE(juce::exactlyEqual(parsed->at(SLOPE_ID), 0.0F));
     EXPECT_TRUE(juce::exactlyEqual(parsed->at(SIDE_ID), 3.0F));

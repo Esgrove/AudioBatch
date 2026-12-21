@@ -4,6 +4,7 @@
 /// block splits, glides, and RapidCheck properties of linearity, neutrality, the L/R mirror, and the swap.
 
 #include "dsp/MidSideStrip.h"
+#include "dsp/StripControls.h"
 #include "Parameters.h"
 #include "tests/TestSignals.h"
 

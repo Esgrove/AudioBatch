@@ -4,6 +4,7 @@
 /// recovery per band, trims that the band count leaves out, and continuous topology changes.
 
 #include "dsp/MidSideStrip.h"
+#include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
