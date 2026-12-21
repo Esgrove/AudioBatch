@@ -7,6 +7,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/MeterRange.h"
@@ -32,6 +33,7 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace esgrove::image_control::test
@@ -94,6 +96,42 @@ void renderMidOnly(ImageControlProcessor& processor)
         }
         processor.processBlock(block, midi);
     }
+}
+
+/// Expects the ticks of the rail's scale to start at the two meter tracks,
+/// the first and the last one to meet the straight part of the tracks inside their rounded ends,
+/// every number to centre on the ticks of its level,
+/// and the 0 dBFS ticks to be there for the meters' 0 dBFS lines while the range holds 0 dBFS.
+void expectRailTicksJoinTheTracks(
+    const plugin_shared::PeakMeterScale& scale,
+    const plugin_shared::PeakMeter& mid,
+    const plugin_shared::PeakMeter& side
+)
+{
+    const auto ticks = scale.ticks();
+    const auto scaleBounds = scale.getBoundsInParent();
+    const auto midTrack = (mid.trackBounds() + mid.getPosition().toFloat()).toNearestInt();
+    const auto sideTrack = (side.trackBounds() + side.getPosition().toFloat()).toNearestInt();
+    EXPECT_EQ(scaleBounds.getX(), midTrack.getRight());
+    EXPECT_EQ(scaleBounds.getRight(), sideTrack.getX());
+    const auto straightTop = static_cast<float>(midTrack.getY()) + plugin_shared::PEAK_TRACK_RADIUS;
+    const auto straightBottom = static_cast<float>(midTrack.getBottom()) - plugin_shared::PEAK_TRACK_RADIUS;
+    for (const auto& tick : ticks) {
+        EXPECT_TRUE(
+            juce::approximatelyEqual(tick.bounds.getX(), 0.0F)
+            || juce::approximatelyEqual(tick.bounds.getRight(), static_cast<float>(scale.getWidth()))
+        );
+        EXPECT_GE(static_cast<float>(scaleBounds.getY()) + tick.bounds.getY(), straightTop);
+        EXPECT_LE(static_cast<float>(scaleBounds.getY()) + tick.bounds.getBottom(), straightBottom);
+    }
+    for (const auto& number : scale.numbers()) {
+        const auto tick = std::ranges::find(ticks, number.decibels, &plugin_shared::ScaleTick::decibels);
+        ASSERT_NE(tick, ticks.end());
+        EXPECT_NEAR(number.bounds.getCentreY(), tick->bounds.getCentreY(), 0.01F)
+            << plugin_shared::peakScaleText(number.decibels);
+    }
+    const auto zeroTicks = std::ranges::count(ticks, 0.0F, &plugin_shared::ScaleTick::decibels);
+    EXPECT_EQ(zeroTicks, scale.meterRange().maxDb >= 0 ? 2 : 0);
 }
 }  // namespace
 
@@ -517,6 +555,85 @@ TEST(FullBandPanel, ControlsAndMetersHaveAccessibleNamesInEachState)
     EXPECT_FALSE(childWithTitle(editor, "Full band Mid peak, collapsed")->isVisible());
 }
 
+/// The meter range spans the straight part of the track, which continues past both ends by its rounded end,
+/// so the first and the last scale tick meet a straight edge of the bar.
+TEST(PeakMeter, LevelsSpanTheStraightPartOfTheTrack)
+{
+    for (const auto& [width, height] : {std::pair {240, 14}, std::pair {10, 160}}) {
+        plugin_shared::PeakMeter meter("Mid", plugin_shared::ColourRole::accent, false);
+        meter.setSize(width, height);
+        const auto track = meter.trackBounds();
+        const auto levels = meter.levelBounds();
+        EXPECT_GT(plugin_shared::PEAK_TRACK_RADIUS, 0.0F);
+        if (height > width) {
+            EXPECT_FLOAT_EQ(levels.getX(), track.getX());
+            EXPECT_FLOAT_EQ(levels.getWidth(), track.getWidth());
+            EXPECT_FLOAT_EQ(levels.getY(), track.getY() + plugin_shared::PEAK_TRACK_RADIUS);
+            EXPECT_FLOAT_EQ(levels.getBottom(), track.getBottom() - plugin_shared::PEAK_TRACK_RADIUS);
+        } else {
+            EXPECT_FLOAT_EQ(levels.getY(), track.getY());
+            EXPECT_FLOAT_EQ(levels.getHeight(), track.getHeight());
+            EXPECT_FLOAT_EQ(levels.getX(), track.getX() + plugin_shared::PEAK_TRACK_RADIUS);
+            EXPECT_FLOAT_EQ(levels.getRight(), track.getRight() - plugin_shared::PEAK_TRACK_RADIUS);
+        }
+    }
+}
+
+/// A horizontal scale placed around level bounds spans exactly them with its ticks,
+/// and keeps room past both ends, so every number centres under its tick, the first and the last one included.
+TEST(PeakMeterScale, HorizontalNumbersCentreUnderTheirTicks)
+{
+    plugin_shared::PeakMeterScale scale;
+    const juce::Rectangle<int> levels(40, 20, 300, 14);
+    scale.setBoundsAroundLevels(levels);
+    EXPECT_EQ((scale.levelBounds() + scale.getPosition().toFloat()).toNearestInt(), levels);
+    for (const int minDb : plugin_shared::METER_MIN_DB_CHOICES) {
+        for (const int maxDb : plugin_shared::METER_MAX_DB_CHOICES) {
+            if (maxDb - minDb < plugin_shared::MIN_METER_SPAN_DB) {
+                continue;
+            }
+            SCOPED_TRACE(juce::String(minDb) + " to " + juce::String(maxDb));
+            scale.setMeterRange({.minDb = minDb, .maxDb = maxDb});
+            const auto ticks = scale.ticks();
+            const auto numbers = scale.numbers();
+            ASSERT_FALSE(ticks.empty());
+            EXPECT_FLOAT_EQ(ticks.front().bounds.getX(), scale.levelBounds().getX());
+            EXPECT_FLOAT_EQ(ticks.back().bounds.getRight(), scale.levelBounds().getRight());
+            EXPECT_TRUE(
+                std::ranges::contains(numbers, static_cast<float>(minDb), &plugin_shared::ScaleNumber::decibels)
+            );
+            EXPECT_TRUE(
+                std::ranges::contains(numbers, static_cast<float>(maxDb), &plugin_shared::ScaleNumber::decibels)
+            );
+            for (const auto& number : numbers) {
+                const auto tick = std::ranges::find(ticks, number.decibels, &plugin_shared::ScaleTick::decibels);
+                ASSERT_NE(tick, ticks.end());
+                EXPECT_NEAR(number.bounds.getCentreX(), tick->bounds.getCentreX(), 0.01F)
+                    << plugin_shared::peakScaleText(number.decibels);
+                EXPECT_TRUE(scale.getLocalBounds().toFloat().contains(number.bounds));
+            }
+        }
+    }
+}
+
+/// Only the 0 dBFS tick takes the colour of the meters' 0 dBFS line,
+/// which is stronger than the other ticks in both themes.
+TEST(PeakMeterScale, ZeroTickContinuesTheZeroLineInItsColour)
+{
+    EXPECT_EQ(plugin_shared::peakScaleTickRole(0.0F), plugin_shared::PEAK_ZERO_LINE_ROLE);
+    for (const float decibels : {-48.0F, -6.0F, 6.0F, 12.0F}) {
+        EXPECT_EQ(plugin_shared::peakScaleTickRole(decibels), plugin_shared::ColourRole::muted) << decibels;
+    }
+    for (const auto theme : {plugin_shared::Theme::dark, plugin_shared::Theme::light}) {
+        const auto& palette = plugin_shared::paletteOf(theme);
+        const auto zeroLine = plugin_shared::paletteColour(palette, plugin_shared::PEAK_ZERO_LINE_ROLE);
+        EXPECT_GT(
+            plugin_shared::test::contrastRatio(zeroLine, palette.control),
+            plugin_shared::test::contrastRatio(palette.muted, palette.control)
+        );
+    }
+}
+
 TEST(FullBandPanel, MeterCaptionsColoursAndScalesLineUpInEachState)
 {
     ImageControlProcessor processor;
@@ -545,21 +662,28 @@ TEST(FullBandPanel, MeterCaptionsColoursAndScalesLineUpInEachState)
         EXPECT_TRUE(scale->isVisible());
         const auto midTrack = (mid->trackBounds() + mid->getBoundsInParent().getPosition().toFloat()).toNearestInt();
         const auto sideTrack = (side->trackBounds() + side->getBoundsInParent().getPosition().toFloat()).toNearestInt();
+        const auto midLevels = (mid->levelBounds() + mid->getBoundsInParent().getPosition().toFloat()).toNearestInt();
+        const auto sideLevels
+            = (side->levelBounds() + side->getBoundsInParent().getPosition().toFloat()).toNearestInt();
         const auto scaleBounds = scale->getBoundsInParent();
+        const auto scaleLevels = (scale->levelBounds() + scaleBounds.getPosition().toFloat()).toNearestInt();
+        EXPECT_TRUE(midTrack.contains(midLevels));
+        EXPECT_TRUE(scaleBounds.contains(scaleLevels));
         if (open) {
-            // The scale sits under both horizontal tracks and spans exactly their length.
-            EXPECT_EQ(midTrack.getX(), sideTrack.getX());
-            EXPECT_EQ(midTrack.getRight(), sideTrack.getRight());
-            EXPECT_EQ(scaleBounds.getX(), sideTrack.getX());
-            EXPECT_EQ(scaleBounds.getRight(), sideTrack.getRight());
+            // The scale sits under both horizontal tracks and spans exactly the meter range on them.
+            EXPECT_EQ(midLevels.getX(), sideLevels.getX());
+            EXPECT_EQ(midLevels.getRight(), sideLevels.getRight());
+            EXPECT_EQ(scaleLevels.getX(), sideLevels.getX());
+            EXPECT_EQ(scaleLevels.getRight(), sideLevels.getRight());
             EXPECT_GE(scaleBounds.getY(), sideTrack.getBottom());
         } else {
-            // The scale stands between both vertical tracks and spans exactly their height.
-            EXPECT_EQ(midTrack.getY(), sideTrack.getY());
-            EXPECT_EQ(scaleBounds.getY(), midTrack.getY());
-            EXPECT_EQ(scaleBounds.getBottom(), midTrack.getBottom());
-            EXPECT_GE(scaleBounds.getX(), midTrack.getRight());
-            EXPECT_LE(scaleBounds.getRight(), sideTrack.getX());
+            // The scale stands between both vertical tracks, touches them,
+            // and spans exactly the meter range on them.
+            EXPECT_EQ(midLevels.getY(), sideLevels.getY());
+            EXPECT_EQ(scaleLevels.getY(), midLevels.getY());
+            EXPECT_EQ(scaleLevels.getBottom(), midLevels.getBottom());
+            EXPECT_EQ(scaleBounds.getX(), midTrack.getRight());
+            EXPECT_EQ(scaleBounds.getRight(), sideTrack.getX());
             EXPECT_LE(side->getBoundsInParent().getRight(), FULL_BAND_RAIL_WIDTH);
         }
         EXPECT_TRUE(std::ranges::contains(scale->labelledDecibels(), 0.0F));
@@ -602,19 +726,16 @@ TEST(FullBandPanel, RailScaleNumbersFitBetweenTheMetersClearOfTheTicks)
                     EXPECT_TRUE(local.contains(number.bounds)) << text;
                     EXPECT_LE(juce::GlyphArrangement::getStringWidth(font, text), number.bounds.getWidth()) << text;
                     for (const auto& tick : ticks) {
-                        EXPECT_FALSE(tick.intersects(number.bounds)) << text;
+                        EXPECT_FALSE(tick.bounds.intersects(number.bounds)) << text;
                     }
                 }
                 for (const auto& tick : ticks) {
-                    EXPECT_TRUE(local.contains(tick));
+                    EXPECT_TRUE(local.contains(tick.bounds));
                 }
                 // The column is wide enough that every level keeps its tick on both sides of the numbers.
                 const int levels = (maxDb - minDb) / plugin_shared::PEAK_SCALE_TICK_DB + 1;
                 EXPECT_EQ(std::ssize(ticks), levels * 2);
-                // The scale stays between the meters, and the rail keeps both meters.
-                const auto scaleBounds = scale->getBoundsInParent();
-                EXPECT_GE(scaleBounds.getX(), mid->getBoundsInParent().getRight());
-                EXPECT_LE(scaleBounds.getRight(), side->getBoundsInParent().getX());
+                expectRailTicksJoinTheTracks(*scale, *mid, *side);
                 EXPECT_LE(side->getBoundsInParent().getRight(), FULL_BAND_RAIL_WIDTH);
             }
         }

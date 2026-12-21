@@ -52,6 +52,16 @@ private:
     const PeakMeter& meter;
 };
 
+/// Where a peak meter draws, in its own coordinates.
+struct MeterGeometry {
+    /// The whole track of the bar, with its rounded ends.
+    juce::Rectangle<float> track;
+    /// The straight part of the track, which spans the meter range.
+    juce::Rectangle<float> levels;
+    /// Whether the bar runs upward instead of to the right.
+    bool vertical {false};
+};
+
 /// Thickness of a peak meter bar, in pixels.
 constexpr float TRACK_THICKNESS {6.0F};
 /// Thickness of the peak-hold marker, in pixels.
@@ -71,6 +81,13 @@ constexpr float READOUT_WIDTH {58.0F};
 constexpr float READOUT_GAP {4.0F};
 /// Length of a scale tick, in pixels.
 constexpr float SCALE_TICK_LENGTH {3.0F};
+/// Thickness of a scale tick, in pixels.
+constexpr float SCALE_TICK_THICKNESS {1.0F};
+/// Room a vertical scale keeps past each end of its level bounds, in pixels: half the height of a number.
+constexpr int VERTICAL_SCALE_END_ROOM {5};
+/// Room a horizontal scale keeps past each end of its level bounds, in pixels:
+/// half the width of the widest number, such as -60.
+constexpr int HORIZONTAL_SCALE_END_ROOM {9};
 /// Space kept between a scale number and a tick, in pixels.
 constexpr float SCALE_NUMBER_CLEARANCE {1.0F};
 /// Space kept between two scale numbers, in pixels.
@@ -98,7 +115,125 @@ float release(const float level, const double ratePerSecond, const double second
     return result < static_cast<float>(minDb) && !std::isfinite(floor) ? -std::numeric_limits<float>::infinity()
                                                                        : result;
 }
+
+/// Returns where a proportion of the meter range lies along the long axis, in the coordinates of the meter.
+/// Positions come from the level bounds, the straight part of the track.
+float levelPosition(const MeterGeometry& geometry, const float proportion)
+{
+    const auto& levels = geometry.levels;
+    return geometry.vertical ? levels.getBottom() - levels.getHeight() * proportion
+                             : levels.getX() + levels.getWidth() * proportion;
+}
+
+/// Returns the part of the track between two positions along the long axis, across its whole thickness.
+/// The first position is the one nearer the start of the track, its bottom or its left end.
+juce::Rectangle<float> trackSpan(const MeterGeometry& geometry, const float nearStart, const float nearEnd)
+{
+    return geometry.vertical ? geometry.track.withTop(nearEnd).withBottom(nearStart)
+                             : geometry.track.withLeft(nearStart).withRight(nearEnd);
+}
+
+/// Paints the bar of a level from the start of the track, in the bar colour up to 0 dBFS and the alert colour above.
+/// A level below the range paints nothing.
+/// The bar starts inside the rounded end of the track and fills the other rounded end only above the top of the range,
+/// so the track's shape clips it.
+void paintBar(
+    juce::Graphics& graphics,
+    const MeterGeometry& geometry,
+    const MeterRange range,
+    const float level,
+    const juce::Colour barColour
+)
+{
+    if (!std::isfinite(level) || level < static_cast<float>(range.minDb)) {
+        return;
+    }
+    const juce::Graphics::ScopedSaveState clipped(graphics);
+    juce::Path shape;
+    shape.addRoundedRectangle(geometry.track, PEAK_TRACK_RADIUS);
+    graphics.reduceClipRegion(shape);
+    const auto& track = geometry.track;
+    const float start = geometry.vertical ? track.getBottom() : track.getX();
+    const float trackEnd = geometry.vertical ? track.getY() : track.getRight();
+    const float end = level > static_cast<float>(range.maxDb)
+        ? trackEnd
+        : levelPosition(geometry, peakMeterProportion(level, range));
+    const float zero = levelPosition(geometry, peakMeterProportion(0.0F, range));
+    graphics.setColour(barColour);
+    graphics.fillRect(trackSpan(geometry, start, level > 0.0F ? zero : end));
+    if (level > 0.0F) {
+        graphics.setColour(juce::Colour(activePalette().alert));
+        graphics.fillRect(trackSpan(geometry, zero, end));
+    }
+}
+
+/// Paints the peak-hold marker of a held level across the track, inside the level bounds,
+/// in a brighter shade of the bar colour, or in the alert colour above 0 dBFS.
+/// A level below the range paints nothing.
+void paintHoldMarker(
+    juce::Graphics& graphics,
+    const MeterGeometry& geometry,
+    const MeterRange range,
+    const float holdLevel,
+    const juce::Colour barColour
+)
+{
+    if (!std::isfinite(holdLevel) || holdLevel < static_cast<float>(range.minDb)) {
+        return;
+    }
+    const float held = levelPosition(geometry, peakMeterProportion(holdLevel, range));
+    const auto& track = geometry.track;
+    graphics.setColour(
+        holdLevel > 0.0F ? juce::Colour(activePalette().alert)
+                         : barColour.interpolatedWith(juce::Colour(activePalette().textStrong), HOLD_MARKER_EMPHASIS)
+    );
+    if (geometry.vertical) {
+        const float top = std::min(held, geometry.levels.getBottom() - HOLD_MARKER_THICKNESS);
+        graphics.fillRect(track.getX(), top, track.getWidth(), HOLD_MARKER_THICKNESS);
+    } else {
+        const float left = std::min(held, geometry.levels.getRight() - HOLD_MARKER_THICKNESS);
+        graphics.fillRect(left, track.getY(), HOLD_MARKER_THICKNESS, track.getHeight());
+    }
+}
+
+/// Paints the 0 dBFS line across the track while the range holds it,
+/// inside the level bounds at the top of the range. The scale continues it with a tick of the same colour.
+void paintZeroLine(juce::Graphics& graphics, const MeterGeometry& geometry, const MeterRange range)
+{
+    if (range.maxDb < 0) {
+        return;
+    }
+    const float zero = levelPosition(geometry, peakMeterProportion(0.0F, range));
+    const auto& track = geometry.track;
+    graphics.setColour(juce::Colour(paletteColour(activePalette(), PEAK_ZERO_LINE_ROLE)));
+    if (geometry.vertical) {
+        graphics.fillRect(track.getX(), std::max(geometry.levels.getY(), zero), track.getWidth(), SCALE_TICK_THICKNESS);
+    } else {
+        graphics.fillRect(
+            std::min(geometry.levels.getRight() - SCALE_TICK_THICKNESS, zero),
+            track.getY(),
+            SCALE_TICK_THICKNESS,
+            track.getHeight()
+        );
+    }
+}
+
+/// Returns where the tick of a proportion of the range starts along the long axis of level bounds,
+/// with the whole tick inside them at the top of the range.
+float tickStart(const juce::Rectangle<float>& levels, const bool vertical, const float proportion)
+{
+    return vertical
+        ? std::min(levels.getBottom() - SCALE_TICK_THICKNESS, levels.getBottom() - levels.getHeight() * proportion)
+        : std::min(levels.getRight() - SCALE_TICK_THICKNESS, levels.getX() + levels.getWidth() * proportion);
+}
 }  // namespace
+
+/// Returns the colour role of a scale tick: the role of the meters' 0 dBFS lines at 0 dBFS,
+/// so the tick continues the line across the scale, and the muted role elsewhere.
+ColourRole peakScaleTickRole(const float decibels) noexcept
+{
+    return juce::approximatelyEqual(decibels, 0.0F) ? PEAK_ZERO_LINE_ROLE : ColourRole::muted;
+}
 
 /// Returns the font of the scale numbers.
 juce::Font peakScaleFont()
@@ -158,8 +293,18 @@ juce::Colour PeakMeter::colour() const
     return juce::Colour(paletteColour(activePalette(), barRole));
 }
 
-/// Returns the bar's track in local coordinates: after the caption, and before the readout of a horizontal meter.
-/// The panel lines the scale up with it.
+/// Returns the part of the track that spans the meter range, in local coordinates:
+/// the track without the rounded end it continues with past each end of the range.
+/// The panel lines the scale up with it, so the first and the last tick meet a straight edge of the bar.
+juce::Rectangle<float> PeakMeter::levelBounds() const
+{
+    const auto track = trackBounds();
+    return track.getHeight() > track.getWidth() ? track.reduced(0.0F, PEAK_TRACK_RADIUS)
+                                                : track.reduced(PEAK_TRACK_RADIUS, 0.0F);
+}
+
+/// Returns the bar's whole track in local coordinates, with its rounded ends:
+/// after the caption, and before the readout of a horizontal meter.
 juce::Rectangle<float> PeakMeter::trackBounds() const
 {
     auto area = getLocalBounds().toFloat();
@@ -301,15 +446,18 @@ void PeakMeter::mouseDown(const juce::MouseEvent& event)
 }
 
 /// Paints the caption, the track, the bar in the meter's colour with its part above 0 dBFS in the alert colour,
-/// the peak-hold marker, the 0 dBFS tick, and the readout.
+/// the peak-hold marker, the 0 dBFS line, and the readout.
 void PeakMeter::paint(juce::Graphics& graphics)
 {
     const auto bounds = getLocalBounds().toFloat();
-    const bool vertical = bounds.getHeight() > bounds.getWidth();
-    const auto track = trackBounds();
+    const MeterGeometry geometry {
+        .track = trackBounds(),
+        .levels = levelBounds(),
+        .vertical = bounds.getHeight() > bounds.getWidth(),
+    };
     graphics.setFont(semiboldTextFont(CAPTION_FONT_HEIGHT));
     graphics.setColour(colour());
-    if (vertical) {
+    if (geometry.vertical) {
         graphics.drawText(shortCaption, bounds.withHeight(CAPTION_HEIGHT), juce::Justification::centred, false);
     } else {
         graphics.drawText(shortCaption, bounds.withWidth(CAPTION_WIDTH), juce::Justification::centredLeft, false);
@@ -324,59 +472,11 @@ void PeakMeter::paint(juce::Graphics& graphics)
             juce::Justification::centredRight
         );
     }
-
     graphics.setColour(juce::Colour(activePalette().control));
-    graphics.fillRoundedRectangle(track, corner_radius::CONTROL * 0.5F);
-    const auto span = [&track, vertical](const float start, const float end) {
-        return vertical
-            ? track.withTrimmedTop(track.getHeight() * (1.0F - end)).withTrimmedBottom(track.getHeight() * start)
-            : track.withTrimmedLeft(track.getWidth() * start).withTrimmedRight(track.getWidth() * (1.0F - end));
-    };
-    const float zero = peakMeterProportion(0.0F, range);
-    const float filled = std::isfinite(level) ? peakMeterProportion(level, range) : 0.0F;
-    if (filled > 0.0F) {
-        graphics.setColour(colour());
-        graphics.fillRect(span(0.0F, std::min(filled, zero)));
-        if (filled > zero) {
-            graphics.setColour(juce::Colour(activePalette().alert));
-            graphics.fillRect(span(zero, filled));
-        }
-    }
-    if (std::isfinite(holdLevel) && holdLevel >= static_cast<float>(range.minDb)) {
-        const float held = peakMeterProportion(holdLevel, range);
-        graphics.setColour(
-            holdLevel > 0.0F ? juce::Colour(activePalette().alert)
-                             : colour().interpolatedWith(juce::Colour(activePalette().textStrong), HOLD_MARKER_EMPHASIS)
-        );
-        if (vertical) {
-            const float y = track.getBottom() - track.getHeight() * held;
-            graphics.fillRect(
-                track.getX(),
-                std::min(y, track.getBottom() - HOLD_MARKER_THICKNESS),
-                track.getWidth(),
-                HOLD_MARKER_THICKNESS
-            );
-        } else {
-            const float x = track.getX() + track.getWidth() * held;
-            graphics.fillRect(
-                std::min(x, track.getRight() - HOLD_MARKER_THICKNESS),
-                track.getY(),
-                HOLD_MARKER_THICKNESS,
-                track.getHeight()
-            );
-        }
-    }
-    // The 0 dBFS line shows only while the range holds it, and stays inside the track at the top of the range.
-    if (range.maxDb >= 0) {
-        graphics.setColour(juce::Colour(activePalette().textSecondary));
-        if (vertical) {
-            const float y = std::max(track.getY(), track.getBottom() - track.getHeight() * zero);
-            graphics.fillRect(track.getX(), y, track.getWidth(), 1.0F);
-        } else {
-            const float x = std::min(track.getRight() - 1.0F, track.getX() + track.getWidth() * zero);
-            graphics.fillRect(x, track.getY(), 1.0F, track.getHeight());
-        }
-    }
+    graphics.fillRoundedRectangle(geometry.track, PEAK_TRACK_RADIUS);
+    paintBar(graphics, geometry, range, level, colour());
+    paintHoldMarker(graphics, geometry, range, holdLevel, colour());
+    paintZeroLine(graphics, geometry, range);
 }
 
 /// Repaints when the drawn bar, the marker, or the readout changed,
@@ -422,27 +522,38 @@ std::vector<float> PeakMeterScale::labelledDecibels() const
     return labels;
 }
 
+/// Returns the part of the scale that spans the meter range, in local coordinates:
+/// the scale without the room it keeps past each end along its long axis.
+juce::Rectangle<float> PeakMeterScale::levelBounds() const
+{
+    const auto bounds = getLocalBounds().toFloat();
+    return bounds.getHeight() > bounds.getWidth() ? bounds.reduced(0.0F, static_cast<float>(VERTICAL_SCALE_END_ROOM))
+                                                  : bounds.reduced(static_cast<float>(HORIZONTAL_SCALE_END_ROOM), 0.0F);
+}
+
 /// Returns the numbers the scale draws at the current size and where, in peakScaleLabelPriority order.
 /// A number is left out when it would overlap one already placed or run past the scale's ends.
 /// A horizontal scale puts each number below its tick, as wide as its text.
-/// A vertical scale centres each number between the meters, on its level.
+/// A vertical scale centres each number between the meters.
+/// Both centre a number on its tick, which the room past the ends of the level bounds allows at the ends too.
 std::vector<ScaleNumber> PeakMeterScale::numbers() const
 {
     const auto bounds = getLocalBounds().toFloat();
+    const auto levels = levelBounds();
     const bool vertical = bounds.getHeight() > bounds.getWidth();
     const float length = vertical ? bounds.getHeight() : bounds.getWidth();
     const auto font = peakScaleFont();
     std::vector<ScaleNumber> placed;
     for (const int level : peakScaleLabelPriority(range)) {
         const auto decibels = static_cast<float>(level);
-        const float proportion = peakMeterProportion(decibels, range);
         const float textWidth = juce::GlyphArrangement::getStringWidth(font, peakScaleText(decibels));
         const float size = vertical ? font.getHeight() : textWidth;
         if (size > length) {
             continue;
         }
-        const float position = length * (vertical ? 1.0F - proportion : proportion);
-        const float start = std::clamp(position - size * 0.5F, 0.0F, length - size);
+        const float tick = tickStart(levels, vertical, peakMeterProportion(decibels, range));
+        const float centre = tick + SCALE_TICK_THICKNESS * 0.5F - (vertical ? bounds.getY() : bounds.getX());
+        const float start = std::clamp(centre - size * 0.5F, 0.0F, length - size);
         const auto area = vertical
             ? juce::Rectangle<float>(bounds.getCentreX() - textWidth * 0.5F, bounds.getY() + start, textWidth, size)
             : juce::Rectangle<float>(
@@ -466,31 +577,48 @@ std::vector<ScaleNumber> PeakMeterScale::numbers() const
 /// Returns the ticks the scale draws at the current size, one or two for every PEAK_SCALE_TICK_DB of the range,
 /// except those that would touch a number.
 /// Horizontal ticks hang from the top edge, above the numbers.
-/// Vertical ticks point in from both edges toward the meters on each side.
-std::vector<juce::Rectangle<float>> PeakMeterScale::ticks() const
+/// Vertical ticks start at both edges, where the meter tracks stand, and point in toward the numbers.
+std::vector<ScaleTick> PeakMeterScale::ticks() const
 {
     const auto bounds = getLocalBounds().toFloat();
+    const auto levels = levelBounds();
     const bool vertical = bounds.getHeight() > bounds.getWidth();
-    std::vector<juce::Rectangle<float>> marks;
+    std::vector<ScaleTick> marks;
     for (int level = range.minDb; level <= range.maxDb; level += PEAK_SCALE_TICK_DB) {
-        const float proportion = peakMeterProportion(static_cast<float>(level), range);
+        const auto decibels = static_cast<float>(level);
+        const float start = tickStart(levels, vertical, peakMeterProportion(decibels, range));
         if (vertical) {
-            const float y = std::min(bounds.getBottom() - 1.0F, bounds.getBottom() - bounds.getHeight() * proportion);
-            marks.emplace_back(bounds.getX(), y, SCALE_TICK_LENGTH, 1.0F);
-            marks.emplace_back(bounds.getRight() - SCALE_TICK_LENGTH, y, SCALE_TICK_LENGTH, 1.0F);
+            marks.push_back(
+                {.bounds = {bounds.getX(), start, SCALE_TICK_LENGTH, SCALE_TICK_THICKNESS}, .decibels = decibels}
+            );
+            marks.push_back({
+                .bounds = {bounds.getRight() - SCALE_TICK_LENGTH, start, SCALE_TICK_LENGTH, SCALE_TICK_THICKNESS},
+                .decibels = decibels,
+            });
         } else {
-            const float x = std::min(bounds.getRight() - 1.0F, bounds.getX() + bounds.getWidth() * proportion);
-            marks.emplace_back(x, bounds.getY(), 1.0F, SCALE_TICK_LENGTH);
+            marks.push_back(
+                {.bounds = {start, bounds.getY(), SCALE_TICK_THICKNESS, SCALE_TICK_LENGTH}, .decibels = decibels}
+            );
         }
     }
     // A tick that would touch a number gives way to it, so a narrow scale stays readable.
     const auto placed = numbers();
-    std::erase_if(marks, [&placed](const juce::Rectangle<float>& mark) {
+    std::erase_if(marks, [&placed](const ScaleTick& mark) {
         return std::ranges::any_of(placed, [&mark](const ScaleNumber& number) {
-            return mark.intersects(number.bounds.expanded(SCALE_NUMBER_CLEARANCE));
+            return mark.bounds.intersects(number.bounds.expanded(SCALE_NUMBER_CLEARANCE));
         });
     });
     return marks;
+}
+
+/// Places the scale so that its level bounds are the given bounds in its parent,
+/// the level bounds of the meters it stands beside, with its room past both ends along the long axis.
+void PeakMeterScale::setBoundsAroundLevels(const juce::Rectangle<int> levels)
+{
+    setBounds(
+        levels.getHeight() > levels.getWidth() ? levels.expanded(0, VERTICAL_SCALE_END_ROOM)
+                                               : levels.expanded(HORIZONTAL_SCALE_END_ROOM, 0)
+    );
 }
 
 /// Shows the levels between the ends of a range.
@@ -502,12 +630,13 @@ void PeakMeterScale::setMeterRange(const MeterRange newRange)
     }
 }
 
-/// Paints the ticks along the long axis and the numbers that fit.
+/// Paints the ticks along the long axis, the 0 dBFS ticks in the colour of the meters' 0 dBFS lines,
+/// and the numbers that fit.
 void PeakMeterScale::paint(juce::Graphics& graphics)
 {
-    graphics.setColour(juce::Colour(activePalette().muted));
     for (const auto& tick : ticks()) {
-        graphics.fillRect(tick);
+        graphics.setColour(juce::Colour(paletteColour(activePalette(), peakScaleTickRole(tick.decibels))));
+        graphics.fillRect(tick.bounds);
     }
     graphics.setFont(peakScaleFont());
     graphics.setColour(juce::Colour(activePalette().textSecondary));

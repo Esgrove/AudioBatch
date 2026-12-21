@@ -758,7 +758,11 @@ The panel shows its correlation meter and full-band history lane only while the 
 a bar with instant attack and a 24 dB/s release, a peak-hold marker with a 1 s hold and a 12 dB/s release,
 and a held-peak readout that a click resets.
 Its accessibility value changes only with the readout or silence, not with every frame of the falling bar.
-`PeakMeterScale` spans exactly the meter tracks, with a tick every 6 dB and the numbers that fit without overlapping.
+The meter range spans the straight part of a track, which continues past both ends with its rounded end.
+`PeakMeterScale` spans exactly that part of the tracks, with a tick every 6 dB
+and the numbers that fit without overlapping, each centred on its tick.
+In the rail its ticks reach from the two tracks toward the numbers between them,
+and the 0 dBFS ticks continue the meters' 0 dBFS lines in their stronger colour.
 Compact layout and row visibility preserve the saved expanded editor height.
 `DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
 A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.

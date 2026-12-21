@@ -408,8 +408,8 @@ void FullBandPanel::layOutPanel()
     midMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));
     area.removeFromTop(METER_GAP);
     sideMeter.setBounds(area.removeFromTop(METER_ROW_HEIGHT));
-    const auto track = sideMeter.trackBounds().toNearestInt() + sideMeter.getPosition();
-    meterScale.setBounds(track.getX(), area.getY(), track.getWidth(), SCALE_HEIGHT);
+    const auto levels = sideMeter.levelBounds().toNearestInt() + sideMeter.getPosition();
+    meterScale.setBoundsAroundLevels({levels.getX(), area.getY(), levels.getWidth(), SCALE_HEIGHT});
     area.removeFromTop(SCALE_HEIGHT);
     area.removeFromTop(ROW_GAP);
     const bool correlationFits = area.getHeight() >= BAND_CORRELATION_HEIGHT;
@@ -422,7 +422,7 @@ void FullBandPanel::layOutPanel()
 
 /// Lays out the rail:
 /// the chevron at the top, then the captioned Mid and Side meters with the numbered scale between them,
-/// spanning exactly their tracks.
+/// reaching from one track to the other and spanning exactly the meter range on them.
 void FullBandPanel::layOutRail()
 {
     auto area = getLocalBounds().reduced(0, MARGIN / 2);
@@ -432,8 +432,14 @@ void FullBandPanel::layOutRail()
     auto meters = area.withSizeKeepingCentre(RAIL_METER_WIDTH * 2 + RAIL_SCALE_WIDTH, area.getHeight());
     railMidMeter.setBounds(meters.removeFromLeft(RAIL_METER_WIDTH));
     railSideMeter.setBounds(meters.removeFromRight(RAIL_METER_WIDTH));
-    const auto track = railMidMeter.trackBounds().toNearestInt() + railMidMeter.getPosition();
-    railScale.setBounds(meters.getX(), track.getY(), meters.getWidth(), track.getHeight());
+    // The scale reaches from one track to the other, so its ticks touch the bars,
+    // and spans the level bounds, the straight part of the tracks.
+    const auto midTrack = railMidMeter.trackBounds().toNearestInt() + railMidMeter.getPosition();
+    const auto sideTrack = railSideMeter.trackBounds().toNearestInt() + railSideMeter.getPosition();
+    const auto levels = railMidMeter.levelBounds().toNearestInt() + railMidMeter.getPosition();
+    railScale.setBoundsAroundLevels(
+        {midTrack.getRight(), levels.getY(), sideTrack.getX() - midTrack.getRight(), levels.getHeight()}
+    );
 }
 
 /// Points the chevron toward the action it performs, in the resting and hovered colours of the active theme.
