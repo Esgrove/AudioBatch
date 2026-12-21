@@ -817,7 +817,10 @@ void MSControlEditor::updateBands()
 
 /// Dims the controls that have no effect in the current bus layout or settings.
 /// Mono to mono keeps only Mid, the band Mid trims, Output, and Invert L, which inverts the channel.
-/// Mono to stereo has no Side, so Side, Width, Recover, Swap, and the band Side and Width trims have no effect.
+/// Mono to stereo copies the input into both channels, so Swap has no effect.
+/// With both or neither channel inverted the signal has no Side, so Side, Width, Recover,
+/// and the band Side and Width trims have no effect.
+/// With one channel inverted it has no Mid, so Mid and the band Mid trims have no effect instead.
 /// Recover also has no effect while every shown band's Width, the global Width times its trim, is at or above 1.
 /// Slope only shapes the minimum-phase crossovers, so it has no effect in linear-phase mode or with one band.
 void MSControlEditor::updateDimming()
@@ -825,6 +828,10 @@ void MSControlEditor::updateDimming()
     const bool monoInput = msControlProcessor.getMainBusNumInputChannels() == 1;
     const bool monoOutput = msControlProcessor.getMainBusNumOutputChannels() == 1;
     const auto& parameters = msControlProcessor.getParameters();
+    const bool oneInverted = (parameters.getRawParameterValue(INVERT_LEFT_ID)->load() >= 0.5F)
+        != (parameters.getRawParameterValue(INVERT_RIGHT_ID)->load() >= 0.5F);
+    const bool noSide = monoInput && (monoOutput || !oneInverted);
+    const bool noMid = monoInput && !monoOutput && oneInverted;
     const float globalWidth = parameters.getRawParameterValue(WIDTH_ID)->load();
     const int count = parameterBandCount();
     bool recoveryPossible = false;
@@ -833,26 +840,29 @@ void MSControlEditor::updateDimming()
         recoveryPossible = recoveryPossible || globalWidth * trim < 1.0F;
     }
     for (juce::Component* control :
-         std::array<juce::Component*, 5> {
+         std::array<juce::Component*, 4> {
              &side.caption,
              &side.control.slider,
              &width.caption,
              &width.control.slider,
-             &swap.button,
          })
     {
-        setDimmed(*control, monoInput);
+        setDimmed(*control, noSide);
     }
-    setDimmed(recover.control.slider, monoInput || !recoveryPossible);
-    setDimmed(recover.caption, monoInput || !recoveryPossible);
+    setDimmed(swap.button, monoInput);
+    setDimmed(mid.caption, noMid);
+    setDimmed(mid.control.slider, noMid);
+    setDimmed(recover.control.slider, noSide || !recoveryPossible);
+    setDimmed(recover.caption, noSide || !recoveryPossible);
     const bool slopeAudible = count > 1
         && plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
             == plugin_shared::PhaseMode::minimum;
     setDimmed(slope.choice, !slopeAudible);
     setDimmed(slopeCaption, !slopeAudible);
     for (auto& row : bandRows) {
-        setDimmed(row.side.slider, monoInput);
-        setDimmed(row.width.slider, monoInput);
+        setDimmed(row.mid.slider, noMid);
+        setDimmed(row.side.slider, noSide);
+        setDimmed(row.width.slider, noSide);
     }
     for (juce::Component* control :
          std::array<juce::Component*, 7> {

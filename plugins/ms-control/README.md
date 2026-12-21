@@ -45,6 +45,8 @@ See [Parameters.h](src/Parameters.h) for the parameter ids, ranges, and defaults
 Mono to stereo processes the input as a stereo signal with identical channels, so it has no Side.
 Mid, Pan, and the polarity switches act as on a dual-mono stereo track,
 and the editor dims Side, Width, Recover, Swap, and the band Side and Width trims.
+Inverting one channel makes the signal pure Side, so the editor dims Mid and the band Mid trims instead,
+and Swap stays dimmed.
 With Transfer, a fully panned mono track peaks 6 dB higher in the receiving channel.
 With Balance, it keeps its level there.
 Mono to mono applies Mid, the band Mid trims, Output, and Invert L, and dims every stereo control.

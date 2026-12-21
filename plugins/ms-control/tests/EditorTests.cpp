@@ -364,6 +364,47 @@ TEST(Editor, DimsControlsWithoutEffect)
     }
 }
 
+/// Mono to stereo with one channel inverted makes the signal pure Side,
+/// so Side, Width, Recover below Width 1, and the band Side and Width trims act and Mid and the band Mid trims do not.
+/// Inverting both channels gives pure Mid again, and mono to mono has no Side whatever the polarity.
+TEST(Editor, MonoInputDimmingFollowsThePolarities)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    const auto dimmed
+        = [&editor](const char* controlId) { return isDimmed(*control<juce::Component>(editor, controlId)); };
+    juce::AudioProcessor::BusesLayout monoToStereo;
+    monoToStereo.inputBuses.add(juce::AudioChannelSet::mono());
+    monoToStereo.outputBuses.add(juce::AudioChannelSet::stereo());
+    ASSERT_TRUE(processor.setBusesLayout(monoToStereo));
+    setPlainValue(processor, WIDTH_ID, 0.5F);
+    for (const auto* invertedId : {INVERT_LEFT_ID, INVERT_RIGHT_ID}) {
+        setPlainValue(processor, INVERT_LEFT_ID, 0.0F);
+        setPlainValue(processor, INVERT_RIGHT_ID, 0.0F);
+        setPlainValue(processor, invertedId, 1.0F);
+        editor.refresh();
+        for (const auto* controlId : {SIDE_ID, WIDTH_ID, RECOVER_ID, "band1_side", "band2_width"}) {
+            EXPECT_FALSE(dimmed(controlId)) << invertedId << " " << controlId;
+        }
+        for (const auto* controlId : {MID_ID, SWAP_ID, "band1_mid", "band2_mid"}) {
+            EXPECT_TRUE(dimmed(controlId)) << invertedId << " " << controlId;
+        }
+    }
+    setPlainValue(processor, INVERT_LEFT_ID, 1.0F);
+    setPlainValue(processor, INVERT_RIGHT_ID, 1.0F);
+    editor.refresh();
+    EXPECT_TRUE(dimmed(SIDE_ID));
+    EXPECT_FALSE(dimmed(MID_ID));
+
+    juce::AudioProcessor::BusesLayout monoToMono;
+    monoToMono.inputBuses.add(juce::AudioChannelSet::mono());
+    monoToMono.outputBuses.add(juce::AudioChannelSet::mono());
+    ASSERT_TRUE(processor.setBusesLayout(monoToMono));
+    setPlainValue(processor, INVERT_RIGHT_ID, 0.0F);
+    editor.refresh();
+    EXPECT_TRUE(dimmed(SIDE_ID));
+    EXPECT_FALSE(dimmed(MID_ID));
+}
 /// The shared slider's double-click reset and numeric entry write the parameter as undoable local edits.
 TEST(Editor, SliderGesturesAndNumericEntryAreUndoable)
 {

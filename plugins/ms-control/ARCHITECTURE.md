@@ -194,8 +194,9 @@ The processor accepts mono to mono, stereo to stereo, and mono to stereo main bu
 Mono to stereo copies the input to both channels and processes a stereo signal with no Side,
 so Pan places the track and later stereo processing in the chain gets a stereo signal.
 Mono to mono processes the single channel through the Mid gains, the band Mid trims, Invert L, and Output.
-The editor dims the controls that have no effect for the layout,
-and dims Recover while no band's effective Width is below 1.
+The editor dims the controls that have no effect on the signal the strip produces for the layout and polarities,
+so mono to stereo with one channel inverted dims Mid instead of Side,
+and it dims Recover while no band's effective Width is below 1.
 
 ## Meters
 
