@@ -68,7 +68,7 @@ Updates ask for confirmation, and exports use the saved library revision rather 
 Imports add to the library without changing the current sound.
 The library is shared by plugin instances and formats, separately from host presets and AudioBatch chain presets.
 It lives in `~/Library/Application Support/esgrove/ImageControl/Presets` on macOS
-and `%APPDATA%\\esgrove\\ImageControl\\Presets` on Windows.
+and `%APPDATA%\esgrove\ImageControl\Presets` on Windows.
 Projects save their sound independently of these files.
 
 ## Keyboard shortcuts
@@ -169,7 +169,7 @@ The plugin reports this to the host for compensation,
 making Linear better suited to mixing and offline processing than latency-sensitive live monitoring,
 where Minimum fits.
 Exact filter lengths and convolution details are in [CrossoverDesign.h](../shared/dsp/CrossoverDesign.h)
-and [PartitionedConvolver.h](../shared/dsp/PartitionedConvolver.h).
+and [LinearPhaseBank.h](../shared/dsp/LinearPhaseBank.h).
 [ImagerTests.cpp](tests/ImagerTests.cpp), [RecoveryTests.cpp](tests/RecoveryTests.cpp), [FullBandTests.cpp](tests/FullBandTests.cpp),
 [MinimumPhaseTests.cpp](tests/MinimumPhaseTests.cpp),
 and [ProcessorTests.cpp](tests/ProcessorTests.cpp) cover transparency and processing behavior.
@@ -233,7 +233,7 @@ It takes its width from the spectrogram and band strips, widening only a window 
 
 ## Build and install
 
-Requires the JUCE submodule in `../cpp/JUCE`, CMake 4.2 or newer, and a C++23 compiler.
+Requires the JUCE submodule in `cpp/JUCE` of the repository, CMake 4.2 or newer, and a C++23 compiler.
 macOS builds require the Xcode toolchain and use Ninja when available.
 The minimum deployment target is macOS 15.
 Windows builds use Visual Studio by default, with Ninja available through `--ninja`.
@@ -262,7 +262,8 @@ For distribution on macOS, `./package-macos.sh` builds `../dist/macos/ImageContr
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),
 plus optional `--sign` and `--notarize`.
-Both bundles include the third-party notices of JUCE and its bundled libraries in `Contents/Resources/licenses/`.
+Both bundles include `THIRD-PARTY-NOTICES.txt` with the notices of JUCE, its bundled libraries,
+and the Roboto fonts in `Contents/Resources/licenses/`.
 On Windows, `./package-windows.sh` builds `../dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
 Like `install.sh`, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
 or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
@@ -325,8 +326,9 @@ Each sanitizer uses a separate build directory and does not build the AudioBatch
 Lint also checks RTSan-only sources when their instrumented compilation database exists,
 and otherwise reports that those probes need `./sanitize.sh --realtime` first.
 CI builds and tests Debug and Release on macOS and Windows, validates VST3 with pinned pluginval,
-and validates the Audio Unit on macOS. It also runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
-ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage. CI runs no benchmarks.
+and validates the Audio Unit on macOS. On macOS it also runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
+ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
+CI builds the console tools and checks their `--help`, but runs no benchmarks.
 
 ### Optional pluginval target
 
@@ -362,7 +364,7 @@ Use a Release build for measurements. `--quick` shortens the full matrix, and `-
 
 On macOS, [compare_formats.py](benchmarks/compare_formats.py) compares VST3
 and Audio Unit rendering speed and PCM output.
-It requires both installed formats, a built AudioBatch CLI, uv, ffmpeg, and generated benchmark inputs.
+It requires both installed formats, a built AudioBatch CLI, uv, ffmpeg, CMake, and generated benchmark inputs.
 From `plugins/`:
 
 ```shell

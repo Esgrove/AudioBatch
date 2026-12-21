@@ -108,7 +108,7 @@ Phase selects Linear or Minimum and Slope 24 or 48 dB/oct, defaulting to Linear 
 Neither is automatable, because they change the latency and the filter topology.
 They change from the editor, A/B, presets, undo, or a state restore,
 and sound state version 3 saves them, so older states load in linear-phase mode.
-Their gains share the band gain range and default to 0 dB, and Width ranges from 0 to 2 and defaults to 1.
+The full-band gains share the band gain range and default to 0 dB.
 Width ranges from 0 to 2 and defaults to 1. Recover ranges from 0% to 200% and defaults to 0%.
 `widthParameterId(band)` and `recoverParameterId(band)` name `band1_width` through `band4_width`
 and `band1_recover` through `band4_recover`.
@@ -116,14 +116,12 @@ All four Width parameters follow Mono, then all four Recover parameters, preserv
 Width uses steps of 0.01 and Recover uses whole percentage points.
 Fractional text, host values, and saved plain percentages snap to the nearest whole percent.
 Recover percentages convert to linear amplitude by dividing by 100, independent of the 200% ceiling.
-Saved plain percentages retain their scale and snap to whole-percent precision.
-The expanded range maps host-normalized automation 0–1 to 0–200%,
-so existing host automation stored as normalized values must be rescaled to preserve its former percentages.
+Saved state stores plain percentages, while host automation is normalized, so 0–1 maps to 0–200%.
 The processor passes `BandWidths` to `setWidths`
 and converts host percentages to linear `BandRecoveries` for `setRecoveries`.
 Both controls use the same processing path for real-time and offline automation.
 
-The private `FiniteParameter` implementation preserves the declared ranges and host metadata.
+The shared `FiniteParameter` implementation preserves the declared ranges and host metadata.
 It rejects non-finite direct values and invalid text while retaining the previous value.
 Text conversion understands Hz/kHz, dB, signed pan percentages, `C`, and `L`/`R` suffixes.
 The JUCE fork also rejects non-finite notification values before broadcasting them to hosts or attachments.
@@ -194,7 +192,7 @@ then applies completed user commands on the message thread through checked compo
 Undo/redo live in the header as vector curved-arrow buttons, alongside a chevron for the A/B and preset row.
 The persisted `showProcessingToolbar` editor property defaults to true.
 Collapsing that row is immediate and leaves header history actions and asynchronous preset completion handling active.
-Preset confirmations and operation errors use an explicitly owned `ImageControlLookAndFeel`,
+Preset confirmations and operation errors use the toolbar's own `PluginLookAndFeel`,
 including the plugin palette, embedded fonts, compact actions, and restrained semantic icons.
 Preset names are edited inline in the selector, with a trailing asterisk marking unsaved name or sound changes.
 Save atomically replaces the bound preset's name and sound. Save As creates a new preset after inline name entry.
@@ -209,7 +207,7 @@ Host automation in that interval does not make the load stale.
 Project recall never reads the preset library.
 An independently versioned `PresetProvenanceState` root sibling stores each slot's optional UUID, name,
 and sound baseline.
-It carries no file path, fingerprint, or derived modified flag, and leaves `ComparisonState` v1 unchanged.
+It carries no file path, fingerprint, or derived modified flag, and `ComparisonState` keeps its own version 1.
 The source baseline stays exact.
 An optional effective baseline tracks the exact parameter representation established by recall,
 so normalization round trips do not imply an edit and distinct published parameter values remain modified.
@@ -369,7 +367,8 @@ All three ordinary filters reuse that input transform and history.
 The three quadrature lowpasses and fullband quadrature kernel reuse the raw Side history as parallel filters.
 `isRecoveryActive` checks current and target Width/Recover ramps before deciding whether outputs are required.
 This includes fades into and out of recovery, rather than only the settled parameter values.
-If any stereo band can recover, `convolvePartition` computes all three quadrature lowpasses and the fullband reference.
+If any stereo band can recover, the bank's partition request computes all three quadrature lowpasses
+and the fullband reference.
 Selecting fewer bands changes their mix coefficients but does not currently prune individual recovery kernels.
 When recovery is inactive, all four extra output convolutions are skipped while raw Side history stays warm.
 Activation therefore needs no second filter warmup, and neither meter visibility nor an open editor enables this DSP.
@@ -738,7 +737,7 @@ Band names use embedded Roboto SemiBold at 16 logical units, with zero-border he
 Solo fits 16-unit artwork inside its unchanged 20-unit hit and focus target.
 The `corner_radius` constants of `../shared/ui/PluginLookAndFeel.h` centralize surface radii,
 including the 8-unit panels and 6-unit plot mask shared by the CPU cutout and GPU composite.
-The independent `BandCorrelationMeter` components occupy columns aligned with those strips.
+The independent shared `CorrelationMeter` components occupy columns aligned with those strips.
 The optional `StereoHistoryLane` row below them uses the same columns.
 Both draw across their full column, so their tracks and plots line up with the strip panels
 and every row leaves the same gap between bands.
@@ -917,8 +916,9 @@ These numerical contracts do not establish the subjective sound of recovered rev
 
 `cmake/Verification.cmake` adds plugin-specific sanitizer, libFuzzer, or source-coverage instrumentation.
 CI runs Debug and Release builds and tests on macOS and Windows, pinned pluginval validation,
-macOS AU validation, clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
-ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage. It runs no benchmarks.
+macOS AU validation, and, on macOS only, clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
+ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
+It builds the console tools and checks their `--help`, but runs no benchmarks.
 Source coverage does not establish GPU correctness or packaged-host integration.
 The current unit environment exercises little of the renderer's actual GPU drawing path.
 
