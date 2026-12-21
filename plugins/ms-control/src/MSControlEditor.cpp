@@ -14,6 +14,7 @@
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
@@ -267,6 +268,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     owner.setMeteringEnabled(true);
     setResizable(true, true);
     applyEditorState();
+    applyMeterRange();
     editorState.addListener(this);
     refresh();
     themePreference->addListener(*this);
@@ -455,6 +457,14 @@ void MSControlEditor::resized()
         editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth, nullptr);
         editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight, nullptr);
     }
+}
+
+/// Shows the meter range of the editor state on both peak meters.
+void MSControlEditor::applyMeterRange()
+{
+    const auto range = plugin_shared::meterRangeSetting(editorState);
+    midMeter.setMeterRange(range);
+    sideMeter.setMeterRange(range);
 }
 
 /// Applies the editor scale and the content size of the editor state.
@@ -948,7 +958,8 @@ void MSControlEditor::updateDimming()
     }
 }
 
-/// Applies an editor scale or size from the Settings menu, a host restore, or another editor of the same instance.
+/// Applies an editor scale, size, or meter range from the Settings menu, a host restore,
+/// or another editor of the same instance.
 void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
 {
     if (applyingEditorState || tree != editorState) {
@@ -958,6 +969,12 @@ void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce
         || property == juce::Identifier(EDITOR_HEIGHT_PROPERTY))
     {
         applyEditorState();
+    } else if (
+        property == juce::Identifier(plugin_shared::METER_MAX_DB_PROPERTY)
+        || property == juce::Identifier(plugin_shared::METER_MIN_DB_PROPERTY)
+    )
+    {
+        applyMeterRange();
     }
 }
 

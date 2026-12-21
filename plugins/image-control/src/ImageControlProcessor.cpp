@@ -14,6 +14,7 @@
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
+#include "shared/ui/MeterRange.h"
 
 #include <algorithm>
 #include <array>
@@ -71,6 +72,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, false, nullptr);
     defaults.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
     defaults.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
+    plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});
     return defaults;
 }
 

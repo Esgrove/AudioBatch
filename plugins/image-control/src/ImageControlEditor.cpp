@@ -18,6 +18,7 @@
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/Theme.h"
@@ -422,6 +423,7 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
         lane->setTraces(historyTraces);
     }
     fullBandPanel->setHistoryTraces(historyTraces);
+    fullBandPanel->setMeterRange(plugin_shared::meterRangeSetting(editorState));
     const bool bypassRendering = booleanSetting(editorState, BYPASS_RENDERING_PROPERTY);
     if (shownRenderingBypassed != bypassRendering) {
         shownRenderingBypassed = bypassRendering;

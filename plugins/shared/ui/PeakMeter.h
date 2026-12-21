@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -16,24 +17,15 @@
 
 namespace esgrove::plugin_shared
 {
-/// Lowest level on the peak meter scale, in dBFS.
-constexpr float PEAK_METER_MIN_DB {-48.0F};
-/// Highest level on the peak meter scale, in dBFS.
-constexpr float PEAK_METER_MAX_DB {6.0F};
-/// Distance between the ticks of the peak meter scale, in dB.
-constexpr float PEAK_SCALE_TICK_DB {6.0F};
 /// How fast the peak bar falls after a peak, in dB per second.
 constexpr double PEAK_BAR_RELEASE_DB_PER_SECOND {24.0};
 /// How long the peak-hold marker holds before it starts to fall, in seconds.
 constexpr double PEAK_HOLD_SECONDS {1.0};
 /// How fast the peak-hold marker falls after the hold, in dB per second.
 constexpr double PEAK_HOLD_RELEASE_DB_PER_SECOND {12.0};
-/// Scale values that get a number, in the order they claim space, so the ends and 0 dBFS always show.
-constexpr std::array<float, 10>
-    PEAK_SCALE_LABEL_PRIORITY {0.0F, -48.0F, 6.0F, -24.0F, -12.0F, -36.0F, -6.0F, -18.0F, -30.0F, -42.0F};
 
-[[nodiscard]] float peakMeterProportion(float decibels);
 [[nodiscard]] juce::String peakScaleText(float decibels);
+[[nodiscard]] std::vector<int> peakScaleLabelPriority(MeterRange range);
 
 /// A read-only peak meter of one signal, horizontal when wider than tall and vertical otherwise,
 /// with a short caption, such as "M", before its bar in its own colour.
@@ -48,6 +40,7 @@ public:
 
     [[nodiscard]] juce::Colour colour() const;
     [[nodiscard]] juce::Rectangle<float> trackBounds() const;
+    [[nodiscard]] MeterRange meterRange() const noexcept;
     [[nodiscard]] juce::String caption() const;
     [[nodiscard]] juce::String readoutText() const;
     [[nodiscard]] juce::String valueText() const;
@@ -57,6 +50,7 @@ public:
     void clear();
     void push(float peak, double elapsedSeconds);
     void resetHold();
+    void setMeterRange(MeterRange newRange);
 
     [[nodiscard]] std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     void mouseDown(const juce::MouseEvent& event) override;
@@ -67,6 +61,8 @@ private:
 
     /// Role of the active theme that colours the bar and its caption.
     ColourRole barRole;
+    /// Levels at the two ends of the bar.
+    MeterRange range;
     /// Short caption before the bar, the first letter of the signal.
     juce::String shortCaption;
     /// Highest peak since the readout was last reset, in dBFS, or empty before any signal.
@@ -81,7 +77,7 @@ private:
     bool readout {true};
 };
 
-/// The dB scale of the peak meters: a tick every PEAK_SCALE_TICK_DB with numbers where they fit,
+/// The dB scale of the peak meters: a tick every PEAK_SCALE_TICK_DB over its range with numbers where they fit,
 /// horizontal under the open panel's meters and vertical between the rail's meters.
 /// Its long axis spans exactly the meter tracks, so the ticks line up with the bars. It is decorative.
 class PeakMeterScale final : public juce::Component
@@ -89,8 +85,14 @@ class PeakMeterScale final : public juce::Component
 public:
     PeakMeterScale();
 
+    [[nodiscard]] MeterRange meterRange() const noexcept;
     [[nodiscard]] std::vector<float> labelledDecibels() const;
+    void setMeterRange(MeterRange newRange);
 
     void paint(juce::Graphics& graphics) override;
+
+private:
+    /// Levels at the two ends of the scale.
+    MeterRange range;
 };
 }  // namespace esgrove::plugin_shared

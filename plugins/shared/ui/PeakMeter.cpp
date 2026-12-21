@@ -2,6 +2,7 @@
 
 #include "shared/ui/PeakMeter.h"
 
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
 
@@ -78,8 +79,6 @@ constexpr float READOUT_WIDTH {58.0F};
 constexpr float READOUT_GAP {4.0F};
 /// Length of a scale tick, in pixels.
 constexpr float SCALE_TICK_LENGTH {3.0F};
-/// Number of ticks on the peak meter scale, both ends included.
-constexpr int SCALE_TICK_COUNT {static_cast<int>((PEAK_METER_MAX_DB - PEAK_METER_MIN_DB) / PEAK_SCALE_TICK_DB) + 1};
 /// Space kept between two scale numbers, in pixels.
 constexpr float SCALE_LABEL_SPACING {3.0F};
 /// Font height of the meter captions, in pixels.
@@ -97,12 +96,13 @@ float peakDecibels(const float peak)
 }
 
 /// Lowers a level by a release over a time, never below a floor,
-/// and drops it to silence once it falls below the scale while the floor is silent.
-float release(const float level, const double ratePerSecond, const double seconds, const float floor)
+/// and drops it to silence once it falls below the bottom of the meter while the floor is silent.
+float release(const float level, const double ratePerSecond, const double seconds, const float floor, const int minDb)
 {
     const auto released = static_cast<float>(static_cast<double>(level) - ratePerSecond * seconds);
     const float result = std::max(released, floor);
-    return result < PEAK_METER_MIN_DB && !std::isfinite(floor) ? -std::numeric_limits<float>::infinity() : result;
+    return result < static_cast<float>(minDb) && !std::isfinite(floor) ? -std::numeric_limits<float>::infinity()
+                                                                       : result;
 }
 
 /// Returns the font of the scale numbers.
@@ -112,17 +112,34 @@ juce::Font scaleFont()
 }
 }  // namespace
 
-/// Returns where a level sits along a meter, from 0 at the bottom of the scale to 1 at its top, clamped.
-float peakMeterProportion(const float decibels)
-{
-    return std::clamp((decibels - PEAK_METER_MIN_DB) / (PEAK_METER_MAX_DB - PEAK_METER_MIN_DB), 0.0F, 1.0F);
-}
-
 /// Returns the number of a scale tick, signed above 0 dBFS, such as "+6", "0", or "-24".
 juce::String peakScaleText(const float decibels)
 {
     const int rounded = juce::roundToInt(decibels);
     return (rounded > 0 ? "+" : "") + juce::String(rounded);
+}
+
+/// Returns the scale values of a range that get a number, in the order they claim space:
+/// 0 dBFS when the range holds it, both ends, then every 24, 12, and 6 dB from the top,
+/// so the numbers that survive on a short scale are the ones a reader looks for first.
+std::vector<int> peakScaleLabelPriority(const MeterRange range)
+{
+    std::vector<int> labels;
+    const auto add = [&labels, range](const int decibels) {
+        if (decibels >= range.minDb && decibels <= range.maxDb && !std::ranges::contains(labels, decibels)) {
+            labels.push_back(decibels);
+        }
+    };
+    add(0);
+    add(range.minDb);
+    add(range.maxDb);
+    for (const int step : {PEAK_SCALE_TICK_DB * 4, PEAK_SCALE_TICK_DB * 2, PEAK_SCALE_TICK_DB}) {
+        const int aboveMultiple = ((range.maxDb % step) + step) % step;
+        for (int decibels = range.maxDb - aboveMultiple; decibels >= range.minDb; decibels -= step) {
+            add(decibels);
+        }
+    }
+    return labels;
 }
 
 /// Names the meter after its signal and explains its ballistics.
@@ -161,6 +178,12 @@ juce::Rectangle<float> PeakMeter::trackBounds() const
         area.removeFromRight(READOUT_WIDTH + READOUT_GAP);
     }
     return area.withSizeKeepingCentre(area.getWidth(), std::min(area.getHeight(), TRACK_THICKNESS));
+}
+
+/// Returns the levels at the two ends of the bar.
+MeterRange PeakMeter::meterRange() const noexcept
+{
+    return range;
 }
 
 /// Returns the short caption before the bar, such as "M" or "S".
@@ -230,14 +253,15 @@ void PeakMeter::push(const float peak, const double elapsedSeconds)
     const float previousHold = holdLevel;
     const float decibels = peakDecibels(peak);
     const double seconds = std::isfinite(elapsedSeconds) ? std::max(0.0, elapsedSeconds) : 0.0;
-    level = decibels >= level ? decibels : release(level, PEAK_BAR_RELEASE_DB_PER_SECOND, seconds, decibels);
+    level
+        = decibels >= level ? decibels : release(level, PEAK_BAR_RELEASE_DB_PER_SECOND, seconds, decibels, range.minDb);
     if (decibels >= holdLevel) {
         holdLevel = decibels;
         holdRemaining = PEAK_HOLD_SECONDS;
     } else {
         const double holding = std::min(holdRemaining, seconds);
         holdRemaining -= holding;
-        holdLevel = release(holdLevel, PEAK_HOLD_RELEASE_DB_PER_SECOND, seconds - holding, decibels);
+        holdLevel = release(holdLevel, PEAK_HOLD_RELEASE_DB_PER_SECOND, seconds - holding, decibels, range.minDb);
     }
     holdLevel = std::isfinite(level) ? std::max(holdLevel, level) : holdLevel;
     if (std::isfinite(decibels)) {
@@ -252,6 +276,15 @@ void PeakMeter::resetHold()
     const auto previousReadout = readoutText();
     heldPeak.reset();
     notifyChanges(previousReadout, level, holdLevel);
+}
+
+/// Shows the levels between the ends of a range. The measured level, hold, and held peak stay as they are.
+void PeakMeter::setMeterRange(const MeterRange newRange)
+{
+    if (range != newRange) {
+        range = newRange;
+        repaint();
+    }
 }
 
 /// Exposes a named, read-only text value without actions.
@@ -305,8 +338,8 @@ void PeakMeter::paint(juce::Graphics& graphics)
             ? track.withTrimmedTop(track.getHeight() * (1.0F - end)).withTrimmedBottom(track.getHeight() * start)
             : track.withTrimmedLeft(track.getWidth() * start).withTrimmedRight(track.getWidth() * (1.0F - end));
     };
-    const float zero = peakMeterProportion(0.0F);
-    const float filled = std::isfinite(level) ? peakMeterProportion(level) : 0.0F;
+    const float zero = peakMeterProportion(0.0F, range);
+    const float filled = std::isfinite(level) ? peakMeterProportion(level, range) : 0.0F;
     if (filled > 0.0F) {
         graphics.setColour(colour());
         graphics.fillRect(span(0.0F, std::min(filled, zero)));
@@ -315,8 +348,8 @@ void PeakMeter::paint(juce::Graphics& graphics)
             graphics.fillRect(span(zero, filled));
         }
     }
-    if (std::isfinite(holdLevel) && holdLevel >= PEAK_METER_MIN_DB) {
-        const float held = peakMeterProportion(holdLevel);
+    if (std::isfinite(holdLevel) && holdLevel >= static_cast<float>(range.minDb)) {
+        const float held = peakMeterProportion(holdLevel, range);
         graphics.setColour(
             holdLevel > 0.0F ? juce::Colour(activePalette().alert)
                              : colour().interpolatedWith(juce::Colour(activePalette().textStrong), HOLD_MARKER_EMPHASIS)
@@ -339,11 +372,16 @@ void PeakMeter::paint(juce::Graphics& graphics)
             );
         }
     }
-    graphics.setColour(juce::Colour(activePalette().textSecondary));
-    if (vertical) {
-        graphics.fillRect(track.getX(), track.getBottom() - track.getHeight() * zero, track.getWidth(), 1.0F);
-    } else {
-        graphics.fillRect(track.getX() + track.getWidth() * zero, track.getY(), 1.0F, track.getHeight());
+    // The 0 dBFS line shows only while the range holds it, and stays inside the track at the top of the range.
+    if (range.maxDb >= 0) {
+        graphics.setColour(juce::Colour(activePalette().textSecondary));
+        if (vertical) {
+            const float y = std::max(track.getY(), track.getBottom() - track.getHeight() * zero);
+            graphics.fillRect(track.getX(), y, track.getWidth(), 1.0F);
+        } else {
+            const float x = std::min(track.getRight() - 1.0F, track.getX() + track.getWidth() * zero);
+            graphics.fillRect(x, track.getY(), 1.0F, track.getHeight());
+        }
     }
 }
 
@@ -374,7 +412,13 @@ PeakMeterScale::PeakMeterScale()
     setAccessible(false);
 }
 
-/// Returns the scale values that get a number at the current size, in PEAK_SCALE_LABEL_PRIORITY order.
+/// Returns the levels at the two ends of the scale.
+MeterRange PeakMeterScale::meterRange() const noexcept
+{
+    return range;
+}
+
+/// Returns the scale values that get a number at the current size, in peakScaleLabelPriority order.
 /// A number is left out when it would overlap one already placed or run past the scale's ends.
 std::vector<float> PeakMeterScale::labelledDecibels() const
 {
@@ -383,11 +427,12 @@ std::vector<float> PeakMeterScale::labelledDecibels() const
     const auto font = scaleFont();
     std::vector<ScaleLabelExtent> placed;
     std::vector<float> labels;
-    for (const float decibels : PEAK_SCALE_LABEL_PRIORITY) {
+    for (const int level : peakScaleLabelPriority(range)) {
+        const auto decibels = static_cast<float>(level);
         const float size
             = vertical ? font.getHeight() : juce::GlyphArrangement::getStringWidth(font, peakScaleText(decibels));
         const float position
-            = vertical ? length * (1.0F - peakMeterProportion(decibels)) : length * peakMeterProportion(decibels);
+            = length * (vertical ? 1.0F - peakMeterProportion(decibels, range) : peakMeterProportion(decibels, range));
         const float start = std::clamp(position - size * 0.5F, 0.0F, std::max(0.0F, length - size));
         const ScaleLabelExtent extent {.start = start, .end = start + size};
         const bool overlaps = std::ranges::any_of(placed, [&extent](const ScaleLabelExtent& other) {
@@ -401,7 +446,16 @@ std::vector<float> PeakMeterScale::labelledDecibels() const
     return labels;
 }
 
-/// Paints a tick every PEAK_SCALE_TICK_DB along the long axis, and the numbers that fit.
+/// Shows the levels between the ends of a range.
+void PeakMeterScale::setMeterRange(const MeterRange newRange)
+{
+    if (range != newRange) {
+        range = newRange;
+        repaint();
+    }
+}
+
+/// Paints a tick every PEAK_SCALE_TICK_DB of the range along the long axis, and the numbers that fit.
 /// Horizontal ticks hang from the top edge with the numbers below them.
 /// Vertical ticks point in from both edges toward the meters on each side, with the numbers between them.
 void PeakMeterScale::paint(juce::Graphics& graphics)
@@ -409,8 +463,8 @@ void PeakMeterScale::paint(juce::Graphics& graphics)
     const auto bounds = getLocalBounds().toFloat();
     const bool vertical = bounds.getHeight() > bounds.getWidth();
     graphics.setColour(juce::Colour(activePalette().muted));
-    for (int tick = 0; tick < SCALE_TICK_COUNT; ++tick) {
-        const float proportion = peakMeterProportion(PEAK_METER_MIN_DB + static_cast<float>(tick) * PEAK_SCALE_TICK_DB);
+    for (int level = range.minDb; level <= range.maxDb; level += PEAK_SCALE_TICK_DB) {
+        const float proportion = peakMeterProportion(static_cast<float>(level), range);
         if (vertical) {
             const float y = std::min(bounds.getBottom() - 1.0F, bounds.getBottom() - bounds.getHeight() * proportion);
             graphics.fillRect(bounds.getX(), y, SCALE_TICK_LENGTH, 1.0F);
@@ -425,7 +479,7 @@ void PeakMeterScale::paint(juce::Graphics& graphics)
     graphics.setColour(juce::Colour(activePalette().textSecondary));
     for (const float decibels : labelledDecibels()) {
         const auto text = peakScaleText(decibels);
-        const float proportion = peakMeterProportion(decibels);
+        const float proportion = peakMeterProportion(decibels, range);
         if (vertical) {
             const float height = font.getHeight();
             const float centre = bounds.getBottom() - bounds.getHeight() * proportion;

@@ -1,15 +1,18 @@
 /// Tests MS Control's output meters from known inputs:
 /// the processor's Mid and Side peaks, correlation, and width, their absence for mono output and without an editor,
-/// and the editor's peak ballistics and width readout.
+/// the editor's peak ballistics and width readout, and the saved range of its peak meters.
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
+#include "shared/state/EditableProcessor.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cmath>
@@ -136,5 +139,49 @@ TEST(Meters, WidthReadoutText)
     EXPECT_EQ(widthReadoutText(0.627F), "W 0.63");
     EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::infinity()), "W Side only");
     EXPECT_EQ(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), "W -");
+}
+
+/// The editor's peak meters show the range of the editor state and follow a change of either end.
+/// The range is saved with the host state, and a state saved without it restores the default range.
+TEST(Meters, EditorMetersFollowTheSavedMeterRange)
+{
+    using plugin_shared::MeterRange;
+    MSControlProcessor source;
+    EXPECT_EQ(plugin_shared::meterRangeSetting(source.getEditorState()), MeterRange {});
+    const MeterRange chosen {.minDb = -36, .maxDb = 0};
+    plugin_shared::storeMeterRange(source.getEditorState(), chosen);
+    juce::MemoryBlock saved;
+    source.getStateInformation(saved);
+
+    MSControlProcessor restored;
+    restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_EQ(plugin_shared::meterRangeSetting(restored.getEditorState()), chosen);
+    MSControlEditor editor(restored);
+    const auto* midMeter = dynamic_cast<plugin_shared::PeakMeter*>(editor.getContent().findChildWithID("mid-meter"));
+    const auto* sideMeter = dynamic_cast<plugin_shared::PeakMeter*>(editor.getContent().findChildWithID("side-meter"));
+    ASSERT_NE(midMeter, nullptr);
+    ASSERT_NE(sideMeter, nullptr);
+    EXPECT_EQ(midMeter->meterRange(), chosen);
+    EXPECT_EQ(sideMeter->meterRange(), chosen);
+
+    restored.getEditorState().setProperty(plugin_shared::METER_MAX_DB_PROPERTY, 12, nullptr);
+    EXPECT_EQ(midMeter->meterRange(), (MeterRange {.minDb = -36, .maxDb = 12}));
+    restored.getEditorState().setProperty(plugin_shared::METER_MIN_DB_PROPERTY, -60, nullptr);
+    EXPECT_EQ(sideMeter->meterRange(), (MeterRange {.minDb = -60, .maxDb = 12}));
+    // A hand-edited bottom above the top gives way to the top.
+    restored.getEditorState().setProperty(plugin_shared::METER_MAX_DB_PROPERTY, -24, nullptr);
+    restored.getEditorState().setProperty(plugin_shared::METER_MIN_DB_PROPERTY, -24, nullptr);
+    EXPECT_EQ(midMeter->meterRange(), (MeterRange {.minDb = -36, .maxDb = -24}));
+
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_NE(xml, nullptr);
+    auto* editorState = xml->getChildByName(plugin_shared::EDITOR_STATE_TAG);
+    ASSERT_NE(editorState, nullptr);
+    editorState->removeAttribute(plugin_shared::METER_MIN_DB_PROPERTY);
+    editorState->removeAttribute(plugin_shared::METER_MAX_DB_PROPERTY);
+    juce::AudioProcessor::copyXmlToBinary(*xml, saved);
+    restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_EQ(plugin_shared::meterRangeSetting(restored.getEditorState()), MeterRange {});
+    EXPECT_EQ(midMeter->meterRange(), MeterRange {});
 }
 }  // namespace esgrove::ms_control::test

@@ -8,6 +8,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
 #include "ui/BandStrip.h"
@@ -70,6 +71,7 @@ public:
     void setCorrelation(float value, double elapsedSeconds, double persistenceSeconds);
     void setExpanded(bool expanded);
     void setHistoryTraces(HistoryTraces traces);
+    void setMeterRange(plugin_shared::MeterRange range);
     void setSlopeActive(bool active);
     void setSmoothedReadout(bool smoothed);
     void setToggleCallback(std::function<void()> callback);

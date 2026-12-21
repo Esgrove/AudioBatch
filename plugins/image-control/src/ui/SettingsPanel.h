@@ -81,6 +81,10 @@ private:
     juce::Label historySpanLabel;
     /// History traces choice caption.
     juce::Label historyTracesLabel;
+    /// Meter range choices caption.
+    juce::Label meterRangeLabel;
+    /// Word between the two meter range choices.
+    juce::Label meterRangeToLabel;
     /// Pan-edge slider caption.
     juce::Label panEdgeLabel;
     /// Pan-midpoint slider caption.
@@ -93,6 +97,10 @@ private:
     juce::Label stereoPositionLabel;
     /// Theme choice caption.
     juce::Label themeLabel;
+    /// Selects the level at the top of the peak meters.
+    juce::ComboBox meterMaxChoice;
+    /// Selects the level at the bottom of the peak meters.
+    juce::ComboBox meterMinChoice;
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
 

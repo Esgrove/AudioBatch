@@ -135,6 +135,7 @@ private:
     void layoutHeader(juce::Rectangle<int> area);
     void layoutMainControls(juce::Rectangle<int> area);
     void applyEditorState();
+    void applyMeterRange();
     void openSettings();
     void refreshFrame(double timestampSeconds);
     void toggleBypass();

@@ -9,6 +9,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
@@ -198,22 +199,20 @@ TEST(PeakMeterScale, NumbersFitWithoutOverlapAndKeepTheEndsAndZero)
     EXPECT_EQ(plugin_shared::peakScaleText(6.0F), "+6");
     EXPECT_EQ(plugin_shared::peakScaleText(0.0F), "0");
     EXPECT_EQ(plugin_shared::peakScaleText(-24.0F), "-24");
-    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(plugin_shared::PEAK_METER_MIN_DB), 0.0F);
-    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(plugin_shared::PEAK_METER_MAX_DB), 1.0F);
-    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(-100.0F), 0.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(-48.0F, {}), 0.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(6.0F, {}), 1.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::peakMeterProportion(-100.0F, {}), 0.0F);
 
     plugin_shared::PeakMeterScale scale;
     scale.setSize(160, 14);
     const auto wide = scale.labelledDecibels();
-    for (const float decibels :
-         {0.0F, plugin_shared::PEAK_METER_MIN_DB, plugin_shared::PEAK_METER_MAX_DB, -24.0F, -12.0F})
-    {
+    for (const float decibels : {0.0F, -48.0F, 6.0F, -24.0F, -12.0F}) {
         EXPECT_TRUE(std::ranges::contains(wide, decibels)) << decibels;
     }
     scale.setSize(16, 150);
     const auto tall = scale.labelledDecibels();
     EXPECT_TRUE(std::ranges::contains(tall, 0.0F));
-    EXPECT_TRUE(std::ranges::contains(tall, plugin_shared::PEAK_METER_MIN_DB));
+    EXPECT_TRUE(std::ranges::contains(tall, -48.0F));
     EXPECT_GE(tall.size(), 4U);
     // A tiny scale drops numbers rather than overlapping them.
     scale.setSize(30, 14);

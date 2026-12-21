@@ -14,6 +14,7 @@
 #include "shared/dsp/StereoMoments.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/EditableProcessor.h"
+#include "shared/ui/MeterRange.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -40,6 +41,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE, nullptr);
     defaults.setProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH, nullptr);
     defaults.setProperty(EDITOR_HEIGHT_PROPERTY, EDITOR_DEFAULT_HEIGHT, nullptr);
+    plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});
     return defaults;
 }
 

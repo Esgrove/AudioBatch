@@ -5,6 +5,7 @@
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
 #include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
@@ -317,6 +318,16 @@ void FullBandPanel::setSlopeActive(const bool active)
 void FullBandPanel::setHistoryTraces(const HistoryTraces traces)
 {
     historyLane.setTraces(traces);
+}
+
+/// Shows the levels between the ends of a range on every peak meter and both scales.
+void FullBandPanel::setMeterRange(const plugin_shared::MeterRange range)
+{
+    for (auto* meter : {&midMeter, &sideMeter, &railMidMeter, &railSideMeter}) {
+        meter->setMeterRange(range);
+    }
+    meterScale.setMeterRange(range);
+    railScale.setMeterRange(range);
 }
 
 /// Selects trend or live numbers for the correlation meter, as the band meters do.

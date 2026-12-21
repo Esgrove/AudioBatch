@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
@@ -42,6 +43,8 @@ constexpr int VALUE_BOX_WIDTH {76};
 constexpr int VALUE_BOX_HEIGHT {22};
 /// Choice captions align while preserving space for both full option names.
 constexpr int CHOICE_LABEL_WIDTH {112};
+/// Room for the word between the two meter range choices.
+constexpr int METER_RANGE_TO_WIDTH {28};
 /// Display typography follows the ordinary editor controls.
 constexpr float LABEL_FONT_HEIGHT {14.0F};
 constexpr float SECTION_FONT_HEIGHT {18.0F};
@@ -60,6 +63,33 @@ void identifyControl(juce::Component& control, const juce::String& identifier, c
     control.setName(title);
     control.setTitle(title);
     control.setHasFocusOutline(true);
+}
+
+/// Returns the text of one end of the meter range, signed above 0 dBFS, such as "+6 dB" or "-48 dB".
+juce::String meterEndText(const int decibels)
+{
+    return (decibels > 0 ? "+" : "") + juce::String(decibels) + " dB";
+}
+
+/// Returns the level a meter range choice has selected, or nothing while it has no selection.
+template<std::size_t Count>
+std::optional<int> selectedMeterEnd(const juce::ComboBox& choice, const std::array<int, Count>& levels)
+{
+    const int selected = choice.getSelectedId();
+    if (selected < 1 || std::cmp_greater(selected, levels.size())) {
+        return std::nullopt;
+    }
+    return levels.at(static_cast<std::size_t>(selected - 1));
+}
+
+/// Selects the item of a meter range choice that shows a level, without writing it back to the settings.
+template<std::size_t Count>
+void selectMeterEnd(juce::ComboBox& choice, const std::array<int, Count>& levels, const int decibels)
+{
+    const auto level = std::ranges::find(levels, decibels);
+    if (level != levels.end()) {
+        choice.setSelectedId(static_cast<int>(std::distance(levels.begin(), level)) + 1, juce::dontSendNotification);
+    }
 }
 
 /// Sets up a readable section heading or slider label without introducing another tab stop.
@@ -157,6 +187,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(themeLabel, "Theme");
     configureLabel(historySpanLabel, "History span");
     configureLabel(historyTracesLabel, "History shows");
+    configureLabel(meterRangeLabel, "Meter range");
+    configureLabel(meterRangeToLabel, "to");
     // Choice captions share their row with the choice, so they centre on it like the option text.
     for (auto* label :
          {
@@ -167,6 +199,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &historyTracesLabel,
              &editorScaleLabel,
              &themeLabel,
+             &meterRangeLabel,
+             &meterRangeToLabel,
          })
     {
         label->setJustificationType(juce::Justification::centredLeft);
@@ -188,6 +222,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &historyTracesLabel,
              &editorScaleLabel,
              &themeLabel,
+             &meterRangeLabel,
+             &meterRangeToLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -286,6 +322,41 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
         "Colours of the editor. Every ImageControl and MS Control editor uses the same theme, "
         "and the spectrogram plot stays dark."
     );
+    for (std::size_t index = 0; index < plugin_shared::METER_MIN_DB_CHOICES.size(); ++index) {
+        meterMinChoice.addItem(
+            meterEndText(plugin_shared::METER_MIN_DB_CHOICES.at(index)), static_cast<int>(index) + 1
+        );
+    }
+    for (std::size_t index = 0; index < plugin_shared::METER_MAX_DB_CHOICES.size(); ++index) {
+        meterMaxChoice.addItem(
+            meterEndText(plugin_shared::METER_MAX_DB_CHOICES.at(index)), static_cast<int>(index) + 1
+        );
+    }
+    meterMinChoice.onChange = [this] {
+        if (const auto level = selectedMeterEnd(meterMinChoice, plugin_shared::METER_MIN_DB_CHOICES)) {
+            plugin_shared::storeMeterRange(
+                state, plugin_shared::meterRangeWithMin(plugin_shared::meterRangeSetting(state), *level)
+            );
+        }
+    };
+    meterMaxChoice.onChange = [this] {
+        if (const auto level = selectedMeterEnd(meterMaxChoice, plugin_shared::METER_MAX_DB_CHOICES)) {
+            plugin_shared::storeMeterRange(
+                state, plugin_shared::meterRangeWithMax(plugin_shared::meterRangeSetting(state), *level)
+            );
+        }
+    };
+    identifyControl(meterMinChoice, plugin_shared::METER_MIN_DB_PROPERTY, "Meter range bottom");
+    identifyControl(meterMaxChoice, plugin_shared::METER_MAX_DB_PROPERTY, "Meter range top");
+    meterMinChoice.setTooltip(
+        "Level at the bottom of the Mid and Side peak meters. The top moves up when it would be closer than 12 dB."
+    );
+    meterMaxChoice.setTooltip(
+        "Level at the top of the Mid and Side peak meters. The bottom moves down when it would be closer than 12 dB."
+    );
+    meterRangeToLabel.setJustificationType(juce::Justification::centred);
+    content.addAndMakeVisible(meterMinChoice);
+    content.addAndMakeVisible(meterMaxChoice);
     content.addAndMakeVisible(historySpanChoice);
     for (auto* choice :
          {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice, &editorScaleChoice, &themeChoice})
@@ -409,6 +480,8 @@ SettingsPanel::~SettingsPanel()
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
+    meterMinChoice.onChange = nullptr;
+    meterMaxChoice.onChange = nullptr;
     historyTracesChoice.onChange = nullptr;
     editorScaleChoice.onChange = nullptr;
     themeChoice.onChange = nullptr;
@@ -525,6 +598,9 @@ void SettingsPanel::syncChoices()
     themeChoice.setSelectedIndex(
         static_cast<std::size_t>(std::distance(THEME_CHOICES.begin(), theme)), juce::dontSendNotification
     );
+    const auto meterRange = plugin_shared::meterRangeSetting(state);
+    selectMeterEnd(meterMinChoice, plugin_shared::METER_MIN_DB_CHOICES, meterRange.minDb);
+    selectMeterEnd(meterMaxChoice, plugin_shared::METER_MAX_DB_CHOICES, meterRange.maxDb);
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
@@ -539,7 +615,9 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
         || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
         || property == juce::Identifier(HISTORY_SECONDS_PROPERTY)
-        || property == juce::Identifier(HISTORY_TRACES_PROPERTY) || property == juce::Identifier(EDITOR_SCALE_PROPERTY))
+        || property == juce::Identifier(HISTORY_TRACES_PROPERTY) || property == juce::Identifier(EDITOR_SCALE_PROPERTY)
+        || property == juce::Identifier(plugin_shared::METER_MIN_DB_PROPERTY)
+        || property == juce::Identifier(plugin_shared::METER_MAX_DB_PROPERTY))
     {
         syncChoices();
     }
@@ -627,6 +705,12 @@ void SettingsPanel::layoutPreferences(const int width)
     auto themeRow = takeRow(ROW_HEIGHT).reduced(0, 2);
     themeLabel.setBounds(themeRow.removeFromLeft(CHOICE_LABEL_WIDTH));
     themeChoice.setBounds(themeRow);
+    auto meterRow = takeRow(ROW_HEIGHT).reduced(0, 2);
+    meterRangeLabel.setBounds(meterRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    const int meterChoiceWidth = (meterRow.getWidth() - METER_RANGE_TO_WIDTH) / 2;
+    meterMinChoice.setBounds(meterRow.removeFromLeft(meterChoiceWidth));
+    meterRangeToLabel.setBounds(meterRow.removeFromLeft(METER_RANGE_TO_WIDTH));
+    meterMaxChoice.setBounds(meterRow.removeFromLeft(meterChoiceWidth));
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(ROW_HEIGHT));
     maximizeSpectrogramButton.setBounds(takeRow(ROW_HEIGHT));
