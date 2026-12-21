@@ -266,6 +266,53 @@ TEST(RadioChoice, ColumnsApplyWhileTheyFitAndNarrowRowsKeepWholeText)
     EXPECT_EQ(choice.option(1).getX(), choice.preferredColumnWidth());
 }
 
+/// The segment style joins the options into one group of text buttons that share the whole row equally,
+/// rounded only at the ends of the group, with one selected radio button and a call for each new selection.
+TEST(RadioChoice, SegmentsFillTheRowAsJoinedRadioButtons)
+{
+    plugin_shared::RadioChoice choice({"Stereo", "Mid", "Side"}, plugin_shared::RadioStyle::segments);
+    std::vector<std::size_t> selections;
+    choice.onChange = [&selections](const std::size_t index) { selections.push_back(index); };
+    choice.setSize(180, 24);
+    choice.addToDesktop(0);
+    ASSERT_EQ(choice.optionCount(), 3U);
+    for (std::size_t index = 0; index < 3; ++index) {
+        SCOPED_TRACE(index);
+        auto& option = choice.option(index);
+        EXPECT_NE(dynamic_cast<juce::TextButton*>(&option), nullptr);
+        EXPECT_EQ(option.getBounds(), juce::Rectangle<int>(60 * static_cast<int>(index), 0, 60, 24));
+        EXPECT_GE(option.getWidth(), choice.naturalOptionWidth(index));
+        EXPECT_EQ(option.isConnectedOnLeft(), index > 0);
+        EXPECT_EQ(option.isConnectedOnRight(), index < 2);
+        EXPECT_EQ(option.getToggleState(), index == 0);
+        EXPECT_TRUE(option.getWantsKeyboardFocus());
+        auto* handler = option.getAccessibilityHandler();
+        ASSERT_NE(handler, nullptr);
+        EXPECT_EQ(handler->getRole(), juce::AccessibilityRole::radioButton);
+    }
+    EXPECT_EQ(choice.preferredColumnWidth(), 0);
+
+    // The pixels an equal split leaves over go to the first segments, so the group still fills its row.
+    // A desktop window may round its size, so the split is checked off the desktop.
+    choice.removeFromDesktop();
+    choice.setSize(182, 24);
+    EXPECT_EQ(choice.option(0).getWidth(), 61);
+    EXPECT_EQ(choice.option(1).getWidth(), 61);
+    EXPECT_EQ(choice.option(2).getWidth(), 60);
+    EXPECT_EQ(choice.option(1).getX(), choice.option(0).getRight());
+    EXPECT_EQ(choice.option(2).getRight(), choice.getWidth());
+
+    choice.option(2).setToggleState(true, juce::sendNotificationSync);
+    EXPECT_EQ(choice.selectedIndex(), 2U);
+    EXPECT_FALSE(choice.option(0).getToggleState());
+    // Clicking the selected segment keeps it selected, as a radio button does.
+    choice.option(2).setToggleState(true, juce::sendNotificationSync);
+    choice.setSelectedIndex(1, juce::dontSendNotification);
+    EXPECT_TRUE(choice.option(1).getToggleState());
+    EXPECT_FALSE(choice.option(2).getToggleState());
+    EXPECT_EQ(selections, std::vector<std::size_t> {2U});
+}
+
 /// Percentage readouts keep the unit adjacent while the numeric editor retains a separate noneditable suffix.
 TEST(SettingsPanel, PercentageReadoutsKeepPercentAdjacentToNumber)
 {

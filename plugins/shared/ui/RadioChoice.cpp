@@ -1,4 +1,4 @@
-/// Implements RadioChoice and the radio option buttons it lays out side by side.
+/// Implements RadioChoice, the round radio option buttons, and the joined segments it lays out side by side.
 
 #include "shared/ui/RadioChoice.h"
 
@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace esgrove::plugin_shared
 {
@@ -56,6 +57,8 @@ constexpr int OPTION_GAP {16};
 constexpr int MIN_OPTION_GAP {6};
 /// Radio group that every RadioChoice uses for its own buttons, which share no parent with another group.
 constexpr int RADIO_GROUP_ID {1};
+/// Room a segment keeps on each side of its text, in pixels.
+constexpr int SEGMENT_TEXT_MARGIN {10};
 
 /// Returns the font height of an option of the given height.
 float fontHeightFor(const int height)
@@ -63,14 +66,62 @@ float fontHeightFor(const int height)
     return std::min(MAX_FONT_HEIGHT, static_cast<float>(height) * FONT_HEIGHT_SHARE);
 }
 
-/// Returns the width an option needs for its indicator and its whole text at the given height.
-int naturalWidth(const juce::Button& button, const int height)
+/// Returns the width an option needs at the given height:
+/// a segment's whole text in the text button font with its margins, or an indicator and its whole text.
+int naturalWidth(juce::Button& button, const int height)
 {
+    if (auto* segment = dynamic_cast<juce::TextButton*>(&button)) {
+        const auto font = segment->getLookAndFeel().getTextButtonFont(*segment, height);
+        return static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(font, segment->getButtonText())))
+            + 2 * SEGMENT_TEXT_MARGIN;
+    }
     const float fontHeight = fontHeightFor(height);
     const juce::Font font(juce::FontOptions {fontHeight});
     return static_cast<int>(std::ceil(
         fontHeight * INDICATOR_SCALE + TEXT_GAP + juce::GlyphArrangement::getStringWidth(font, button.getButtonText())
     ));
+}
+
+/// Creates the button of one option: a text button for a segment, or a round radio option.
+std::unique_ptr<juce::Button> makeOption(const juce::String& text, const RadioStyle style)
+{
+    switch (style) {
+        case RadioStyle::indicators:
+            return std::make_unique<RadioOptionButton>(text);
+        case RadioStyle::segments:
+            return std::make_unique<juce::TextButton>(text);
+    }
+    return nullptr;
+}
+
+/// Returns the edges where the segment at an index joins its neighbours, so only the ends of the group are rounded.
+int connectedEdges(const std::size_t index, const std::size_t count)
+{
+    const bool joinsLeft = index > 0;
+    const bool joinsRight = index + 1 < count;
+    if (joinsLeft && joinsRight) {
+        return juce::Button::ConnectedOnLeft + juce::Button::ConnectedOnRight;
+    }
+    if (joinsLeft) {
+        return juce::Button::ConnectedOnLeft;
+    }
+    return joinsRight ? juce::Button::ConnectedOnRight : 0;
+}
+
+/// Lays segments out side by side over the whole area with equal widths.
+/// The pixels an equal split leaves over go to the first segments, one each.
+void layoutSegments(const std::vector<std::unique_ptr<juce::Button>>& buttons, const juce::Rectangle<int> area)
+{
+    const auto count = static_cast<int>(buttons.size());
+    const int width = area.getWidth() / count;
+    int spare = area.getWidth() - width * count;
+    int left = area.getX();
+    for (const auto& button : buttons) {
+        const int segmentWidth = width + (spare > 0 ? 1 : 0);
+        spare = std::max(0, spare - 1);
+        button->setBounds(left, area.getY(), segmentWidth, area.getHeight());
+        left += segmentWidth;
+    }
 }
 
 /// Paints the ring in the tick box outline colour, the dot in the tick colour, and the text like a toggle button.
@@ -107,13 +158,18 @@ void RadioOptionButton::paintButton(
 }
 }  // namespace
 
-/// Creates one radio button per option and selects the first.
-/// The buttons share one radio group, so selecting one deselects the others.
-RadioChoice::RadioChoice(const juce::StringArray& options)
+/// Creates one radio button per option in the given style and selects the first.
+/// The buttons share one radio group, so selecting one deselects the others,
+/// and segments join their neighbours so the group reads as one control.
+RadioChoice::RadioChoice(const juce::StringArray& options, const RadioStyle optionStyle) : style(optionStyle)
 {
     setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    const auto count = static_cast<std::size_t>(options.size());
     for (const auto& text : options) {
-        auto button = std::make_unique<RadioOptionButton>(text);
+        auto button = makeOption(text, style);
+        if (style == RadioStyle::segments) {
+            button->setConnectedEdges(connectedEdges(buttons.size(), count));
+        }
         button->setRadioGroupId(RADIO_GROUP_ID, juce::dontSendNotification);
         button->setClickingTogglesState(true);
         button->setWantsKeyboardFocus(true);
@@ -145,12 +201,13 @@ RadioChoice::~RadioChoice()
 }
 
 /// Returns the button of one option, for focus and accessibility.
-juce::ToggleButton& RadioChoice::option(const std::size_t index) const
+juce::Button& RadioChoice::option(const std::size_t index) const
 {
     return *buttons.at(index);
 }
 
-/// Returns the width one option needs for its indicator and its whole text at the choice's current height.
+/// Returns the width one option needs for its whole text at the choice's current height,
+/// with its indicator or its segment margins.
 int RadioChoice::naturalOptionWidth(const std::size_t index) const
 {
     return naturalWidth(*buttons.at(index), getHeight());
@@ -164,8 +221,12 @@ std::size_t RadioChoice::optionCount() const noexcept
 
 /// Returns the column width that fits every option before the last one with the full gap after it,
 /// or 0 for a single option. The last option starts a column and needs no room after it.
+/// Segments share their row equally and have no columns, so they return 0.
 int RadioChoice::preferredColumnWidth() const
 {
+    if (style == RadioStyle::segments) {
+        return 0;
+    }
     int widest = 0;
     for (std::size_t index = 0; index + 1 < buttons.size(); ++index) {
         widest = std::max(widest, naturalOptionWidth(index));
@@ -221,8 +282,9 @@ std::unique_ptr<juce::AccessibilityHandler> RadioChoice::createAccessibilityHand
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
 }
 
-/// Lays the options out from the left at their natural widths.
-/// With a column width, each option starts at a multiple of it while every option fits its column and the row.
+/// Lays segments out over the whole row with equal widths, and indicator options from the left at their natural widths.
+/// With a column width, each indicator option starts at a multiple of it
+/// while every option fits its column and the row.
 /// A row too narrow for the full gaps narrows them first,
 /// and only a row narrower than the texts themselves shares its width in proportion to them.
 void RadioChoice::resized()
@@ -231,6 +293,10 @@ void RadioChoice::resized()
         return;
     }
     const auto area = getLocalBounds();
+    if (style == RadioStyle::segments) {
+        layoutSegments(buttons, area);
+        return;
+    }
     const int height = area.getHeight();
     const auto gapCount = static_cast<int>(buttons.size()) - 1;
     int total = 0;
