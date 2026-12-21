@@ -324,6 +324,8 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramParticles.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.h"
+    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
+    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramWorker.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramWorker.h"
     "${IMAGE_CONTROL_DIR}/src/ui/RenderBenchmark.h"
@@ -835,8 +837,12 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     juce_add_console_app(ImageControlRenderBenchmark PRODUCT_NAME "ImageControlRenderBenchmark")
     target_sources(
         ImageControlRenderBenchmark
-        PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-                "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp" "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
+        PRIVATE
+            "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
+            "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
+            "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
+            "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
+            "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
     target_include_directories(
         ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -875,6 +881,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
         "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
+        "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
         "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
         TARGET_DIRECTORY
         ImageControlRenderBenchmark

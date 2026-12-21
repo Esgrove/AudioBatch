@@ -10,6 +10,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
+#include "ui/SpectrogramRendererTargets.h"
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 #include <type_traits>
 
@@ -35,61 +36,6 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Restores the host framebuffer and viewport, then leaves the renderer's object bindings cleared for JUCE.
-/// It must be created and destroyed while the same OpenGL context is current.
-class ScopedSpectrogramBindings
-{
-public:
-    /// Captures only the framebuffers and viewport, avoiding per-frame queries for known cleanup bindings.
-    ScopedSpectrogramBindings()
-    {
-        juce::gl::glGetIntegerv(juce::gl::GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebufferBinding);
-        juce::gl::glGetIntegerv(juce::gl::GL_READ_FRAMEBUFFER_BINDING, &readFramebufferBinding);
-        juce::gl::glGetIntegerv(juce::gl::GL_VIEWPORT, savedViewport.data());
-    }
-
-    /// Restores the host target and clears renderer bindings even when resize fails before the normal draw path.
-    ~ScopedSpectrogramBindings()
-    {
-        juce::gl::glBindFramebuffer(juce::gl::GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFramebufferBinding));
-        juce::gl::glBindFramebuffer(juce::gl::GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFramebufferBinding));
-        juce::gl::glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3]);
-        juce::gl::glDisable(juce::gl::GL_BLEND);
-        juce::gl::glUseProgram(0);
-        juce::gl::glBindVertexArray(0);
-        juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, 0);
-        for (const GLenum unit : {juce::gl::GL_TEXTURE2, juce::gl::GL_TEXTURE1, juce::gl::GL_TEXTURE0}) {
-            juce::gl::glActiveTexture(unit);
-            juce::gl::glBindTexture(juce::gl::GL_TEXTURE_2D, 0);
-        }
-    }
-
-    ScopedSpectrogramBindings(const ScopedSpectrogramBindings&) = delete;
-    ScopedSpectrogramBindings(ScopedSpectrogramBindings&&) = delete;
-    ScopedSpectrogramBindings& operator=(const ScopedSpectrogramBindings&) = delete;
-    ScopedSpectrogramBindings& operator=(ScopedSpectrogramBindings&&) = delete;
-
-    /// Returns the caller's viewport for converting surface coordinates to the framebuffer's bottom-left origin.
-    [[nodiscard]] const std::array<GLint, 4>& viewport() const noexcept
-    {
-        return savedViewport;
-    }
-
-    /// Returns the framebuffer into which JUCE expects this renderer to composite.
-    [[nodiscard]] GLuint drawFramebuffer() const noexcept
-    {
-        return static_cast<GLuint>(drawFramebufferBinding);
-    }
-
-private:
-    /// Caller viewport, restored after offscreen passes.
-    std::array<GLint, 4> savedViewport {};
-    /// Caller draw framebuffer binding.
-    GLint drawFramebufferBinding {0};
-    /// Caller read framebuffer binding.
-    GLint readFramebufferBinding {0};
-};
-
 /// Sharp core of the loudest particles, in logical pixels, so dots look the same size on every display scale.
 /// Quieter particles are smaller, down to the builder's smallest particle size.
 constexpr float CORE_SIGMA_PIXELS {1.3F};
@@ -210,75 +156,6 @@ GLint accumulationFormat()
 #else
     return static_cast<GLint>(juce::gl::GL_RGBA32F);
 #endif
-}
-
-/// Frees a render target's framebuffer and texture.
-void releaseTarget(SpectrogramRenderTarget& target)
-{
-    if (target.framebuffer != 0) {
-        juce::gl::glDeleteFramebuffers(1, &target.framebuffer);
-    }
-    if (target.texture != 0) {
-        juce::gl::glDeleteTextures(1, &target.texture);
-    }
-    target = {};
-}
-
-/// Creates a cleared float render target with linear filtering and clamped edges.
-/// Returns false when the framebuffer is not complete.
-bool createTarget(SpectrogramRenderTarget& target, const int width, const int height, const GLint format)
-{
-    releaseTarget(target);
-    target.width = width;
-    target.height = height;
-    juce::gl::glGenTextures(1, &target.texture);
-    juce::gl::glActiveTexture(juce::gl::GL_TEXTURE0);
-    juce::gl::glBindTexture(juce::gl::GL_TEXTURE_2D, target.texture);
-    juce::gl::glTexImage2D(
-        juce::gl::GL_TEXTURE_2D, 0, format, width, height, 0, juce::gl::GL_RGBA, juce::gl::GL_FLOAT, nullptr
-    );
-    juce::gl::glTexParameteri(
-        juce::gl::GL_TEXTURE_2D, juce::gl::GL_TEXTURE_MIN_FILTER, static_cast<GLint>(juce::gl::GL_LINEAR)
-    );
-    juce::gl::glTexParameteri(
-        juce::gl::GL_TEXTURE_2D, juce::gl::GL_TEXTURE_MAG_FILTER, static_cast<GLint>(juce::gl::GL_LINEAR)
-    );
-    juce::gl::glTexParameteri(
-        juce::gl::GL_TEXTURE_2D, juce::gl::GL_TEXTURE_WRAP_S, static_cast<GLint>(juce::gl::GL_CLAMP_TO_EDGE)
-    );
-    juce::gl::glTexParameteri(
-        juce::gl::GL_TEXTURE_2D, juce::gl::GL_TEXTURE_WRAP_T, static_cast<GLint>(juce::gl::GL_CLAMP_TO_EDGE)
-    );
-    juce::gl::glBindTexture(juce::gl::GL_TEXTURE_2D, 0);
-
-    juce::gl::glGenFramebuffers(1, &target.framebuffer);
-    juce::gl::glBindFramebuffer(juce::gl::GL_FRAMEBUFFER, target.framebuffer);
-    juce::gl::glFramebufferTexture2D(
-        juce::gl::GL_FRAMEBUFFER, juce::gl::GL_COLOR_ATTACHMENT0, juce::gl::GL_TEXTURE_2D, target.texture, 0
-    );
-    const bool complete
-        = juce::gl::glCheckFramebufferStatus(juce::gl::GL_FRAMEBUFFER) == juce::gl::GL_FRAMEBUFFER_COMPLETE;
-    if (!complete) {
-        releaseTarget(target);
-        return false;
-    }
-    juce::gl::glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
-    juce::gl::glClear(juce::gl::GL_COLOR_BUFFER_BIT);
-    return true;
-}
-
-/// Binds a render target for drawing, with a viewport over all of it.
-void bindTarget(const SpectrogramRenderTarget& target)
-{
-    juce::gl::glBindFramebuffer(juce::gl::GL_FRAMEBUFFER, target.framebuffer);
-    juce::gl::glViewport(0, 0, target.width, target.height);
-}
-
-/// Binds a render target's texture to texture unit 0 for sampling.
-void bindTexture(const SpectrogramRenderTarget& target, const GLenum unit = juce::gl::GL_TEXTURE0)
-{
-    juce::gl::glActiveTexture(unit);
-    juce::gl::glBindTexture(juce::gl::GL_TEXTURE_2D, target.texture);
 }
 }  // namespace
 
@@ -533,7 +410,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
 
     measureGpuTimeBegin();
     if (work.clear) {
-        bindTarget(accumulation);
+        bindRenderTarget(accumulation);
         juce::gl::glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
         juce::gl::glClear(juce::gl::GL_COLOR_BUFFER_BIT);
     }
@@ -640,8 +517,8 @@ bool SpectrogramRenderer::resizeTargets(const int width, const int height)
         return true;
     }
     SpectrogramRenderTarget resized;
-    if (!createTarget(resized, width, height, accumulationFormat())) {
-        releaseTarget(resized);
+    if (!createRenderTarget(resized, width, height, accumulationFormat())) {
+        releaseRenderTarget(resized);
         return false;
     }
     if (accumulation.framebuffer != 0) {
@@ -660,7 +537,7 @@ bool SpectrogramRenderer::resizeTargets(const int width, const int height)
             juce::gl::GL_LINEAR
         );
     }
-    releaseTarget(accumulation);
+    releaseRenderTarget(accumulation);
     accumulation = resized;
 
     int levelWidth = width;
@@ -668,12 +545,14 @@ bool SpectrogramRenderer::resizeTargets(const int width, const int height)
     for (auto& level : bloomLevels) {
         levelWidth = std::max(1, levelWidth / 2);
         levelHeight = std::max(1, levelHeight / 2);
-        if (!createTarget(level, levelWidth, levelHeight, static_cast<GLint>(juce::gl::GL_RGBA16F))) {
+        if (!createRenderTarget(level, levelWidth, levelHeight, static_cast<GLint>(juce::gl::GL_RGBA16F))) {
             return false;
         }
     }
     const auto& fieldLevel = bloomLevels.at(SOLID_FIELD_LEVEL);
-    return createTarget(solidField, fieldLevel.width, fieldLevel.height, static_cast<GLint>(juce::gl::GL_RGBA16F));
+    return createRenderTarget(
+        solidField, fieldLevel.width, fieldLevel.height, static_cast<GLint>(juce::gl::GL_RGBA16F)
+    );
 }
 
 /// Builds the glow: halves the picture through the chain, then adds each level back into the one above it,
@@ -687,8 +566,8 @@ void SpectrogramRenderer::drawBloom(const bool solid)
     downsampleProgram->use();
     const SpectrogramRenderTarget* source = &accumulation;
     for (const auto& level : bloomLevels) {
-        bindTarget(level);
-        bindTexture(*source);
+        bindRenderTarget(level);
+        bindRenderTexture(*source);
         downsampleUniforms->sourceTexel.set(
             1.0F / static_cast<float>(source->width), 1.0F / static_cast<float>(source->height)
         );
@@ -718,8 +597,8 @@ void SpectrogramRenderer::drawBloom(const bool solid)
     upsampleProgram->use();
     for (std::size_t level = bloomLevels.size() - 1; level > 0; --level) {
         const auto& smaller = bloomLevels.at(level);
-        bindTarget(bloomLevels.at(level - 1));
-        bindTexture(smaller);
+        bindRenderTarget(bloomLevels.at(level - 1));
+        bindRenderTexture(smaller);
         upsampleUniforms->sourceTexel.set(
             1.0F / static_cast<float>(smaller.width), 1.0F / static_cast<float>(smaller.height)
         );
@@ -742,9 +621,9 @@ void SpectrogramRenderer::drawComposite(
     juce::gl::glEnable(juce::gl::GL_BLEND);
     juce::gl::glBlendFunc(juce::gl::GL_SRC_ALPHA, juce::gl::GL_ONE_MINUS_SRC_ALPHA);
     const auto& field = solidField;
-    bindTexture(accumulation, juce::gl::GL_TEXTURE0);
-    bindTexture(bloomLevels.front(), juce::gl::GL_TEXTURE1);
-    bindTexture(field, juce::gl::GL_TEXTURE2);
+    bindRenderTexture(accumulation, juce::gl::GL_TEXTURE0);
+    bindRenderTexture(bloomLevels.front(), juce::gl::GL_TEXTURE1);
+    bindRenderTexture(field, juce::gl::GL_TEXTURE2);
 
     compositeProgram->use();
     compositeUniforms->plotOrigin.set(static_cast<float>(plotViewport.getX()), static_cast<float>(plotViewport.getY()));
@@ -776,7 +655,7 @@ void SpectrogramRenderer::drawParticles(const float scale)
     juce::gl::glBufferSubData(juce::gl::GL_ARRAY_BUFFER, 0, bytes, drawing.data());
     juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, 0);
 
-    bindTarget(accumulation);
+    bindRenderTarget(accumulation);
     juce::gl::glBlendFunc(juce::gl::GL_ONE, juce::gl::GL_ONE);
     juce::gl::glBindVertexArray(particleVertexArray);
     particleProgram->use();
@@ -795,7 +674,7 @@ void SpectrogramRenderer::fade(const double seconds, const double persistenceSec
         return;
     }
     const auto factor = static_cast<float>(std::exp(-seconds / persistenceSeconds));
-    bindTarget(accumulation);
+    bindRenderTarget(accumulation);
     juce::gl::glBlendFunc(juce::gl::GL_ZERO, juce::gl::GL_CONSTANT_COLOR);
     juce::gl::glBlendColor(factor, factor, factor, factor);
     juce::gl::glBindVertexArray(screenVertexArray);
@@ -897,7 +776,7 @@ bool SpectrogramRenderer::prepareBenchmark(
     benchmarkGpuSamples.reserve(timerQueries.size());
     benchmarkFrameIndex = 0;
     if ((benchmarkOutput.width != physicalWidth || benchmarkOutput.height != physicalHeight)
-        && !createTarget(benchmarkOutput, physicalWidth, physicalHeight, static_cast<GLint>(juce::gl::GL_RGBA8)))
+        && !createRenderTarget(benchmarkOutput, physicalWidth, physicalHeight, static_cast<GLint>(juce::gl::GL_RGBA8)))
     {
         return false;
     }
@@ -911,7 +790,7 @@ bool SpectrogramRenderer::drawBenchmarkFrame()
         return false;
     }
     const ScopedSpectrogramBindings bindings;
-    bindTarget(benchmarkOutput);
+    bindRenderTarget(benchmarkOutput);
     const bool encoded
         = renderFrame(benchmarkScale, juce::Rectangle<int>(0, 0, benchmarkOutput.width, benchmarkOutput.height));
     if (encoded) {
@@ -1002,13 +881,13 @@ void SpectrogramRenderer::releaseResources()
             *vertexArray = 0;
         }
     }
-    releaseTarget(accumulation);
+    releaseRenderTarget(accumulation);
     for (auto& level : bloomLevels) {
-        releaseTarget(level);
+        releaseRenderTarget(level);
     }
-    releaseTarget(solidField);
+    releaseRenderTarget(solidField);
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
-    releaseTarget(benchmarkOutput);
+    releaseRenderTarget(benchmarkOutput);
     benchmarkGpuSamples.clear();
     benchmarkFrameIndex = 0;
     benchmarkGpuTiming = false;

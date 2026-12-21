@@ -8,6 +8,7 @@
 
 #include "Parameters.h"
 #include "ui/SpectrogramParticles.h"
+#include "ui/SpectrogramRendererTargets.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>
@@ -141,14 +142,6 @@ enum class SpectrogramRenderMode : std::uint8_t {
     background,
     /// Nothing, while the spectrogram is hidden.
     hidden,
-};
-
-/// A texture with a framebuffer that renders into it.
-struct SpectrogramRenderTarget {
-    GLuint framebuffer {0};
-    GLuint texture {0};
-    int width {0};
-    int height {0};
 };
 
 /// What a newly created OpenGL context offers, read on the GL thread before any renderer resource is created.

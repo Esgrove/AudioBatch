@@ -241,7 +241,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Use concepts and `requires` clauses when they express a meaningful type requirement,
   instead of SFINAE or `std::enable_if`.
 - Keep the DSP independent of components and OpenGL,
-  `SpatialAnalyzer` independent of the editor and the renderer, and OpenGL code in `SpectrogramRenderer` only.
+  `SpatialAnalyzer` independent of the editor and the renderer, and OpenGL code in the `SpectrogramRenderer` files only.
 - Keep GLSL programs in `image-control/src/ui/shaders/` as `.vert` and `.frag` files,
   embedded by `ImageControlAssets` at build time.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
