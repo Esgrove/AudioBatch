@@ -38,6 +38,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <mutex>
 #include <numbers>
 #include <thread>
@@ -421,6 +422,25 @@ TEST(ImageControlEditorLifecycle, CachedViewSettingsFollowPropertiesRestoreAndSa
     access.applySettings();
     EXPECT_DOUBLE_EQ(access.workerSettings().contrast, -1.0);
     processor.releaseResources();
+}
+
+/// A non-finite Persistence from a corrupt editor state applies the default,
+/// and a finite one outside the range applies its nearest limit, so no NaN reaches the renderer or the meters.
+TEST(ImageControlEditorLifecycle, NonFinitePersistenceAppliesTheDefault)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    ImageControlEditorTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    auto& state = processor.getEditorState();
+    for (const double saved : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        state.setProperty(PERSISTENCE_PROPERTY, saved, nullptr);
+        access.applySettings();
+        EXPECT_DOUBLE_EQ(access.workerSettings().persistenceSeconds, DEFAULT_PERSISTENCE_SECONDS) << saved;
+    }
+    state.setProperty(PERSISTENCE_PROPERTY, 100.0, nullptr);
+    access.applySettings();
+    EXPECT_DOUBLE_EQ(access.workerSettings().persistenceSeconds, MAX_PERSISTENCE_SECONDS);
 }
 
 /// Host visibility updates the real worker without a VBlank or a GPU, retaining drain-only behavior while hidden.

@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -357,9 +358,15 @@ std::optional<std::size_t> ImageControlEditor::bandUnderPointer() const
 }
 
 /// Returns the shared persistence of the particle fade and correlation trend/range, in seconds.
+/// A corrupt editor state can hold any value, so a non-finite one gives the default
+/// and a finite one is clamped to the range the Settings slider offers.
 double ImageControlEditor::persistenceSeconds() const
 {
-    return static_cast<double>(imageControlProcessor.getEditorState().getProperty(PERSISTENCE_PROPERTY));
+    const auto saved = static_cast<double>(
+        imageControlProcessor.getEditorState().getProperty(PERSISTENCE_PROPERTY, DEFAULT_PERSISTENCE_SECONDS)
+    );
+    return std::isfinite(saved) ? std::clamp(saved, MIN_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS)
+                                : DEFAULT_PERSISTENCE_SECONDS;
 }
 
 /// Returns what the renderer draws: nothing while the spectrogram is hidden,
