@@ -118,9 +118,10 @@ int LinearPhaseBank::getHalfLength() const noexcept
 }
 
 /// Returns the latency of the bank in samples: the kernel half length and one partition.
+/// The message thread reports it to hosts, which may prepare on another thread, so it reads an atomic copy.
 int LinearPhaseBank::getLatencySamples() const noexcept
 {
-    return halfLength + PARTITION_SIZE;
+    return latencySamples.load(std::memory_order_relaxed);
 }
 
 /// Switches at once to the kernels the design thread finished for an earlier request, without a crossfade,
@@ -196,6 +197,7 @@ void LinearPhaseBank::prepare(
     channelCount = std::clamp(newChannelCount, 1, 2);
     crossoverCount = std::clamp<std::size_t>(crossovers.size(), 1, MAX_BANK_CROSSOVERS);
     halfLength = kernelHalfLength(sampleRate);
+    latencySamples.store(halfLength + PARTITION_SIZE, std::memory_order_relaxed);
     crossoverDesigner.prepare(sampleRate, halfLength);
 
     const BankCrossovers ordered = toBankCrossovers(crossovers, crossoverCount);

@@ -635,6 +635,33 @@ TEST(MinimumPhaseProcessor, PhaseChangesOffTheMessageThreadPublishTheLatencyOnTh
     processor.releaseResources();
 }
 
+/// A host may prepare off the message thread while the message thread publishes a latency.
+/// That publication, computed from the previous preparation, can report the old rate's latency after the new one.
+/// The timer republishes the latency of the prepared state, so the host hears the right latency within a bounded wait.
+TEST(MinimumPhaseProcessor, PreparationOffTheMessageThreadRepublishesItsLatency)
+{
+    constexpr double newSampleRate {96'000.0};
+    ImageControlProcessor reference;
+    reference.prepareToPlay(newSampleRate, 512);
+    const int expected = reference.getLatencySamples();
+    reference.releaseResources();
+
+    ImageControlProcessor processor;
+    processor.prepareToPlay(TEST_SAMPLE_RATE, 512);
+    const int stale = processor.getLatencySamples();
+    ASSERT_NE(stale, expected);
+    std::thread worker([&processor] { processor.prepareToPlay(newSampleRate, 512); });
+    worker.join();
+    // The message-thread publication computed before the preparation lands after it.
+    processor.setLatencySamples(stale);
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+    while (processor.getLatencySamples() != expected && juce::Time::getMillisecondCounterHiRes() < deadline) {
+        plugin_shared::test::pumpPresetEvents();
+    }
+    EXPECT_EQ(processor.getLatencySamples(), expected);
+    processor.releaseResources();
+}
+
 /// In minimum-phase mode bypass crossfades to the dry input with zero latency,
 /// for the bypass parameter and the host's own bypass, in real-time and offline rendering.
 /// A bypass parameter that is on from the start passes the input bit for bit from the first sample,

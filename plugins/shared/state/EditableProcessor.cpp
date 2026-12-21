@@ -686,6 +686,17 @@ void EditableProcessor::publishLatency()
     setLatencySamples(latencySamplesFor(phaseModeFromValue(phase->load(std::memory_order_relaxed))));
 }
 
+/// Has the timer report the latency again after a preparation off the message thread.
+/// A message-thread publication computed from the previous preparation can land after the preparation reported its own,
+/// so the timer republishes the latency of the prepared state within one poll period.
+/// Call at the end of prepareToPlay. A preparation on the message thread cannot race a publication, so it needs none.
+void EditableProcessor::republishPreparedLatency()
+{
+    if (!isMessageThread()) {
+        latencyPending.store(true, std::memory_order_release);
+    }
+}
+
 /// Publishes the latency of a phase mode change made on another thread, polled every LATENCY_POLL_MILLISECONDS.
 /// Runs on the message thread, so it may notify the host.
 void EditableProcessor::timerCallback()

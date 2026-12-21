@@ -114,6 +114,8 @@ protected:
     virtual void editorSettingsPublished(const juce::ValueTree& settings);
     virtual void migrateRestoredEditorSettings(juce::ValueTree& settings);
 
+    void republishPreparedLatency();
+
 private:
     void handleAsyncUpdate() override;
     void parameterChanged(const juce::String& parameterId, float newValue) override;

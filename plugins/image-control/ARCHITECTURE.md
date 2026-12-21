@@ -454,6 +454,8 @@ The processor reports the latency of the selected mode through `latencySamplesFo
 A change on the message thread publishes it at once, and a change from any other thread,
 such as host automation on the audio thread, sets an atomic flag that a 50 ms message-thread timer polls
 and publishes within one period, so the audio thread never notifies the host, locks, or allocates.
+A preparation off the message thread sets the same flag,
+so a publication computed from the previous preparation cannot leave the old rate's latency reported.
 
 ### Transparency, bypass, Delta, and Mono
 

@@ -212,6 +212,7 @@ void MSControlProcessor::prepareToPlay(const double hostSampleRate, int /*maximu
     linearStrip.setTargets(targets);
     linearStrip.prepare(sampleRate, getMainBusNumOutputChannels());
     setLatencySamples(latencySamplesFor(phaseSwitch.getActiveMode()));
+    republishPreparedLatency();
 }
 
 /// Processes one block, following the Bypass parameter.

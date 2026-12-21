@@ -322,6 +322,7 @@ void ImageControlProcessor::prepareToPlay(const double sampleRate, const int max
     monoSmoother.reset(validSampleRate, GAIN_SMOOTHING_SECONDS);
     monoSmoother.setCurrentAndTargetValue(monoValue.load(std::memory_order_relaxed) >= 0.5F ? 1.0F : 0.0F);
     setLatencySamples(imager.getLatencySamples());
+    republishPreparedLatency();
 }
 
 /// Processes a block with the current parameters, bypassed when the bypass parameter is on.

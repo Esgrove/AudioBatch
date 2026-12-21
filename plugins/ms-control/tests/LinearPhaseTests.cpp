@@ -245,6 +245,34 @@ TEST(LinearPhase, PhaseChangesOffTheMessageThreadPublishTheLatencyOnTheMessageTh
     processor.releaseResources();
 }
 
+/// A host may prepare off the message thread while the message thread publishes a latency.
+/// That publication, computed from the previous preparation, can report the old rate's latency after the new one.
+/// The timer republishes the latency of the prepared state, so the host hears the right latency within a bounded wait.
+TEST(LinearPhase, PreparationOffTheMessageThreadRepublishesItsLatency)
+{
+    constexpr double newSampleRate {96'000.0};
+    MSControlProcessor reference;
+    setPlain(reference, PHASE_ID, 0.0F);
+    reference.prepareToPlay(newSampleRate, BLOCK_SIZE);
+    const int expected = reference.getLatencySamples();
+    reference.releaseResources();
+
+    MSControlProcessor processor;
+    setPlain(processor, PHASE_ID, 0.0F);
+    processor.prepareToPlay(TEST_SAMPLE_RATE, BLOCK_SIZE);
+    ASSERT_NE(processor.getLatencySamples(), expected);
+    std::thread worker([&processor] { processor.prepareToPlay(newSampleRate, BLOCK_SIZE); });
+    worker.join();
+    // The message-thread publication computed before the preparation lands after it.
+    processor.setLatencySamples(LATENCY);
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+    while (processor.getLatencySamples() != expected && juce::Time::getMillisecondCounterHiRes() < deadline) {
+        plugin_shared::test::pumpPresetEvents();
+    }
+    EXPECT_EQ(processor.getLatencySamples(), expected);
+    processor.releaseResources();
+}
+
 /// Moving the crossovers twice while the strip idles,
 /// as it does while minimum phase plays, leaves its bank on the newest ones,
 /// so a switch to linear phase starts with the kernels of a fresh strip prepared with the final crossovers,

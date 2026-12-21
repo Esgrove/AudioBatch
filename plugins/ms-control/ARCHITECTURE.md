@@ -188,6 +188,8 @@ A Phase or Slope change goes through `PhaseSwitch`: the output fades out over 10
 the new path starts cleared while it is silent, and its input fades in over 10 ms.
 The processor publishes the latency of the selected mode through `latencySamplesFor`, at once on the message thread,
 and for a change on any other thread within one 50 ms period of the message-thread timer that polls its atomic flag.
+A preparation off the message thread sets the same flag,
+so a publication computed from the previous preparation cannot leave the old rate's latency reported.
 
 ## Layouts
 
