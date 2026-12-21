@@ -510,7 +510,7 @@ The Rust editor follows baseview's native frame source through the pinned Iced/b
 the view's display link on macOS, and one paint per desktop composition on Windows.
 On a 144 Hz Windows display, Rust encodes 143.8 frames/s.
 Its p50, p95, and p99 frame gaps are 6.95, 7.24, and 7.37 ms.
-The background poll no longer adds frames between refreshes.
+The background poll adds no frames between refreshes.
 
 A ten-second 1728×1000 capture records 119.4 encoded frames/s for Rust and 119.6 for C++.
 Rust's p95 and p99 gaps are 9.26 and 13.05 ms, and C++ observes 9.99 and 10.32 ms.
