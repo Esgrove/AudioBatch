@@ -113,7 +113,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and the phase switch that fades between the modes.
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
-  and `shared/ui/` the slider, the radio choice, the history attachments, the meters and their range, the toolbar,
+  and `shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
+  the history attachments, the meters and their range, the toolbar,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
@@ -202,7 +203,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 - **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
   Every parameter of the first version has hint 1, Phase and Slope have hint 2,
-  and new parameters append with the next hint, currently 3.
+  Delta, Mono, and the band solos have hint 3, and new parameters append with the next hint, currently 4.
+  The Listen parameter keeps its Delta choice, which plays Stereo with Delta, for hosts and saved projects.
 - **Zero latency and no tail in minimum-phase mode**, the default.
   Every minimum-phase path is a per-sample matrix or a low-order IIR filter.
   Do not add a stage that needs latency there without a deliberate, tested decision.
@@ -225,7 +227,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - **Saved state stays loadable.** MS Control's `SoundSchema` versions its sound state independently of ImageControl's,
   starting at 1, with the same migration rules.
   The comparison, provenance, and preset file formats are shared with ImageControl and carry the same versions.
-  Listen and Bypass stay out of sound snapshots, and its preset library is `esgrove/MSControl/Presets`.
+  Listen, Bypass, Delta, Mono, and the band solos are audition parameters that stay out of sound snapshots,
+  and its preset library is `esgrove/MSControl/Presets`.
 
 ## Dependencies
 

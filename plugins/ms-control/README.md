@@ -24,7 +24,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
   Recover and Pan stay global.
 - Swap L/R and polarity inversion of either channel, applied at the input.
 - Output gain from -24 dB to +12 dB.
-- Listen: Stereo, Mid, Side, or Delta, which outputs only what the processing changes.
+- Listen: Stereo, Mid, or Side.
+- Delta, which outputs only what the processing changes, and Mono, which folds the final output to mono.
+- Solo for each band, to hear one or several bands alone.
 - Click-free Bypass, exposed as the host bypass parameter.
 - Mid and Side peak meters, a correlation meter, and a Side to Mid width readout of the output.
 - Mono to mono, stereo to stereo, and mono to stereo layouts.
@@ -64,6 +66,7 @@ With 2 or 3 bands, the signal always passes the crossovers,
 whose bands sum to an allpass with a flat magnitude, so neutral band trims are not bit-exact.
 `Slope` chooses fourth- or eighth-order Linkwitz-Riley crossovers, 24 or 48 dB/oct.
 Delta subtracts the input passed through the same allpass networks, so it plays only what the controls change.
+With soloed bands it subtracts only those bands of the input, so it plays what changes in them.
 The recovered signal follows ImageControl's law with a different filter,
 so the two plugins agree on control semantics, not on sample values.
 
@@ -81,16 +84,21 @@ such as during a state restore on a worker thread.
 
 ## Editing and presets
 
-The header holds Settings, Undo and Redo, the Listen choice, and Bypass,
+The header holds Settings, Undo and Redo, the Listen buttons, Mono, Delta, and Bypass,
 above the A/B selector with its copy action and the preset menu.
+Listen plays the Stereo output, or its Mid or Side alone on both channels.
+Delta and Mono are separate switches that combine with it:
+Delta with Listen Mid plays what the processing changes in Mid, and Mono folds whatever plays, also while bypassed.
 Cards group the controls below them: Input with Swap and the polarity switches, Levels with Mid and Side,
 Image with Width and Recover, Output with Pan and the output gain,
-Bands with the band count and one row of trims per band, and Meters with the output readings.
+Bands with the band count and one row per band with its Solo button and trims, and Meters with the output readings.
+Soloing every band plays the same as soloing none.
 The editor is as tall as its band count needs, so only its width resizes.
+The peak meters take most of the Meters card, and all the width beyond the largest size of the correlation meter.
 The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
-Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, and Command comma opens Settings,
-with Control in place of Command on Windows.
+Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, Command D toggles Delta,
+and Command comma opens Settings, with Control in place of Command on Windows.
 The gear opens Settings, the same panel as in ImageControl.
 Its Processing section holds the Pan law and the crossover Phase and Slope, which are sound settings with undo.
 Its Interface section chooses the theme, which every editor of both plugins shares,
@@ -99,7 +107,9 @@ The host project saves the scale and the meter range with the editor width, outs
 
 A/B, presets, and undo recall every sound setting,
 including the band count, the crossovers, Phase, Slope, and the Pan law.
-Listen and Bypass stay live audition controls.
+Listen, Mono, Delta, the band solos, and Bypass stay live audition controls.
+The Listen parameter keeps a fourth choice, Delta, for hosts and older projects.
+It plays Stereo with Delta, and the editor shows it that way.
 The history survives closing the editor but is not saved with a project, and host automation does not enter it.
 The preset menu saves, updates, renames, deletes, imports, and exports MS Control sound presets,
 as ImageControl's menu does.

@@ -59,7 +59,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   the parameters later versions add with their fallbacks for older states, its audition parameters,
   and its preset file identity and library folder, so each plugin versions its sound state independently.
   The element names and the comparison, provenance, and preset file versions are shared by both plugins.
-- `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`, `RadioChoice`,
+- `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`,
+  `RadioChoice` with its round indicators or joined segments, the headphone `SoloButton` helpers,
   the history attachments, the processing toolbar with its A/B and preset workflows and the undo and redo arrows,
   `TooltipOverlay`, the `DesktopOverlay` placement helpers, `EditorScale`, and `PluginLookAndFeel`.
   `SettingsControls.*` holds the gear button, the `SettingsCallout`,
@@ -102,18 +103,25 @@ In minimum-phase mode, `MidSideStrip::process` runs per sample, for stereo input
 4. Reconstruction and Pan.
    For a rightward pan amount $p$ from 0 to 1, Transfer gives $L' = (1-p)L$ and $R' = R + pL$,
    and Balance gives $L' = (1-p)L$ and $R' = R$. Leftward pan mirrors both.
-5. The Listen selection, the output gain, and Bypass.
+5. The output gain, then Delta, which subtracts the input reference, the Listen selection, Bypass,
+   and Mono, which folds the final output equally into both channels.
 
 Every control is a `SmoothedGain` that glides linearly over `SMOOTHING_SECONDS`, 20 ms,
 from the first sample of the block that changed its target.
-The switches, the Pan law, the Listen choices, the bypass, and the band topologies are weights between 0 and 1,
+The switches, the Pan law, the Listen choices, Delta, Mono, the bypass, the band topologies,
+and the level of each band that the solos leave are weights between 0 and 1,
 so each change crossfades instead of jumping,
 and the polarities glide between 1 and -1.
+`heardBands` in `StripControls.cpp` gives every band level 1 while none or all of the bands in use are soloed,
+and otherwise only the soloed ones. One band has nothing to solo against, and solos above the band count do not act.
+The Delta choice of the Listen parameter is the stereo signal with the Delta weight on,
+so it plays what the Delta switch plays, and the editor shows it as Stereo with Delta lit.
 Because glides start at block boundaries and advance per sample,
 real-time and offline renders and any split of the host blocks give the same output.
 
 `MidSideStrip::isSettledNeutral` holds when no glide is moving and every control sits exactly at its neutral value:
-one band, Recover 0, unity gains, Width 1, centred Pan, no swap or inversion, Listen Stereo, and Output 0 dB.
+one band, Recover 0, unity gains, Width 1, centred Pan, no swap or inversion, Listen Stereo, Mono off,
+Delta off unless the strip is bypassed, and Output 0 dB.
 Then `process` leaves the buffer untouched, so the output is the input bit for bit.
 The gain parameters store 0 dB on a 0.01 dB grid, so `gainFromDecibels` treats any value within half a step of 0 dB
 as exact unity, and a recalled neutral sound stays bit-exact.
@@ -171,10 +179,12 @@ A block that leaves any allpass or splitter history non-finite, such as after on
 clears every filter state at its end, so the next block is finite again without a per-sample check.
 A multi-band topology clears its filter states when it becomes audible again, so it never resumes stale ringing.
 With more than one band the signal always passes the crossovers, so neutral band trims are not bit-exact.
-Listen Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:
+Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:
 the reference allpass paths while Recover is engaged, and the band splits summed without trims.
 These networks run alongside the processed ones, so Delta hears only what the controls change,
 and neutral bands or a Recover that Width 1 leaves without effect give a silent Delta.
+The band levels of the solos scale the bands of both the processed signal and that reference,
+so a solo plays only its bands, and Delta with a solo only what the controls change in them.
 
 ## Linear-phase mode
 
@@ -190,8 +200,12 @@ so every control still starts at the first sample of the block that changed it.
 Recovery adds the bank's Type III quadrature Side without filtering Mid or Side, so engaging it never comb filters.
 At neutral settings the strip copies the delayed input, bit for bit, for every band count,
 and Delta subtracts the delayed input.
+While solos mute bands, Delta subtracts the delayed input without the muted bands instead.
+The bank filters the signal after the swap and polarities,
+so the strip delays those stage values with the input and turns the muted bands back through them.
+That reference is exact while the swap and polarities are settled, and close while they glide.
 The bank computes its filter outputs only once a control needs them,
-so a strip without band trims or recovery only delays the signal.
+so a strip without band trims, solos, or recovery only delays the signal.
 
 The latency is the kernel half length plus one partition, 4352 samples at 48 kHz,
 and the tail the half length, in linear-phase mode only, whatever the band count or Recover.
@@ -233,10 +247,11 @@ Mono output has no Side, correlation, or width, so those readings are NaN and th
 
 `EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
 and the editor state, which holds the editor scale and the content size.
-MS Control's `SoundSchema` versions its sound state from 1 and lists Listen and Bypass as audition parameters,
+MS Control's `SoundSchema` versions its sound state from 1
+and lists Listen, Bypass, Delta, Mono, and the band solos as audition parameters,
 so every other parameter is part of the sound.
 Sound state version 2 adds Phase and Slope, so version-1 sounds load in minimum-phase mode at 24 dB/oct.
-A/B, presets, and undo recall exactly those, so Listen and Bypass stay live audition controls.
+A/B, presets, and undo recall exactly those, so the audition parameters stay live controls.
 The band count, Phase, Slope, and Pan law are sound settings that hosts cannot automate.
 Presets live in the `esgrove/MSControl/Presets` library folder, separate from ImageControl's.
 
