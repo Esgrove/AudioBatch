@@ -24,6 +24,15 @@ constexpr double PEAK_HOLD_SECONDS {1.0};
 /// How fast the peak-hold marker falls after the hold, in dB per second.
 constexpr double PEAK_HOLD_RELEASE_DB_PER_SECOND {12.0};
 
+/// One number of the peak meter scale and where the scale draws it.
+struct ScaleNumber final {
+    /// Area the number is centred in, in the coordinates of the scale.
+    juce::Rectangle<float> bounds;
+    /// Level the number shows, in dBFS.
+    float decibels {0.0F};
+};
+
+[[nodiscard]] juce::Font peakScaleFont();
 [[nodiscard]] juce::String peakScaleText(float decibels);
 [[nodiscard]] std::vector<int> peakScaleLabelPriority(MeterRange range);
 
@@ -86,6 +95,8 @@ public:
     PeakMeterScale();
 
     [[nodiscard]] MeterRange meterRange() const noexcept;
+    [[nodiscard]] std::vector<ScaleNumber> numbers() const;
+    [[nodiscard]] std::vector<juce::Rectangle<float>> ticks() const;
     [[nodiscard]] std::vector<float> labelledDecibels() const;
     void setMeterRange(MeterRange newRange);
 

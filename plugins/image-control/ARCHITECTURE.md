@@ -747,7 +747,7 @@ and `historySeconds` holds one of the selectable spans, falling back to 10 s for
 and a missing or unknown name plots both.
 Showing the lanes raises the minimum editor height by their height and grows a shorter window to it.
 [`FullBandPanel`](src/ui/FullBandPanel.h) takes the right side below the header and the toolbar,
-either open at 260 pixels or as a 36-pixel rail, and everything else lays out in the remaining width.
+either open at 260 pixels or as a 44-pixel rail, and everything else lays out in the remaining width.
 Its sliders bind through `HistorySliderAttachment` like the band strips,
 so local edits enter undo history and host automation does not.
 The persisted `showFullBandPanel` property defaults to false, leaving older projects with the rail.

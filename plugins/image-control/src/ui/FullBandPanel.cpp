@@ -61,8 +61,9 @@ constexpr float CHEVRON_SPAN {7.0F};
 constexpr float CHEVRON_STROKE_WIDTH {1.0F};
 /// Width of a rail meter column, which fits its caption above the bar, in pixels.
 constexpr int RAIL_METER_WIDTH {10};
-/// Width of the rail's scale column between the meters, which fits a number such as -48, in pixels.
-constexpr int RAIL_SCALE_WIDTH {16};
+/// Width of the rail's scale column between the meters, in pixels,
+/// which fits a number such as -48 clear of the ticks on both sides.
+constexpr int RAIL_SCALE_WIDTH {24};
 /// Gap above the rail's meters, below the chevron, in pixels.
 constexpr int RAIL_METER_TOP_GAP {4};
 /// Font height of the title, in pixels.

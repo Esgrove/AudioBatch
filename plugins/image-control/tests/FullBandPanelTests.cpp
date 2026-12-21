@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <vector>
 
@@ -562,6 +563,61 @@ TEST(FullBandPanel, MeterCaptionsColoursAndScalesLineUpInEachState)
             EXPECT_LE(side->getBoundsInParent().getRight(), FULL_BAND_RAIL_WIDTH);
         }
         EXPECT_TRUE(std::ranges::contains(scale->labelledDecibels(), 0.0F));
+    }
+}
+
+/// Every number of the rail's scale has room for its whole text between the meters,
+/// and no tick touches a number, for every range the settings can select and at several editor heights.
+TEST(FullBandPanel, RailScaleNumbersFitBetweenTheMetersClearOfTheTicks)
+{
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    ASSERT_FALSE(panelOf(editor).isExpanded());
+    auto* scale = settingsControl<plugin_shared::PeakMeterScale>(editor, "full-band-rail-peak-scale");
+    auto* mid = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Mid peak, collapsed"));
+    auto* side = dynamic_cast<plugin_shared::PeakMeter*>(childWithTitle(editor, "Full band Side peak, collapsed"));
+    ASSERT_NE(scale, nullptr);
+    ASSERT_NE(mid, nullptr);
+    ASSERT_NE(side, nullptr);
+    const auto font = plugin_shared::peakScaleFont();
+    for (const int height : {560, 720, 1000}) {
+        state.setProperty(EDITOR_HEIGHT_PROPERTY, height, nullptr);
+        for (const int minDb : plugin_shared::METER_MIN_DB_CHOICES) {
+            for (const int maxDb : plugin_shared::METER_MAX_DB_CHOICES) {
+                if (maxDb - minDb < plugin_shared::MIN_METER_SPAN_DB) {
+                    continue;
+                }
+                SCOPED_TRACE(juce::String(minDb) + " to " + juce::String(maxDb) + " at " + juce::String(height));
+                plugin_shared::storeMeterRange(state, {.minDb = minDb, .maxDb = maxDb});
+                access.refresh(0.0);
+                const auto numbers = scale->numbers();
+                const auto ticks = scale->ticks();
+                const auto local = scale->getLocalBounds().toFloat();
+                EXPECT_GE(numbers.size(), 2U);
+                for (const auto& number : numbers) {
+                    const auto text = plugin_shared::peakScaleText(number.decibels);
+                    EXPECT_TRUE(local.contains(number.bounds)) << text;
+                    EXPECT_LE(juce::GlyphArrangement::getStringWidth(font, text), number.bounds.getWidth()) << text;
+                    for (const auto& tick : ticks) {
+                        EXPECT_FALSE(tick.intersects(number.bounds)) << text;
+                    }
+                }
+                for (const auto& tick : ticks) {
+                    EXPECT_TRUE(local.contains(tick));
+                }
+                // The column is wide enough that every level keeps its tick on both sides of the numbers.
+                const int levels = (maxDb - minDb) / plugin_shared::PEAK_SCALE_TICK_DB + 1;
+                EXPECT_EQ(std::ssize(ticks), levels * 2);
+                // The scale stays between the meters, and the rail keeps both meters.
+                const auto scaleBounds = scale->getBoundsInParent();
+                EXPECT_GE(scaleBounds.getX(), mid->getBoundsInParent().getRight());
+                EXPECT_LE(scaleBounds.getRight(), side->getBoundsInParent().getX());
+                EXPECT_LE(side->getBoundsInParent().getRight(), FULL_BAND_RAIL_WIDTH);
+            }
+        }
     }
 }
 

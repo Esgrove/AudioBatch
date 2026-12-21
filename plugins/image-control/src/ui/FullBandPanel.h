@@ -35,7 +35,7 @@ namespace esgrove::image_control
 /// Width of the open full-band panel, in pixels.
 constexpr int FULL_BAND_PANEL_WIDTH {260};
 /// Width of the collapsed full-band rail, which fits two captioned meters around a numbered scale, in pixels.
-constexpr int FULL_BAND_RAIL_WIDTH {36};
+constexpr int FULL_BAND_RAIL_WIDTH {44};
 /// Smallest height that fits the panel's title, captioned sliders and choices, and peak meters with their scale,
 /// in pixels.
 constexpr int FULL_BAND_PANEL_MIN_HEIGHT {310};

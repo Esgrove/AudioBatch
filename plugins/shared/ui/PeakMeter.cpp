@@ -52,14 +52,6 @@ private:
     const PeakMeter& meter;
 };
 
-/// Space that one scale number takes along the scale.
-struct ScaleLabelExtent final {
-    /// Start of the number along the scale, in pixels.
-    float start;
-    /// End of the number along the scale, in pixels.
-    float end;
-};
-
 /// Thickness of a peak meter bar, in pixels.
 constexpr float TRACK_THICKNESS {6.0F};
 /// Thickness of the peak-hold marker, in pixels.
@@ -79,6 +71,8 @@ constexpr float READOUT_WIDTH {58.0F};
 constexpr float READOUT_GAP {4.0F};
 /// Length of a scale tick, in pixels.
 constexpr float SCALE_TICK_LENGTH {3.0F};
+/// Space kept between a scale number and a tick, in pixels.
+constexpr float SCALE_NUMBER_CLEARANCE {1.0F};
 /// Space kept between two scale numbers, in pixels.
 constexpr float SCALE_LABEL_SPACING {3.0F};
 /// Font height of the meter captions, in pixels.
@@ -104,13 +98,13 @@ float release(const float level, const double ratePerSecond, const double second
     return result < static_cast<float>(minDb) && !std::isfinite(floor) ? -std::numeric_limits<float>::infinity()
                                                                        : result;
 }
+}  // namespace
 
 /// Returns the font of the scale numbers.
-juce::Font scaleFont()
+juce::Font peakScaleFont()
 {
     return monoFont(SCALE_FONT_HEIGHT);
 }
-}  // namespace
 
 /// Returns the number of a scale tick, signed above 0 dBFS, such as "+6", "0", or "-24".
 juce::String peakScaleText(const float decibels)
@@ -419,31 +413,84 @@ MeterRange PeakMeterScale::meterRange() const noexcept
 }
 
 /// Returns the scale values that get a number at the current size, in peakScaleLabelPriority order.
-/// A number is left out when it would overlap one already placed or run past the scale's ends.
 std::vector<float> PeakMeterScale::labelledDecibels() const
 {
-    const bool vertical = getHeight() > getWidth();
-    const auto length = static_cast<float>(vertical ? getHeight() : getWidth());
-    const auto font = scaleFont();
-    std::vector<ScaleLabelExtent> placed;
     std::vector<float> labels;
-    for (const int level : peakScaleLabelPriority(range)) {
-        const auto decibels = static_cast<float>(level);
-        const float size
-            = vertical ? font.getHeight() : juce::GlyphArrangement::getStringWidth(font, peakScaleText(decibels));
-        const float position
-            = length * (vertical ? 1.0F - peakMeterProportion(decibels, range) : peakMeterProportion(decibels, range));
-        const float start = std::clamp(position - size * 0.5F, 0.0F, std::max(0.0F, length - size));
-        const ScaleLabelExtent extent {.start = start, .end = start + size};
-        const bool overlaps = std::ranges::any_of(placed, [&extent](const ScaleLabelExtent& other) {
-            return extent.start < other.end + SCALE_LABEL_SPACING && other.start < extent.end + SCALE_LABEL_SPACING;
-        });
-        if (!overlaps && size <= length) {
-            placed.push_back(extent);
-            labels.push_back(decibels);
-        }
+    for (const auto& number : numbers()) {
+        labels.push_back(number.decibels);
     }
     return labels;
+}
+
+/// Returns the numbers the scale draws at the current size and where, in peakScaleLabelPriority order.
+/// A number is left out when it would overlap one already placed or run past the scale's ends.
+/// A horizontal scale puts each number below its tick, as wide as its text.
+/// A vertical scale centres each number between the meters, on its level.
+std::vector<ScaleNumber> PeakMeterScale::numbers() const
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const bool vertical = bounds.getHeight() > bounds.getWidth();
+    const float length = vertical ? bounds.getHeight() : bounds.getWidth();
+    const auto font = peakScaleFont();
+    std::vector<ScaleNumber> placed;
+    for (const int level : peakScaleLabelPriority(range)) {
+        const auto decibels = static_cast<float>(level);
+        const float proportion = peakMeterProportion(decibels, range);
+        const float textWidth = juce::GlyphArrangement::getStringWidth(font, peakScaleText(decibels));
+        const float size = vertical ? font.getHeight() : textWidth;
+        if (size > length) {
+            continue;
+        }
+        const float position = length * (vertical ? 1.0F - proportion : proportion);
+        const float start = std::clamp(position - size * 0.5F, 0.0F, length - size);
+        const auto area = vertical
+            ? juce::Rectangle<float>(bounds.getCentreX() - textWidth * 0.5F, bounds.getY() + start, textWidth, size)
+            : juce::Rectangle<float>(
+                  bounds.getX() + start,
+                  bounds.getY() + SCALE_TICK_LENGTH,
+                  size,
+                  std::max(0.0F, bounds.getHeight() - SCALE_TICK_LENGTH)
+              );
+        const auto spaced
+            = vertical ? area.expanded(0.0F, SCALE_LABEL_SPACING) : area.expanded(SCALE_LABEL_SPACING, 0.0F);
+        const bool overlaps = std::ranges::any_of(placed, [&spaced](const ScaleNumber& other) {
+            return spaced.intersects(other.bounds);
+        });
+        if (!overlaps) {
+            placed.push_back({.bounds = area, .decibels = decibels});
+        }
+    }
+    return placed;
+}
+
+/// Returns the ticks the scale draws at the current size, one or two for every PEAK_SCALE_TICK_DB of the range,
+/// except those that would touch a number.
+/// Horizontal ticks hang from the top edge, above the numbers.
+/// Vertical ticks point in from both edges toward the meters on each side.
+std::vector<juce::Rectangle<float>> PeakMeterScale::ticks() const
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const bool vertical = bounds.getHeight() > bounds.getWidth();
+    std::vector<juce::Rectangle<float>> marks;
+    for (int level = range.minDb; level <= range.maxDb; level += PEAK_SCALE_TICK_DB) {
+        const float proportion = peakMeterProportion(static_cast<float>(level), range);
+        if (vertical) {
+            const float y = std::min(bounds.getBottom() - 1.0F, bounds.getBottom() - bounds.getHeight() * proportion);
+            marks.emplace_back(bounds.getX(), y, SCALE_TICK_LENGTH, 1.0F);
+            marks.emplace_back(bounds.getRight() - SCALE_TICK_LENGTH, y, SCALE_TICK_LENGTH, 1.0F);
+        } else {
+            const float x = std::min(bounds.getRight() - 1.0F, bounds.getX() + bounds.getWidth() * proportion);
+            marks.emplace_back(x, bounds.getY(), 1.0F, SCALE_TICK_LENGTH);
+        }
+    }
+    // A tick that would touch a number gives way to it, so a narrow scale stays readable.
+    const auto placed = numbers();
+    std::erase_if(marks, [&placed](const juce::Rectangle<float>& mark) {
+        return std::ranges::any_of(placed, [&mark](const ScaleNumber& number) {
+            return mark.intersects(number.bounds.expanded(SCALE_NUMBER_CLEARANCE));
+        });
+    });
+    return marks;
 }
 
 /// Shows the levels between the ends of a range.
@@ -455,49 +502,17 @@ void PeakMeterScale::setMeterRange(const MeterRange newRange)
     }
 }
 
-/// Paints a tick every PEAK_SCALE_TICK_DB of the range along the long axis, and the numbers that fit.
-/// Horizontal ticks hang from the top edge with the numbers below them.
-/// Vertical ticks point in from both edges toward the meters on each side, with the numbers between them.
+/// Paints the ticks along the long axis and the numbers that fit.
 void PeakMeterScale::paint(juce::Graphics& graphics)
 {
-    const auto bounds = getLocalBounds().toFloat();
-    const bool vertical = bounds.getHeight() > bounds.getWidth();
     graphics.setColour(juce::Colour(activePalette().muted));
-    for (int level = range.minDb; level <= range.maxDb; level += PEAK_SCALE_TICK_DB) {
-        const float proportion = peakMeterProportion(static_cast<float>(level), range);
-        if (vertical) {
-            const float y = std::min(bounds.getBottom() - 1.0F, bounds.getBottom() - bounds.getHeight() * proportion);
-            graphics.fillRect(bounds.getX(), y, SCALE_TICK_LENGTH, 1.0F);
-            graphics.fillRect(bounds.getRight() - SCALE_TICK_LENGTH, y, SCALE_TICK_LENGTH, 1.0F);
-        } else {
-            const float x = std::min(bounds.getRight() - 1.0F, bounds.getX() + bounds.getWidth() * proportion);
-            graphics.fillRect(x, bounds.getY(), 1.0F, SCALE_TICK_LENGTH);
-        }
+    for (const auto& tick : ticks()) {
+        graphics.fillRect(tick);
     }
-    const auto font = scaleFont();
-    graphics.setFont(font);
+    graphics.setFont(peakScaleFont());
     graphics.setColour(juce::Colour(activePalette().textSecondary));
-    for (const float decibels : labelledDecibels()) {
-        const auto text = peakScaleText(decibels);
-        const float proportion = peakMeterProportion(decibels, range);
-        if (vertical) {
-            const float height = font.getHeight();
-            const float centre = bounds.getBottom() - bounds.getHeight() * proportion;
-            const float top = std::clamp(centre - height * 0.5F, bounds.getY(), bounds.getBottom() - height);
-            graphics.drawText(text, bounds.withY(top).withHeight(height), juce::Justification::centred, false);
-        } else {
-            const float width = juce::GlyphArrangement::getStringWidth(font, text);
-            const float centre = bounds.getX() + bounds.getWidth() * proportion;
-            const float left = std::clamp(centre - width * 0.5F, bounds.getX(), bounds.getRight() - width);
-            graphics.drawText(
-                text,
-                juce::Rectangle<float>(
-                    left, bounds.getY() + SCALE_TICK_LENGTH, width, bounds.getHeight() - SCALE_TICK_LENGTH
-                ),
-                juce::Justification::centred,
-                false
-            );
-        }
+    for (const auto& number : numbers()) {
+        graphics.drawText(peakScaleText(number.decibels), number.bounds, juce::Justification::centred, false);
     }
 }
 }  // namespace esgrove::plugin_shared
