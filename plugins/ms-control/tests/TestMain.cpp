@@ -60,8 +60,49 @@ void showMeterLevels(MSControlProcessor& processor, MSControlEditor& editor)
     editor.updateMeters(0.0);
 }
 
-/// Writes the editor for every band count at every selected size and scale, in both themes,
-/// and the editor with its Settings open for one band, which leaves them the least room.
+/// Turns the audition controls of the audition picture on or off:
+/// Listen Side, Mono, Delta, and the Solo of the middle band.
+void setAudition(MSControlProcessor& processor, const bool active)
+{
+    const auto set = [&processor](const juce::String& parameterId, const float plain) {
+        auto* parameter = processor.getParameters().getParameter(parameterId);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(plain));
+    };
+    set(LISTEN_ID, static_cast<float>(active ? Listen::side : Listen::stereo));
+    for (const auto& switchId : {juce::String(MONO_ID), juce::String(DELTA_ID), bandSoloParameterId(1)}) {
+        set(switchId, active ? 1.0F : 0.0F);
+    }
+}
+
+/// Writes the editor of a processor with its current band count, named with an ending for the theme, size, and scale:
+/// the editor itself, with its Settings open for one band, which leaves them the least room,
+/// and with its audition controls on for three bands. Returns whether all were written.
+bool writeEditorSnapshots(
+    MSControlProcessor& processor,
+    const int bands,
+    const juce::String& ending,
+    const juce::File& directory
+)
+{
+    MSControlEditor editor(processor);
+    editor.refresh();
+    showMeterLevels(processor, editor);
+    const auto name = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-") + ending;
+    bool written = plugin_shared::test::writeSnapshot(editor, directory, name);
+    if (bands == 1) {
+        editor.openSettings();
+        written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-settings-" + ending) && written;
+    }
+    if (bands == 3) {
+        setAudition(processor, true);
+        editor.refresh();
+        written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-audition-" + ending) && written;
+        setAudition(processor, false);
+    }
+    return written;
+}
+
+/// Writes the editor scenes for every band count at every selected size and scale, in both themes.
 /// Returns whether all were written.
 bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
@@ -80,20 +121,8 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     );
                     // The plain value of the band count choice is its index, one less than the number of bands.
                     bandCount->setValueNotifyingHost(bandCount->convertTo0to1(static_cast<float>(bands - 1)));
-                    MSControlEditor editor(processor);
-                    editor.refresh();
-                    showMeterLevels(processor, editor);
                     const auto ending = themeName + "-" + size.name + "-" + juce::String(scale);
-                    const auto name
-                        = "ms-control-editor-" + juce::String(bands) + (bands == 1 ? "-band-" : "-bands-") + ending;
-                    written = plugin_shared::test::writeSnapshot(editor, options.directory, name) && written;
-                    if (bands == 1) {
-                        editor.openSettings();
-                        written = plugin_shared::test::writeSnapshot(
-                                      editor, options.directory, "ms-control-settings-" + ending
-                                  )
-                            && written;
-                    }
+                    written = writeEditorSnapshots(processor, bands, ending, options.directory) && written;
                 }
             }
         }

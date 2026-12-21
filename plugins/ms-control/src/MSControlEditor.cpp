@@ -22,6 +22,7 @@
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/SettingsControls.h"
+#include "shared/ui/SoloButton.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
 
@@ -229,8 +230,10 @@ juce::String widthReadoutText(const float width)
     return std::isinf(width) ? juce::String("Side only") : juce::String(width, 2);
 }
 
-/// Creates the radio buttons of the choice's options.
-ParameterChoice::ParameterChoice(const juce::StringArray& options) : choice(options) {}
+/// Creates the radio buttons of the choice's options in the given style.
+ParameterChoice::ParameterChoice(const juce::StringArray& options, const plugin_shared::RadioStyle style) :
+    choice(options, style)
+{}
 
 /// Builds and binds every control, then sizes the editor to the content size of the editor state.
 MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
@@ -317,12 +320,15 @@ int MSControlEditor::shownBandCount() const noexcept
     return bandRowsShown;
 }
 
-/// Draws the editor, its header icons, and its open Settings in the active theme.
+/// Draws the editor, its header and Solo icons, and its open Settings in the active theme.
 void MSControlEditor::applyTheme()
 {
     lookAndFeel.applyTheme();
     plugin_shared::configureSettingsButton(settingsButton);
     plugin_shared::setHistoryButtonImages(undoButton, redoButton);
+    for (auto& row : bandRows) {
+        plugin_shared::setSoloButtonImages(row.solo);
+    }
     plugin_shared::refreshTheme(*this);
 }
 
@@ -364,12 +370,13 @@ void MSControlEditor::openSettings()
 }
 
 /// Synchronizes the display with the processor once per frame:
-/// the toolbar, the history buttons, the band rows, the Pan tooltip, and the dimmed controls.
+/// the toolbar, the history buttons, the Listen controls, the band rows, the Pan tooltip, and the dimmed controls.
 /// Tests call it directly instead of waiting for a display refresh.
 void MSControlEditor::refresh()
 {
     toolbar.refresh();
     updateHistoryButtons();
+    updateListen();
     updateBands();
     updateCrossoverText();
     updatePanTooltip();
@@ -401,8 +408,9 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
     }
 }
 
-/// Handles undo, redo, Bypass, and Settings shortcuts unless a text editor has the focus.
-/// Undo is Command Z, redo is Command Shift Z or Command Y, Bypass is Command B, and Settings is Command comma.
+/// Handles undo, redo, Bypass, Delta, and Settings shortcuts unless a text editor has the focus.
+/// Undo is Command Z, redo is Command Shift Z or Command Y, Bypass is Command B, Delta is Command D,
+/// and Settings is Command comma.
 bool MSControlEditor::keyPressed(const juce::KeyPress& key)
 {
     const auto* focused = juce::Component::getCurrentlyFocusedComponent();
@@ -426,6 +434,10 @@ bool MSControlEditor::keyPressed(const juce::KeyPress& key)
     }
     if (letter == 'b' && !modifiers.isShiftDown()) {
         toggleBypass();
+        return true;
+    }
+    if (letter == 'd' && !modifiers.isShiftDown()) {
+        toggleDelta();
         return true;
     }
     if (letter == ',' && !modifiers.isShiftDown()) {
@@ -460,7 +472,7 @@ int MSControlEditor::parameterBandCount() const
 }
 
 /// Creates the controls of the Bands card: its title, the band count, the column captions,
-/// the trims of every band, and the crossovers between them.
+/// the Solo button and the trims of every band, and the crossovers between them.
 void MSControlEditor::configureBands()
 {
     auto& owner = msControlProcessor;
@@ -481,6 +493,16 @@ void MSControlEditor::configureBands()
         auto& row = bandRows.at(band);
         const auto prefix = "Band " + juce::String(band + 1) + " ";
         configureCaption(row.name, prefix.trimEnd(), content);
+        plugin_shared::configureSoloButton(row.solo);
+        identifyIconButton(row.solo, bandSoloParameterId(band), prefix + "Solo");
+        row.solo.setTooltip(
+            "Solo: listen to this band only. Solo several bands to hear them together. "
+            "With Delta, only what the processing changes in them"
+        );
+        content.addAndMakeVisible(row.solo);
+        row.soloAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
+            owner.getParameters(), bandSoloParameterId(band), row.solo, owner.getHistory()
+        );
         bindSlider(
             row.mid,
             content,
@@ -524,8 +546,8 @@ void MSControlEditor::configureBands()
     }
 }
 
-/// Creates the controls of the header and the toolbar row:
-/// the product name, the Settings gear, Undo and Redo, the Listen choice, Bypass, and the A/B and preset toolbar.
+/// Creates the controls of the header and the toolbar row: the product name, the Settings gear, Undo and Redo,
+/// the Listen segments, Mono, Delta, Bypass, and the A/B and preset toolbar.
 void MSControlEditor::configureHeader()
 {
     auto& owner = msControlProcessor;
@@ -568,9 +590,27 @@ void MSControlEditor::configureHeader()
         owner,
         LISTEN_ID,
         "Listen",
-        "Stereo plays the output. Mid checks mono compatibility, Side solos the stereo content, "
-        "and Delta plays only what the processing changes"
+        "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels"
     );
+    bindToggle(
+        mono, content, owner, MONO_ID, "Mono", "Mono", "Folds the final output to mono, after Listen, Delta, and Bypass"
+    );
+    bindToggle(
+        delta,
+        content,
+        owner,
+        DELTA_ID,
+        "Delta",
+        "Delta",
+        "Plays only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
+            + "+D)"
+    );
+    plugin_shared::setThemedColour(
+        delta.button, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::caution
+    );
+    plugin_shared::setThemedColour(delta.button, juce::TextButton::textColourOnId, plugin_shared::ColourRole::window);
+    // The attachment has already written the click to the Delta switch, so this only leaves the Delta choice.
+    delta.button.onClick = [this] { leaveListenDelta(); };
     bindToggle(
         bypass,
         content,
@@ -691,10 +731,37 @@ void MSControlEditor::refreshFrame(const double timestampSeconds)
     tooltips.advance(elapsed);
 }
 
+/// Returns Listen from its Delta choice to Stereo in one host gesture, and returns whether it did.
+/// The Listen parameter keeps that choice for hosts and saved projects, and it plays what the Delta switch plays,
+/// so turning Delta off while it is selected has to leave it.
+bool MSControlEditor::leaveListenDelta()
+{
+    auto& parameter = *msControlProcessor.getParameters().getParameter(LISTEN_ID);
+    const auto deltaChoice = static_cast<float>(Listen::delta);
+    if (!juce::approximatelyEqual(parameter.convertFrom0to1(parameter.getValue()), deltaChoice)) {
+        return false;
+    }
+    parameter.beginChangeGesture();
+    parameter.setValueNotifyingHost(parameter.convertTo0to1(static_cast<float>(Listen::stereo)));
+    parameter.endChangeGesture();
+    return true;
+}
+
 /// Toggles Bypass as one local edit, as the Bypass button does.
 void MSControlEditor::toggleBypass()
 {
     auto& parameter = *msControlProcessor.getParameters().getParameter(BYPASS_ID);
+    toggleParameter(parameter, msControlProcessor.getHistory());
+}
+
+/// Toggles Delta as one local edit, as the Delta button does.
+/// While the Delta choice of Listen plays, turning Delta off returns Listen to Stereo instead.
+void MSControlEditor::toggleDelta()
+{
+    if (leaveListenDelta()) {
+        return;
+    }
+    auto& parameter = *msControlProcessor.getParameters().getParameter(DELTA_ID);
     toggleParameter(parameter, msControlProcessor.getHistory());
 }
 
@@ -733,6 +800,7 @@ void MSControlEditor::updateCrossoverText()
 /// and the band Side and Width trims have no effect.
 /// With one channel inverted it has no Mid, so Mid and the band Mid trims have no effect instead.
 /// Recover also has no effect while every shown band's Width, the global Width times its trim, is at or above 1.
+/// A mono output has nothing to fold, so Mono has no effect.
 /// The open Settings show the same for the Pan law, which needs a stereo output,
 /// and for Slope, which only shapes minimum-phase crossovers between bands.
 void MSControlEditor::updateDimming()
@@ -772,10 +840,11 @@ void MSControlEditor::updateDimming()
         setDimmed(row.width.slider, noSide);
     }
     for (juce::Component* control :
-         std::array<juce::Component*, 7> {
+         std::array<juce::Component*, 8> {
              &pan.control.slider,
              &pan.caption,
              &invertRight.button,
+             &mono.button,
              &sideMeter,
              &correlationMeter,
              &widthCaption,
@@ -787,6 +856,25 @@ void MSControlEditor::updateDimming()
     if (settingsPanel != nullptr) {
         settingsPanel->setPanLawActive(!monoOutput);
         settingsPanel->setSlopeActive(isSlopeAudible(parameters, count));
+    }
+}
+
+/// Shows the Delta choice of Listen, which hosts and projects saved before the Delta switch can hold,
+/// as what it plays: the Stereo segment with the Delta button lit.
+/// The Delta button otherwise follows its own parameter.
+void MSControlEditor::updateListen()
+{
+    const auto& parameters = msControlProcessor.getParameters();
+    const auto& listenParameter = *parameters.getParameter(LISTEN_ID);
+    const bool listenDelta = juce::approximatelyEqual(
+        listenParameter.convertFrom0to1(listenParameter.getValue()), static_cast<float>(Listen::delta)
+    );
+    if (listenDelta && listen.choice.selectedIndex() != 0) {
+        listen.choice.setSelectedIndex(0, juce::dontSendNotification);
+    }
+    const bool lit = listenDelta || parameters.getRawParameterValue(DELTA_ID)->load() >= 0.5F;
+    if (delta.button.getToggleState() != lit) {
+        delta.button.setToggleState(lit, juce::dontSendNotification);
     }
 }
 

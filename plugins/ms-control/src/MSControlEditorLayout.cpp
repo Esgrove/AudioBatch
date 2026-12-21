@@ -51,10 +51,12 @@ constexpr int TITLE_WIDTH {104};
 constexpr int ICON_BUTTON_WIDTH {24};
 /// Width of the Bypass button.
 constexpr int BYPASS_WIDTH {72};
-/// Width of the caption before the Listen choice.
+/// Width of the Mono and Delta buttons.
+constexpr int AUDITION_BUTTON_WIDTH {60};
+/// Width of the caption before the Listen segments.
 constexpr int LISTEN_CAPTION_WIDTH {48};
-/// Width of the Listen choice.
-constexpr int LISTEN_WIDTH {284};
+/// Width of the Listen segments, which share it equally.
+constexpr int LISTEN_WIDTH {186};
 /// Width of the Swap, Invert L, and Invert R buttons, which sets the width of the Input card.
 constexpr int INPUT_BUTTON_WIDTH {88};
 /// Number of switches in the Input card.
@@ -66,7 +68,9 @@ constexpr int BAND_COUNT_WIDTH {132};
 /// Gap between the band count and the column captions.
 constexpr int BAND_HEADER_GAP {6};
 /// Width of the band names in front of the band rows.
-constexpr int BAND_NAME_WIDTH {64};
+constexpr int BAND_NAME_WIDTH {44};
+/// Width and height of the Solo button after a band name.
+constexpr int SOLO_BUTTON_SIZE {22};
 /// Height of a band row.
 constexpr int BAND_ROW_HEIGHT {28};
 /// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
@@ -212,7 +216,7 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
     const int shown = bandRowsShown;
     const bool banded = shown > 1;
     auto captions = area.removeFromTop(CAPTION_HEIGHT);
-    captions.removeFromLeft(BAND_NAME_WIDTH + CONTROL_GAP);
+    captions.removeFromLeft(BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + CONTROL_GAP);
     const int columnWidth = (captions.getWidth() - CONTROL_GAP * (BAND_COLUMNS - 1)) / BAND_COLUMNS;
     for (auto& caption : bandColumnCaptions) {
         caption.setBounds(captions.removeFromLeft(columnWidth));
@@ -228,6 +232,11 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
         row.name.setText(names.at(band), juce::dontSendNotification);
         row.name.setBounds(line.removeFromLeft(BAND_NAME_WIDTH));
         row.name.setVisible(visible);
+        line.removeFromLeft(TIGHT_GAP);
+        row.solo.setBounds(
+            line.removeFromLeft(SOLO_BUTTON_SIZE).withSizeKeepingCentre(SOLO_BUTTON_SIZE, SOLO_BUTTON_SIZE)
+        );
+        row.solo.setVisible(visible);
         line.removeFromLeft(CONTROL_GAP);
         for (auto* trim : {&row.mid.slider, &row.side.slider, &row.width.slider}) {
             trim->setBounds(line.removeFromLeft(columnWidth));
@@ -279,6 +288,10 @@ void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
     area.removeFromLeft(TIGHT_GAP);
     redoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
     bypass.button.setBounds(buttonSlot(area.removeFromRight(BYPASS_WIDTH)));
+    area.removeFromRight(CONTROL_GAP);
+    delta.button.setBounds(buttonSlot(area.removeFromRight(AUDITION_BUTTON_WIDTH)));
+    area.removeFromRight(TIGHT_GAP);
+    mono.button.setBounds(buttonSlot(area.removeFromRight(AUDITION_BUTTON_WIDTH)));
     area.removeFromRight(CONTROL_GAP);
     listen.choice.setBounds(buttonSlot(area.removeFromRight(LISTEN_WIDTH)));
     area.removeFromRight(TIGHT_GAP * 2);

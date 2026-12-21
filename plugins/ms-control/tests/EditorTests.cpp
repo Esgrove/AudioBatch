@@ -104,6 +104,8 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
         {.id = "undo", .title = "Undo processing edit", .role = juce::AccessibilityRole::button, .checkable = false},
         {.id = "redo", .title = "Redo processing edit", .role = juce::AccessibilityRole::button, .checkable = false},
         {.id = BYPASS_ID, .title = "Bypass", .role = juce::AccessibilityRole::button, .checkable = true},
+        {.id = MONO_ID, .title = "Mono", .role = juce::AccessibilityRole::button, .checkable = true},
+        {.id = DELTA_ID, .title = "Delta", .role = juce::AccessibilityRole::button, .checkable = true},
         {.id = MID_ID, .title = "Mid", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = SIDE_ID, .title = "Side", .role = juce::AccessibilityRole::slider, .checkable = false},
         {.id = WIDTH_ID, .title = "Width", .role = juce::AccessibilityRole::slider, .checkable = false},

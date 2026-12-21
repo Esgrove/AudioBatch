@@ -1,6 +1,7 @@
 /// Declares MSControlEditor, MS Control's compact editor:
-/// a header with Settings, the history, the Listen choice, and Bypass, the A/B and preset toolbar,
-/// and cards for the input switches, the Mid and Side levels, the image, the output, the bands, and the output meters,
+/// a header with Settings, the history, the Listen segments, Mono, Delta, and Bypass, the A/B and preset toolbar,
+/// and cards for the input switches, the Mid and Side levels, the image, the output, the bands with their Solo buttons,
+/// and the output meters,
 /// all drawn by the CPU with JUCE graphics.
 
 #pragma once
@@ -69,9 +70,12 @@ struct ParameterToggle final {
     std::unique_ptr<plugin_shared::HistoryButtonAttachment> attachment;
 };
 
-/// One choice parameter shown as a row of radio buttons.
+/// One choice parameter shown as a row of radio buttons, with round indicators or as joined segments.
 struct ParameterChoice final {
-    explicit ParameterChoice(const juce::StringArray& options);
+    explicit ParameterChoice(
+        const juce::StringArray& options,
+        plugin_shared::RadioStyle style = plugin_shared::RadioStyle::indicators
+    );
 
     /// The radio buttons, one per choice.
     plugin_shared::RadioChoice choice;
@@ -79,10 +83,14 @@ struct ParameterChoice final {
     std::unique_ptr<plugin_shared::HistoryChoiceAttachment> attachment;
 };
 
-/// The trims of one band, in a row of the Bands card.
+/// The Solo button and the trims of one band, in a row of the Bands card.
 struct BandTrimRow final {
     /// Name of the band, such as "Low", which depends on the band count.
     juce::Label name;
+    /// Solos the band, shown as headphones.
+    juce::DrawableButton solo {"Solo", juce::DrawableButton::ImageFitted};
+    /// Binds the Solo button to the band's solo parameter. Declared after the button, so it detaches first.
+    std::unique_ptr<plugin_shared::HistoryButtonAttachment> soloAttachment;
     /// Mid trim of the band.
     ParameterSlider mid;
     /// Side trim of the band.
@@ -114,7 +122,8 @@ private:
 /// independently of the host's display scaling.
 /// The content height follows the band count, so only the width resizes.
 /// The scale and the content width live in the editor state.
-/// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, the dimmed controls, and the meters.
+/// A VBlankAttachment refreshes the toolbar, the history buttons, the Listen controls, the band rows,
+/// the dimmed controls, and the meters.
 /// Runs on the message thread. The processor outlives the editor.
 class MSControlEditor final :
     public juce::AudioProcessorEditor,
@@ -160,14 +169,17 @@ private:
     void layoutMainCards(juce::Rectangle<int> area, std::span<juce::Rectangle<int>> mainCards);
     void layoutMeters(juce::Rectangle<int> card);
 
+    bool leaveListenDelta();
     void applyEditorState();
     void applyMeterRange();
     void refreshFrame(double timestampSeconds);
     void toggleBypass();
+    void toggleDelta();
     void updateBands();
     void updateCrossoverText();
     void updateDimming();
     void updateHistoryButtons();
+    void updateListen();
     void updatePanTooltip();
     void updateSettingsBounds();
 
@@ -195,10 +207,15 @@ private:
     juce::DrawableButton undoButton {"Undo", juce::DrawableButton::ImageOnButtonBackgroundOriginalSize};
     /// Redoes the last undone local edit.
     juce::DrawableButton redoButton {"Redo", juce::DrawableButton::ImageOnButtonBackgroundOriginalSize};
-    /// Caption of the Listen choice.
+    /// Caption of the Listen segments.
     juce::Label listenCaption;
-    /// Listen: Stereo, Mid, Side, or Delta.
-    ParameterChoice listen {{"Stereo", "Mid", "Side", "Delta"}};
+    /// Listen: Stereo, Mid, or Side, as one group of joined segments.
+    /// The parameter's fourth choice, Delta, shows as Stereo with the Delta button lit.
+    ParameterChoice listen {{"Stereo", "Mid", "Side"}, plugin_shared::RadioStyle::segments};
+    /// Folds the final output to mono.
+    ParameterToggle mono;
+    /// Plays only what the processing changes.
+    ParameterToggle delta;
     /// Host bypass, at the end of the header.
     ParameterToggle bypass;
     /// A/B comparison and the preset library, in the row below the header.
