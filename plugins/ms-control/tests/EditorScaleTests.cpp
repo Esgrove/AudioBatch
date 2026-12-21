@@ -132,12 +132,12 @@ TEST(EditorScale, EditorRestoresScaleAndSizeFromState)
 /// a zero or negative size from a corrupt state, and an oversized one all open within the resize limits.
 TEST(EditorScale, SavedSizesOpenWithinTheResizeLimits)
 {
-    constexpr std::array<std::pair<int, int>, 4> savedSizes {{
-        {900, 200},
-        {0, 0},
-        {-100, -300},
-        {9000, 9000},
-    }};
+    constexpr std::array savedSizes {
+        std::pair {900, 200},
+        std::pair {0, 0},
+        std::pair {-100, -300},
+        std::pair {9000, 9000},
+    };
     for (const auto& [width, height] : savedSizes) {
         MSControlProcessor processor;
         processor.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, width, nullptr);
