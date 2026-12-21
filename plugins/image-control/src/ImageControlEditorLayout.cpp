@@ -92,6 +92,8 @@ void compressHeaderWidths(const std::span<int> widths, const int minimum, int& p
 /// The saved layout is read before the resize limits are set,
 /// because setting them constrains the still empty editor to the minimum size and lays it out.
 /// The layout is saved only once it is restored, so that minimum size never replaces the saved one.
+/// The saved size is clamped to the content limits,
+/// because setSize bypasses the constrainer and a corrupt or older state may hold any size.
 void ImageControlEditor::restoreSavedLayout()
 {
     const auto& editorState = imageControlProcessor.getEditorState();
@@ -107,7 +109,10 @@ void ImageControlEditor::restoreSavedLayout()
     setResizable(true, true);
     setContentLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
     bandSectionHeight = savedBandSectionHeight;
-    setContentSize(savedWidth, savedHeight);
+    setContentSize(
+        std::clamp(savedWidth, minimumEditorWidth(), MAX_EDITOR_WIDTH),
+        std::clamp(savedHeight, minimumEditorHeight(), MAX_EDITOR_HEIGHT)
+    );
     layoutRestored = true;
     resized();
 }
