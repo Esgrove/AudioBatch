@@ -118,15 +118,13 @@ public:
 
 protected:
     [[nodiscard]] bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    [[nodiscard]] int latencySamplesFor(plugin_shared::PhaseMode mode) const override;
 
     void editorSettingsPublished(const juce::ValueTree& settings) override;
     void migrateRestoredEditorSettings(juce::ValueTree& settings) override;
 
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
-
-protected:
-    [[nodiscard]] int latencySamplesFor(plugin_shared::PhaseMode mode) const override;
 
     void applyMono(juce::AudioBuffer<float>& buffer);
     void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;

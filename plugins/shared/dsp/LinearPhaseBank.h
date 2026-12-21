@@ -154,9 +154,9 @@ private:
     /// Serializes kernel design between the design thread and non-real-time rendering.
     std::mutex designMutex;
 
-    /// Kernel slot the audio thread uses, published for the design thread.
     /// Latency of the prepared bank in samples, which the message thread reads while another thread may prepare.
     std::atomic<int> latencySamples {REFERENCE_HALF_LENGTH + PARTITION_SIZE};
+    /// Kernel slot the audio thread uses, published for the design thread.
     std::atomic<int> publishedActiveSlot {0};
     /// Even while requestedCrossovers holds a complete request, and odd while the audio thread writes one.
     std::atomic<std::uint32_t> requestSequence {0};
