@@ -64,6 +64,8 @@ private:
     juce::Label correlationLabel;
     /// Display behavior section heading.
     juce::Label displayLabel;
+    /// Editor scale choice caption.
+    juce::Label editorScaleLabel;
     /// Frequency-scale choice caption.
     juce::Label frequencyLabel;
     /// History span choice caption.
@@ -83,6 +85,8 @@ private:
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
 
+    /// Selects the editor scale, one choice per entry of EDITOR_SCALES.
+    plugin_shared::RadioChoice editorScaleChoice {{"100%", "125%", "150%", "200%"}};
     /// Selects frequency or phase-coherence colours.
     plugin_shared::RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
     /// Selects logarithmic or mel frequency spacing.

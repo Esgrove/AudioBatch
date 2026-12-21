@@ -61,7 +61,8 @@ struct MeterDisplayTestAccess;
 /// OPENGL_SURFACE attaches the context to the whole editor on macOS and to the spectrogram alone on Windows,
 /// where the other components paint through JUCE's native renderer for grid-fitted text.
 /// Overlays that can cover the spectrogram then open in their own windows, as OVERLAY_PLACEMENT says.
-/// Every control lives in one content component that fills the editor.
+/// Every control lives in one content component that fills the editor at the editor scale,
+/// and the editor settings hold the content size in logical pixels.
 /// The display settings live in a panel that the Settings button opens,
 /// and the editor applies them from the editor settings on every refresh.
 class ImageControlEditor final :
@@ -82,6 +83,9 @@ public:
 
     [[nodiscard]] const juce::Component& getContent() const noexcept;
     [[nodiscard]] juce::Component& getContent() noexcept;
+    [[nodiscard]] int editorScale() const noexcept;
+
+    void setEditorScale(int percent);
 
     bool keyPressed(const juce::KeyPress& key) override;
     void paint(juce::Graphics& graphics) override;
@@ -95,10 +99,13 @@ private:
     [[nodiscard]] SpectrogramRenderMode renderMode() const;
     [[nodiscard]] std::optional<std::size_t> bandUnderPointer() const;
     [[nodiscard]] int compactHeight() const;
+    [[nodiscard]] int contentHeight() const;
+    [[nodiscard]] int contentWidth() const;
     [[nodiscard]] int meterRowsHeight() const;
     [[nodiscard]] int minimumEditorHeight() const;
     [[nodiscard]] int minimumEditorWidth() const;
     [[nodiscard]] int settingsPanelHeight() const;
+    [[nodiscard]] bool applyEditorScale(const juce::ValueTree& editorState);
     [[nodiscard]] bool applyMeterRowSettings(const juce::ValueTree& editorState);
     [[nodiscard]] bool synchronizeRestoredLayout();
     [[nodiscard]] double persistenceSeconds() const;
@@ -123,6 +130,8 @@ private:
     void refreshDisplay(double timestamp);
     void restoreSavedLayout();
     void setAnalyzeOutput(bool output);
+    void setContentLimits(int minimumWidth, int minimumHeight, int maximumWidth, int maximumHeight);
+    void setContentSize(int width, int height);
     void setKeyboardRouting(bool enabled);
     void updateBandHeadingLayout();
     void updateBandRanges();
@@ -163,6 +172,9 @@ private:
     SplitDivider divider;
     /// Saved height of the full band strip section, unchanged while compact values are shown.
     int bandSectionHeight {0};
+    /// Applied editor scale in percent, one of EDITOR_SCALES.
+    /// The editor's size and resize limits are the content's times this scale.
+    int scalePercent {DEFAULT_EDITOR_SCALE};
 
     /// The plugin name in the header.
     juce::Label titleLabel;

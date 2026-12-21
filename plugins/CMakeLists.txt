@@ -741,6 +741,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/ComparisonTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/UserPresetsTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/HistoryControlTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/EditorScaleTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/EditingWorkflowTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/FullBandPanelTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/CompactEditingWorkflowTests.cpp"

@@ -361,14 +361,15 @@ std::size_t SpectrogramRenderer::pendingParticleCount()
 }
 
 /// Hands the time that passed, the persistence, the plot's place in the component the context is attached to,
-/// and what to draw to the OpenGL thread.
+/// what to draw, and the factor of the drawn sizes beyond the rendering scale to the OpenGL thread.
 /// Called on the message thread once per display refresh.
 /// Fade times add up until the next frame takes them.
 void SpectrogramRenderer::submitFrame(
     const double fadeSeconds,
     const double persistenceSeconds,
     const juce::Rectangle<float> plotInSurface,
-    const SpectrogramRenderMode mode
+    const SpectrogramRenderMode mode,
+    const float sizeScale
 )
 {
     const std::scoped_lock lock(pendingMutex);
@@ -376,6 +377,7 @@ void SpectrogramRenderer::submitFrame(
     pending.persistenceSeconds = std::clamp(persistenceSeconds, MIN_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS);
     pending.plotInSurface = plotInSurface;
     pending.mode = mode;
+    pending.sizeScale = std::isfinite(sizeScale) && sizeScale > 0.0F ? sizeScale : 1.0F;
 }
 
 /// Hands new particles to the OpenGL thread. Called on the analysis worker thread.
@@ -500,6 +502,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         work.persistenceSeconds = pending.persistenceSeconds;
         work.plotInSurface = pending.plotInSurface;
         work.mode = pending.mode;
+        work.sizeScale = pending.sizeScale;
         plot = physicalPlot.value_or((work.plotInSurface * scale).getSmallestIntegerContainer());
         canRender = ready && work.mode != SpectrogramRenderMode::hidden && !plot.isEmpty();
         drawing.clear();
@@ -536,10 +539,11 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
     }
     const bool solid = work.mode == SpectrogramRenderMode::solid;
     const bool drawingParticles = work.mode == SpectrogramRenderMode::particles || solid;
+    const float sizeScale = scale * work.sizeScale;
     juce::gl::glEnable(juce::gl::GL_BLEND);
     if (drawingParticles) {
         fade(work.fadeSeconds, work.persistenceSeconds);
-        drawParticles(scale);
+        drawParticles(sizeScale);
         drawBloom(solid);
     }
 
@@ -548,7 +552,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
     const juce::Rectangle<int> plotViewport(
         plot.getX(), viewport[3] - plot.getBottom(), plot.getWidth(), plot.getHeight()
     );
-    drawComposite(plotViewport, drawingParticles ? EXPOSURE : 0.0F, solid, scale);
+    drawComposite(plotViewport, drawingParticles ? EXPOSURE : 0.0F, solid, sizeScale);
     measureGpuTimeEnd();
     renderedFrames.fetch_add(1, std::memory_order_relaxed);
     return true;

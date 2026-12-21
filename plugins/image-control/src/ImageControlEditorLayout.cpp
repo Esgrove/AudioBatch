@@ -6,6 +6,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
 #include "ui/DesktopOverlay.h"
@@ -21,17 +22,17 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Default editor width, in pixels.
+/// Default content width, in logical pixels.
 constexpr int DEFAULT_WIDTH {1000};
-/// Default editor height, in pixels.
+/// Default content height, in logical pixels.
 constexpr int DEFAULT_HEIGHT {764};
-/// Smallest editor width, in pixels.
+/// Smallest content width, in logical pixels.
 constexpr int MIN_EDITOR_WIDTH {760};
-/// Smallest editor height, in pixels.
+/// Smallest content height, in logical pixels.
 constexpr int MIN_EDITOR_HEIGHT {600};
-/// Largest editor width, in pixels.
+/// Largest content width, in logical pixels.
 constexpr int MAX_EDITOR_WIDTH {4096};
-/// Largest editor height, in pixels.
+/// Largest content height, in logical pixels.
 constexpr int MAX_EDITOR_HEIGHT {4096};
 /// Height of the header row, in pixels.
 constexpr int HEADER_HEIGHT {36};
@@ -86,7 +87,8 @@ void compressHeaderWidths(const std::span<int> widths, const int minimum, int& p
 }
 }  // namespace
 
-/// Reads the saved size and band section height, sets the resize limits, and lays the editor out at that size.
+/// Reads the saved scale, content size, and band section height, sets the resize limits,
+/// and lays the editor out at that size.
 /// The saved layout is read before the resize limits are set,
 /// because setting them constrains the still empty editor to the minimum size and lays it out.
 /// The layout is saved only once it is restored, so that minimum size never replaces the saved one.
@@ -98,11 +100,14 @@ void ImageControlEditor::restoreSavedLayout()
     const auto savedWidth = static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, DEFAULT_WIDTH));
     const auto savedHeight = static_cast<int>(editorState.getProperty(EDITOR_HEIGHT_PROPERTY, DEFAULT_HEIGHT));
     const int savedBandSectionHeight = bandSectionHeight;
+    scalePercent = plugin_shared::validEditorScale(
+        static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
+    );
 
     setResizable(true, true);
-    setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+    setContentLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
     bandSectionHeight = savedBandSectionHeight;
-    setSize(savedWidth, savedHeight);
+    setContentSize(savedWidth, savedHeight);
     layoutRestored = true;
     resized();
 }
@@ -222,10 +227,13 @@ void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
     processingToolbarButton.setVisible(!processingToolbarInline);
 }
 
-/// Gives the content the whole editor and lays the controls out in it.
+/// Gives the content the whole editor at the editor scale and lays the controls out in it.
 void ImageControlEditor::resized()
 {
-    content.setBounds(getLocalBounds());
+    content.setTransform(
+        juce::AffineTransform::scale(static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)))
+    );
+    content.setBounds(0, 0, contentWidth(), contentHeight());
     layoutContent();
 }
 
@@ -251,12 +259,12 @@ void ImageControlEditor::layoutContent()
     area.removeFromRight(GAP);
     if (spectrogramHidden && !layoutTransition) {
         const int height = compactHeight();
-        if (getHeight() != height) {
+        if (contentHeight() != height) {
             const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
-            setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
-            setSize(getWidth(), height);
+            setContentLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+            setContentSize(contentWidth(), height);
             if (layoutRestored) {
-                imageControlProcessor.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, getWidth(), nullptr);
+                imageControlProcessor.getEditorState().setProperty(EDITOR_WIDTH_PROPERTY, contentWidth(), nullptr);
             }
             return;
         }
@@ -308,9 +316,9 @@ void ImageControlEditor::layoutContent()
         return;
     }
     auto& editorState = imageControlProcessor.getEditorState();
-    editorState.setProperty(EDITOR_WIDTH_PROPERTY, getWidth(), nullptr);
+    editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth(), nullptr);
     if (!spectrogramHidden) {
-        editorState.setProperty(EDITOR_HEIGHT_PROPERTY, getHeight(), nullptr);
+        editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight(), nullptr);
     }
     editorState.setProperty(BAND_SECTION_HEIGHT_PROPERTY, bandSectionHeight, nullptr);
 }
@@ -413,6 +421,66 @@ int ImageControlEditor::minimumEditorWidth() const
     return MIN_EDITOR_WIDTH + (fullBandPanelShown ? FULL_BAND_PANEL_WIDTH - FULL_BAND_RAIL_WIDTH : 0);
 }
 
+/// Returns the content height in logical pixels, the editor height before the editor scale.
+int ImageControlEditor::contentHeight() const
+{
+    return plugin_shared::logicalEditorLength(getHeight(), scalePercent);
+}
+
+/// Returns the content width in logical pixels, the editor width before the editor scale.
+int ImageControlEditor::contentWidth() const
+{
+    return plugin_shared::logicalEditorLength(getWidth(), scalePercent);
+}
+
+/// Sets the editor's resize limits to content limits in logical pixels times the editor scale.
+void ImageControlEditor::setContentLimits(
+    const int minimumWidth,
+    const int minimumHeight,
+    const int maximumWidth,
+    const int maximumHeight
+)
+{
+    setResizeLimits(
+        plugin_shared::scaledEditorLength(minimumWidth, scalePercent),
+        plugin_shared::scaledEditorLength(minimumHeight, scalePercent),
+        plugin_shared::scaledEditorLength(maximumWidth, scalePercent),
+        plugin_shared::scaledEditorLength(maximumHeight, scalePercent)
+    );
+}
+
+/// Sizes the editor to a content size in logical pixels times the editor scale.
+void ImageControlEditor::setContentSize(const int width, const int height)
+{
+    setSize(
+        plugin_shared::scaledEditorLength(width, scalePercent), plugin_shared::scaledEditorLength(height, scalePercent)
+    );
+}
+
+/// Applies the editor scale of the editor settings, keeping the content size, and returns whether it changed.
+/// The resize limits and the size change while layout writes are suppressed,
+/// because the old size at the new scale is not a content size to save.
+bool ImageControlEditor::applyEditorScale(const juce::ValueTree& editorState)
+{
+    const int percent = plugin_shared::validEditorScale(
+        static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
+    );
+    if (percent == scalePercent) {
+        return false;
+    }
+    const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
+    const int width = contentWidth();
+    const int height = contentHeight();
+    scalePercent = percent;
+    if (spectrogramHidden) {
+        setContentLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+    } else {
+        setContentLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+    }
+    setContentSize(width, height);
+    return true;
+}
+
 /// Hides the spectrogram and shrinks the editor to the header and the band strips, with only the width resizable,
 /// or shows it again at the saved height.
 /// The hide action can live inside the spectrogram, which loses keyboard focus when it hides,
@@ -433,12 +501,12 @@ void ImageControlEditor::applySpectrogramHidden(const bool hidden)
     spectrogramWorker.requestClear();
     if (hidden) {
         const int height = compactHeight();
-        setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
-        setSize(std::max(getWidth(), minimumEditorWidth()), height);
+        setContentLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+        setContentSize(std::max(contentWidth(), minimumEditorWidth()), height);
     } else {
-        setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+        setContentLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
         bandSectionHeight = savedBandHeight;
-        setSize(std::max(getWidth(), minimumEditorWidth()), std::max(expandedHeight, minimumEditorHeight()));
+        setContentSize(std::max(contentWidth(), minimumEditorWidth()), std::max(expandedHeight, minimumEditorHeight()));
     }
     // Same size or not, the layout and the background change.
     resized();
@@ -509,6 +577,7 @@ void ImageControlEditor::applyLayoutSettings()
 {
     const auto& editorState = imageControlProcessor.getEditorState();
     const bool restored = synchronizeRestoredLayout();
+    const bool scaleChanged = applyEditorScale(editorState);
     const bool showToolbar = static_cast<bool>(editorState.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true));
     const bool toolbarChanged = processingToolbarShown != showToolbar;
     processingToolbarShown = showToolbar;
@@ -553,18 +622,22 @@ void ImageControlEditor::applyLayoutSettings()
         applySpectrogramHidden(hidden);
     } else if (
         toolbarChanged || correlationChanged || meterRowsChanged || controlsChanged || maximizedChanged || restored
+        || scaleChanged
     )
     {
         if (hidden) {
             // Compact mode's fixed height follows the visible rows without replacing the saved expanded height.
             const juce::ScopedValueSetter<bool> transition(layoutTransition, true);
             const int height = compactHeight();
-            setResizeLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
-            setSize(std::max(getWidth(), minimumEditorWidth()), height);
+            setContentLimits(minimumEditorWidth(), height, MAX_EDITOR_WIDTH, height);
+            setContentSize(std::max(contentWidth(), minimumEditorWidth()), height);
         } else if (meterRowsChanged) {
-            // Showing the lanes or the panel grows a window smaller than the raised minimum, and that size is saved.
-            setResizeLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
-            setSize(std::max(getWidth(), minimumEditorWidth()), std::max(getHeight(), minimumEditorHeight()));
+            // Showing the lanes or the panel grows a window smaller than the raised minimum,
+            // and that size is saved.
+            setContentLimits(minimumEditorWidth(), minimumEditorHeight(), MAX_EDITOR_WIDTH, MAX_EDITOR_HEIGHT);
+            setContentSize(
+                std::max(contentWidth(), minimumEditorWidth()), std::max(contentHeight(), minimumEditorHeight())
+            );
         }
         resized();
         repaint();

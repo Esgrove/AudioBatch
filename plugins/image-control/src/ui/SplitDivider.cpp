@@ -17,6 +17,14 @@ constexpr float GRIP_WIDTH {48.0F};
 constexpr float GRIP_HEIGHT {4.0F};
 /// The ordinary keyboard step is easy to see, while Shift retains single-pixel control.
 constexpr int KEYBOARD_STEP {8};
+
+/// Returns a pointer event's y position in the coordinates of the divider's parent, or of the divider without one.
+float parentY(const juce::MouseEvent& event)
+{
+    const auto* parent = event.eventComponent->getParentComponent();
+    const auto screen = event.eventComponent->localPointToGlobal(event.position);
+    return parent != nullptr ? parent->getLocalPoint(nullptr, screen).y : event.position.y;
+}
 }  // namespace
 
 /// Names the resize affordance and makes it reachable without a pointer.
@@ -125,12 +133,14 @@ void SplitDivider::mouseDown(const juce::MouseEvent& event)
         return;
     }
     dragging = true;
-    lastScreenY = event.getScreenY();
+    lastParentY = parentY(event);
     repaint();
 }
 
-/// Reports the movement since the previous report.
-/// The divider moves with the layout, so the movement is measured on the screen.
+/// Reports the movement since the previous report, in whole pixels of the divider's parent.
+/// The divider moves with the layout but its parent does not, so the movement is measured in the parent,
+/// which also converts the screen movement into the parent's scaled units.
+/// The fraction of a pixel that a report leaves out is kept for the next one.
 void SplitDivider::mouseDrag(const juce::MouseEvent& event)
 {
     if (!isEnabled() || !dragging
@@ -138,10 +148,12 @@ void SplitDivider::mouseDrag(const juce::MouseEvent& event)
     {
         return;
     }
-    const int screenY = event.getScreenY();
-    const int delta = screenY - lastScreenY;
-    lastScreenY = screenY;
-    if (delta != 0 && onDrag) {
+    const int delta = juce::roundToInt(parentY(event) - lastParentY);
+    if (delta == 0) {
+        return;
+    }
+    lastParentY += static_cast<float>(delta);
+    if (onDrag) {
         onDrag(delta);
     }
 }

@@ -177,6 +177,10 @@ struct SpectrogramPendingWork {
     double fadeSeconds {0.0};
     /// Time constant of the particle fade in seconds.
     double persistenceSeconds {DEFAULT_PERSISTENCE_SECONDS};
+    /// Factor of the particle sizes, the plot corner radius, and the outline width beyond the rendering scale.
+    /// It is the editor scale where the context covers the untransformed editor,
+    /// and 1 where the rendering scale has it.
+    float sizeScale {1.0F};
     /// Whether accumulated graphics must be cleared before drawing.
     bool clear {false};
 };
@@ -235,7 +239,8 @@ public:
         double fadeSeconds,
         double persistenceSeconds,
         juce::Rectangle<float> plotInSurface,
-        SpectrogramRenderMode mode
+        SpectrogramRenderMode mode,
+        float sizeScale = 1.0F
     );
     void submitParticles(std::span<const SpectrogramParticle> particles, bool clear);
 

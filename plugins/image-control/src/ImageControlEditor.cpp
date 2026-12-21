@@ -15,6 +15,7 @@
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
@@ -310,6 +311,22 @@ const juce::Component& ImageControlEditor::getContent() const noexcept
 juce::Component& ImageControlEditor::getContent() noexcept
 {
     return content;
+}
+
+/// Returns the applied editor scale in percent.
+int ImageControlEditor::editorScale() const noexcept
+{
+    return scalePercent;
+}
+
+/// Stores an editor scale in percent in the editor settings and applies it, keeping the content size.
+/// Values other than the scale choices select the default scale.
+void ImageControlEditor::setEditorScale(const int percent)
+{
+    imageControlProcessor.getEditorState().setProperty(
+        EDITOR_SCALE_PROPERTY, plugin_shared::validEditorScale(percent), nullptr
+    );
+    applyViewSettings();
 }
 
 /// Fills the background, leaving the plot of the spectrogram unpainted so an editor-wide OpenGL picture shows through.
@@ -689,7 +706,11 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const auto plotInSurface = OPENGL_SURFACE == OpenGLSurface::spectrogram
         ? spectrogram.getPlotBounds()
         : getLocalArea(&spectrogram, spectrogram.getPlotBounds());
-    spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode);
+    // The rendering scale of the whole editor leaves out the content's transform, which the spectrogram's includes.
+    const float sizeScale = OPENGL_SURFACE == OpenGLSurface::spectrogram
+        ? 1.0F
+        : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent));
+    spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode, sizeScale);
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;
     const bool animatingSpectrogram = isShowing() && !spectrogramRenderer.isUnavailable()

@@ -5,6 +5,7 @@
 #include "BuildInfo.h"
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
 
@@ -148,10 +149,13 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(colourLabel, "Colour");
     configureLabel(frequencyLabel, "Frequency scale");
     configureLabel(renderingLabel, "Rendering");
+    configureLabel(editorScaleLabel, "Editor scale");
     configureLabel(historySpanLabel, "History span");
     configureLabel(historyTracesLabel, "History shows");
     // Choice captions share their row with the choice, so they centre on it like the option text.
-    for (auto* label : {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel, &historyTracesLabel}) {
+    for (auto* label :
+         {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel, &historyTracesLabel, &editorScaleLabel})
+    {
         label->setJustificationType(juce::Justification::centredLeft);
     }
     for (auto* label :
@@ -169,6 +173,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &renderingLabel,
              &historySpanLabel,
              &historyTracesLabel,
+             &editorScaleLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -194,7 +199,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     showFpsButton.setTooltip("Show the spectrogram refresh rate. This diagnostic does not measure audio performance.");
     showBandCorrelationButton.setTooltip("Show each processed band's correlation, independently of the spectrogram.");
     showFullBandPanelButton.setTooltip(
-        "Open the right-side panel with full-band Mid, Side, and Width, their peak meters, and full-band correlation."
+        "Open the right-side panel with full-band Mid, Side, and Width, their peak meters, and full-band "
+        "correlation."
     );
     showStereoHistoryButton.setTooltip(
         "Show recent correlation and Side to Mid width of each processed band below the correlation row."
@@ -219,7 +225,8 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     identifyControl(frequencyChoice, MEL_SCALE_PROPERTY, "Spectrogram frequency scale");
     identifyControl(renderingChoice, SOLID_RENDERING_PROPERTY, "Spectrogram rendering");
     colourChoice.setTooltip(
-        "Frequency colours run from red bass to blue highs. Phase coherence runs from blue in-phase to red anti-phase."
+        "Frequency colours run from red bass to blue highs. Phase coherence runs from blue in-phase to red "
+        "anti-phase."
     );
     frequencyChoice.setTooltip("Logarithmic gives equal room to octaves. Mel devotes relatively less room to bass.");
     renderingChoice.setTooltip("Choose individual particles or stacked translucent solid layers with outlines.");
@@ -245,8 +252,17 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     };
     identifyControl(historyTracesChoice, HISTORY_TRACES_PROPERTY, "History graph readings");
     historyTracesChoice.setTooltip("Plot correlation, Side to Mid width, or both in the history graphs.");
+    editorScaleChoice.onChange = [this](const std::size_t index) {
+        if (index < EDITOR_SCALES.size()) {
+            state.setProperty(EDITOR_SCALE_PROPERTY, EDITOR_SCALES.at(index), nullptr);
+        }
+    };
+    identifyControl(editorScaleChoice, EDITOR_SCALE_PROPERTY, "Editor scale");
+    editorScaleChoice.setTooltip(
+        "Scale every control of the editor. The window grows with it, and sound stays unchanged."
+    );
     content.addAndMakeVisible(historySpanChoice);
-    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice}) {
+    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice, &editorScaleChoice}) {
         content.addAndMakeVisible(*choice);
     }
 
@@ -365,6 +381,7 @@ SettingsPanel::~SettingsPanel()
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
     historyTracesChoice.onChange = nullptr;
+    editorScaleChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
     for (auto* slider : {&persistenceSlider, &contrastSlider, &panMidpointSlider, &panEdgeSlider}) {
@@ -468,6 +485,12 @@ void SettingsPanel::syncChoices()
     historyTracesChoice.setSelectedIndex(
         static_cast<std::size_t>(std::distance(HISTORY_TRACE_CHOICES.begin(), traces)), juce::dontSendNotification
     );
+    const auto scale = std::ranges::find(
+        EDITOR_SCALES, plugin_shared::validEditorScale(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)))
+    );
+    editorScaleChoice.setSelectedIndex(
+        static_cast<std::size_t>(std::distance(EDITOR_SCALES.begin(), scale)), juce::dontSendNotification
+    );
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
@@ -482,7 +505,7 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
         || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
         || property == juce::Identifier(HISTORY_SECONDS_PROPERTY)
-        || property == juce::Identifier(HISTORY_TRACES_PROPERTY))
+        || property == juce::Identifier(HISTORY_TRACES_PROPERTY) || property == juce::Identifier(EDITOR_SCALE_PROPERTY))
     {
         syncChoices();
     }
@@ -557,6 +580,9 @@ void SettingsPanel::layoutPreferences(const int width)
     historyTracesChoice.setBounds(tracesRow);
     showFullBandPanelButton.setBounds(takeRow(ROW_HEIGHT));
     placeHeading(displayLabel);
+    auto scaleRow = takeRow(ROW_HEIGHT).reduced(0, 2);
+    editorScaleLabel.setBounds(scaleRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    editorScaleChoice.setBounds(scaleRow);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(ROW_HEIGHT));
     maximizeSpectrogramButton.setBounds(takeRow(ROW_HEIGHT));

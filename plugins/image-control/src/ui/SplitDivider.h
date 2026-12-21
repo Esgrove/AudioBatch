@@ -35,8 +35,8 @@ private:
     bool hovered {false};
     /// Whether a drag is in progress.
     bool dragging {false};
-    /// Screen y position of the pointer at the previous drag report.
-    int lastScreenY {0};
+    /// Y position of the pointer in the parent's coordinates at the previous drag report.
+    float lastParentY {0.0F};
     /// Receives the drag movement.
     std::function<void(int)> onDrag;
 };

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "shared/ParameterSupport.h"
+#include "shared/ui/EditorScale.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -19,7 +20,10 @@
 namespace esgrove::image_control
 {
 using plugin_shared::booleanSetting;
+using plugin_shared::DEFAULT_EDITOR_SCALE;
 using plugin_shared::DEFAULT_PERSISTENCE_SECONDS;
+using plugin_shared::EDITOR_SCALE_PROPERTY;
+using plugin_shared::EDITOR_SCALES;
 using plugin_shared::FiniteParameter;
 using plugin_shared::formatFrequency;
 using plugin_shared::formatPan;
@@ -153,9 +157,9 @@ constexpr double MAX_PAN_EDGE_DB {60.0};
 constexpr double MIN_PAN_CURVE_GAP_DB {3.0};
 /// Step of the pan midpoint and edge settings, in dB.
 constexpr double PAN_CURVE_STEP_DB {1.0};
-/// Name of the editor setting that holds the editor width in pixels.
+/// Name of the editor setting that holds the editor content width in logical pixels, before the editor scale.
 constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
-/// Name of the editor setting that holds the editor height in pixels.
+/// Name of the editor setting that holds the editor content height in logical pixels, before the editor scale.
 constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
 /// Name of the editor setting that holds the height of the band strip section in pixels.
 constexpr auto BAND_SECTION_HEIGHT_PROPERTY {"bandSectionHeight"};
