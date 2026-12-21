@@ -345,8 +345,9 @@ TEST(StereoHistoryEditor, HiddenByDefaultWithAHandleThatKeepsTheBandLayout)
     EXPECT_GE(handle->getY(), meter->getBottom());
     EXPECT_LE(handle->getBottom(), strip->getY());
     EXPECT_EQ(handle->getRight(), strip->getRight());
-    handle->setRevealed(false);
-    EXPECT_FALSE(handle->isIndicatorVisible());
+    EXPECT_FALSE(handle->isIndicatorShown());
+    handle->setHighlighted(false);
+    EXPECT_FALSE(handle->isHighlighted());
     for (const auto* name : BAND_NAMES) {
         auto* lane = childWithTitle(editor, juce::String(name) + " stereo history");
         ASSERT_NE(lane, nullptr);
@@ -374,6 +375,19 @@ TEST(StereoHistoryEditor, ShowingAlignsLanesWithStripsRaisesTheMinimumHeightAndP
         handle->onClick();
         EXPECT_TRUE(booleanSetting(state, SHOW_STEREO_HISTORY_PROPERTY));
         EXPECT_EQ(handle->getTitle(), "Hide History");
+        // The shown handle is a chevron that points at the lanes from the same place in the row below them.
+        const auto* lastLane = childWithTitle(editor, juce::String(BAND_NAMES.back()) + " stereo history");
+        const auto* lastStrip = stripOf(editor, BAND_COUNT - 1);
+        ASSERT_NE(lastLane, nullptr);
+        ASSERT_NE(lastStrip, nullptr);
+        EXPECT_TRUE(handle->isIndicatorShown());
+        EXPECT_FALSE(handle->isIndicatorPointingDown());
+        const auto handleBounds = editor.getLocalArea(handle->getParentComponent(), handle->getBounds());
+        const auto laneBounds = editor.getLocalArea(lastLane->getParentComponent(), lastLane->getBounds());
+        const auto stripBounds = editor.getLocalArea(lastStrip->getParentComponent(), lastStrip->getBounds());
+        EXPECT_EQ(handleBounds.getRight(), stripBounds.getRight());
+        EXPECT_GE(handleBounds.getY(), laneBounds.getBottom());
+        EXPECT_LE(handleBounds.getBottom(), stripBounds.getY());
         EXPECT_EQ(editor.getHeight(), 600 + STEREO_HISTORY_HEIGHT);
         EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_HEIGHT_PROPERTY)), 600 + STEREO_HISTORY_HEIGHT);
         ASSERT_NE(editor.getConstrainer(), nullptr);

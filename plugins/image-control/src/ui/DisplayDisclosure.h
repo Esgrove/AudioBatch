@@ -1,14 +1,17 @@
-/// Declares a compact disclosure for optional analysis displays.
-/// Displays reveal a translucent centered triangle on hover.
+/// Declares DisplayDisclosure, the small handle that hides or shows an optional section of the editor.
+/// A line chevron stays visible in a quiet colour and brightens on a tab while the pointer is near.
 /// Collapsed displays retain a labelled restore handle without a dedicated toolbar.
 
 #pragma once
 
+#include <juce_graphics/juce_graphics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace esgrove::image_control
 {
-/// A keyboard-accessible display toggle with an independent hover presentation.
+/// A keyboard-accessible section toggle drawn as a chevron that points the way its section closes.
+/// The chevron is always visible, so the action can be found without hovering,
+/// and the editor's display refresh fades a tab in behind it while the pointer is within its activation bounds.
 class DisplayDisclosure final : public juce::Button
 {
 public:
@@ -18,15 +21,18 @@ public:
         bool closesDownwards = false
     );
 
+    [[nodiscard]] juce::Colour getIndicatorColour() const;
     [[nodiscard]] juce::Rectangle<float> getActivationBounds() const;
     [[nodiscard]] juce::Rectangle<float> getIndicatorBounds() const;
+    [[nodiscard]] juce::Rectangle<float> getTabBounds() const;
+    [[nodiscard]] bool isHighlighted() const;
     [[nodiscard]] bool isIndicatorPointingDown() const;
-    [[nodiscard]] bool isIndicatorVisible() const;
-    [[nodiscard]] float getIndicatorOpacity() const;
+    [[nodiscard]] bool isIndicatorShown() const;
+    [[nodiscard]] float getHighlight() const;
     void advance(double seconds);
     void setExpanded(bool expanded);
+    void setHighlighted(bool shouldHighlight);
     void setPointerPosition(juce::Point<float> position);
-    void setRevealed(bool shouldReveal);
 
 protected:
     void focusGained(juce::Component::FocusChangeType cause) override;
@@ -40,11 +46,11 @@ private:
     const bool labelWhenCollapsed;
     /// Correlation and controls collapse toward the bottom, while the spectrum closes upward.
     const bool collapseDownwards;
+    /// Whether the pointer is inside the local activation region.
+    bool highlightTarget {false};
     /// Whether Tab traversal acquired focus rather than a pointer action.
     bool keyboardFocus {false};
-    /// Whether the pointer is inside the local activation region.
-    bool revealed {false};
-    /// Linear fade progress, eased before painting for smooth entry and exit.
-    float revealProgress {0.0F};
+    /// Linear fade progress of the highlight, eased before painting for smooth entry and exit.
+    float highlightProgress {0.0F};
 };
 }  // namespace esgrove::image_control

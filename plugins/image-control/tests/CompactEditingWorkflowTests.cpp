@@ -6,9 +6,12 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/Theme.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/DisplayDisclosure.h"
@@ -22,6 +25,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <memory>
 
@@ -36,8 +42,8 @@ namespace
 constexpr double CALLOUT_SETTLE_MILLISECONDS {300.0};
 }  // namespace
 
-/// Hover affordances stay centered and focusable without requesting a strong selected outline.
-TEST(EditingWorkflow, DisclosuresUseCenteredHoverOnlyIndicators)
+/// Handles stay centered and focusable without requesting a strong selected outline, and highlight only on request.
+TEST(EditingWorkflow, DisclosuresAreCenteredAndHighlightOnlyNearThePointer)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
@@ -49,19 +55,20 @@ TEST(EditingWorkflow, DisclosuresUseCenteredHoverOnlyIndicators)
         EXPECT_LE(std::abs(boundsInEditor(editor, *disclosure).getCentreX() - contentCentre), 1);
         EXPECT_TRUE(disclosure->getWantsKeyboardFocus());
         EXPECT_FALSE(disclosure->hasFocusOutline());
-        disclosure->setRevealed(false);
-        EXPECT_FALSE(disclosure->isIndicatorVisible());
-        disclosure->setRevealed(true);
-        EXPECT_TRUE(disclosure->isIndicatorVisible());
+        disclosure->setHighlighted(false);
+        EXPECT_FALSE(disclosure->isHighlighted());
+        disclosure->setHighlighted(true);
+        EXPECT_TRUE(disclosure->isHighlighted());
         disclosure->onClick();
-        disclosure->setRevealed(false);
-        EXPECT_FALSE(disclosure->isIndicatorVisible());
+        disclosure->setHighlighted(false);
+        EXPECT_FALSE(disclosure->isHighlighted());
         EXPECT_FALSE(disclosure->hasFocusOutline());
     }
 }
 
-/// Disclosure directions follow the section's collapse direction, and the spectrum arrow meets the plot border.
-TEST(EditingWorkflow, DisclosureDirectionsAndSpectrumBorderFollowLayout)
+/// Chevrons point the way their sections close, and each sits in the space above its section, clear of its content:
+/// above the plot, in the gap above the correlation meters, and in the action row above the band strips.
+TEST(EditingWorkflow, DisclosureDirectionsAndPlacementFollowLayout)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
@@ -69,27 +76,38 @@ TEST(EditingWorkflow, DisclosureDirectionsAndSpectrumBorderFollowLayout)
     auto* spectrum = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "spectrogram-disclosure"));
     auto* correlation = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "correlation-disclosure"));
     auto* controls = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "band-controls-disclosure"));
+    const auto* meter = editingChild<plugin_shared::CorrelationMeter>(editor);
     ASSERT_NE(view, nullptr);
     ASSERT_NE(spectrum, nullptr);
     ASSERT_NE(correlation, nullptr);
     ASSERT_NE(controls, nullptr);
+    ASSERT_NE(meter, nullptr);
+    const auto chevronInEditor = [&editor](const DisplayDisclosure& disclosure) {
+        return editor.getLocalArea(&disclosure, disclosure.getIndicatorBounds().getSmallestIntegerContainer());
+    };
     for (const int width : {760, 1000, 2000}) {
+        SCOPED_TRACE(width);
         editor.setSize(width, 900);
         EXPECT_FALSE(spectrum->isIndicatorPointingDown());
         for (const auto* disclosure : {spectrum, correlation, controls}) {
-            EXPECT_FLOAT_EQ(disclosure->getIndicatorBounds().getWidth(), 36.0F);
+            EXPECT_TRUE(disclosure->isIndicatorShown());
+            EXPECT_LE(disclosure->getIndicatorBounds().getWidth(), 16.0F);
+            EXPECT_TRUE(disclosure->getTabBounds().contains(disclosure->getIndicatorBounds()));
         }
-        const float plotTop = static_cast<float>(view->getY()) + view->getPlotBounds().getY();
-        const float triangleCentre = static_cast<float>(boundsInEditor(editor, *spectrum).getY())
-            + spectrum->getIndicatorBounds().getCentreY();
-        EXPECT_NEAR(triangleCentre, plotTop, 0.5F);
+        const auto viewBounds = boundsInEditor(editor, *view);
+        const int plotTop = viewBounds.getY() + juce::roundToInt(std::floor(view->getPlotBounds().getY()));
+        EXPECT_GE(chevronInEditor(*spectrum).getY(), viewBounds.getY());
+        EXPECT_LE(chevronInEditor(*spectrum).getBottom(), plotTop);
+
+        const auto meterBounds = boundsInEditor(editor, *meter);
+        EXPECT_GE(chevronInEditor(*correlation).getY(), viewBounds.getBottom());
+        EXPECT_LE(chevronInEditor(*correlation).getBottom(), meterBounds.getY());
+
         const auto* strip = editingChild<BandStrip>(editor);
         ASSERT_NE(strip, nullptr);
-        EXPECT_NEAR(
-            static_cast<float>(controls->getY()) + controls->getIndicatorBounds().getCentreY(),
-            static_cast<float>(strip->getY()),
-            0.5F
-        );
+        const auto stripBounds = boundsInEditor(editor, *strip);
+        EXPECT_GE(chevronInEditor(*controls).getY(), meterBounds.getBottom());
+        EXPECT_LE(chevronInEditor(*controls).getBottom(), stripBounds.getY());
         for (const auto* disclosure : {correlation, controls}) {
             EXPECT_TRUE(disclosure->isIndicatorPointingDown());
             disclosure->onClick();
@@ -98,11 +116,67 @@ TEST(EditingWorkflow, DisclosureDirectionsAndSpectrumBorderFollowLayout)
             EXPECT_TRUE(disclosure->isIndicatorPointingDown());
         }
     }
+    // Compact strips keep the handle in the same row above them.
+    controls->onClick();
+    const auto* compactStrip = editingChild<BandStrip>(editor);
+    ASSERT_NE(compactStrip, nullptr);
+    EXPECT_LE(chevronInEditor(*controls).getBottom(), boundsInEditor(editor, *compactStrip).getY());
     spectrum->onClick();
     EXPECT_TRUE(spectrum->isIndicatorPointingDown());
 }
 
-/// A small local proximity region controls a bounded eased fade without a whole-section hover or lingering tail.
+/// A resting chevron is visible without hovering and readable on the window and panel backgrounds of both themes,
+/// and the highlight makes it stronger.
+TEST(EditingWorkflow, DisclosureChevronIsVisibleAtRestInBothThemes)
+{
+    for (const auto theme : {plugin_shared::Theme::dark, plugin_shared::Theme::light}) {
+        SCOPED_TRACE(static_cast<int>(theme));
+        const plugin_shared::test::ScopedTheme scoped(theme);
+        const auto& palette = plugin_shared::activePalette();
+        DisplayDisclosure disclosure("Spectrogram");
+        disclosure.setVisible(true);
+        disclosure.setSize(48, 16);
+        EXPECT_TRUE(disclosure.isIndicatorShown());
+        EXPECT_FALSE(disclosure.isHighlighted());
+        EXPECT_GT(disclosure.getIndicatorColour().getFloatAlpha(), 0.5F);
+        std::array<double, 2> rest {};
+        const std::array backgrounds {palette.window, palette.panel};
+        for (std::size_t index = 0; index < backgrounds.size(); ++index) {
+            const auto background = juce::Colour(backgrounds.at(index));
+            rest.at(index) = plugin_shared::test::contrastRatio(
+                background.overlaidWith(disclosure.getIndicatorColour()).getARGB(), background.getARGB()
+            );
+            EXPECT_GE(rest.at(index), 3.0);
+        }
+        disclosure.setHighlighted(true);
+        disclosure.advance(1.0);
+        EXPECT_FLOAT_EQ(disclosure.getHighlight(), 1.0F);
+        for (std::size_t index = 0; index < backgrounds.size(); ++index) {
+            const auto background = juce::Colour(backgrounds.at(index));
+            EXPECT_GT(
+                plugin_shared::test::contrastRatio(
+                    background.overlaidWith(disclosure.getIndicatorColour()).getARGB(), background.getARGB()
+                ),
+                rest.at(index)
+            );
+        }
+    }
+}
+
+/// A labelled restore row keeps its chevron beside the label, and a handle only as wide as its label shows no chevron.
+TEST(EditingWorkflow, RestoreHandleShowsItsChevronOnlyBesideTheLabel)
+{
+    DisplayDisclosure row("Correlation", true, true);
+    row.setExpanded(false);
+    row.setSize(600, 18);
+    EXPECT_TRUE(row.isIndicatorShown());
+    row.setSize(56, 12);
+    EXPECT_FALSE(row.isIndicatorShown());
+    row.setExpanded(true);
+    EXPECT_TRUE(row.isIndicatorShown());
+}
+
+/// A small local proximity region controls a bounded eased highlight without a whole-section hover or lingering tail.
 TEST(EditingWorkflow, DisclosureProximityAndFadeStayLocalAndBounded)
 {
     DisplayDisclosure disclosure("Spectrogram");
@@ -111,18 +185,18 @@ TEST(EditingWorkflow, DisclosureProximityAndFadeStayLocalAndBounded)
     const auto activation = disclosure.getActivationBounds();
     EXPECT_FLOAT_EQ(activation.getWidth(), 72.0F);
     EXPECT_FLOAT_EQ(activation.getHeight(), 20.0F);
-    EXPECT_FLOAT_EQ(disclosure.getIndicatorOpacity(), 0.0F);
+    EXPECT_FLOAT_EQ(disclosure.getHighlight(), 0.0F);
     disclosure.setPointerPosition(disclosure.getIndicatorBounds().getCentre());
-    EXPECT_TRUE(disclosure.isIndicatorVisible());
-    EXPECT_FLOAT_EQ(disclosure.getIndicatorOpacity(), 0.0F);
+    EXPECT_TRUE(disclosure.isHighlighted());
+    EXPECT_FLOAT_EQ(disclosure.getHighlight(), 0.0F);
     disclosure.advance(0.035);
-    const float first = disclosure.getIndicatorOpacity();
+    const float first = disclosure.getHighlight();
     EXPECT_GT(first, 0.0F);
     disclosure.advance(0.035);
-    EXPECT_GT(disclosure.getIndicatorOpacity(), first);
-    EXPECT_LT(disclosure.getIndicatorOpacity(), 0.18F);
+    EXPECT_GT(disclosure.getHighlight(), first);
+    EXPECT_LT(disclosure.getHighlight(), 1.0F);
     disclosure.advance(0.07);
-    EXPECT_NEAR(disclosure.getIndicatorOpacity(), 0.18F, 0.0001F);
+    EXPECT_NEAR(disclosure.getHighlight(), 1.0F, 0.0001F);
     for (const auto position :
          {
              juce::Point<float>(activation.getCentreX(), activation.getBottom() + 1.0F),
@@ -130,27 +204,27 @@ TEST(EditingWorkflow, DisclosureProximityAndFadeStayLocalAndBounded)
          })
     {
         disclosure.setPointerPosition(position);
-        EXPECT_FALSE(disclosure.isIndicatorVisible());
+        EXPECT_FALSE(disclosure.isHighlighted());
         disclosure.advance(0.05);
-        EXPECT_GT(disclosure.getIndicatorOpacity(), 0.0F);
-        EXPECT_LT(disclosure.getIndicatorOpacity(), 0.18F);
+        EXPECT_GT(disclosure.getHighlight(), 0.0F);
+        EXPECT_LT(disclosure.getHighlight(), 1.0F);
         disclosure.advance(0.05);
-        EXPECT_FLOAT_EQ(disclosure.getIndicatorOpacity(), 0.0F);
+        EXPECT_FLOAT_EQ(disclosure.getHighlight(), 0.0F);
         disclosure.setPointerPosition(activation.getCentre());
         disclosure.advance(0.14);
     }
     disclosure.setSize(1000, 18);
     disclosure.setPointerPosition({20.0F, 9.0F});
-    EXPECT_FALSE(disclosure.isIndicatorVisible());
+    EXPECT_FALSE(disclosure.isHighlighted());
     disclosure.advance(0.1);
-    EXPECT_FLOAT_EQ(disclosure.getIndicatorOpacity(), 0.0F);
+    EXPECT_FLOAT_EQ(disclosure.getHighlight(), 0.0F);
     disclosure.setPointerPosition(disclosure.getIndicatorBounds().getCentre());
-    EXPECT_TRUE(disclosure.isIndicatorVisible());
+    EXPECT_TRUE(disclosure.isHighlighted());
     disclosure.advance(0.14);
     disclosure.setPointerPosition({500.0F, 80.0F});
-    EXPECT_FALSE(disclosure.isIndicatorVisible());
+    EXPECT_FALSE(disclosure.isHighlighted());
     disclosure.advance(0.1);
-    EXPECT_FLOAT_EQ(disclosure.getIndicatorOpacity(), 0.0F);
+    EXPECT_FLOAT_EQ(disclosure.getHighlight(), 0.0F);
 }
 
 /// Divider visibility follows interaction rather than an always-visible resize handle.
@@ -533,12 +607,11 @@ TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
     spectrum->onClick();
     EXPECT_EQ(spectrum->getParentComponent(), shownParent);
     EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
-    const float plotTop = static_cast<float>(view->getY()) + view->getPlotBounds().getY();
-    EXPECT_NEAR(
-        static_cast<float>(boundsInEditor(editor, *spectrum).getY()) + spectrum->getIndicatorBounds().getCentreY(),
-        plotTop,
-        0.5F
-    );
+    // The restored handle returns to the padding above the plot.
+    const float chevronCentre
+        = static_cast<float>(boundsInEditor(editor, *spectrum).getY()) + spectrum->getIndicatorBounds().getCentreY();
+    EXPECT_GT(chevronCentre, static_cast<float>(view->getY()));
+    EXPECT_LT(chevronCentre, static_cast<float>(view->getY()) + view->getPlotBounds().getY());
 }
 
 /// A desktop overlay follows its target on screen in the target's own units, at the target's combined scale.

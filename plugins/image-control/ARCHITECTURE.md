@@ -764,17 +764,22 @@ and the numbers that fit without overlapping, each centred on its tick.
 In the rail its ticks reach from the two tracks toward the numbers between them,
 and the 0 dBFS ticks continue the meters' 0 dBFS lines in their stronger colour.
 Compact layout and row visibility preserve the saved expanded editor height.
-`DisplayDisclosure` fades a centered translucent triangle in only near its section-border action.
-A narrow vertical proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
+`DisplayDisclosure` draws a line chevron that stays visible in a quiet colour and points the way its section closes,
+and fades a tab in behind it while the pointer is near.
+The resting chevron keeps a contrast of at least 3 to 1 against the window and panel backgrounds of both themes.
+A narrow proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
 Hidden sections retain labelled restore rows across the width beside the full-band panel, without adding a display toolbar.
-Hidden history instead keeps a small `History` label at the right end of the band controls action row,
+The history handle keeps the right end of the band controls action row in both states,
+a chevron while the lanes are shown and a small `History` label while they are hidden,
 so the default layout keeps its height.
 Pointer-acquired focus stays quiet, while keyboard traversal has a local neutral outline.
 The look and feel skips the managed focus outline of a component that a recent pointer press focused,
 and draws a fainter one around glyph buttons such as chevrons, whose bounds are larger than their glyph.
-The spectrum and expanded band-controls triangles are centered on their corresponding top borders.
-The controls target occupies only the border and upper margin, clear of editable values.
-The divider grip is hidden until hover, dragging, or keyboard focus.
+Each centered chevron sits in free space above its section: in the padding above the plot,
+in the gap above the correlation meters, and in the action row above the band strips.
+None of them overlaps content, and the controls target stays clear of editable values.
+The divider grip is hidden until hover, dragging, or keyboard focus,
+and parts around the correlation handle that shares the middle of the divider.
 Spectrum Left/Right keys move a hovered crossover or proportionally move a whole band.
 Ordinary steps use ten percent of the crossover or geometric band-centre frequency, and Shift uses one percent,
 with each reference-frequency step bounded to 1–1000 Hz.

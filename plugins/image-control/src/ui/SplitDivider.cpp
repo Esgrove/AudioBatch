@@ -11,7 +11,7 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Width of the grip, in pixels.
+/// Width of the grip, or of each of its two parts around a handle, in pixels.
 constexpr float GRIP_WIDTH {48.0F};
 /// Height of the grip, in pixels.
 constexpr float GRIP_HEIGHT {4.0F};
@@ -66,20 +66,36 @@ void SplitDivider::setDragCallback(std::function<void(int)> callback)
     onDrag = std::move(callback);
 }
 
-/// Shows the grip only during hover, dragging, or keyboard focus.
+/// Sets the width that the grip leaves free in its middle, for a handle that the editor places over the divider.
+/// Zero keeps the grip in one piece.
+void SplitDivider::setGripGap(const float width)
+{
+    if (!juce::approximatelyEqual(gripGap, width)) {
+        gripGap = width;
+        repaint();
+    }
+}
+
+/// Shows the grip only during hover, dragging, or keyboard focus, in one piece or as two parts around the gap.
 void SplitDivider::paint(juce::Graphics& graphics)
 {
     const bool focused = hasKeyboardFocus(false);
     if (!isGripVisible()) {
         return;
     }
-    const auto grip = getLocalBounds().toFloat().withSizeKeepingCentre(GRIP_WIDTH, GRIP_HEIGHT);
     graphics.setColour(
         juce::Colour(
             dragging || focused ? plugin_shared::activePalette().textSecondary : plugin_shared::activePalette().muted
         )
     );
-    graphics.fillRoundedRectangle(grip, GRIP_HEIGHT * 0.5F);
+    const auto bounds = getLocalBounds().toFloat();
+    if (gripGap <= 0.0F) {
+        graphics.fillRoundedRectangle(bounds.withSizeKeepingCentre(GRIP_WIDTH, GRIP_HEIGHT), GRIP_HEIGHT * 0.5F);
+        return;
+    }
+    const auto span = bounds.withSizeKeepingCentre(gripGap + GRIP_WIDTH * 2.0F, GRIP_HEIGHT);
+    graphics.fillRoundedRectangle(span.withWidth(GRIP_WIDTH), GRIP_HEIGHT * 0.5F);
+    graphics.fillRoundedRectangle(span.withLeft(span.getRight() - GRIP_WIDTH), GRIP_HEIGHT * 0.5F);
 }
 
 /// Routes plain arrow keys through the same editor clamp as pointer movement, leaving host shortcuts untouched.

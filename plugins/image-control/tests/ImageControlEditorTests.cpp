@@ -317,11 +317,15 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
         EXPECT_FALSE(processor.getHistory().canUndo());
         const auto* action = dynamic_cast<DisplayDisclosure*>(disclosure);
         ASSERT_NE(action, nullptr);
-        EXPECT_NEAR(
-            static_cast<float>(editor.getLocalArea(action->getParentComponent(), action->getBounds()).getY())
-                + action->getIndicatorBounds().getCentreY(),
-            static_cast<float>(view->getY()) + view->getPlotBounds().getY(),
-            0.5F
+        // The chevron stays inside the view, above the plot, or just inside a maximized plot that leaves no room.
+        const auto chevron = action->getIndicatorBounds();
+        const float chevronTop
+            = static_cast<float>(editor.getLocalArea(action->getParentComponent(), action->getBounds()).getY())
+            + chevron.getY();
+        EXPECT_GE(chevronTop, static_cast<float>(view->getY()));
+        EXPECT_LE(
+            chevronTop + chevron.getHeight(),
+            static_cast<float>(view->getY()) + std::max(view->getPlotBounds().getY(), chevron.getHeight() + 2.0F) + 0.5F
         );
     }
     juce::MemoryBlock saved;

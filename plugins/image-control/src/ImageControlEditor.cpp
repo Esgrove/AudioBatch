@@ -522,7 +522,7 @@ void ImageControlEditor::applyViewSettings()
     }
 }
 
-/// Keeps actions keyboard-accessible while revealing triangles only within their small local proximity regions.
+/// Keeps actions keyboard-accessible while highlighting handles only within their small local proximity regions.
 void ImageControlEditor::updateDisplayDisclosures()
 {
     spectrogramDisclosure.setExpanded(!spectrogramHidden);
@@ -541,8 +541,8 @@ void ImageControlEditor::updateDisplayDisclosures()
     const auto pointer = getMouseXYRelative();
     const bool available
         = isShowing() && getLocalBounds().contains(pointer) && juce::Component::getNumCurrentlyModalComponents() == 0;
-    // The collapsed history handle is a text label without a hover triangle.
-    historyDisclosure.setRevealed(
+    // The collapsed history handle is a text label without a chevron to highlight.
+    historyDisclosure.setHighlighted(
         available && historyShown
         && historyDisclosure.getActivationBounds().contains(historyDisclosure.getLocalPoint(this, pointer).toFloat())
     );
@@ -550,7 +550,7 @@ void ImageControlEditor::updateDisplayDisclosures()
         if (available) {
             disclosure->setPointerPosition(disclosure->getLocalPoint(this, pointer).toFloat());
         } else {
-            disclosure->setRevealed(false);
+            disclosure->setHighlighted(false);
         }
     }
 }

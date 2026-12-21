@@ -60,12 +60,13 @@ constexpr int OUTPUT_SLIDER_WIDTH {190};
 constexpr int MAX_OUTPUT_SLIDER_WIDTH {240};
 /// Height retained by a hidden display's labelled restore handle.
 constexpr int RESTORE_HANDLE_HEIGHT {18};
-/// The local row action reserves only the header portion of the meter column.
-constexpr int CORRELATION_ACTION_HEIGHT {20};
-/// A full-height hover target separates correlation from the controls without covering either.
+/// Height of the handle of a shown display, which reaches over the gap above its section, in pixels.
+constexpr int SECTION_ACTION_HEIGHT {16};
+/// Height of the row above the band strips that holds their handle, clear of the strips and the rows above.
 constexpr int CONTROLS_ACTION_HEIGHT {12};
+/// Width of a section handle's pointer target, in pixels.
 constexpr int SECTION_ACTION_WIDTH {48};
-/// The collapsed history handle fits its label at the right end of the band controls action row.
+/// The history handle fits its collapsed label at the right end of the band controls action row.
 constexpr int HISTORY_HANDLE_WIDTH {56};
 
 /// Distributes narrow-header pressure in whole pixels without rounding any slot backwards during resizing.
@@ -292,18 +293,19 @@ void ImageControlEditor::layoutContent()
         const auto dividerArea = area.removeFromBottom(GAP);
         divider.setBounds(dividerArea.expanded(0, DIVIDER_GRAB_PADDING));
         spectrogram.setBounds(area);
-        spectrogramDisclosure.setSize(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT);
-        const float plotTop = static_cast<float>(spectrogram.getY()) + spectrogram.getPlotBounds().getY();
-        placeSpectrogramDisclosure(
-            area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT)
-                .withY(juce::roundToInt(plotTop - spectrogramDisclosure.getIndicatorBounds().getCentreY()))
-        );
+        // The chevron sits in the padding above the plot, and just inside a maximized plot that leaves no padding.
+        spectrogramDisclosure.setSize(SECTION_ACTION_WIDTH, SECTION_ACTION_HEIGHT);
+        const auto chevron = spectrogramDisclosure.getIndicatorBounds();
+        const float chevronCentre = static_cast<float>(spectrogram.getY())
+            + std::max(spectrogram.getPlotBounds().getY() * 0.5F, chevron.getHeight() * 0.5F + 1.0F);
+        placeSpectrogramDisclosure(area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, SECTION_ACTION_HEIGHT)
+                                       .withY(juce::roundToInt(chevronCentre - chevron.getCentreY())));
         area = bandArea;
     }
 
     auto correlationArea = area.removeFromTop(correlationShown ? BAND_CORRELATION_HEIGHT : RESTORE_HANDLE_HEIGHT);
     auto historyArea = historyShown ? area.removeFromTop(STEREO_HISTORY_HEIGHT) : juce::Rectangle<int> {};
-    layoutMeterDisclosures(correlationArea, historyArea, area.removeFromTop(CONTROLS_ACTION_HEIGHT));
+    layoutMeterDisclosures(correlationArea, area.removeFromTop(CONTROLS_ACTION_HEIGHT));
     const int stripWidth = (area.getWidth() - GAP * static_cast<int>(BAND_COUNT - 1)) / static_cast<int>(BAND_COUNT);
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         bandStrips.at(band)->setBounds(area.removeFromLeft(stripWidth));
@@ -328,46 +330,33 @@ void ImageControlEditor::layoutContent()
     editorState.setProperty(BAND_SECTION_HEIGHT_PROPERTY, bandSectionHeight, nullptr);
 }
 
-/// Centers the shown correlation and history disclosures on the top borders of their rows,
-/// fills a hidden correlation row with its restore handle,
-/// and puts the hidden history handle at the right end of the band controls action row.
+/// Centers the shown correlation handle in the gap above its row, where the divider's grip parts around it.
+/// Fills a hidden correlation row with its restore handle,
+/// and puts the history handle, a chevron while shown and a label while hidden,
+/// at the right end of the band controls action row.
 void ImageControlEditor::layoutMeterDisclosures(
     const juce::Rectangle<int> correlationArea,
-    const juce::Rectangle<int> historyArea,
     juce::Rectangle<int> actionArea
 )
 {
     if (correlationShown) {
         correlationDisclosure.setBounds(correlationArea
-                                            .withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT)
-                                            .withY(correlationArea.getY()));
-        correlationDisclosure.setTopLeftPosition(
-            correlationDisclosure.getX(),
-            correlationArea.getY() - juce::roundToInt(correlationDisclosure.getIndicatorBounds().getY())
-        );
+                                            .withSizeKeepingCentre(SECTION_ACTION_WIDTH, SECTION_ACTION_HEIGHT)
+                                            .withY(correlationArea.getY() - (GAP + SECTION_ACTION_HEIGHT) / 2));
     } else {
         correlationDisclosure.setBounds(correlationArea);
     }
-    if (historyShown) {
-        historyDisclosure.setBounds(
-            historyArea.withSizeKeepingCentre(SECTION_ACTION_WIDTH, CORRELATION_ACTION_HEIGHT).withY(historyArea.getY())
-        );
-        historyDisclosure.setTopLeftPosition(
-            historyDisclosure.getX(),
-            historyArea.getY() - juce::roundToInt(historyDisclosure.getIndicatorBounds().getY())
-        );
-    } else {
-        historyDisclosure.setBounds(actionArea.removeFromRight(HISTORY_HANDLE_WIDTH));
-    }
+    divider.setGripGap(correlationShown ? correlationDisclosure.getTabBounds().getWidth() + GAP * 2.0F : 0.0F);
+    // The history handle keeps one place whether the lanes are shown or hidden, in the row that is free of content.
+    historyDisclosure.setBounds(actionArea.removeFromRight(HISTORY_HANDLE_WIDTH));
 }
 
-/// Centers the triangle over the band strips on their top border
-/// while keeping its pointer target clear of editable values.
+/// Centers the band controls handle in the action row above the strips, clear of the strips and the rows above.
 void ImageControlEditor::layoutBandControlsDisclosure()
 {
     bandControlsDisclosure.setBounds(
         (bandStrips.front()->getX() + bandStrips.back()->getRight() - SECTION_ACTION_WIDTH) / 2,
-        bandStrips.front()->getY() - (compactBandControls ? CONTROLS_ACTION_HEIGHT : CONTROLS_ACTION_HEIGHT / 2),
+        bandStrips.front()->getY() - CONTROLS_ACTION_HEIGHT,
         SECTION_ACTION_WIDTH,
         CONTROLS_ACTION_HEIGHT
     );

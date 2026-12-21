@@ -122,11 +122,7 @@ private:
     void layoutBandControlsDisclosure();
     void layoutContent();
     void layoutHeader(juce::Rectangle<int> header);
-    void layoutMeterDisclosures(
-        juce::Rectangle<int> correlationArea,
-        juce::Rectangle<int> historyArea,
-        juce::Rectangle<int> actionArea
-    );
+    void layoutMeterDisclosures(juce::Rectangle<int> correlationArea, juce::Rectangle<int> actionArea);
     void measureFramesPerSecond(double elapsed);
     void openKeyboardShortcuts();
     void openSettings();
@@ -192,7 +188,7 @@ private:
     /// Local correlation hide action, or its labelled restore handle.
     DisplayDisclosure correlationDisclosure {"Correlation", true, true};
     /// Local history hide action, or its small labelled restore handle beside the band controls action.
-    DisplayDisclosure historyDisclosure {"History", true, true};
+    DisplayDisclosure historyDisclosure {"History", true, false};
     /// Collapses full band strips to values without adding a toolbar row.
     DisplayDisclosure bandControlsDisclosure {"Band controls", false, true};
     /// Toggles the bypass parameter.
