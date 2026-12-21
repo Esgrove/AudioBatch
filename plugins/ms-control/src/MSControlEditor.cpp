@@ -317,7 +317,34 @@ void MSControlEditor::refresh()
     toolbar.refresh();
     updateHistoryButtons();
     updateBands();
+    updateCrossoverText();
     updateDimming();
+}
+
+/// Returns the crossover frequencies the processor applies, its ordering of the requested parameter values.
+std::array<float, CROSSOVER_COUNT> MSControlEditor::appliedCrossovers() const
+{
+    std::array<float, CROSSOVER_COUNT> requested {};
+    for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
+        requested[crossover]
+            = msControlProcessor.getParameters().getRawParameterValue(crossoverParameterId(crossover))->load();
+    }
+    return orderCrossovers(requested);
+}
+
+/// Updates the crossover sliders' text when the applied frequencies change,
+/// because a change of one crossover can move the frequency the other one shows.
+void MSControlEditor::updateCrossoverText()
+{
+    const auto applied = appliedCrossovers();
+    if (std::ranges::equal(applied, shownCrossovers, juce::exactlyEqual<float>)) {
+        return;
+    }
+    shownCrossovers = applied;
+    for (auto& crossover : crossovers) {
+        crossover.slider.updateText();
+        crossover.slider.repaint();
+    }
 }
 
 /// Feeds the output readings since the previous frame to the meters and the width readout.
@@ -627,6 +654,11 @@ void MSControlEditor::configureControls()
             crossoverTitles.at(crossover),
             "Frequency between this band and the one above it. Double-click to reset"
         );
+        // The text shows the frequency the processor applies after ordering, which the other crossover can move.
+        const auto& parameter = *owner.getParameters().getParameter(crossoverParameterId(crossover));
+        crossovers.at(crossover).slider.textFromValueFunction = [this, &parameter, crossover](double) {
+            return parameter.getText(parameter.convertTo0to1(appliedCrossovers().at(crossover)), 0);
+        };
     }
 
     midMeter.setComponentID("mid-meter");

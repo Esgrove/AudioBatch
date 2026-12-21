@@ -149,6 +149,7 @@ so the band trims and the band Width apply to all three consistently.
 The splitters of one topology share one coefficient set, designed once per sample while a crossover glides.
 
 The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
+The crossover sliders show the ordered frequencies the processor applies, not the raw parameter values.
 They glide like every other control, and the strip designs new coefficients only when a glided value changes.
 The one-, two-, and three-band topologies keep separate filter states and crossfade by weight.
 A block that leaves any allpass or splitter history non-finite, such as after one NaN input sample,

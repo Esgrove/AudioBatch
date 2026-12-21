@@ -121,6 +121,7 @@ public:
     void resized() override;
 
 private:
+    [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
     [[nodiscard]] int parameterBandCount() const;
     void configureControls();
     void layoutBands(juce::Rectangle<int> area);
@@ -133,6 +134,7 @@ private:
     void refreshFrame(double timestampSeconds);
     void toggleBypass();
     void updateBands();
+    void updateCrossoverText();
     void updateDimming();
     void updateHistoryButtons();
 
@@ -199,6 +201,8 @@ private:
     std::array<BandTrimRow, MAX_BANDS> bandRows;
     /// The crossover at the top of each band but the highest.
     std::array<ParameterSlider, CROSSOVER_COUNT> crossovers;
+    /// Applied crossover frequencies the crossover sliders last showed.
+    std::array<float, CROSSOVER_COUNT> shownCrossovers {};
 
     /// Caption of the Listen choice.
     juce::Label listenCaption;

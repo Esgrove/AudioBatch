@@ -405,6 +405,34 @@ TEST(Editor, MonoInputDimmingFollowsThePolarities)
     EXPECT_TRUE(dimmed(SIDE_ID));
     EXPECT_FALSE(dimmed(MID_ID));
 }
+
+/// The crossover sliders show the ordered frequencies the processor applies,
+/// so a low crossover above the high one pushes the shown high crossover up by the minimum ratio,
+/// and the text follows a change of the other crossover at the next refresh.
+TEST(Editor, CrossoverSlidersShowTheAppliedFrequencies)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto* low = control<plugin_shared::ControlSlider>(editor, crossoverParameterId(0));
+    auto* high = control<plugin_shared::ControlSlider>(editor, crossoverParameterId(1));
+    ASSERT_NE(low, nullptr);
+    ASSERT_NE(high, nullptr);
+    const auto textOf = [&processor](const std::size_t crossover, const float frequency) {
+        const auto& parameter = *processor.getParameters().getParameter(crossoverParameterId(crossover));
+        return parameter.getText(parameter.convertTo0to1(frequency), 0);
+    };
+    setPlainValue(processor, crossoverParameterId(1), 1000.0F);
+    setPlainValue(processor, crossoverParameterId(0), 4000.0F);
+    editor.refresh();
+    const auto applied = orderCrossovers({4000.0F, 1000.0F});
+    ASSERT_GT(applied[1], 4000.0F);
+    EXPECT_EQ(low->getTextFromValue(low->getValue()), textOf(0, applied[0]));
+    EXPECT_EQ(high->getTextFromValue(high->getValue()), textOf(1, applied[1]));
+
+    setPlainValue(processor, crossoverParameterId(0), 300.0F);
+    editor.refresh();
+    EXPECT_EQ(high->getTextFromValue(high->getValue()), textOf(1, 1000.0F));
+}
 /// The shared slider's double-click reset and numeric entry write the parameter as undoable local edits.
 TEST(Editor, SliderGesturesAndNumericEntryAreUndoable)
 {
