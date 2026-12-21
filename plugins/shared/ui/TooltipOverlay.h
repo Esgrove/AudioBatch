@@ -12,6 +12,16 @@
 
 namespace esgrove::plugin_shared
 {
+/// The pointer state that one tooltip refresh reads: the mouse position and component and whether a button is down.
+struct TooltipPointer final {
+    /// Pointer position in screen coordinates.
+    juce::Point<float> screenPosition;
+    /// Component under the pointer, or null. Owned by its parent and valid for the refresh.
+    juce::Component* componentUnderPointer {nullptr};
+    /// Whether a mouse button is down.
+    bool buttonDown {false};
+};
+
 /// A tooltip bubble that the editor advances on every display refresh.
 /// It shows the tooltip of the component under the pointer, or of its nearest parent with one,
 /// for components inside the root it belongs to or inside its secondary root, such as a desktop Settings callout.
@@ -27,9 +37,11 @@ public:
     TooltipOverlay& operator=(const TooltipOverlay&) = delete;
     TooltipOverlay& operator=(TooltipOverlay&&) = delete;
 
+    [[nodiscard]] const juce::String& getShownText() const noexcept;
     [[nodiscard]] OverlayPlacement getPlacement() const noexcept;
 
     void advance(double seconds);
+    void advance(double seconds, const TooltipPointer& pointerState);
     void setSecondaryRoot(juce::Component* component);
 
     [[nodiscard]] float getDesktopScaleFactor() const override;
@@ -37,7 +49,7 @@ public:
     void paint(juce::Graphics& graphics) override;
 
 private:
-    [[nodiscard]] juce::String tooltipUnderPointer() const;
+    [[nodiscard]] juce::String tooltipUnder(juce::Component* component) const;
 
     void hide();
     void placeNear(juce::Point<int> pointer);

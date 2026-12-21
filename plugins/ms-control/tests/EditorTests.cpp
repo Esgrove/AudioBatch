@@ -1,7 +1,7 @@
 /// Tests MSControlEditor through its real components:
 /// the controls and their accessible names and roles, the layout at its size limits,
 /// the band rows that follow the band count, the Phase and Slope choices, the dimmed controls,
-/// and the shared slider gestures with local undo.
+/// the shared slider gestures with local undo, and the tooltip bubble with the preset library feedback.
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
@@ -9,6 +9,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/TooltipOverlay.h"
 
 #include <gtest/gtest.h>
 
@@ -109,6 +110,38 @@ void expectTidyLayout(MSControlEditor& editor)
                 << visible[second]->getTitle() << visible[second]->getComponentID();
         }
     }
+}
+
+/// Rests a still pointer over a component through the editor's tooltip bubble for longer than its rest delay,
+/// in display-refresh steps, and returns the text the bubble shows.
+juce::String restPointerOver(MSControlEditor& editor, juce::Component& component)
+{
+    constexpr double frameSeconds {1.0 / 60.0};
+    constexpr int frames {60};
+    auto& tooltips = editor.getTooltips();
+    const plugin_shared::TooltipPointer pointer {
+        .screenPosition = component.localPointToGlobal(component.getLocalBounds().getCentre()).toFloat(),
+        .componentUnderPointer = &component,
+    };
+    for (int frame = 0; frame < frames; ++frame) {
+        tooltips.advance(frameSeconds, pointer);
+    }
+    return tooltips.isVisible() ? tooltips.getShownText() : juce::String();
+}
+
+/// Returns the descendant of a component with the given component id, searching every level, or nullptr.
+juce::Component* findDescendant(const juce::Component& parent, const juce::String& componentId)
+{
+    std::vector<juce::Component*> pending(parent.getChildren().begin(), parent.getChildren().end());
+    while (!pending.empty()) {
+        auto* component = pending.back();
+        pending.pop_back();
+        if (component->getComponentID() == componentId) {
+            return component;
+        }
+        pending.insert(pending.end(), component->getChildren().begin(), component->getChildren().end());
+    }
+    return nullptr;
 }
 }  // namespace
 
@@ -388,5 +421,25 @@ TEST(Editor, ShortcutsToggleBypassAndUndo)
         )
     ));
     EXPECT_FLOAT_EQ(bypass.getValue(), 1.0F);
+}
+
+/// Resting the pointer on a control shows its tooltip in the editor's bubble,
+/// and on the preset selector the preset library feedback, which reaches the user only through tooltips.
+TEST(Editor, TooltipsShowTheControlAndPresetLibraryFeedback)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    editor.refresh();
+    auto* mid = control<juce::Slider>(editor, MID_ID);
+    ASSERT_NE(mid, nullptr);
+    EXPECT_EQ(restPointerOver(editor, *mid), "Level of the Mid, before Width. Double-click to reset");
+
+    auto* selector = findDescendant(editor.getContent(), "preset-selector");
+    ASSERT_NE(selector, nullptr);
+    auto* client = dynamic_cast<juce::TooltipClient*>(selector);
+    ASSERT_NE(client, nullptr);
+    const auto feedback = client->getTooltip();
+    ASSERT_TRUE(feedback.contains("Click the name to edit"));
+    EXPECT_EQ(restPointerOver(editor, *selector), feedback);
 }
 }  // namespace esgrove::ms_control::test

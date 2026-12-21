@@ -22,6 +22,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
 - `src/MSControlEditor.*` composes the header, the controls, the band rows, the Listen choice, and the meters,
   all drawn by the CPU with JUCE graphics.
+  The shared `TooltipOverlay` shows every tooltip, including the preset library feedback, as a bubble in the content,
+  because plugin wrappers create no JUCE tooltip window.
 - `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
   the editor-state property names, and MS Control's `SoundSchema`.
 - `src/dsp/MidSideStrip.*` holds the per-sample minimum-phase processing,

@@ -13,6 +13,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/TooltipOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -107,6 +108,7 @@ public:
     MSControlEditor& operator=(MSControlEditor&&) = delete;
 
     [[nodiscard]] juce::Component& getContent() noexcept;
+    [[nodiscard]] plugin_shared::TooltipOverlay& getTooltips() noexcept;
     [[nodiscard]] juce::PopupMenu settingsMenu() const;
     [[nodiscard]] int editorScale() const noexcept;
     [[nodiscard]] int shownBandCount() const noexcept;
@@ -210,6 +212,8 @@ private:
     plugin_shared::CorrelationMeter correlationMeter {"Output"};
     /// Measured Side to Mid width of the output.
     juce::Label widthReadout;
+    /// The tooltip bubble of every control, a child of the content above the controls.
+    plugin_shared::TooltipOverlay tooltips;
 
     /// Display time of the previous frame in seconds, zero before the first frame.
     double previousFrameSeconds {0.0};

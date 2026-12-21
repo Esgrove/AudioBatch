@@ -55,19 +55,39 @@ TooltipOverlay::TooltipOverlay(juce::Component& rootComponent, const OverlayPlac
 /// Releases the overlay's value-owned text and layout while its root still exists.
 TooltipOverlay::~TooltipOverlay() = default;
 
+/// Returns the text of the bubble being shown or fading out, empty before the first tooltip.
+const juce::String& TooltipOverlay::getShownText() const noexcept
+{
+    return text;
+}
+
 /// Returns whether the bubble is a child of its root or its own desktop window.
 OverlayPlacement TooltipOverlay::getPlacement() const noexcept
 {
     return placement;
 }
 
-/// Advances the tooltip by the time since the last display refresh.
-/// A tooltip appears once the pointer has rested over its control for REST_SECONDS,
-/// and fades out when the pointer moves to a control with another tooltip or none, or a button goes down.
+/// Advances the tooltip by the time since the last display refresh, reading the main mouse source.
 void TooltipOverlay::advance(const double seconds)
 {
     const auto source = juce::Desktop::getInstance().getMainMouseSource();
-    const auto pointer = source.getScreenPosition();
+    advance(
+        seconds,
+        {
+            .screenPosition = source.getScreenPosition(),
+            .componentUnderPointer = source.getComponentUnderMouse(),
+            .buttonDown = juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown(),
+        }
+    );
+}
+
+/// Advances the tooltip by the time since the last display refresh for a pointer state,
+/// which tests supply directly instead of moving the system pointer.
+/// A tooltip appears once the pointer has rested over its control for REST_SECONDS,
+/// and fades out when the pointer moves to a control with another tooltip or none, or a button goes down.
+void TooltipOverlay::advance(const double seconds, const TooltipPointer& pointerState)
+{
+    const auto pointer = pointerState.screenPosition;
     if (!pointerInitialized) {
         lastPointer = pointer;
         pointerInitialized = true;
@@ -76,13 +96,13 @@ void TooltipOverlay::advance(const double seconds)
     if (moved) {
         lastPointer = pointer;
     }
-    if (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) {
+    if (pointerState.buttonDown) {
         suppressed = true;
     } else if (moved) {
         suppressed = false;
     }
 
-    const auto candidate = suppressed ? juce::String() : tooltipUnderPointer();
+    const auto candidate = suppressed ? juce::String() : tooltipUnder(pointerState.componentUnderPointer);
     if (candidate.isEmpty() || candidate != text) {
         showing = false;
     }
@@ -155,9 +175,8 @@ void TooltipOverlay::paint(juce::Graphics& graphics)
 
 /// Returns the tooltip of the component under the pointer, or of its nearest parent with one,
 /// when that component is inside the root or the secondary root. Returns an empty string otherwise.
-juce::String TooltipOverlay::tooltipUnderPointer() const
+juce::String TooltipOverlay::tooltipUnder(juce::Component* component) const
 {
-    auto* component = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
     const auto contains = [component](const juce::Component* owner) {
         return owner != nullptr && component != nullptr && (component == owner || owner->isParentOf(component));
     };

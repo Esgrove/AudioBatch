@@ -11,6 +11,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PeakMeter.h"
@@ -245,6 +246,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     toolbar(owner),
     midMeter("M", juce::Colour(plugin_shared::palette::BLUE), true),
     sideMeter("S", juce::Colour(plugin_shared::palette::GREEN), true),
+    tooltips(content, plugin_shared::OverlayPlacement::child),
     vblankAttachment(this, [this](const double timestampSeconds) { refreshFrame(timestampSeconds); })
 {
     setLookAndFeel(&lookAndFeel);
@@ -255,6 +257,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     content.setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     addAndMakeVisible(content);
     configureControls();
+    content.addChildComponent(tooltips);
     owner.setMeteringEnabled(true);
     setResizable(true, true);
     applyEditorState();
@@ -274,6 +277,12 @@ MSControlEditor::~MSControlEditor()
 juce::Component& MSControlEditor::getContent() noexcept
 {
     return content;
+}
+
+/// Returns the tooltip bubble, which the display refresh advances.
+plugin_shared::TooltipOverlay& MSControlEditor::getTooltips() noexcept
+{
+    return tooltips;
 }
 
 /// Returns the Settings menu, with the editor scale choices and the current one ticked.
@@ -774,8 +783,8 @@ void MSControlEditor::layoutMainControls(juce::Rectangle<int> area)
     panLaw.choice.setBounds(panCaption);
 }
 
-/// Refreshes the controls and advances the meters by the time since the previous frame.
-/// The first frame and long stalls advance the meters by at most MAX_FRAME_SECONDS.
+/// Refreshes the controls and advances the meters and the tooltip bubble by the time since the previous frame.
+/// The first frame and long stalls advance them by at most MAX_FRAME_SECONDS.
 void MSControlEditor::refreshFrame(const double timestampSeconds)
 {
     const double elapsed = previousFrameSeconds > 0.0
@@ -784,6 +793,7 @@ void MSControlEditor::refreshFrame(const double timestampSeconds)
     previousFrameSeconds = timestampSeconds;
     refresh();
     updateMeters(elapsed);
+    tooltips.advance(elapsed);
 }
 
 /// Toggles Bypass as one local edit, as the Bypass button does.
