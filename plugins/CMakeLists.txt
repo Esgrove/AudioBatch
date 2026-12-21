@@ -306,6 +306,7 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/dsp/MinimumPhaseSplit.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImager.h"
+    "${IMAGE_CONTROL_DIR}/src/dsp/MultibandImagerPartition.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/BandStrip.h"
     "${IMAGE_CONTROL_DIR}/src/ui/DisplayDisclosure.cpp"
