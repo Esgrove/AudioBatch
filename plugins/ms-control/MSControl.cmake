@@ -26,6 +26,8 @@ set(MS_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.cpp"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.h"
+    "${MS_CONTROL_DIR}/src/dsp/StripControls.cpp"
+    "${MS_CONTROL_DIR}/src/dsp/StripControls.h"
     "${MS_CONTROL_DIR}/src/MSControlEditor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditor.h"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.cpp"
