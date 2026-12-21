@@ -319,7 +319,7 @@ Diagnostics are retained under `cmake-build-mac-rtsan/realtime-artifacts/`. No p
 Offline kernel design is intentionally outside the checked boundary,
 and passing checks do not establish audio deadlines.
 `./sanitize.sh --fuzz` builds the libFuzzer harnesses of both plugins' state codecs,
-for sound, comparison, and preset provenance,
+for sound, comparison, and preset provenance, and of their shared theme preference file,
 with Homebrew LLVM, AddressSanitizer, and UndefinedBehaviorSanitizer.
 It replays their committed corpora and fuzzes each for 60 seconds, or `--seconds <count>`.
 Each sanitizer uses a separate build directory and does not build the AudioBatch applications.

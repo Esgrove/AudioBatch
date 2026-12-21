@@ -276,6 +276,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         openGLContext.attachTo(*this);
     }
     setKeyboardRouting(true);
+    themePreference->addListener(*this);
+    themePreference->refresh();
 }
 
 /// Stops the analysis worker, detaches the OpenGL context,
@@ -283,6 +285,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
 /// then detaches the controls and the look and feel before the components go away.
 ImageControlEditor::~ImageControlEditor()
 {
+    themePreference->removeListener(*this);
     observedEditorState.removeListener(this);
     setKeyboardRouting(false);
     settingsCallout.reset();
@@ -555,6 +558,12 @@ void ImageControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const j
     if (tree == observedEditorState) {
         viewSettingsDirty = true;
     }
+}
+
+/// Applies the theme another editor of this plugin chose, or the one read from the shared preference file.
+void ImageControlEditor::themeChanged()
+{
+    applyTheme();
 }
 
 /// Leaves geometry to resized. The watcher is needed only for peer and ancestor visibility changes.

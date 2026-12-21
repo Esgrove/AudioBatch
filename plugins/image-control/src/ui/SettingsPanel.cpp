@@ -9,6 +9,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
+#include "shared/ui/ThemePreference.h"
 
 #include <algorithm>
 #include <array>
@@ -49,6 +50,8 @@ constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
 /// History trace selections in the order of the History shows options.
 constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
+/// Themes in the order of the Theme options.
+constexpr std::array THEME_CHOICES {plugin_shared::Theme::dark, plugin_shared::Theme::light};
 
 /// Gives a control a stable automation-test identity and a complete accessible name.
 void identifyControl(juce::Component& control, const juce::String& identifier, const juce::String& title)
@@ -151,11 +154,20 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     configureLabel(frequencyLabel, "Frequency scale");
     configureLabel(renderingLabel, "Rendering");
     configureLabel(editorScaleLabel, "Editor scale");
+    configureLabel(themeLabel, "Theme");
     configureLabel(historySpanLabel, "History span");
     configureLabel(historyTracesLabel, "History shows");
     // Choice captions share their row with the choice, so they centre on it like the option text.
     for (auto* label :
-         {&colourLabel, &frequencyLabel, &renderingLabel, &historySpanLabel, &historyTracesLabel, &editorScaleLabel})
+         {
+             &colourLabel,
+             &frequencyLabel,
+             &renderingLabel,
+             &historySpanLabel,
+             &historyTracesLabel,
+             &editorScaleLabel,
+             &themeLabel,
+         })
     {
         label->setJustificationType(juce::Justification::centredLeft);
     }
@@ -175,6 +187,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
              &historySpanLabel,
              &historyTracesLabel,
              &editorScaleLabel,
+             &themeLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -262,8 +275,21 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
     editorScaleChoice.setTooltip(
         "Scale every control of the editor. The window grows with it, and sound stays unchanged."
     );
+    themeChoice.onChange = [this](const std::size_t index) {
+        if (index < THEME_CHOICES.size()) {
+            const auto written = themePreference->select(THEME_CHOICES.at(index));
+            juce::ignoreUnused(written);
+        }
+    };
+    identifyControl(themeChoice, "theme", "Theme");
+    themeChoice.setTooltip(
+        "Colours of the editor. Every ImageControl and MS Control editor uses the same theme, "
+        "and the spectrogram plot stays dark."
+    );
     content.addAndMakeVisible(historySpanChoice);
-    for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice, &editorScaleChoice}) {
+    for (auto* choice :
+         {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice, &editorScaleChoice, &themeChoice})
+    {
         content.addAndMakeVisible(*choice);
     }
 
@@ -367,6 +393,7 @@ SettingsPanel::SettingsPanel(juce::ValueTree& editorState, const std::optional<i
 
     syncChoices();
     state.addListener(this);
+    themePreference->addListener(*this);
     juce::Desktop::getInstance().addFocusChangeListener(this);
     layoutPreferences(PANEL_WIDTH);
     setSize(PANEL_WIDTH, std::clamp(maximumHeight.value_or(getNaturalHeight()), 1, getNaturalHeight()));
@@ -377,12 +404,14 @@ SettingsPanel::~SettingsPanel()
 {
     juce::Desktop::getInstance().removeFocusChangeListener(this);
     state.removeListener(this);
+    themePreference->removeListener(*this);
     colourChoice.onChange = nullptr;
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
     historyTracesChoice.onChange = nullptr;
     editorScaleChoice.onChange = nullptr;
+    themeChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
     for (auto* slider : {&persistenceSlider, &contrastSlider, &panMidpointSlider, &panEdgeSlider}) {
@@ -492,6 +521,10 @@ void SettingsPanel::syncChoices()
     editorScaleChoice.setSelectedIndex(
         static_cast<std::size_t>(std::distance(EDITOR_SCALES.begin(), scale)), juce::dontSendNotification
     );
+    const auto theme = std::ranges::find(THEME_CHOICES, plugin_shared::activeTheme());
+    themeChoice.setSelectedIndex(
+        static_cast<std::size_t>(std::distance(THEME_CHOICES.begin(), theme)), juce::dontSendNotification
+    );
     const double span = historySpanSetting(state);
     for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
         if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
@@ -510,6 +543,12 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
     {
         syncChoices();
     }
+}
+
+/// Shows the theme another editor or the other plugin selected in the Theme choice.
+void SettingsPanel::themeChanged()
+{
+    syncChoices();
 }
 
 /// Fills the panel background underneath its transparent viewport content.
@@ -585,6 +624,9 @@ void SettingsPanel::layoutPreferences(const int width)
     auto scaleRow = takeRow(ROW_HEIGHT).reduced(0, 2);
     editorScaleLabel.setBounds(scaleRow.removeFromLeft(CHOICE_LABEL_WIDTH));
     editorScaleChoice.setBounds(scaleRow);
+    auto themeRow = takeRow(ROW_HEIGHT).reduced(0, 2);
+    themeLabel.setBounds(themeRow.removeFromLeft(CHOICE_LABEL_WIDTH));
+    themeChoice.setBounds(themeRow);
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(ROW_HEIGHT));
     maximizeSpectrogramButton.setBounds(takeRow(ROW_HEIGHT));

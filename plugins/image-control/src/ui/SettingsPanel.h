@@ -5,6 +5,7 @@
 
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/ThemePreference.h"
 #include "ui/KeyboardShortcutsPanel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,7 +16,11 @@ namespace esgrove::image_control
 {
 /// Groups appearance, stereo display mapping, correlation, and display behavior without sound parameters.
 /// The caller owns the message-thread editor state for the lifetime of the panel.
-class SettingsPanel final : public juce::Component, private juce::FocusChangeListener, private juce::ValueTree::Listener
+class SettingsPanel final :
+    public juce::Component,
+    private juce::FocusChangeListener,
+    private juce::ValueTree::Listener,
+    private plugin_shared::ThemeListener
 {
 public:
     explicit SettingsPanel(juce::ValueTree& editorState, std::optional<int> maximumHeight = std::nullopt);
@@ -45,8 +50,12 @@ private:
     void globalFocusChanged(juce::Component* focusedComponent) override;
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
+    void themeChanged() override;
+
     /// Processor-owned message-thread settings tree, which outlives the panel and its bound controls.
     juce::ValueTree& state;
+    /// The theme preference of this loaded plugin, which the Theme choice selects and follows.
+    juce::SharedResourcePointer<plugin_shared::ThemePreference> themePreference;
     /// Content must outlive the non-owning viewport, and controls detach before both are destroyed.
     juce::Component content;
     /// Scrollable viewport containing the preference controls.
@@ -82,6 +91,8 @@ private:
     juce::Label renderingLabel;
     /// Stereo-position section heading.
     juce::Label stereoPositionLabel;
+    /// Theme choice caption.
+    juce::Label themeLabel;
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
 
@@ -95,6 +106,9 @@ private:
     plugin_shared::RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
     /// Selects particles or solid-layer rendering.
     plugin_shared::RadioChoice renderingChoice {{"Particles", "Solid layers"}};
+
+    /// Selects the dark or the light theme of every editor of both plugins, one choice per entry of THEME_CHOICES.
+    plugin_shared::RadioChoice themeChoice {{"Dark", "Light"}};
 
     /// Spectrogram contrast slider.
     plugin_shared::ControlSlider contrastSlider;

@@ -98,7 +98,8 @@
       "configurePreset": "macos-fuzz",
       "targets": [
         "SoundStateFuzzer",
-        "MSControlStateFuzzer"
+        "MSControlStateFuzzer",
+        "ThemePreferenceFuzzer"
       ]
     }
   ],

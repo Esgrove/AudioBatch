@@ -13,6 +13,7 @@
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/ThemePreference.h"
 #include "shared/ui/TooltipOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -95,7 +96,10 @@ struct BandTrimRow final {
 /// independently of the host's display scaling. The scale and the content size live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the band rows, the dimmed controls, and the meters.
 /// Runs on the message thread. The processor outlives the editor.
-class MSControlEditor final : public juce::AudioProcessorEditor, private juce::ValueTree::Listener
+class MSControlEditor final :
+    public juce::AudioProcessorEditor,
+    private juce::ValueTree::Listener,
+    private plugin_shared::ThemeListener
 {
 public:
     explicit MSControlEditor(MSControlProcessor& owner);
@@ -141,8 +145,13 @@ private:
 
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
+    void themeChanged() override;
+
     /// The processor, which outlives the editor.
     MSControlProcessor& msControlProcessor;
+    /// The theme preference of this loaded plugin, which every editor of it shares.
+    /// Declared before the look and feel, so the first editor creates its look and feel with the saved theme.
+    juce::SharedResourcePointer<plugin_shared::ThemePreference> themePreference;
     /// Colours and fonts of every control. Declared before the controls, so it outlives them.
     plugin_shared::PluginLookAndFeel lookAndFeel;
     /// Holds every control in logical pixels.

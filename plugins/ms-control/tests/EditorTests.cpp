@@ -12,6 +12,7 @@
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
+#include "shared/ui/ThemePreference.h"
 #include "shared/ui/TooltipOverlay.h"
 
 #include <gtest/gtest.h>
@@ -574,5 +575,31 @@ TEST(Editor, FollowsAThemeChange)
     }
     editor.applyTheme();
     expectTheme(plugin_shared::Theme::dark);
+}
+
+/// Every editor follows the shared theme preference at once, and the Settings menu ticks the selected theme.
+TEST(Editor, FollowsTheSharedThemePreference)
+{
+    const plugin_shared::test::ScopedTheme restore(plugin_shared::Theme::dark);
+    const juce::SharedResourcePointer<plugin_shared::ThemePreference> preference;
+    MSControlProcessor firstProcessor;
+    MSControlProcessor secondProcessor;
+    MSControlEditor first(firstProcessor);
+    MSControlEditor second(secondProcessor);
+    for (const auto theme : {plugin_shared::Theme::light, plugin_shared::Theme::dark}) {
+        EXPECT_TRUE(preference->select(theme).wasOk());
+        const auto window = juce::Colour(plugin_shared::paletteOf(theme).window);
+        for (const auto* editor : {&first, &second}) {
+            EXPECT_EQ(editor->findColour(juce::ResizableWindow::backgroundColourId), window);
+            juce::String ticked;
+            const auto menu = editor->settingsMenu();
+            for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();) {
+                if (const auto& item = iterator.getItem(); item.isTicked) {
+                    ticked = item.text;
+                }
+            }
+            EXPECT_EQ(ticked, juce::String(theme == plugin_shared::Theme::light ? "Light" : "Dark"));
+        }
+    }
 }
 }  // namespace esgrove::ms_control::test

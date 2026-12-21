@@ -19,6 +19,7 @@
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
+#include "shared/ui/ThemePreference.h"
 
 #include <algorithm>
 #include <array>
@@ -98,6 +99,10 @@ constexpr int HISTORY_NAME_LENGTH {128};
 constexpr std::array<const char*, MAX_BANDS> TWO_BAND_NAMES {"Low", "High", ""};
 /// Band names for three bands, from the lowest band.
 constexpr std::array<const char*, MAX_BANDS> THREE_BAND_NAMES {"Low", "Middle", "High"};
+/// Themes in the order of the Settings menu items.
+constexpr std::array THEME_CHOICES {plugin_shared::Theme::dark, plugin_shared::Theme::light};
+/// Menu id of the first theme item, above every editor scale id.
+constexpr int THEME_MENU_ID {100};
 
 /// Configures a caption label in the caption font, left aligned without a border.
 void configureCaption(juce::Label& label, const juce::String& text, juce::Component& parent)
@@ -264,11 +269,14 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     applyEditorState();
     editorState.addListener(this);
     refresh();
+    themePreference->addListener(*this);
+    themePreference->refresh();
 }
 
 /// Detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {
+    themePreference->removeListener(*this);
     editorState.removeListener(this);
     msControlProcessor.setMeteringEnabled(false);
     setLookAndFeel(nullptr);
@@ -286,7 +294,8 @@ plugin_shared::TooltipOverlay& MSControlEditor::getTooltips() noexcept
     return tooltips;
 }
 
-/// Returns the Settings menu, with the editor scale choices and the current one ticked.
+/// Returns the Settings menu, with the editor scale choices and the themes, the current ones ticked.
+/// The scale items take ids from 1, and the theme items follow from THEME_MENU_ID.
 juce::PopupMenu MSControlEditor::settingsMenu() const
 {
     juce::PopupMenu menu;
@@ -294,6 +303,16 @@ juce::PopupMenu MSControlEditor::settingsMenu() const
     for (std::size_t choice = 0; choice < EDITOR_SCALES.size(); ++choice) {
         const int percent = EDITOR_SCALES.at(choice);
         menu.addItem(static_cast<int>(choice) + 1, juce::String(percent) + "%", true, percent == scalePercent);
+    }
+    menu.addSectionHeader("Theme");
+    for (std::size_t choice = 0; choice < THEME_CHOICES.size(); ++choice) {
+        const auto theme = THEME_CHOICES.at(choice);
+        menu.addItem(
+            THEME_MENU_ID + static_cast<int>(choice),
+            theme == plugin_shared::Theme::dark ? "Dark" : "Light",
+            true,
+            theme == plugin_shared::activeTheme()
+        );
     }
     return menu;
 }
@@ -464,14 +483,24 @@ void MSControlEditor::applyEditorState()
     resized();
 }
 
-/// Opens the Settings menu below its button and applies the chosen editor scale.
+/// Opens the Settings menu below its button and applies the chosen editor scale or theme.
+/// The theme goes to the shared preference, which tells every editor, this one included.
 void MSControlEditor::openSettings()
 {
     const juce::Component::SafePointer<MSControlEditor> safeThis(this);
     settingsMenu().showMenuAsync(
         juce::PopupMenu::Options().withTargetComponent(settingsButton), [safeThis](const int result) {
-            if (safeThis != nullptr && result > 0 && std::cmp_less_equal(result, EDITOR_SCALES.size())) {
+            if (safeThis == nullptr || result <= 0) {
+                return;
+            }
+            if (std::cmp_less_equal(result, EDITOR_SCALES.size())) {
                 safeThis->setEditorScale(EDITOR_SCALES.at(static_cast<std::size_t>(result - 1)));
+            } else if (
+                const int theme = result - THEME_MENU_ID; theme >= 0 && std::cmp_less(theme, THEME_CHOICES.size())
+            ) {
+                const auto written
+                    = safeThis->themePreference->select(THEME_CHOICES.at(static_cast<std::size_t>(theme)));
+                juce::ignoreUnused(written);
             }
         }
     );
@@ -930,6 +959,12 @@ void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce
     {
         applyEditorState();
     }
+}
+
+/// Applies the theme another editor of this plugin chose, or the one read from the shared preference file.
+void MSControlEditor::themeChanged()
+{
+    applyTheme();
 }
 
 /// Keeps the availability and tooltips of Undo and Redo in step with the processor-owned history.

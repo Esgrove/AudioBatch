@@ -168,25 +168,25 @@ TEST(EditorScale, OpenEditorFollowsRestoredScale)
     EXPECT_EQ(editor.getWidth(), scaled(EDITOR_DEFAULT_WIDTH, 125));
 }
 
-/// The Settings menu offers every scale and ticks the current one.
-TEST(EditorScale, SettingsMenuTicksTheCurrentScale)
+/// The Settings menu offers every scale and both themes, and ticks the current scale and theme.
+TEST(EditorScale, SettingsMenuTicksTheCurrentScaleAndTheme)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
     editor.setEditorScale(150);
     const auto menu = editor.settingsMenu();
     std::vector<juce::String> items;
-    juce::String ticked;
+    std::vector<juce::String> ticked;
     for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();) {
         const auto& item = iterator.getItem();
         if (item.itemID > 0) {
             items.push_back(item.text);
             if (item.isTicked) {
-                ticked = item.text;
+                ticked.push_back(item.text);
             }
         }
     }
-    EXPECT_EQ(items, (std::vector<juce::String> {"100%", "125%", "150%", "200%"}));
-    EXPECT_EQ(ticked, "150%");
+    EXPECT_EQ(items, (std::vector<juce::String> {"100%", "125%", "150%", "200%", "Dark", "Light"}));
+    EXPECT_EQ(ticked, (std::vector<juce::String> {"150%", "Dark"}));
 }
 }  // namespace esgrove::ms_control::test

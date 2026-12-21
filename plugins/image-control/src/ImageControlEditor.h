@@ -15,6 +15,7 @@
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
+#include "shared/ui/ThemePreference.h"
 #include "shared/ui/TooltipOverlay.h"
 #include "ui/BandStrip.h"
 #include "ui/DisplayDisclosure.h"
@@ -69,7 +70,8 @@ class ImageControlEditor final :
     public juce::AudioProcessorEditor,
     private juce::ComponentMovementWatcher,
     private juce::KeyListener,
-    private juce::ValueTree::Listener
+    private juce::ValueTree::Listener,
+    private plugin_shared::ThemeListener
 {
 public:
     explicit ImageControlEditor(ImageControlProcessor& owner);
@@ -152,9 +154,14 @@ private:
 
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
+    void themeChanged() override;
+
     /// The processor that owns this editor and outlives it.
     ImageControlProcessor& imageControlProcessor;
 
+    /// The theme preference of this loaded plugin, which every editor of it shares.
+    /// Declared before the look and feel, so the first editor creates its look and feel with the saved theme.
+    juce::SharedResourcePointer<plugin_shared::ThemePreference> themePreference;
     /// The look and feel of every control, set on the editor and cleared before it is destroyed.
     plugin_shared::PluginLookAndFeel lookAndFeel;
     /// Holds every control in logical pixels. Declared before the controls, so it outlives them.

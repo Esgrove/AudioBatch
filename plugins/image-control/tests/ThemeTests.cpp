@@ -1,5 +1,6 @@
 /// Tests the dark and light themes: the contrast of their palettes, the names that save them,
-/// the themed colours of the shared look and feel, and how the ImageControl editor follows a theme change.
+/// the themed colours of the shared look and feel, the shared preference file and its text format,
+/// and how the ImageControl editor and its Settings panel follow and select the theme.
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
@@ -7,7 +8,10 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/RadioChoice.h"
 #include "shared/ui/Theme.h"
+#include "shared/ui/ThemePreference.h"
+#include "tests/CompactBandTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 
 #include <gtest/gtest.h>
@@ -15,6 +19,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <rapidcheck.h>
+#include <string>
 #include <vector>
 
 namespace esgrove::image_control::test
@@ -76,6 +82,42 @@ juce::TextButton* textButton(const juce::Component& root, const juce::String& ca
     }
     return nullptr;
 }
+
+/// Counts the theme changes a preference announces.
+class CountingThemeListener final : public plugin_shared::ThemeListener
+{
+public:
+    /// Counts one change.
+    void themeChanged() override
+    {
+        ++changes;
+    }
+
+    /// Number of changes heard.
+    int changes {0};
+};
+
+/// Gives each preference test a scratch folder of its own, never the user's preference file,
+/// and restores the dark theme the other tests expect.
+class ThemePreferenceTest : public testing::Test
+{
+public:
+    /// Unique scratch folder.
+    juce::File directory {
+        juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("ImageControl-Theme-" + juce::Uuid().toString()),
+    };
+    /// Preference file in a folder that does not exist yet, as on a first run.
+    juce::File file {directory.getChildFile("esgrove/PluginPreferences.txt")};
+
+protected:
+    /// Restores the dark theme and removes only this fixture's folder.
+    void TearDown() override
+    {
+        plugin_shared::setActiveTheme(Theme::dark);
+        EXPECT_TRUE(directory.deleteRecursively());
+    }
+};
 
 /// Returns the colour a theme gives a role.
 juce::Colour colourIn(const Theme theme, const ColourRole role)
@@ -196,5 +238,184 @@ TEST(Theme, EditorFollowsAThemeChange)
     }
     editor.applyTheme();
     expectTheme(Theme::dark);
+}
+
+/// A selected theme is written to the preference file, and another loaded plugin reads it when it opens.
+TEST_F(ThemePreferenceTest, SelectedThemeIsWrittenAndReadByAnotherPreference)
+{
+    plugin_shared::ThemePreference first(file);
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::dark);
+    EXPECT_FALSE(file.exists());
+    EXPECT_TRUE(first.select(Theme::light).wasOk());
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::light);
+    EXPECT_EQ(file.loadFileAsString(), "theme=light\n");
+
+    // Another loaded plugin has an active theme of its own until it reads the file.
+    plugin_shared::setActiveTheme(Theme::dark);
+    const plugin_shared::ThemePreference second(file);
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::light);
+}
+
+/// Listeners hear each change once, nothing while the theme stays, and a change another process wrote to the file.
+TEST_F(ThemePreferenceTest, ListenersHearEachChangeOnce)
+{
+    plugin_shared::ThemePreference preference(file);
+    CountingThemeListener listener;
+    preference.addListener(listener);
+    EXPECT_TRUE(preference.select(Theme::light).wasOk());
+    EXPECT_EQ(listener.changes, 1);
+    EXPECT_TRUE(preference.select(Theme::light).wasOk());
+    preference.refresh();
+    EXPECT_EQ(listener.changes, 1);
+
+    ASSERT_TRUE(file.replaceWithText(plugin_shared::themePreferenceText(Theme::dark)));
+    preference.refresh();
+    EXPECT_EQ(listener.changes, 2);
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::dark);
+
+    preference.removeListener(listener);
+    EXPECT_TRUE(preference.select(Theme::light).wasOk());
+    EXPECT_EQ(listener.changes, 2);
+}
+
+/// A missing, empty, malformed, or oversized file, and a folder in the file's place, select the dark theme.
+TEST_F(ThemePreferenceTest, UnusableFilesSelectDark)
+{
+    ASSERT_TRUE(file.getParentDirectory().createDirectory().wasOk());
+    const juce::String oversized = plugin_shared::themePreferenceText(Theme::light)
+        + juce::String::repeatedString("x", plugin_shared::MAX_THEME_PREFERENCE_BYTES);
+    for (const auto& content :
+         {
+             juce::String(),
+             juce::String("light"),
+             juce::String("theme=solarized\n"),
+             juce::String("Theme=light\n"),
+             oversized,
+         })
+    {
+        ASSERT_TRUE(file.replaceWithText(content));
+        plugin_shared::setActiveTheme(Theme::light);
+        const plugin_shared::ThemePreference preference(file);
+        EXPECT_EQ(plugin_shared::activeTheme(), Theme::dark) << content.substring(0, 32);
+    }
+    ASSERT_TRUE(file.deleteFile());
+    for (const bool folder : {false, true}) {
+        if (folder) {
+            ASSERT_TRUE(file.createDirectory().wasOk());
+        }
+        plugin_shared::setActiveTheme(Theme::light);
+        const plugin_shared::ThemePreference preference(file);
+        EXPECT_EQ(plugin_shared::activeTheme(), Theme::dark);
+    }
+}
+
+/// When the file cannot be written, the chosen theme still applies and a later read does not undo it.
+TEST_F(ThemePreferenceTest, FailedWriteKeepsTheChosenTheme)
+{
+    ASSERT_TRUE(directory.createDirectory().wasOk());
+    const auto blocker = directory.getChildFile("blocker");
+    ASSERT_TRUE(blocker.replaceWithText("not a folder"));
+    plugin_shared::ThemePreference preference(blocker.getChildFile("PluginPreferences.txt"));
+    EXPECT_TRUE(preference.select(Theme::light).failed());
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::light);
+    preference.refresh();
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::light);
+}
+
+/// The first theme line decides, with blanks around its key and value ignored and other lines skipped.
+TEST(ThemePreferenceFormat, ReadsTheFirstThemeLine)
+{
+    for (const Theme theme : THEMES) {
+        const auto text = plugin_shared::themePreferenceText(theme).toStdString();
+        EXPECT_EQ(plugin_shared::themeFromPreferenceText(text), theme);
+    }
+    for (const char* text :
+         {"theme=light", " theme = light \r\n", "# note\nother=1\n\ttheme\t=\tlight\n", "theme=light\ntheme=dark\n"})
+    {
+        EXPECT_EQ(plugin_shared::themeFromPreferenceText(text), Theme::light) << text;
+    }
+    for (const char* text :
+         {"", "\n\n", "theme=", "theme=Light", "xtheme=light", "theme light", "theme=dark\ntheme=light\n", "=light"})
+    {
+        EXPECT_EQ(plugin_shared::themeFromPreferenceText(text), Theme::dark) << text;
+    }
+}
+
+/// Any bytes select one of the themes, and a written theme survives any lines without the key before it
+/// and any bytes after it.
+TEST(ThemePreferenceProperties, AnyBytesSelectAThemeAndWrittenThemesSurviveOtherLines)
+{
+    EXPECT_TRUE(rc::check([] {
+        const auto bytes = *rc::gen::container<std::string>(rc::gen::arbitrary<char>());
+        const Theme parsed = plugin_shared::themeFromPreferenceText(bytes);
+        RC_ASSERT(parsed == Theme::dark || parsed == Theme::light);
+    }));
+    EXPECT_TRUE(rc::check([] {
+        const Theme theme = *rc::gen::element(Theme::dark, Theme::light);
+        const auto otherLine = rc::gen::container<std::string>(
+            rc::gen::suchThat(rc::gen::arbitrary<char>(), [](const char byte) { return byte != '=' && byte != '\n'; })
+        );
+        std::string text;
+        for (const auto& line : *rc::gen::container<std::vector<std::string>>(otherLine)) {
+            text += line + '\n';
+        }
+        text += plugin_shared::themePreferenceText(theme).toStdString();
+        text += *rc::gen::container<std::string>(rc::gen::arbitrary<char>());
+        RC_ASSERT(plugin_shared::themeFromPreferenceText(text) == theme);
+    }));
+}
+
+/// Every editor of the loaded plugin follows the shared preference at once, in both directions.
+TEST(Theme, EditorsFollowTheSharedPreference)
+{
+    const ScopedTheme restore(Theme::dark);
+    const juce::SharedResourcePointer<plugin_shared::ThemePreference> preference;
+    ImageControlProcessor firstProcessor;
+    ImageControlProcessor secondProcessor;
+    ImageControlEditor first(firstProcessor);
+    ImageControlEditor second(secondProcessor);
+    for (auto* editor : {&first, &second}) {
+        MeterDisplayTestAccess(*editor).disableDisplayCallbacks();
+    }
+    for (const Theme theme : {Theme::light, Theme::dark}) {
+        EXPECT_TRUE(preference->select(theme).wasOk());
+        for (const auto* editor : {&first, &second}) {
+            EXPECT_EQ(
+                editor->findColour(juce::ResizableWindow::backgroundColourId), colourIn(theme, ColourRole::window)
+            );
+        }
+    }
+}
+
+/// The Theme choice of the Settings panel selects the theme for the editor and for the open panel itself,
+/// and shows a theme selected elsewhere.
+TEST(Theme, SettingsChoiceSelectsAndShowsTheTheme)
+{
+    const ScopedTheme restore(Theme::dark);
+    const juce::SharedResourcePointer<plugin_shared::ThemePreference> preference;
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    MeterDisplayTestAccess(editor).disableDisplayCallbacks();
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    auto* settings = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
+    ASSERT_NE(settings, nullptr);
+    settings->onClick();
+    auto* callout = settingsCallout(editor);
+    ASSERT_NE(callout, nullptr);
+    auto* choice = dynamic_cast<plugin_shared::RadioChoice*>(editingControl(*callout, "theme"));
+    const auto* heading = dynamic_cast<juce::Label*>(editingControl(*callout, "displayAppearanceSection"));
+    ASSERT_NE(choice, nullptr);
+    ASSERT_NE(heading, nullptr);
+    EXPECT_EQ(choice->selectedIndex(), 0U);
+
+    choice->setSelectedIndex(1, juce::sendNotificationSync);
+    EXPECT_EQ(plugin_shared::activeTheme(), Theme::light);
+    EXPECT_EQ(editor.findColour(juce::ResizableWindow::backgroundColourId), colourIn(Theme::light, ColourRole::window));
+    EXPECT_EQ(heading->findColour(juce::Label::textColourId), colourIn(Theme::light, ColourRole::textSecondary));
+
+    EXPECT_TRUE(preference->select(Theme::dark).wasOk());
+    EXPECT_EQ(choice->selectedIndex(), 0U);
+    EXPECT_EQ(heading->findColour(juce::Label::textColourId), colourIn(Theme::dark, ColourRole::textSecondary));
 }
 }  // namespace esgrove::image_control::test

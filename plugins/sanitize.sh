@@ -12,7 +12,8 @@ Use --thread for a separate ThreadSanitizer build.
 All sanitizer builds use RelWithDebInfo for optimizations and debug symbols.
 Use --realtime for callback-only RealtimeSanitizer probes of both plugins with Homebrew LLVM,
 including the built ImageControl VST3.
-Use --fuzz to build the state codec libFuzzer harnesses of ImageControl and MS Control
+Use --fuzz to build the libFuzzer harnesses of the state codecs of ImageControl and MS Control
+and of their shared theme preference file
 with Homebrew LLVM, ASan, and UBSan, replay their committed corpora, and fuzz each for a bounded time.
 Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, cmake-build-mac-rtsan/,
 or cmake-build-mac-fuzz/ workspace.
@@ -24,7 +25,7 @@ OPTIONS:
     -h | --help             Display these instructions without building.
     -t | --thread           Run ThreadSanitizer instead of address/undefined checks.
     -R | --realtime         Run the separate RealtimeSanitizer callback checks.
-    -f | --fuzz             Build, replay, and fuzz the sound state codec harnesses.
+    -f | --fuzz             Build, replay, and fuzz the libFuzzer harnesses.
     -s | --seconds <count>  Fuzz for this many seconds with --fuzz. Defaults to 60.
     -v | --verbose          Display commands being executed."
 
@@ -74,7 +75,8 @@ fuzz_state_codecs() {
     local build_directory="$REPO/cmake-build-mac-fuzz"
     local corpus_directory="$build_directory/fuzz-corpus"
     local artifact_directory="$build_directory/fuzz-artifacts"
-    mkdir -p "$corpus_directory/SoundStateFuzzer" "$corpus_directory/MSControlStateFuzzer" "$artifact_directory"
+    mkdir -p "$corpus_directory/SoundStateFuzzer" "$corpus_directory/MSControlStateFuzzer" \
+        "$corpus_directory/ThemePreferenceFuzzer" "$artifact_directory"
     FUZZ_REPLAY_OPTIONS=()
     FAILED_FUZZ_RUNS=()
     print_magenta "Fuzzing SoundStateFuzzer for $FUZZ_SECONDS seconds"
@@ -87,6 +89,11 @@ fuzz_state_codecs() {
         "$build_directory/MSControlStateFuzzer" -dict="$REPO/ms-control/tests/fuzz/MSControlStateFuzzer.dict" \
         -max_total_time="$FUZZ_SECONDS" -artifact_prefix="$artifact_directory/ms-control-" \
         "$corpus_directory/MSControlStateFuzzer" "$REPO/ms-control/tests/fuzz/corpus/MSControlStateFuzzer"
+    print_magenta "Fuzzing ThemePreferenceFuzzer for $FUZZ_SECONDS seconds"
+    run_fuzz_command ThemePreferenceFuzzer "$artifact_directory/theme-preference-fuzz.log" \
+        "$build_directory/ThemePreferenceFuzzer" -max_total_time="$FUZZ_SECONDS" \
+        -artifact_prefix="$artifact_directory/theme-preference-" \
+        "$corpus_directory/ThemePreferenceFuzzer" "$REPO/shared/tests/fuzz/corpus/ThemePreferenceFuzzer"
     finish_fuzz_runs
 }
 

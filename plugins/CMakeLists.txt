@@ -278,6 +278,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/RadioChoice.h"
     "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     "${PLUGIN_SHARED_DIR}/ui/Theme.h"
+    "${PLUGIN_SHARED_DIR}/ui/ThemePreference.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/ThemePreference.h"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.cpp"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
@@ -950,6 +952,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
 endif()
 
 # libFuzzer harnesses for the sound, comparison, and preset provenance state codecs of both plugins,
+# and for the text format of their shared theme preference file,
 # built by the macos-fuzz preset.
 # CTest replays each committed corpus once, and sanitize.sh --fuzz also fuzzes each for a bounded time.
 if(IMAGE_CONTROL_FUZZ)
@@ -981,6 +984,19 @@ if(IMAGE_CONTROL_FUZZ)
                                                  "${MS_CONTROL_DIR}/tests/fuzz/corpus/MSControlStateFuzzer"
     )
     set_tests_properties(MSControlStateFuzzer.Corpus PROPERTIES LABELS "fuzz" TIMEOUT 120)
+
+    add_executable(ThemePreferenceFuzzer "${PLUGIN_SHARED_DIR}/tests/fuzz/ThemePreferenceFuzzer.cpp")
+    target_link_libraries(ThemePreferenceFuzzer PRIVATE ImageControl)
+    target_link_options(ThemePreferenceFuzzer PRIVATE -fsanitize=fuzzer)
+    set_source_files_properties(
+        "${PLUGIN_SHARED_DIR}/tests/fuzz/ThemePreferenceFuzzer.cpp" TARGET_DIRECTORY ThemePreferenceFuzzer
+        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+    )
+    add_test(
+        NAME ThemePreferenceFuzzer.Corpus COMMAND ThemePreferenceFuzzer -runs=0
+                                                  "${PLUGIN_SHARED_DIR}/tests/fuzz/corpus/ThemePreferenceFuzzer"
+    )
+    set_tests_properties(ThemePreferenceFuzzer.Corpus PROPERTIES LABELS "fuzz" TIMEOUT 120)
 endif()
 
 # Fail sanitizer builds on warnings from owned targets, including the JUCE modules they compile.

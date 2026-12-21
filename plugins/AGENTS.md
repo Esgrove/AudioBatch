@@ -114,11 +114,13 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   `shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
   and `shared/ui/` the slider, the radio choice, the history attachments, the meters, the toolbar,
-  the tooltip bubble, the desktop overlay helpers, the editor scale, and the look and feel.
+  the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
+  the dark and light themes, and the theme preference that every editor of both plugins shares.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, its audition parameters, and its preset identity.
   The comparison, provenance, and preset file versions are shared constants, so a bump changes both plugins.
-  `shared/tests/` holds test support that both plugins' suites include.
+  `shared/tests/` holds test support that both plugins' suites include,
+  and `shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file and its seed corpus.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
@@ -430,14 +432,15 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
   in both phase modes.
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
-- `./sanitize.sh --fuzz` builds `SoundStateFuzzer`
-  and `MSControlStateFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
-  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/`
-  and `ms-control/tests/fuzz/corpus/MSControlStateFuzzer/` through CTest,
+- `./sanitize.sh --fuzz` builds `SoundStateFuzzer`, `MSControlStateFuzzer`,
+  and `ThemePreferenceFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
+  It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/`,
+  `ms-control/tests/fuzz/corpus/MSControlStateFuzzer/`,
+  and `shared/tests/fuzz/corpus/ThemePreferenceFuzzer/` through CTest,
   then fuzzes each for 60 seconds, or `--seconds <count>`.
   New inputs go to `cmake-build-mac-fuzz/fuzz-corpus/` and crashing inputs to `cmake-build-mac-fuzz/fuzz-artifacts/`,
   so the committed corpus never changes.
-  Add a seed there when a state format changes, and keep the harness in step with the codecs it fuzzes.
+  Add a seed there when a state or preference format changes, and keep each harness in step with the code it fuzzes.
 - `./coverage.sh --lcov` measures source coverage of `image-control/src/`, `ms-control/src/`, and `shared/`
   across both test executables, and `--open` opens the HTML report.
   The reports are in `cmake-build-mac-coverage/coverage/`.
