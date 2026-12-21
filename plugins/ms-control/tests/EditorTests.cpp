@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace esgrove::ms_control::test
@@ -232,6 +233,41 @@ TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
             EXPECT_TRUE(inCard(MAIN_CARD_COUNT + 1, "mid-meter") && inCard(MAIN_CARD_COUNT + 1, "width-readout"));
         }
     }
+}
+
+/// The peak meters take most of the Meters card at every width.
+/// A wider editor widens them more than the correlation meter,
+/// which stops at its largest width and leaves all further width to them.
+TEST(Editor, PeakMetersTakeTheWidthTheCorrelationMeterLeaves)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    const auto widths = [&editor](const int contentWidth) {
+        editor.setSize(contentWidth, editor.getHeight());
+        return std::pair {
+            control<juce::Component>(editor, "mid-meter")->getWidth(),
+            control<juce::Component>(editor, "correlation-meter")->getWidth(),
+        };
+    };
+    const auto [narrowPeaks, narrowCorrelation] = widths(EDITOR_MIN_WIDTH);
+    const auto [defaultPeaks, defaultCorrelation] = widths(EDITOR_DEFAULT_WIDTH);
+    const auto [widePeaks, wideCorrelation] = widths(EDITOR_MAX_WIDTH - 200);
+    const auto [widestPeaks, widestCorrelation] = widths(EDITOR_MAX_WIDTH);
+    EXPECT_GT(narrowPeaks, 2 * narrowCorrelation);
+    EXPECT_GT(defaultCorrelation, narrowCorrelation);
+    EXPECT_GT(defaultPeaks - narrowPeaks, defaultCorrelation - narrowCorrelation);
+    EXPECT_GT(wideCorrelation, defaultCorrelation);
+    EXPECT_EQ(widestCorrelation, wideCorrelation);
+    EXPECT_EQ(widestPeaks - widePeaks, 200);
+    EXPECT_EQ(
+        control<juce::Component>(editor, "side-meter")->getBounds().withY(0),
+        control<juce::Component>(editor, "mid-meter")->getBounds().withY(0)
+    );
+    // The measured width ends at the edge of its card, in line with the controls of the Output card above it.
+    const auto* widthReadout = control<juce::Label>(editor, "width-readout");
+    EXPECT_EQ(widthReadout->getRight(), control<juce::Component>(editor, OUTPUT_GAIN_ID)->getRight());
+    EXPECT_EQ(widthReadout->getJustificationType(), juce::Justification(juce::Justification::centredRight));
+    EXPECT_GT(widthReadout->getX(), control<juce::Component>(editor, "correlation-meter")->getRight());
 }
 
 /// Every radio choice shows the whole text of each option at the smallest editor size.

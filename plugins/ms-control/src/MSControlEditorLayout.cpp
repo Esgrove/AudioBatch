@@ -84,11 +84,14 @@ constexpr int SCALE_HEIGHT {14};
 /// Height of the controls of the Meters card, which the correlation meter fills.
 constexpr int METERS_HEIGHT {48};
 /// Gap between the peak meters, the correlation meter, and the measured width.
-constexpr int METER_SECTION_GAP {20};
-/// Width of the measured width with its caption, which fits "Side only".
-constexpr int WIDTH_READOUT_WIDTH {84};
-/// Share of the meter width that the peak meters take, the rest going to the correlation meter.
-constexpr float PEAK_METERS_SHARE {0.6F};
+constexpr int METER_SECTION_GAP {24};
+/// Width of the measured width with its caption, which end at the edge of the card.
+/// The rare "Side only" narrows its letters to fit.
+constexpr int WIDTH_READOUT_WIDTH {56};
+/// Share of the meter width that the correlation meter takes while it is below its largest width.
+constexpr float CORRELATION_SHARE {0.3F};
+/// Largest width of the correlation meter. A wider editor gives all further width to the peak meters.
+constexpr int CORRELATION_MAX_WIDTH {260};
 /// Height of a slider with the caption above it.
 constexpr int CAPTIONED_SLIDER_HEIGHT {CAPTION_HEIGHT + SLIDER_HEIGHT};
 /// Height of the controls of a main card: its title and two captioned sliders.
@@ -336,7 +339,9 @@ void MSControlEditor::layoutMainCards(juce::Rectangle<int> area, const std::span
 
 /// Lays out the Meters card:
 /// the Mid and Side peak meters above their scale, which spans exactly the meter range on them,
-/// then the correlation meter, and the measured width at the end.
+/// then the correlation meter, and the measured width, whose caption and value end at the edge of the card.
+/// The correlation meter takes its share of the width up to its largest width,
+/// so the peak meters, whose scale gains resolution with width, take most of the card and all of a wide one.
 void MSControlEditor::layoutMeters(const juce::Rectangle<int> card)
 {
     auto area = card.reduced(CARD_PADDING);
@@ -345,7 +350,10 @@ void MSControlEditor::layoutMeters(const juce::Rectangle<int> card)
     widthReadout.setBounds(widthArea.removeFromTop(SLIDER_HEIGHT));
     area.removeFromRight(METER_SECTION_GAP);
 
-    const int peakWidth = juce::roundToInt(static_cast<float>(area.getWidth()) * PEAK_METERS_SHARE);
+    const int meterWidth = area.getWidth() - METER_SECTION_GAP;
+    const int correlationWidth
+        = std::min(CORRELATION_MAX_WIDTH, juce::roundToInt(static_cast<float>(meterWidth) * CORRELATION_SHARE));
+    const int peakWidth = meterWidth - correlationWidth;
     auto peaks = area.removeFromLeft(peakWidth).withSizeKeepingCentre(
         peakWidth, METER_ROW_HEIGHT * 2 + METER_ROW_GAP + SCALE_HEIGHT
     );

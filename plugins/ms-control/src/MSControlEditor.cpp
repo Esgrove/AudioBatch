@@ -699,7 +699,8 @@ void MSControlEditor::configureMeters()
     widthReadout.setTitle("Output width");
     widthReadout.setTooltip("Measured Side to Mid level ratio of the output");
     widthReadout.setFont(plugin_shared::monoFont(READOUT_FONT_HEIGHT));
-    widthReadout.setJustificationType(juce::Justification::centredLeft);
+    widthReadout.setJustificationType(juce::Justification::centredRight);
+    widthCaption.setJustificationType(juce::Justification::centredRight);
     widthReadout.setBorderSize({});
     widthReadout.setText(widthReadoutText(std::numeric_limits<float>::quiet_NaN()), juce::dontSendNotification);
     for (juce::Component* meter :
