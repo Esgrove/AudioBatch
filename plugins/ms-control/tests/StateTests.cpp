@@ -386,6 +386,23 @@ TEST(State, ReselectingTheShownPresetReloadsIt)
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
+
+/// The export dialog starts outside the preset library, which refuses exports into its own folder,
+/// and proposes the preset's file name.
+TEST(State, ExportDialogStartsOutsideTheLibrary)
+{
+    const auto scratch = scratchDirectory();
+    {
+        MSControlProcessor processor;
+        const plugin_shared::PresetLibrary library(msControlSoundSchema(), processor.getParameters(), scratch);
+        const auto preset = library.saveAs("Exported", processor.getSoundSnapshot());
+        ASSERT_TRUE(preset.has_value());
+        const auto start = plugin_shared::presetExportStartFile(*preset);
+        EXPECT_NE(start.getParentDirectory(), scratch);
+        EXPECT_EQ(start.getFileName(), preset->file.getFileName());
+    }
+    EXPECT_TRUE(scratch.deleteRecursively());
+}
 /// Random complete legal sounds survive the sound state codec bit for bit.
 TEST(StateProperties, LegalSoundsRoundTripBitForBit)
 {

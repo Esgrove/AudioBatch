@@ -413,5 +413,16 @@ TEST_F(PresetWorkflowTest, ReselectingTheShownPresetReloadsIt)
     PresetWorkflowTestAccess(*toolbar).choose(0);
     waitForPreset(*toolbar, [&] { return outputIs(-12.0F); });
 }
+
+/// The export dialog starts outside the preset library, which refuses exports into its own folder,
+/// and proposes the preset's file name.
+TEST_F(PresetWorkflowTest, ExportDialogStartsOutsideTheLibrary)
+{
+    const auto preset = saveAndLoad();
+    const auto start = plugin_shared::presetExportStartFile(preset);
+    EXPECT_NE(start.getParentDirectory(), directory);
+    EXPECT_NE(start.getParentDirectory(), preset.file.getParentDirectory());
+    EXPECT_EQ(start.getFileName(), preset.file.getFileName());
+}
 }  // namespace
 }  // namespace esgrove::image_control::test

@@ -754,7 +754,7 @@ void ProcessingToolbarContent::chooseExport()
         return;
     }
     fileChooser = std::make_unique<juce::FileChooser>(
-        "Export Saved Preset", request.selection->file, "*.xml", true, false, this
+        "Export Saved Preset", presetExportStartFile(*request.selection), "*.xml", true, false, this
     );
     const juce::Component::SafePointer<ProcessingToolbarContent> safeThis(this);
     fileChooser->launchAsync(
@@ -772,5 +772,13 @@ void ProcessingToolbarContent::chooseExport()
             safeThis->refresh();
         }
     );
+}
+
+/// Returns the file the export dialog starts at: the preset's file name in the user's documents folder.
+/// The library refuses to export into its own folder, so the dialog never starts there.
+juce::File presetExportStartFile(const UserPreset& selection)
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+        .getChildFile(selection.file.getFileName());
 }
 }  // namespace esgrove::plugin_shared

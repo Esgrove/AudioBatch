@@ -285,4 +285,6 @@ private:
                                      .withThreadName("Plugin presets")
                                      .withDesiredThreadPriority(juce::Thread::Priority::low)};
 };
+
+[[nodiscard]] juce::File presetExportStartFile(const UserPreset& selection);
 }  // namespace esgrove::plugin_shared
