@@ -10,7 +10,7 @@ use super::chrome::{Chrome, Symbol};
 // The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
 #[cfg(debug_assertions)]
 use super::controls::radio_choice;
-use super::controls::{analysis_status_text, build_info_text, control_input, parameter_input};
+use super::controls::{analysis_status_text, build_info_text, control_input, parameter_hint, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 
@@ -1575,7 +1575,6 @@ fn hiding_the_lanes_clears_their_history() {
 /// Every visible slider carries its C++ tooltip, and each band field explains itself the same way in every band.
 #[test]
 fn parameter_sliders_carry_the_cpp_tooltips() {
-    use super::controls::parameter_hint;
     for id in [
         crate::params::GAIN_PARAMETER,
         crate::params::FULL_BAND_MID_PARAMETER,
