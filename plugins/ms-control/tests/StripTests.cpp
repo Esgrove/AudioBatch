@@ -1,7 +1,8 @@
 /// Tests MidSideStrip against analytical L/R signals with known Mid and Side:
 /// the Mid/Side matrix, Width, both pan laws, every Listen mode,
 /// the swap and polarity switches, the mono layouts, the exact neutral output,
-/// block splits, glides, and RapidCheck properties of linearity, neutrality, the L/R mirror, and the swap.
+/// block splits, a settled bypass that keeps the crossovers running, glides, and RapidCheck properties of linearity,
+/// neutrality, the L/R mirror, and the swap.
 
 #include "dsp/MidSideStrip.h"
 #include "dsp/StripControls.h"
@@ -382,6 +383,51 @@ TEST(Strip, BlockSplitsDoNotChangeTheOutput)
     const auto whole = render({300, BLOCK_SAMPLES - 300});
     EXPECT_TRUE(bitIdentical(whole, render({1, 128, 171, 7, 64, 900, BLOCK_SAMPLES - 1271})));
     EXPECT_TRUE(bitIdentical(whole, render({300, 1, 1, 1, BLOCK_SAMPLES - 303})));
+}
+
+/// Holding Bypass past its glide keeps the crossovers of two and three bands running,
+/// so the output after releasing it does not depend on where the host split the blocks,
+/// in stereo and mono to mono, while the settled bypass still passes the input bit for bit.
+TEST(Strip, SettledBypassKeepsTheCrossoversRunning)
+{
+    constexpr int samples {8192};
+    constexpr int bypassStart {300};
+    constexpr int bypassEnd {4000};
+    for (const int bandCount : {2, 3}) {
+        for (const int channels : {1, 2}) {
+            SCOPED_TRACE(testing::Message() << bandCount << " bands, " << channels << " channels");
+            StripTargets active {
+                .midGain = 1.2F,
+                .width = 1.4F,
+                .bandMidGains = {0.5F, 1.5F, 0.8F},
+                .bandSideGains = {1.3F, 0.7F, 1.1F},
+                .bandCount = bandCount,
+            };
+            auto bypassed = active;
+            bypassed.bypassed = true;
+            const auto render = [&](const std::vector<int>& blocks) {
+                auto strip = settledStrip(active);
+                auto output = analyticalBuffer(channels, samples);
+                int start = 0;
+                for (const int length : blocks) {
+                    strip.setTargets(start >= bypassStart && start < bypassEnd ? bypassed : active);
+                    juce::AudioBuffer<float> block(output.getArrayOfWritePointers(), channels, start, length);
+                    strip.process(block, channels);
+                    start += length;
+                }
+                return output;
+            };
+            const auto whole = render({bypassStart, bypassEnd - bypassStart, samples - bypassEnd});
+            const auto split = render({bypassStart, 1100, 500, 2100, 1, samples - bypassEnd - 1});
+            EXPECT_TRUE(bitIdentical(whole, split));
+            const auto input = analyticalBuffer(channels, samples);
+            for (int channel = 0; channel < channels; ++channel) {
+                for (int sample = bypassStart + GLIDE_SAMPLES; sample < bypassEnd; ++sample) {
+                    ASSERT_EQ(split.getSample(channel, sample), input.getSample(channel, sample)) << sample;
+                }
+            }
+        }
+    }
 }
 
 /// Every switch, choice, and gain change glides, so a slow sine never jumps between neighbouring samples.

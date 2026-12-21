@@ -99,7 +99,9 @@ one band, Recover 0, unity gains, Width 1, centred Pan, no swap or inversion, Li
 Then `process` leaves the buffer untouched, so the output is the input bit for bit.
 The gain parameters store 0 dB on a 0.01 dB grid, so `gainFromDecibels` treats any value within half a step of 0 dB
 as exact unity, and a recalled neutral sound stays bit-exact.
-The bypass crossfades to the unprocessed input, and a settled bypass also returns the input untouched.
+The bypass crossfades to the unprocessed input, and a settled bypass of one band also returns the input untouched.
+With two or three bands a settled bypass still runs the full path, which outputs the input bit for bit,
+so the crossovers keep running and the output after the release does not depend on the host block split.
 
 ## Zero-latency recovery
 

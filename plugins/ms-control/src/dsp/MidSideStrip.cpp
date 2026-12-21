@@ -85,13 +85,16 @@ MidSideStrip::MidSideStrip()
 /// Returns whether every glide has settled at a value that leaves the input unchanged,
 /// either with every stage neutral or with the strip bypassed, so processing can skip the strip.
 /// Band trims and crossovers do not matter while a single band is settled.
+/// A bypassed strip with two or three bands is not settled, because its crossovers must keep running,
+/// so the output after the bypass is released does not depend on how the host split the blocks.
+/// The full path then passes the input bit for bit through the settled bypass crossfade.
 bool MidSideStrip::isSettledNeutral() const noexcept
 {
     if (controls.isSmoothing()) {
         return false;
     }
     const auto values = controls.currentValues();
-    if (isZero(values.wet)) {
+    if (isZero(values.wet) && isUnity(values.topologies[0])) {
         return true;
     }
     return isZero(values.swap) && isUnity(values.leftPolarity) && isUnity(values.rightPolarity)
