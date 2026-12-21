@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <vector>
 
 namespace esgrove::ms_control
 {
@@ -36,20 +37,24 @@ juce::String bandParameterName(const std::size_t band, const char* control)
 {
     return "Band " + juce::String(band + 1) + ": " + control;
 }
-}  // namespace
 
-/// Returns MS Control's sound identity, built on first use and valid for the whole program.
-/// Listen and Bypass are audition controls, so A/B, presets, and undo snapshots never recall them.
-const plugin_shared::SoundSchema& msControlSoundSchema()
+/// Builds MS Control's sound identity.
+/// Listen, Bypass, Delta, Mono, and the band solos are audition controls,
+/// so A/B, presets, and undo snapshots never recall them.
+plugin_shared::SoundSchema makeSoundSchema()
 {
-    static const plugin_shared::SoundSchema schema {
+    std::vector<juce::String> audition {LISTEN_ID, BYPASS_ID, DELTA_ID, MONO_ID};
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        audition.push_back(bandSoloParameterId(band));
+    }
+    return {
         .pluginIdentity = "com.esgrove.mscontrol",
         .soundStateVersion = SOUND_STATE_VERSION,
         .addedParameters = {
             {.id = PHASE_ID, .neutralValue = 1.0F, .version = PHASE_SOUND_STATE_VERSION},
             {.id = SLOPE_ID, .neutralValue = 0.0F, .version = PHASE_SOUND_STATE_VERSION},
         },
-        .auditionParameters = {LISTEN_ID, BYPASS_ID},
+        .auditionParameters = audition,
         .presets = {
             .fileTag = "MSControlPreset",
             .productName = "MS Control",
@@ -58,13 +63,22 @@ const plugin_shared::SoundSchema& msControlSoundSchema()
             .lockFolder = "Library/Caches/com.esgrove.mscontrol",
         },
     };
+}
+}  // namespace
+
+/// Returns MS Control's sound identity, built on first use and valid for the whole program.
+const plugin_shared::SoundSchema& msControlSoundSchema()
+{
+    static const plugin_shared::SoundSchema schema {makeSoundSchema()};
     return schema;
 }
 
 /// Creates the parameters in their fixed host order: the global strip, the band choice and crossovers,
-/// the band trims, the utility switches, the output gain, Listen, Bypass, and the Phase and Slope of the crossovers.
+/// the band trims, the utility switches, the output gain, Listen, Bypass, the Phase and Slope of the crossovers,
+/// and Delta, Mono, and the band solos.
 /// Pan law, the band count, Phase, and Slope switch the processing topology, so they are not automatable.
 /// Phase defaults to Minimum, the zero-latency processing of states saved before it existed.
+/// Listen keeps its Delta choice for hosts and projects from before the Delta switch.
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -124,6 +138,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         plugin_shared::makePhaseParameter(plugin_shared::PhaseMode::minimum, PHASE_PARAMETER_VERSION),
         plugin_shared::makeSlopeParameter(PHASE_PARAMETER_VERSION)
     );
+    layout.add(
+        plugin_shared::makeBooleanParameter(DELTA_ID, "Delta", AUDITION_PARAMETER_VERSION),
+        plugin_shared::makeBooleanParameter(MONO_ID, "Mono", AUDITION_PARAMETER_VERSION)
+    );
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                bandSoloParameterId(band), bandParameterName(band, "Solo"), AUDITION_PARAMETER_VERSION
+            )
+        );
+    }
     return layout;
 }
 
@@ -158,6 +183,12 @@ juce::String bandMidParameterId(const std::size_t band)
 juce::String bandSideParameterId(const std::size_t band)
 {
     return bandParameterId(band, "side");
+}
+
+/// Returns the id of a band's Solo switch, such as "band1_solo".
+juce::String bandSoloParameterId(const std::size_t band)
+{
+    return bandParameterId(band, "solo");
 }
 
 /// Returns the id of a band's Width trim, such as "band1_width", which multiplies the global Width.

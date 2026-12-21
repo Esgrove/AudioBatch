@@ -1,5 +1,5 @@
 /// Declares the parameters of MS Control: the stable parameter ids and their version hint,
-/// the ranges and defaults, the band and crossover ids, the Pan law and Listen choices,
+/// the ranges and defaults, the band and crossover ids, the Pan law and Listen choices, the audition switches,
 /// and the SoundSchema that its sound snapshots, A/B comparison, and presets are written with.
 
 #pragma once
@@ -29,6 +29,8 @@ using plugin_shared::SLOPE_ID;
 constexpr int PARAMETER_VERSION {1};
 /// Version hint of the Phase and Slope parameters.
 constexpr int PHASE_PARAMETER_VERSION {2};
+/// Version hint of the Delta, Mono, and band Solo parameters.
+constexpr int AUDITION_PARAMETER_VERSION {3};
 
 /// Highest number of bands.
 constexpr std::size_t MAX_BANDS {3};
@@ -60,6 +62,10 @@ constexpr auto INVERT_RIGHT_ID {"invert_right"};
 constexpr auto OUTPUT_GAIN_ID {"output_gain"};
 constexpr auto LISTEN_ID {"listen"};
 constexpr auto BYPASS_ID {"bypass"};
+/// Id of the Delta switch, which outputs only what the processing changes: the output minus the input.
+constexpr auto DELTA_ID {"delta"};
+/// Id of the Mono switch, which folds the final output equally into both channels.
+constexpr auto MONO_ID {"mono"};
 
 /// How Pan moves a stereo signal.
 /// Transfer moves the signal of the attenuated channel into the receiving one, as ImageControl does.
@@ -68,11 +74,15 @@ enum class PanLaw : std::uint8_t { transfer, balance };
 /// Number of Pan laws.
 constexpr int PAN_LAW_COUNT {2};
 
-/// What the output carries: the processed stereo signal, its Mid or Side on both channels,
-/// or the difference between the processed and the input signal.
+/// What the output carries: the processed stereo signal, or its Mid or Side on both channels.
+/// The Delta choice is the value of hosts and projects from before the Delta switch.
+/// It plays the stereo signal with Delta on, and the editor shows it as Stereo with the Delta switch lit.
 enum class Listen : std::uint8_t { stereo, mid, side, delta };
 /// Number of Listen choices.
 constexpr int LISTEN_COUNT {4};
+
+/// Whether each band is soloed, from the lowest band to the highest.
+using BandSolos = std::array<bool, MAX_BANDS>;
 
 /// Editor state property of the content width in logical pixels, before the scale.
 constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
@@ -88,6 +98,7 @@ constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
 
 [[nodiscard]] juce::String bandMidParameterId(std::size_t band);
 [[nodiscard]] juce::String bandSideParameterId(std::size_t band);
+[[nodiscard]] juce::String bandSoloParameterId(std::size_t band);
 [[nodiscard]] juce::String bandWidthParameterId(std::size_t band);
 [[nodiscard]] juce::String crossoverParameterId(std::size_t crossover);
 }  // namespace esgrove::ms_control

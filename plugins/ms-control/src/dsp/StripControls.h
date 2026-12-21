@@ -1,7 +1,8 @@
 /// Declares the controls that both of MS Control's processing paths share:
 /// StripTargets and StripValues, the StripControls glides between them,
 /// and the per-sample stages that act on one stereo or Mid/Side sample:
-/// the swap and polarities, the gains, Width, and recovery of one band, Pan, Listen, and the bypass crossfade.
+/// the swap and polarities, the gains, Width, and recovery of one band, Pan, Delta, Listen,
+/// the bypass crossfade, and the Mono fold.
 
 #pragma once
 
@@ -45,6 +46,8 @@ struct StripTargets final {
     BandValues bandSideGains {1.0F, 1.0F, 1.0F};
     /// Width trim of each band, which multiplies the global Width.
     BandValues bandWidths {1.0F, 1.0F, 1.0F};
+    /// Whether each band is soloed. Solos of the bands in use mute the other bands, and a single band ignores them.
+    BandSolos bandSolos {};
     /// Number of bands, from 1 to MAX_BANDS.
     int bandCount {1};
     /// How Pan moves the signal.
@@ -59,6 +62,10 @@ struct StripTargets final {
     bool invertRight {false};
     /// Whether the output is the unprocessed input.
     bool bypassed {false};
+    /// Whether the output is the processed signal minus the input.
+    bool delta {false};
+    /// Whether the final output is folded equally into both channels.
+    bool mono {false};
 };
 
 /// The current value of every glide for one sample, in the units StripTargets uses.
@@ -92,16 +99,20 @@ struct StripValues final {
     float mid {0.0F};
     /// Weight of the processed Side on both output channels.
     float side {0.0F};
-    /// Weight of the processed signal minus the input.
+    /// Weight of the input that Delta subtracts from the processed signal.
     float delta {0.0F};
     /// Weight of the processed output against the unprocessed input.
     float wet {1.0F};
+    /// Weight of the Mono fold of the final output.
+    float mono {0.0F};
     /// Linear Mid trim of each band.
     BandValues bandMidGains {1.0F, 1.0F, 1.0F};
     /// Linear Side trim of each band.
     BandValues bandSideGains {1.0F, 1.0F, 1.0F};
     /// Width trim of each band.
     BandValues bandWidths {1.0F, 1.0F, 1.0F};
+    /// How much of each band is heard, 1 unless the solos of other bands mute it.
+    BandValues bandLevels {1.0F, 1.0F, 1.0F};
     /// Weight of the one-, two-, and three-band topologies, which sum to 1.
     std::array<float, TOPOLOGY_COUNT> topologies {1.0F, 0.0F, 0.0F};
     /// Crossover frequencies in Hz.
@@ -166,10 +177,12 @@ private:
     plugin_shared::SmoothedGain midListenSmoother;
     /// Weight of Listen Side.
     plugin_shared::SmoothedGain sideListenSmoother;
-    /// Weight of Listen Delta.
+    /// Weight of the input that Delta subtracts.
     plugin_shared::SmoothedGain deltaSmoother;
     /// Weight of the processed output against the unprocessed input, 0 while bypassed.
     plugin_shared::SmoothedGain wetSmoother;
+    /// Weight of the Mono fold.
+    plugin_shared::SmoothedGain monoSmoother;
 
     /// Linear Mid trim of each band.
     std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandMidSmoothers;
@@ -177,6 +190,8 @@ private:
     std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandSideSmoothers;
     /// Width trim of each band.
     std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandWidthSmoothers;
+    /// How much of each band is heard.
+    std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandLevelSmoothers;
     /// Weight of each band topology.
     std::array<plugin_shared::SmoothedGain, TOPOLOGY_COUNT> topologySmoothers;
     /// Crossover frequencies in Hz.
@@ -195,10 +210,13 @@ private:
 
 [[nodiscard]] bool isUnity(float value);
 [[nodiscard]] bool isZero(float value);
+[[nodiscard]] bool mutesBands(const StripValues& values, std::size_t bandCount);
 
 [[nodiscard]] float bypassSample(float wet, float processed, float dry);
-[[nodiscard]] float listenSample(const StripValues& values, float processed, float mid, float side, float dry);
+[[nodiscard]] float deltaSample(const StripValues& values, float processed, float reference);
+[[nodiscard]] float listenSample(const StripValues& values, float signal, float mid, float side);
 
+void applyMono(const StripValues& values, float& left, float& right);
 void applyPan(const StripValues& values, float& left, float& right);
 void applyPolarities(const StripValues& values, float& left, float& right);
 void applySwap(const StripValues& values, float& left, float& right);

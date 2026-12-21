@@ -49,7 +49,8 @@ bool isRecovering(const StripValues& values)
     return !isZero(values.allpass) || !isZero(values.recovery);
 }
 
-/// Sums the processed bands of one topology, each with its band trims applied to the global controls.
+/// Sums the processed bands of one topology, each with its band trims applied to the global controls
+/// and scaled by how much of it the solos leave heard.
 MidSideSample sumBands(
     const StripValues& values,
     const BandSamples& mids,
@@ -69,8 +70,8 @@ MidSideSample sumBands(
             values.width * values.bandWidths[band],
             values.recovery
         );
-        sum.mid += processed.mid;
-        sum.side += processed.side;
+        sum.mid += values.bandLevels[band] * processed.mid;
+        sum.side += values.bandLevels[band] * processed.side;
     }
     return sum;
 }
@@ -88,12 +89,16 @@ MidSideStrip::MidSideStrip()
 /// A bypassed strip with two or three bands is not settled, because its crossovers must keep running,
 /// so the output after the bypass is released does not depend on how the host split the blocks.
 /// The full path then passes the input bit for bit through the settled bypass crossfade.
+/// Mono folds the output after the bypass, so a strip with Mono on is never settled.
 bool MidSideStrip::isSettledNeutral() const noexcept
 {
     if (controls.isSmoothing()) {
         return false;
     }
     const auto values = controls.currentValues();
+    if (!isZero(values.mono) || (!isZero(values.delta) && !isZero(values.wet))) {
+        return false;
+    }
     if (isZero(values.wet) && isUnity(values.topologies[0])) {
         return true;
     }
@@ -221,6 +226,7 @@ FilteredSample MidSideStrip::filterDry(const float left, const float right) noex
 /// the reference allpass paths while recovery is engaged, and every audible band split summed without trims.
 /// Neutral bands sum to an allpass, so Delta, which subtracts the result,
 /// plays only what the processing changes and not the phase shift of the networks.
+/// The solos scale the bands as they scale the processed ones, so Delta subtracts only the heard bands.
 /// A settled single band without recovery returns the input unchanged, so a neutral Delta stays exactly silent.
 DrySample MidSideStrip::alignDry(
     const StripValues& values,
@@ -240,8 +246,8 @@ DrySample MidSideStrip::alignDry(
         const auto mids = splitters[DRY_MID_SIGNAL].process(sourceMid, coefficients);
         const auto sides = splitters[DRY_SIDE_SIGNAL].process(sourceSide, coefficients);
         for (std::size_t band = 0; band < bands; ++band) {
-            mid += weight * static_cast<float>(mids[band]);
-            side += weight * static_cast<float>(sides[band]);
+            mid += weight * (values.bandLevels[band] * static_cast<float>(mids[band]));
+            side += weight * (values.bandLevels[band] * static_cast<float>(sides[band]));
         }
     };
     if (!isZero(values.topologies[1])) {
@@ -268,6 +274,7 @@ bool MidSideStrip::hasFiniteFilters() const noexcept
 
 /// Passes the unprocessed mono input through every audible band split summed without trims,
 /// so a mono to mono Delta plays only what the band trims change.
+/// The solos scale the bands as they scale the processed ones, so Delta subtracts only the heard bands.
 /// A settled single band returns the input unchanged.
 float MidSideStrip::alignMonoDry(const StripValues& values, const float sample) noexcept
 {
@@ -278,7 +285,7 @@ float MidSideStrip::alignMonoDry(const StripValues& values, const float sample) 
     const auto addBands = [&](const float weight, auto& splitter, const auto& coefficients, const std::size_t bands) {
         const auto split = splitter.process(sample, coefficients);
         for (std::size_t band = 0; band < bands; ++band) {
-            result += weight * static_cast<float>(split[band]);
+            result += weight * (values.bandLevels[band] * static_cast<float>(split[band]));
         }
     };
     if (!isZero(values.topologies[1])) {
@@ -354,7 +361,8 @@ float MidSideStrip::processMonoBands(const StripValues& values, const float samp
         const auto bands = twoBandSplitters[MID_SIGNAL].process(sample, twoBandCoefficients);
         float sum {0.0F};
         for (std::size_t band = 0; band < 2; ++band) {
-            sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
+            sum += values.bandLevels[band]
+                * (static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]));
         }
         result += values.topologies[1] * sum;
     }
@@ -362,7 +370,8 @@ float MidSideStrip::processMonoBands(const StripValues& values, const float samp
         const auto bands = threeBandSplitters[MID_SIGNAL].process(sample, threeBandCoefficients);
         float sum {0.0F};
         for (std::size_t band = 0; band < MAX_BANDS; ++band) {
-            sum += static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]);
+            sum += values.bandLevels[band]
+                * (static_cast<float>(bands[band]) * (values.midGain * values.bandMidGains[band]));
         }
         result += values.topologies[2] * sum;
     }
@@ -431,7 +440,8 @@ void MidSideStrip::prepareBands(const StripValues& values) noexcept
 }
 
 /// Processes a mono to mono block. A mono signal is its own Mid and has no Side,
-/// so only the left polarity, the Mid gain and band Mid trims, the output gain, Listen, and bypass act on it.
+/// so only the left polarity, the Mid gain, the band Mid trims and solos, the output gain, Delta, Listen,
+/// and bypass act on it.
 /// The settled values are read once, and the glides advance per sample only while one is moving.
 void MidSideStrip::processMono(const std::span<float> samples) noexcept
 {
@@ -451,13 +461,13 @@ void MidSideStrip::processMono(const std::span<float> samples) noexcept
         if (!isUnity(values.outputGain)) {
             processed *= values.outputGain;
         }
-        const float reference = alignMonoDry(values, dry);
-        sample = bypassSample(values.wet, listenSample(values, processed, processed, 0.0F, reference), dry);
+        const float changed = deltaSample(values, processed, alignMonoDry(values, dry));
+        sample = bypassSample(values.wet, listenSample(values, changed, changed, 0.0F), dry);
     }
 }
 
 /// Processes a stereo block through the swap, the polarities, the Mid/Side stage with recovery and bands, Pan,
-/// the output gain, Listen, and the bypass crossfade, in that order.
+/// the output gain, Delta, Listen, the bypass crossfade, and the Mono fold, in that order.
 /// Converting to Mid/Side and back is not bit-exact, so the single settled band skips it
 /// while the gains and Width are exactly at unity and recovery is disengaged.
 /// The settled values are read once, and the glides advance per sample only while one is moving,
@@ -491,11 +501,15 @@ void MidSideStrip::processStereo(const std::span<float> left, const std::span<fl
             processedLeft *= values.outputGain;
             processedRight *= values.outputGain;
         }
-        const float mid = (processedLeft + processedRight) * 0.5F;
-        const float side = (processedLeft - processedRight) * 0.5F;
-        left[index] = bypassSample(values.wet, listenSample(values, processedLeft, mid, side, reference.left), dryLeft);
-        right[index]
-            = bypassSample(values.wet, listenSample(values, processedRight, mid, side, reference.right), dryRight);
+        const float changedLeft = deltaSample(values, processedLeft, reference.left);
+        const float changedRight = deltaSample(values, processedRight, reference.right);
+        const float mid = (changedLeft + changedRight) * 0.5F;
+        const float side = (changedLeft - changedRight) * 0.5F;
+        float outputLeft = bypassSample(values.wet, listenSample(values, changedLeft, mid, side), dryLeft);
+        float outputRight = bypassSample(values.wet, listenSample(values, changedRight, mid, side), dryRight);
+        applyMono(values, outputLeft, outputRight);
+        left[index] = outputLeft;
+        right[index] = outputRight;
     }
 }
 }  // namespace esgrove::ms_control

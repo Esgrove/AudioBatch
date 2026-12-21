@@ -203,6 +203,51 @@ std::pair<double, double> sineMidSideRms(const StripTargets& targets, const doub
     return {std::sqrt(midEnergy / measured), std::sqrt(sideEnergy / measured)};
 }
 
+/// Processes the analytical signal of one or two channels through a strip settled at its targets.
+juce::AudioBuffer<float> renderSettled(const StripTargets& targets, const int channels = 2)
+{
+    constexpr int samples {2048};
+    auto buffer = analyticalBuffer(channels, samples);
+    MidSideStrip strip;
+    strip.setTargets(targets);
+    strip.prepare(TEST_SAMPLE_RATE);
+    strip.process(buffer, channels);
+    return buffer;
+}
+
+/// Returns the largest difference between two buffers of the same shape.
+float largestDifference(const juce::AudioBuffer<float>& first, const juce::AudioBuffer<float>& second)
+{
+    float largest {0.0F};
+    for (int channel = 0; channel < first.getNumChannels(); ++channel) {
+        for (int sample = 0; sample < first.getNumSamples(); ++sample) {
+            largest = std::max(largest, std::abs(first.getSample(channel, sample) - second.getSample(channel, sample)));
+        }
+    }
+    return largest;
+}
+
+/// Returns targets with the bands of a bit mask soloed.
+StripTargets withSolos(StripTargets targets, const unsigned mask)
+{
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        targets.bandSolos[band] = (mask >> band & 1U) != 0;
+    }
+    return targets;
+}
+
+/// Returns targets with the Mid and Side trims of every band outside a bit mask turned off.
+StripTargets withOnlyBands(StripTargets targets, const unsigned mask)
+{
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        if ((mask >> band & 1U) == 0) {
+            targets.bandMidGains[band] = 0.0F;
+            targets.bandSideGains[band] = 0.0F;
+        }
+    }
+    return targets;
+}
+
 /// Returns whether a three-band strip with active trims gives finite output within a fixed bound,
 /// at a sample rate with ordered crossovers and a slope, which an unstable crossover filter exceeds within the render.
 bool isStableAt(const double sampleRate, const CrossoverValues& crossovers, const plugin_shared::CrossoverSlope slope)
@@ -346,6 +391,103 @@ TEST(Bands, TrimsOutsideTheBandCountHaveNoEffect)
         return buffer;
     };
     EXPECT_TRUE(bitIdentical(render(withThirdTrims), render(neutralThird)));
+}
+
+/// Soloed bands play what turning the Mid and Side trims of the other bands off plays,
+/// with trims, Width, and recovery active, in stereo and mono to mono.
+/// Soloing every band is soloing none, and solos of bands outside the band count do nothing, bit for bit.
+TEST(Bands, SolosPlayOnlyTheSoloedBands)
+{
+    for (const int bandCount : {2, 3}) {
+        const StripTargets base {
+            .midGain = 1.2F,
+            .sideGain = 0.7F,
+            .width = 0.6F,
+            .recovery = 1.0F,
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {0.5F, 1.5F, 0.8F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandWidths = {1.0F, 0.5F, 1.5F},
+            .bandCount = bandCount,
+        };
+        const unsigned every = (1U << static_cast<unsigned>(bandCount)) - 1U;
+        for (unsigned mask = 1; mask < every; ++mask) {
+            SCOPED_TRACE(juce::String(bandCount) + " bands, solo mask " + juce::String(static_cast<int>(mask)));
+            EXPECT_LT(
+                largestDifference(renderSettled(withSolos(base, mask)), renderSettled(withOnlyBands(base, mask))),
+                1.0e-6F
+            );
+            EXPECT_LT(
+                largestDifference(renderSettled(withSolos(base, mask), 1), renderSettled(withOnlyBands(base, mask), 1)),
+                1.0e-6F
+            );
+            EXPECT_GT(largestDifference(renderSettled(withSolos(base, mask)), renderSettled(base)), 1.0e-3F);
+        }
+        EXPECT_TRUE(bitIdentical(renderSettled(withSolos(base, every)), renderSettled(base)));
+        EXPECT_TRUE(bitIdentical(renderSettled(withSolos(base, every | 4U)), renderSettled(base)));
+    }
+    const StripTargets twoBands {.crossovers = TEST_CROSSOVERS, .bandMidGains = {0.5F, 1.5F, 1.0F}, .bandCount = 2};
+    EXPECT_TRUE(bitIdentical(renderSettled(withSolos(twoBands, 4U)), renderSettled(twoBands)));
+    const StripTargets single {.bandSolos = {false, true, false}};
+    EXPECT_TRUE(bitIdentical(renderSettled(single), analyticalBuffer(2, 2048)));
+}
+
+/// With solos, Delta subtracts only the soloed bands of the input.
+/// Neutral trims stay silent, and the deltas of each band soloed alone sum to the delta of every band,
+/// so each plays what the processing changes in its band, in stereo and mono to mono.
+TEST(Bands, DeltaSubtractsOnlyTheSoloedBands)
+{
+    for (const int bandCount : {2, 3}) {
+        SCOPED_TRACE(bandCount);
+        const StripTargets neutral {.crossovers = TEST_CROSSOVERS, .bandCount = bandCount, .delta = true};
+        const StripTargets active {
+            .midGain = 1.2F,
+            .width = 0.7F,
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {0.5F, 1.5F, 0.8F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandCount = bandCount,
+            .swap = true,
+            .invertLeft = true,
+            .delta = true,
+        };
+        for (const int channels : {1, 2}) {
+            const auto whole = renderSettled(active, channels);
+            juce::AudioBuffer<float> sum(channels, whole.getNumSamples());
+            sum.clear();
+            for (int band = 0; band < bandCount; ++band) {
+                const unsigned mask = 1U << static_cast<unsigned>(band);
+                EXPECT_LT(renderSettled(withSolos(neutral, mask), channels).getMagnitude(0, 2048), 1.0e-5F);
+                const auto soloed = renderSettled(withSolos(active, mask), channels);
+                EXPECT_GT(largestDifference(soloed, whole), 1.0e-3F);
+                for (int channel = 0; channel < channels; ++channel) {
+                    sum.addFrom(channel, 0, soloed, channel, 0, soloed.getNumSamples());
+                }
+            }
+            EXPECT_LT(largestDifference(sum, whole), 1.0e-5F);
+        }
+    }
+}
+
+/// A soloed band passes its own frequencies and rejects those of the other bands.
+TEST(Bands, SoloedBandPassesOnlyItsFrequencies)
+{
+    constexpr double lowFrequency {40.0};
+    constexpr double highFrequency {12'000.0};
+    const double inputRms = 0.5 / std::numbers::sqrt2;
+    const StripTargets bands {.bandCount = 3};
+    const auto low = withSolos(bands, 1U);
+    const auto high = withSolos(bands, 4U);
+    for (const bool sideOnly : {false, true}) {
+        const auto measured = [sideOnly](const StripTargets& targets, const double frequency) {
+            const auto [mid, side] = sineMidSideRms(targets, frequency, sideOnly);
+            return sideOnly ? side : mid;
+        };
+        EXPECT_NEAR(measured(low, lowFrequency), inputRms, 0.01 * inputRms);
+        EXPECT_LT(measured(high, lowFrequency), 1.0e-3 * inputRms);
+        EXPECT_NEAR(measured(high, highFrequency), inputRms, 0.01 * inputRms);
+        EXPECT_LT(measured(low, highFrequency), 1.0e-3 * inputRms);
+    }
 }
 
 /// Mono to mono splits through the bands and applies the band Mid trims.

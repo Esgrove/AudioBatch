@@ -75,6 +75,23 @@ std::vector<ExpectedParameter> expectedParameters()
         .automatable = false,
         .versionHint = PHASE_PARAMETER_VERSION,
     });
+    for (const auto& switchId :
+         {
+             juce::String(DELTA_ID),
+             juce::String(MONO_ID),
+             bandSoloParameterId(0),
+             bandSoloParameterId(1),
+             bandSoloParameterId(2),
+         })
+    {
+        expected.push_back({
+            .id = switchId,
+            .minimum = 0.0F,
+            .maximum = 1.0F,
+            .defaultValue = 0.0F,
+            .versionHint = AUDITION_PARAMETER_VERSION,
+        });
+    }
     return expected;
 }
 

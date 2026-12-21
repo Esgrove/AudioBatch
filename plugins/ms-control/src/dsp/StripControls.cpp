@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
+#include <span>
 #include <utility>
 
 namespace esgrove::ms_control
@@ -32,6 +34,22 @@ float polarity(const bool inverted)
 float topologyWeight(const int bandCount, const std::size_t topology)
 {
     return switchWeight(std::clamp(bandCount, 1, static_cast<int>(TOPOLOGY_COUNT)) == static_cast<int>(topology) + 1);
+}
+
+/// Returns how much of each band is heard from the solos of the bands in use:
+/// every band while none or all of them are soloed, and otherwise only the soloed ones.
+/// A single band has nothing to solo against, and the solos of bands above the count do not act.
+BandValues heardBands(const StripTargets& targets)
+{
+    const auto bands = static_cast<std::size_t>(std::clamp(targets.bandCount, 1, static_cast<int>(MAX_BANDS)));
+    const auto used = std::span(targets.bandSolos).first(bands);
+    BandValues levels {1.0F, 1.0F, 1.0F};
+    if (bands > 1 && std::ranges::any_of(used, std::identity {})) {
+        for (std::size_t band = 0; band < bands; ++band) {
+            levels[band] = switchWeight(used[band]);
+        }
+    }
+    return levels;
 }
 }  // namespace
 
@@ -57,11 +75,14 @@ void StripControls::forEachSmoother(const Function& function)
              &sideListenSmoother,
              &deltaSmoother,
              &wetSmoother,
+             &monoSmoother,
          })
     {
         function(*smoother);
     }
-    for (auto* group : {&bandMidSmoothers, &bandSideSmoothers, &bandWidthSmoothers, &topologySmoothers}) {
+    for (auto* group :
+         {&bandMidSmoothers, &bandSideSmoothers, &bandWidthSmoothers, &bandLevelSmoothers, &topologySmoothers})
+    {
         for (auto& smoother : *group) {
             function(smoother);
         }
@@ -98,11 +119,13 @@ StripValues StripControls::currentValues() const noexcept
         .side = sideListenSmoother.getCurrentValue(),
         .delta = deltaSmoother.getCurrentValue(),
         .wet = wetSmoother.getCurrentValue(),
+        .mono = monoSmoother.getCurrentValue(),
     };
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         values.bandMidGains[band] = bandMidSmoothers[band].getCurrentValue();
         values.bandSideGains[band] = bandSideSmoothers[band].getCurrentValue();
         values.bandWidths[band] = bandWidthSmoothers[band].getCurrentValue();
+        values.bandLevels[band] = bandLevelSmoothers[band].getCurrentValue();
     }
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         values.topologies[topology] = topologySmoothers[topology].getCurrentValue();
@@ -133,11 +156,13 @@ StripValues StripControls::nextValues() noexcept
         .side = sideListenSmoother.getNextValue(),
         .delta = deltaSmoother.getNextValue(),
         .wet = wetSmoother.getNextValue(),
+        .mono = monoSmoother.getNextValue(),
     };
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         values.bandMidGains[band] = bandMidSmoothers[band].getNextValue();
         values.bandSideGains[band] = bandSideSmoothers[band].getNextValue();
         values.bandWidths[band] = bandWidthSmoothers[band].getNextValue();
+        values.bandLevels[band] = bandLevelSmoothers[band].getNextValue();
     }
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         values.topologies[topology] = topologySmoothers[topology].getNextValue();
@@ -161,8 +186,9 @@ bool StripControls::isSmoothing() const noexcept
         || recoverySmoother.isSmoothing() || allpassSmoother.isSmoothing() || panSmoother.isSmoothing()
         || transferSmoother.isSmoothing() || outputGainSmoother.isSmoothing() || stereoSmoother.isSmoothing()
         || midListenSmoother.isSmoothing() || sideListenSmoother.isSmoothing() || deltaSmoother.isSmoothing()
-        || wetSmoother.isSmoothing() || moving(bandMidSmoothers) || moving(bandSideSmoothers)
-        || moving(bandWidthSmoothers) || moving(topologySmoothers) || moving(crossoverSmoothers);
+        || wetSmoother.isSmoothing() || monoSmoother.isSmoothing() || moving(bandMidSmoothers)
+        || moving(bandSideSmoothers) || moving(bandWidthSmoothers) || moving(bandLevelSmoothers)
+        || moving(topologySmoothers) || moving(crossoverSmoothers);
 }
 
 /// Jumps every glide to its target, so processing continues without a glide.
@@ -185,8 +211,10 @@ void StripControls::prepare(const double sampleRate)
 
 /// Starts gliding every control to its new target from the next processed sample.
 /// An unchanged target keeps its glide running, so repeating targets every block never restarts a glide.
+/// The Delta choice of Listen is the stereo signal with Delta on.
 void StripControls::setTargets(const StripTargets& targets) noexcept
 {
+    const bool listenDelta = targets.listen == Listen::delta;
     swapSmoother.setTargetValue(switchWeight(targets.swap));
     leftPolaritySmoother.setTargetValue(polarity(targets.invertLeft));
     rightPolaritySmoother.setTargetValue(polarity(targets.invertRight));
@@ -198,15 +226,18 @@ void StripControls::setTargets(const StripTargets& targets) noexcept
     panSmoother.setTargetValue(targets.pan);
     transferSmoother.setTargetValue(switchWeight(targets.panLaw == PanLaw::transfer));
     outputGainSmoother.setTargetValue(targets.outputGain);
-    stereoSmoother.setTargetValue(switchWeight(targets.listen == Listen::stereo));
+    stereoSmoother.setTargetValue(switchWeight(targets.listen == Listen::stereo || listenDelta));
     midListenSmoother.setTargetValue(switchWeight(targets.listen == Listen::mid));
     sideListenSmoother.setTargetValue(switchWeight(targets.listen == Listen::side));
-    deltaSmoother.setTargetValue(switchWeight(targets.listen == Listen::delta));
+    deltaSmoother.setTargetValue(switchWeight(targets.delta || listenDelta));
     wetSmoother.setTargetValue(switchWeight(!targets.bypassed));
+    monoSmoother.setTargetValue(switchWeight(targets.mono));
+    const auto levels = heardBands(targets);
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         bandMidSmoothers[band].setTargetValue(targets.bandMidGains[band]);
         bandSideSmoothers[band].setTargetValue(targets.bandSideGains[band]);
         bandWidthSmoothers[band].setTargetValue(targets.bandWidths[band]);
+        bandLevelSmoothers[band].setTargetValue(levels[band]);
     }
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         topologySmoothers[topology].setTargetValue(topologyWeight(targets.bandCount, topology));
@@ -262,15 +293,49 @@ float bypassSample(const float wet, const float processed, const float dry)
     return wet * processed + (1.0F - wet) * dry;
 }
 
-/// Mixes the Listen selection of one output channel from the processed channel,
-/// the processed Mid and Side, and the processed signal minus the input.
-/// Listen Stereo, settled, passes the processed channel through unchanged.
-float listenSample(const StripValues& values, const float processed, const float mid, const float side, const float dry)
+/// Returns whether the solos mute or fade any of the first bands, so their levels differ from the whole signal.
+bool mutesBands(const StripValues& values, const std::size_t bandCount)
 {
-    if (isUnity(values.stereo)) {
+    return !std::ranges::all_of(std::span(values.bandLevels).first(bandCount), isUnity);
+}
+
+/// Subtracts the Delta share of the input reference from one processed channel.
+/// Delta off, settled, passes the processed channel through unchanged,
+/// and Delta on leaves exactly what the processing changes.
+float deltaSample(const StripValues& values, const float processed, const float reference)
+{
+    if (isZero(values.delta)) {
         return processed;
     }
-    return values.stereo * processed + values.mid * mid + values.side * side + values.delta * (processed - dry);
+    return isUnity(values.delta) ? processed - reference : processed - values.delta * reference;
+}
+
+/// Mixes the Listen selection of one output channel from the channel after Delta and its Mid and Side.
+/// Listen Stereo, settled, passes the channel through unchanged.
+float listenSample(const StripValues& values, const float signal, const float mid, const float side)
+{
+    if (isUnity(values.stereo)) {
+        return signal;
+    }
+    return values.stereo * signal + values.mid * mid + values.side * side;
+}
+
+/// Folds the final output equally into both channels by the Mono weight, after Listen and the bypass crossfade,
+/// so Mono also checks the bypassed signal. Mono off, settled, leaves both channels untouched.
+void applyMono(const StripValues& values, float& left, float& right)
+{
+    if (isZero(values.mono)) {
+        return;
+    }
+    const float folded = (left + right) * 0.5F;
+    if (isUnity(values.mono)) {
+        left = folded;
+        right = folded;
+        return;
+    }
+    const float keep = 1.0F - values.mono;
+    left = keep * left + values.mono * folded;
+    right = keep * right + values.mono * folded;
 }
 
 /// Pans one sample. The channel away from the pan direction is attenuated by the pan amount,

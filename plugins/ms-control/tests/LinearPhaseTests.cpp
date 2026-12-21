@@ -405,6 +405,135 @@ TEST(LinearPhase, NeutralDeltaIsSilent)
     EXPECT_GT(trimmed.getMagnitude(LATENCY, samples - LATENCY), 0.1F);
 }
 
+/// Soloed bands play what turning the Mid and Side trims of the other bands off plays, in stereo and mono to mono,
+/// and soloing every band is soloing none, bit for bit.
+TEST(LinearPhase, SolosPlayOnlyTheSoloedBands)
+{
+    const int samples = LATENCY + 4 * BLOCK_SIZE;
+    for (const int bandCount : {2, 3}) {
+        const StripTargets base {
+            .midGain = 1.2F,
+            .sideGain = 0.7F,
+            .width = 0.6F,
+            .recovery = 1.0F,
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {0.5F, 1.5F, 0.8F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandCount = bandCount,
+        };
+        for (const int channels : {1, 2}) {
+            const auto input = analyticalBuffer(channels, samples);
+            const auto whole = renderStrip(base, input);
+            auto everySolo = base;
+            for (int band = 0; band < bandCount; ++band) {
+                SCOPED_TRACE(juce::String(bandCount) + " bands, band " + juce::String(band));
+                const auto index = static_cast<std::size_t>(band);
+                everySolo.bandSolos[index] = true;
+                auto soloed = base;
+                soloed.bandSolos[index] = true;
+                auto trimmed = base;
+                for (std::size_t other = 0; other < MAX_BANDS; ++other) {
+                    if (other != index) {
+                        trimmed.bandMidGains[other] = 0.0F;
+                        trimmed.bandSideGains[other] = 0.0F;
+                    }
+                }
+                const auto solo = renderStrip(soloed, input);
+                const auto expected = renderStrip(trimmed, input);
+                float difference {0.0F};
+                float change {0.0F};
+                for (int channel = 0; channel < channels; ++channel) {
+                    for (int sample = 0; sample < samples; ++sample) {
+                        difference = std::max(
+                            difference, std::abs(solo.getSample(channel, sample) - expected.getSample(channel, sample))
+                        );
+                        change = std::max(
+                            change, std::abs(solo.getSample(channel, sample) - whole.getSample(channel, sample))
+                        );
+                    }
+                }
+                EXPECT_LT(difference, 1.0e-6F);
+                EXPECT_GT(change, 1.0e-3F);
+            }
+            EXPECT_TRUE(bitIdentical(renderStrip(everySolo, input), whole));
+        }
+    }
+}
+
+/// With solos, Delta subtracts only the soloed bands of the delayed input.
+/// Neutral trims stay silent, and the deltas of each band soloed alone sum to the delta of every band,
+/// also while the swap and a polarity change the input before the bands, in stereo and mono to mono.
+TEST(LinearPhase, DeltaSubtractsOnlyTheSoloedBands)
+{
+    const int samples = LATENCY + 8 * BLOCK_SIZE;
+    for (const int bandCount : {2, 3}) {
+        const StripTargets neutral {.crossovers = TEST_CROSSOVERS, .bandCount = bandCount, .delta = true};
+        const StripTargets active {
+            .midGain = 1.2F,
+            .width = 0.7F,
+            .crossovers = TEST_CROSSOVERS,
+            .bandMidGains = {0.5F, 1.5F, 0.8F},
+            .bandSideGains = {1.2F, 0.6F, 1.4F},
+            .bandCount = bandCount,
+            .swap = true,
+            .invertLeft = true,
+            .delta = true,
+        };
+        for (const int channels : {1, 2}) {
+            SCOPED_TRACE(juce::String(bandCount) + " bands, " + juce::String(channels) + " channels");
+            const auto input = analyticalBuffer(channels, samples);
+            const auto whole = renderStrip(active, input);
+            juce::AudioBuffer<float> sum(channels, samples);
+            sum.clear();
+            for (int band = 0; band < bandCount; ++band) {
+                auto silent = neutral;
+                silent.bandSolos[static_cast<std::size_t>(band)] = true;
+                EXPECT_LT(renderStrip(silent, input).getMagnitude(0, samples), 1.0e-5F);
+                auto soloed = active;
+                soloed.bandSolos[static_cast<std::size_t>(band)] = true;
+                const auto delta = renderStrip(soloed, input);
+                for (int channel = 0; channel < channels; ++channel) {
+                    sum.addFrom(channel, 0, delta, channel, 0, samples);
+                }
+            }
+            EXPECT_GT(whole.getMagnitude(LATENCY, samples - LATENCY), 0.1F);
+            for (int channel = 0; channel < channels; ++channel) {
+                for (int sample = 0; sample < samples; ++sample) {
+                    ASSERT_NEAR(sum.getSample(channel, sample), whole.getSample(channel, sample), 1.0e-5F)
+                        << "channel " << channel << ", sample " << sample;
+                }
+            }
+        }
+    }
+}
+
+/// Mono folds the final output of the linear-phase path equally into both channels, also while bypassed,
+/// and the Delta switch plays what the Delta choice of Listen plays, bit for bit.
+TEST(LinearPhase, MonoFoldsAndDeltaSwitchMatchesTheListenChoice)
+{
+    const int samples = LATENCY + 4 * BLOCK_SIZE;
+    const auto input = analyticalBuffer(2, samples);
+    const StripTargets processing {.midGain = 1.5F, .sideGain = 0.5F, .pan = 0.3F, .outputGain = 0.8F};
+    auto bypassed = processing;
+    bypassed.bypassed = true;
+    for (const auto& variant : {processing, bypassed}) {
+        auto mono = variant;
+        mono.mono = true;
+        const auto plain = renderStrip(variant, input);
+        const auto folded = renderStrip(mono, input);
+        for (int sample = 0; sample < samples; ++sample) {
+            const float mid = (plain.getSample(0, sample) + plain.getSample(1, sample)) * 0.5F;
+            ASSERT_EQ(folded.getSample(0, sample), mid) << sample;
+            ASSERT_EQ(folded.getSample(1, sample), mid) << sample;
+        }
+    }
+    auto choice = processing;
+    choice.listen = Listen::delta;
+    auto delta = processing;
+    delta.delta = true;
+    EXPECT_TRUE(bitIdentical(renderStrip(delta, input), renderStrip(choice, input)));
+}
+
 /// Offline renders with parameter changes give the same samples for any split of the host blocks,
 /// and real-time and offline renders agree while the crossovers stay put.
 TEST(LinearPhase, BlockSplitsAndOfflineRenderingGiveTheSameOutput)

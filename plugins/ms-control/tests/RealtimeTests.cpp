@@ -228,6 +228,14 @@ void runDirect(const std::string_view scenario)
                 directPhase(processor, storage, inputChannels);
             }
             setPlain(processor, LISTEN_ID, static_cast<float>(Listen::stereo));
+            setPlain(processor, DELTA_ID, 1.0F);
+            setPlain(processor, bandSoloParameterId(0), 1.0F);
+            directPhase(processor, storage, inputChannels);
+            setPlain(processor, MONO_ID, 1.0F);
+            directPhase(processor, storage, inputChannels);
+            setPlain(processor, DELTA_ID, 0.0F);
+            setPlain(processor, bandSoloParameterId(0), 0.0F);
+            setPlain(processor, MONO_ID, 0.0F);
             setPlain(processor, BYPASS_ID, 1.0F);
             directPhase(processor, storage, inputChannels);
             setPlain(processor, BYPASS_ID, 0.0F);

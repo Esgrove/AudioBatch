@@ -12,6 +12,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -120,6 +122,56 @@ TEST(Processing, ParametersReachTheProcessing)
         ASSERT_NEAR(buffer.getSample(0, sample), 0.5F * mid * outputGain, 1.0e-6F);
         ASSERT_NEAR(buffer.getSample(1, sample), mid * outputGain, 1.0e-6F);
     }
+}
+
+/// Delta, Mono, and the band solos reach the processing:
+/// Delta leaves what the Mid gain adds, Mono folds the output,
+/// the Delta choice of Listen equals the Delta switch, and a solo plays what turning the other band off plays.
+TEST(Processing, AuditionSwitchesReachTheProcessing)
+{
+    const auto renderWith = [](const std::vector<std::pair<juce::String, float>>& settings) {
+        MSControlProcessor processor;
+        for (const auto& [parameterId, value] : settings) {
+            setPlain(processor, parameterId, value);
+        }
+        processor.prepareToPlay(TEST_SAMPLE_RATE, PROCESSING_BLOCK);
+        auto buffer = analyticalBuffer(2, PROCESSING_BLOCK);
+        juce::MidiBuffer midi;
+        processor.processBlock(buffer, midi);
+        return buffer;
+    };
+    const float midGain = juce::Decibels::decibelsToGain(6.0F);
+    const auto delta = renderWith({{MID_ID, 6.0F}, {DELTA_ID, 1.0F}});
+    const auto mono = renderWith({{MID_ID, 6.0F}, {MONO_ID, 1.0F}});
+    for (int sample = 0; sample < PROCESSING_BLOCK; ++sample) {
+        const float mid = 0.5F * (analyticalLeft(sample) + analyticalRight(sample));
+        ASSERT_NEAR(delta.getSample(0, sample), mid * (midGain - 1.0F), 1.0e-6F);
+        ASSERT_NEAR(delta.getSample(1, sample), mid * (midGain - 1.0F), 1.0e-6F);
+        ASSERT_NEAR(mono.getSample(0, sample), mid * midGain, 1.0e-6F);
+        ASSERT_NEAR(mono.getSample(1, sample), mid * midGain, 1.0e-6F);
+    }
+    EXPECT_TRUE(bitIdentical(delta, renderWith({{MID_ID, 6.0F}, {LISTEN_ID, static_cast<float>(Listen::delta)}})));
+
+    const auto soloed = renderWith({{BAND_COUNT_ID, 1.0F}, {MID_ID, 3.0F}, {bandSoloParameterId(1), 1.0F}});
+    const auto trimmed = renderWith({
+        {BAND_COUNT_ID, 1.0F},
+        {MID_ID, 3.0F},
+        {bandMidParameterId(0), plugin_shared::GAIN_OFF_DB},
+        {bandSideParameterId(0), plugin_shared::GAIN_OFF_DB},
+    });
+    const auto whole = renderWith({{BAND_COUNT_ID, 1.0F}, {MID_ID, 3.0F}});
+    float difference {0.0F};
+    float change {0.0F};
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int sample = 0; sample < PROCESSING_BLOCK; ++sample) {
+            difference = std::max(
+                difference, std::abs(soloed.getSample(channel, sample) - trimmed.getSample(channel, sample))
+            );
+            change = std::max(change, std::abs(soloed.getSample(channel, sample) - whole.getSample(channel, sample)));
+        }
+    }
+    EXPECT_LT(difference, 1.0e-6F);
+    EXPECT_GT(change, 1.0e-3F);
 }
 
 /// Automation renders the same samples in real time and offline.

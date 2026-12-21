@@ -1,5 +1,5 @@
 /// Tests MidSideStrip against analytical L/R signals with known Mid and Side:
-/// the Mid/Side matrix, Width, both pan laws, every Listen mode,
+/// the Mid/Side matrix, Width, both pan laws, every Listen mode, the Delta and Mono switches,
 /// the swap and polarity switches, the mono layouts, the exact neutral output,
 /// block splits, a settled bypass that keeps the crossovers running, glides, and RapidCheck properties of linearity,
 /// neutrality, the L/R mirror, and the swap.
@@ -240,6 +240,80 @@ TEST(Strip, ListenSelectsMidSideOrDelta)
     );
 }
 
+/// The Delta switch plays what the Delta choice of Listen plays, bit for bit, also with both set,
+/// and it combines with Listen: Mid or Side of the processed signal minus the input.
+TEST(Strip, DeltaSwitchCombinesWithListen)
+{
+    const StripTargets processing {.midGain = 1.5F, .sideGain = 0.5F, .outputGain = 0.8F};
+    auto choice = processing;
+    choice.listen = Listen::delta;
+    auto targets = processing;
+    targets.delta = true;
+    EXPECT_TRUE(bitIdentical(processSettled(targets), processSettled(choice)));
+    EXPECT_TRUE(bitIdentical(processSettled(targets, 1, 1), processSettled(choice, 1, 1)));
+    choice.delta = true;
+    EXPECT_TRUE(bitIdentical(processSettled(targets), processSettled(choice)));
+
+    const auto changed = [&processing](const float left, const float right) {
+        const auto result = expectedMatrix(processing, left, right);
+        return StereoSample {.left = result.left * 0.8F - left, .right = result.right * 0.8F - right};
+    };
+    targets.listen = Listen::mid;
+    expectNear(
+        processSettled(targets),
+        expectedOutput([&changed](const float left, const float right) {
+            const auto difference = changed(left, right);
+            const float mid = 0.5F * (difference.left + difference.right);
+            return std::pair {mid, mid};
+        }),
+        FORMULA_TOLERANCE
+    );
+    targets.listen = Listen::side;
+    expectNear(
+        processSettled(targets),
+        expectedOutput([&changed](const float left, const float right) {
+            const auto difference = changed(left, right);
+            const float side = 0.5F * (difference.left - difference.right);
+            return std::pair {side, side};
+        }),
+        FORMULA_TOLERANCE
+    );
+}
+
+/// Mono folds the final output equally into both channels, whatever Listen, Delta, and Bypass make it,
+/// so it also folds the bypassed input. Mono of the stereo signal is its Mid, and a mono output has nothing to fold.
+TEST(Strip, MonoFoldsTheFinalOutput)
+{
+    const StripTargets processing {.midGain = 1.5F, .sideGain = 0.5F, .pan = 0.3F, .outputGain = 0.8F};
+    const auto folded = [](juce::AudioBuffer<float> buffer) {
+        for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+            const float mid = (buffer.getSample(0, sample) + buffer.getSample(1, sample)) * 0.5F;
+            buffer.setSample(0, sample, mid);
+            buffer.setSample(1, sample, mid);
+        }
+        return buffer;
+    };
+    auto side = processing;
+    side.listen = Listen::side;
+    auto delta = processing;
+    delta.delta = true;
+    auto bypassed = processing;
+    bypassed.bypassed = true;
+    const std::array<StripTargets, 5> variants {StripTargets {}, processing, side, delta, bypassed};
+    for (std::size_t index = 0; index < variants.size(); ++index) {
+        SCOPED_TRACE(index);
+        auto mono = variants[index];
+        mono.mono = true;
+        expectNear(processSettled(mono), folded(processSettled(variants[index])), 0.0F);
+        EXPECT_TRUE(bitIdentical(processSettled(mono, 1, 1), processSettled(variants[index], 1, 1)));
+    }
+    auto mid = processing;
+    mid.listen = Listen::mid;
+    auto mono = processing;
+    mono.mono = true;
+    expectNear(processSettled(mono), processSettled(mid), 0.0F);
+}
+
 /// Swap and polarity inversion match direct channel operations exactly, and the swap comes first.
 TEST(Strip, SwapAndPolarityMatchDirectChannelOperations)
 {
@@ -367,9 +441,13 @@ TEST(Strip, BlockSplitsDoNotChangeTheOutput)
         .width = 0.6F,
         .recovery = 1.5F,
         .pan = 0.6F,
+        .bandSolos = {false, true, false},
+        .bandCount = 2,
         .panLaw = PanLaw::balance,
         .listen = Listen::mid,
         .invertLeft = true,
+        .delta = true,
+        .mono = true,
     };
     const auto render = [&](const std::vector<int>& blocks) {
         auto strip = settledStrip(first);
@@ -479,11 +557,12 @@ TEST(Strip, NonFiniteInputRecoversWithinOneBlock)
 TEST(Strip, ControlChangesGlideWithoutJumps)
 {
     constexpr int samples {4 * GLIDE_SAMPLES};
+    // Both channels start at zero, so crossovers that start without history add no step of their own.
     juce::AudioBuffer<float> signal(2, samples);
     for (int sample = 0; sample < samples; ++sample) {
         const auto phase = static_cast<double>(sample) * 2.0 * std::numbers::pi * 50.0 / TEST_SAMPLE_RATE;
         signal.setSample(0, sample, static_cast<float>(0.5 * std::sin(phase)));
-        signal.setSample(1, sample, static_cast<float>(0.5 * std::cos(phase)));
+        signal.setSample(1, sample, static_cast<float>(0.5 * std::sin(1.5 * phase)));
     }
     const float signalStep = largestStep(signal);
     const std::vector<std::pair<StripTargets, StripTargets>> changes {
@@ -492,6 +571,12 @@ TEST(Strip, ControlChangesGlideWithoutJumps)
         {{.pan = 1.0F}, {.pan = 1.0F, .panLaw = PanLaw::balance}},
         {{}, {.listen = Listen::side}},
         {{}, {.listen = Listen::delta}},
+        {{}, {.delta = true}},
+        {{.listen = Listen::side}, {.listen = Listen::side, .delta = true}},
+        {{}, {.mono = true}},
+        {{.bypassed = true}, {.bypassed = true, .mono = true}},
+        {{.bandCount = 3}, {.bandSolos = {false, true, false}, .bandCount = 3}},
+        {{.bandCount = 2, .delta = true}, {.bandSolos = {true, false, false}, .bandCount = 2, .delta = true}},
         {{}, {.midGain = 0.0F, .sideGain = 2.0F}},
         {{}, {.pan = -1.0F}},
         {{}, {.bypassed = true}},

@@ -1,7 +1,7 @@
 /// Declares MidSideStrip, MS Control's zero-latency minimum-phase processing of one track:
 /// the L/R swap and polarity inversion, the Mid and Side gains, Width, the quadrature recovery of narrowed Side,
-/// the band trims of two or three Linkwitz-Riley bands, Pan with either law, the Listen selection,
-/// the output gain, and the bypass crossfade, each gliding over SMOOTHING_SECONDS.
+/// the band trims and solos of two or three Linkwitz-Riley bands, Pan with either law, the output gain,
+/// Delta, the Listen selection, the bypass crossfade, and the Mono fold, each gliding over SMOOTHING_SECONDS.
 /// It uses no components and no parameter tree, so tests drive it directly with targets.
 
 #pragma once
@@ -41,7 +41,7 @@ struct FilteredSample final {
 };
 
 /// One stereo sample of the unprocessed input after the same phase networks as the processed signal,
-/// which Listen Delta subtracts.
+/// which Delta subtracts.
 struct DrySample final {
     /// Left channel.
     float left {0.0F};

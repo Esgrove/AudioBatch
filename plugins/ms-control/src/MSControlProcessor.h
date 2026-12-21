@@ -116,6 +116,10 @@ private:
     std::atomic<float>& listenValue;
     /// Raw Bypass switch.
     std::atomic<float>& bypassValue;
+    /// Raw Delta switch.
+    std::atomic<float>& deltaValue;
+    /// Raw Mono switch.
+    std::atomic<float>& monoValue;
     /// Raw band count choice.
     std::atomic<float>& bandCountValue;
     /// Raw Phase choice.
@@ -130,6 +134,8 @@ private:
     std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandSideValues;
     /// Raw band Width trims.
     std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandWidthValues;
+    /// Raw band Solo switches.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandSoloValues;
 
     /// Exponentially weighted moments of the output, owned by the audio thread.
     plugin_shared::CorrelationMoments outputMoments;

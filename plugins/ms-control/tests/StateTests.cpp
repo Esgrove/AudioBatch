@@ -76,16 +76,25 @@ plugin_shared::ProcessingSnapshot generateLegalSnapshot(const juce::AudioProcess
 }
 }  // namespace
 
-/// A sound holds every parameter except the audition controls Listen and Bypass,
-/// so A/B, presets, and undo snapshots recall the band count, the Pan law, and the utility toggles.
-TEST(State, SoundHoldsEveryParameterExceptListenAndBypass)
+/// A sound holds every parameter except the audition controls: Listen, Bypass, Delta, Mono, and the band solos.
+/// A/B, presets, and undo snapshots recall the band count, the Pan law, and the utility toggles.
+TEST(State, SoundHoldsEveryParameterExceptTheAuditionControls)
 {
     MSControlProcessor processor;
     const auto sound = processor.getSoundSnapshot();
+    const juce::StringArray audition {
+        LISTEN_ID,
+        BYPASS_ID,
+        DELTA_ID,
+        MONO_ID,
+        bandSoloParameterId(0),
+        bandSoloParameterId(1),
+        bandSoloParameterId(2),
+    };
     for (const auto* parameter : processor.getParameters().processor.getParameters()) {
         const auto parameterId = dynamic_cast<const juce::AudioProcessorParameterWithID*>(parameter)->paramID;
         SCOPED_TRACE(parameterId.toStdString());
-        EXPECT_EQ(sound.contains(parameterId), parameterId != LISTEN_ID && parameterId != BYPASS_ID);
+        EXPECT_EQ(sound.contains(parameterId), !audition.contains(parameterId));
     }
     for (const auto* parameterId :
          {BAND_COUNT_ID, PAN_LAW_ID, SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID, PHASE_ID, SLOPE_ID})

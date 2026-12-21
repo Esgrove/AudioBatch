@@ -114,6 +114,8 @@ MSControlProcessor::MSControlProcessor() :
     outputGainValue(rawValue(getParameters(), OUTPUT_GAIN_ID)),
     listenValue(rawValue(getParameters(), LISTEN_ID)),
     bypassValue(rawValue(getParameters(), BYPASS_ID)),
+    deltaValue(rawValue(getParameters(), DELTA_ID)),
+    monoValue(rawValue(getParameters(), MONO_ID)),
     bandCountValue(rawValue(getParameters(), BAND_COUNT_ID)),
     phaseValue(rawValue(getParameters(), PHASE_ID)),
     slopeValue(rawValue(getParameters(), SLOPE_ID)),
@@ -123,7 +125,8 @@ MSControlProcessor::MSControlProcessor() :
     }),
     bandMidValues(bandValues(getParameters(), bandMidParameterId)),
     bandSideValues(bandValues(getParameters(), bandSideParameterId)),
-    bandWidthValues(bandValues(getParameters(), bandWidthParameterId))
+    bandWidthValues(bandValues(getParameters(), bandWidthParameterId)),
+    bandSoloValues(bandValues(getParameters(), bandSoloParameterId))
 {}
 
 /// Releases the processing state. The shared base stops listening to the editor settings afterwards.
@@ -328,8 +331,11 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
         .invertLeft = isOn(invertLeftValue),
         .invertRight = isOn(invertRightValue),
         .bypassed = bypassed,
+        .delta = isOn(deltaValue),
+        .mono = isOn(monoValue),
     };
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        targets.bandSolos[band] = isOn(bandSoloValues[band].get());
         targets.bandMidGains[band] = trimGainFromDecibels(bandMidValues[band].get().load(std::memory_order_relaxed));
         targets.bandSideGains[band] = trimGainFromDecibels(bandSideValues[band].get().load(std::memory_order_relaxed));
         targets.bandWidths[band] = bandWidthValues[band].get().load(std::memory_order_relaxed);

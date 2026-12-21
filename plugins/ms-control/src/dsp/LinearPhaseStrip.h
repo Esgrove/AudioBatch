@@ -1,7 +1,7 @@
 /// Declares LinearPhaseStrip, MS Control's linear-phase processing of one track.
 /// The swap and polarities act on the input, which the shared LinearPhaseBank delays and splits,
-/// and the gains, Width, recovery, band trims, Pan, Listen, the output gain, and bypass act on its aligned output,
-/// each gliding over SMOOTHING_SECONDS.
+/// and the gains, Width, recovery, band trims and solos, Pan, the output gain, Delta, Listen, bypass,
+/// and the Mono fold act on its aligned output, each gliding over SMOOTHING_SECONDS.
 /// It uses no components and no parameter tree, so tests drive it directly with targets.
 
 #pragma once
@@ -64,6 +64,13 @@ private:
         std::size_t index
     ) const noexcept;
 
+    [[nodiscard]] MidSideSample mutedBands(
+        const StripValues& values,
+        float mid,
+        float side,
+        std::size_t index
+    ) const noexcept;
+
     [[nodiscard]] float processMonoBands(const StripValues& values, float mid, std::size_t index) const noexcept;
 
     void advancePartition();
@@ -88,6 +95,13 @@ private:
     juce::AudioBuffer<float> dryPartition;
     /// Ring per channel that delays the unprocessed input by the bank's kernel half length.
     juce::AudioBuffer<float> dryRing;
+    /// The swap weight and the left and right polarity of each sample of the current partition,
+    /// which turn the bands that the solos mute back into bands of the unprocessed input for Delta.
+    juce::AudioBuffer<float> stagePartition;
+    /// The input stage values of the partition being read out, delayed like the unprocessed input.
+    juce::AudioBuffer<float> delayedStagePartition;
+    /// Ring per input stage value that delays it by the bank's kernel half length.
+    juce::AudioBuffer<float> stageRing;
 
     /// Crossovers last requested, which the bank receives at the next partition boundary.
     CrossoverValues requestedCrossovers {DEFAULT_LOW_CROSSOVER, DEFAULT_HIGH_CROSSOVER};
