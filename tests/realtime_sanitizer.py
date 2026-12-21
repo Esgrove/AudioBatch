@@ -44,7 +44,12 @@ def run_bounded(command: list[str], environment: dict[str, str], timeout: float)
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
+            # RealtimeSanitizer runs only on macOS.
+            # Windows has no process groups to signal, so it ends the scenario process alone.
+            if sys.platform == "win32":
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
             stdout, stderr = process.communicate()
             return process.returncode, stdout, stderr, True
         else:
