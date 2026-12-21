@@ -381,6 +381,29 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     EXPECT_EQ(settingsCallout(editor), nullptr);
 }
 
+/// A host that hides the editor, as when it switches plugin tabs, also closes Settings.
+/// On Windows the callout is its own desktop window, which the editor's visibility would not otherwise hide.
+TEST(EditingWorkflow, HidingTheEditorClosesSettings)
+{
+    ImageControlProcessor processor;
+    processor.getEditorState().setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
+    ImageControlEditor editor(processor);
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
+    auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
+    ASSERT_NE(toolbar, nullptr);
+    ASSERT_NE(button, nullptr);
+    button->onClick();
+    auto* callout = settingsCallout(editor);
+    ASSERT_NE(callout, nullptr);
+    ASSERT_TRUE(callout->isShowing());
+    const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
+    editor.setVisible(false);
+    pumpEditing(*toolbar, [&] { return safeCallout == nullptr; });
+    EXPECT_EQ(settingsCallout(editor), nullptr);
+}
+
 /// Footer and Back navigation retain the same callout, preference scroll position, and unmodified sound.
 TEST(EditingWorkflow, SettingsFooterAndBackPreserveOwnedCalloutAndPreferences)
 {

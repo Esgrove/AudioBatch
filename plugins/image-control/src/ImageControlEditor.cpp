@@ -550,8 +550,12 @@ void ImageControlEditor::componentPeerChanged()
 }
 
 /// Stops optional analysis when the host hides the editor or any ancestor, even without another VBlank callback.
+/// Hiding also closes Settings, because on Windows its callout is a desktop window that would otherwise stay up.
 void ImageControlEditor::componentVisibilityChanged()
 {
+    if (settingsCallout != nullptr && !isShowing()) {
+        settingsCallout->dismiss();
+    }
     updateCorrelationMonitoring();
     updateSpectrogramMonitoring();
 }
