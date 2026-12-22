@@ -813,7 +813,10 @@ It retains numeric editing after a changed value. Substep and clamped events pre
 `SettingsPanel` opens with the shared `ProcessingSettings` section,
 whose Phase and Slope choices bind through `HistoryChoiceAttachment`, so a selection is an undoable sound edit,
 and Slope is dimmed while linear-phase mode leaves it without effect.
-Every other control of the panel edits only the editor state.
+Every other control of the panel edits only the editor state,
+except the theme, which every editor of both plugins shares through `ThemePreference`.
+The texts, options, and stored values of the panel's choices and toggles come from the descriptors in
+[`ui/SettingsChoices.h`](src/ui/SettingsChoices.h) and [`shared/ui/SettingsChoices.h`](../shared/ui/SettingsChoices.h).
 It uses natural content height up to the editor's available bottom edge,
 bounds any remaining scrolling content to that space, keeps focused controls visible,
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.

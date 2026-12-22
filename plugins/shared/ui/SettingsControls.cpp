@@ -10,16 +10,13 @@
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsChoices.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <iterator>
 #include <memory>
-#include <optional>
-#include <utility>
 #include <vector>
 
 namespace esgrove::plugin_shared
@@ -50,8 +47,6 @@ constexpr float GEAR_HOLE_DIAMETER {6.0F};
 constexpr int GEAR_POINT_COUNT {32};
 /// Space between the gear and the edges of its button, in pixels.
 constexpr int GEAR_EDGE_INDENT {4};
-/// Themes in the order of the Theme options.
-constexpr std::array THEME_CHOICES {Theme::dark, Theme::light};
 
 /// Returns the outline of an eight-tooth gear with a round hole.
 juce::Path gearPath()
@@ -85,41 +80,6 @@ juce::DrawablePath gearIcon(const juce::Colour colour)
     return icon;
 }
 
-/// Returns the text of one end of the meter range, signed above 0 dBFS, such as "+6 dB" or "-48 dB".
-juce::String meterEndText(const int decibels)
-{
-    return (decibels > 0 ? "+" : "") + juce::String(decibels) + " dB";
-}
-
-/// Returns the level a meter range choice has selected, or nothing while it has no selection.
-template<std::size_t Count>
-std::optional<int> selectedMeterEnd(const juce::ComboBox& choice, const std::array<int, Count>& levels)
-{
-    const int selected = choice.getSelectedId();
-    if (selected < 1 || std::cmp_greater(selected, levels.size())) {
-        return std::nullopt;
-    }
-    return levels.at(static_cast<std::size_t>(selected - 1));
-}
-
-/// Fills a meter range choice with one item for each level.
-template<std::size_t Count>
-void addMeterEnds(juce::ComboBox& choice, const std::array<int, Count>& levels)
-{
-    for (std::size_t index = 0; index < levels.size(); ++index) {
-        choice.addItem(meterEndText(levels.at(index)), static_cast<int>(index) + 1);
-    }
-}
-
-/// Selects the item of a meter range choice that shows a level, without writing it back to the settings.
-template<std::size_t Count>
-void selectMeterEnd(juce::ComboBox& choice, const std::array<int, Count>& levels, const int decibels)
-{
-    const auto level = std::ranges::find(levels, decibels);
-    if (level != levels.end()) {
-        choice.setSelectedId(static_cast<int>(std::distance(levels.begin(), level)) + 1, juce::dontSendNotification);
-    }
-}
 }  // namespace
 
 /// Sets up the footer of a settings panel with the version, build date, and commit in one compact line,
@@ -152,6 +112,32 @@ void configureSettingsButton(juce::DrawableButton& button)
     button.setEdgeIndent(GEAR_EDGE_INDENT);
     button.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
     button.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
+}
+
+/// Fills a drop-down with the options of a setting, names it, and stores a selection in the editor state.
+/// The state outlives the control. The caller selects the shown option, without a notification.
+void configureSettingsChoice(juce::ComboBox& control, const SettingsChoice& choice, juce::ValueTree& editorState)
+{
+    for (std::size_t index = 0; index < choice.options.size(); ++index) {
+        control.addItem(choice.options.at(index).label, static_cast<int>(index) + 1);
+    }
+    control.onChange = [&control, choice, &editorState] {
+        if (const int selected = control.getSelectedId(); selected > 0) {
+            applySettingsChoice(choice, editorState, static_cast<std::size_t>(selected - 1));
+        }
+    };
+    identifySettingsControl(control, choice.property, choice.title);
+    control.setTooltip(choice.tooltip);
+}
+
+/// Names a radio choice built from the option labels of a setting, and stores a selection in the editor state.
+/// The state outlives the control. The caller selects the shown option, without a notification.
+void configureSettingsChoice(RadioChoice& control, const SettingsChoice& choice, juce::ValueTree& editorState)
+{
+    control.onChange
+        = [choice, &editorState](const std::size_t index) { applySettingsChoice(choice, editorState, index); };
+    identifySettingsControl(control, choice.property, choice.title);
+    control.setTooltip(choice.tooltip);
 }
 
 /// Sets up a readable section heading or caption without introducing another tab stop.
@@ -216,56 +202,19 @@ InterfaceSettings::InterfaceSettings(juce::ValueTree& editorState) : state(edito
     setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
     configureSettingsLabel(headingLabel, "Interface", SettingsLabelStyle::heading);
     identifySettingsControl(headingLabel, "interfaceSection", "Interface");
-    configureSettingsLabel(themeLabel, "Theme", SettingsLabelStyle::rowCaption);
-    configureSettingsLabel(editorScaleLabel, "Editor scale", SettingsLabelStyle::rowCaption);
-    configureSettingsLabel(meterRangeLabel, "Meter range", SettingsLabelStyle::rowCaption);
+    configureSettingsLabel(themeLabel, choices.theme.caption, SettingsLabelStyle::rowCaption);
+    configureSettingsLabel(editorScaleLabel, choices.editorScale.caption, SettingsLabelStyle::rowCaption);
+    configureSettingsLabel(meterRangeLabel, choices.meterBottom.caption, SettingsLabelStyle::rowCaption);
     configureSettingsLabel(meterRangeToLabel, "to", SettingsLabelStyle::rowCaption);
     meterRangeToLabel.setJustificationType(juce::Justification::centred);
     for (auto* label : {&headingLabel, &themeLabel, &editorScaleLabel, &meterRangeLabel, &meterRangeToLabel}) {
         addAndMakeVisible(*label);
     }
 
-    themeChoice.onChange = [this](const std::size_t index) {
-        if (index < THEME_CHOICES.size()) {
-            // A failed write still applies the theme to the running plugin, so there is nothing to report here.
-            const auto written = themePreference->select(THEME_CHOICES.at(index));
-            juce::ignoreUnused(written);
-        }
-    };
-    identifySettingsControl(themeChoice, "theme", "Theme");
-    themeChoice.setTooltip(
-        "Colours of the editor. Every ImageControl and MS Control editor uses the same theme, "
-        "and the spectrogram plot stays dark."
-    );
-    editorScaleChoice.onChange = [this](const std::size_t index) {
-        if (index < EDITOR_SCALES.size()) {
-            state.setProperty(EDITOR_SCALE_PROPERTY, EDITOR_SCALES.at(index), nullptr);
-        }
-    };
-    identifySettingsControl(editorScaleChoice, EDITOR_SCALE_PROPERTY, "Editor scale");
-    editorScaleChoice.setTooltip(
-        "Scale every control of the editor. The window grows with it, and sound stays unchanged."
-    );
-    addMeterEnds(meterMinChoice, METER_MIN_DB_CHOICES);
-    addMeterEnds(meterMaxChoice, METER_MAX_DB_CHOICES);
-    meterMinChoice.onChange = [this] {
-        if (const auto level = selectedMeterEnd(meterMinChoice, METER_MIN_DB_CHOICES)) {
-            storeMeterRange(state, meterRangeWithMin(meterRangeSetting(state), *level));
-        }
-    };
-    meterMaxChoice.onChange = [this] {
-        if (const auto level = selectedMeterEnd(meterMaxChoice, METER_MAX_DB_CHOICES)) {
-            storeMeterRange(state, meterRangeWithMax(meterRangeSetting(state), *level));
-        }
-    };
-    identifySettingsControl(meterMinChoice, METER_MIN_DB_PROPERTY, "Meter range bottom");
-    identifySettingsControl(meterMaxChoice, METER_MAX_DB_PROPERTY, "Meter range top");
-    meterMinChoice.setTooltip(
-        "Level at the bottom of the Mid and Side peak meters. The top moves up when it would be closer than 12 dB."
-    );
-    meterMaxChoice.setTooltip(
-        "Level at the top of the Mid and Side peak meters. The bottom moves down when it would be closer than 12 dB."
-    );
+    configureSettingsChoice(themeChoice, choices.theme, state);
+    configureSettingsChoice(editorScaleChoice, choices.editorScale, state);
+    configureSettingsChoice(meterMinChoice, choices.meterBottom, state);
+    configureSettingsChoice(meterMaxChoice, choices.meterTop, state);
     addAndMakeVisible(themeChoice);
     addAndMakeVisible(editorScaleChoice);
     addAndMakeVisible(meterMinChoice);
@@ -314,14 +263,14 @@ void InterfaceSettings::resized()
 /// Reflects the theme, the scale, and the range in the choices without writing them back.
 void InterfaceSettings::syncChoices()
 {
-    const auto theme = std::ranges::distance(THEME_CHOICES.begin(), std::ranges::find(THEME_CHOICES, activeTheme()));
-    themeChoice.setSelectedIndex(static_cast<std::size_t>(theme), juce::dontSendNotification);
-    const int savedScale = validEditorScale(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)));
-    const auto scale = std::ranges::distance(EDITOR_SCALES.begin(), std::ranges::find(EDITOR_SCALES, savedScale));
-    editorScaleChoice.setSelectedIndex(static_cast<std::size_t>(scale), juce::dontSendNotification);
-    const auto range = meterRangeSetting(state);
-    selectMeterEnd(meterMinChoice, METER_MIN_DB_CHOICES, range.minDb);
-    selectMeterEnd(meterMaxChoice, METER_MAX_DB_CHOICES, range.maxDb);
+    themeChoice.setSelectedIndex(choices.theme.selectedIndex(state), juce::dontSendNotification);
+    editorScaleChoice.setSelectedIndex(choices.editorScale.selectedIndex(state), juce::dontSendNotification);
+    meterMinChoice.setSelectedId(
+        static_cast<int>(choices.meterBottom.selectedIndex(state)) + 1, juce::dontSendNotification
+    );
+    meterMaxChoice.setSelectedId(
+        static_cast<int>(choices.meterTop.selectedIndex(state)) + 1, juce::dontSendNotification
+    );
 }
 
 /// Shows a scale or range that a host restore or another editor of the same instance set.

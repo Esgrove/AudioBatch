@@ -11,8 +11,12 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <vector>
+
 namespace esgrove::ms_control
 {
+[[nodiscard]] std::vector<plugin_shared::ProcessingChoice> processingChoices();
+
 /// MS Control's settings.
 /// The Processing section holds the Pan law and the crossover Phase and Slope, which edit their parameters with undo.
 /// The Interface section holds the theme, the editor scale, and the meter range.

@@ -82,6 +82,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
 - `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
+  `SettingsChoices.*` there describes ImageControl's choices and toggles, and resets the display appearance.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
@@ -117,6 +118,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the history attachments, the meters and their range, the toolbar,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
+  the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
@@ -128,7 +130,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
-  and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections.
+  and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections,
+  with the Processing choices of `processingChoices()`.
   `BuildInfo.h.in` is the template of the generated header with MS Control's own version.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
   `TestSignals.h`, the editor suites' shared `EditorTestSupport.h`, and the RTSan-only `RealtimeTests.cpp`.
