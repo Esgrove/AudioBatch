@@ -130,6 +130,8 @@ fn isolated_command(storage: &StoragePaths) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_audiobatch-rs"));
     command.env("AUDIOBATCH_DATA_ROOT", storage.data().parent().expect("isolated root"));
     command.env_remove("AUDIOBATCH_DELETE");
+    // The assertions read plain text, which a forced color setting of the calling environment would split with escapes.
+    command.env_remove("CLICOLOR_FORCE");
     command
 }
 
