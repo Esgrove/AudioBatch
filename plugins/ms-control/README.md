@@ -101,6 +101,11 @@ The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
 Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, Command D toggles Delta,
 and Command comma opens Settings, with Control in place of Command on Windows.
+A right click, Shift+F10, or the Windows menu key opens the menu of a control, the Bands card, or the peak meters.
+Sliders and switches offer a reset and the host's own items, Pan adds the Pan law,
+and the crossovers, the Bands card, and the band count add Phase and Slope.
+The meters offer a peak hold reset and their range.
+Every menu ends with the theme, the editor scale, and Settings.
 The gear opens Settings, the same panel as in ImageControl.
 Its Processing section holds the Pan law and the crossover Phase and Slope, which are sound settings with undo.
 Its Interface section chooses the theme, which every editor of both plugins shares,

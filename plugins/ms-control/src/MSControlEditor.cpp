@@ -1,7 +1,7 @@
 /// Implements MSControlEditor: the construction and bindings of its controls, the display refresh,
 /// the band rows that follow the band count, the controls dimmed for mono layouts and Width at or above 1,
-/// the output meters, the Settings callout, and the history shortcuts.
-/// MSControlEditorLayout.cpp lays the controls out.
+/// the output meters, the Settings callout, and the keyboard shortcuts.
+/// MSControlEditorLayout.cpp lays the controls out, and MSControlEditorMenus.cpp gives them their context menus.
 
 #include "MSControlEditor.h"
 
@@ -11,6 +11,7 @@
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/ui/ContextMenu.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
@@ -210,13 +211,6 @@ void toggleParameter(juce::RangedAudioParameter& parameter, plugin_shared::Param
         history.endEdit();
     }
 }
-
-/// Returns whether Slope shapes the sound: only minimum-phase crossovers have a slope.
-bool isSlopeAudible(const juce::AudioProcessorValueTreeState& parameters)
-{
-    return plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load())
-        == plugin_shared::PhaseMode::minimum;
-}
 }  // namespace
 
 /// Formats the measured Side to Mid width for the readout:
@@ -235,7 +229,8 @@ ParameterChoice::ParameterChoice(const juce::StringArray& options, const plugin_
 {}
 
 /// Builds and binds every control, then sizes the editor to the content size of the editor state.
-MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
+/// The presenter shows the context menus.
+MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::ContextMenuPresenter menuPresenter) :
     AudioProcessorEditor(owner),
     msControlProcessor(owner),
     editorState(owner.getEditorState()),
@@ -243,6 +238,18 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     midMeter("M", plugin_shared::ColourRole::accent, true),
     sideMeter("S", plugin_shared::ColourRole::side, true),
     tooltips(content, plugin_shared::OverlayPlacement::child),
+    contextMenus(
+        *this,
+        content,
+        owner,
+        // The menu item only opens Settings, so it keeps open ones, which openSettings would close.
+        [this] {
+            if (settingsCallout == nullptr) {
+                openSettings();
+            }
+        },
+        std::move(menuPresenter)
+    ),
     bandRowsShown(parameterBandCount()),
     vblankAttachment(this, [this](const double timestampSeconds) { refreshFrame(timestampSeconds); })
 {
@@ -257,6 +264,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner) :
     configureMainControls();
     configureBands();
     configureMeters();
+    configureContextMenus();
     content.addChildComponent(tooltips);
     owner.setMeteringEnabled(true);
     setResizable(true, true);
@@ -283,6 +291,12 @@ MSControlEditor::~MSControlEditor()
 juce::Component& MSControlEditor::getContent() noexcept
 {
     return content;
+}
+
+/// Returns the router of the context menus, which listens on the content.
+plugin_shared::ContextMenuRouter& MSControlEditor::getContextMenus() noexcept
+{
+    return contextMenus;
 }
 
 /// Returns the tooltip bubble, which the display refresh advances.
@@ -407,14 +421,19 @@ void MSControlEditor::updateMeters(const double elapsedSeconds)
     }
 }
 
-/// Handles undo, redo, Bypass, Delta, and Settings shortcuts unless a text editor has the focus.
+/// Handles the context menu key and the undo, redo, Bypass, Delta, and Settings shortcuts,
+/// unless a text editor has the focus.
+/// Shift+F10 opens the menu of the focused control.
 /// Undo is Command Z, redo is Command Shift Z or Command Y, Bypass is Command B, Delta is Command D,
 /// and Settings is Command comma.
 bool MSControlEditor::keyPressed(const juce::KeyPress& key)
 {
-    const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
     if (dynamic_cast<const juce::TextEditor*>(focused) != nullptr) {
         return false;
+    }
+    if (contextMenus.keyPressed(key, focused)) {
+        return true;
     }
     const auto modifiers = key.getModifiers();
     if (!modifiers.isCommandDown() || modifiers.isAltDown()) {
@@ -474,11 +493,15 @@ int MSControlEditor::parameterBandCount() const
     );
 }
 
-/// Creates the controls of the Bands card: its title, the band count, the column captions,
+/// Creates the controls of the Bands card: its backdrop, title, band count, and column captions,
 /// the Solo button and the trims of every band, and the crossovers between them.
 void MSControlEditor::configureBands()
 {
     auto& owner = msControlProcessor;
+    // Added before the controls of the card, so it stays behind them.
+    bandsBackdrop.setComponentID("bands-card");
+    bandsBackdrop.setAccessible(false);
+    content.addAndMakeVisible(bandsBackdrop);
     configureCardTitle(bandsTitle, "Bands", "bands-title", content);
     bindChoice(
         bandCount,
@@ -630,6 +653,19 @@ void MSControlEditor::configureHeader()
     );
     plugin_shared::setThemedColour(bypass.button, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::alert);
     content.addAndMakeVisible(toolbar);
+}
+
+/// Returns whether the Pan law shapes the sound, which needs a stereo output.
+bool MSControlEditor::isPanLawAudible() const
+{
+    return msControlProcessor.getMainBusNumOutputChannels() != 1;
+}
+
+/// Returns whether Slope shapes the sound: only minimum-phase crossovers have a slope.
+bool MSControlEditor::isSlopeAudible() const
+{
+    const auto* phase = msControlProcessor.getParameters().getRawParameterValue(PHASE_ID);
+    return plugin_shared::phaseModeFromValue(phase->load()) == plugin_shared::PhaseMode::minimum;
 }
 
 /// Creates the controls of the Input, Levels, Image, and Output cards.
@@ -862,8 +898,8 @@ void MSControlEditor::updateDimming()
         setDimmed(*control, monoOutput);
     }
     if (settingsPanel != nullptr) {
-        settingsPanel->setPanLawActive(!monoOutput);
-        settingsPanel->setSlopeActive(isSlopeAudible(parameters));
+        settingsPanel->setPanLawActive(isPanLawAudible());
+        settingsPanel->setSlopeActive(isSlopeAudible());
     }
 }
 

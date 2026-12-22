@@ -4,6 +4,7 @@
 set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/AuditionTests.cpp"
     "${MS_CONTROL_DIR}/tests/BandTests.cpp"
+    "${MS_CONTROL_DIR}/tests/EditorMenuTests.cpp"
     "${MS_CONTROL_DIR}/tests/EditorScaleTests.cpp"
     "${MS_CONTROL_DIR}/tests/EditorTests.cpp"
     "${MS_CONTROL_DIR}/tests/EditorTestSupport.h"
@@ -20,6 +21,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/StripTests.cpp"
     "${MS_CONTROL_DIR}/tests/TestSignals.h"
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"
+    "${PLUGIN_SHARED_DIR}/tests/ContextMenuTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"

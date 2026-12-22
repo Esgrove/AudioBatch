@@ -141,7 +141,8 @@ void ContextMenuBuilder::guardActions(juce::PopupMenu& items) const
 
 /// Adds a submenu with the options of a choice parameter, ticking the current one.
 /// Choosing another is one undo step, as in the Processing section of Settings.
-void ContextMenuBuilder::addParameterChoice(const ProcessingChoice& choice)
+/// A disabled submenu cannot be opened, for a parameter without an effect.
+void ContextMenuBuilder::addParameterChoice(const ProcessingChoice& choice, const bool enabled)
 {
     auto& parameter = *processor.getParameters().getParameter(choice.parameterId);
     auto& history = processor.getHistory();
@@ -153,7 +154,7 @@ void ContextMenuBuilder::addParameterChoice(const ProcessingChoice& choice)
                             editParameter(parameter, history, value);
                         }));
     }
-    menu.addSubMenu(choice.title, options);
+    menu.addSubMenu(choice.title, options, enabled);
 }
 
 /// Adds an item ticked while a switch parameter is on.
@@ -166,6 +167,12 @@ void ContextMenuBuilder::addParameterToggle(const juce::String& parameterId, con
     menu.addItem(label, true, enabled, guarded([&parameter, &history, enabled] {
                      editParameter(parameter, history, enabled ? 0.0F : 1.0F);
                  }));
+}
+
+/// Separates the items added next from those before them.
+void ContextMenuBuilder::addSeparator()
+{
+    menu.addSeparator();
 }
 
 /// Adds a submenu with the options of an editor setting, ticking the current one.

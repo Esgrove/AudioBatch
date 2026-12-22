@@ -139,6 +139,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
+  `MSControlEditorMenus.cpp` holds the context menu sections of its elements,
   and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections,
   with the Processing choices of `processingChoices()`.
   `BuildInfo.h.in` is the template of the generated header with MS Control's own version.

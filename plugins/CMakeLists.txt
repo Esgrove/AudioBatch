@@ -785,6 +785,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/PresetWorkflowTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/PresetResultTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/PresetWorkflowTestSupport.h"
+        "${PLUGIN_SHARED_DIR}/tests/ContextMenuTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/ControlLayoutTests.cpp"
