@@ -143,9 +143,12 @@ void SplitDivider::mouseExit(const juce::MouseEvent& /*event*/)
 }
 
 /// Starts a drag.
+/// A popup press starts none, also as a Control click on macOS, which holds the left button.
 void SplitDivider::mouseDown(const juce::MouseEvent& event)
 {
-    if (!isEnabled() || event.mods.withOnlyMouseButtons().getRawFlags() != juce::ModifierKeys::leftButtonModifier) {
+    if (!isEnabled() || event.mods.isPopupMenu()
+        || event.mods.withOnlyMouseButtons().getRawFlags() != juce::ModifierKeys::leftButtonModifier)
+    {
         return;
     }
     dragging = true;

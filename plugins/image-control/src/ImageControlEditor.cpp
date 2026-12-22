@@ -38,6 +38,8 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <utility>
+
 namespace esgrove::image_control
 {
 namespace
@@ -68,6 +70,21 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer),
     layoutGeneration(owner.getHistory().generation()),
     tooltips(content, plugin_shared::OVERLAY_PLACEMENT),
+    contextMenus(
+        *this,
+        content,
+        owner,
+        [this] {
+            // The command closes open Settings, while the menu item only ever opens them.
+            if (settingsCallout == nullptr) {
+                openSettings();
+            }
+        },
+        [this](juce::PopupMenu menu, const juce::PopupMenu::Options& options) {
+            menuPresenter(std::move(menu), options);
+        },
+        [this] { return menuKeyState(); }
+    ),
     vblankAttachment(this, [this](const double timestamp) { refreshDisplay(timestamp); })
 {
     setLookAndFeel(&lookAndFeel);
@@ -197,20 +214,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
 
     content.addAndMakeVisible(processingToolbar);
     content.addAndMakeVisible(spectrogram);
-    divider.setDragCallback([this](const int delta) {
-        const auto& state = imageControlProcessor.getEditorState();
-        if (layoutGeneration != imageControlProcessor.getHistory().generation()) {
-            divider.cancelDrag();
-            applyViewSettings();
-            return;
-        }
-        if (booleanSetting(state, COMPACT_BAND_CONTROLS_PROPERTY) || booleanSetting(state, HIDE_SPECTROGRAM_PROPERTY)) {
-            divider.cancelDrag();
-            return;
-        }
-        bandSectionHeight -= delta;
-        resized();
-    });
+    divider.setDragCallback([this](const int delta) { setBandSectionHeight(bandSectionHeight - delta); });
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         bandStrips.at(band) = std::make_unique<BandStrip>(parameters, editorState, band, owner.getHistory());
         constexpr int firstBandFocusOrder {16};
@@ -244,6 +248,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
         content.addChildComponent(tooltips);
     }
     updateBandRanges();
+    configureContextMenus();
 
     processingToolbarShown = static_cast<bool>(editorState.getProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true));
     processingToolbar.setVisible(processingToolbarShown);

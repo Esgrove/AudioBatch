@@ -162,11 +162,13 @@ bool PresetNameSelector::keyPressed(const juce::KeyPress& key)
 }
 
 /// Clicking the name edits it, while the dropdown arrow continues to open the preset list.
+/// A popup press edits nothing, since it belongs to the context menu.
 void PresetNameSelector::mouseDown(const juce::MouseEvent& event)
 {
     const auto local = event.getEventRelativeTo(this);
     if (event.originalComponent != &nameEditor && !nameEditor.isParentOf(event.originalComponent)
-        && local.x < getWidth() - PRESET_ARROW_WIDTH && event.mods.isLeftButtonDown() && callbacks.edit)
+        && local.x < getWidth() - PRESET_ARROW_WIDTH && event.mods.isLeftButtonDown() && !event.mods.isPopupMenu()
+        && callbacks.edit)
     {
         callbacks.edit();
         return;

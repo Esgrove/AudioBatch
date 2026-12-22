@@ -118,6 +118,34 @@ void ImageControlEditor::restoreSavedLayout()
     resized();
 }
 
+/// Resizes the band strip section, which the layout clamps to the window and stores in the editor settings.
+/// A divider drag and Reset strip height both go through it.
+/// Compact controls and a hidden spectrogram have no divider, so their section keeps its height,
+/// and a pending host restore wins over the request.
+void ImageControlEditor::setBandSectionHeight(const int height)
+{
+    if (layoutGeneration != imageControlProcessor.getHistory().generation()) {
+        divider.cancelDrag();
+        applyViewSettings();
+        return;
+    }
+    const auto& state = imageControlProcessor.getEditorState();
+    if (booleanSetting(state, COMPACT_BAND_CONTROLS_PROPERTY) || booleanSetting(state, HIDE_SPECTROGRAM_PROPERTY)) {
+        divider.cancelDrag();
+        return;
+    }
+    bandSectionHeight = height;
+    resized();
+}
+
+/// Returns the band strip section to its default height, or the nearest one that fits the window.
+/// Pending settings and a host restore are applied first, so they do not swallow the request.
+void ImageControlEditor::resetBandSectionHeight()
+{
+    applyViewSettings();
+    setBandSectionHeight(DEFAULT_BAND_SECTION_HEIGHT);
+}
+
 /// Allocates whole pixels monotonically, keeping the monitoring and output group anchored to the right.
 void ImageControlEditor::layoutHeader(const juce::Rectangle<int> header)
 {

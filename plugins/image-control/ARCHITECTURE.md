@@ -47,6 +47,9 @@ The code is divided by responsibility rather than by plugin format:
   The audio-to-editor SPSC queue, the spatial spectral analysis that it feeds,
   and the stereo position curve are shared in [`../shared/analysis/`](../shared/analysis/SpatialAnalyzer.h).
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
+  [`ImageControlEditorMenus.cpp`](src/ImageControlEditorMenus.cpp)
+  registers each element's context menu section with the shared `ContextMenuRouter`, which the editor owns.
+  A popup press starts no spectrogram or divider drag, also as a Control click on macOS.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, and display algorithms.
 
 The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or OpenGL.
