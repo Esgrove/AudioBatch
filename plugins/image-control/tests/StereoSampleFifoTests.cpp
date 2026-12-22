@@ -1,7 +1,7 @@
 /// Tests the analyzer SPSC ring's full/drop and wrap ordering, source epoch boundaries,
 /// and concurrent publication of stereo samples and their metadata.
 
-#include "analysis/StereoSampleFifo.h"
+#include "shared/analysis/StereoSampleFifo.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +13,10 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+using plugin_shared::AnalyzerEpoch;
+using plugin_shared::StereoSampleFifo;
+
 TEST(StereoSampleFifo, FullQueueDropsNewestFramesAndWrapsInOrder)
 {
     StereoSampleFifo fifo;

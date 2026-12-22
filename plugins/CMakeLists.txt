@@ -232,6 +232,7 @@ endif()
 set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     "${PLUGIN_SHARED_DIR}/ParameterSupport.h"
+    "${PLUGIN_SHARED_DIR}/analysis/StereoSampleFifo.h"
     "${PLUGIN_SHARED_DIR}/dsp/CrossoverDesign.cpp"
     "${PLUGIN_SHARED_DIR}/dsp/CrossoverDesign.h"
     "${PLUGIN_SHARED_DIR}/dsp/LinearPhaseBank.cpp"
@@ -309,7 +310,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/UserPresets.h"
     "${IMAGE_CONTROL_DIR}/src/analysis/SpatialAnalyzer.cpp"
     "${IMAGE_CONTROL_DIR}/src/analysis/SpatialAnalyzer.h"
-    "${IMAGE_CONTROL_DIR}/src/analysis/StereoSampleFifo.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/BandCorrelation.cpp"
     "${IMAGE_CONTROL_DIR}/src/dsp/BandCorrelation.h"
     "${IMAGE_CONTROL_DIR}/src/dsp/BandResponse.cpp"

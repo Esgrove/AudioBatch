@@ -1,9 +1,9 @@
 /// Measures public processor callback tails, paced crossover changes, and concurrent editor analysis workloads.
 /// Shared noise, workload configuration, and quantile helpers also serve the isolated component probes.
-#include "analysis/StereoSampleFifo.h"
 #include "benchmarks/BenchmarkSupport.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include <fmt/base.h>
