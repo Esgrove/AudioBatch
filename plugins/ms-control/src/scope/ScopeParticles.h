@@ -18,6 +18,7 @@ namespace esgrove::ms_control
 constexpr std::size_t MAX_SCOPE_PARTICLES {16'384};
 /// Sum of the weights of the particles of one second of audio, before the colour.
 /// A particle's weight multiplies its colour, so it sets how bright a sample draws.
+/// Each analyzed bin of the frequency-domain displays weighs as much per second of audio on its own.
 constexpr double SCOPE_PARTICLE_WEIGHT_PER_SECOND {25.0};
 
 /// The part of the plot that one display draws in, as a rectangle in shares of the plot.
@@ -33,6 +34,18 @@ struct ScopeViewport final {
     /// Width of the whole plot divided by its height, which the display needs to keep its own aspect.
     float plotAspect {1.0F};
 };
+
+/// Where a display of a fixed shape sits in its viewport.
+struct ScopeFit final {
+    /// Horizontal place of the display's origin, in shares of the plot width.
+    float originX {0.0F};
+    /// Vertical place of the display's origin, in shares of the plot height.
+    float originY {0.0F};
+    /// Distance from the origin to the edge of the display, in shares of the plot height.
+    double radius {0.0};
+};
+
+[[nodiscard]] ScopeFit fitScopeDisplay(const ScopeViewport& viewport, ScopeDisplay display) noexcept;
 
 /// How and where `build` draws the samples.
 struct ScopeDrawing final {

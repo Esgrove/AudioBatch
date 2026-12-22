@@ -1,5 +1,7 @@
-/// Declares ScopeColouring, which gives every sample of the stereo scope's sample displays its colour:
-/// by level, by frequency through a band split of its own, or by phase.
+/// Declares the stereo scope's colours:
+/// the level and frequency colours that every display shares, and ScopeColouring,
+/// which gives every sample of the sample displays its colour by level,
+/// by frequency through a band split of its own, or by phase.
 
 #pragma once
 
@@ -26,6 +28,9 @@ struct ColouredSample final {
     /// Right channel.
     float right {0.0F};
 };
+
+[[nodiscard]] plugin_shared::LinearColour scopeFrequencyColour(double frequency);
+[[nodiscard]] plugin_shared::LinearColour scopeLevelColour(float amplitude);
 
 /// Colours the samples of the time-domain displays with the selected scheme.
 /// The level and phase colours keep the sample as it is.

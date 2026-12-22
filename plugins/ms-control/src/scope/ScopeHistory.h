@@ -1,14 +1,16 @@
 /// Declares ScopeHistory, the recent Mid and Side peaks, correlation, and spectral centre frequency
-/// that the stereo scope's Mid/Side history draws.
+/// that the stereo scope's Mid/Side history draws, and the centre frequency of an analyzed frame.
 
 #pragma once
 
+#include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/dsp/StereoMoments.h"
 #include "shared/ui/HistorySeries.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace esgrove::ms_control
 {
@@ -25,6 +27,10 @@ constexpr std::size_t SCOPE_READING_COUNT {4};
 
 /// The bucket ring of the Mid/Side history.
 using ScopeHistorySeries = plugin_shared::HistorySeries<SCOPE_READING_COUNT>;
+
+[[nodiscard]] std::optional<float> spectralCentreFrequency(
+    std::span<const plugin_shared::SpectralPoint> points
+) noexcept;
 
 /// Measurements of the samples of one unfinished history bucket.
 struct ScopeBucket final {

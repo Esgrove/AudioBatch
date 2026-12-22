@@ -18,6 +18,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/ScopeHistoryTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeParticleTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeProjectionTests.cpp"
+    "${MS_CONTROL_DIR}/tests/ScopeSpectralParticleTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeTapTests.cpp"
     "${MS_CONTROL_DIR}/tests/SettingsTests.cpp"
     "${MS_CONTROL_DIR}/tests/StateFormatTests.cpp"
