@@ -13,6 +13,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/ParameterTests.cpp"
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"
     "${MS_CONTROL_DIR}/tests/RecoveryTests.cpp"
+    "${MS_CONTROL_DIR}/tests/ScopeProjectionTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeTapTests.cpp"
     "${MS_CONTROL_DIR}/tests/SettingsTests.cpp"
     "${MS_CONTROL_DIR}/tests/StateFormatTests.cpp"
