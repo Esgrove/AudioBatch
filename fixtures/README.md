@@ -144,7 +144,7 @@ The C++ spectral tests and Rust `crates/core/tests/spectrogram.rs` read these in
 Rust `crates/core/tests/shared_cache.rs` also uses them to check C++/Rust cache interoperability
 when `AUDIOBATCH_CPP_TESTS` points to the C++ test executable.
 Both applications share `spectrogram_cache` and its `SPEC` codec.
-The FFT libraries may produce a one-intensity-step difference in at most one cell per thousand,
+The FFT libraries may produce a one-intensity-step difference in at most one cell per hundred,
 and the shared-cache tests measure that bound rather than assuming exact grids.
 
 Regenerate with `uv run --script fixtures/spectrogram_expected.py` from the repository root.

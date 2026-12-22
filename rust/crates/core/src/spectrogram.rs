@@ -518,7 +518,7 @@ fn squared_magnitude(value: Complex64) -> f64 {
 /// Parity exception: the C++ application uses the single precision `juce::dsp::FFT`,
 /// and this one `realfft` in double precision.
 /// Their last-bit FFT rounding can move a power across a byte boundary,
-/// so cached grids may differ by one intensity step in at most one cell per thousand.
+/// so cached grids may differ by one intensity step in at most one cell per hundred.
 /// `tests/shared_cache.rs` measures that bound on the shared spectral fixtures.
 fn quantize_power(power: f64) -> u8 {
     let decibels = 10.0 * power.max(MINIMUM_POWER).log10();

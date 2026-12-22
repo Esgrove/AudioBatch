@@ -204,7 +204,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   `uv run --script fixtures/spectrogram_expected.py` regenerates them independently of either application's DSP,
   and `fixtures.yml` runs it with `--check`.
   Both applications share the bounded `spectrogram_cache` table and its `SPEC` codec.
-  Their grids may differ by one intensity step in at most one cell per thousand,
+  Their grids may differ by one intensity step in at most one cell per hundred,
   because `juce::dsp::FFT` rounds in single precision and the Rust `realfft` transform runs in double precision.
   The Rust shared-cache tests measure that documented exception against the C++ test executable.
 - `fixtures/limiter_model.py` fits the empirical limiter model of the gain-adjusted integrated loudness estimate.

@@ -404,7 +404,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Successful measurements are reusable in either direction, while decoder failures are producer-specific.
   Rust waveforms use `rust_waveform_cache`, leaving JUCE waveform columns untouched for compatible unchanged sources.
   Both applications share `spectrogram_cache` and its `SPEC` codec.
-  Grids may differ by one intensity step in at most one cell per thousand,
+  Grids may differ by one intensity step in at most one cell per hundred,
   because the C++ FFT is single precision and the Rust one double precision.
   `crates/core/tests/shared_cache.rs` measures that documented bound
   when `AUDIOBATCH_CPP_TESTS` names the C++ test executable.

@@ -71,7 +71,7 @@ const SpectrogramWindow& spectrogramWindow()
 /// Parity exception: this uses the single precision juce::dsp::FFT,
 /// and the Rust application realfft in double precision.
 /// Their last-bit FFT rounding can move a power across a byte boundary,
-/// so cached grids may differ by one intensity step in at most one cell per thousand.
+/// so cached grids may differ by one intensity step in at most one cell per hundred.
 /// The Rust shared-cache tests measure that bound against this executable on the shared spectral fixtures.
 std::uint8_t quantizePower(const double power)
 {

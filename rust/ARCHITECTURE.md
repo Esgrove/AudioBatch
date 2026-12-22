@@ -483,7 +483,7 @@ leaving the region above a lower Nyquist empty.
 `SpectrogramData` validates its canonical geometry and owns the little-endian `SPEC` codec,
 whose 72-byte header pins every profile field before the payload is allocated.
 The C++ application uses the single-precision `juce::dsp::FFT`,
-so grids may differ by one intensity step in at most one cell per thousand.
+so grids may differ by one intensity step in at most one cell per hundred.
 `crates/core/tests/shared_cache.rs` measures that bound against the C++ test executable when `AUDIOBATCH_CPP_TESTS` is set.
 For the selected file, the coordinator publishes a throttled, latest-only waveform snapshot,
 rejecting stale runs, selections, and source identities, and never persisting it.
