@@ -1,10 +1,10 @@
-/// Runs the production SpectrogramRenderer offscreen with captured, versioned particle workloads.
+/// Runs the production ParticleRenderer offscreen with captured, versioned particle workloads.
 /// A small native helper window owns JUCE's real context, while explicit GL-thread batches draw without presentation.
 /// Reports raw CPU submission and asynchronous GPU elapsed samples separately from completed-frame throughput.
 
 #include "Parameters.h"
-#include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRenderer.h"
+#include "shared/ui/gl/Particle.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <string_view>
@@ -36,6 +36,14 @@
 
 namespace esgrove::image_control::benchmark
 {
+using plugin_shared::MAX_PENDING_PARTICLES;
+using plugin_shared::Particle;
+using plugin_shared::PARTICLE_BLOOM_LEVEL_COUNT;
+using plugin_shared::ParticleBenchmarkDevice;
+using plugin_shared::ParticleBenchmarkGpuSample;
+using plugin_shared::ParticleRenderer;
+using plugin_shared::ParticleRenderMode;
+
 namespace
 {
 /// Maximum in-flight frames before a completion fence bounds driver queue depth and query storage.
@@ -62,7 +70,7 @@ constexpr int HELPER_SIZE {64};
 struct Options {
     std::string input;
     std::string report;
-    SpectrogramRenderMode mode {SpectrogramRenderMode::particles};
+    ParticleRenderMode mode {ParticleRenderMode::particles};
     int width {1280};
     int height {720};
     int frames {600};
@@ -73,7 +81,7 @@ struct Options {
 
 /// Decoded workload owns frame-major particles, loaded and validated before context creation.
 struct Workload {
-    std::vector<SpectrogramParticle> particles;
+    std::vector<Particle> particles;
     std::string inputFnv1a64;
     std::uint32_t frameCount {0};
     std::uint32_t particlesPerFrame {0};
@@ -84,8 +92,8 @@ struct Workload {
 /// Completed measurement phase, with raw frame identities retained for optional GPU samples.
 struct Results {
     std::vector<double> cpuFrameMilliseconds;
-    std::vector<SpectrogramBenchmarkGpuSample> gpuFrames;
-    SpectrogramBenchmarkDevice device;
+    std::vector<ParticleBenchmarkGpuSample> gpuFrames;
+    ParticleBenchmarkDevice device;
     double completedMilliseconds {0.0};
     std::size_t completedFrames {0};
 };
@@ -171,7 +179,7 @@ void applyOption(Options& options, const std::string_view option, const std::str
         if (value != "particles" && value != "solid") {
             throw std::runtime_error("Mode must be particles or solid");
         }
-        options.mode = value == "solid" ? SpectrogramRenderMode::solid : SpectrogramRenderMode::particles;
+        options.mode = value == "solid" ? ParticleRenderMode::solid : ParticleRenderMode::particles;
     } else {
         throw std::runtime_error(fmt::format("Unknown option: {}", option));
     }
@@ -241,7 +249,7 @@ Workload loadWorkload(const Options& options)
     workload.frameStepSeconds = readFloat(*input);
     workload.persistenceSeconds = readFloat(*input);
     const auto count = static_cast<std::uint64_t>(workload.frameCount) * workload.particlesPerFrame;
-    if (workload.frameCount == 0 || workload.particlesPerFrame > SPECTROGRAM_MAX_PENDING_PARTICLES
+    if (workload.frameCount == 0 || workload.particlesPerFrame > MAX_PENDING_PARTICLES
         || count > (MAX_INPUT_BYTES - HEADER_BYTES) / PARTICLE_BYTES
         || HEADER_BYTES + count * PARTICLE_BYTES != static_cast<std::uint64_t>(file.getSize())
         || !std::isfinite(workload.frameStepSeconds) || workload.frameStepSeconds <= 0.0F
@@ -292,7 +300,7 @@ Workload loadWorkload(const Options& options)
 /// Measures successful production submissions in bounded batches, with one completion fence per batch.
 /// All calls run on JUCE's current GL thread, without message-thread GUI access.
 Results runPhase(
-    SpectrogramRenderer& renderer,
+    ParticleRenderer& renderer,
     const Options& options,
     const Workload& workload,
     const int frames,
@@ -307,7 +315,7 @@ Results runPhase(
         const auto end = std::min(frame + BATCH_FRAMES, static_cast<std::size_t>(frames));
         for (; frame < end; ++frame) {
             const auto inputFrame = (inputOffset + frame) % workload.frameCount;
-            const auto particles = std::span<const SpectrogramParticle>(workload.particles)
+            const auto particles = std::span<const Particle>(workload.particles)
                                        .subspan(inputFrame * workload.particlesPerFrame, workload.particlesPerFrame);
             const auto cpuStart = std::chrono::steady_clock::now();
             renderer.submitParticles(particles, frame == 0 && renderer.renderedFrameCount() == 0);
@@ -420,7 +428,7 @@ private:
                 throw std::runtime_error("Cannot reset benchmark query indexing after warmup");
             }
             results = runPhase(renderer, options, workload, options.frames, static_cast<std::size_t>(options.warmup));
-            results.device = SpectrogramRenderer::benchmarkDevice();
+            results.device = ParticleRenderer::benchmarkDevice();
         } catch (...) {
             failure = std::current_exception();
         }
@@ -432,7 +440,7 @@ private:
     /// Owning OpenGL context attached to the helper component.
     juce::OpenGLContext context;
     /// Production renderer under measurement.
-    SpectrogramRenderer renderer;
+    ParticleRenderer renderer;
     /// Caller-owned immutable options outlive the host and every queued job.
     const Options& options;
     /// Caller-owned immutable workload outlives the host and every queued job.
@@ -486,7 +494,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
     root.setProperty("build_type", IMAGE_CONTROL_BENCHMARK_BUILD_TYPE);
     root.setProperty("optimized_build", IMAGE_CONTROL_BENCHMARK_OPTIMIZED_BUILD != 0);
     root.setProperty("native_cpu_enabled", IMAGE_CONTROL_BENCHMARK_NATIVE_CPU != 0);
-    root.setProperty("mode", options.mode == SpectrogramRenderMode::solid ? "solid" : "particles");
+    root.setProperty("mode", options.mode == ParticleRenderMode::solid ? "solid" : "particles");
     root.setProperty("input", juce::String::fromUTF8(options.input.c_str()));
     root.setProperty("input_format", "ICRB0001");
     root.setProperty("input_frames", static_cast<juce::int64>(workload.frameCount));
@@ -510,7 +518,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
     root.setProperty("bloom_format", "RGBA16F");
     root.setProperty("solid_field_format", "RGBA16F");
     root.setProperty("output_format", "RGBA8");
-    root.setProperty("bloom_levels", static_cast<int>(SPECTROGRAM_BLOOM_LEVEL_COUNT));
+    root.setProperty("bloom_levels", static_cast<int>(PARTICLE_BLOOM_LEVEL_COUNT));
     root.setProperty("batch_frames", static_cast<int>(BATCH_FRAMES));
     root.setProperty("completed_wall_ms", results.completedMilliseconds);
     root.setProperty(
@@ -550,7 +558,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
     juce::Array<juce::var> gpuIndices;
     juce::Array<juce::var> gpuNanoseconds;
     auto orderedGpu = results.gpuFrames;
-    std::ranges::sort(orderedGpu, {}, &SpectrogramBenchmarkGpuSample::frameIndex);
+    std::ranges::sort(orderedGpu, {}, &ParticleBenchmarkGpuSample::frameIndex);
     for (const auto& sample : orderedGpu) {
         gpuSamples.add(sample.milliseconds);
         gpuNanoseconds.add(sample.milliseconds * NANOSECONDS_PER_MILLISECOND);
@@ -581,7 +589,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
     appendTarget("accumulation", options.width, options.height, root.getProperty("accumulation_format").toString());
     int width = options.width;
     int height = options.height;
-    for (std::size_t index = 0; index < SPECTROGRAM_BLOOM_LEVEL_COUNT; ++index) {
+    for (std::size_t index = 0; index < PARTICLE_BLOOM_LEVEL_COUNT; ++index) {
         width = std::max(1, width / 2);
         height = std::max(1, height / 2);
         appendTarget(juce::String("bloom-") + juce::String(static_cast<int>(index)), width, height, "RGBA16F");

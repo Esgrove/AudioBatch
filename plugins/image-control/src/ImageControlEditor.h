@@ -12,6 +12,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
@@ -23,7 +24,6 @@
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
-#include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include "ui/SplitDivider.h"
 #include "ui/StereoHistory.h"
@@ -100,7 +100,7 @@ private:
     friend struct test::ImageControlEditorTestAccess;
     friend struct test::MeterDisplayTestAccess;
 
-    [[nodiscard]] SpectrogramRenderMode renderMode() const;
+    [[nodiscard]] plugin_shared::ParticleRenderMode renderMode() const;
     [[nodiscard]] std::optional<std::size_t> bandUnderPointer() const;
     [[nodiscard]] int compactHeight() const;
     [[nodiscard]] int contentHeight() const;
@@ -169,7 +169,7 @@ private:
     /// The OpenGL context attached to the editor or the spectrogram, detached when the editor goes away.
     juce::OpenGLContext openGLContext;
     /// Draws the spectrogram's particles in the OpenGL context.
-    SpectrogramRenderer spectrogramRenderer {openGLContext};
+    plugin_shared::ParticleRenderer spectrogramRenderer {openGLContext};
     /// Analyzes the audio the processor queues and builds the particles on its own thread.
     /// Stopped first when the editor goes away.
     SpectrogramWorker spectrogramWorker;
@@ -268,7 +268,7 @@ private:
     /// Whether the plot geometry was last maximized, empty until the initial layout settings are applied.
     std::optional<bool> shownMaximized;
     /// Render mode last submitted to the OpenGL thread, so transitions repaint once before idling.
-    std::optional<SpectrogramRenderMode> lastSubmittedRenderMode;
+    std::optional<plugin_shared::ParticleRenderMode> lastSubmittedRenderMode;
     /// Plot bounds last submitted to the OpenGL thread, so a resize repaints even while rendering is unavailable.
     std::optional<juce::Rectangle<float>> lastSubmittedPlot;
     /// Last Undo tooltip set on the header button, avoiding per-VBlank accessibility mutations.

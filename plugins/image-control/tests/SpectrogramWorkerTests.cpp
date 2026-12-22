@@ -5,8 +5,9 @@
 
 #include "analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoSampleFifo.h"
+#include "shared/ui/gl/Particle.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 
 #include <gtest/gtest.h>
@@ -27,33 +28,28 @@
 #include <thread>
 #include <vector>
 
-namespace esgrove::image_control::test
+namespace esgrove::plugin_shared::test
 {
-using plugin_shared::ANALYZER_FIFO_FRAMES;
-using plugin_shared::StereoSampleFifo;
-
 /// Asserts the CPU hand-off contract without attaching a context or calling any OpenGL entry points.
-struct SpectrogramRendererTestAccess {
+struct ParticleRendererTestAccess {
     /// Observes a renderer that outlives these CPU-only assertions.
-    explicit SpectrogramRendererTestAccess(SpectrogramRenderer& rendererToTest) : renderer(rendererToTest) {}
+    explicit ParticleRendererTestAccess(ParticleRenderer& rendererToTest) : renderer(rendererToTest) {}
 
     /// Leaves the test-owned renderer untouched when this non-owning accessor goes out of scope.
-    ~SpectrogramRendererTestAccess() = default;
+    ~ParticleRendererTestAccess() = default;
 
-    SpectrogramRendererTestAccess(const SpectrogramRendererTestAccess&) = delete;
-    SpectrogramRendererTestAccess(SpectrogramRendererTestAccess&&) = delete;
-    SpectrogramRendererTestAccess& operator=(const SpectrogramRendererTestAccess&) = delete;
-    SpectrogramRendererTestAccess& operator=(SpectrogramRendererTestAccess&&) = delete;
+    ParticleRendererTestAccess(const ParticleRendererTestAccess&) = delete;
+    ParticleRendererTestAccess(ParticleRendererTestAccess&&) = delete;
+    ParticleRendererTestAccess& operator=(const ParticleRendererTestAccess&) = delete;
+    ParticleRendererTestAccess& operator=(ParticleRendererTestAccess&&) = delete;
 
     /// Checks the entire retained sequence and clear flag while respecting the pending-work mutex.
-    void expectPending(const std::span<const SpectrogramParticle> expected, const bool clear) const
+    void expectPending(const std::span<const Particle> expected, const bool clear) const
     {
         const std::scoped_lock lock(renderer.pendingMutex);
         EXPECT_TRUE(
             std::ranges::equal(
-                renderer.pending.particles,
-                expected,
-                [](const SpectrogramParticle& actual, const SpectrogramParticle& wanted) {
+                renderer.pending.particles, expected, [](const Particle& actual, const Particle& wanted) {
                     return juce::approximatelyEqual(actual.x, wanted.x);
                 }
             )
@@ -62,8 +58,19 @@ struct SpectrogramRendererTestAccess {
     }
 
     /// Renderer owned by the test, which outlives this accessor.
-    SpectrogramRenderer& renderer;
+    ParticleRenderer& renderer;
 };
+}  // namespace esgrove::plugin_shared::test
+
+namespace esgrove::image_control::test
+{
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+using plugin_shared::MAX_PENDING_PARTICLES;
+using plugin_shared::ParticleContextCapabilities;
+using plugin_shared::ParticleRenderer;
+using plugin_shared::StereoSampleFifo;
+using plugin_shared::supportsParticleRendering;
+using plugin_shared::test::ParticleRendererTestAccess;
 
 namespace
 {
@@ -77,9 +84,9 @@ constexpr float TONE_AMPLITUDE {0.5F};
 constexpr std::chrono::seconds WAIT_LIMIT {5};
 
 /// Builds distinct CPU-only markers so the assertions distinguish oldest from newest retained particles.
-std::vector<SpectrogramParticle> numberedParticles(const std::size_t count)
+std::vector<Particle> numberedParticles(const std::size_t count)
 {
-    std::vector<SpectrogramParticle> particles(count);
+    std::vector<Particle> particles(count);
     for (std::size_t index = 0; index < count; ++index) {
         particles.at(index).x = static_cast<float>(index);
     }
@@ -124,8 +131,8 @@ bool finishPass(SpectrogramWorker& worker)
 TEST(SpectrogramRendererCpu, EmptySubmissionsPreserveWaitingParticles)
 {
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
-    const SpectrogramRendererTestAccess access(renderer);
+    ParticleRenderer renderer(context);
+    const ParticleRendererTestAccess access(renderer);
     renderer.submitParticles({}, false);
     EXPECT_EQ(renderer.pendingParticleCount(), 0U);
     access.expectPending({}, false);
@@ -142,28 +149,28 @@ TEST(SpectrogramRendererCpu, EmptySubmissionsPreserveWaitingParticles)
 TEST(SpectrogramRendererCpu, ExactCapPreservesEveryWaitingParticle)
 {
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
-    const SpectrogramRendererTestAccess access(renderer);
-    const auto particles = numberedParticles(SPECTROGRAM_MAX_PENDING_PARTICLES);
-    const std::span<const SpectrogramParticle> batch(particles);
+    ParticleRenderer renderer(context);
+    const ParticleRendererTestAccess access(renderer);
+    const auto particles = numberedParticles(MAX_PENDING_PARTICLES);
+    const std::span<const Particle> batch(particles);
     renderer.submitParticles(batch.first(batch.size() - 1), false);
     renderer.submitParticles(batch.last(1), false);
     renderer.submitParticles({}, false);
-    EXPECT_EQ(renderer.pendingParticleCount(), SPECTROGRAM_MAX_PENDING_PARTICLES);
+    EXPECT_EQ(renderer.pendingParticleCount(), MAX_PENDING_PARTICLES);
     access.expectPending(particles, false);
 }
 
 TEST(SpectrogramRendererCpu, RepeatedOverflowReplacesOlderWaitingBatches)
 {
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
-    const SpectrogramRendererTestAccess access(renderer);
-    const auto particles = numberedParticles(SPECTROGRAM_MAX_PENDING_PARTICLES);
-    const auto newest = std::span<const SpectrogramParticle>(particles).last(3);
+    ParticleRenderer renderer(context);
+    const ParticleRendererTestAccess access(renderer);
+    const auto particles = numberedParticles(MAX_PENDING_PARTICLES);
+    const auto newest = std::span<const Particle>(particles).last(3);
     for (int cycle = 0; cycle < 3; ++cycle) {
         SCOPED_TRACE(cycle);
         renderer.submitParticles(particles, false);
-        EXPECT_EQ(renderer.pendingParticleCount(), SPECTROGRAM_MAX_PENDING_PARTICLES);
+        EXPECT_EQ(renderer.pendingParticleCount(), MAX_PENDING_PARTICLES);
         access.expectPending(particles, false);
         renderer.submitParticles(newest, false);
         EXPECT_EQ(renderer.pendingParticleCount(), newest.size());
@@ -174,27 +181,27 @@ TEST(SpectrogramRendererCpu, RepeatedOverflowReplacesOlderWaitingBatches)
 TEST(SpectrogramRendererCpu, OversizedSubmissionRetainsOnlyItsNewestCappedTail)
 {
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
-    const SpectrogramRendererTestAccess access(renderer);
-    const auto particles = numberedParticles(SPECTROGRAM_MAX_PENDING_PARTICLES + 17);
-    const std::span<const SpectrogramParticle> batch(particles);
+    ParticleRenderer renderer(context);
+    const ParticleRendererTestAccess access(renderer);
+    const auto particles = numberedParticles(MAX_PENDING_PARTICLES + 17);
+    const std::span<const Particle> batch(particles);
     renderer.submitParticles(batch.first(3), false);
     renderer.submitParticles(batch, false);
-    EXPECT_EQ(renderer.pendingParticleCount(), SPECTROGRAM_MAX_PENDING_PARTICLES);
-    access.expectPending(batch.last(SPECTROGRAM_MAX_PENDING_PARTICLES), false);
+    EXPECT_EQ(renderer.pendingParticleCount(), MAX_PENDING_PARTICLES);
+    access.expectPending(batch.last(MAX_PENDING_PARTICLES), false);
 }
 
 TEST(SpectrogramRendererCpu, RequiresDesktopOpenGl33WithShadersAndEveryEntryPoint)
 {
-    const SpectrogramContextCapabilities capable {
+    const ParticleContextCapabilities capable {
         .desktopOpenGL = true,
         .shadersAvailable = true,
         .majorVersion = 3,
         .minorVersion = 3,
         .requiredFunctionsLoaded = true,
     };
-    EXPECT_TRUE(supportsSpectrogramRendering(capable));
-    EXPECT_TRUE(supportsSpectrogramRendering({
+    EXPECT_TRUE(supportsParticleRendering(capable));
+    EXPECT_TRUE(supportsParticleRendering({
         .desktopOpenGL = true,
         .shadersAvailable = true,
         .majorVersion = 4,
@@ -208,36 +215,36 @@ TEST(SpectrogramRendererCpu, RequiresDesktopOpenGl33WithShadersAndEveryEntryPoin
     legacy.majorVersion = 1;
     legacy.minorVersion = 1;
     legacy.requiredFunctionsLoaded = false;
-    EXPECT_FALSE(supportsSpectrogramRendering(legacy));
+    EXPECT_FALSE(supportsParticleRendering(legacy));
 
     auto noShaders = capable;
     noShaders.shadersAvailable = false;
-    EXPECT_FALSE(supportsSpectrogramRendering(noShaders));
+    EXPECT_FALSE(supportsParticleRendering(noShaders));
     auto oldVersion = capable;
     oldVersion.minorVersion = 2;
-    EXPECT_FALSE(supportsSpectrogramRendering(oldVersion));
+    EXPECT_FALSE(supportsParticleRendering(oldVersion));
     auto missingFunctions = capable;
     missingFunctions.requiredFunctionsLoaded = false;
-    EXPECT_FALSE(supportsSpectrogramRendering(missingFunctions));
+    EXPECT_FALSE(supportsParticleRendering(missingFunctions));
     auto embedded = capable;
     embedded.desktopOpenGL = false;
-    EXPECT_FALSE(supportsSpectrogramRendering(embedded));
+    EXPECT_FALSE(supportsParticleRendering(embedded));
 }
 
 TEST(SpectrogramRendererCpu, ClearDropsWaitingParticlesAndRemainsPending)
 {
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
-    const SpectrogramRendererTestAccess access(renderer);
+    ParticleRenderer renderer(context);
+    const ParticleRendererTestAccess access(renderer);
     const auto particles = numberedParticles(8);
-    const std::span<const SpectrogramParticle> batch(particles);
+    const std::span<const Particle> batch(particles);
     renderer.submitParticles(batch, false);
     renderer.submitParticles(batch.last(2), true);
     EXPECT_EQ(renderer.pendingParticleCount(), 2U);
     access.expectPending(batch.last(2), true);
 
     renderer.submitParticles(batch.last(1), false);
-    const std::array<SpectrogramParticle, 3> afterClear {particles[6], particles[7], particles[7]};
+    const std::array<Particle, 3> afterClear {particles[6], particles[7], particles[7]};
     access.expectPending(afterClear, true);
     renderer.submitParticles({}, true);
     EXPECT_EQ(renderer.pendingParticleCount(), 0U);
@@ -250,7 +257,7 @@ TEST(SpectrogramWorker, QueuedAudioBecomesParticles)
 {
     StereoSampleFifo fifo;
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
+    ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
     worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = true});
     worker.start();
@@ -266,7 +273,7 @@ TEST(SpectrogramWorker, AudioIsDiscardedWhileAnalysisIsOff)
 {
     StereoSampleFifo fifo;
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
+    ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
     worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = false});
     worker.start();
@@ -289,7 +296,7 @@ TEST(SpectrogramWorker, SourceChangesDiscardQueuedAudioAndAnalyzerHistory)
         SCOPED_TRACE(changeRate);
         StereoSampleFifo fifo;
         juce::OpenGLContext context;
-        SpectrogramRenderer renderer(context);
+        ParticleRenderer renderer(context);
         SpectrogramWorker worker(fifo, renderer);
         worker.start();
         ASSERT_TRUE(finishPass(worker));
@@ -323,7 +330,7 @@ TEST(SpectrogramWorker, ClearRejectsAlreadyQueuedAudio)
 {
     StereoSampleFifo fifo;
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
+    ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
     worker.start();
     ASSERT_TRUE(finishPass(worker));
@@ -341,7 +348,7 @@ TEST(SpectrogramWorker, StopsWhileAProducerFloodsTheRing)
     // must not keep the worker draining forever, or stopping it would hang.
     StereoSampleFifo fifo;
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer(context);
+    ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
     worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = true});
     worker.start();

@@ -1,6 +1,6 @@
 /// Tests that the renderer's embedded GLSL sources match their authoritative files and preserve explicit byte lengths.
 
-#include "ImageControlBinaryData.h"
+#include "PluginShadersData.h"
 #include <string_view>
 
 #include <gtest/gtest.h>
@@ -19,7 +19,7 @@ namespace
 struct ShaderSource {
     /// Filename relative to the shader source directory supplied by CMake.
     const char* filename {nullptr};
-    /// Non-owning view of the bytes owned by ImageControlBinaryData for the process lifetime.
+    /// Non-owning view of the bytes owned by PluginShadersData for the process lifetime.
     std::span<const char> bytes;
 };
 }  // namespace
@@ -29,33 +29,33 @@ TEST(ShaderSources, EmbeddedBytesMatchAuthoritativeFiles)
     const std::array sources {
         ShaderSource {
             .filename="screen.vert",
-            .bytes={ImageControlBinaryData::screen_vert, static_cast<std::size_t>(ImageControlBinaryData::screen_vertSize)},
+            .bytes={PluginShadersData::screen_vert, static_cast<std::size_t>(PluginShadersData::screen_vertSize)},
         },
         ShaderSource {
             .filename="fade.frag",
-            .bytes={ImageControlBinaryData::fade_frag, static_cast<std::size_t>(ImageControlBinaryData::fade_fragSize)},
+            .bytes={PluginShadersData::fade_frag, static_cast<std::size_t>(PluginShadersData::fade_fragSize)},
         },
         ShaderSource {
             .filename="particle.vert",
-            .bytes={ImageControlBinaryData::particle_vert, static_cast<std::size_t>(ImageControlBinaryData::particle_vertSize)},
+            .bytes={PluginShadersData::particle_vert, static_cast<std::size_t>(PluginShadersData::particle_vertSize)},
         },
         ShaderSource {
             .filename="particle.frag",
-            .bytes={ImageControlBinaryData::particle_frag, static_cast<std::size_t>(ImageControlBinaryData::particle_fragSize)},
+            .bytes={PluginShadersData::particle_frag, static_cast<std::size_t>(PluginShadersData::particle_fragSize)},
         },
         ShaderSource {
             .filename="downsample.frag",
-            .bytes={ImageControlBinaryData::downsample_frag,
-             static_cast<std::size_t>(ImageControlBinaryData::downsample_fragSize),},
+            .bytes={PluginShadersData::downsample_frag,
+             static_cast<std::size_t>(PluginShadersData::downsample_fragSize),},
         },
         ShaderSource {
             .filename="upsample.frag",
-            .bytes={ImageControlBinaryData::upsample_frag, static_cast<std::size_t>(ImageControlBinaryData::upsample_fragSize)},
+            .bytes={PluginShadersData::upsample_frag, static_cast<std::size_t>(PluginShadersData::upsample_fragSize)},
         },
         ShaderSource {
             .filename="composite.frag",
-            .bytes={ImageControlBinaryData::composite_frag,
-             static_cast<std::size_t>(ImageControlBinaryData::composite_fragSize),},
+            .bytes={PluginShadersData::composite_frag,
+             static_cast<std::size_t>(PluginShadersData::composite_fragSize),},
         },
     };
     const juce::File sourceRoot(IMAGE_CONTROL_SHADER_SOURCE_ROOT);

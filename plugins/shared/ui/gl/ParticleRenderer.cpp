@@ -1,16 +1,15 @@
-/// Implements SpectrogramRenderer: the shaders, the float render targets and the glow chain,
-/// the hand-off of particles from the analysis worker, and the passes of one frame:
+/// Implements ParticleRenderer: the shaders, the float render targets and the glow chain,
+/// the hand-off of particles from their producer, and the passes of one frame:
 /// fade, particles, glow, and the tone-mapped composite into the plot.
 /// The particles add up in linear light, and the composite encodes the result as sRGB for the display.
 
-#include "ui/SpectrogramRenderer.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 
-#include "ImageControlBinaryData.h"
-#include "Parameters.h"
+#include "PluginShadersData.h"
+#include "shared/ParameterSupport.h"
+#include "shared/ui/gl/Particle.h"
+#include "shared/ui/gl/ParticleRendererTargets.h"
 #include "shared/ui/Theme.h"
-#include "ui/SpatialSpectrogramView.h"
-#include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRendererTargets.h"
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 #include <type_traits>
 
@@ -32,12 +31,12 @@
 #include <utility>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
 /// Sharp core of the loudest particles, in logical pixels, so dots look the same size on every display scale.
-/// Quieter particles are smaller, down to the builder's smallest particle size.
+/// Quieter particles are smaller, down to the smallest size their producer gives them.
 constexpr float CORE_SIGMA_PIXELS {1.3F};
 /// Widest horizontal spread of a particle, in logical pixels, which bounds the widest low-frequency bins,
 /// so a large window does not smear the bass into wide blurs.
@@ -68,7 +67,7 @@ constexpr float HIGHLIGHT_MIX {0.6F};
 constexpr float UPSAMPLE_RADIUS {1.0F};
 /// Longest pending fade, in seconds. A longer fade leaves nothing visible anyway.
 constexpr double MAX_PENDING_FADE_SECONDS {10.0};
-/// Floats per particle instance, matching SpectrogramParticle.
+/// Floats per particle instance, matching Particle.
 constexpr int PARTICLE_FLOATS {9};
 /// Vertex attribute location of the particle haze share in the particle vertex shader.
 constexpr GLuint HAZE_ATTRIBUTE {5};
@@ -80,13 +79,11 @@ constexpr std::size_t SOLID_FIELD_LEVEL {1};
 /// Scale from the glow chain level to the exposed density of the solid layers.
 /// The blur spreads the particles' energy, so the field needs more gain than the sharp picture.
 constexpr float SOLID_FIELD_GAIN {1.5F};
-/// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
-constexpr std::array<float, 4> SOLID_LAYER_LEVELS {0.06F, 0.18F, 0.38F, 0.62F};
 /// Opacity of each solid layer, from the outermost to the innermost,
 /// so weak content draws faint shapes and strong content dense stacked solids.
-constexpr std::array<float, 4> SOLID_LAYER_ALPHAS {0.16F, 0.26F, 0.38F, 0.52F};
+constexpr std::array<float, PARTICLE_SOLID_LAYER_COUNT> SOLID_LAYER_ALPHAS {0.16F, 0.26F, 0.38F, 0.52F};
 /// Brightness of the outline of each solid layer, from the outermost to the innermost.
-constexpr std::array<float, 4> SOLID_OUTLINE_STRENGTHS {0.25F, 0.4F, 0.6F, 0.85F};
+constexpr std::array<float, PARTICLE_SOLID_LAYER_COUNT> SOLID_OUTLINE_STRENGTHS {0.25F, 0.4F, 0.6F, 0.85F};
 /// Width of the solid layer outlines, in logical pixels.
 constexpr float SOLID_OUTLINE_PIXELS {1.25F};
 /// Tone-mapped brightness of the sharp particles where they start and finish showing over the solid layers,
@@ -103,7 +100,7 @@ constexpr double NANOSECONDS_PER_MILLISECOND {1.0e6};
 /// Background of the plot, as ARGB.
 constexpr juce::uint32 BACKGROUND {0xff050608};
 
-static_assert(sizeof(SpectrogramParticle) == sizeof(float) * PARTICLE_FLOATS);
+static_assert(sizeof(Particle) == sizeof(float) * PARTICLE_FLOATS);
 
 /// Returns a byte offset into a vertex buffer in the form glVertexAttribPointer takes.
 const void* bufferOffset(const std::size_t bytes)
@@ -116,7 +113,7 @@ const void* bufferOffset(const std::size_t bytes)
 /// Reads what the current context offers, calling only functions that exist in every OpenGL version.
 /// A context without OpenGL 3.3, such as Windows' software fallback, can leave the later entry points null,
 /// so the renderer checks their pointers before it calls any of them.
-SpectrogramContextCapabilities readContextCapabilities(const juce::OpenGLContext& context)
+ParticleContextCapabilities readContextCapabilities(const juce::OpenGLContext& context)
 {
     const bool functionsLoaded = juce::gl::glCreateShader != nullptr && juce::gl::glGenVertexArrays != nullptr
         && juce::gl::glVertexAttribDivisor != nullptr && juce::gl::glDrawArraysInstanced != nullptr
@@ -141,7 +138,7 @@ std::unique_ptr<juce::OpenGLShaderProgram> buildProgram(
 {
     auto program = std::make_unique<juce::OpenGLShaderProgram>(context);
     if (!program->addVertexShader(vertexShader) || !program->addFragmentShader(fragmentShader) || !program->link()) {
-        DBG("[ERROR] Spectrogram shader failed: " << program->getLastError());
+        DBG("[ERROR] Particle shader failed: " << program->getLastError());
         return nullptr;
     }
     return program;
@@ -160,7 +157,7 @@ GLint accumulationFormat()
 }  // namespace
 
 /// Resolves particle uniform locations once, after its shader has linked successfully.
-SpectrogramParticleUniforms::SpectrogramParticleUniforms(const juce::OpenGLShaderProgram& program) :
+ParticleUniforms::ParticleUniforms(const juce::OpenGLShaderProgram& program) :
     coreSigma(program, "coreSigma"),
     haloSigma(program, "haloSigma"),
     haloWeight(program, "haloWeight"),
@@ -171,20 +168,20 @@ SpectrogramParticleUniforms::SpectrogramParticleUniforms(const juce::OpenGLShade
 {}
 
 /// Resolves downsampling uniform locations once, after its shader has linked successfully.
-SpectrogramDownsampleUniforms::SpectrogramDownsampleUniforms(const juce::OpenGLShaderProgram& program) :
+ParticleDownsampleUniforms::ParticleDownsampleUniforms(const juce::OpenGLShaderProgram& program) :
     source(program, "source"),
     sourceTexel(program, "sourceTexel")
 {}
 
 /// Resolves upsampling uniform locations once, after its shader has linked successfully.
-SpectrogramUpsampleUniforms::SpectrogramUpsampleUniforms(const juce::OpenGLShaderProgram& program) :
+ParticleUpsampleUniforms::ParticleUpsampleUniforms(const juce::OpenGLShaderProgram& program) :
     radius(program, "radius"),
     source(program, "source"),
     sourceTexel(program, "sourceTexel")
 {}
 
 /// Resolves composite uniform locations once, after its shader has linked successfully.
-SpectrogramCompositeUniforms::SpectrogramCompositeUniforms(const juce::OpenGLShaderProgram& program) :
+ParticleCompositeUniforms::ParticleCompositeUniforms(const juce::OpenGLShaderProgram& program) :
     accumulation(program, "accumulation"),
     bloom(program, "bloom"),
     field(program, "field"),
@@ -205,33 +202,36 @@ SpectrogramCompositeUniforms::SpectrogramCompositeUniforms(const juce::OpenGLSha
     outlineStrengths(program, "outlineStrengths")
 {}
 
-/// Creates the renderer for a context. The GL resources are created when the context starts.
-SpectrogramRenderer::SpectrogramRenderer(juce::OpenGLContext& context) : openGLContext(context) {}
+/// Creates the renderer for a context with a plugin's look. The GL resources are created when the context starts.
+ParticleRenderer::ParticleRenderer(juce::OpenGLContext& context, const ParticleRendererStyle& style) :
+    openGLContext(context),
+    rendererStyle(style)
+{}
 
 /// The context is detached before the renderer goes away, which already released the GL resources.
-SpectrogramRenderer::~SpectrogramRenderer() = default;
+ParticleRenderer::~ParticleRenderer() = default;
 
 /// Returns the GPU time of a recent frame in milliseconds, when it is measured.
-std::optional<double> SpectrogramRenderer::gpuFrameMilliseconds() const
+std::optional<double> ParticleRenderer::gpuFrameMilliseconds() const
 {
     const double milliseconds = gpuMilliseconds.load(std::memory_order_relaxed);
     return milliseconds < 0.0 ? std::nullopt : std::optional<double>(milliseconds);
 }
 
 /// Returns whether the shaders or framebuffers could not be created, such as without OpenGL 3.3.
-bool SpectrogramRenderer::isUnavailable() const noexcept
+bool ParticleRenderer::isUnavailable() const noexcept
 {
     return unavailable.load(std::memory_order_relaxed);
 }
 
 /// Returns how many frames have been drawn, for the frame rate readout.
-int SpectrogramRenderer::renderedFrameCount() const noexcept
+int ParticleRenderer::renderedFrameCount() const noexcept
 {
     return renderedFrames.load(std::memory_order_relaxed);
 }
 
-/// Returns how many particles wait for the next frame, for the tests of the analysis worker.
-std::size_t SpectrogramRenderer::pendingParticleCount()
+/// Returns how many particles wait for the next frame, for the tests of their producer.
+std::size_t ParticleRenderer::pendingParticleCount()
 {
     const std::scoped_lock lock(pendingMutex);
     return pending.particles.size();
@@ -241,11 +241,11 @@ std::size_t SpectrogramRenderer::pendingParticleCount()
 /// what to draw, and the factor of the drawn sizes beyond the rendering scale to the OpenGL thread.
 /// Called on the message thread once per display refresh.
 /// Fade times add up until the next frame takes them.
-void SpectrogramRenderer::submitFrame(
+void ParticleRenderer::submitFrame(
     const double fadeSeconds,
     const double persistenceSeconds,
     const juce::Rectangle<float> plotInSurface,
-    const SpectrogramRenderMode mode,
+    const ParticleRenderMode mode,
     const float sizeScale
 )
 {
@@ -257,20 +257,20 @@ void SpectrogramRenderer::submitFrame(
     pending.sizeScale = std::isfinite(sizeScale) && sizeScale > 0.0F ? sizeScale : 1.0F;
 }
 
-/// Hands new particles to the OpenGL thread. Called on the analysis worker thread.
+/// Hands new particles to the OpenGL thread. Called on the producer's thread, such as an analysis worker.
 /// Particles add up until the next frame takes them, and clearing first drops the picture
 /// and the particles that were still waiting, which belong to what came before the clear.
 /// Overflow drops the older waiting batches. A single oversized submission retains only its newest capped tail.
 /// The capacity check uses subtraction so even an oversized span cannot overflow the count calculation.
-void SpectrogramRenderer::submitParticles(const std::span<const SpectrogramParticle> particles, const bool clear)
+void ParticleRenderer::submitParticles(const std::span<const Particle> particles, const bool clear)
 {
     const std::scoped_lock lock(pendingMutex);
     if (clear) {
         pending.particles.clear();
         pending.clear = true;
     }
-    const auto newest = particles.last(std::min(particles.size(), SPECTROGRAM_MAX_PENDING_PARTICLES));
-    if (newest.size() > SPECTROGRAM_MAX_PENDING_PARTICLES - pending.particles.size()) {
+    const auto newest = particles.last(std::min(particles.size(), MAX_PENDING_PARTICLES));
+    if (newest.size() > MAX_PENDING_PARTICLES - pending.particles.size()) {
         pending.particles.clear();
     }
     pending.particles.insert(pending.particles.end(), newest.begin(), newest.end());
@@ -278,12 +278,12 @@ void SpectrogramRenderer::submitParticles(const std::span<const SpectrogramParti
 
 /// Creates the shaders, the vertex arrays, and the timer queries when the context starts.
 /// The render targets follow the plot size, so the first frame creates them.
-void SpectrogramRenderer::newOpenGLContextCreated()
+void ParticleRenderer::newOpenGLContextCreated()
 {
     gpuMilliseconds = -1.0;
     // A context without OpenGL 3.3 marks rendering unavailable before any GL object is created,
-    // so audio processing and the controls keep working without the spectrogram.
-    if (!supportsSpectrogramRendering(readContextCapabilities(openGLContext))) {
+    // so audio processing and the controls keep working without the picture.
+    if (!supportsParticleRendering(readContextCapabilities(openGLContext))) {
         unavailable = true;
         return;
     }
@@ -308,35 +308,30 @@ void SpectrogramRenderer::newOpenGLContextCreated()
     juce::gl::glVertexAttribPointer(0, 2, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, 0, nullptr);
 
     juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, instanceBuffer);
-    constexpr auto stride = static_cast<GLsizei>(sizeof(SpectrogramParticle));
+    constexpr auto stride = static_cast<GLsizei>(sizeof(Particle));
     juce::gl::glEnableVertexAttribArray(1);
     juce::gl::glVertexAttribPointer(
-        1, 3, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(SpectrogramParticle, x))
+        1, 3, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(Particle, x))
     );
     juce::gl::glVertexAttribDivisor(1, 1);
     juce::gl::glEnableVertexAttribArray(2);
     juce::gl::glVertexAttribPointer(
-        2, 3, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(SpectrogramParticle, red))
+        2, 3, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(Particle, red))
     );
     juce::gl::glVertexAttribDivisor(2, 1);
     juce::gl::glEnableVertexAttribArray(3);
     juce::gl::glVertexAttribPointer(
-        3, 1, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(SpectrogramParticle, size))
+        3, 1, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(Particle, size))
     );
     juce::gl::glVertexAttribDivisor(3, 1);
     juce::gl::glEnableVertexAttribArray(4);
     juce::gl::glVertexAttribPointer(
-        4, 1, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(SpectrogramParticle, emphasis))
+        4, 1, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(Particle, emphasis))
     );
     juce::gl::glVertexAttribDivisor(4, 1);
     juce::gl::glEnableVertexAttribArray(HAZE_ATTRIBUTE);
     juce::gl::glVertexAttribPointer(
-        HAZE_ATTRIBUTE,
-        1,
-        juce::gl::GL_FLOAT,
-        juce::gl::GL_FALSE,
-        stride,
-        bufferOffset(offsetof(SpectrogramParticle, haze))
+        HAZE_ATTRIBUTE, 1, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, stride, bufferOffset(offsetof(Particle, haze))
     );
     juce::gl::glVertexAttribDivisor(HAZE_ATTRIBUTE, 1);
     juce::gl::glBindVertexArray(0);
@@ -350,14 +345,14 @@ void SpectrogramRenderer::newOpenGLContextCreated()
 }
 
 /// Frees every GL resource while the context is still current.
-void SpectrogramRenderer::openGLContextClosing()
+void ParticleRenderer::openGLContextClosing()
 {
     releaseResources();
 }
 
 /// Draws one frame: takes the pending work, fades the picture, adds the new particles, builds the glow,
 /// and composites the picture into the plot. JUCE paints the components the context covers over it afterwards.
-void SpectrogramRenderer::renderOpenGL()
+void ParticleRenderer::renderOpenGL()
 {
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 // The helper window drives context lifetime only. Explicit offscreen batches own every measured draw.
@@ -368,9 +363,9 @@ void SpectrogramRenderer::renderOpenGL()
 
 /// Runs the production passes on the current GL thread, returning true only after a composite was encoded.
 /// An explicit physical plot is used only by the offscreen benchmark, independent of native window geometry.
-bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juce::Rectangle<int>> physicalPlot)
+bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::Rectangle<int>> physicalPlot)
 {
-    SpectrogramPendingWork work;
+    ParticlePendingWork work;
     juce::Rectangle<int> plot;
     bool canRender = false;
     {
@@ -381,7 +376,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         work.mode = pending.mode;
         work.sizeScale = pending.sizeScale;
         plot = physicalPlot.value_or((work.plotInSurface * scale).getSmallestIntegerContainer());
-        canRender = ready && work.mode != SpectrogramRenderMode::hidden && !plot.isEmpty();
+        canRender = ready && work.mode != ParticleRenderMode::hidden && !plot.isEmpty();
         drawing.clear();
         if (canRender) {
             std::swap(drawing, pending.particles);
@@ -391,7 +386,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         }
     }
 
-    const auto background = juce::Colour(plugin_shared::activePalette().panel);
+    const auto background = juce::Colour(activePalette().panel);
     juce::gl::glDisable(juce::gl::GL_SCISSOR_TEST);
     juce::gl::glDisable(juce::gl::GL_DEPTH_TEST);
     juce::gl::glClearColor(background.getFloatRed(), background.getFloatGreen(), background.getFloatBlue(), 1.0F);
@@ -405,7 +400,7 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
     if (failedTargetSize == targetSize) {
         return false;
     }
-    const ScopedSpectrogramBindings bindings;
+    const ScopedParticleBindings bindings;
     const auto& viewport = bindings.viewport();
     if (!resizeTargets(targetSize.x, targetSize.y)) {
         // The programs and buffers stay, so another size can render without a new context.
@@ -425,8 +420,8 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
         juce::gl::glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
         juce::gl::glClear(juce::gl::GL_COLOR_BUFFER_BIT);
     }
-    const bool solid = work.mode == SpectrogramRenderMode::solid;
-    const bool drawingParticles = work.mode == SpectrogramRenderMode::particles || solid;
+    const bool solid = work.mode == ParticleRenderMode::solid;
+    const bool drawingParticles = work.mode == ParticleRenderMode::particles || solid;
     const float sizeScale = scale * work.sizeScale;
     juce::gl::glEnable(juce::gl::GL_BLEND);
     if (drawingParticles) {
@@ -448,34 +443,34 @@ bool SpectrogramRenderer::renderFrame(const float scale, const std::optional<juc
 
 /// Links the shaders and caches their locations, then initializes constants once for this context's programs.
 /// Returns false when a shader fails. No cached uniform survives a context's resource teardown.
-bool SpectrogramRenderer::createPrograms()
+bool ParticleRenderer::createPrograms()
 {
     const auto screenVertex
-        = juce::String::fromUTF8(ImageControlBinaryData::screen_vert, ImageControlBinaryData::screen_vertSize);
+        = juce::String::fromUTF8(PluginShadersData::screen_vert, PluginShadersData::screen_vertSize);
     particleProgram = buildProgram(
         openGLContext,
-        juce::String::fromUTF8(ImageControlBinaryData::particle_vert, ImageControlBinaryData::particle_vertSize),
-        juce::String::fromUTF8(ImageControlBinaryData::particle_frag, ImageControlBinaryData::particle_fragSize)
+        juce::String::fromUTF8(PluginShadersData::particle_vert, PluginShadersData::particle_vertSize),
+        juce::String::fromUTF8(PluginShadersData::particle_frag, PluginShadersData::particle_fragSize)
     );
     fadeProgram = buildProgram(
         openGLContext,
         screenVertex,
-        juce::String::fromUTF8(ImageControlBinaryData::fade_frag, ImageControlBinaryData::fade_fragSize)
+        juce::String::fromUTF8(PluginShadersData::fade_frag, PluginShadersData::fade_fragSize)
     );
     downsampleProgram = buildProgram(
         openGLContext,
         screenVertex,
-        juce::String::fromUTF8(ImageControlBinaryData::downsample_frag, ImageControlBinaryData::downsample_fragSize)
+        juce::String::fromUTF8(PluginShadersData::downsample_frag, PluginShadersData::downsample_fragSize)
     );
     upsampleProgram = buildProgram(
         openGLContext,
         screenVertex,
-        juce::String::fromUTF8(ImageControlBinaryData::upsample_frag, ImageControlBinaryData::upsample_fragSize)
+        juce::String::fromUTF8(PluginShadersData::upsample_frag, PluginShadersData::upsample_fragSize)
     );
     compositeProgram = buildProgram(
         openGLContext,
         screenVertex,
-        juce::String::fromUTF8(ImageControlBinaryData::composite_frag, ImageControlBinaryData::composite_fragSize)
+        juce::String::fromUTF8(PluginShadersData::composite_frag, PluginShadersData::composite_fragSize)
     );
     if (particleProgram == nullptr || fadeProgram == nullptr || downsampleProgram == nullptr
         || upsampleProgram == nullptr || compositeProgram == nullptr)
@@ -483,10 +478,10 @@ bool SpectrogramRenderer::createPrograms()
         return false;
     }
 
-    particleUniforms = std::make_unique<SpectrogramParticleUniforms>(*particleProgram);
-    downsampleUniforms = std::make_unique<SpectrogramDownsampleUniforms>(*downsampleProgram);
-    upsampleUniforms = std::make_unique<SpectrogramUpsampleUniforms>(*upsampleProgram);
-    compositeUniforms = std::make_unique<SpectrogramCompositeUniforms>(*compositeProgram);
+    particleUniforms = std::make_unique<ParticleUniforms>(*particleProgram);
+    downsampleUniforms = std::make_unique<ParticleDownsampleUniforms>(*downsampleProgram);
+    upsampleUniforms = std::make_unique<ParticleUpsampleUniforms>(*upsampleProgram);
+    compositeUniforms = std::make_unique<ParticleCompositeUniforms>(*compositeProgram);
 
     particleProgram->use();
     particleUniforms->reach.set(SPRITE_REACH_SIGMAS);
@@ -503,9 +498,8 @@ bool SpectrogramRenderer::createPrograms()
     compositeUniforms->field.set(2);
     compositeUniforms->fieldGain.set(SOLID_FIELD_GAIN);
     compositeUniforms->highlight.set(HIGHLIGHT_START, HIGHLIGHT_END, HIGHLIGHT_MIX);
-    compositeUniforms->layerLevels.set(
-        SOLID_LAYER_LEVELS[0], SOLID_LAYER_LEVELS[1], SOLID_LAYER_LEVELS[2], SOLID_LAYER_LEVELS[3]
-    );
+    const auto& layerLevels = rendererStyle.solidLayerLevels;
+    compositeUniforms->layerLevels.set(layerLevels[0], layerLevels[1], layerLevels[2], layerLevels[3]);
     compositeUniforms->layerAlphas.set(
         SOLID_LAYER_ALPHAS[0], SOLID_LAYER_ALPHAS[1], SOLID_LAYER_ALPHAS[2], SOLID_LAYER_ALPHAS[3]
     );
@@ -522,12 +516,12 @@ bool SpectrogramRenderer::createPrograms()
 /// Sizes the accumulation target to the plot in physical pixels and the glow chain to fractions of it.
 /// The accumulated picture is scaled into the new size, so resizing the window keeps what is shown.
 /// Returns false when a framebuffer cannot be created.
-bool SpectrogramRenderer::resizeTargets(const int width, const int height)
+bool ParticleRenderer::resizeTargets(const int width, const int height)
 {
     if (accumulation.width == width && accumulation.height == height) {
         return true;
     }
-    SpectrogramRenderTarget resized;
+    ParticleRenderTarget resized;
     if (!createRenderTarget(resized, width, height, accumulationFormat())) {
         releaseRenderTarget(resized);
         return false;
@@ -570,12 +564,12 @@ bool SpectrogramRenderer::resizeTargets(const int width, const int height)
 /// so the first level holds a wide, smooth blur of the particles.
 /// When solid, it copies the field level into the solid field between the two,
 /// so the layers have only that level's own blur.
-void SpectrogramRenderer::drawBloom(const bool solid)
+void ParticleRenderer::drawBloom(const bool solid)
 {
     juce::gl::glBindVertexArray(screenVertexArray);
     juce::gl::glDisable(juce::gl::GL_BLEND);
     downsampleProgram->use();
-    const SpectrogramRenderTarget* source = &accumulation;
+    const ParticleRenderTarget* source = &accumulation;
     for (const auto& level : bloomLevels) {
         bindRenderTarget(level);
         bindRenderTexture(*source);
@@ -620,7 +614,7 @@ void SpectrogramRenderer::drawBloom(const bool solid)
 /// Tone maps the accumulated picture and its glow into the plot, over the plot background,
 /// as particles or, when solid, as stacked layers with outlines under the strongest particles.
 /// An exposure of 0 draws only the background.
-void SpectrogramRenderer::drawComposite(
+void ParticleRenderer::drawComposite(
     const juce::Rectangle<int> plotViewport,
     const float exposure,
     const bool solid,
@@ -641,10 +635,10 @@ void SpectrogramRenderer::drawComposite(
     compositeUniforms->plotSize.set(
         static_cast<float>(plotViewport.getWidth()), static_cast<float>(plotViewport.getHeight())
     );
-    compositeUniforms->cornerRadius.set(SPECTROGRAM_PLOT_CORNER_RADIUS * scale);
+    compositeUniforms->cornerRadius.set(rendererStyle.plotCornerRadius * scale);
     compositeUniforms->exposure.set(exposure);
     // The glow chain adds up one blurred copy per level, so its strength is shared between them.
-    constexpr float glowPerLevel {GLOW_STRENGTH / static_cast<float>(SPECTROGRAM_BLOOM_LEVEL_COUNT)};
+    constexpr float glowPerLevel {GLOW_STRENGTH / static_cast<float>(PARTICLE_BLOOM_LEVEL_COUNT)};
     compositeUniforms->glowStrength.set(solid ? glowPerLevel * SOLID_GLOW_SHARE : glowPerLevel);
     compositeUniforms->solid.set(solid ? 1.0F : 0.0F);
     compositeUniforms->fieldSize.set(static_cast<float>(field.width), static_cast<float>(field.height));
@@ -654,12 +648,12 @@ void SpectrogramRenderer::drawComposite(
 
 /// Adds this frame's particles to the accumulated picture as sprites with additive blending.
 /// Their sizes are in logical pixels times the display scale, so they look the same on every display.
-void SpectrogramRenderer::drawParticles(const float scale)
+void ParticleRenderer::drawParticles(const float scale)
 {
     if (drawing.empty()) {
         return;
     }
-    const auto bytes = static_cast<GLsizeiptr>(drawing.size() * sizeof(SpectrogramParticle));
+    const auto bytes = static_cast<GLsizeiptr>(drawing.size() * sizeof(Particle));
     juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, instanceBuffer);
     // Orphaning the buffer lets the driver hand out fresh memory instead of waiting for the previous frame.
     juce::gl::glBufferData(juce::gl::GL_ARRAY_BUFFER, bytes, nullptr, juce::gl::GL_STREAM_DRAW);
@@ -679,7 +673,7 @@ void SpectrogramRenderer::drawParticles(const float scale)
 }
 
 /// Fades the accumulated picture by the time that passed, with the persistence as time constant.
-void SpectrogramRenderer::fade(const double seconds, const double persistenceSeconds)
+void ParticleRenderer::fade(const double seconds, const double persistenceSeconds)
 {
     if (seconds <= 0.0) {
         return;
@@ -695,7 +689,7 @@ void SpectrogramRenderer::fade(const double seconds, const double persistenceSec
 
 /// Starts a delayed GPU query without reusing a query whose result is still pending.
 /// Release builds execute this only in the isolated renderer benchmark with timing explicitly enabled.
-void SpectrogramRenderer::measureGpuTimeBegin()
+void ParticleRenderer::measureGpuTimeBegin()
 {
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
@@ -729,7 +723,7 @@ void SpectrogramRenderer::measureGpuTimeBegin()
 }
 
 /// Ends only a query that began successfully. Unavailable queries never force a synchronous result read.
-void SpectrogramRenderer::measureGpuTimeEnd()
+void ParticleRenderer::measureGpuTimeEnd()
 {
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
     if (timerQueryActive) {
@@ -743,7 +737,7 @@ void SpectrogramRenderer::measureGpuTimeEnd()
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 /// Reads real driver identity on the owning GL thread, never substituting invented adapter information.
-SpectrogramBenchmarkDevice SpectrogramRenderer::benchmarkDevice()
+ParticleBenchmarkDevice ParticleRenderer::benchmarkDevice()
 {
     const auto read = [](const GLenum name) {
         const auto* value = juce::gl::glGetString(name);
@@ -765,7 +759,7 @@ SpectrogramBenchmarkDevice SpectrogramRenderer::benchmarkDevice()
 
 /// Allocates an explicit RGBA8 composite target and production intermediate targets before measurement.
 /// Called on the current JUCE GL thread, with no component access or native window-size assumptions.
-bool SpectrogramRenderer::prepareBenchmark(
+bool ParticleRenderer::prepareBenchmark(
     const int physicalWidth,
     const int physicalHeight,
     const float scale,
@@ -775,7 +769,7 @@ bool SpectrogramRenderer::prepareBenchmark(
     if (!ready || physicalWidth <= 0 || physicalHeight <= 0 || !std::isfinite(scale) || scale <= 0.0F) {
         return false;
     }
-    const ScopedSpectrogramBindings bindings;
+    const ScopedParticleBindings bindings;
     if (!finishBenchmarkBatch()) {
         return false;
     }
@@ -795,12 +789,12 @@ bool SpectrogramRenderer::prepareBenchmark(
 }
 
 /// Encodes exactly one production frame into the explicit offscreen target, never swapping the native surface.
-bool SpectrogramRenderer::drawBenchmarkFrame()
+bool ParticleRenderer::drawBenchmarkFrame()
 {
     if (!ready || benchmarkOutput.framebuffer == 0) {
         return false;
     }
-    const ScopedSpectrogramBindings bindings;
+    const ScopedParticleBindings bindings;
     bindRenderTarget(benchmarkOutput);
     const bool encoded
         = renderFrame(benchmarkScale, juce::Rectangle<int>(0, 0, benchmarkOutput.width, benchmarkOutput.height));
@@ -812,7 +806,7 @@ bool SpectrogramRenderer::drawBenchmarkFrame()
 
 /// Waits for one bounded batch fence, not individual frames, and drains only available elapsed-time queries.
 /// Throughput includes this completion wait. A failed or timed-out fence fails the benchmark.
-bool SpectrogramRenderer::finishBenchmarkBatch()
+bool ParticleRenderer::finishBenchmarkBatch()
 {
     const auto releaseFence = [](GLsync sync) { juce::gl::glDeleteSync(sync); };
     const std::unique_ptr<std::remove_pointer_t<GLsync>, decltype(releaseFence)> fence(
@@ -858,7 +852,7 @@ bool SpectrogramRenderer::finishBenchmarkBatch()
 }
 
 /// Transfers resolved samples to the harness outside the per-frame CPU timing interval, on the GL thread.
-std::vector<SpectrogramBenchmarkGpuSample> SpectrogramRenderer::takeBenchmarkGpuSamples()
+std::vector<ParticleBenchmarkGpuSample> ParticleRenderer::takeBenchmarkGpuSamples()
 {
     auto samples = std::move(benchmarkGpuSamples);
     benchmarkGpuSamples.clear();
@@ -869,7 +863,7 @@ std::vector<SpectrogramBenchmarkGpuSample> SpectrogramRenderer::takeBenchmarkGpu
 
 /// Frees cached uniforms before their programs, then buffers, vertex arrays, render targets and timer queries.
 /// Only called on the OpenGL thread with the owning context current. Invalidates the reported GPU time as well.
-void SpectrogramRenderer::releaseResources()
+void ParticleRenderer::releaseResources()
 {
     particleUniforms.reset();
     downsampleUniforms.reset();
@@ -915,7 +909,7 @@ void SpectrogramRenderer::releaseResources()
 
 /// Frees the accumulation target, the glow chain, and the solid field on the GL thread with the context current.
 /// The next frame creates them again at the plot size.
-void SpectrogramRenderer::releaseTargets()
+void ParticleRenderer::releaseTargets()
 {
     releaseRenderTarget(accumulation);
     for (auto& level : bloomLevels) {
@@ -927,7 +921,7 @@ void SpectrogramRenderer::releaseTargets()
 /// Returns whether a context can run the renderer: desktop OpenGL 3.3 or newer with shaders
 /// and every entry point the renderer calls.
 /// Kept free of GL calls, so the decision can be tested without a context.
-bool supportsSpectrogramRendering(const SpectrogramContextCapabilities& capabilities)
+bool supportsParticleRendering(const ParticleContextCapabilities& capabilities)
 {
     constexpr int requiredMajor {3};
     constexpr int requiredMinor {3};
@@ -936,4 +930,4 @@ bool supportsSpectrogramRendering(const SpectrogramContextCapabilities& capabili
     return capabilities.desktopOpenGL && capabilities.shadersAvailable && versionSupported
         && capabilities.requiredFunctionsLoaded;
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

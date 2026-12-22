@@ -1,14 +1,17 @@
-/// Declares SpectrogramRenderer, which draws the spatial spectrogram's particles on the GPU with OpenGL.
-/// The analysis worker builds the particles on its own thread, the editor sets the fade
+/// Declares ParticleRenderer, which draws a fading, glowing picture of particles on the GPU with OpenGL,
+/// and ParticleRendererStyle, what a plugin chooses about its look.
+/// A producer submits the particles on its own thread, the editor sets the fade
 /// and the plot on the message thread, and the renderer draws on JUCE's OpenGL thread,
 /// under the editor's components, which JUCE paints over the GL picture.
-/// Only this class knows OpenGL, so another GPU backend can replace it without touching the view or the worker.
+/// Only the renderer and its render targets know OpenGL,
+/// so another GPU backend can replace them without touching a view or a producer.
 
 #pragma once
 
-#include "Parameters.h"
-#include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRendererTargets.h"
+#include "shared/ParameterSupport.h"
+#include "shared/ui/gl/Particle.h"
+#include "shared/ui/gl/ParticleRendererTargets.h"
+#include "shared/ui/PluginLookAndFeel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>
@@ -23,30 +26,32 @@
 #include <span>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace test
 {
-struct SpectrogramRendererTestAccess;
+struct ParticleRendererTestAccess;
 }
 
-/// Number of downsampled textures in the spectrogram's glow chain.
-constexpr std::size_t SPECTROGRAM_BLOOM_LEVEL_COUNT {5};
+/// Number of translucent layers the solid mode stacks.
+constexpr std::size_t PARTICLE_SOLID_LAYER_COUNT {4};
+/// Number of downsampled textures in the glow chain.
+constexpr std::size_t PARTICLE_BLOOM_LEVEL_COUNT {5};
 /// Most particles kept waiting for the OpenGL thread.
 /// Overflow drops the waiting batches, and an oversized batch retains only its newest particles.
-constexpr std::size_t SPECTROGRAM_MAX_PENDING_PARTICLES {1'000'000};
+constexpr std::size_t MAX_PENDING_PARTICLES {1'000'000};
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
 /// Delayed query storage. The benchmark holds a bounded batch while the editor retains its short debug ring.
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
-constexpr std::size_t SPECTROGRAM_TIMER_QUERY_COUNT {32};
+constexpr std::size_t PARTICLE_TIMER_QUERY_COUNT {32};
 #else
-constexpr std::size_t SPECTROGRAM_TIMER_QUERY_COUNT {4};
+constexpr std::size_t PARTICLE_TIMER_QUERY_COUNT {4};
 #endif
 #endif
 
 /// Cached locations for the particle program, valid only for that linked program and its context.
-struct SpectrogramParticleUniforms {
-    explicit SpectrogramParticleUniforms(const juce::OpenGLShaderProgram& program);
+struct ParticleUniforms {
+    explicit ParticleUniforms(const juce::OpenGLShaderProgram& program);
 
     /// Core spread in physical pixels, updated for the display scale.
     juce::OpenGLShaderProgram::Uniform coreSigma;
@@ -65,8 +70,8 @@ struct SpectrogramParticleUniforms {
 };
 
 /// Cached locations for a downsampling pass, valid only for its linked program and context.
-struct SpectrogramDownsampleUniforms {
-    explicit SpectrogramDownsampleUniforms(const juce::OpenGLShaderProgram& program);
+struct ParticleDownsampleUniforms {
+    explicit ParticleDownsampleUniforms(const juce::OpenGLShaderProgram& program);
 
     /// Constant texture unit for the source image.
     juce::OpenGLShaderProgram::Uniform source;
@@ -75,8 +80,8 @@ struct SpectrogramDownsampleUniforms {
 };
 
 /// Cached locations for an upsampling pass, valid only for its linked program and context.
-struct SpectrogramUpsampleUniforms {
-    explicit SpectrogramUpsampleUniforms(const juce::OpenGLShaderProgram& program);
+struct ParticleUpsampleUniforms {
+    explicit ParticleUpsampleUniforms(const juce::OpenGLShaderProgram& program);
 
     /// Constant filter spread in source texels.
     juce::OpenGLShaderProgram::Uniform radius;
@@ -87,8 +92,8 @@ struct SpectrogramUpsampleUniforms {
 };
 
 /// Cached locations for the composite program, valid only for that linked program and context.
-struct SpectrogramCompositeUniforms {
-    explicit SpectrogramCompositeUniforms(const juce::OpenGLShaderProgram& program);
+struct ParticleCompositeUniforms {
+    explicit ParticleCompositeUniforms(const juce::OpenGLShaderProgram& program);
 
     /// Constant texture unit for the accumulated particles.
     juce::OpenGLShaderProgram::Uniform accumulation;
@@ -132,20 +137,28 @@ struct SpectrogramCompositeUniforms {
     juce::OpenGLShaderProgram::Uniform outlineStrengths;
 };
 
+/// What a plugin chooses about the renderer's look, fixed for the renderer's lifetime.
+struct ParticleRendererStyle {
+    /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
+    std::array<float, PARTICLE_SOLID_LAYER_COUNT> solidLayerLevels {0.06F, 0.18F, 0.38F, 0.62F};
+    /// Corner radius of the plot in logical pixels.
+    float plotCornerRadius {corner_radius::PLOT};
+};
+
 /// What the renderer draws in the plot.
-enum class SpectrogramRenderMode : std::uint8_t {
+enum class ParticleRenderMode : std::uint8_t {
     /// The particles over the plot background.
     particles,
     /// The particles as stacked translucent layers with outlines, with the strongest content as bright traces on top.
     solid,
     /// Only the plot background, while rendering is bypassed.
     background,
-    /// Nothing, while the spectrogram is hidden.
+    /// Nothing, while the plot is hidden.
     hidden,
 };
 
 /// What a newly created OpenGL context offers, read on the GL thread before any renderer resource is created.
-struct SpectrogramContextCapabilities {
+struct ParticleContextCapabilities {
     /// Whether the context is desktop OpenGL rather than OpenGL ES.
     bool desktopOpenGL {false};
     /// Whether JUCE found a usable shading language on the context.
@@ -159,13 +172,13 @@ struct SpectrogramContextCapabilities {
 };
 
 /// The work submitted since the last frame, guarded by the renderer's pending-work mutex.
-struct SpectrogramPendingWork {
+struct ParticlePendingWork {
     /// Plot rectangle in logical coordinates of the component the context is attached to.
     juce::Rectangle<float> plotInSurface;
     /// Particle or background rendering selected by the editor.
-    SpectrogramRenderMode mode {SpectrogramRenderMode::hidden};
+    ParticleRenderMode mode {ParticleRenderMode::hidden};
     /// Bounded particles accumulated since the previous render.
-    std::vector<SpectrogramParticle> particles;
+    std::vector<Particle> particles;
     /// Accumulated elapsed fade time in seconds.
     double fadeSeconds {0.0};
     /// Time constant of the particle fade in seconds.
@@ -180,20 +193,20 @@ struct SpectrogramPendingWork {
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 /// Native device identity queried only while the benchmark's real context is current.
-struct SpectrogramBenchmarkDevice {
+struct ParticleBenchmarkDevice {
     juce::String gpu;
     juce::String vendor;
     juce::String driver;
 };
 
 /// One asynchronously resolved elapsed-time query, indexed within the benchmark phase.
-struct SpectrogramBenchmarkGpuSample {
+struct ParticleBenchmarkGpuSample {
     std::size_t frameIndex {0};
     double milliseconds {0.0};
 };
 #endif
 
-/// Draws the spectrogram particles with OpenGL.
+/// Draws particles with OpenGL.
 ///
 /// Every frame it fades the accumulated picture by the time that passed.
 /// It adds the new particles as instanced Gaussian sprites with additive blending.
@@ -204,23 +217,23 @@ struct SpectrogramBenchmarkGpuSample {
 /// Solid mode draws a smooth glow-chain level as stacked translucent layers with outlines.
 /// Only the strongest particles remain as bright traces on top.
 ///
-/// submitParticles runs on the analysis worker thread, submitFrame on the message thread,
+/// submitParticles runs on the producer's thread, submitFrame on the message thread,
 /// and the OpenGLRenderer callbacks on JUCE's OpenGL thread.
 /// They share only the pending work behind a mutex and a few atomics.
-class SpectrogramRenderer final : public juce::OpenGLRenderer
+class ParticleRenderer final : public juce::OpenGLRenderer
 {
 public:
-    explicit SpectrogramRenderer(juce::OpenGLContext& context);
+    explicit ParticleRenderer(juce::OpenGLContext& context, const ParticleRendererStyle& style = {});
 
-    ~SpectrogramRenderer() override;
+    ~ParticleRenderer() override;
 
-    SpectrogramRenderer(const SpectrogramRenderer&) = delete;
-    SpectrogramRenderer(SpectrogramRenderer&&) = delete;
-    SpectrogramRenderer& operator=(const SpectrogramRenderer&) = delete;
-    SpectrogramRenderer& operator=(SpectrogramRenderer&&) = delete;
+    ParticleRenderer(const ParticleRenderer&) = delete;
+    ParticleRenderer(ParticleRenderer&&) = delete;
+    ParticleRenderer& operator=(const ParticleRenderer&) = delete;
+    ParticleRenderer& operator=(ParticleRenderer&&) = delete;
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
-    [[nodiscard]] static SpectrogramBenchmarkDevice benchmarkDevice();
+    [[nodiscard]] static ParticleBenchmarkDevice benchmarkDevice();
 #endif
 
     [[nodiscard]] std::optional<double> gpuFrameMilliseconds() const;
@@ -232,13 +245,13 @@ public:
         double fadeSeconds,
         double persistenceSeconds,
         juce::Rectangle<float> plotInSurface,
-        SpectrogramRenderMode mode,
+        ParticleRenderMode mode,
         float sizeScale = 1.0F
     );
-    void submitParticles(std::span<const SpectrogramParticle> particles, bool clear);
+    void submitParticles(std::span<const Particle> particles, bool clear);
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
-    [[nodiscard]] std::vector<SpectrogramBenchmarkGpuSample> takeBenchmarkGpuSamples();
+    [[nodiscard]] std::vector<ParticleBenchmarkGpuSample> takeBenchmarkGpuSamples();
     [[nodiscard]] bool drawBenchmarkFrame();
     [[nodiscard]] bool finishBenchmarkBatch();
     [[nodiscard]] bool prepareBenchmark(int physicalWidth, int physicalHeight, float scale, bool gpuTiming);
@@ -249,7 +262,7 @@ public:
     void renderOpenGL() override;
 
 private:
-    friend struct test::SpectrogramRendererTestAccess;
+    friend struct test::ParticleRendererTestAccess;
 
     [[nodiscard]] bool createPrograms();
     [[nodiscard]] bool resizeTargets(int width, int height);
@@ -266,13 +279,15 @@ private:
 
     /// The context this renderer is attached to, owned by the editor.
     juce::OpenGLContext& openGLContext;
+    /// The look the owning plugin chose.
+    const ParticleRendererStyle rendererStyle;
 
     /// Guards pending.
     std::mutex pendingMutex;
-    /// Frame settings and analysis-worker particles submitted but not yet drawn.
-    SpectrogramPendingWork pending;
+    /// Frame settings and particles submitted but not yet drawn.
+    ParticlePendingWork pending;
     /// The particles being drawn this frame, swapped with the pending ones so their memory is reused.
-    std::vector<SpectrogramParticle> drawing;
+    std::vector<Particle> drawing;
 
     /// Draws the particles as Gaussian sprites.
     std::unique_ptr<juce::OpenGLShaderProgram> particleProgram;
@@ -288,13 +303,13 @@ private:
     // Cached uniforms follow their programs so they are destroyed first.
     // releaseResources clears both groups while their context is current.
     /// Linked locations for the particle shader.
-    std::unique_ptr<SpectrogramParticleUniforms> particleUniforms;
+    std::unique_ptr<ParticleUniforms> particleUniforms;
     /// Linked locations for glow downsampling.
-    std::unique_ptr<SpectrogramDownsampleUniforms> downsampleUniforms;
+    std::unique_ptr<ParticleDownsampleUniforms> downsampleUniforms;
     /// Linked locations for glow upsampling.
-    std::unique_ptr<SpectrogramUpsampleUniforms> upsampleUniforms;
+    std::unique_ptr<ParticleUpsampleUniforms> upsampleUniforms;
     /// Linked locations for the tone-mapped composite.
-    std::unique_ptr<SpectrogramCompositeUniforms> compositeUniforms;
+    std::unique_ptr<ParticleCompositeUniforms> compositeUniforms;
 
     /// Vertex array with the sprite corners and the particle instances.
     GLuint particleVertexArray {0};
@@ -306,20 +321,20 @@ private:
     GLuint instanceBuffer {0};
 
     /// The accumulated particles at the plot's physical size.
-    SpectrogramRenderTarget accumulation;
+    ParticleRenderTarget accumulation;
     /// The glow chain, each level half the size of the one before.
-    std::array<SpectrogramRenderTarget, SPECTROGRAM_BLOOM_LEVEL_COUNT> bloomLevels;
+    std::array<ParticleRenderTarget, PARTICLE_BLOOM_LEVEL_COUNT> bloomLevels;
     /// Density field of the solid layers, copied from one glow-chain level before adding its smaller levels.
-    SpectrogramRenderTarget solidField;
+    ParticleRenderTarget solidField;
     /// Physical plot size whose render targets could not be created, empty while none failed.
-    /// The renderer retries once the plot changes size, so a size that fits restores the spectrogram.
+    /// The renderer retries once the plot changes size, so a size that fits restores the picture.
     std::optional<juce::Point<int>> failedTargetSize;
 
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
     /// GPU timer queries in flight, read later only after availability is confirmed.
-    std::array<GLuint, SPECTROGRAM_TIMER_QUERY_COUNT> timerQueries {};
+    std::array<GLuint, PARTICLE_TIMER_QUERY_COUNT> timerQueries {};
     /// Whether each query still has an unread result.
-    std::array<bool, SPECTROGRAM_TIMER_QUERY_COUNT> pendingTimerQueries {};
+    std::array<bool, PARTICLE_TIMER_QUERY_COUNT> pendingTimerQueries {};
     /// Next timer query to start.
     std::size_t nextTimerQuery {0};
     /// Whether this frame successfully acquired a free timer query.
@@ -327,11 +342,11 @@ private:
 #endif
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
     /// Explicit offscreen composite target, owned and used only on the context's GL thread.
-    SpectrogramRenderTarget benchmarkOutput;
+    ParticleRenderTarget benchmarkOutput;
     /// Completed query values, consumed after a bounded batch completes.
-    std::vector<SpectrogramBenchmarkGpuSample> benchmarkGpuSamples;
+    std::vector<ParticleBenchmarkGpuSample> benchmarkGpuSamples;
     /// Original frame identity for each pending query.
-    std::array<std::size_t, SPECTROGRAM_TIMER_QUERY_COUNT> benchmarkQueryFrames {};
+    std::array<std::size_t, PARTICLE_TIMER_QUERY_COUNT> benchmarkQueryFrames {};
     /// Frame index within the current benchmark phase.
     std::size_t benchmarkFrameIndex {0};
     /// Physical-to-logical scale independent of the native helper window's display.
@@ -350,5 +365,5 @@ private:
     bool ready {false};
 };
 
-[[nodiscard]] bool supportsSpectrogramRendering(const SpectrogramContextCapabilities& capabilities);
-}  // namespace esgrove::image_control
+[[nodiscard]] bool supportsParticleRendering(const ParticleContextCapabilities& capabilities);
+}  // namespace esgrove::plugin_shared

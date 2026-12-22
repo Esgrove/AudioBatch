@@ -1,15 +1,15 @@
-/// Implements the render targets of SpectrogramRenderer and the scoped restoration of JUCE's OpenGL bindings.
+/// Implements the render targets of ParticleRenderer and the scoped restoration of JUCE's OpenGL bindings.
 
-#include "ui/SpectrogramRendererTargets.h"
+#include "shared/ui/gl/ParticleRendererTargets.h"
 
 #include <juce_opengl/juce_opengl.h>
 
 #include <array>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Captures only the framebuffers and viewport, avoiding per-frame queries for known cleanup bindings.
-ScopedSpectrogramBindings::ScopedSpectrogramBindings()
+ScopedParticleBindings::ScopedParticleBindings()
 {
     juce::gl::glGetIntegerv(juce::gl::GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebufferBinding);
     juce::gl::glGetIntegerv(juce::gl::GL_READ_FRAMEBUFFER_BINDING, &readFramebufferBinding);
@@ -17,7 +17,7 @@ ScopedSpectrogramBindings::ScopedSpectrogramBindings()
 }
 
 /// Restores the host target and clears renderer bindings even when resize fails before the normal draw path.
-ScopedSpectrogramBindings::~ScopedSpectrogramBindings()
+ScopedParticleBindings::~ScopedParticleBindings()
 {
     juce::gl::glBindFramebuffer(juce::gl::GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFramebufferBinding));
     juce::gl::glBindFramebuffer(juce::gl::GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFramebufferBinding));
@@ -33,19 +33,19 @@ ScopedSpectrogramBindings::~ScopedSpectrogramBindings()
 }
 
 /// Returns the caller's viewport for converting surface coordinates to the framebuffer's bottom-left origin.
-const std::array<GLint, 4>& ScopedSpectrogramBindings::viewport() const noexcept
+const std::array<GLint, 4>& ScopedParticleBindings::viewport() const noexcept
 {
     return savedViewport;
 }
 
 /// Returns the framebuffer into which JUCE expects this renderer to composite.
-GLuint ScopedSpectrogramBindings::drawFramebuffer() const noexcept
+GLuint ScopedParticleBindings::drawFramebuffer() const noexcept
 {
     return static_cast<GLuint>(drawFramebufferBinding);
 }
 
 /// Frees a render target's framebuffer and texture.
-void releaseRenderTarget(SpectrogramRenderTarget& target)
+void releaseRenderTarget(ParticleRenderTarget& target)
 {
     if (target.framebuffer != 0) {
         juce::gl::glDeleteFramebuffers(1, &target.framebuffer);
@@ -58,7 +58,7 @@ void releaseRenderTarget(SpectrogramRenderTarget& target)
 
 /// Creates a cleared float render target with linear filtering and clamped edges.
 /// Returns false when the framebuffer is not complete.
-bool createRenderTarget(SpectrogramRenderTarget& target, const int width, const int height, const GLint format)
+bool createRenderTarget(ParticleRenderTarget& target, const int width, const int height, const GLint format)
 {
     releaseRenderTarget(target);
     target.width = width;
@@ -100,16 +100,16 @@ bool createRenderTarget(SpectrogramRenderTarget& target, const int width, const 
 }
 
 /// Binds a render target for drawing, with a viewport over all of it.
-void bindRenderTarget(const SpectrogramRenderTarget& target)
+void bindRenderTarget(const ParticleRenderTarget& target)
 {
     juce::gl::glBindFramebuffer(juce::gl::GL_FRAMEBUFFER, target.framebuffer);
     juce::gl::glViewport(0, 0, target.width, target.height);
 }
 
 /// Binds a render target's texture to texture unit 0 for sampling.
-void bindRenderTexture(const SpectrogramRenderTarget& target, const GLenum unit)
+void bindRenderTexture(const ParticleRenderTarget& target, const GLenum unit)
 {
     juce::gl::glActiveTexture(unit);
     juce::gl::glBindTexture(juce::gl::GL_TEXTURE_2D, target.texture);
 }
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

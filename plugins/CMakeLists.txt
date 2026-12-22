@@ -265,6 +265,9 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/DesktopOverlay.h"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.cpp"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.h"
+    "${PLUGIN_SHARED_DIR}/ui/gl/Particle.h"
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleColours.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleColours.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.h"
     "${PLUGIN_SHARED_DIR}/ui/MeterRange.cpp"
@@ -293,8 +296,17 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
 
+# Shared code that needs juce_opengl, listed apart so that only a plugin that draws with OpenGL compiles and links it.
+set(PLUGIN_SHARED_GL_SOURCES
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.h"
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRendererTargets.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRendererTargets.h"
+)
+
 set(IMAGE_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
+    ${PLUGIN_SHARED_GL_SOURCES}
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditor.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorControls.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorLayout.cpp"
@@ -336,10 +348,6 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/SpatialSpectrogramView.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramParticles.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramParticles.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.h"
-    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
-    "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramWorker.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramWorker.h"
     "${IMAGE_CONTROL_DIR}/src/ui/RenderBenchmark.h"
@@ -450,19 +458,19 @@ juce_add_binary_data(
         "${CMAKE_CURRENT_SOURCE_DIR}/../assets/RobotoMono-SemiBold.ttf"
 )
 
-# The ImageControl editor embeds its GLSL sources.
+# The GLSL sources of the shared particle renderer, embedded in every target that compiles it.
 juce_add_binary_data(
-    ImageControlAssets
-    HEADER_NAME ImageControlBinaryData.h
-    NAMESPACE ImageControlBinaryData
+    PluginShaders
+    HEADER_NAME PluginShadersData.h
+    NAMESPACE PluginShadersData
     SOURCES
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/composite.frag"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/downsample.frag"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/fade.frag"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/particle.frag"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/particle.vert"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/screen.vert"
-        "${IMAGE_CONTROL_DIR}/src/ui/shaders/upsample.frag"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/composite.frag"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/downsample.frag"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/fade.frag"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.frag"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.vert"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/screen.vert"
+        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/upsample.frag"
 )
 
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
@@ -473,7 +481,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             juce::juce_audio_utils
             juce::juce_dsp
             juce::juce_opengl
-            ImageControlAssets
+            PluginShaders
             PluginFonts
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
@@ -814,14 +822,14 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ImageControlTests
         PRIVATE
             ImageControl
-            ImageControlAssets
+            PluginShaders
             GTest::gtest
             rapidcheck
             fmt::fmt
     )
     target_include_directories(ImageControlTests PRIVATE "${IMAGE_CONTROL_DIR}")
     target_compile_definitions(
-        ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${IMAGE_CONTROL_DIR}/src/ui/shaders"
+        ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${PLUGIN_SHARED_DIR}/ui/gl/shaders"
     )
     if(WIN32)
         # windows.h defines min and max macros that break std::min and std::max in the tests,
@@ -870,8 +878,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE
             "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
             "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-            "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
-            "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
+            ${PLUGIN_SHARED_GL_SOURCES}
             "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
             "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     )
@@ -893,7 +900,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             juce::juce_audio_processors
             juce::juce_gui_basics
             juce::juce_opengl
-            ImageControlAssets
+            PluginShaders
             fmt::fmt
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
@@ -911,8 +918,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     set_source_files_properties(
         "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-        "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRenderer.cpp"
-        "${IMAGE_CONTROL_DIR}/src/ui/SpectrogramRendererTargets.cpp"
+        ${PLUGIN_SHARED_GL_SOURCES}
         "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
         "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
         TARGET_DIRECTORY

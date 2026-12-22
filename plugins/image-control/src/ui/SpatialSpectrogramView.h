@@ -1,7 +1,7 @@
 /// Declares SpatialSpectrogramView, the horizontal spatial spectrogram of the ImageControl editor.
 /// Frequency runs left to right on a logarithmic axis
 /// and stereo position from full left at the top to full right at the bottom.
-/// The SpectrogramRenderer draws the particles on the GPU,
+/// The ParticleRenderer draws the particles on the GPU,
 /// and the view paints the grid, the bands, and the crossovers over them.
 /// The crossovers are vertical lines that can be dragged, a band can be dragged sideways to move it,
 /// and Left/Right moves the hovered boundary or band in frequency-relative steps, with Shift for fine adjustment,
