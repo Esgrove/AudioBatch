@@ -31,7 +31,7 @@ TEST(SpectrogramView, OverlayEqualityTracksEveryVisibleValue)
         EXPECT_EQ(changed, changed);
     };
     auto changed = original;
-    changed.positionCurve = StereoPositionCurve(13.0, 32.0);
+    changed.positionCurve = plugin_shared::StereoPositionCurve(13.0, 32.0);
     expectChanged(changed);
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         changed = original;
@@ -506,13 +506,13 @@ TEST(SpectrogramView, PositionCurveOverlayShowsAfterAChangeAndFades)
     SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
     view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
     // Opening the editor sets the saved curve, which does not show the overlay.
-    view.setPositionCurve(StereoPositionCurve());
+    view.setPositionCurve(plugin_shared::StereoPositionCurve());
     view.advance(0.1);
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.0F);
-    view.setPositionCurve(StereoPositionCurve());
+    view.setPositionCurve(plugin_shared::StereoPositionCurve());
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.0F);
 
-    view.setPositionCurve(StereoPositionCurve(10.0, 32.0));
+    view.setPositionCurve(plugin_shared::StereoPositionCurve(10.0, 32.0));
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 1.0F);
     for (int refresh = 0; refresh < 24; ++refresh) {
         view.advance(0.1);
@@ -525,7 +525,7 @@ TEST(SpectrogramView, PositionCurveOverlayShowsAfterAChangeAndFades)
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.0F);
 
     // Another change shows it again in full, and painting it works at any opacity.
-    view.setPositionCurve(StereoPositionCurve(10.0, 40.0));
+    view.setPositionCurve(plugin_shared::StereoPositionCurve(10.0, 40.0));
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 1.0F);
     const juce::Image canvas(juce::Image::ARGB, VIEW_WIDTH, VIEW_HEIGHT, true);
     juce::Graphics graphics(canvas);

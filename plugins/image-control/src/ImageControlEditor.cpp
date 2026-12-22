@@ -9,9 +9,10 @@
 
 #include "ImageControlEditor.h"
 
-#include "analysis/SpatialAnalyzer.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -466,7 +467,8 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
             [](const double first, const double second) { return juce::approximatelyEqual(first, second); }
         ))
     {
-        analysisSettings.positionCurve = StereoPositionCurve(positionSettings.front(), positionSettings.back());
+        analysisSettings.positionCurve
+            = plugin_shared::StereoPositionCurve(positionSettings.front(), positionSettings.back());
         shownPositionSettings = positionSettings;
         spectrogram.setPositionCurve(analysisSettings.positionCurve);
     }
@@ -496,7 +498,7 @@ void ImageControlEditor::applyViewSettings()
     updateDisplayDisclosures();
     updateCorrelationMonitoring();
     const double sampleRate = imageControlProcessor.getSampleRate();
-    const double effectiveSampleRate = sampleRate > 0.0 ? sampleRate : ANALYZER_DEFAULT_SAMPLE_RATE;
+    const double effectiveSampleRate = sampleRate > 0.0 ? sampleRate : plugin_shared::ANALYZER_DEFAULT_SAMPLE_RATE;
     const auto& parameters = imageControlProcessor.getParameters();
     const auto phase = plugin_shared::phaseModeFromValue(parameters.getRawParameterValue(PHASE_ID)->load());
     spectrogram.setBandResponseSettings({

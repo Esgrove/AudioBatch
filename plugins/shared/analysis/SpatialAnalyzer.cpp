@@ -1,13 +1,13 @@
-/// Implements SpatialAnalyzer: the tier layout, the ring of recent samples, the packed transform of both channels,
-/// the zero-padded Hann-windowed transforms, and the per-bin position, level, and coherence.
+/// Implements SpatialAnalyzer: the tiers, the ring of recent samples, the packed transform of both channels,
+/// the zero-padded Hann-windowed transforms, and the per-bin position, balance, level, and coherence.
 
-#include "analysis/SpatialAnalyzer.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 
-#include "Parameters.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/dsp/CrossoverDesign.h"
+#include "shared/ParameterSupport.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -17,45 +17,14 @@
 #include <utility>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
-/// The window order, frequency range, and hop of one tier at sample rates up to 48 kHz.
-struct TierLayout {
-    int windowOrder {0};
-    double minFrequency {0.0};
-    double maxFrequency {0.0};
-    std::size_t hop {0};
-};
-
-/// The tiers from the lowest frequencies to the highest.
-/// The 32768-sample window resolves the bass with a 1.46 Hz native bin width at 48 kHz.
-/// Zero padding samples its spectrum every 0.73 Hz without increasing the window's resolving power.
-/// The 1024-sample window keeps the high frequencies within about 20 ms.
-/// Up to 640 Hz each tier covers one octave and starts where its window length times the frequency is the same,
-/// so a sine spreads over about the same share of an octave at every tier boundary
-/// instead of widening several times where a much shorter window takes over.
-/// The long windows run less often, since their content changes slowly anyway.
-constexpr std::array<TierLayout, ANALYSIS_TIER_COUNT> TIER_LAYOUTS {
-    TierLayout {.windowOrder = 15, .minFrequency = 0.0, .maxFrequency = 80.0, .hop = 2048},
-    TierLayout {.windowOrder = 14, .minFrequency = 80.0, .maxFrequency = 160.0, .hop = 1024},
-    TierLayout {.windowOrder = 13, .minFrequency = 160.0, .maxFrequency = 320.0, .hop = 512},
-    TierLayout {.windowOrder = 12, .minFrequency = 320.0, .maxFrequency = 640.0, .hop = 512},
-    TierLayout {.windowOrder = 11, .minFrequency = 640.0, .maxFrequency = 4000.0, .hop = 512},
-    TierLayout {.windowOrder = 10, .minFrequency = 4000.0, .maxFrequency = 1.0e9, .hop = 512},
-};
 /// Sample rate up to which the tier layouts apply. Each doubling above it doubles the windows and hops.
 constexpr double TIER_REFERENCE_SAMPLE_RATE {48'000.0};
 /// Bins whose normalized level is below this, about −120 dB, are not reported.
 constexpr float SILENCE_LEVEL {1.0e-12F};
-/// Share of the way to the edge where the stereo position curve draws its midpoint.
-constexpr double CURVE_MIDPOINT_POSITION {0.5};
-/// Share of the way to the edge where the stereo position curve draws its edge setting.
-/// Just below 1, so the curve can reach it with a finite level difference.
-constexpr double CURVE_EDGE_POSITION {0.99};
-/// Decibels per decade of an amplitude ratio.
-constexpr float DECIBELS_PER_AMPLITUDE_DECADE {20.0F};
 /// Weight of the spectrum two bins to each side of a bin in the periodic Hann window,
 /// applied to a transform zero padded to twice the window length: H[k] = X[k] / 2 − (X[k − 2] + X[k + 2]) / 4.
 constexpr float HANN_SIDE_WEIGHT {0.25F};
@@ -111,75 +80,13 @@ std::complex<float> divideByTwoI(const std::complex<float> value)
 }
 }  // namespace
 
-/// Creates an analyzer for 48 kHz audio with the default stereo position curve.
-SpatialAnalyzer::SpatialAnalyzer()
+/// Creates an analyzer with a tier per layout, given from the lowest frequencies to the highest,
+/// for 48 kHz audio with the default stereo position curve. Copies the layouts, of which there is at least one.
+SpatialAnalyzer::SpatialAnalyzer(const std::span<const TierLayout> tierLayouts) :
+    layouts(tierLayouts.begin(), tierLayouts.end())
 {
+    jassert(!layouts.empty());
     prepare(ANALYZER_DEFAULT_SAMPLE_RATE);
-}
-
-/// Creates the curve of the default pan midpoint and edge.
-StereoPositionCurve::StereoPositionCurve() : StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB, DEFAULT_PAN_EDGE_DB) {}
-
-/// Creates the curve that draws the midpoint setting half way to the edge, and the edge setting 99% of the way there.
-/// Both are clamped to their setting ranges, and the edge to at least MIN_PAN_CURVE_GAP_DB above the midpoint.
-/// From tanh((m / s)^p) = 1/2 and tanh((e / s)^p) = 0.99 follow
-/// p = ln(atanh(0.99) / atanh(1/2)) / ln(e / m) and s = m / atanh(1/2)^(1/p).
-StereoPositionCurve::StereoPositionCurve(const double midpointSetting, const double edgeSetting)
-{
-    const double midpoint = std::clamp(midpointSetting, MIN_PAN_MIDPOINT_DB, MAX_PAN_MIDPOINT_DB);
-    const double edge
-        = std::clamp(edgeSetting, std::max(MIN_PAN_EDGE_DB, midpoint + MIN_PAN_CURVE_GAP_DB), MAX_PAN_EDGE_DB);
-    const double midpointArgument = std::atanh(CURVE_MIDPOINT_POSITION);
-    const double curveExponent
-        = std::log(std::atanh(CURVE_EDGE_POSITION) / midpointArgument) / std::log(edge / midpoint);
-    midpointDecibels = static_cast<float>(midpoint);
-    edgeDecibels = static_cast<float>(edge);
-    exponent = static_cast<float>(curveExponent);
-    scaleDecibels = static_cast<float>(midpoint / std::pow(midpointArgument, 1.0 / curveExponent));
-}
-
-/// Compares the curve settings and their derived coefficients within floating-point rounding precision.
-bool StereoPositionCurve::operator==(const StereoPositionCurve& other) const
-{
-    return juce::approximatelyEqual(edgeDecibels, other.edgeDecibels)
-        && juce::approximatelyEqual(exponent, other.exponent)
-        && juce::approximatelyEqual(midpointDecibels, other.midpointDecibels)
-        && juce::approximatelyEqual(scaleDecibels, other.scaleDecibels);
-}
-
-/// Returns the level difference drawn 99% of the way to the edge, in dB.
-float StereoPositionCurve::edge() const noexcept
-{
-    return edgeDecibels;
-}
-
-/// Returns the level difference drawn half way to the edge, in dB.
-float StereoPositionCurve::midpoint() const noexcept
-{
-    return midpointDecibels;
-}
-
-/// Returns the share of the way from the centre to the edge, from 0 to 1,
-/// where a level difference between the channels in dB is drawn. The sign of the difference is ignored.
-float StereoPositionCurve::position(const float differenceDecibels) const
-{
-    return std::tanh(std::pow(std::abs(differenceDecibels) / scaleDecibels, exponent));
-}
-
-/// Returns the stereo position of a bin from its channel magnitudes:
-/// the level difference in dB through the curve, towards the louder channel.
-/// Content in only one channel sits at that channel's edge, and silence in the centre.
-float positionFromMagnitudes(const float leftMagnitude, const float rightMagnitude, const StereoPositionCurve& curve)
-{
-    if (rightMagnitude <= 0.0F) {
-        return leftMagnitude > 0.0F ? 1.0F : 0.0F;
-    }
-    if (leftMagnitude <= 0.0F) {
-        return -1.0F;
-    }
-    const float difference = DECIBELS_PER_AMPLITUDE_DECADE * std::log10(leftMagnitude / rightMagnitude);
-    const float share = curve.position(difference);
-    return difference < 0.0F ? -share : share;
 }
 
 /// Forgets the recent samples, as if the input had been silent.
@@ -199,11 +106,11 @@ void SpatialAnalyzer::clear()
 void SpatialAnalyzer::prepare(const double newSampleRate)
 {
     sampleRate = newSampleRate;
-    const int doublings = plugin_shared::sampleRateDoublings(sampleRate, TIER_REFERENCE_SAMPLE_RATE);
+    const int doublings = sampleRateDoublings(sampleRate, TIER_REFERENCE_SAMPLE_RATE);
     tiers.clear();
     std::size_t longestWindow = 0;
     std::size_t mostPoints = 0;
-    for (const auto& layout : TIER_LAYOUTS) {
+    for (const auto& layout : layouts) {
         tiers.push_back(makeTier(layout, doublings));
         longestWindow = std::max(longestWindow, tiers.back().windowLength);
         mostPoints = std::max(mostPoints, tiers.back().windowLength);
@@ -304,7 +211,7 @@ void SpatialAnalyzer::setPositionCurve(const StereoPositionCurve& curve)
 /// Each bin is reassigned to the frequency its energy comes from, f − fs/2π · Im(D · conj(H)) / |H|²,
 /// summed over both channels, and keeps its own frequency when that lies outside the window's main lobe.
 ///
-/// The stereo position and coherence are measured over the bins within POSITION_SMOOTHING_OCTAVES,
+/// The stereo position, balance, and coherence are measured over the bins within POSITION_SMOOTHING_OCTAVES,
 /// which draws decorrelated content at its average position, while the level is the bin's own.
 void SpatialAnalyzer::analyzeTier(AnalysisTier& tier, const SpectralFrameInfo& frame)
 {
@@ -422,6 +329,9 @@ void SpatialAnalyzer::appendSpectralPoints(
             continue;
         }
         const float position = positionFromMagnitudes(std::sqrt(leftPower), std::sqrt(rightPower), positionCurve);
+        // The bin's own power is above SILENCE_LEVEL, so the sum is positive,
+        // and the product would overflow before the sum does.
+        const float balance = (leftPower - rightPower) / (leftPower + rightPower);
         const float coherence = powerProduct > 0.0F ? crossPower / std::sqrt(powerProduct) : 1.0F;
         if (!std::isfinite(position) || !std::isfinite(coherence)) {
             continue;
@@ -431,10 +341,11 @@ void SpatialAnalyzer::appendSpectralPoints(
             .reassignedFrequency = reassignedFrequencies[index],
             .spacing = static_cast<float>(binWidth),
             .position = position,
+            .balance = balance,
             .level = level,
             .coherence = std::clamp(coherence, -1.0F, 1.0F),
         });
     }
 }
 
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

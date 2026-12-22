@@ -3,8 +3,9 @@
 
 #pragma once
 
-#include "analysis/SpatialAnalyzer.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -31,10 +32,10 @@ struct ImageControlEditorTestAccess;
 /// The analysis settings the editor hands to the worker on every display refresh.
 struct SpectrogramAnalysisSettings {
     /// Maps the level difference between the channels to the stereo position.
-    StereoPositionCurve positionCurve;
+    plugin_shared::StereoPositionCurve positionCurve;
     /// Editor-observed sample rate in Hz, used to invalidate queued audio on settings changes.
     /// The FIFO's source-rate metadata determines how the worker prepares its analyzer.
-    double sampleRate {ANALYZER_DEFAULT_SAMPLE_RATE};
+    double sampleRate {plugin_shared::ANALYZER_DEFAULT_SAMPLE_RATE};
     /// Time constant of the particle fade, in seconds, which scales the particle weight.
     double persistenceSeconds {DEFAULT_PERSISTENCE_SECONDS};
     /// Contrast of the level curve, from 0 for linear in dB to 1 for the steepest S-curve.
@@ -89,7 +90,7 @@ private:
     plugin_shared::ParticleRenderer& spectrogramRenderer;
 
     /// Analyzes the queued audio. Used only on the worker thread.
-    SpatialAnalyzer analyzer;
+    plugin_shared::SpatialAnalyzer analyzer {plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS};
     /// Turns the analyzed frames into particles. Used only on the worker thread.
     SpectrogramParticleBuilder particleBuilder;
     /// Scratch buffer the left channel of the ring is drained into.

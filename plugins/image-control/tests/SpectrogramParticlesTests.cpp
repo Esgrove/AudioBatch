@@ -1,8 +1,8 @@
 /// Tests SpectrogramParticleBuilder's geometry, brightness, size, auto-scale timing,
 /// invalid-input handling, and frequency and phase colour palettes.
 
-#include "analysis/SpatialAnalyzer.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 #include "ui/SpectrogramParticles.h"
 #include <initializer_list>
 
@@ -28,7 +28,7 @@ struct PhaseColourCase {
 };
 
 /// Returns an analyzed point at a frequency, a stereo position, and a level.
-SpectralPoint point(const float frequency, const float position, const float level)
+plugin_shared::SpectralPoint point(const float frequency, const float position, const float level)
 {
     return {
         .frequency = frequency,
@@ -118,7 +118,7 @@ TEST(SpectrogramParticles, TiltShowsContentFallingThreeDecibelsPerOctaveEvenly)
 {
     // Music falls by about 3 dB per octave, which the tilt evens out, so the highs are as bright as the bass.
     SpectrogramParticleBuilder builder;
-    std::vector<SpectralPoint> points;
+    std::vector<plugin_shared::SpectralPoint> points;
     for (const float frequency : {50.0F, 200.0F, 1000.0F, 4000.0F, 10'000.0F}) {
         const float decibels = -20.0F - 3.0F * std::log2(frequency / 1000.0F);
         points.push_back(point(frequency, 0.0F, levelFromDecibels(decibels)));
@@ -241,12 +241,17 @@ TEST(SpectrogramParticles, SharedReleaseUsesAudioTimeOnceAcrossInterleavedTiers)
     SpectrogramParticleBuilder builder;
     const std::array loud {point(1000.0F, 0.0F, 1.0F)};
     const auto frame = [](const std::size_t tier, const double end, const bool last) {
-        return SpectralFrameInfo {.tierIndex = tier, .frameSeconds = 0.01, .endSeconds = end, .lastAtTime = last};
+        return plugin_shared::SpectralFrameInfo {
+            .tierIndex = tier,
+            .frameSeconds = 0.01,
+            .endSeconds = end,
+            .lastAtTime = last,
+        };
     };
     builder.addFrame(loud, frame(0, 0.0, true));
     // A quieter replacement releases the retained loud tier. All other tiers also report silence.
-    for (std::size_t tier = 0; tier < ANALYSIS_TIER_COUNT; ++tier) {
-        builder.addFrame({}, frame(tier, 0.0, tier + 1 == ANALYSIS_TIER_COUNT));
+    for (std::size_t tier = 0; tier < plugin_shared::ANALYSIS_TIER_COUNT; ++tier) {
+        builder.addFrame({}, frame(tier, 0.0, tier + 1 == plugin_shared::ANALYSIS_TIER_COUNT));
     }
     for (int step = 1; step <= 100; ++step) {
         const double end = static_cast<double>(step) * 0.01;
@@ -260,12 +265,14 @@ TEST(SpectrogramParticles, LoudTierPeakIsRetainedBetweenItsDeadlines)
 {
     SpectrogramParticleBuilder builder;
     const std::array loud {point(1000.0F, 0.0F, 1.0F)};
-    builder.addFrame(loud, SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04});
+    builder.addFrame(loud, plugin_shared::SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04});
     for (int step = 5; step <= 20; ++step) {
-        builder.addFrame({}, SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = step * 0.01});
+        builder.addFrame(
+            {}, plugin_shared::SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = step * 0.01}
+        );
         EXPECT_FLOAT_EQ(builder.referenceLevel(), 0.0F);
     }
-    builder.addFrame({}, SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.24});
+    builder.addFrame({}, plugin_shared::SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.24});
     EXPECT_NEAR(builder.referenceLevel(), -0.48F, 1.0e-5F);
 }
 
@@ -275,15 +282,21 @@ TEST(SpectrogramParticles, SimultaneousTierFramesShareOneReferenceRegardlessOfOr
     const std::array loud {point(1000.0F, 0.0F, 1.0F)};
     SpectrogramParticleBuilder quietFirst;
     quietFirst.addFrame(
-        quiet, SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04, .lastAtTime = false}
+        quiet,
+        plugin_shared::SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04, .lastAtTime = false}
     );
     EXPECT_TRUE(quietFirst.particles().empty());
-    quietFirst.addFrame(loud, SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04});
+    quietFirst.addFrame(
+        loud, plugin_shared::SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04}
+    );
     SpectrogramParticleBuilder loudFirst;
     loudFirst.addFrame(
-        loud, SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04, .lastAtTime = false}
+        loud,
+        plugin_shared::SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04, .lastAtTime = false}
     );
-    loudFirst.addFrame(quiet, SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04});
+    loudFirst.addFrame(
+        quiet, plugin_shared::SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04}
+    );
     ASSERT_EQ(quietFirst.particles().size(), 2U);
     ASSERT_EQ(loudFirst.particles().size(), 2U);
     EXPECT_FLOAT_EQ(quietFirst.referenceLevel(), loudFirst.referenceLevel());
@@ -293,9 +306,12 @@ TEST(SpectrogramParticles, SimultaneousTierFramesShareOneReferenceRegardlessOfOr
     // The same peak and emphasis still receive the weight of their own tier's hop.
     SpectrogramParticleBuilder hopWeights;
     hopWeights.addFrame(
-        loud, SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04, .lastAtTime = false}
+        loud,
+        plugin_shared::SpectralFrameInfo {.tierIndex = 0, .frameSeconds = 0.04, .endSeconds = 0.04, .lastAtTime = false}
     );
-    hopWeights.addFrame(loud, SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04});
+    hopWeights.addFrame(
+        loud, plugin_shared::SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.04}
+    );
     ASSERT_EQ(hopWeights.particles().size(), 2U);
     EXPECT_NEAR(
         brightness(hopWeights.particles()[0]) / brightness(hopWeights.particles()[1]),
@@ -308,7 +324,7 @@ TEST(SpectrogramParticles, PhaseColoursCoverBothEndsTheMidpointAndClamp)
 {
     SpectrogramParticleBuilder builder;
     builder.setColours(SpectrogramColours::phase);
-    std::vector<SpectralPoint> points;
+    std::vector<plugin_shared::SpectralPoint> points;
     for (const float coherence : {-2.0F, -1.0F, 0.0F, 1.0F, 2.0F}) {
         auto value = point(1000.0F, 0.0F, 1.0F);
         value.coherence = coherence;
@@ -347,14 +363,14 @@ TEST(SpectrogramParticles, PhaseColourRunsFromInPhaseBlueToAntiPhaseRed)
 TEST(SpectrogramParticles, NonFiniteResultsAndInvalidGeometryAreDroppedWithoutPoisoningTheReference)
 {
     SpectrogramParticleBuilder builder;
-    std::vector<SpectralPoint> invalid;
+    std::vector<plugin_shared::SpectralPoint> invalid;
     constexpr std::array members {
-        &SpectralPoint::frequency,
-        &SpectralPoint::reassignedFrequency,
-        &SpectralPoint::spacing,
-        &SpectralPoint::position,
-        &SpectralPoint::level,
-        &SpectralPoint::coherence,
+        &plugin_shared::SpectralPoint::frequency,
+        &plugin_shared::SpectralPoint::reassignedFrequency,
+        &plugin_shared::SpectralPoint::spacing,
+        &plugin_shared::SpectralPoint::position,
+        &plugin_shared::SpectralPoint::level,
+        &plugin_shared::SpectralPoint::coherence,
     };
     for (const auto member : members) {
         for (const float value : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
@@ -381,8 +397,8 @@ TEST(SpectrogramParticles, InvalidFrameTimesAndSettingsCannotPoisonLaterParticle
     for (const double invalid :
          {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -1.0})
     {
-        builder.addFrame(points, SpectralFrameInfo {.frameSeconds = invalid, .endSeconds = 0.1});
-        builder.addFrame(points, SpectralFrameInfo {.frameSeconds = 0.01, .endSeconds = invalid});
+        builder.addFrame(points, plugin_shared::SpectralFrameInfo {.frameSeconds = invalid, .endSeconds = 0.1});
+        builder.addFrame(points, plugin_shared::SpectralFrameInfo {.frameSeconds = 0.01, .endSeconds = invalid});
     }
     EXPECT_TRUE(builder.particles().empty());
     EXPECT_FLOAT_EQ(builder.referenceLevel(), MIN_REFERENCE_DB);
@@ -394,7 +410,7 @@ TEST(SpectrogramParticles, InvalidFrameTimesAndSettingsCannotPoisonLaterParticle
     EXPECT_FLOAT_EQ(builder.referenceLevel(), 0.0F);
     builder.resetLevel();
     EXPECT_FLOAT_EQ(builder.referenceLevel(), MIN_REFERENCE_DB);
-    builder.addFrame({}, SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.01});
+    builder.addFrame({}, plugin_shared::SpectralFrameInfo {.tierIndex = 5, .frameSeconds = 0.01, .endSeconds = 0.01});
     EXPECT_FLOAT_EQ(builder.referenceLevel(), MIN_REFERENCE_DB);
 }
 
@@ -481,7 +497,7 @@ TEST(SpectrogramParticles, ParticleColoursEvenOutTheLuminanceOfTheFrequencyColou
     };
     SpectrogramParticleBuilder builder;
     const std::array frequencies {30.0F, 400.0F, 1000.0F, 10'000.0F};
-    std::vector<SpectralPoint> points;
+    std::vector<plugin_shared::SpectralPoint> points;
     points.reserve(frequencies.size());
     for (const float frequency : frequencies) {
         // Each point is at the same tilted level, so every particle has the same weight.

@@ -1,11 +1,11 @@
 /// Measures isolated imager, analyzer, particle construction, and software component rendering workloads.
 /// These CPU probes use no attached GL context or desktop peer and do not represent full callback costs.
-#include "analysis/SpatialAnalyzer.h"
 #include "benchmarks/BenchmarkSupport.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -69,8 +69,8 @@ namespace
 {
 /// An analyzer frame copied during untimed capture and replayed by the particle-only probe.
 struct CapturedSpectralFrame {
-    SpectralFrameInfo info;
-    std::vector<SpectralPoint> points;
+    plugin_shared::SpectralFrameInfo info;
+    std::vector<plugin_shared::SpectralPoint> points;
 };
 }  // namespace
 
@@ -247,11 +247,12 @@ void timeImagerSetters(const Options& options)
 void timeSpectrogramAnalysis(const Options& options)
 {
     constexpr double sampleRate {48'000.0};
-    SpatialAnalyzer analyzer;
+    plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
     analyzer.prepare(sampleRate);
     SpectrogramParticleBuilder particles;
     analyzer.setFrameCallback([&particles](
-                                  const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& frame
                               ) { particles.addFrame(points, frame); });
     const auto samplesPerRefresh = static_cast<std::size_t>(sampleRate) / REFRESH_RATE;
     const auto left = makeNoise(samplesPerRefresh, 3);
@@ -292,12 +293,13 @@ void timeSpectrogramAnalysis(const Options& options)
 void timeSpectrogramAnalyzerOnly(const Options& options)
 {
     constexpr double sampleRate {48'000.0};
-    SpatialAnalyzer analyzer;
+    plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
     analyzer.prepare(sampleRate);
     std::size_t frameCount = 0;
     std::size_t pointCount = 0;
     double checksum = 0.0;
-    analyzer.setFrameCallback([&](const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame) {
+    analyzer.setFrameCallback([&](const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& frame) {
         ++frameCount;
         pointCount += points.size();
         checksum += frame.frameSeconds;
@@ -352,10 +354,11 @@ void timeSpectrogramParticlesOnly(const Options& options)
     std::array<std::vector<CapturedSpectralFrame>, captureRefreshes> captured;
     SpectrogramParticleBuilder particles;
     {
-        SpatialAnalyzer analyzer;
+        plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
         analyzer.prepare(sampleRate);
         analyzer.setFrameCallback([&particles](
-                                      const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame
+                                      const std::span<const plugin_shared::SpectralPoint> points,
+                                      const plugin_shared::SpectralFrameInfo& frame
                                   ) { particles.addFrame(points, frame); });
         const auto left = makeNoise(samplesPerRefresh, 3);
         const auto right = makeNoise(samplesPerRefresh, 4);
@@ -365,10 +368,11 @@ void timeSpectrogramParticlesOnly(const Options& options)
             analyzer.pushSamples(left, right);
         }
         std::size_t captureIndex = 0;
-        analyzer.setFrameCallback([&](const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame) {
+        analyzer.setFrameCallback([&](const std::span<const plugin_shared::SpectralPoint> points,
+                                      const plugin_shared::SpectralFrameInfo& frame) {
             captured[captureIndex].push_back({
                 .info = frame,
-                .points = std::vector<SpectralPoint>(points.begin(), points.end()),
+                .points = std::vector<plugin_shared::SpectralPoint>(points.begin(), points.end()),
             });
         });
         for (; captureIndex < captured.size(); ++captureIndex) {

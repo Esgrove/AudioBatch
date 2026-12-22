@@ -3,7 +3,8 @@
 /// and a producer much faster than real time cannot keep the worker from finishing its passes.
 /// Also tests the renderer's bounded pending-particle hand-off and its context capability rule entirely on the CPU.
 
-#include "analysis/SpatialAnalyzer.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/Particle.h"
 #include "shared/ui/gl/ParticleRenderer.h"
@@ -100,7 +101,8 @@ std::vector<float> tone(const std::size_t frames)
     for (std::size_t frame = 0; frame < frames; ++frame) {
         samples[frame] = TONE_AMPLITUDE
             * static_cast<float>(std::sin(
-                2.0 * std::numbers::pi * TONE_FREQUENCY * static_cast<double>(frame) / ANALYZER_DEFAULT_SAMPLE_RATE
+                2.0 * std::numbers::pi * TONE_FREQUENCY * static_cast<double>(frame)
+                / plugin_shared::ANALYZER_DEFAULT_SAMPLE_RATE
             ));
     }
     return samples;
@@ -259,7 +261,7 @@ TEST(SpectrogramWorker, QueuedAudioBecomesParticles)
     juce::OpenGLContext context;
     ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
-    worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = true});
+    worker.setSettings({.positionCurve = plugin_shared::StereoPositionCurve {}, .analyze = true});
     worker.start();
     ASSERT_TRUE(finishPass(worker));
 
@@ -275,7 +277,7 @@ TEST(SpectrogramWorker, AudioIsDiscardedWhileAnalysisIsOff)
     juce::OpenGLContext context;
     ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
-    worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = false});
+    worker.setSettings({.positionCurve = plugin_shared::StereoPositionCurve {}, .analyze = false});
     worker.start();
     ASSERT_TRUE(finishPass(worker));
 
@@ -309,7 +311,7 @@ TEST(SpectrogramWorker, SourceChangesDiscardQueuedAudioAndAnalyzerHistory)
         fifo.push(samples, samples);
         if (changeRate) {
             fifo.setSampleRate(96'000.0);
-            worker.setSettings({.positionCurve = StereoPositionCurve {}, .sampleRate = 96'000.0});
+            worker.setSettings({.positionCurve = plugin_shared::StereoPositionCurve {}, .sampleRate = 96'000.0});
         } else {
             fifo.setTap(false);
         }
@@ -350,7 +352,7 @@ TEST(SpectrogramWorker, StopsWhileAProducerFloodsTheRing)
     juce::OpenGLContext context;
     ParticleRenderer renderer(context);
     SpectrogramWorker worker(fifo, renderer);
-    worker.setSettings({.positionCurve = StereoPositionCurve {}, .analyze = true});
+    worker.setSettings({.positionCurve = plugin_shared::StereoPositionCurve {}, .analyze = true});
     worker.start();
 
     std::atomic<bool> producing {true};

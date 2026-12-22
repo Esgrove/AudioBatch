@@ -3,7 +3,7 @@
 
 #include "ui/SpectrogramWorker.h"
 
-#include "analysis/SpatialAnalyzer.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramParticles.h"
@@ -34,9 +34,10 @@ SpectrogramWorker::SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plug
     rightScratch(DRAIN_CHUNK, 0.0F),
     epochScratch(DRAIN_CHUNK, 0)
 {
-    analyzer.setFrameCallback([this](const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame) {
-        particleBuilder.addFrame(points, frame);
-    });
+    analyzer.setFrameCallback([this](
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& frame
+                              ) { particleBuilder.addFrame(points, frame); });
 }
 
 /// Stops the thread before the analyzer and the buffers it uses go away.

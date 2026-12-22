@@ -4,9 +4,9 @@
 
 #include "ui/SpatialSpectrogramView.h"
 
-#include "analysis/SpatialAnalyzer.h"
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
 #include "ui/SpectrogramParticles.h"
@@ -357,7 +357,7 @@ void SpatialSpectrogramView::setMaximized(const bool shouldBeMaximized)
 /// Sets the stereo position curve the particles are placed with.
 /// A change after the first call shows the curve overlay, which fades out after a few seconds,
 /// so adjusting the curve settings shows where each level difference lands.
-void SpatialSpectrogramView::setPositionCurve(const StereoPositionCurve& curve)
+void SpatialSpectrogramView::setPositionCurve(const plugin_shared::StereoPositionCurve& curve)
 {
     if (positionCurveSet && curve == positionCurve) {
         return;

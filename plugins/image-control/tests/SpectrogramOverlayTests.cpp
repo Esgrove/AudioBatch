@@ -1,10 +1,10 @@
 /// Tests CPU-only spectrogram layout, stereo-position overlays, and cached band-response geometry.
 /// Geometry observations use the production view without requiring GPU rendering or pixel assertions.
 
-#include "analysis/SpatialAnalyzer.h"
 #include "dsp/BandResponse.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -104,10 +104,10 @@ TEST(SpectrogramPositionOverlay, RightOriginEndpointsAndMirroredSettingsUseThePl
     const SpectrogramViewTestAccess access(view);
     for (const auto& curve :
          std::array {
-             StereoPositionCurve(3.0, 12.0),
-             StereoPositionCurve(10.0, 32.0),
-             StereoPositionCurve(24.0, 27.0),
-             StereoPositionCurve(24.0, 60.0),
+             plugin_shared::StereoPositionCurve(3.0, 12.0),
+             plugin_shared::StereoPositionCurve(10.0, 32.0),
+             plugin_shared::StereoPositionCurve(24.0, 27.0),
+             plugin_shared::StereoPositionCurve(24.0, 60.0),
          })
     {
         view.setPositionCurve(curve);
@@ -303,7 +303,9 @@ TEST(SpectrogramPositionOverlay, GuideLabelsStayInsideTheRightSideOfThePlot)
     ImageControlProcessor processor;
     SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
     const SpectrogramViewTestAccess access(view);
-    for (const auto& curve : std::array {StereoPositionCurve(3.0, 12.0), StereoPositionCurve(24.0, 60.0)}) {
+    for (const auto& curve :
+         std::array {plugin_shared::StereoPositionCurve(3.0, 12.0), plugin_shared::StereoPositionCurve(24.0, 60.0)})
+    {
         view.setPositionCurve(curve);
         for (const int width : {300, 760, 999}) {
             for (const int height : {120, 401}) {
@@ -334,9 +336,9 @@ TEST(SpectrogramPositionOverlay, GeometryDoesNotChangeTheHoldAndFadeContract)
     SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
     view.setSize(760, 401);
     const SpectrogramViewTestAccess access(view);
-    view.setPositionCurve(StereoPositionCurve {});
+    view.setPositionCurve(plugin_shared::StereoPositionCurve {});
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.0F);
-    const StereoPositionCurve curve(10.0, 32.0);
+    const plugin_shared::StereoPositionCurve curve(10.0, 32.0);
     view.setPositionCurve(curve);
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 1.0F);
     view.advance(2.5);
@@ -349,7 +351,7 @@ TEST(SpectrogramPositionOverlay, GeometryDoesNotChangeTheHoldAndFadeContract)
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.5F);
     view.advance(0.25);
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 0.0F);
-    view.setPositionCurve(StereoPositionCurve(12.0, 40.0));
+    view.setPositionCurve(plugin_shared::StereoPositionCurve(12.0, 40.0));
     EXPECT_FLOAT_EQ(view.positionCurveOpacity(), 1.0F);
 }
 
@@ -367,8 +369,8 @@ TEST(SpectrogramOverlayCache, OnlyPlotScaleAndOrderedCrossoversInvalidateGeometr
 
     const juce::Image image(juce::Image::ARGB, 1024, 512, true);
     juce::Graphics graphics(image);
-    view.setPositionCurve(StereoPositionCurve {});
-    view.setPositionCurve(StereoPositionCurve(10.0, 32.0));
+    view.setPositionCurve(plugin_shared::StereoPositionCurve {});
+    view.setPositionCurve(plugin_shared::StereoPositionCurve(10.0, 32.0));
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         access.hover(band);
         view.advance(0.05);
