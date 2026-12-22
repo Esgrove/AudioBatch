@@ -10,6 +10,7 @@
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
+#include "shared/ui/RadioChoice.h"
 #include "tests/ContextMenuTestSupport.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -483,11 +484,18 @@ TEST(EditorContextMenu, OpenSettingsFollowTheMenuItems)
     auto& lane = element(editor, "Low stereo history");
     choose(access.menuOf(lane), "Show history");
     choose(access.menuOf(lane), "Span/60 s");
+    choose(access.menuOf(lane), "Traces/Width");
     EXPECT_TRUE(toggle(SHOW_STEREO_HISTORY_PROPERTY));
     EXPECT_EQ(selectedText(HISTORY_SECONDS_PROPERTY), "60 s");
+    const auto* traces = settingsControl<plugin_shared::RadioChoice>(*settings, HISTORY_TRACES_PROPERTY);
+    ASSERT_NE(traces, nullptr);
+    EXPECT_EQ(traces->option(traces->selectedIndex()).getButtonText(), "Width");
 
-    choose(access.menuOf(element(editor, "full-band-peak-scale")), "Meter range minimum/-36 dB");
+    auto& scale = element(editor, "full-band-peak-scale");
+    choose(access.menuOf(scale), "Meter range minimum/-36 dB");
+    choose(access.menuOf(scale), "Meter range maximum/-12 dB");
     EXPECT_EQ(selectedText(plugin_shared::METER_MIN_DB_PROPERTY), "-36 dB");
+    EXPECT_EQ(selectedText(plugin_shared::METER_MAX_DB_PROPERTY), "-12 dB");
 }
 
 /// Reset strip height restores the default height through the path of a divider drag,
