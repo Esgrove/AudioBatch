@@ -9,6 +9,7 @@
 #include "ui/SpectrogramParticles.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -181,15 +182,65 @@ void SpatialSpectrogramView::mouseDoubleClick(const juce::MouseEvent& event)
     }
     endDrag();
     if (const auto crossover = crossoverNear(event.position.x)) {
-        auto& parameter = crossoverParameters.at(*crossover).get();
-        beginHistoryEdit("Reset crossover");
-        parameter.beginChangeGesture();
-        setLocalValue(
-            parameter, crossoverParameterId(*crossover), parameter.convertFrom0to1(parameter.getDefaultValue())
-        );
-        parameter.endChangeGesture();
-        endHistoryEdit();
+        resetCrossover(*crossover);
     }
+}
+
+/// Returns the crossover line at a point, or else the band there, for actions on what is under the pointer.
+SpectrogramTarget SpatialSpectrogramView::targetAt(const juce::Point<float> position) const
+{
+    if (!getPlotBounds().contains(position)) {
+        return {};
+    }
+    const auto crossover = crossoverNear(position.x);
+    return {.crossover = crossover, .band = crossover.has_value() ? std::nullopt : bandAt(position.x)};
+}
+
+/// Resets the Mid, Side, Width, Recover, and Pan of a band as one undo step, leaving its Solo and Link alone.
+/// Parameters already at their defaults open no gesture, so a band at its defaults keeps the redo branch.
+void SpatialSpectrogramView::resetBand(const std::size_t band)
+{
+    endDrag();
+    const auto targets = std::to_array<SpectrogramParameter>({
+        {.parameter = midParameters.at(band), .id = midGainParameterId(band)},
+        {.parameter = sideParameters.at(band), .id = sideGainParameterId(band)},
+        {.parameter = widthParameters.at(band), .id = widthParameterId(band)},
+        {.parameter = recoverParameters.at(band), .id = recoverParameterId(band)},
+        {.parameter = panParameters.at(band), .id = panParameterId(band)},
+    });
+    std::vector<SpectrogramParameter> changed;
+    for (const auto& target : targets) {
+        const auto& parameter = target.parameter.get();
+        if (!juce::approximatelyEqual(parameter.getValue(), parameter.getDefaultValue())) {
+            changed.push_back(target);
+        }
+    }
+    if (changed.empty()) {
+        return;
+    }
+    beginHistoryEdit("Reset " + bandName(band) + " band");
+    for (const auto& target : changed) {
+        target.parameter.get().beginChangeGesture();
+    }
+    for (const auto& [parameter, id] : changed) {
+        setLocalValue(parameter.get(), id, parameter.get().convertFrom0to1(parameter.get().getDefaultValue()));
+    }
+    for (const auto& target : changed) {
+        target.parameter.get().endChangeGesture();
+    }
+    endHistoryEdit();
+}
+
+/// Resets a crossover to its default frequency in one gesture and undo step.
+void SpatialSpectrogramView::resetCrossover(const std::size_t crossover)
+{
+    endDrag();
+    auto& parameter = crossoverParameters.at(crossover).get();
+    beginHistoryEdit("Reset crossover");
+    parameter.beginChangeGesture();
+    setLocalValue(parameter, crossoverParameterId(crossover), parameter.convertFrom0to1(parameter.getDefaultValue()));
+    parameter.endChangeGesture();
+    endHistoryEdit();
 }
 
 /// Starts a drag as one host gesture: of the crossover line under the pointer,

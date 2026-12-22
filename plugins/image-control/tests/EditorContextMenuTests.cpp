@@ -1,5 +1,6 @@
-/// Tests the context menus of the real ImageControl editor outside the spectrogram:
+/// Tests the context menus of the real ImageControl editor:
 /// the items and ticks of each element's section, what choosing them stores, Reset strip height,
+/// the spectrogram's actions on the band or crossover under the pointer,
 /// the keys that open a menu, and the popup presses that change nothing.
 /// A presenter in place of the popup window keeps each menu.
 
@@ -205,6 +206,58 @@ juce::StringArray historyLines(const juce::String& shownToggle)
         "Traces/Correlation",
         "Traces/Width",
     };
+}
+
+/// Returns the lines of the spectrogram's display items at their defaults, under the items of its target.
+juce::StringArray spectrogramLines(juce::StringArray target)
+{
+    if (!target.isEmpty()) {
+        target.add("-");
+    }
+    target.addArray(
+        juce::StringArray {
+            "Analyze/Input",
+            "Analyze/Output *",
+            "Colours/Frequency *",
+            "Colours/Phase coherence",
+            "Frequency scale/Logarithmic *",
+            "Frequency scale/Mel",
+            "Rendering/Particles *",
+            "Rendering/Solid layers",
+            "Persistence/0.1 s",
+            "Persistence/0.3 s *",
+            "Persistence/0.6 s",
+            "Persistence/1 s",
+            "Persistence/2 s",
+            "Persistence/3 s",
+            "Contrast/0%",
+            "Contrast/20%",
+            "Contrast/40%",
+            "Contrast/60% *",
+            "Contrast/80%",
+            "Contrast/100%",
+            "Maximize",
+            "Stop analysis",
+            "Hide",
+            "Reset appearance",
+        }
+    );
+    return target;
+}
+
+/// Returns the menu of a popup press on the spectrogram at a frequency, halfway down the plot.
+juce::PopupMenu spectrogramMenu(
+    EditorContextMenuTestAccess& access,
+    SpatialSpectrogramView& spectrogram,
+    const double frequency
+)
+{
+    access.menus.clear();
+    access.press(
+        spectrogram, popupPresses().front(), {xOf(spectrogram, frequency), spectrogram.getPlotBounds().getCentreY()}
+    );
+    EXPECT_EQ(access.menus.size(), 1U);
+    return access.menus.empty() ? juce::PopupMenu() : access.menus.back();
 }
 
 /// Drags the divider up or down by whole keyboard steps.
@@ -445,6 +498,168 @@ TEST(EditorContextMenu, ToolbarAndDividerOfferTheToolbarAndTheStripHeight)
     EXPECT_EQ(linesOf(access.menuOf(toolbar)), generalLines());
 }
 
+/// The spectrogram offers the actions of the crossover or band under the press above its display items,
+/// and the display items alone outside the plot.
+TEST(EditorContextMenu, SpectrogramOffersTheItemsOfWhatIsUnderThePointer)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    EditorContextMenuTestAccess access(editor);
+    auto& spectrogram = *childOfType<SpatialSpectrogramView>(editor);
+    FakeHostContext host(*processor.getParameters().getParameter(crossoverParameterId(1)));
+    editor.setHostContext(&host);
+
+    const auto band = spectrogramMenu(access, spectrogram, 220.0);
+    EXPECT_EQ(linesOf(band), withGeneralLines(spectrogramLines({"Solo", "Link *", "Reset band"})));
+
+    const auto crossover = spectrogramMenu(access, spectrogram, static_cast<double>(DEFAULT_CROSSOVERS.at(1)));
+    EXPECT_EQ(linesOf(crossover), withGeneralLines(spectrogramLines({"Reset crossover", "-", HOST_ITEM})));
+    choose(crossover, HOST_ITEM);
+    EXPECT_EQ(host.timesChosen(), 1);
+
+    access.menus.clear();
+    access.press(spectrogram, popupPresses().front(), {1.0F, 1.0F});
+    ASSERT_EQ(access.menus.size(), 1U);
+    EXPECT_EQ(linesOf(access.menus.back()), withGeneralLines(spectrogramLines({})));
+    editor.setHostContext(nullptr);
+}
+
+/// Solo, Link, and Reset band act on the band that was pressed, even after the pointer moved to another one.
+/// Reset band is one undo step and leaves Solo and Link alone.
+TEST(EditorContextMenu, SpectrogramBandItemsActOnThePressedBand)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    EditorContextMenuTestAccess access(editor);
+    auto& spectrogram = *childOfType<SpatialSpectrogramView>(editor);
+    const auto& parameters = processor.getParameters();
+    auto& history = processor.getHistory();
+    constexpr std::size_t band {1};
+    const std::array<juce::String, 5> resetIds {
+        midGainParameterId(band),
+        sideGainParameterId(band),
+        widthParameterId(band),
+        recoverParameterId(band),
+        panParameterId(band),
+    };
+
+    const auto menu = spectrogramMenu(access, spectrogram, 220.0);
+    const juce::Point<float> elsewhere {xOf(spectrogram, 10'000.0), spectrogram.getPlotBounds().getCentreY()};
+    spectrogram.mouseMove(mouseEvent(spectrogram, elsewhere, elsewhere, {}));
+    choose(menu, "Solo");
+    choose(menu, "Link");
+    EXPECT_FLOAT_EQ(parameters.getParameter(soloParameterId(band))->getValue(), 1.0F);
+    EXPECT_FALSE(booleanSetting(processor.getEditorState(), linkPropertyName(band).toString().toRawUTF8()));
+    ASSERT_TRUE(history.undo());
+    EXPECT_FALSE(history.canUndo());
+    ASSERT_TRUE(history.redo());
+
+    std::vector<float> changed;
+    for (const auto& identifier : resetIds) {
+        auto& parameter = *parameters.getParameter(identifier);
+        parameter.setValueNotifyingHost(changedValue(parameter));
+        changed.push_back(parameter.getValue());
+    }
+    auto& other = *parameters.getParameter(midGainParameterId(band + 1));
+    other.setValueNotifyingHost(changedValue(other));
+
+    choose(menu, "Reset band");
+    for (const auto& identifier : resetIds) {
+        const auto& parameter = *parameters.getParameter(identifier);
+        EXPECT_FLOAT_EQ(parameter.getValue(), parameter.getDefaultValue()) << identifier;
+    }
+    EXPECT_FLOAT_EQ(other.getValue(), changedValue(other));
+    EXPECT_FLOAT_EQ(parameters.getParameter(soloParameterId(band))->getValue(), 1.0F);
+    EXPECT_FALSE(booleanSetting(processor.getEditorState(), linkPropertyName(band).toString().toRawUTF8()));
+    ASSERT_TRUE(history.undo());
+    for (std::size_t index = 0; index < resetIds.size(); ++index) {
+        EXPECT_FLOAT_EQ(parameters.getParameter(resetIds.at(index))->getValue(), changed.at(index));
+    }
+    // Only the Solo step is left, so the whole reset was one step.
+    ASSERT_TRUE(history.undo());
+    EXPECT_FALSE(history.canUndo());
+}
+
+/// Reset crossover resets the pressed crossover as one undo step.
+TEST(EditorContextMenu, SpectrogramResetsThePressedCrossover)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    EditorContextMenuTestAccess access(editor);
+    auto& spectrogram = *childOfType<SpatialSpectrogramView>(editor);
+    auto& parameter = *processor.getParameters().getParameter(crossoverParameterId(1));
+    auto& history = processor.getHistory();
+    parameter.setValueNotifyingHost(parameter.convertTo0to1(900.0F));
+    const float changed = parameter.getValue();
+
+    choose(spectrogramMenu(access, spectrogram, 900.0), "Reset crossover");
+
+    EXPECT_FLOAT_EQ(parameter.getValue(), parameter.getDefaultValue());
+    ASSERT_TRUE(history.undo());
+    EXPECT_FLOAT_EQ(parameter.getValue(), changed);
+    EXPECT_FALSE(history.canUndo());
+}
+
+/// The display items store what their Settings controls store, outside the undo history.
+/// A value between the offered ones shows no tick, and Reset appearance restores the defaults.
+TEST(EditorContextMenu, SpectrogramDisplayItemsStoreWhatSettingsStore)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    EditorContextMenuTestAccess access(editor);
+    auto& spectrogram = *childOfType<SpatialSpectrogramView>(editor);
+    auto& state = processor.getEditorState();
+    const auto menu = [&access, &spectrogram] { return spectrogramMenu(access, spectrogram, 220.0); };
+
+    for (const auto* path :
+         {
+             "Analyze/Input",
+             "Colours/Phase coherence",
+             "Frequency scale/Mel",
+             "Rendering/Solid layers",
+             "Persistence/2 s",
+             "Contrast/80%",
+         })
+    {
+        choose(menu(), path);
+        access.refresh();
+        EXPECT_TRUE(linesOf(menu()).contains(juce::String(path) + " *")) << path;
+    }
+    EXPECT_FALSE(booleanSetting(state, ANALYZE_OUTPUT_PROPERTY));
+    EXPECT_TRUE(booleanSetting(state, PHASE_COLOURS_PROPERTY));
+    EXPECT_TRUE(booleanSetting(state, MEL_SCALE_PROPERTY));
+    EXPECT_TRUE(booleanSetting(state, SOLID_RENDERING_PROPERTY));
+    EXPECT_DOUBLE_EQ(static_cast<double>(state.getProperty(PERSISTENCE_PROPERTY)), 2.0);
+    EXPECT_DOUBLE_EQ(static_cast<double>(state.getProperty(CONTRAST_PROPERTY)), 80.0);
+
+    state.setProperty(PERSISTENCE_PROPERTY, 0.45, nullptr);
+    state.setProperty(CONTRAST_PROPERTY, 55.0, nullptr);
+    for (const auto& line : linesOf(menu())) {
+        if (line.startsWith("Persistence/") || line.startsWith("Contrast/")) {
+            EXPECT_FALSE(line.endsWith(" *")) << line;
+        }
+    }
+
+    choose(menu(), "Reset appearance");
+    EXPECT_FALSE(booleanSetting(state, PHASE_COLOURS_PROPERTY));
+    EXPECT_FALSE(booleanSetting(state, MEL_SCALE_PROPERTY));
+    EXPECT_FALSE(booleanSetting(state, SOLID_RENDERING_PROPERTY));
+    EXPECT_DOUBLE_EQ(static_cast<double>(state.getProperty(PERSISTENCE_PROPERTY)), DEFAULT_PERSISTENCE_SECONDS);
+    EXPECT_DOUBLE_EQ(static_cast<double>(state.getProperty(CONTRAST_PROPERTY)), DEFAULT_CONTRAST_PERCENT);
+
+    choose(menu(), "Maximize");
+    EXPECT_TRUE(booleanSetting(state, MAXIMIZE_SPECTROGRAM_PROPERTY));
+    access.refresh();
+    choose(menu(), "Stop analysis");
+    EXPECT_TRUE(booleanSetting(state, BYPASS_RENDERING_PROPERTY));
+    access.refresh();
+    // Stopped analysis disables the Pre and Post switch, so there is no Analyze item.
+    EXPECT_FALSE(linesOf(menu()).contains("Analyze/Input"));
+    choose(menu(), "Hide");
+    EXPECT_TRUE(booleanSetting(state, HIDE_SPECTROGRAM_PROPERTY));
+    EXPECT_FALSE(processor.getHistory().canUndo());
+}
+
 /// Open Settings show what the menu items store, and the Settings item never closes them.
 TEST(EditorContextMenu, OpenSettingsFollowTheMenuItems)
 {
@@ -585,15 +800,19 @@ TEST(EditorContextMenu, PopupPressStartsNoDragOrNameEdit)
     const int height = access.bandSectionHeight();
     const float crossoverX = xOf(spectrogram, static_cast<double>(DEFAULT_CROSSOVERS.at(1)));
     const juce::Point<float> onCrossover {crossoverX, spectrogram.getPlotBounds().getCentreY()};
+    const juce::Point<float> onBand {xOf(spectrogram, 220.0), onCrossover.y};
     auto& crossover = *processor.getParameters().getParameter(crossoverParameterId(1));
+    auto& bandMid = *processor.getParameters().getParameter(midGainParameterId(1));
     GestureCounter gestures;
     crossover.addListener(&gestures);
+    bandMid.addListener(&gestures);
 
     for (const auto modifiers : popupPresses()) {
         access.menus.clear();
         access.press(spectrogram, modifiers, onCrossover);
         ASSERT_EQ(access.menus.size(), 1U);
-        EXPECT_EQ(linesOf(access.menus.back()), generalLines());
+        access.press(spectrogram, modifiers, onBand);
+        spectrogram.mouseDrag(mouseEvent(spectrogram, {onBand.x, 1.0F}, onBand, modifiers));
         spectrogram.mouseDoubleClick(mouseEvent(spectrogram, onCrossover, onCrossover, modifiers));
         EXPECT_TRUE(gestures.events.empty());
         EXPECT_FALSE(processor.getHistory().canUndo());
@@ -608,6 +827,7 @@ TEST(EditorContextMenu, PopupPressStartsNoDragOrNameEdit)
         EXPECT_FALSE(nameEditor.isVisible());
     }
     crossover.removeListener(&gestures);
+    bandMid.removeListener(&gestures);
 }
 
 /// Shift+F10 and the Windows menu key open the menu of the focused element, except in a text editor.

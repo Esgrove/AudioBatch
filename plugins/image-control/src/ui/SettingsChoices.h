@@ -25,6 +25,10 @@ struct DisplayChoices {
     plugin_shared::SettingsChoice historySpan;
     /// Readings the history graphs plot.
     plugin_shared::SettingsChoice historyTraces;
+    /// A few values of the shared Persistence, for a menu. Settings offers the whole range.
+    plugin_shared::SettingsChoice persistence;
+    /// A few values of the spectrogram contrast, for a menu. Settings offers the whole range.
+    plugin_shared::SettingsChoice contrast;
 };
 
 /// ImageControl's display settings that are on or off.

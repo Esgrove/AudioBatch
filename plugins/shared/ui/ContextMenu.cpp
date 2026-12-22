@@ -14,6 +14,7 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <utility>
 
 namespace esgrove::plugin_shared
@@ -82,13 +83,21 @@ ContextMenuBuilder::ContextMenuBuilder(
     juce::PopupMenu& target,
     juce::AudioProcessorEditor& owner,
     juce::Component& sectionElement,
-    EditableProcessor& editedProcessor
+    EditableProcessor& editedProcessor,
+    const std::optional<juce::Point<float>> pressedAt
 ) :
     menu(target),
     editor(owner),
     element(sectionElement),
-    processor(editedProcessor)
+    processor(editedProcessor),
+    pressPosition(pressedAt)
 {}
+
+/// Returns where the press that opened the menu was, so a section can offer the actions of what is under it.
+std::optional<juce::Point<float>> ContextMenuBuilder::getPressPosition() const
+{
+    return pressPosition;
+}
 
 /// Wraps an action so that it runs only while the editor and the element of the section exist.
 template<std::invocable Action>
@@ -101,6 +110,12 @@ std::function<void()> ContextMenuBuilder::guarded(Action action) const
             chosen();
         }
     };
+}
+
+/// Sets the items added so far apart from the next ones.
+void ContextMenuBuilder::addSeparator()
+{
+    menu.addSeparator();
 }
 
 /// Adds an item that runs an action.
@@ -270,7 +285,7 @@ void ContextMenuRouter::mouseDown(const juce::MouseEvent& event)
         return;
     }
     const juce::Component::SafePointer<juce::Button> button(dynamic_cast<juce::Button*>(event.originalComponent));
-    show(event.originalComponent, juce::PopupMenu::Options {}.withTargetComponent(content).withMousePosition());
+    show(event.originalComponent, juce::PopupMenu::Options {}.withTargetComponent(content).withMousePosition(), event);
     // Released after the menu is shown, since showing it can refresh the button's state from the held pointer.
     pressedButton = button;
     releasePressedButton();
@@ -292,7 +307,12 @@ void ContextMenuRouter::releasePressedButton()
 
 /// Builds and presents the section of the nearest registered ancestor of origin, when there is one,
 /// followed by the general section.
-void ContextMenuRouter::show(juce::Component* origin, const juce::PopupMenu::Options& options)
+/// The section also gets the position of the press in its element, when a press opened the menu.
+void ContextMenuRouter::show(
+    juce::Component* origin,
+    const juce::PopupMenu::Options& options,
+    const std::optional<juce::MouseEvent>& press
+)
 {
     juce::PopupMenu menu;
     for (auto* component = origin; component != nullptr; component = component->getParentComponent()) {
@@ -300,7 +320,9 @@ void ContextMenuRouter::show(juce::Component* origin, const juce::PopupMenu::Opt
             return candidate.element.getComponent();
         });
         if (entry != entries.end()) {
-            ContextMenuBuilder builder(menu, editor, *component, processor);
+            const auto position
+                = press.has_value() ? std::optional(press->getEventRelativeTo(component).position) : std::nullopt;
+            ContextMenuBuilder builder(menu, editor, *component, processor, position);
             entry->section(builder);
             break;
         }

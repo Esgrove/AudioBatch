@@ -14,6 +14,7 @@
 
 #include <concepts>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace esgrove::plugin_shared
@@ -47,7 +48,8 @@ public:
         juce::PopupMenu& target,
         juce::AudioProcessorEditor& owner,
         juce::Component& sectionElement,
-        EditableProcessor& editedProcessor
+        EditableProcessor& editedProcessor,
+        std::optional<juce::Point<float>> pressedAt = std::nullopt
     );
 
     ~ContextMenuBuilder() = default;
@@ -57,10 +59,13 @@ public:
     ContextMenuBuilder& operator=(const ContextMenuBuilder&) = delete;
     ContextMenuBuilder& operator=(ContextMenuBuilder&&) = delete;
 
+    [[nodiscard]] std::optional<juce::Point<float>> getPressPosition() const;
+
     void addAction(const juce::String& label, std::function<void()> action);
     void addHostItems(const juce::String& parameterId);
     void addParameterChoice(const ProcessingChoice& choice);
     void addParameterToggle(const juce::String& parameterId, const juce::String& label);
+    void addSeparator();
     void addStateChoice(const SettingsChoice& choice);
     void addStateToggle(const SettingsToggle& toggle);
 
@@ -77,6 +82,8 @@ private:
     juce::Component& element;
     /// Owner of the parameters, the history, and the editor state the items edit.
     EditableProcessor& processor;
+    /// Where the press that opened the menu was, in the element's coordinates, or empty for a key.
+    std::optional<juce::Point<float>> pressPosition;
 };
 
 /// Opens the context menus of an editor: the section of the nearest registered element,
@@ -113,7 +120,11 @@ public:
 
 private:
     void releasePressedButton();
-    void show(juce::Component* origin, const juce::PopupMenu::Options& options);
+    void show(
+        juce::Component* origin,
+        const juce::PopupMenu::Options& options,
+        const std::optional<juce::MouseEvent>& press = std::nullopt
+    );
     void showForFocus(juce::Component* focused);
 
     /// Editor of the menus.
