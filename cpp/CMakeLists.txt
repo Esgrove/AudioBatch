@@ -511,8 +511,6 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/analysis/NativeWaveformData.h"
     "src/analysis/OverloadHistory.cpp"
     "src/analysis/OverloadHistory.h"
-    "src/analysis/RealFft.cpp"
-    "src/analysis/RealFft.h"
     "src/analysis/SpectrogramBuilder.cpp"
     "src/analysis/SpectrogramBuilder.h"
     "src/analysis/SpectrogramData.cpp"

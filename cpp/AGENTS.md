@@ -51,7 +51,6 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       `OverloadHistory.*` build, validate, project, and serialize the bounded per-channel source overload flags.
       `NativeWaveformBuilder.*` and `SpectrogramBuilder.*` build the optional native waveform and mel spectrogram.
       They read the same PCM intervals, so fresh analysis produces both in its single decode pass.
-      `RealFft.*` is the double-precision FFT of the spectrogram, because `juce::dsp::FFT` is single precision only.
       `SpectrogramData.*` holds the bounded spectral grid, its validation, the mel conversions,
       and the little-endian `SPEC` codec shared byte for byte with the Rust application.
     - `AnalysisCache.*` manage the SQLite result cache shared with the Rust application.
