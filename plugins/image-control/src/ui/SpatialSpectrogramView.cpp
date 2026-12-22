@@ -259,6 +259,8 @@ SpatialSpectrogramView::SpatialSpectrogramView(
         getViewParameters(parameters, crossoverParameterId, std::make_index_sequence<CROSSOVER_COUNT> {})
     ),
     midParameters(getViewParameters(parameters, midGainParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    panParameters(getViewParameters(parameters, panParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    recoverParameters(getViewParameters(parameters, recoverParameterId, std::make_index_sequence<BAND_COUNT> {})),
     sideParameters(getViewParameters(parameters, sideGainParameterId, std::make_index_sequence<BAND_COUNT> {})),
     soloParameters(getViewParameters(parameters, soloParameterId, std::make_index_sequence<BAND_COUNT> {})),
     widthParameters(getViewParameters(parameters, widthParameterId, std::make_index_sequence<BAND_COUNT> {}))

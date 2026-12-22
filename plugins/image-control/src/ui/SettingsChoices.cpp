@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <span>
 #include <vector>
 
 namespace esgrove::image_control
@@ -21,6 +22,10 @@ namespace
 {
 /// History trace selections in the order of the History shows options.
 constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
+/// Persistence values a menu offers, in seconds.
+constexpr std::array PERSISTENCE_CHOICES {0.1, 0.3, 0.6, 1.0, 2.0, 3.0};
+/// Contrast values a menu offers, in percent.
+constexpr std::array CONTRAST_CHOICES {0.0, 20.0, 40.0, 60.0, 80.0, 100.0};
 
 /// Describes a choice between the two states of a boolean property, the first option for false
 /// and the second for true, so both alternatives stay visible
@@ -43,6 +48,43 @@ plugin_shared::SettingsChoice booleanChoice(
         .selectedIndex = [property](const juce::ValueTree& editorState) -> std::size_t {
             return booleanSetting(editorState, property) ? 1 : 0;
         },
+        .store = {},
+    };
+}
+
+/// Describes a few values of a numeric setting that takes any value in its range.
+/// A stored value that is none of them selects no option, and a missing one selects the default.
+plugin_shared::SettingsChoice presetValueChoice(
+    const char* property,
+    const juce::String& title,
+    const std::span<const double> values,
+    const juce::String& unit,
+    const double defaultValue
+)
+{
+    std::vector<plugin_shared::SettingsOption> options;
+    options.reserve(values.size());
+    for (const double value : values) {
+        // A whole number prints without its decimal point, such as "1 s" next to "0.6 s".
+        const auto whole = juce::roundToInt(value);
+        const auto number
+            = juce::approximatelyEqual(value, static_cast<double>(whole)) ? juce::String(whole) : juce::String(value);
+        options.push_back({.label = number + unit, .value = value});
+    }
+    return {
+        .property = property,
+        .caption = title,
+        .title = title,
+        .tooltip = {},
+        .options = options,
+        .selectedIndex =
+            [property, values, defaultValue](const juce::ValueTree& editorState) {
+                const auto stored = static_cast<double>(editorState.getProperty(property, defaultValue));
+                const auto matches = [stored](const double value) { return juce::approximatelyEqual(value, stored); };
+                return static_cast<std::size_t>(
+                    std::ranges::distance(values.begin(), std::ranges::find_if(values, matches))
+                );
+            },
         .store = {},
     };
 }
@@ -131,6 +173,10 @@ DisplayChoices displayChoices()
         ),
         .historySpan = historySpanChoice(),
         .historyTraces = historyTracesChoice(),
+        .persistence = presetValueChoice(
+            PERSISTENCE_PROPERTY, "Persistence", PERSISTENCE_CHOICES, " s", DEFAULT_PERSISTENCE_SECONDS
+        ),
+        .contrast = presetValueChoice(CONTRAST_PROPERTY, "Contrast", CONTRAST_CHOICES, "%", DEFAULT_CONTRAST_PERCENT),
     };
 }
 

@@ -71,6 +71,23 @@ enum class SpectrogramDrag : std::uint8_t {
     sideGain,
 };
 
+/// What of the spectrogram is at a point. A crossover wins over a band, as it does for a drag,
+/// so at most one of them is set, and neither outside the plot.
+struct SpectrogramTarget {
+    /// Crossover line at the point, if any.
+    std::optional<std::size_t> crossover;
+    /// Band at the point, if any.
+    std::optional<std::size_t> band;
+};
+
+/// A parameter the view edits, and its id for the local history.
+struct SpectrogramParameter {
+    /// The parameter, owned by the parameter tree, which outlives the view.
+    std::reference_wrapper<juce::RangedAudioParameter> parameter;
+    /// Id of the parameter.
+    juce::String id;
+};
+
 /// What the overlays show, compared on every display refresh, so the view repaints only when it changes.
 struct SpectrogramOverlayState {
     [[nodiscard]] bool operator==(const SpectrogramOverlayState& other) const;
@@ -110,9 +127,12 @@ public:
     [[nodiscard]] juce::Rectangle<float> getPlotBounds() const;
     [[nodiscard]] std::optional<std::size_t> getHoveredBand() const;
     [[nodiscard]] float positionCurveOpacity() const;
+    [[nodiscard]] SpectrogramTarget targetAt(juce::Point<float> position) const;
 
     void advance(double seconds);
     void endDrag();
+    void resetBand(std::size_t band);
+    void resetCrossover(std::size_t crossover);
     void setBandResponseSettings(const BandResponseSettings& settings);
     void setFrameStatistics(std::optional<double> rate, std::optional<double> gpuMilliseconds);
     void setFrequencyScale(FrequencyScale newScale);
@@ -201,6 +221,10 @@ private:
     std::array<std::reference_wrapper<juce::RangedAudioParameter>, CROSSOVER_COUNT> crossoverParameters;
     /// Mid gain parameters, owned by the parameter tree, which outlives this view.
     std::array<std::reference_wrapper<juce::RangedAudioParameter>, BAND_COUNT> midParameters;
+    /// Pan parameters, owned by the parameter tree, which outlives this view.
+    std::array<std::reference_wrapper<juce::RangedAudioParameter>, BAND_COUNT> panParameters;
+    /// Recover parameters, owned by the parameter tree, which outlives this view.
+    std::array<std::reference_wrapper<juce::RangedAudioParameter>, BAND_COUNT> recoverParameters;
     /// Side gain parameters, owned by the parameter tree, which outlives this view.
     std::array<std::reference_wrapper<juce::RangedAudioParameter>, BAND_COUNT> sideParameters;
     /// Solo parameters, owned by the parameter tree, which outlives this view.

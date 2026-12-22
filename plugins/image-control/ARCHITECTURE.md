@@ -50,6 +50,7 @@ The code is divided by responsibility rather than by plugin format:
   [`ImageControlEditorMenus.cpp`](src/ImageControlEditorMenus.cpp)
   registers each element's context menu section with the shared `ContextMenuRouter`, which the editor owns.
   A popup press starts no spectrogram or divider drag, also as a Control click on macOS.
+  The spectrogram's section takes the crossover or band at the press position, so its items keep that target.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, and display algorithms.
 
 The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or OpenGL.

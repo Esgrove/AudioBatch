@@ -14,6 +14,7 @@
 #include "ui/BandStrip.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SettingsChoices.h"
+#include "ui/SpatialSpectrogramView.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -43,6 +44,27 @@ plugin_shared::ContextMenuSection correlationSection(const plugin_shared::Correl
     };
 }
 
+/// Adds the actions of the crossover or band that was pressed, which stay theirs while the menu is open.
+void addSpectrogramTargetItems(plugin_shared::ContextMenuBuilder& builder, SpatialSpectrogramView& spectrogram)
+{
+    const auto position = builder.getPressPosition();
+    if (!position.has_value()) {
+        return;
+    }
+    const auto target = spectrogram.targetAt(*position);
+    if (target.crossover.has_value()) {
+        const auto crossover = *target.crossover;
+        builder.addAction("Reset crossover", [&spectrogram, crossover] { spectrogram.resetCrossover(crossover); });
+        builder.addHostItems(crossoverParameterId(crossover));
+    } else if (target.band.has_value()) {
+        const auto band = *target.band;
+        builder.addParameterToggle(soloParameterId(band), "Solo");
+        builder.addStateToggle({.property = linkPropertyName(band).toString(), .label = "Link", .tooltip = {}});
+        builder.addAction("Reset band", [&spectrogram, band] { spectrogram.resetBand(band); });
+    }
+    builder.addSeparator();
+}
+
 /// Returns the section of a history lane: the toggle that shows it, and the span and readings of every lane.
 plugin_shared::ContextMenuSection historySection(plugin_shared::SettingsToggle shown)
 {
@@ -60,7 +82,7 @@ plugin_shared::ContextMenuSection historySection(plugin_shared::SettingsToggle s
 /// Registers the section of every element that has one.
 /// The nearest registered component wins, so a control of the full-band panel shows its own section,
 /// and the rest of the panel and the rail show the panel's.
-/// Pre, Post, the spectrogram, and the header's other elements have none, so they show the general section alone.
+/// Pre, Post, and the header's other elements have none, so they show the general section alone.
 void ImageControlEditor::configureContextMenus()
 {
     const auto& parameters = imageControlProcessor.getParameters();
@@ -79,6 +101,40 @@ void ImageControlEditor::configureContextMenus()
     addButton(bypassButton, BYPASS_ID);
     addButton(deltaButton, DELTA_ID);
     addButton(monoButton, MONO_ID);
+
+    contextMenus.addSection(spectrogram, [this](plugin_shared::ContextMenuBuilder& builder) {
+        addSpectrogramTargetItems(builder, spectrogram);
+        auto& state = imageControlProcessor.getEditorState();
+        // Stopped analysis disables the Pre and Post switch, so the menu leaves it out too.
+        if (!booleanSetting(state, BYPASS_RENDERING_PROPERTY)) {
+            builder.addStateChoice({
+                .property = ANALYZE_OUTPUT_PROPERTY,
+                .caption = "Analyze",
+                .title = "Analyze",
+                .tooltip = {},
+                .options = {{.label = "Input", .value = false}, {.label = "Output", .value = true}},
+                .selectedIndex = [](const juce::ValueTree& editorState) -> std::size_t {
+                    return booleanSetting(editorState, ANALYZE_OUTPUT_PROPERTY) ? 1 : 0;
+                },
+                .store
+                = [this](juce::ValueTree&, const juce::var& value) { setAnalyzeOutput(static_cast<bool>(value)); },
+            });
+        }
+        auto choices = displayChoices();
+        choices.colour.title = "Colours";
+        choices.frequencyScale.title = "Frequency scale";
+        choices.rendering.title = "Rendering";
+        builder.addStateChoice(choices.colour);
+        builder.addStateChoice(choices.frequencyScale);
+        builder.addStateChoice(choices.rendering);
+        builder.addStateChoice(choices.persistence);
+        builder.addStateChoice(choices.contrast);
+        const auto display = displayToggles();
+        builder.addStateToggle(menuToggle(display.maximizeSpectrogram, "Maximize"));
+        builder.addStateToggle(menuToggle(display.bypassRendering, "Stop analysis"));
+        builder.addStateToggle(menuToggle(display.hideSpectrogram, "Hide"));
+        builder.addAction("Reset appearance", [&state] { resetDisplayAppearance(state); });
+    });
 
     const auto toggles = displayToggles();
     const auto bandHistory = historySection(menuToggle(toggles.stereoHistory, "Show history"));

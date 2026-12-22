@@ -120,11 +120,14 @@ Recover, Solo, and Link retain their settings. Expand the full strips to edit th
 
 Start band gestures inside a band region, away from crossover lines.
 Mid gain edits follow the band's Link setting, while Side gain edits leave Mid unchanged.
+The menu offers the display settings, over a crossover its reset and the host's items,
+and over a band its Solo, Link, and reset.
 
 | Action | macOS | Windows |
 | --- | --- | --- |
 | Move a crossover or band | Drag sideways | Drag sideways |
 | Reset a crossover | Double-click its line | Double-click its line |
+| Open the menu | Right-click or Control+click | Right-click |
 | Change band Mid gain | Cmd+drag vertically or Cmd+scroll | Ctrl+drag vertically or Ctrl+scroll |
 | Change band Side gain | Option+drag vertically or scroll | Alt+drag vertically or scroll |
 | Adjust band gain finely | Add Shift to a gain drag or scroll gesture | Add Shift to a gain drag or scroll gesture |
