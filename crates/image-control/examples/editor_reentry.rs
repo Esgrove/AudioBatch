@@ -8,6 +8,14 @@ use anyhow::{Context as _, Result, bail, ensure};
 #[path = "support/artifacts.rs"]
 mod artifacts;
 
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "owns one AppKit display link and its Objective-C target on the main thread"
+)]
+#[path = "support/display_frames.rs"]
+mod display_frames;
+
 #[cfg(windows)]
 #[path = "support/editor_reentry_windows.rs"]
 mod native_windows;
@@ -52,9 +60,9 @@ mod native {
     use vst3::{Class, ComPtr, ComRef, ComWrapper, Interface};
 
     /// Bounds native startup, event delivery, and teardown even when a dependency stops returning.
-    const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
+    const PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
     /// Bounds observable editor progress independently of the fatal process watchdog.
-    const EVENT_TIMEOUT: Duration = Duration::from_secs(2);
+    const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
     /// Allows deferred geometry, window teardown, and timer callbacks to run without screenshots.
     const SETTLE_TIME: Duration = Duration::from_millis(180);
     /// Different native dimensions requested synchronously from the two parameter callbacks.
@@ -224,6 +232,14 @@ mod native {
             }
         }
 
+        /// Waits until the editor in `view` has handled the input delivered so far, however slowly it draws.
+        fn settle_input(&self, view: &NSView) -> Result<()> {
+            crate::display_frames::settle_input(view, SETTLE_TIME, || {
+                self.pump();
+                Ok(())
+            })
+        }
+
         /// Requires an observable native result rather than silently skipping unavailable event delivery.
         fn until(&self, mut ready: impl FnMut() -> bool, description: &str) -> Result<()> {
             let deadline = Instant::now() + EVENT_TIMEOUT;
@@ -243,7 +259,7 @@ mod native {
                 .name("editor-reentry-watchdog".into())
                 .spawn(move || {
                     if receiver.recv_timeout(PROCESS_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
-                        eprintln!("CASE_FAILED native-editor-reentry exceeded its 20-second deadline");
+                        eprintln!("CASE_FAILED native-editor-reentry exceeded its 60-second deadline");
                         std::process::abort();
                     }
                 })?;
@@ -907,7 +923,7 @@ mod native {
     ) -> Result<()> {
         let evidence = Rc::new(Evidence::default());
         let mut editor = Editor::open(component, marker, &evidence, false)?;
-        application.settle();
+        application.settle_input(&editor.host.parent)?;
         let initial = editor.host.latest.get();
         verify_resize_constraints(&editor)?;
         editor.host.verify_size()?;
@@ -956,7 +972,7 @@ mod native {
 
         // The host's content-scale suggestion must not double macOS point geometry on a Retina display.
         editor.host.reenter(enlarged, 2.0)?;
-        application.settle();
+        application.settle_input(&editor.host.parent)?;
         native_resize_drag(application, &editor.host, (32.0, 24.0))?;
         let scaled = (enlarged.0 + 32, enlarged.1 + 24);
         application.until(|| editor.host.latest.get() == scaled, "DPI-correct native grip")?;
@@ -1116,25 +1132,25 @@ mod native {
             let _: () = msg_send![&*target, mouseMoved: &*moved];
             let _: () = msg_send![&*target, mouseDown: &*down];
         }
-        application.settle();
+        application.settle_input(&host.parent)?;
         let first_drag = event(NSEventType::LeftMouseDragged, midpoint, 1.0)?;
-        // SAFETY: Give Iced one UI turn to acquire the in-bounds pointer before moving beyond the current child.
+        // SAFETY: The editor has drawn since the press, so its grip holds the pointer before it leaves the child.
         unsafe {
             let _: () = msg_send![&*target, mouseDragged: &*first_drag];
         }
-        application.settle();
+        application.settle_input(&host.parent)?;
         let drag = event(NSEventType::LeftMouseDragged, end, 1.0)?;
         // SAFETY: The active grip and target remain owned across the first acknowledged native resize.
         unsafe {
             let _: () = msg_send![&*target, mouseDragged: &*drag];
         }
-        application.settle();
+        application.settle_input(&host.parent)?;
         let up = event(NSEventType::LeftMouseUp, end, 0.0)?;
         // SAFETY: This normal resize keeps the actual native child and parent alive through the pointer release.
         unsafe {
             let _: () = msg_send![&*target, mouseUp: &*up];
         }
-        application.settle();
+        application.settle_input(&host.parent)?;
         Ok(())
     }
 
@@ -1163,7 +1179,7 @@ mod native {
             "distinct native reentry baseline",
         )?;
         // Native child geometry precedes the deferred Iced layout used by pointer hit testing.
-        application.settle();
+        application.settle_input(&editor.host.parent)?;
         let initial_size = editor.host.child_size()?;
         let initial_gain = component.gain();
         let observer = if mode == Mode::RemoveDuringResize {

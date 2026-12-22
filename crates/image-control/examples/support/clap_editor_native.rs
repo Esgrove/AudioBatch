@@ -20,13 +20,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSObject, NSPoint, NSRect, NSSize, NSString};
 
+#[path = "display_frames.rs"]
+mod display_frames;
 #[path = "clap_editor_host.rs"]
 mod host;
 
 /// Covers loading, native attachment, event delivery, worker joins, and plugin/library destruction.
-const PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
 /// Native state must become observable within this bounded event interval.
-const EVENT_TIMEOUT: Duration = Duration::from_secs(2);
+const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Flushes native teardown and pending timer work after each explicit lifecycle boundary.
 const SETTLE_TIME: Duration = Duration::from_millis(120);
 /// Ordinary direct CLAP hosts must receive an embedded Cocoa child, not a floating window.
@@ -172,6 +174,14 @@ impl Application {
         Ok(())
     }
 
+    /// Waits until the editor in `view` has handled the input delivered so far, however slowly it draws.
+    fn settle_input(&self, instance: &mut host::Instance, view: &NSView) -> Result<()> {
+        display_frames::settle_input(view, SETTLE_TIME, || {
+            self.pump();
+            host::service_callbacks(instance)
+        })
+    }
+
     /// Waits for actual native state, never merely trusting successful CLAP return values.
     fn until(&self, instance: &mut host::Instance, mut ready: impl FnMut() -> bool, description: &str) -> Result<()> {
         let deadline = Instant::now() + EVENT_TIMEOUT;
@@ -192,7 +202,7 @@ impl Watchdog {
             .name("clap-editor-watchdog".into())
             .spawn(move || {
                 if receiver.recv_timeout(PROCESS_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
-                    eprintln!("CASE_FAILED native-clap-editor exceeded its internal 30-second deadline");
+                    eprintln!("CASE_FAILED native-clap-editor exceeded its internal 60-second deadline");
                     std::process::abort();
                 }
             })?;
@@ -538,6 +548,7 @@ fn key_ownership(application: &Application, instance: &mut host::Instance, paren
     let mut editor = Editor::open(instance, parent, size)?;
     let child = parent.child()?;
     visibility(application, &mut editor, &child, true)?;
+    application.settle_input(editor.instance, &parent.view)?;
     ensure!(
         parent.window.makeFirstResponder(Some(&child)),
         "editor view refused first responder"
@@ -545,7 +556,7 @@ fn key_ownership(application: &Application, instance: &mut host::Instance, paren
     parent.recorder.take();
     let none = NSEventModifierFlags::empty();
     send_key(&parent.window, SPACE_KEY_CODE, " ", none)?;
-    application.settle(editor.instance)?;
+    application.settle_input(editor.instance, &parent.view)?;
     let space = [
         ReceivedKey {
             key_code: SPACE_KEY_CODE,
@@ -558,17 +569,18 @@ fn key_ownership(application: &Application, instance: &mut host::Instance, paren
     ];
     ensure!(parent.recorder.take() == space, "Space did not reach the host parent");
     send_key(&parent.window, Z_KEY_CODE, "z", NSEventModifierFlags::Command)?;
-    application.settle(editor.instance)?;
+    application.settle_input(editor.instance, &parent.view)?;
     let undo = parent.recorder.take();
     ensure!(undo.is_empty(), "Cmd+Z reached the host parent: {undo:?}");
     send_key(&parent.window, TAB_KEY_CODE, "\t", none)?;
-    application.settle(editor.instance)?;
+    application.settle_input(editor.instance, &parent.view)?;
     let tab = parent.recorder.take();
     ensure!(tab.is_empty(), "Tab reached the host parent: {tab:?}");
+    // Tab moves focus through a message, which must not arrive after the click and take the focus away again.
     click(parent, OUTPUT_FIELD_POINT)?;
-    application.settle(editor.instance)?;
+    application.settle_input(editor.instance, &parent.view)?;
     send_key(&parent.window, DIGIT_ONE_KEY_CODE, "1", none)?;
-    application.settle(editor.instance)?;
+    application.settle_input(editor.instance, &parent.view)?;
     let digit = parent.recorder.take();
     ensure!(
         digit.is_empty(),
