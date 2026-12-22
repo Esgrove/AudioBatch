@@ -311,6 +311,7 @@ TEST(SettingsControls, ToggleDescriptorsRoundTripBothStates)
              &toggles.bypassRendering,
              &toggles.hideSpectrogram,
              &toggles.maximizeSpectrogram,
+             &toggles.positionProfile,
          })
     {
         SCOPED_TRACE(toggle->label.toStdString());
@@ -397,6 +398,7 @@ TEST(SettingsControls, DisplayAppearanceResetsWithoutASettingsPanel)
              SOLID_RENDERING_PROPERTY,
              SHOW_FPS_PROPERTY,
              HIDE_SPECTROGRAM_PROPERTY,
+             SHOW_POSITION_PROFILE_PROPERTY,
          })
     {
         state.setProperty(property, true, nullptr);
@@ -420,6 +422,7 @@ TEST(SettingsControls, DisplayAppearanceResetsWithoutASettingsPanel)
     EXPECT_DOUBLE_EQ(historySpanSetting(state), 10.0);
     EXPECT_EQ(state.getProperty(HISTORY_TRACES_PROPERTY).toString(), "both");
     EXPECT_TRUE(booleanSetting(state, HIDE_SPECTROGRAM_PROPERTY));
+    EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));
     EXPECT_EQ(static_cast<int>(state.getProperty(EDITOR_SCALE_PROPERTY)), 150);
 }
 }  // namespace esgrove::image_control::test

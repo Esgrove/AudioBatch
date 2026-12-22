@@ -483,6 +483,8 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
         / MAX_CONTRAST_PERCENT;
     analysisSettings.scale = scale;
     analysisSettings.colours = phaseColours ? SpectrogramColours::phase : SpectrogramColours::frequency;
+    analysisSettings.positionProfile = booleanSetting(editorState, SHOW_POSITION_PROFILE_PROPERTY);
+    spectrogram.setPositionProfileShown(analysisSettings.positionProfile);
     analysisSettingsDirty = true;
 }
 
@@ -614,6 +616,7 @@ void ImageControlEditor::componentVisibilityChanged()
 
 /// Keeps the worker draining without FFT work unless a visible, usable spectrogram can display the result.
 /// Sending visibility transitions synchronously also advances the worker's source epoch before audio can resume.
+/// The view takes the worker's position profile only while the audio is analyzed, so stopping leaves none behind.
 void ImageControlEditor::updateSpectrogramMonitoring()
 {
     const auto& editorState = imageControlProcessor.getEditorState();
@@ -628,6 +631,9 @@ void ImageControlEditor::updateSpectrogramMonitoring()
     if (changed) {
         spectrogramWorker.wake();
     }
+    spectrogram.setPositionProfile(
+        analyze && analysisSettings.positionProfile ? spectrogramWorker.positionProfile() : PositionProfile {}
+    );
 }
 
 /// Disables optional metering and clears presentation history synchronously when every view of it is hidden.

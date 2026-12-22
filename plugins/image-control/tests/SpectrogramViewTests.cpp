@@ -4,6 +4,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "tests/ViewInteractionTestSupport.h"
+#include "ui/PositionProfile.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 #include <initializer_list>
@@ -530,5 +531,69 @@ TEST(SpectrogramView, PositionCurveOverlayShowsAfterAChangeAndFades)
     const juce::Image canvas(juce::Image::ARGB, VIEW_WIDTH, VIEW_HEIGHT, true);
     juce::Graphics graphics(canvas);
     view.paintEntireComponent(graphics, false);
+}
+
+/// The position profile takes a strip from the right edge of the plot, sharing its vertical axis,
+/// and pointer gestures follow the narrower plot.
+TEST(SpectrogramView, PositionProfileNarrowsThePlotThatPointerEditsUse)
+{
+    for (const bool maximized : {false, true}) {
+        SCOPED_TRACE(maximized);
+        ImageControlProcessor processor;
+        SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+        view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+        view.setMaximized(maximized);
+        const auto without = view.getPlotBounds();
+        EXPECT_TRUE(view.getPositionProfileBounds().isEmpty());
+
+        view.setPositionProfileShown(true);
+        const auto plot = view.getPlotBounds();
+        const auto strip = view.getPositionProfileBounds();
+        EXPECT_EQ(plot, without.withTrimmedRight(48.0F));
+        EXPECT_EQ(strip, juce::Rectangle<float>(plot.getRight(), plot.getY(), 48.0F, plot.getHeight()));
+
+        // The default 500 Hz crossover lies at this share of the narrowed plot, and drags to another frequency of it.
+        const auto xAt = [&plot](const double frequency) {
+            return plot.getX() + static_cast<float>(std::log(frequency / 20.0) / std::log(1000.0)) * plot.getWidth();
+        };
+        const float centreY = plot.getCentreY();
+        dragOnView(view, {xAt(500.0), centreY}, {xAt(900.0), centreY});
+        EXPECT_NEAR(parameterValue(processor, crossoverParameterId(1)), 900.0F, 1.0F);
+
+        // The strip is not part of the plot, so nothing there is under the pointer.
+        const juce::Point<float> inStrip {strip.getCentreX(), centreY};
+        view.mouseMove(mouseEvent(view, inStrip, inStrip, {}));
+        EXPECT_FALSE(view.getHoveredBand().has_value());
+        EXPECT_FALSE(view.targetAt(inStrip).band.has_value());
+
+        view.setPositionProfileShown(false);
+        EXPECT_EQ(view.getPlotBounds(), without);
+    }
+}
+
+/// The curve reaches in dB relative to its peak over 36 dB, and there is none for a profile that holds nothing.
+TEST(SpectrogramView, PositionProfileCurveUsesDecibelsBelowItsPeak)
+{
+    PositionProfile profile {};
+    profile.at(0) = 1.0F;
+    profile.at(32) = std::pow(10.0F, -1.8F);
+    profile.at(64) = std::pow(10.0F, -4.0F);
+    const auto shares = positionProfileShares(profile);
+    EXPECT_FLOAT_EQ(shares.at(0), 1.0F);
+    EXPECT_NEAR(shares.at(32), 0.5F, 1.0e-5F);
+    EXPECT_FLOAT_EQ(shares.at(64), 0.0F);
+    EXPECT_FLOAT_EQ(shares.at(96), 0.0F);
+
+    ImageControlProcessor processor;
+    SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+    view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+    view.setPositionProfileShown(true);
+    EXPECT_TRUE(view.positionProfilePath().isEmpty());
+    view.setPositionProfile(profile);
+    const auto bounds = view.positionProfilePath().getBounds();
+    EXPECT_TRUE(view.getPositionProfileBounds().expanded(0.5F).contains(bounds));
+    EXPECT_FLOAT_EQ(bounds.getRight(), view.getPositionProfileBounds().getRight());
+    view.setPositionProfile({});
+    EXPECT_TRUE(view.positionProfilePath().isEmpty());
 }
 }  // namespace esgrove::image_control::test

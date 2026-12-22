@@ -226,6 +226,11 @@ DisplayToggles displayToggles()
            .label = "Maximize spectrogram",
            .tooltip = "Expand the plot near the panel edges and place frequency and stereo-position labels inside it. "
                       "Turn off to restore the outside-axis layout. Window size and sound stay unchanged.",},
+        .positionProfile
+        = {.property = SHOW_POSITION_PROFILE_PROPERTY,
+           .label = "Show position profile",
+           .tooltip = "Show how the signal's energy spreads between left and right in a strip at the right edge of the "
+                      "spectrogram. Persistence sets how long it averages.",},
     };
 }
 

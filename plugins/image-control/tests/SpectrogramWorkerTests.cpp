@@ -1,13 +1,22 @@
 /// Tests SpectrogramWorker on its own thread with a real analyzer ring and renderer, without an OpenGL context:
 /// queued audio becomes particles for the renderer, the audio is discarded unanalyzed while analysis is off,
 /// and a producer much faster than real time cannot keep the worker from finishing its passes.
-/// Also tests the renderer's bounded pending-particle hand-off and its context capability rule entirely on the CPU.
+/// Its position profile puts energy at the right height,
+/// reads equal sines alike across tiers, and leaves nothing stale.
+/// Also tests the renderer's bounded pending-particle hand-off
+/// and its context capability rule entirely on the CPU.
 
+#include "ImageControlProcessor.h"
+#include "Parameters.h"
 #include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/Particle.h"
 #include "shared/ui/gl/ParticleRenderer.h"
+#include "tests/TestSignals.h"
+#include "tests/ViewInteractionTestSupport.h"
+#include "ui/PositionProfile.h"
+#include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 #include "ui/SpectrogramWorker.h"
 
@@ -22,7 +31,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <numbers>
 #include <span>
@@ -127,6 +138,58 @@ bool finishPass(SpectrogramWorker& worker)
 {
     const auto ticket = worker.requestPass();
     return wakeUntil(worker, [&worker, ticket] { return worker.completedPassCount() >= ticket; });
+}
+
+/// A sine in one or both channels and the stereo position it belongs at.
+struct SinePlacement {
+    /// Samples of the left channel.
+    std::span<const float> left;
+    /// Samples of the right channel.
+    std::span<const float> right;
+    /// Stereo position, +1 for full left and -1 for full right.
+    double position;
+};
+
+/// Something that ends what the position profile has averaged.
+enum class ProfileChange : std::uint8_t { clear, rate, tap, stopAnalysis, profileOff };
+
+/// Queues stereo audio in blocks the ring holds, letting the worker drain each one before the next.
+bool feed(
+    SpectrogramWorker& worker,
+    StereoSampleFifo& fifo,
+    const std::span<const float> left,
+    const std::span<const float> right
+)
+{
+    for (std::size_t first = 0; first < left.size(); first += QUEUED_FRAMES) {
+        const std::size_t frames = std::min(QUEUED_FRAMES, left.size() - first);
+        fifo.push(left.subspan(first, frames), right.subspan(first, frames));
+        if (!finishPass(worker)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Returns the bin that holds the most energy.
+std::size_t peakBin(const PositionProfile& profile)
+{
+    return static_cast<std::size_t>(std::ranges::distance(profile.begin(), std::ranges::max_element(profile)));
+}
+
+/// Returns the height of the point of a profile curve that reaches furthest from the plot.
+float peakHeight(const juce::Path& curve)
+{
+    juce::Path::Iterator element(curve);
+    float furthest = 0.0F;
+    float height = 0.0F;
+    while (element.next()) {
+        if (element.elementType == juce::Path::Iterator::lineTo && element.x1 > furthest) {
+            furthest = element.x1;
+            height = element.y1;
+        }
+    }
+    return height;
 }
 }  // namespace
 
@@ -371,5 +434,182 @@ TEST(SpectrogramWorker, StopsWhileAProducerFloodsTheRing)
     EXPECT_LT(std::chrono::steady_clock::now() - start, WAIT_LIMIT);
     producing = false;
     producer.join();
+}
+
+TEST(SpectrogramWorker, PositionProfilePeaksAtTheHeightOfEachPosition)
+{
+    const auto sine = makeSine(1000.0, TONE_AMPLITUDE, 4 * QUEUED_FRAMES);
+    const std::vector<float> silence(sine.size(), 0.0F);
+    for (const auto& [left, right, position] :
+         {
+             SinePlacement {.left = sine, .right = silence, .position = 1.0},
+             SinePlacement {.left = sine, .right = sine, .position = 0.0},
+             SinePlacement {.left = silence, .right = sine, .position = -1.0},
+         })
+    {
+        SCOPED_TRACE(position);
+        StereoSampleFifo fifo;
+        juce::OpenGLContext context;
+        ParticleRenderer renderer(context);
+        SpectrogramWorker worker(fifo, renderer);
+        worker.setSettings({.positionCurve = plugin_shared::StereoPositionCurve {}, .positionProfile = true});
+        worker.start();
+        ASSERT_TRUE(finishPass(worker));
+        ASSERT_TRUE(feed(worker, fifo, left, right));
+        const PositionProfile profile = worker.positionProfile();
+        worker.stop();
+
+        const auto peak = peakBin(profile);
+        ASSERT_GT(profile.at(peak), 0.0F);
+        // The centre lies between the two middle bins.
+        if (position > 0.0) {
+            EXPECT_EQ(peak, 0U);
+        } else if (position < 0.0) {
+            EXPECT_EQ(peak, POSITION_PROFILE_BINS - 1);
+        } else {
+            EXPECT_TRUE(peak == POSITION_PROFILE_BINS / 2 - 1 || peak == POSITION_PROFILE_BINS / 2) << peak;
+        }
+
+        ImageControlProcessor processor;
+        SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+        view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+        view.setPositionProfileShown(true);
+        view.setPositionProfile(profile);
+        const auto plot = view.getPlotBounds();
+        // The same mapping as the plot's vertical axis, with full left at the top.
+        const float expected = plot.getY() + static_cast<float>((1.0 - position) * 0.5) * plot.getHeight();
+        EXPECT_NEAR(peakHeight(view.positionProfilePath()), expected, plot.getHeight() / 127.0F);
+    }
+}
+
+TEST(SpectrogramWorker, PositionProfileReadsEqualSinesAlikeAcrossTiers)
+{
+    // 50 Hz and 5 kHz are analyzed by the slowest and the fastest tier.
+    // A level difference of the pan midpoint draws each half way to its edge.
+    constexpr std::size_t frames {std::size_t {4} * 48'000};
+    const auto low = makeSine(50.0, TONE_AMPLITUDE, frames);
+    const auto high = makeSine(5000.0, TONE_AMPLITUDE, frames);
+    const auto quietLow = withLevelDifference(low, plugin_shared::DEFAULT_PAN_MIDPOINT_DB);
+    const auto quietHigh = withLevelDifference(high, plugin_shared::DEFAULT_PAN_MIDPOINT_DB);
+    std::vector<float> left(frames);
+    std::vector<float> right(frames);
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        left[frame] = low[frame] + quietHigh[frame];
+        right[frame] = quietLow[frame] + high[frame];
+    }
+    for (const double persistence : {MIN_PERSISTENCE_SECONDS, DEFAULT_PERSISTENCE_SECONDS}) {
+        SCOPED_TRACE(persistence);
+        StereoSampleFifo fifo;
+        juce::OpenGLContext context;
+        ParticleRenderer renderer(context);
+        SpectrogramWorker worker(fifo, renderer);
+        worker.setSettings({
+            .positionCurve = plugin_shared::StereoPositionCurve {},
+            .persistenceSeconds = persistence,
+            .positionProfile = true,
+        });
+        worker.start();
+        ASSERT_TRUE(finishPass(worker));
+        ASSERT_TRUE(feed(worker, fifo, left, right));
+        const PositionProfile profile = worker.positionProfile();
+        worker.stop();
+
+        const std::span bins {profile};
+        const float leftPeak = std::ranges::max(bins.first<POSITION_PROFILE_BINS / 2>());
+        const float rightPeak = std::ranges::max(bins.last<POSITION_PROFILE_BINS / 2>());
+        ASSERT_GT(leftPeak, 0.0F);
+        ASSERT_GT(rightPeak, 0.0F);
+        EXPECT_NEAR(10.0F * std::log10(leftPeak / rightPeak), 0.0F, 1.0F);
+    }
+}
+
+TEST(SpectrogramWorker, PositionProfileClearsWhenItsSourceOrSettingChanges)
+{
+    for (const auto change :
+         {
+             ProfileChange::clear,
+             ProfileChange::rate,
+             ProfileChange::tap,
+             ProfileChange::stopAnalysis,
+             ProfileChange::profileOff,
+         })
+    {
+        SCOPED_TRACE(static_cast<int>(change));
+        StereoSampleFifo fifo;
+        juce::OpenGLContext context;
+        ParticleRenderer renderer(context);
+        SpectrogramWorker worker(fifo, renderer);
+        SpectrogramAnalysisSettings settings {
+            .positionCurve = plugin_shared::StereoPositionCurve {},
+            .positionProfile = true,
+        };
+        worker.setSettings(settings);
+        worker.start();
+        ASSERT_TRUE(finishPass(worker));
+        const auto samples = tone(QUEUED_FRAMES);
+        ASSERT_TRUE(feed(worker, fifo, samples, samples));
+        ASSERT_GT(std::ranges::max(worker.positionProfile()), 0.0F);
+
+        switch (change) {
+            case ProfileChange::clear:
+                worker.requestClear();
+                break;
+            case ProfileChange::rate:
+                fifo.setSampleRate(96'000.0);
+                break;
+            case ProfileChange::tap:
+                fifo.setTap(false);
+                break;
+            case ProfileChange::stopAnalysis:
+                settings.analyze = false;
+                worker.setSettings(settings);
+                break;
+            case ProfileChange::profileOff:
+                settings.positionProfile = false;
+                worker.setSettings(settings);
+                break;
+        }
+        ASSERT_TRUE(finishPass(worker));
+        EXPECT_FLOAT_EQ(std::ranges::max(worker.positionProfile()), 0.0F);
+        worker.stop();
+    }
+}
+
+TEST(SpectrogramWorker, PositionProfileIsNotAveragedWhileOff)
+{
+    StereoSampleFifo fifo;
+    juce::OpenGLContext context;
+    ParticleRenderer renderer(context);
+    SpectrogramWorker worker(fifo, renderer);
+    worker.start();
+    ASSERT_TRUE(finishPass(worker));
+    const auto samples = tone(QUEUED_FRAMES);
+    ASSERT_TRUE(feed(worker, fifo, samples, samples));
+    EXPECT_GT(renderer.pendingParticleCount(), 0U);
+    EXPECT_FLOAT_EQ(std::ranges::max(worker.positionProfile()), 0.0F);
+    worker.stop();
+}
+
+/// A host that stops processing sends no more audio, so the profile fades in real time until it draws nothing.
+TEST(SpectrogramWorker, PositionProfileFadesAfterAudioStopsArriving)
+{
+    StereoSampleFifo fifo;
+    juce::OpenGLContext context;
+    ParticleRenderer renderer(context);
+    SpectrogramWorker worker(fifo, renderer);
+    worker.setSettings({
+        .positionCurve = plugin_shared::StereoPositionCurve {},
+        .persistenceSeconds = MIN_PERSISTENCE_SECONDS,
+        .positionProfile = true,
+    });
+    worker.start();
+    ASSERT_TRUE(finishPass(worker));
+    const auto quiet = makeSine(TONE_FREQUENCY, 0.001F, QUEUED_FRAMES);
+    ASSERT_TRUE(feed(worker, fifo, quiet, quiet));
+    ASSERT_GE(std::ranges::max(worker.positionProfile()), MIN_DISPLAY_LEVEL);
+    EXPECT_TRUE(wakeUntil(worker, [&worker] {
+        return std::ranges::max(worker.positionProfile()) < MIN_DISPLAY_LEVEL;
+    }));
+    worker.stop();
 }
 }  // namespace esgrove::image_control::test

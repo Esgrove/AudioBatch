@@ -66,6 +66,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(BYPASS_RENDERING_PROPERTY, false, nullptr);
     defaults.setProperty(HIDE_SPECTROGRAM_PROPERTY, false, nullptr);
     defaults.setProperty(MAXIMIZE_SPECTROGRAM_PROPERTY, false, nullptr);
+    defaults.setProperty(SHOW_POSITION_PROFILE_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_PROCESSING_TOOLBAR_PROPERTY, true, nullptr);
     defaults.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, false, nullptr);
     defaults.setProperty(SHOW_STEREO_HISTORY_PROPERTY, false, nullptr);

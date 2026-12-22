@@ -87,7 +87,8 @@ The main execution domains are:
 - **JUCE message thread.** Owns components, parameter attachments, live editor settings,
   layout, tooltips, VBlank refresh, and application of queued host editor-state restores.
 - **Spectrogram worker.** Owns `SpatialAnalyzer` and `SpectrogramParticleBuilder`.
-  It is the only consumer of the audio FIFO, and submits completed particles to the renderer.
+  It is the only consumer of the audio FIFO, submits completed particles to the renderer,
+  and publishes the position profile.
 - **JUCE OpenGL thread.** Owns shaders, GPU buffers, render targets, and frame execution.
   JUCE paints the editor's components over the GPU result.
 - **Host state threads.** May save and restore state without being the message thread.
@@ -712,6 +713,27 @@ Particle frequency colors are partially brightened towards an even luminance, ke
 so the dark red bass and blue highs are not much fainter than the yellow and green mids.
 The overlays use the unmodified palette.
 The resulting relative display is not an absolute output-level meter.
+
+### Position profile
+
+The `showPositionProfile` editor setting, false by default,
+adds a strip `POSITION_PROFILE_WIDTH` wide at the right edge of the plot, with the plot's vertical axis.
+The plot, its pointer geometry, and the renderer's plot bounds narrow by that width.
+While the setting is off, the worker averages nothing.
+
+[`PositionProfileAccumulator`](src/ui/PositionProfile.h) adds the level of each analyzed point to one of 128 position bins,
+leaving out points below the -90 dBFS display gate.
+Each tier keeps its own exponential average with Persistence as its time constant,
+in which a frame's share is set by the tier's hop, and the profile is the sum of the tiers.
+Steady content therefore reads the same whichever tier analyzes it, although the tiers run at different rates.
+`PositionProfileExchange` passes the sums to the message thread through three buffers, so neither thread waits.
+
+The profile empties on every clear request, source boundary, and sample rate change,
+and the editor shows none while analysis is disabled.
+When no audio has arrived for 250 ms, such as after the host stops processing,
+the worker fades it in real time with the same time constant.
+`SpatialSpectrogramView` paints it on the CPU as a filled curve, in decibels below its peak over 36 dB.
+The strip is part of that view, so the native OpenGL window on Windows does not cover it.
 
 ### Message-thread refresh and overlays
 

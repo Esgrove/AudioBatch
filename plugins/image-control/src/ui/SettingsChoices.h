@@ -51,6 +51,8 @@ struct DisplayToggles {
     plugin_shared::SettingsToggle hideSpectrogram;
     /// Expanded spectrogram plot.
     plugin_shared::SettingsToggle maximizeSpectrogram;
+    /// Energy at each stereo position beside the spectrogram.
+    plugin_shared::SettingsToggle positionProfile;
 };
 
 [[nodiscard]] DisplayChoices displayChoices();

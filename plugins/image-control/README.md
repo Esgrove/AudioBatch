@@ -16,8 +16,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
 - Per-band Pan, applied after Width/Recover, so even a narrowed band can be placed to one side.
 - Full-band Mid, Side, and Width on the band sum, before output gain and Delta.
 - Combinable band solos, output gain, Delta monitoring, click-free bypass, and automatable Mono output.
-- A spatial spectrogram for inspecting the input or processed output, with optional per-band correlation meters
-  and correlation and width history.
+- A spatial spectrogram for inspecting the input or processed output, with an optional position profile,
+  per-band correlation meters, and correlation and width history.
 - A collapsible full-band panel with Mid and Side peak meters of the final output.
 - Plugin-local undo/redo, persistent A/B comparisons, and a portable user preset library.
 - An editor scale of 100%, 125%, 150%, or 200%.
@@ -195,6 +195,13 @@ so the display is a relative view rather than an absolute level meter.
 Content below the displayed range shows as a dim haze, down to a -90 dBFS gate,
 so faint sub-bass or air remains distinguishable from silence.
 Pre shows the input and Post the processed output, including the difference signal when Delta is active.
+
+`Show position profile` in Settings, or `Position profile` in the spectrogram's menu,
+adds a narrow strip at the right edge of the plot.
+It shows how the signal's energy spreads between left and right, at the same heights as the plot,
+as a curve in decibels below its peak over a 36 dB range.
+`Persistence` sets how long it averages.
+The strip starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
 
 The analyzer and rendering run separately from audio processing.
 The display needs OpenGL 3.3.

@@ -245,6 +245,7 @@ juce::StringArray spectrogramLines(juce::StringArray target)
             "Contrast/80%",
             "Contrast/100%",
             "Maximize",
+            "Position profile",
             "Stop analysis",
             "Hide",
             "Reset appearance",
@@ -658,6 +659,13 @@ TEST(EditorContextMenu, SpectrogramDisplayItemsStoreWhatSettingsStore)
     choose(menu(), "Maximize");
     EXPECT_TRUE(booleanSetting(state, MAXIMIZE_SPECTROGRAM_PROPERTY));
     access.refresh();
+    choose(menu(), "Position profile");
+    EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));
+    access.refresh();
+    EXPECT_TRUE(linesOf(menu()).contains("Position profile *"));
+    EXPECT_FLOAT_EQ(spectrogram.getPositionProfileBounds().getWidth(), 48.0F);
+    choose(menu(), "Reset appearance");
+    EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));
     choose(menu(), "Stop analysis");
     EXPECT_TRUE(booleanSetting(state, BYPASS_RENDERING_PROPERTY));
     access.refresh();

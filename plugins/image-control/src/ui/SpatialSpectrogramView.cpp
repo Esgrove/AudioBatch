@@ -1,5 +1,5 @@
 /// Implements SpatialSpectrogramView: the box around the GPU-drawn plot,
-/// the grid and band overlays with their hover animation.
+/// the grid and band overlays with their hover animation, and the position profile strip.
 /// The mouse and its gestures are in SpatialSpectrogramViewInput.cpp.
 
 #include "ui/SpatialSpectrogramView.h"
@@ -9,6 +9,7 @@
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
+#include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <algorithm>
@@ -39,6 +40,12 @@ constexpr float PLOT_SIDE_INSET {16.0F};
 constexpr float MAXIMIZED_PLOT_INSET {2.0F};
 /// Inside-position pills leave their glyphs clear of the rounded plot edge.
 constexpr float POSITION_AXIS_LABEL_WIDTH {20.0F};
+/// Space between the plot and the drawn part of the position profile strip, in pixels.
+constexpr float POSITION_PROFILE_GAP {2.0F};
+/// Opacity of the fill under the position profile's curve.
+constexpr float POSITION_PROFILE_FILL_ALPHA {0.45F};
+/// Thickness of the position profile's curve, in pixels.
+constexpr float POSITION_PROFILE_LINE_THICKNESS {1.0F};
 /// Height of the frequency labels at the bottom, in pixels.
 constexpr float FREQUENCY_GUTTER {18.0F};
 /// Horizontal distance within which a click grabs a crossover line, in pixels.
@@ -278,8 +285,48 @@ SpatialSpectrogramView::~SpatialSpectrogramView()
     endDrag();
 }
 
-/// Returns the shared renderer and interaction area, keeping outside-axis gutters only in the standard layout.
+/// Returns the shared renderer and interaction area, which the position profile strip narrows while it shows.
 juce::Rectangle<float> SpatialSpectrogramView::getPlotBounds() const
+{
+    const auto area = plotAreaBounds();
+    return positionProfileShown ? area.withTrimmedRight(POSITION_PROFILE_WIDTH) : area;
+}
+
+/// Returns the strip of the position profile beside the plot, with the plot's vertical axis,
+/// or nothing while the profile is off.
+juce::Rectangle<float> SpatialSpectrogramView::getPositionProfileBounds() const
+{
+    if (!positionProfileShown) {
+        return {};
+    }
+    auto area = plotAreaBounds();
+    return area.removeFromRight(POSITION_PROFILE_WIDTH);
+}
+
+/// Returns the outline of the position profile's filled curve, which starts from the side of the strip next to the plot
+/// and reaches further where more energy sits, with full left at the top.
+/// Empty while the profile is off or holds nothing.
+juce::Path SpatialSpectrogramView::positionProfilePath() const
+{
+    juce::Path path;
+    const auto area = getPositionProfileBounds().withTrimmedLeft(POSITION_PROFILE_GAP);
+    if (area.isEmpty() || std::ranges::max(positionProfileReach) <= 0.0F) {
+        return path;
+    }
+    path.startNewSubPath(area.getX(), positionToY(1.0));
+    for (std::size_t bin = 0; bin < POSITION_PROFILE_BINS; ++bin) {
+        path.lineTo(
+            area.getX() + positionProfileReach.at(bin) * area.getWidth(), positionToY(positionProfileBinPosition(bin))
+        );
+    }
+    path.lineTo(area.getX(), positionToY(-1.0));
+    path.closeSubPath();
+    return path;
+}
+
+/// Returns the plot and the position profile together,
+/// keeping outside-axis gutters only in the standard layout.
+juce::Rectangle<float> SpatialSpectrogramView::plotAreaBounds() const
 {
     if (maximized) {
         return getLocalBounds().toFloat().reduced(MAXIMIZED_PLOT_INSET);
@@ -371,6 +418,38 @@ void SpatialSpectrogramView::setPositionCurve(const plugin_shared::StereoPositio
     positionCurveSet = true;
 }
 
+/// Takes the position profile to draw and repaints its strip when the drawn curve changes.
+/// A decaying profile keeps its shape, so it repaints nothing until it fades out.
+void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
+{
+    const PositionProfile reach = positionProfileShares(profile);
+    if (std::ranges::equal(
+            reach,
+            positionProfileReach,
+            [](const float first, const float second) { return juce::approximatelyEqual(first, second); }
+        ))
+    {
+        return;
+    }
+    positionProfileReach = reach;
+    if (positionProfileShown) {
+        repaint(getPositionProfileBounds().getSmallestIntegerContainer());
+    }
+}
+
+/// Shows or hides the position profile strip, balancing any drag before the plot's width changes.
+void SpatialSpectrogramView::setPositionProfileShown(const bool shown)
+{
+    if (positionProfileShown == shown) {
+        return;
+    }
+    endDrag();
+    wheelRemainder = 0.0F;
+    positionProfileShown = shown;
+    updateCursor(juce::ModifierKeys::getCurrentModifiers());
+    repaint();
+}
+
 /// Sets the display refresh rate and the GPU time per frame to show in the top-right corner, or hides them.
 /// Only the readout is repainted, and only when its text changes.
 void SpatialSpectrogramView::setFrameStatistics(
@@ -435,6 +514,7 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
         paintPositionCurve(graphics);
         paintRenderingStatus(graphics);
     }
+    paintPositionProfile(graphics);
     paintAxisLabels(graphics);
     paintFramesPerSecond(graphics);
 }
@@ -901,6 +981,24 @@ void SpatialSpectrogramView::paintRenderingStatus(juce::Graphics& graphics) cons
     graphics.setFont(plugin_shared::textFont(STATUS_FONT_HEIGHT));
     graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text).withAlpha(STATUS_ALPHA));
     graphics.drawText(text, getPlotBounds(), juce::Justification::centred);
+}
+
+/// Paints the position profile as a filled curve on a background as dark as the plot's in every theme.
+void SpatialSpectrogramView::paintPositionProfile(juce::Graphics& graphics) const
+{
+    if (!positionProfileShown) {
+        return;
+    }
+    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.window));
+    graphics.fillRoundedRectangle(
+        getPositionProfileBounds().withTrimmedLeft(POSITION_PROFILE_GAP), SPECTROGRAM_PLOT_CORNER_RADIUS
+    );
+    const auto path = positionProfilePath();
+    const auto accent = juce::Colour(plugin_shared::PLOT_PALETTE.accent);
+    graphics.setColour(accent.withAlpha(POSITION_PROFILE_FILL_ALPHA));
+    graphics.fillPath(path);
+    graphics.setColour(accent);
+    graphics.strokePath(path, juce::PathStrokeType(POSITION_PROFILE_LINE_THICKNESS));
 }
 
 /// Paints the frequency and position grid lines inside the plot.
