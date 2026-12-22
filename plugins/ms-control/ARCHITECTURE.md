@@ -40,6 +40,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   its choices, the projections and the gain of its sample displays, the colour of each sample in `ScopeColours.*`,
   and the Mid/Side history on the shared `HistorySeries` in `ScopeHistory.*`.
   Each advances per sample on one thread, so no result depends on the block split.
+  `ScopeParticles.*` turns samples into the shared renderer's particles of the sample displays,
+  inside a viewport of the plot, with weights that follow audio time.
+  One block draws a limited number of particles, so only a block above the limit draws a subset of its samples.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.

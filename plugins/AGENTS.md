@@ -139,7 +139,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/src/scope/` holds the stereo scope's choices,
-  its sample projections, colours, and gain, and its Mid/Side history,
+  its sample projections, colours, gain, and particles, and its Mid/Side history,
   without components or OpenGL.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
   `MSControlEditorMenus.cpp` holds the context menu sections of its elements,
