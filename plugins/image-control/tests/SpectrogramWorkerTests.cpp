@@ -4,7 +4,7 @@
 /// Also tests the renderer's bounded pending-particle hand-off and its context capability rule entirely on the CPU.
 
 #include "analysis/SpatialAnalyzer.h"
-#include "analysis/StereoSampleFifo.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "ui/SpectrogramParticles.h"
 #include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
@@ -29,6 +29,9 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+using plugin_shared::StereoSampleFifo;
+
 /// Asserts the CPU hand-off contract without attaching a context or calling any OpenGL entry points.
 struct SpectrogramRendererTestAccess {
     /// Observes a renderer that outlives these CPU-only assertions.

@@ -80,7 +80,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
   and the band correlation.
   It uses no components or OpenGL.
-- `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
+- `image-control/src/analysis/` holds the spatial spectral analysis.
 - `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
@@ -107,6 +107,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
+  `shared/analysis/` holds the audio-to-editor SPSC queue.
   `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
   the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,

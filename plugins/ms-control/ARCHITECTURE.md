@@ -45,6 +45,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
   and the dB, percent, and pan conversions.
+- `analysis/`: `StereoSampleFifo`, the lock-free stereo queue from the audio thread to an analysis thread,
+  which ImageControl's spectrogram worker drains.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
   `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,

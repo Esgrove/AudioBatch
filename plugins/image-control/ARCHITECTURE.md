@@ -44,7 +44,8 @@ The code is divided by responsibility rather than by plugin format:
   and band correlation.
   The linear-phase filter design, partitioned convolution, and crossover bank,
   the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../shared/dsp/`.
-- [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the audio-to-editor SPSC queue and spatial spectral analysis.
+- [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the spatial spectral analysis.
+  The audio-to-editor SPSC queue that feeds it is shared in `../shared/analysis/`.
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
 
@@ -572,7 +573,7 @@ History is never saved, and display smoothing does not change DSP accumulation o
 
 ## Analyzer transport and stream boundaries
 
-[`StereoSampleFifo.h`](src/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
+The shared [`StereoSampleFifo.h`](../shared/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
 and a source epoch for each frame.
 It uses `juce::AbstractFifo` with one producer, the audio callback, and one consumer, the spectrogram worker.
 Storage is 32768 frames, with one slot reserved by the ring's full/empty convention.

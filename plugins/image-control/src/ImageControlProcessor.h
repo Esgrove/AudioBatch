@@ -5,9 +5,9 @@
 
 #pragma once
 
-#include "analysis/StereoSampleFifo.h"
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -84,7 +84,7 @@ public:
     ImageControlProcessor& operator=(const ImageControlProcessor&) = delete;
     ImageControlProcessor& operator=(ImageControlProcessor&&) = delete;
 
-    [[nodiscard]] StereoSampleFifo& getAnalyzerFifo();
+    [[nodiscard]] plugin_shared::StereoSampleFifo& getAnalyzerFifo();
 
     [[nodiscard]] BandCorrelationSnapshot getBandCorrelationSnapshot() const noexcept;
     [[nodiscard]] BandCorrelations getBandCorrelations() const noexcept;
@@ -129,13 +129,13 @@ private:
     void applyMono(juce::AudioBuffer<float>& buffer);
     void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void processWithBypass(juce::AudioBuffer<float>& buffer, bool bypassed);
-    void pushToAnalyzer(const juce::AudioBuffer<float>& buffer, AnalyzerEpoch epoch);
+    void pushToAnalyzer(const juce::AudioBuffer<float>& buffer, plugin_shared::AnalyzerEpoch epoch);
     void updateProcessingTargets(bool bypassed);
 
     /// The audio processing.
     MultibandImager imager;
     /// Carries audio from the audio thread to the editor's analyzer.
-    StereoSampleFifo analyzerFifo;
+    plugin_shared::StereoSampleFifo analyzerFifo;
 
     /// Raw crossover values, owned by the parameter tree and valid for this processor's lifetime.
     std::array<std::reference_wrapper<std::atomic<float>>, CROSSOVER_COUNT> crossoverValues;

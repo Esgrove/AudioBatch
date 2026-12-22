@@ -2,10 +2,10 @@
 /// and stable append-only Width and Recover host metadata and older-state defaults.
 /// These processor-level contracts complement the isolated convolver and steady-state imaging tests.
 
-#include "analysis/StereoSampleFifo.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/dsp/CrossoverDesign.h"
 #include "tests/TestSignals.h"
 
@@ -23,6 +23,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+
 namespace
 {
 /// Observes the actual notification payload rather than APVTS's reread of the current value.
