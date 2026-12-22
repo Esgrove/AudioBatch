@@ -19,6 +19,8 @@
 
 #if JUCE_MAC
 #include <CoreFoundation/CoreFoundation.h>
+
+#include <memory>
 #elif JUCE_WINDOWS
 #include <windows.h>
 #endif
@@ -26,7 +28,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <memory>
 #include <utility>
 #include <vector>
 
