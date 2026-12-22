@@ -12,7 +12,7 @@
 use std::f64::consts::PI;
 use std::sync::{Arc, OnceLock};
 
-use realfft::num_complex::Complex64;
+use realfft::num_complex::Complex32;
 use realfft::{RealFftPlanner, RealToComplex};
 
 /// Number of source samples in each real FFT window.
@@ -88,13 +88,13 @@ struct SpectrogramState {
     stride: u64,
     next_center: u64,
     intensities: Vec<u8>,
-    transform: Arc<dyn RealToComplex<f64>>,
+    transform: Arc<dyn RealToComplex<f32>>,
     pcm: Box<[[f32; FFT_SIZE]]>,
     powers: Box<[f64]>,
     row_supports: [RowSupport; FREQUENCY_ROWS],
-    input: Vec<f64>,
-    output: Vec<Complex64>,
-    scratch: Vec<Complex64>,
+    input: Vec<f32>,
+    output: Vec<Complex32>,
+    scratch: Vec<Complex32>,
     inverse_window_power: f64,
 }
 
@@ -286,11 +286,8 @@ impl SpectrogramBuilder {
 
 impl SpectrogramState {
     /// Calculates source-rate row support and allocates reusable, fixed-size FFT and PCM working storage.
-    ///
-    /// The transform runs in double precision,
-    /// because single precision `realfft` rounding moves quiet cells beside loud tones across intensity steps.
     fn new(channels: usize, rate: u32) -> Self {
-        let transform = RealFftPlanner::<f64>::new().plan_fft_forward(FFT_SIZE);
+        let transform = RealFftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
         let window_sum = spectrogram_window().sum;
         let maximum_mel = frequency_to_mel(f64::from(rate) * 0.5);
         let mel_step = maximum_mel / FREQUENCY_ROWS as f64;
@@ -362,8 +359,6 @@ impl SpectrogramState {
     }
 
     /// Measures mean independent channel powers with real endpoint calibration and half-bin mel maxima.
-    /// Windowed samples and FFT values are rounded to single precision like those of the C++ application,
-    /// so both share the power arithmetic and reject a spectrum that overflows a float.
     fn append_column(&mut self) -> Option<()> {
         self.powers.fill(0.0);
         let window = &spectrogram_window().coefficients;
@@ -388,25 +383,31 @@ impl SpectrogramState {
             ];
             for (inputs, weights, samples) in segments {
                 for ((input, coefficient), sample) in inputs.iter_mut().zip(weights).zip(samples) {
-                    *input = f64::from(sample * coefficient);
+                    *input = sample * coefficient;
                 }
             }
             self.transform
                 .process_with_scratch(&mut self.input, &mut self.output, &mut self.scratch)
                 .ok()?;
-            *self.powers.first_mut()? += squared_magnitude(*self.output.first()?) * self.inverse_window_power;
+            let dc = self.output.first()?;
+            *self.powers.first_mut()? +=
+                (f64::from(dc.re) * f64::from(dc.re) + f64::from(dc.im) * f64::from(dc.im)) * self.inverse_window_power;
             for (power, value) in self
                 .powers
                 .get_mut(1..HALF_WINDOW)?
                 .iter_mut()
                 .zip(self.output.get(1..HALF_WINDOW)?)
             {
-                *power += squared_magnitude(*value) * 4.0 * self.inverse_window_power;
+                let real = f64::from(value.re);
+                let imaginary = f64::from(value.im);
+                *power += (real * real + imaginary * imaginary) * 4.0 * self.inverse_window_power;
             }
-            *self.powers.get_mut(HALF_WINDOW)? +=
-                squared_magnitude(*self.output.get(HALF_WINDOW)?) * self.inverse_window_power;
+            let nyquist = self.output.get(HALF_WINDOW)?;
+            *self.powers.get_mut(HALF_WINDOW)? += (f64::from(nyquist.re) * f64::from(nyquist.re)
+                + f64::from(nyquist.im) * f64::from(nyquist.im))
+                * self.inverse_window_power;
         }
-        // Finite PCM can overflow the single precision FFT values, which invalidates only this optional artifact.
+        // Finite PCM can overflow a float FFT, which invalidates only this optional artifact.
         if self.powers.iter().any(|power| !power.is_finite()) {
             return None;
         }
@@ -505,18 +506,9 @@ fn spectrogram_window() -> &'static SpectrogramWindow {
     })
 }
 
-/// Rounds one FFT value to single precision and returns its squared magnitude in double precision.
-/// A value beyond the float range becomes infinite.
-fn squared_magnitude(value: Complex64) -> f64 {
-    let real = f64::from(value.re as f32);
-    let imaginary = f64::from(value.im as f32);
-    real * real + imaginary * imaginary
-}
-
 /// Clips calibrated power and rounds to the nearest intensity, with ties toward the larger byte.
 ///
-/// Parity exception: the C++ application uses the single precision `juce::dsp::FFT`,
-/// and this one `realfft` in double precision.
+/// Parity exception: the C++ application uses `juce::dsp::FFT` and this one `realfft`.
 /// Their last-bit FFT rounding can move a power across a byte boundary,
 /// so cached grids may differ by one intensity step in at most one cell per hundred.
 /// `tests/shared_cache.rs` measures that bound on the shared spectral fixtures.

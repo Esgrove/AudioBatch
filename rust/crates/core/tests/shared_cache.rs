@@ -20,7 +20,8 @@ const HELPER_TIMEOUT: Duration = Duration::from_secs(30);
 const SPECTRAL_HEADER_BYTES: usize = 72;
 /// Intensity cells per cell that may differ by one step between the two FFT libraries.
 /// One step is 144 / 255 dB, about 0.56 dB, which is not visible in the spectrogram.
-/// Apple's vDSP, which `juce::dsp::FFT` uses on macOS, moved up to 0.24 percent of the cells of a fixture.
+/// Against a double precision grid, `realfft` moved up to 0.35 percent of the cells of a fixture on Windows,
+/// and Apple's vDSP, which `juce::dsp::FFT` uses on macOS, up to 0.24 percent.
 const FFT_DIFFERENCE_CELLS_PER_ALLOWED: usize = 100;
 /// Largest relative true peak difference between the applications, about 0.00001 dB and far below audibility.
 ///
@@ -265,7 +266,7 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
 /// Both production analyzers produce matching spectral bytes for the same lossless PCM.
 ///
 /// The headers must be identical.
-/// The FFTs differ, single precision `juce::dsp::FFT` against double precision `realfft`,
+/// The single precision FFT libraries differ, `juce::dsp::FFT` against `realfft`,
 /// and their last-bit rounding can move a power across a quantization boundary.
 /// That documented exception allows only one intensity step, in at most one cell per hundred and file.
 /// Window, power normalization, mel support, quantization, and reduction are otherwise identical.

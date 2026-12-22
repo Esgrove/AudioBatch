@@ -107,8 +107,7 @@ and the coordinated `vst3` and Clack pins described below.
   - `record.rs` holds `AnalysisRecord`, its status, and the short-term loudness history.
     `overload.rs` builds and validates bounded per-channel source overload flags and their independent cache blob.
   - `waveform.rs` holds the min/max peak overview and its resolution levels.
-  - `spectrogram.rs` builds the optional mono/stereo mel
-    spectrogram from measurement blocks with `realfft` in double precision,
+  - `spectrogram.rs` builds the optional mono/stereo mel spectrogram from measurement blocks with `realfft`,
     and holds `SpectrogramData` with its little-endian `SPEC` codec shared with the C++ application.
     Cached bands extend to source Nyquist, while the GUI frequency axis extends to at least 20 kHz.
   - `gain_loudness.rs` remeasures gain-and-hard-clip loudness and applies the empirical integrated limiter estimate.
@@ -405,7 +404,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Rust waveforms use `rust_waveform_cache`, leaving JUCE waveform columns untouched for compatible unchanged sources.
   Both applications share `spectrogram_cache` and its `SPEC` codec.
   Grids may differ by one intensity step in at most one cell per hundred,
-  because the C++ FFT is single precision and the Rust one double precision.
+  because the two single-precision FFT libraries round differently.
   `crates/core/tests/shared_cache.rs` measures that documented bound
   when `AUDIOBATCH_CPP_TESTS` names the C++ test executable.
   Missing or corrupt waveforms, spectrograms, and Serato cache payloads are artifact misses, not measurement misses.

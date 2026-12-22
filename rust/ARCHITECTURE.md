@@ -469,9 +469,9 @@ Projection merges flags per screen column so isolated subpixel warnings stay vis
 and extends true peak coverage conservatively across interpolation boundaries without shifting sample regions.
 
 `spectrogram.rs` builds the source spectrogram from the same blocks, so fresh analysis needs no second decode.
-Centered 4096-point symmetric Hann windows advance by 1024 frames
-through a double-precision `realfft` plan owned by each builder.
-Single precision `realfft` rounding moves quiet cells beside loud tones across intensity steps.
+Centered 4096-point symmetric Hann windows advance by 1024 frames through a `realfft` plan owned by each builder.
+The plan is single precision, because double precision makes the analysis of a whole file about 10 percent slower
+and corrects only single intensity steps in a few quiet cells.
 Each column averages independent channel powers, calibrated so a full-scale interior sinusoid reads 0 dB,
 and keeps the maximum power of the FFT cells overlapping each of 512 equal HTK mel intervals up to source Nyquist.
 Quantization to bytes on a fixed -120 to 24 dB scale is monotone, so keeping byte maxima is exact.
@@ -482,7 +482,7 @@ Cached bands end at source Nyquist, while the GUI axis extends to at least 20 kH
 leaving the region above a lower Nyquist empty.
 `SpectrogramData` validates its canonical geometry and owns the little-endian `SPEC` codec,
 whose 72-byte header pins every profile field before the payload is allocated.
-The C++ application uses the single-precision `juce::dsp::FFT`,
+The C++ application uses `juce::dsp::FFT`, also in single precision,
 so grids may differ by one intensity step in at most one cell per hundred.
 `crates/core/tests/shared_cache.rs` measures that bound against the C++ test executable when `AUDIOBATCH_CPP_TESTS` is set.
 For the selected file, the coordinator publishes a throttled, latest-only waveform snapshot,
