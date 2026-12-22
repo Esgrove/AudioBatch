@@ -7,11 +7,11 @@
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
 
@@ -66,7 +66,7 @@ public:
     FullBandPanel& operator=(const FullBandPanel&) = delete;
     FullBandPanel& operator=(FullBandPanel&&) = delete;
 
-    [[nodiscard]] DisplayDisclosure& getHistoryDisclosure() noexcept;
+    [[nodiscard]] plugin_shared::DisplayDisclosure& getHistoryDisclosure() noexcept;
     [[nodiscard]] bool areMetersVertical() const noexcept;
     [[nodiscard]] bool isExpanded() const noexcept;
     [[nodiscard]] bool isHistoryShown() const;
@@ -128,7 +128,11 @@ private:
     /// Correlation of the full-band sum after the full-band stage.
     plugin_shared::CorrelationMeter correlationMeter {"Full band"};
     /// Hides the history lane from the row above it, or restores it from a labelled row at the bottom of the panel.
-    DisplayDisclosure historyDisclosure {"Full band history", true, true};
+    plugin_shared::DisplayDisclosure historyDisclosure {
+        "Full band history",
+        true,
+        plugin_shared::DisclosureDirection::down
+    };
     /// History of the full-band correlation and width.
     StereoHistoryLane historyLane;
 

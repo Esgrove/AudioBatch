@@ -1,7 +1,7 @@
 /// Implements DisplayDisclosure: the always-visible line chevron, its hover tab, and the collapsed restore rows.
 /// Pointer focus stays quiet while keyboard traversal retains a neutral focus cue.
 
-#include "ui/DisplayDisclosure.h"
+#include "shared/ui/DisplayDisclosure.h"
 
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
@@ -9,58 +9,83 @@
 #include <algorithm>
 #include <cmath>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 namespace
 {
-/// Width of the chevron, in pixels.
-constexpr float CHEVRON_WIDTH {14.0F};
-/// Height of the chevron, which is flat so that it fits the gaps between the sections, in pixels.
-constexpr float CHEVRON_HEIGHT {5.0F};
+/// Length of the chevron along the edge of its section, in pixels.
+constexpr float CHEVRON_LENGTH {14.0F};
+/// Depth of the chevron from its ends to its tip, which is flat so that it fits the gaps between the sections,
+/// in pixels.
+constexpr float CHEVRON_DEPTH {5.0F};
 /// Stroke width of the chevron, in pixels.
 constexpr float CHEVRON_STROKE_WIDTH {1.5F};
-/// Width of the tab behind the highlighted chevron, in pixels.
-constexpr float TAB_WIDTH {30.0F};
-/// Height of the tab, which fits the gap between two sections, in pixels.
-constexpr float TAB_HEIGHT {8.0F};
+/// Length of the tab behind the highlighted chevron, in pixels.
+constexpr float TAB_LENGTH {30.0F};
+/// Thickness of the tab, which fits the gap between two sections, in pixels.
+constexpr float TAB_THICKNESS {8.0F};
 /// Opacity of the secondary text colour in the resting chevron.
 /// It keeps the chevron readable on the window and panel backgrounds of both themes without competing with content.
 constexpr float REST_ALPHA {0.8F};
 /// Opacity of the outline that marks keyboard focus.
 constexpr float FOCUS_OUTLINE_ALPHA {0.6F};
-/// Narrow vertical proximity keeps the highlight contextual instead of following the pointer through the section.
-constexpr float ACTIVATION_HORIZONTAL_PADDING {21.0F};
-constexpr float ACTIVATION_VERTICAL_PADDING {6.0F};
+/// Narrow proximity across the edge of the section keeps the highlight contextual
+/// instead of following the pointer through the section.
+constexpr float ACTIVATION_LENGTHWISE_PADDING {21.0F};
+constexpr float ACTIVATION_CROSSWISE_PADDING {6.0F};
 /// A finite eased fade has no delay or long exponential tail after the pointer leaves.
 constexpr double FADE_IN_SECONDS {0.14};
 constexpr double FADE_OUT_SECONDS {0.1};
 constexpr float LABEL_HEIGHT {11.0F};
 constexpr float LABEL_INSET {4.0F};
+
+/// Returns the direction that points away from the given one.
+DisclosureDirection opposite(const DisclosureDirection direction)
+{
+    switch (direction) {
+        case DisclosureDirection::up:
+            return DisclosureDirection::down;
+        case DisclosureDirection::down:
+            return DisclosureDirection::up;
+        case DisclosureDirection::left:
+            return DisclosureDirection::right;
+        case DisclosureDirection::right:
+            break;
+    }
+    return DisclosureDirection::left;
+}
 }  // namespace
 
 /// Creates a focusable toggle whose state describes display visibility.
 DisplayDisclosure::DisplayDisclosure(
     const juce::String& name,
     const bool showCollapsedLabel,
-    const bool closesDownwards
+    const DisclosureDirection closingDirection
 ) :
     Button(name),
     displayName(name),
     labelWhenCollapsed(showCollapsedLabel),
-    collapseDownwards(closesDownwards)
+    closing(closingDirection)
 {
     setWantsKeyboardFocus(true);
     setHasFocusOutline(false);
-    getProperties().set(plugin_shared::OWN_FOCUS_INDICATOR_PROPERTY, true);
+    getProperties().set(OWN_FOCUS_INDICATOR_PROPERTY, true);
     setToggleable(true);
     setExpanded(true);
+}
+
+/// Returns the way the chevron points: the way its section closes while it is open,
+/// and back the way it opens while it is closed.
+DisclosureDirection DisplayDisclosure::getIndicatorDirection() const
+{
+    return getToggleState() ? closing : opposite(closing);
 }
 
 /// Returns the colour of the chevron for the current highlight in the active theme.
 /// It fades from the quiet resting colour to the strongest text colour, which a press or keyboard focus also uses.
 juce::Colour DisplayDisclosure::getIndicatorColour() const
 {
-    const auto& palette = plugin_shared::activePalette();
+    const auto& palette = activePalette();
     const float highlight = isDown() || (keyboardFocus && hasKeyboardFocus(false)) ? 1.0F : getHighlight();
     return juce::Colour(palette.textSecondary)
         .withAlpha(REST_ALPHA)
@@ -70,19 +95,20 @@ juce::Colour DisplayDisclosure::getIndicatorColour() const
 /// Restricts the highlight to the immediate neighbourhood of the chevron, even on a full-width restore row.
 juce::Rectangle<float> DisplayDisclosure::getActivationBounds() const
 {
-    return getTabBounds().expanded(ACTIVATION_HORIZONTAL_PADDING, ACTIVATION_VERTICAL_PADDING);
+    return isSideways() ? getTabBounds().expanded(ACTIVATION_CROSSWISE_PADDING, ACTIVATION_LENGTHWISE_PADDING)
+                        : getTabBounds().expanded(ACTIVATION_LENGTHWISE_PADDING, ACTIVATION_CROSSWISE_PADDING);
 }
 
 /// Returns the painted chevron's geometry, which the editor aligns with the gap above the section.
 juce::Rectangle<float> DisplayDisclosure::getIndicatorBounds() const
 {
-    return getLocalBounds().toFloat().withSizeKeepingCentre(CHEVRON_WIDTH, CHEVRON_HEIGHT);
+    return getCentredBounds(CHEVRON_LENGTH, CHEVRON_DEPTH);
 }
 
 /// Returns the tab that appears behind the highlighted chevron.
 juce::Rectangle<float> DisplayDisclosure::getTabBounds() const
 {
-    return getLocalBounds().toFloat().withSizeKeepingCentre(TAB_WIDTH, TAB_HEIGHT);
+    return getCentredBounds(TAB_LENGTH, TAB_THICKNESS);
 }
 
 /// Reports whether the pointer is near enough for the highlight, independently of keyboard focus styling.
@@ -99,15 +125,14 @@ bool DisplayDisclosure::isIndicatorShown() const
     if (getToggleState() || !labelWhenCollapsed) {
         return true;
     }
-    const float labelRight
-        = LABEL_INSET + juce::GlyphArrangement::getStringWidth(plugin_shared::textFont(LABEL_HEIGHT), displayName);
+    const float labelRight = LABEL_INSET + juce::GlyphArrangement::getStringWidth(textFont(LABEL_HEIGHT), displayName);
     return labelRight + LABEL_INSET <= getTabBounds().getX();
 }
 
-/// Points toward the direction in which this section closes, and reverses the arrow when it is collapsed.
+/// Reports whether the chevron points down.
 bool DisplayDisclosure::isIndicatorPointingDown() const
 {
-    return getToggleState() == collapseDownwards;
+    return getIndicatorDirection() == DisclosureDirection::down;
 }
 
 /// Eases the current fade progress into the strength of the highlight, from 0 at rest to 1.
@@ -180,43 +205,69 @@ void DisplayDisclosure::focusLost(const juce::Component::FocusChangeType cause)
 /// without painting a selected section background.
 void DisplayDisclosure::paintButton(juce::Graphics& graphics, const bool /*highlighted*/, const bool /*down*/)
 {
-    const auto& palette = plugin_shared::activePalette();
+    const auto& palette = activePalette();
     const auto area = getLocalBounds().toFloat();
     const bool labelled = !getToggleState() && labelWhenCollapsed;
     if (labelled) {
         graphics.setColour(juce::Colour(palette.textSecondary));
-        graphics.setFont(plugin_shared::textFont(LABEL_HEIGHT));
+        graphics.setFont(textFont(LABEL_HEIGHT));
         graphics.drawText(displayName, area.reduced(LABEL_INSET, 0.0F), juce::Justification::centredLeft);
     }
     const bool focused = keyboardFocus && hasKeyboardFocus(false);
     const auto tab = getTabBounds();
+    const float tabRadius = std::min(tab.getWidth(), tab.getHeight()) * 0.5F;
     const float tabAlpha = isDown() || focused ? 1.0F : getHighlight();
     if (isIndicatorShown() && tabAlpha > 0.0F) {
         graphics.setColour(juce::Colour(palette.control).withAlpha(tabAlpha));
-        graphics.fillRoundedRectangle(tab, tab.getHeight() * 0.5F);
+        graphics.fillRoundedRectangle(tab, tabRadius);
     }
     if (focused) {
         // A labelled restore row is the whole target, so the outline follows it rather than the tab.
         graphics.setColour(juce::Colour(palette.textSecondary).withAlpha(FOCUS_OUTLINE_ALPHA));
         if (labelled) {
-            graphics.drawRoundedRectangle(area.reduced(1.0F), plugin_shared::corner_radius::CONTROL, 1.0F);
+            graphics.drawRoundedRectangle(area.reduced(1.0F), corner_radius::CONTROL, 1.0F);
         } else {
-            graphics.drawRoundedRectangle(tab.expanded(1.0F), tab.getHeight() * 0.5F + 1.0F, 1.0F);
+            graphics.drawRoundedRectangle(tab.expanded(1.0F), tabRadius + 1.0F, 1.0F);
         }
     }
     if (!isIndicatorShown()) {
         return;
     }
     const auto icon = getIndicatorBounds().reduced(CHEVRON_STROKE_WIDTH * 0.5F);
-    const float tip = isIndicatorPointingDown() ? icon.getBottom() : icon.getY();
-    const float edge = isIndicatorPointingDown() ? icon.getY() : icon.getBottom();
+    const auto direction = getIndicatorDirection();
     juce::Path chevron;
-    chevron.startNewSubPath(icon.getX(), edge);
-    chevron.lineTo(icon.getCentreX(), tip);
-    chevron.lineTo(icon.getRight(), edge);
+    if (isSideways()) {
+        const bool rightwards = direction == DisclosureDirection::right;
+        const float tip = rightwards ? icon.getRight() : icon.getX();
+        const float edge = rightwards ? icon.getX() : icon.getRight();
+        chevron.startNewSubPath(edge, icon.getY());
+        chevron.lineTo(tip, icon.getCentreY());
+        chevron.lineTo(edge, icon.getBottom());
+    } else {
+        const bool downwards = direction == DisclosureDirection::down;
+        const float tip = downwards ? icon.getBottom() : icon.getY();
+        const float edge = downwards ? icon.getY() : icon.getBottom();
+        chevron.startNewSubPath(icon.getX(), edge);
+        chevron.lineTo(icon.getCentreX(), tip);
+        chevron.lineTo(icon.getRight(), edge);
+    }
     graphics.setColour(getIndicatorColour());
     graphics.strokePath(
         chevron, juce::PathStrokeType(CHEVRON_STROKE_WIDTH, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
     );
 }
-}  // namespace esgrove::image_control
+
+/// Returns bounds centred in the component with their length along the edge of the section,
+/// which is vertical for a section that closes sideways.
+juce::Rectangle<float> DisplayDisclosure::getCentredBounds(const float length, const float thickness) const
+{
+    const auto area = getLocalBounds().toFloat();
+    return isSideways() ? area.withSizeKeepingCentre(thickness, length) : area.withSizeKeepingCentre(length, thickness);
+}
+
+/// Reports whether the section closes to the left or the right.
+bool DisplayDisclosure::isSideways() const
+{
+    return closing == DisclosureDirection::left || closing == DisclosureDirection::right;
+}
+}  // namespace esgrove::plugin_shared

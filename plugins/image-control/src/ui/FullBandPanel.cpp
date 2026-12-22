@@ -242,7 +242,7 @@ FullBandPanel::~FullBandPanel()
 
 /// Returns the handle that hides or restores the history lane,
 /// so the editor's display refresh can highlight it near the pointer like its other section handles.
-DisplayDisclosure& FullBandPanel::getHistoryDisclosure() noexcept
+plugin_shared::DisplayDisclosure& FullBandPanel::getHistoryDisclosure() noexcept
 {
     return historyDisclosure;
 }

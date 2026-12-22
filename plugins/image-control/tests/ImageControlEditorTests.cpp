@@ -12,12 +12,12 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -48,6 +48,7 @@
 namespace esgrove::image_control::test
 {
 using plugin_shared::ANALYZER_FIFO_FRAMES;
+using plugin_shared::DisplayDisclosure;
 
 /// Provides worker synchronization and observations while leaving its single-consumer queue ownership intact.
 struct ImageControlEditorTestAccess {

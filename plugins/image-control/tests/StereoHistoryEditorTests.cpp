@@ -7,12 +7,13 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DisplayDisclosure.h"
+#include "shared/ui/HistorySeries.h"
 #include "shared/ui/RadioChoice.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/SettingsPanel.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"
@@ -32,6 +33,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::DisplayDisclosure;
+
 namespace
 {
 /// Unavailable reading, as the processor reports silence.
@@ -166,17 +169,35 @@ TEST(StereoHistoryLane, BinsStayFixedOnTheHistoryClockWhileTimeAdvances)
             if (bin.startSeconds < now - span + 1.0 || bin.endSeconds > now - 1.0) {
                 continue;
             }
-            const auto match = std::ranges::find_if(previous, [&bin](const HistoryBin& other) {
+            const auto match = std::ranges::find_if(previous, [&bin](const StereoHistoryBin& other) {
                 return juce::exactlyEqual(other.startSeconds, bin.startSeconds);
             });
             ASSERT_NE(match, previous.end()) << bin.startSeconds;
             EXPECT_TRUE(juce::exactlyEqual(match->endSeconds, bin.endSeconds));
-            EXPECT_TRUE(juce::exactlyEqual(match->correlationMinimum, bin.correlationMinimum));
-            EXPECT_TRUE(juce::exactlyEqual(match->correlationMaximum, bin.correlationMaximum));
-            EXPECT_TRUE(juce::exactlyEqual(match->correlationLast, bin.correlationLast));
-            EXPECT_TRUE(juce::exactlyEqual(match->widthMinimum, bin.widthMinimum));
-            EXPECT_TRUE(juce::exactlyEqual(match->widthMaximum, bin.widthMaximum));
-            EXPECT_TRUE(juce::exactlyEqual(match->widthLast, bin.widthLast));
+            EXPECT_TRUE(
+                juce::exactlyEqual(
+                    match->readings.at(CORRELATION_READING).minimum, bin.readings.at(CORRELATION_READING).minimum
+                )
+            );
+            EXPECT_TRUE(
+                juce::exactlyEqual(
+                    match->readings.at(CORRELATION_READING).maximum, bin.readings.at(CORRELATION_READING).maximum
+                )
+            );
+            EXPECT_TRUE(
+                juce::exactlyEqual(
+                    match->readings.at(CORRELATION_READING).last, bin.readings.at(CORRELATION_READING).last
+                )
+            );
+            EXPECT_TRUE(
+                juce::exactlyEqual(match->readings.at(WIDTH_READING).minimum, bin.readings.at(WIDTH_READING).minimum)
+            );
+            EXPECT_TRUE(
+                juce::exactlyEqual(match->readings.at(WIDTH_READING).maximum, bin.readings.at(WIDTH_READING).maximum)
+            );
+            EXPECT_TRUE(
+                juce::exactlyEqual(match->readings.at(WIDTH_READING).last, bin.readings.at(WIDTH_READING).last)
+            );
         }
         for (std::size_t index = 1; index < current.size(); ++index) {
             EXPECT_GE(current[index].startSeconds, current[index - 1].endSeconds - 1.0e-9);
@@ -523,7 +544,7 @@ TEST(StereoHistoryEditor, LanesAloneKeepMeteringAndClearWhenHidden)
         access.refresh(0.1);
         const auto& high = access.history().series(BAND_COUNT - 1);
         ASSERT_EQ(high.size(), 1U);
-        EXPECT_NEAR(high.bucket(0).correlationLast, 1.0F, 1.0e-6F);
+        EXPECT_NEAR(high.bucket(0).readings.at(CORRELATION_READING).last, 1.0F, 1.0e-6F);
         auto* lane = dynamic_cast<StereoHistoryLane*>(childWithTitle(editor, "High stereo history"));
         ASSERT_NE(lane, nullptr);
         EXPECT_EQ(lane->correlationText(), "+1.00");

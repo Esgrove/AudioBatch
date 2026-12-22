@@ -78,6 +78,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   with how to read and apply it, so every view of a setting offers the same texts and values.
   `Theme.*` holds the dark and light palettes,
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
+  `DisplayDisclosure.*` is the handle that closes and opens a section,
+  and `HistorySeries.h` the bucket ring, binning, and spans of the history graphs, for any number of readings.
+  Only ImageControl's editor shows either.
   `ContextMenu.*` holds the context menu router and item builders, which neither editor creates yet.
   `ContextMenuRouter` listens on an editor's content and all its children.
   A right click, a Control click on macOS, Shift+F10,
