@@ -118,7 +118,7 @@ vst3 = "=0.3.0"
 iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "de2cff2eeb62be5519e8fee63cf2813d1999098d" }
 # The Esgrove/lofty-rs fork skips the rest of an ID3v2 frame that its content parser leaves unread,
 # so bytes inside a frame are never read as more frames, as TagLib reads them in the C++ application.
-lofty = { git = "https://github.com/Esgrove/lofty-rs", rev = "597e6557a367a6b1f76910db3932b5310b11e347" }
+lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
 
 [profile.dev]
 incremental = true

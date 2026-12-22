@@ -124,7 +124,9 @@ and the coordinated `vst3` and Clack pins described below.
     `sorting.rs` sorts records.
   - `tags.rs` reads display tags and Serato data with lofty, and tells what the Serato Overview read found.
     Serato data comes from the `GEOB` frames of MP3, AIFF, and WAV files, and the `SERATO_*` comments of FLAC files.
-    lofty comes from the `Esgrove/lofty-rs` fork that the root `Cargo.toml` and `fuzz/Cargo.toml` pin by revision.
+    lofty comes from the `esgrove` branch of the `Esgrove/lofty-rs` fork,
+    set in the root `Cargo.toml` and `fuzz/Cargo.toml`.
+    `cargo update` moves the lockfiles to its latest commit.
     The fork skips the rest of an `ID3v2` frame that its content parser leaves unread,
     so bytes inside a frame are never read as frames, matching how TagLib reads them in the C++ application.
   - `normalize.rs` computes the normalization gain and writes the normalized file.
