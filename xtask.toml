@@ -508,10 +508,12 @@ locks = ["cpp-debug"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 commands = [{ argv = ["bash", "build.sh", "--build-type", "Debug"], cwd = "cpp" }]
 
+# The package builds reconfigure the shared build directory without tests, so the test builds run after them.
 [tasks.cpp-debug-build]
 label = "C++ Debug test build"
 priority = 3
 scopes = ["cpp"]
+after = ["cpp-debug-package"]
 locks = ["cpp-debug"]
 require_commands = [
   { name = "cmake", hint = "Install it with: brew install cmake" },
@@ -549,6 +551,7 @@ commands = [{ argv = ["bash", "build.sh", "--build-type", "Release"], cwd = "cpp
 label = "C++ Release test build"
 priority = 3
 scopes = ["cpp"]
+after = ["cpp-release-package"]
 locks = ["cpp-release"]
 require_commands = [
   { name = "cmake", hint = "Install it with: brew install cmake" },
@@ -844,4 +847,7 @@ priority = 4
 scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [{ argv = ["bash", "test.sh"], cwd = "plugins/image-control-rs" }]
+commands = [
+  { argv = ["bash", "build.sh", "--debug"], cwd = "plugins/image-control-rs" },
+  { argv = ["bash", "test.sh"], cwd = "plugins/image-control-rs" },
+]
