@@ -21,9 +21,9 @@ constexpr double ATTACK_SECONDS {0.01};
 /// Time constant of a falling level, in seconds.
 constexpr double RELEASE_SECONDS {1.5};
 /// Distance from the origin that the automatic gain brings the level to, 90% of the plot radius.
-constexpr double TARGET_LEVEL {0.9 * SCOPE_PLOT_RADIUS};
+constexpr double TARGET_LEVEL {0.9 * static_cast<double>(SCOPE_PLOT_RADIUS)};
 /// Level at and below which the automatic gain holds its value, 60 dB below the plot radius.
-constexpr double HOLD_LEVEL {0.001 * SCOPE_PLOT_RADIUS};
+constexpr double HOLD_LEVEL {0.001 * static_cast<double>(SCOPE_PLOT_RADIUS)};
 /// Smallest automatic gain, 0 dB.
 constexpr double MIN_AUTOMATIC_GAIN {1.0};
 /// Largest automatic gain, 30 dB.
