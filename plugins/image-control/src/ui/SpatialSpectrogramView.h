@@ -11,9 +11,9 @@
 
 #pragma once
 
-#include "analysis/SpatialAnalyzer.h"
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -75,7 +75,7 @@ enum class SpectrogramDrag : std::uint8_t {
 struct SpectrogramOverlayState {
     [[nodiscard]] bool operator==(const SpectrogramOverlayState& other) const;
 
-    StereoPositionCurve positionCurve;
+    plugin_shared::StereoPositionCurve positionCurve;
     std::array<float, BAND_COUNT> bandHighlights {};
     std::array<float, CROSSOVER_COUNT> crossoverHighlights {};
     Crossovers crossovers {};
@@ -117,7 +117,7 @@ public:
     void setFrameStatistics(std::optional<double> rate, std::optional<double> gpuMilliseconds);
     void setFrequencyScale(FrequencyScale newScale);
     void setMaximized(bool maximized);
-    void setPositionCurve(const StereoPositionCurve& curve);
+    void setPositionCurve(const plugin_shared::StereoPositionCurve& curve);
     void setRenderingBypassed(bool bypassed);
     void setRenderingUnavailable(bool unavailable);
 
@@ -186,7 +186,7 @@ private:
     /// What the overlays showed when the view last repainted.
     SpectrogramOverlayState shownOverlay;
     /// The stereo position curve the particles are placed with, which the curve overlay draws.
-    StereoPositionCurve positionCurve;
+    plugin_shared::StereoPositionCurve positionCurve;
     /// The editor settings, which hold the Link toggle of each band.
     juce::ValueTree editorSettings;
 

@@ -5,7 +5,7 @@ ImageControl is a multiband mid/side stereo imaging effect.
 It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
 MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
-`shared/` holds the controls, meters, state, presets, and history that both plugins link.
+`shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link.
 This file governs everything under `plugins/`,
 and paths below are relative to it unless they start with `../`.
 Run the build, format, lint, and test commands below from `plugins/`.
@@ -80,7 +80,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
   and the band correlation.
   It uses no components or OpenGL.
-- `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
+- `image-control/src/analysis/` holds the audio-to-editor SPSC queue.
 - `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
@@ -107,6 +107,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
+  `shared/analysis/` holds the spatial spectral analysis with its multi-resolution and single tier layouts,
+  and the stereo position curve with its limits and defaults.
   `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
   the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,
@@ -247,9 +249,11 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   so a submodule update must also pass the C++ workflow.
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
 - RapidCheck, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
-  only for the property tests of the versioned state codecs and the minimum-phase filter stability in the unit tests.
+  only for the property tests of the versioned state codecs, the minimum-phase filter stability,
+  and the analyzer's noise levels in the unit tests.
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
+  The slow noise level property runs a tenth of the configured cases.
 - {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
   only for the console tools: the benchmarks, the preset writer, the parity host, the RTSan test hosts,
   and the snapshot mode of the test executables.

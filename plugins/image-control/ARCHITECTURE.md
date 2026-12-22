@@ -44,7 +44,8 @@ The code is divided by responsibility rather than by plugin format:
   and band correlation.
   The linear-phase filter design, partitioned convolution, and crossover bank,
   the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../shared/dsp/`.
-- [`analysis/`](src/analysis/SpatialAnalyzer.h) contains the audio-to-editor SPSC queue and spatial spectral analysis.
+- [`analysis/`](src/analysis/StereoSampleFifo.h) contains the audio-to-editor SPSC queue.
+  The spatial spectral analysis and the stereo position curve are shared in `../shared/analysis/`.
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
 
@@ -593,7 +594,9 @@ Completion tickets let tests observe a finished pass without consuming audio the
 
 ## Multi-resolution spatial analysis
 
-[`SpatialAnalyzer`](src/analysis/SpatialAnalyzer.h) retains stereo history and runs six independent analysis tiers.
+The shared [`SpatialAnalyzer`](../shared/analysis/SpatialAnalyzer.h) retains stereo history
+and runs the independent analysis tiers it is given at construction.
+ImageControl gives it the six of `MULTI_RESOLUTION_TIER_LAYOUTS`.
 At rates through 48 kHz, the window and hop sample counts are fixed.
 **Window samples** is the number of recent audio samples per channel analyzed in each frame.
 A longer window resolves nearby frequencies more finely but spreads changes over a longer history.
@@ -661,7 +664,8 @@ A periodic Hann window and its time derivative are applied as three-tap spectral
 The derivative estimates instantaneous frequency for reassignment, bounded to the window's main-lobe neighborhood.
 Reassignment changes where the point is drawn, not the source power assigned to it.
 
-Stereo position comes from the channel magnitude ratio in dB through `StereoPositionCurve`.
+Stereo position comes from the channel magnitude ratio in dB through
+[`StereoPositionCurve`](../shared/analysis/StereoPositionCurve.h).
 The configurable midpoint maps to half the distance from center, and the edge setting maps to 99%.
 Position and phase coherence average neighboring bins over a narrow one-thirty-second-octave interval.
 Each point's brightness input remains its own normalized combined channel power.

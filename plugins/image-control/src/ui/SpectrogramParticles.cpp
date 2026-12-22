@@ -4,8 +4,8 @@
 
 #include "ui/SpectrogramParticles.h"
 
-#include "analysis/SpatialAnalyzer.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 
 #include <algorithm>
 #include <array>
@@ -200,7 +200,7 @@ float hazeLevel(const float share)
 }
 /// Rejects malformed display results before logarithms, axis transforms, or palette indexing can consume them.
 /// Finite positions and coherence are clamped later, but invalid geometry and power are discarded.
-bool validPoint(const SpectralPoint& point)
+bool validPoint(const plugin_shared::SpectralPoint& point)
 {
     return std::isfinite(point.frequency) && std::isfinite(point.reassignedFrequency) && std::isfinite(point.spacing)
         && std::isfinite(point.position) && std::isfinite(point.level) && std::isfinite(point.coherence)
@@ -343,10 +343,13 @@ std::span<const SpectrogramParticle> SpectrogramParticleBuilder::particles() con
 /// This reduces brightness differences from tier cadence, but the nonlinear flash is not exactly cadence invariant.
 /// Long persistence lets steady content build up for longer,
 /// so the weight shrinks with the square root of the persistence to keep the picture from saturating.
-void SpectrogramParticleBuilder::addFrame(const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame)
+void SpectrogramParticleBuilder::addFrame(
+    const std::span<const plugin_shared::SpectralPoint> points,
+    const plugin_shared::SpectralFrameInfo& frame
+)
 {
-    if (frame.tierIndex >= ANALYSIS_TIER_COUNT || !std::isfinite(frame.frameSeconds) || frame.frameSeconds <= 0.0
-        || !std::isfinite(frame.endSeconds) || frame.endSeconds < lastEndSeconds)
+    if (frame.tierIndex >= plugin_shared::ANALYSIS_TIER_COUNT || !std::isfinite(frame.frameSeconds)
+        || frame.frameSeconds <= 0.0 || !std::isfinite(frame.endSeconds) || frame.endSeconds < lastEndSeconds)
     {
         return;
     }
@@ -387,9 +390,15 @@ void SpectrogramParticleBuilder::addFrame(const std::span<const SpectralPoint> p
 
 /// Accepts a sequential, single-tier stream whose hop also advances its audio clock.
 /// Multi-tier analyzer clients must use the metadata overload so simultaneous hops are not counted twice.
-void SpectrogramParticleBuilder::addFrame(const std::span<const SpectralPoint> points, const double frameSeconds)
+void SpectrogramParticleBuilder::addFrame(
+    const std::span<const plugin_shared::SpectralPoint> points,
+    const double frameSeconds
+)
 {
-    addFrame(points, SpectralFrameInfo {.frameSeconds = frameSeconds, .endSeconds = lastEndSeconds + frameSeconds});
+    addFrame(
+        points,
+        plugin_shared::SpectralFrameInfo {.frameSeconds = frameSeconds, .endSeconds = lastEndSeconds + frameSeconds}
+    );
 }
 
 /// Advances the shared reference once, after all retained tier peaks at this deadline have been updated.
@@ -502,7 +511,7 @@ void SpectrogramParticleBuilder::setPersistence(const double seconds) noexcept
 }
 
 /// Returns the colour of a particle: its frequency colour, or its phase colour from its coherence.
-LinearColour SpectrogramParticleBuilder::pointColour(const SpectralPoint& point) const
+LinearColour SpectrogramParticleBuilder::pointColour(const plugin_shared::SpectralPoint& point) const
 {
     if (colours == SpectrogramColours::frequency) {
         const double share

@@ -1,12 +1,13 @@
 /// Tests responsive editor layout and visibility-driven analysis with the real editor and worker.
 /// CPU-only observations preserve the worker's single-consumer queue ownership and avoid GPU assertions.
 
-#include "analysis/SpatialAnalyzer.h"
 #include "analysis/StereoSampleFifo.h"
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -409,7 +410,7 @@ TEST(ImageControlEditorLifecycle, CachedViewSettingsFollowPropertiesRestoreAndSa
     EXPECT_DOUBLE_EQ(changed.contrast, 0.35);
     EXPECT_EQ(changed.scale, FrequencyScale::mel);
     EXPECT_EQ(changed.colours, SpectrogramColours::phase);
-    EXPECT_TRUE(changed.positionCurve == StereoPositionCurve(15.0, 40.0));
+    EXPECT_TRUE(changed.positionCurve == plugin_shared::StereoPositionCurve(15.0, 40.0));
     processor.setStateInformation(original.getData(), static_cast<int>(original.getSize()));
     access.applySettings();
     const auto restored = access.workerSettings();
@@ -417,7 +418,7 @@ TEST(ImageControlEditorLifecycle, CachedViewSettingsFollowPropertiesRestoreAndSa
     EXPECT_DOUBLE_EQ(restored.contrast, DEFAULT_CONTRAST_PERCENT / MAX_CONTRAST_PERCENT);
     EXPECT_EQ(restored.scale, FrequencyScale::logarithmic);
     EXPECT_EQ(restored.colours, SpectrogramColours::frequency);
-    EXPECT_TRUE(restored.positionCurve == StereoPositionCurve {});
+    EXPECT_TRUE(restored.positionCurve == plugin_shared::StereoPositionCurve {});
     processor.setRateAndBufferSizeDetails(96'000.0, 256);
     processor.prepareToPlay(96'000.0, 256);
     access.applySettings();
@@ -461,7 +462,11 @@ TEST(ImageControlEditorLifecycle, VisibilityDisablesAndReenablesAnalysisWithoutD
     std::vector<float> tone(8192);
     for (std::size_t sample = 0; sample < tone.size(); ++sample) {
         tone.at(sample) = static_cast<float>(
-            0.5 * std::sin(2.0 * std::numbers::pi * 1000.0 * static_cast<double>(sample) / ANALYZER_DEFAULT_SAMPLE_RATE)
+            0.5
+            * std::sin(
+                2.0 * std::numbers::pi * 1000.0 * static_cast<double>(sample)
+                / plugin_shared::ANALYZER_DEFAULT_SAMPLE_RATE
+            )
         );
     }
     auto& fifo = processor.getAnalyzerFifo();

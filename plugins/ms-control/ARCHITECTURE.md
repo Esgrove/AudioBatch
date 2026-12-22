@@ -45,6 +45,12 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
   and the dB, percent, and pan conversions.
+- `analysis/`: `SpatialAnalyzer`, which gives every frequency bin a stereo position, channel balance, level,
+  and phase coherence, and `StereoPositionCurve`, which maps a level difference to a position.
+  The analyzer takes its tier layouts at construction.
+  `MULTI_RESOLUTION_TIER_LAYOUTS` are the six tiers of ImageControl's spectrogram,
+  and `SINGLE_TIER_LAYOUTS` is one 8192-sample window over all frequencies, for displays with less time to analyze.
+  Only ImageControl's worker runs the analyzer.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
   `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,

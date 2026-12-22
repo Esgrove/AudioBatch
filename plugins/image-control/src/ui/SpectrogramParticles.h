@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include "analysis/SpatialAnalyzer.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
 
 #include <array>
 #include <cstddef>
@@ -79,7 +79,7 @@ struct SpectrogramParticle {
 /// Reusable storage for one tier at a common analyzer deadline.
 struct PendingSpectralFrame {
     /// Valid display points, retained until all tiers due at the deadline have arrived.
-    std::vector<SpectralPoint> points;
+    std::vector<plugin_shared::SpectralPoint> points;
     /// Tilted point levels, in dB, cached for reference selection and particle weighting.
     std::vector<float> tiltedDecibels;
     /// This tier's hop duration, retained independently of the common reference clock.
@@ -96,8 +96,8 @@ public:
     [[nodiscard]] std::span<const SpectrogramParticle> particles() const noexcept;
     [[nodiscard]] float referenceLevel() const noexcept;
 
-    void addFrame(std::span<const SpectralPoint> points, const SpectralFrameInfo& frame);
-    void addFrame(std::span<const SpectralPoint> points, double frameSeconds);
+    void addFrame(std::span<const plugin_shared::SpectralPoint> points, const plugin_shared::SpectralFrameInfo& frame);
+    void addFrame(std::span<const plugin_shared::SpectralPoint> points, double frameSeconds);
     void clear() noexcept;
     void resetLevel() noexcept;
 
@@ -107,17 +107,17 @@ public:
     void setPersistence(double seconds) noexcept;
 
 private:
-    [[nodiscard]] LinearColour pointColour(const SpectralPoint& point) const;
+    [[nodiscard]] LinearColour pointColour(const plugin_shared::SpectralPoint& point) const;
 
     void appendParticles(const PendingSpectralFrame& frame);
     void finishDeadline();
 
     /// Pending tier frames, with reusable point storage.
-    std::array<PendingSpectralFrame, ANALYSIS_TIER_COUNT> pendingFrames;
+    std::array<PendingSpectralFrame, plugin_shared::ANALYSIS_TIER_COUNT> pendingFrames;
     /// Order in which tiers arrived at this deadline, preserved when their particles are emitted.
-    std::array<std::size_t, ANALYSIS_TIER_COUNT> pendingOrder {};
+    std::array<std::size_t, plugin_shared::ANALYSIS_TIER_COUNT> pendingOrder {};
     /// Latest tilted peak of each tier, retained until that tier reports again.
-    std::array<float, ANALYSIS_TIER_COUNT> tierPeaks {};
+    std::array<float, plugin_shared::ANALYSIS_TIER_COUNT> tierPeaks {};
 
     /// The particles added since the last clear.
     std::vector<SpectrogramParticle> collected;

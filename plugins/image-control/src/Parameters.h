@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/EditorScale.h"
 
@@ -22,6 +23,8 @@ namespace esgrove::image_control
 {
 using plugin_shared::booleanSetting;
 using plugin_shared::DEFAULT_EDITOR_SCALE;
+using plugin_shared::DEFAULT_PAN_EDGE_DB;
+using plugin_shared::DEFAULT_PAN_MIDPOINT_DB;
 using plugin_shared::DEFAULT_PERSISTENCE_SECONDS;
 using plugin_shared::EDITOR_SCALE_PROPERTY;
 using plugin_shared::EDITOR_SCALES;
@@ -31,8 +34,13 @@ using plugin_shared::formatPan;
 using plugin_shared::gainRange;
 using plugin_shared::HERTZ_PER_KILOHERTZ;
 using plugin_shared::MAX_FREQUENCY;
+using plugin_shared::MAX_PAN_EDGE_DB;
+using plugin_shared::MAX_PAN_MIDPOINT_DB;
 using plugin_shared::MAX_PERSISTENCE_SECONDS;
 using plugin_shared::MIN_FREQUENCY;
+using plugin_shared::MIN_PAN_CURVE_GAP_DB;
+using plugin_shared::MIN_PAN_EDGE_DB;
+using plugin_shared::MIN_PAN_MIDPOINT_DB;
 using plugin_shared::MIN_PERSISTENCE_SECONDS;
 using plugin_shared::OptionalRef;
 using plugin_shared::PAN_MAX_PERCENT;
@@ -144,20 +152,6 @@ constexpr double DEFAULT_HISTORY_SECONDS {10.0};
 constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
 /// Name of the editor setting that selects which readings the history graphs plot.
 constexpr auto HISTORY_TRACES_PROPERTY {"historyTraces"};
-/// Default level difference drawn half way from the centre to the edge of the spectrogram, in dB.
-constexpr double DEFAULT_PAN_MIDPOINT_DB {12.0};
-/// Smallest pan midpoint, in dB.
-constexpr double MIN_PAN_MIDPOINT_DB {3.0};
-/// Largest pan midpoint, in dB.
-constexpr double MAX_PAN_MIDPOINT_DB {24.0};
-/// Default level difference from which content is drawn at the edge of the spectrogram, in dB.
-constexpr double DEFAULT_PAN_EDGE_DB {32.0};
-/// Smallest pan edge, in dB.
-constexpr double MIN_PAN_EDGE_DB {12.0};
-/// Largest pan edge, in dB.
-constexpr double MAX_PAN_EDGE_DB {60.0};
-/// Smallest distance between the pan midpoint and the pan edge, in dB, which keeps the curve rising.
-constexpr double MIN_PAN_CURVE_GAP_DB {3.0};
 /// Step of the pan midpoint and edge settings, in dB.
 constexpr double PAN_CURVE_STEP_DB {1.0};
 /// Name of the editor setting that holds the editor content width in logical pixels, before the editor scale.

@@ -3,9 +3,12 @@
 /// sine combs, and noise land, with their level and coherence, how evenly wide a sine draws across the bass,
 /// how finely the lowest octaves are resolved, the reassignment of a sine's bins to its frequency,
 /// the averaged position of uncorrelated highs, and the logarithmic and mel axis mappings.
+/// The single tier is checked for the position, balance, and coherence of panned sines, the energy of noise,
+/// and frames that depend on neither the pushed blocks nor non-finite samples.
 
-#include "analysis/SpatialAnalyzer.h"
 #include "Parameters.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoPositionCurve.h"
 #include "tests/TestSignals.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -19,7 +22,9 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <rapidcheck.h>
 #include <span>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -27,48 +32,56 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// Window length of the single tier at 48 kHz, after which a frame holds only pushed samples.
+constexpr std::size_t SINGLE_TIER_WINDOW {8192};
+
 /// Full callback observation, including its tier identity and shared audio time.
 struct CapturedFrame {
-    SpectralFrameInfo metadata;
-    std::vector<SpectralPoint> points;
+    plugin_shared::SpectralFrameInfo metadata;
+    std::vector<plugin_shared::SpectralPoint> points;
 };
 
 /// Runs a second of stereo audio through a fresh analyzer and returns the points of its last frames.
-std::vector<SpectralPoint> analyze(const std::vector<float>& left, const std::vector<float>& right)
+std::vector<plugin_shared::SpectralPoint> analyze(const std::vector<float>& left, const std::vector<float>& right)
 {
-    SpatialAnalyzer analyzer;
+    plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
     analyzer.prepare(TEST_SAMPLE_RATE);
-    std::vector<SpectralPoint> latest;
-    analyzer.setFrameCallback(
-        [&latest](const std::span<const SpectralPoint> points, const SpectralFrameInfo& /*frame*/) {
-            // Each tier reports its own frame, so the latest point of each frequency is kept.
-            for (const auto& point : points) {
-                const auto existing = std::ranges::find_if(latest, [&point](const SpectralPoint& other) {
-                    return juce::approximatelyEqual(other.frequency, point.frequency);
-                });
-                if (existing == latest.end()) {
-                    latest.push_back(point);
-                } else {
-                    *existing = point;
-                }
+    std::vector<plugin_shared::SpectralPoint> latest;
+    analyzer.setFrameCallback([&latest](
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& /*frame*/
+                              ) {
+        // Each tier reports its own frame, so the latest point of each frequency is kept.
+        for (const auto& point : points) {
+            const auto existing = std::ranges::find_if(latest, [&point](const plugin_shared::SpectralPoint& other) {
+                return juce::approximatelyEqual(other.frequency, point.frequency);
+            });
+            if (existing == latest.end()) {
+                latest.push_back(point);
+            } else {
+                *existing = point;
             }
         }
-    );
+    });
     analyzer.pushSamples(left, right);
     return latest;
 }
 
 /// Returns the loudest point.
-SpectralPoint loudest(const std::vector<SpectralPoint>& points)
+plugin_shared::SpectralPoint loudest(const std::vector<plugin_shared::SpectralPoint>& points)
 {
-    return *std::ranges::max_element(points, {}, &SpectralPoint::level);
+    return *std::ranges::max_element(points, {}, &plugin_shared::SpectralPoint::level);
 }
 
 /// Returns the loudest point within a frequency range.
-SpectralPoint loudestBetween(const std::vector<SpectralPoint>& points, const float low, const float high)
+plugin_shared::SpectralPoint loudestBetween(
+    const std::vector<plugin_shared::SpectralPoint>& points,
+    const float low,
+    const float high
+)
 {
-    std::vector<SpectralPoint> inRange;
-    std::ranges::copy_if(points, std::back_inserter(inRange), [low, high](const SpectralPoint& point) {
+    std::vector<plugin_shared::SpectralPoint> inRange;
+    std::ranges::copy_if(points, std::back_inserter(inRange), [low, high](const plugin_shared::SpectralPoint& point) {
         return point.frequency >= low && point.frequency <= high;
     });
     return loudest(inRange);
@@ -79,20 +92,31 @@ std::vector<CapturedFrame> analyzeFrames(
     const std::span<const float> left,
     const std::span<const float> right,
     const double sampleRate,
-    const std::size_t chunkSize
+    const std::size_t chunkSize,
+    const std::span<const plugin_shared::TierLayout> layouts = plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS
 )
 {
-    SpatialAnalyzer analyzer;
+    plugin_shared::SpatialAnalyzer analyzer(layouts);
     analyzer.prepare(sampleRate);
     std::vector<CapturedFrame> frames;
-    analyzer.setFrameCallback([&frames](const std::span<const SpectralPoint> points, const SpectralFrameInfo& frame) {
-        frames.push_back({.metadata = frame, .points = {points.begin(), points.end()}});
-    });
+    analyzer.setFrameCallback([&frames](
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& frame
+                              ) { frames.push_back({.metadata = frame, .points = {points.begin(), points.end()}}); });
     for (std::size_t first = 0; first < left.size(); first += chunkSize) {
         const auto count = std::min(chunkSize, left.size() - first);
         analyzer.pushSamples(left.subspan(first, count), right.subspan(first, count));
     }
     return frames;
+}
+
+/// Returns the points of the newest single-tier frame of audio at the test sample rate.
+std::vector<plugin_shared::SpectralPoint> analyzeSingleTier(
+    const std::vector<float>& left,
+    const std::vector<float>& right
+)
+{
+    return analyzeFrames(left, right, TEST_SAMPLE_RATE, left.size(), plugin_shared::SINGLE_TIER_LAYOUTS).back().points;
 }
 
 /// Compares every reported field in its original frame and bin order.
@@ -114,6 +138,7 @@ void expectSameFrames(const std::vector<CapturedFrame>& expected, const std::vec
             EXPECT_FLOAT_EQ(second.reassignedFrequency, first.reassignedFrequency);
             EXPECT_FLOAT_EQ(second.spacing, first.spacing);
             EXPECT_FLOAT_EQ(second.position, first.position);
+            EXPECT_FLOAT_EQ(second.balance, first.balance);
             EXPECT_FLOAT_EQ(second.level, first.level);
             EXPECT_FLOAT_EQ(second.coherence, first.coherence);
         }
@@ -144,7 +169,7 @@ TEST(Analyzer, TierDeadlinesAreGroupedLowToHighOnOneAudioClockAndClearRestartsIt
         const auto multiplier = static_cast<std::size_t>(sampleRate / 48'000.0);
         const std::vector<float> silence(4096 * multiplier, 0.0F);
         const auto frames = analyzeFrames(silence, silence, sampleRate, 37);
-        constexpr std::array<std::size_t, ANALYSIS_TIER_COUNT> hops {2048, 1024, 512, 512, 512, 512};
+        constexpr std::array<std::size_t, plugin_shared::ANALYSIS_TIER_COUNT> hops {2048, 1024, 512, 512, 512, 512};
         std::size_t callback = 0;
         for (std::size_t end = 512; end <= 4096; end += 512) {
             for (std::size_t tier = 0; tier < hops.size(); ++tier) {
@@ -159,16 +184,17 @@ TEST(Analyzer, TierDeadlinesAreGroupedLowToHighOnOneAudioClockAndClearRestartsIt
                     frame.metadata.frameSeconds, static_cast<double>(hops[tier] * multiplier) / sampleRate
                 );
                 EXPECT_DOUBLE_EQ(frame.metadata.endSeconds, static_cast<double>(end * multiplier) / sampleRate);
-                EXPECT_EQ(frame.metadata.lastAtTime, tier + 1 == ANALYSIS_TIER_COUNT);
+                EXPECT_EQ(frame.metadata.lastAtTime, tier + 1 == plugin_shared::ANALYSIS_TIER_COUNT);
             }
         }
         EXPECT_EQ(callback, frames.size());
 
-        SpatialAnalyzer analyzer;
+        plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
         analyzer.prepare(sampleRate);
-        std::vector<SpectralFrameInfo> observed;
+        std::vector<plugin_shared::SpectralFrameInfo> observed;
         analyzer.setFrameCallback([&observed](
-                                      std::span<const SpectralPoint> /*points*/, const SpectralFrameInfo& frame
+                                      std::span<const plugin_shared::SpectralPoint> /*points*/,
+                                      const plugin_shared::SpectralFrameInfo& frame
                                   ) { observed.push_back(frame); });
         analyzer.pushSamples(silence, silence);
         analyzer.clear();
@@ -193,7 +219,7 @@ TEST(Analyzer, CachedPowersMatchDirectNeighbourhoodSummationInBinOrder)
     const auto right = makeNoise(0.3F, windowLength, 49);
     const auto frames = analyzeFrames(left, right, TEST_SAMPLE_RATE, windowLength);
     ASSERT_FALSE(frames.empty());
-    ASSERT_EQ(frames.back().metadata.tierIndex, ANALYSIS_TIER_COUNT - 1);
+    ASSERT_EQ(frames.back().metadata.tierIndex, plugin_shared::ANALYSIS_TIER_COUNT - 1);
 
     const juce::dsp::FFT transform(11);
     std::vector<std::complex<float>> samples(fftSize);
@@ -217,8 +243,8 @@ TEST(Analyzer, CachedPowersMatchDirectNeighbourhoodSummationInBinOrder)
         hannLeft[bin - firstBin] = centreLeft * 0.5F - (lowerLeft + upperLeft) * 0.25F;
         hannRight[bin - firstBin] = centreRight * 0.5F - (lowerRight + upperRight) * 0.25F;
     }
-    const double smoothingRatio = std::exp2(POSITION_SMOOTHING_OCTAVES * 0.5) - 1.0;
-    const StereoPositionCurve curve;
+    const double smoothingRatio = std::exp2(plugin_shared::POSITION_SMOOTHING_OCTAVES * 0.5) - 1.0;
+    const plugin_shared::StereoPositionCurve curve;
     const auto& points = frames.back().points;
     ASSERT_EQ(points.size(), hannLeft.size());
     for (std::size_t index = 0; index < points.size(); ++index) {
@@ -242,16 +268,17 @@ TEST(Analyzer, CachedPowersMatchDirectNeighbourhoodSummationInBinOrder)
         }
         const float level = (std::norm(hannLeft[index]) + std::norm(hannRight[index])) / (256.0F * 256.0F);
         EXPECT_FLOAT_EQ(points[index].level, level);
-        // Position and coherence subtract nearly equal channel powers,
+        // Position, balance, and coherence subtract nearly equal channel powers,
         // which amplifies the last-bit differences
         // that fused multiply-add contraction makes between production and this reference.
         // Measured Release differences stay below 1.0e-7, so the bound stays tight.
         constexpr float contractionTolerance {1.0e-6F};
         EXPECT_NEAR(
             points[index].position,
-            positionFromMagnitudes(std::sqrt(leftPower), std::sqrt(rightPower), curve),
+            plugin_shared::positionFromMagnitudes(std::sqrt(leftPower), std::sqrt(rightPower), curve),
             contractionTolerance
         );
+        EXPECT_NEAR(points[index].balance, (leftPower - rightPower) / (leftPower + rightPower), contractionTolerance);
         EXPECT_NEAR(
             points[index].coherence,
             std::clamp(crossPower / std::sqrt(leftPower * rightPower), -1.0F, 1.0F),
@@ -281,21 +308,24 @@ TEST(Analyzer, NonFiniteAudioIsDisplaySilenceWithoutMutatingTheInputAndRecovers)
     EXPECT_TRUE(std::isinf(left[1027]));
     EXPECT_TRUE(std::isinf(right[233]));
 
-    SpatialAnalyzer analyzer;
-    std::vector<SpectralPoint> latest;
-    analyzer.setFrameCallback([&latest](const std::span<const SpectralPoint> points, const auto& /*frame*/) {
-        latest.assign(points.begin(), points.end());
-        for (const auto& value : points) {
-            EXPECT_TRUE(std::isfinite(value.frequency));
-            EXPECT_TRUE(std::isfinite(value.reassignedFrequency));
-            EXPECT_TRUE(std::isfinite(value.spacing));
-            EXPECT_TRUE(std::isfinite(value.level));
-            EXPECT_TRUE(std::isfinite(value.position));
-            EXPECT_TRUE(std::isfinite(value.coherence));
-            EXPECT_GE(value.coherence, -1.0F);
-            EXPECT_LE(value.coherence, 1.0F);
+    plugin_shared::SpatialAnalyzer analyzer(plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS);
+    std::vector<plugin_shared::SpectralPoint> latest;
+    analyzer.setFrameCallback(
+        [&latest](const std::span<const plugin_shared::SpectralPoint> points, const auto& /*frame*/) {
+            latest.assign(points.begin(), points.end());
+            for (const auto& value : points) {
+                EXPECT_TRUE(std::isfinite(value.frequency));
+                EXPECT_TRUE(std::isfinite(value.reassignedFrequency));
+                EXPECT_TRUE(std::isfinite(value.spacing));
+                EXPECT_TRUE(std::isfinite(value.level));
+                EXPECT_TRUE(std::isfinite(value.position));
+                EXPECT_TRUE(std::isfinite(value.balance));
+                EXPECT_TRUE(std::isfinite(value.coherence));
+                EXPECT_GE(value.coherence, -1.0F);
+                EXPECT_LE(value.coherence, 1.0F);
+            }
         }
-    });
+    );
     const std::vector<float> excessive(2048, std::numeric_limits<float>::max());
     analyzer.pushSamples(excessive, excessive);
     const auto recovered = makeSine(8000.0, 0.5F, 32'768);
@@ -341,7 +371,7 @@ TEST(Analyzer, AntiPhaseSineIsAtTheCentreWithNegativeCoherence)
 
 TEST(Analyzer, PositionCurveDrawsTheMidpointHalfWayAndTheEdgeNearlyAtTheEdge)
 {
-    const StereoPositionCurve curve(12.0, 32.0);
+    const plugin_shared::StereoPositionCurve curve(12.0, 32.0);
     EXPECT_FLOAT_EQ(curve.position(0.0F), 0.0F);
     EXPECT_NEAR(curve.position(12.0F), 0.5F, 1.0e-5F);
     EXPECT_NEAR(curve.position(32.0F), 0.99F, 1.0e-5F);
@@ -356,41 +386,41 @@ TEST(Analyzer, PositionCurveDrawsTheMidpointHalfWayAndTheEdgeNearlyAtTheEdge)
     EXPECT_LT(curve.position(6.0F), 0.25F);
     EXPECT_GT(curve.position(20.0F), 0.75F);
 
-    EXPECT_FLOAT_EQ(positionFromMagnitudes(1.0F, 0.0F, curve), 1.0F);
-    EXPECT_FLOAT_EQ(positionFromMagnitudes(0.0F, 1.0F, curve), -1.0F);
-    EXPECT_FLOAT_EQ(positionFromMagnitudes(0.0F, 0.0F, curve), 0.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::positionFromMagnitudes(1.0F, 0.0F, curve), 1.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::positionFromMagnitudes(0.0F, 1.0F, curve), -1.0F);
+    EXPECT_FLOAT_EQ(plugin_shared::positionFromMagnitudes(0.0F, 0.0F, curve), 0.0F);
     // 12 dB louder on the right is half way to the right edge.
-    EXPECT_NEAR(positionFromMagnitudes(std::pow(10.0F, -12.0F / 20.0F), 1.0F, curve), -0.5F, 1.0e-5F);
+    EXPECT_NEAR(plugin_shared::positionFromMagnitudes(std::pow(10.0F, -12.0F / 20.0F), 1.0F, curve), -0.5F, 1.0e-5F);
 }
 
 TEST(Analyzer, PositionCurveKeepsItsSettingsInRangeAndInOrder)
 {
-    const StereoPositionCurve crossed(20.0, 15.0);
+    const plugin_shared::StereoPositionCurve crossed(20.0, 15.0);
     EXPECT_FLOAT_EQ(crossed.midpoint(), 20.0F);
     EXPECT_FLOAT_EQ(crossed.edge(), 20.0F + static_cast<float>(MIN_PAN_CURVE_GAP_DB));
     EXPECT_NEAR(crossed.position(crossed.edge()), 0.99F, 1.0e-5F);
 
-    const StereoPositionCurve outside(1.0, 100.0);
+    const plugin_shared::StereoPositionCurve outside(1.0, 100.0);
     EXPECT_FLOAT_EQ(outside.midpoint(), static_cast<float>(MIN_PAN_MIDPOINT_DB));
     EXPECT_FLOAT_EQ(outside.edge(), static_cast<float>(MAX_PAN_EDGE_DB));
 
-    const StereoPositionCurve defaults;
+    const plugin_shared::StereoPositionCurve defaults;
     EXPECT_FLOAT_EQ(defaults.midpoint(), static_cast<float>(DEFAULT_PAN_MIDPOINT_DB));
     EXPECT_FLOAT_EQ(defaults.edge(), static_cast<float>(DEFAULT_PAN_EDGE_DB));
 }
 
 TEST(Analyzer, PositionCurveEqualityTracksBothClampedSettings)
 {
-    const StereoPositionCurve defaults;
-    EXPECT_EQ(defaults, StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB, DEFAULT_PAN_EDGE_DB));
-    EXPECT_NE(defaults, StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB + 1.0, DEFAULT_PAN_EDGE_DB));
-    EXPECT_NE(defaults, StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB, DEFAULT_PAN_EDGE_DB + 1.0));
-    EXPECT_EQ(StereoPositionCurve(20.0, 15.0), StereoPositionCurve(20.0, 23.0));
+    const plugin_shared::StereoPositionCurve defaults;
+    EXPECT_EQ(defaults, plugin_shared::StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB, DEFAULT_PAN_EDGE_DB));
+    EXPECT_NE(defaults, plugin_shared::StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB + 1.0, DEFAULT_PAN_EDGE_DB));
+    EXPECT_NE(defaults, plugin_shared::StereoPositionCurve(DEFAULT_PAN_MIDPOINT_DB, DEFAULT_PAN_EDGE_DB + 1.0));
+    EXPECT_EQ(plugin_shared::StereoPositionCurve(20.0, 15.0), plugin_shared::StereoPositionCurve(20.0, 23.0));
 }
 
 TEST(Analyzer, PannedSinesLandOnTheCurve)
 {
-    const StereoPositionCurve curve;
+    const plugin_shared::StereoPositionCurve curve;
     const auto sine = makeSine(1000.0, 0.5F, 48'000);
     for (const double difference : {0.0, 6.0, 12.0, 20.0, 32.0}) {
         const auto quieter = withLevelDifference(sine, difference);
@@ -398,6 +428,139 @@ TEST(Analyzer, PannedSinesLandOnTheCurve)
         EXPECT_NEAR(loudest(analyze(sine, quieter)).position, expected, 0.01F) << difference;
         EXPECT_NEAR(loudest(analyze(quieter, sine)).position, -expected, 0.01F) << difference;
     }
+}
+
+TEST(Analyzer, SingleTierPannedSinesLandOnTheCurveWithTheirPowerBalance)
+{
+    const plugin_shared::StereoPositionCurve curve;
+    const auto sine = makeSine(1000.0, 0.5F, SINGLE_TIER_WINDOW);
+    for (const double difference : {0.0, 6.0, 12.0, 20.0, 32.0}) {
+        SCOPED_TRACE(difference);
+        const auto quieter = withLevelDifference(sine, difference);
+        const float expectedPosition = curve.position(static_cast<float>(difference));
+        const double powerRatio = std::pow(10.0, -difference / 10.0);
+        const auto expectedBalance = static_cast<float>((1.0 - powerRatio) / (1.0 + powerRatio));
+        const auto leftPeak = loudest(analyzeSingleTier(sine, quieter));
+        EXPECT_NEAR(leftPeak.frequency, 1000.0F, 3.0F);
+        EXPECT_NEAR(leftPeak.position, expectedPosition, 0.01F);
+        EXPECT_NEAR(leftPeak.balance, expectedBalance, 1.0e-4F);
+        const auto rightPeak = loudest(analyzeSingleTier(quieter, sine));
+        EXPECT_NEAR(rightPeak.position, -expectedPosition, 0.01F);
+        EXPECT_NEAR(rightPeak.balance, -expectedBalance, 1.0e-4F);
+    }
+}
+
+TEST(Analyzer, SingleTierHardPannedAndCentredSinesHaveTheirBalance)
+{
+    const std::vector<float> silence(SINGLE_TIER_WINDOW, 0.0F);
+    // The tier covers the whole range, so tones far apart in frequency are all in it.
+    for (const double frequency : {40.0, 1000.0, 12'000.0}) {
+        SCOPED_TRACE(frequency);
+        const auto sine = makeSine(frequency, 0.5F, silence.size());
+        const auto left = loudest(analyzeSingleTier(sine, silence));
+        EXPECT_NEAR(left.frequency, static_cast<float>(frequency), 3.0F);
+        EXPECT_FLOAT_EQ(left.balance, 1.0F);
+        EXPECT_NEAR(loudest(analyzeSingleTier(sine, sine)).balance, 0.0F, 1.0e-6F);
+        EXPECT_FLOAT_EQ(loudest(analyzeSingleTier(silence, sine)).balance, -1.0F);
+    }
+}
+
+TEST(Analyzer, SingleTierAntiPhaseSineIsBalancedWithNegativeCoherence)
+{
+    const auto sine = makeSine(1000.0, 0.5F, SINGLE_TIER_WINDOW);
+    std::vector<float> inverted(sine.size());
+    std::ranges::transform(sine, inverted.begin(), std::negate {});
+    const auto peak = loudest(analyzeSingleTier(sine, inverted));
+    EXPECT_LT(peak.coherence, -0.99F);
+    EXPECT_NEAR(peak.balance, 0.0F, 1.0e-6F);
+}
+
+TEST(Analyzer, SingleTierFramesDependOnNeitherBlockSizeNorNonFiniteSamples)
+{
+    for (const double sampleRate : {48'000.0, 96'000.0}) {
+        SCOPED_TRACE(sampleRate);
+        const auto multiplier = static_cast<std::size_t>(sampleRate / 48'000.0);
+        const std::size_t hop = 1024 * multiplier;
+        const std::size_t count = 10 * hop;
+        auto left = makeNoise(0.5F, count, 87);
+        auto right = makeNoise(0.3F, count, 91);
+        auto cleanLeft = left;
+        auto cleanRight = right;
+        left[17] = std::numeric_limits<float>::quiet_NaN();
+        left[hop + 3] = std::numeric_limits<float>::infinity();
+        right[233] = -std::numeric_limits<float>::infinity();
+        cleanLeft[17] = 0.0F;
+        cleanLeft[hop + 3] = 0.0F;
+        cleanRight[233] = 0.0F;
+        const auto expected
+            = analyzeFrames(cleanLeft, cleanRight, sampleRate, count, plugin_shared::SINGLE_TIER_LAYOUTS);
+        ASSERT_EQ(expected.size(), 10U);
+        for (std::size_t frame = 0; frame < expected.size(); ++frame) {
+            EXPECT_FALSE(expected[frame].points.empty());
+            EXPECT_EQ(expected[frame].metadata.tierIndex, 0U);
+            EXPECT_TRUE(expected[frame].metadata.lastAtTime);
+            EXPECT_DOUBLE_EQ(expected[frame].metadata.frameSeconds, static_cast<double>(hop) / sampleRate);
+            EXPECT_DOUBLE_EQ(expected[frame].metadata.endSeconds, static_cast<double>((frame + 1) * hop) / sampleRate);
+        }
+        for (const std::size_t chunk : std::array<std::size_t, 4> {37, 1023, 1025, count}) {
+            SCOPED_TRACE(chunk);
+            expectSameFrames(
+                expected, analyzeFrames(left, right, sampleRate, chunk, plugin_shared::SINGLE_TIER_LAYOUTS)
+            );
+        }
+    }
+}
+
+/// The summed point levels of white noise follow its power, whatever the gain of each channel.
+/// A full-scale sine of level 1 has a mean square of one half, the zero padding gives two bins per native bin,
+/// and the Hann window has a noise bandwidth of 1.5 bins,
+/// so the levels sum to six times the mean squares over the part of the spectrum between 20 Hz
+/// and 20 kHz that the analyzer reports.
+/// Each case analyzes over a second of audio, which is slow in Debug builds,
+/// so the property runs a tenth of the configured number of cases, which RC_PARAMS still scales.
+TEST(Analyzer, SingleTierLevelsSumToThePowerOfWhiteNoise)
+{
+    const auto levelsFollowPower = [] {
+        constexpr std::size_t hop {1024};
+        constexpr std::size_t averagedFrames {50};
+        constexpr double levelsPerMeanSquare {6.0};
+        constexpr double reportedShare {19'980.0 / 24'000.0};
+        // Gains from full scale to -60 dB, each with its own noise.
+        const auto leftGain = static_cast<float>(*rc::gen::inRange(1, 1001)) * 1.0e-3F;
+        const auto rightGain = static_cast<float>(*rc::gen::inRange(1, 1001)) * 1.0e-3F;
+        const auto seed = static_cast<unsigned>(*rc::gen::inRange(0, 1'000'000));
+        // Every averaged frame has a full window of noise.
+        constexpr std::size_t count {SINGLE_TIER_WINDOW + (averagedFrames - 1) * hop};
+        const auto left = makeNoise(leftGain, count, 2 * seed);
+        const auto right = makeNoise(rightGain, count, 2 * seed + 1);
+
+        plugin_shared::SpatialAnalyzer analyzer(plugin_shared::SINGLE_TIER_LAYOUTS);
+        analyzer.prepare(TEST_SAMPLE_RATE);
+        double levelSum = 0.0;
+        std::size_t frames = 0;
+        analyzer.setFrameCallback([&](const std::span<const plugin_shared::SpectralPoint> points,
+                                      const plugin_shared::SpectralFrameInfo& frame) {
+            if (frame.endSeconds * TEST_SAMPLE_RATE < static_cast<double>(SINGLE_TIER_WINDOW) - 0.5) {
+                return;
+            }
+            ++frames;
+            for (const auto& point : points) {
+                levelSum += static_cast<double>(point.level);
+            }
+        });
+        analyzer.pushSamples(left, right);
+        RC_ASSERT(frames == averagedFrames);
+
+        const double meanSquares = std::pow(rms(left), 2.0) + std::pow(rms(right), 2.0);
+        const double expected = levelsPerMeanSquare * meanSquares * reportedShare;
+        RC_ASSERT(std::abs(levelSum / static_cast<double>(frames) - expected) <= expected * 0.05);
+    };
+    auto parameters = rc::detail::configuration().testParams;
+    parameters.maxSuccess = std::max(1, parameters.maxSuccess / 10);
+    const auto result = rc::detail::checkTestable(levelsFollowPower, rc::detail::TestMetadata {}, parameters);
+    std::ostringstream message;
+    rc::detail::printResultMessage(result, message);
+    EXPECT_TRUE(result.is<rc::detail::SuccessResult>()) << message.str();
 }
 
 TEST(Analyzer, CombWithAlternatingHardPansPeaksAtEachToneAndEdge)

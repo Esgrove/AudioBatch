@@ -195,7 +195,7 @@ Pre shows the input and Post the processed output, including the difference sign
 The analyzer and rendering run separately from audio processing.
 The display needs OpenGL 3.3.
 Audio processing and controls remain available without it.
-See [SpatialAnalyzer.h](src/analysis/SpatialAnalyzer.h)
+See [SpatialAnalyzer.h](../shared/analysis/SpatialAnalyzer.h)
 and [AnalyzerTests.cpp](tests/AnalyzerTests.cpp) for the analysis contract,
 and [test-signals/generate.py](test-signals/generate.py) for reference signals.
 
