@@ -4,6 +4,7 @@
 
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
+#include "shared/dsp/StereoMoments.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -21,27 +22,21 @@ constexpr double ATTACK_SECONDS {0.01};
 /// Time constant of a falling level, in seconds.
 constexpr double RELEASE_SECONDS {1.5};
 /// Distance from the origin that the automatic gain brings the level to, 90% of the plot radius.
-constexpr double TARGET_LEVEL {0.9 * SCOPE_PLOT_RADIUS};
+constexpr double TARGET_LEVEL {0.9 * static_cast<double>(SCOPE_PLOT_RADIUS)};
 /// Level at and below which the automatic gain holds its value, 60 dB below the plot radius.
-constexpr double HOLD_LEVEL {0.001 * SCOPE_PLOT_RADIUS};
+constexpr double HOLD_LEVEL {0.001 * static_cast<double>(SCOPE_PLOT_RADIUS)};
 /// Smallest automatic gain, 0 dB.
 constexpr double MIN_AUTOMATIC_GAIN {1.0};
 /// Largest automatic gain, 30 dB.
 constexpr double MAX_AUTOMATIC_GAIN {31.622'776'601'683'793};
 /// Distance between the fixed gains, in dB.
 constexpr float FIXED_GAIN_STEP {6.0F};
-
-/// Returns the weight of one new sample in an exponential average with the given time constant.
-double sampleWeight(const double sampleRate, const double seconds) noexcept
-{
-    return -std::expm1(-1.0 / (sampleRate * seconds));
-}
 }  // namespace
 
 /// Starts at 0 dB with no signal. The sample rate is that of the points and must be positive.
 ScopeGain::ScopeGain(const double sampleRate) noexcept :
-    attackWeight(sampleWeight(sampleRate, ATTACK_SECONDS)),
-    releaseWeight(sampleWeight(sampleRate, RELEASE_SECONDS))
+    attackWeight(plugin_shared::exponentialSampleWeight(sampleRate, ATTACK_SECONDS)),
+    releaseWeight(plugin_shared::exponentialSampleWeight(sampleRate, RELEASE_SECONDS))
 {
     jassert(sampleRate > 0.0);
 }

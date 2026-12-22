@@ -54,11 +54,17 @@ StereoReading readMoments(const CorrelationMoments& moments) noexcept
     return {.correlation = correlation, .width = measuredWidth(leftVariance, rightVariance, covariance)};
 }
 
-/// Returns the weight of one new sample,
+/// Returns the weight of one new sample in the moments of the correlation meters,
 /// so the integration time does not depend on the sample rate or the block size.
 double correlationSampleWeight(const double sampleRate) noexcept
 {
-    return -std::expm1(-1.0 / (sampleRate * CORRELATION_SECONDS));
+    return exponentialSampleWeight(sampleRate, CORRELATION_SECONDS);
+}
+
+/// Returns the weight of one new sample in an exponential average with the given time constant.
+double exponentialSampleWeight(const double sampleRate, const double seconds) noexcept
+{
+    return -std::expm1(-1.0 / (sampleRate * seconds));
 }
 
 /// Accumulates one stereo sample. A non-finite sample clears the moments, so it cannot poison later readings.

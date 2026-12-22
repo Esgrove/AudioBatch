@@ -163,7 +163,9 @@ TEST(ScopeProjectionTests, RotationPreservesEnergy)
         RC_ASSERT(point.has_value());
         const double before = std::pow(static_cast<double>(left), 2) + std::pow(static_cast<double>(right), 2);
         const double after = std::pow(static_cast<double>(point->x), 2) + std::pow(static_cast<double>(point->y), 2);
-        RC_ASSERT(std::abs(after - before) <= before * 4.0 * std::numeric_limits<float>::epsilon());
+        RC_ASSERT(
+            std::abs(after - before) <= before * 4.0 * static_cast<double>(std::numeric_limits<float>::epsilon())
+        );
     }));
 }
 

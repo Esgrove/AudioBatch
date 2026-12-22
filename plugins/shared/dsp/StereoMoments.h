@@ -30,5 +30,6 @@ struct CorrelationMoments {
 
 [[nodiscard]] StereoReading readMoments(const CorrelationMoments& moments) noexcept;
 [[nodiscard]] double correlationSampleWeight(double sampleRate) noexcept;
+[[nodiscard]] double exponentialSampleWeight(double sampleRate, double seconds) noexcept;
 void accumulateMoments(CorrelationMoments& moments, double sampleWeight, float left, float right) noexcept;
 }  // namespace esgrove::plugin_shared
