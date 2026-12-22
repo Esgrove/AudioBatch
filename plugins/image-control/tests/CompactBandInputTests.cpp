@@ -5,10 +5,10 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 
 #include <gtest/gtest.h>
 
@@ -30,6 +30,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::DisplayDisclosure;
+
 namespace
 {
 /// Returns native default text and plain values for all four compact controls.

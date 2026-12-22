@@ -1,10 +1,10 @@
-/// Implements StereoHistoryLane painting, readouts, and its read-only accessibility value,
-/// and historyBins, which groups the buckets into bins fixed on the history clock.
+/// Implements StereoHistoryLane painting, readouts, and its read-only accessibility value.
 /// Painting aggregates buckets per bin of at least one pixel, so its cost follows the lane width rather than the span.
 
 #include "ui/StereoHistoryLane.h"
 
 #include "Parameters.h"
+#include "shared/ui/HistorySeries.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/Theme.h"
 #include "ui/StereoHistory.h"
@@ -12,12 +12,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
-#include <vector>
 
 namespace esgrove::image_control
 {
@@ -98,28 +96,6 @@ constexpr float READOUT_FONT_HEIGHT {11.0F};
 constexpr float TRACE_THICKNESS {1.5F};
 /// Opacity of the min and max envelopes behind the traces.
 constexpr float ENVELOPE_ALPHA {0.28F};
-/// Buckets further apart than this many bucket durations leave a gap in the traces.
-constexpr double GAP_BUCKETS {1.5};
-
-/// Folds a bucket into the readings of its bin.
-void accumulate(HistoryBin& bin, const StereoHistoryBucket& bucket)
-{
-    if (bucket.hasCorrelation) {
-        bin.correlationMinimum = bin.hasCorrelation ? std::min(bin.correlationMinimum, bucket.correlationMinimum)
-                                                    : bucket.correlationMinimum;
-        bin.correlationMaximum = bin.hasCorrelation ? std::max(bin.correlationMaximum, bucket.correlationMaximum)
-                                                    : bucket.correlationMaximum;
-        bin.correlationLast = bucket.correlationLast;
-        bin.hasCorrelation = true;
-    }
-    if (bucket.hasWidth) {
-        bin.widthMinimum = bin.hasWidth ? std::min(bin.widthMinimum, bucket.widthMinimum) : bucket.widthMinimum;
-        bin.widthMaximum = bin.hasWidth ? std::max(bin.widthMaximum, bucket.widthMaximum) : bucket.widthMaximum;
-        bin.widthLast = bucket.widthLast;
-        bin.hasWidth = true;
-    }
-}
-
 /// Continues a trace to a point, or starts a new segment after a gap or a bin without that reading.
 void extendTrace(juce::Path& trace, bool& open, const juce::Point<float> point, const bool afterGap)
 {
@@ -155,78 +131,43 @@ float widthY(const LaneGeometry& geometry, const float value)
 /// and extends the traces through its last readings at its centre,
 /// or at the current time for the newest bin that is still filling.
 /// A bin without a reading ends that trace, so the next reading starts a new subpath.
-void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces& traces, const HistoryBin& bin)
+void paintBin(juce::Graphics& graphics, const LaneGeometry& geometry, LaneTraces& traces, const StereoHistoryBin& bin)
 {
+    const auto& correlation = bin.readings[CORRELATION_READING];
+    const auto& measuredWidth = bin.readings[WIDTH_READING];
     const auto blue = juce::Colour(plugin_shared::activePalette().accent);
     const float left = timeX(geometry, bin.startSeconds);
     const float right = timeX(geometry, std::min(bin.endSeconds, geometry.nowSeconds));
     const float width = std::max(1.0F, right - left);
     const float x = timeX(geometry, std::min((bin.startSeconds + bin.endSeconds) * 0.5, geometry.nowSeconds));
-    if (geometry.widthShown && bin.hasWidth) {
-        if (bin.widthMaximum > bin.widthMinimum) {
-            const float top = widthY(geometry, bin.widthMaximum);
+    if (geometry.widthShown && measuredWidth.available) {
+        if (measuredWidth.maximum > measuredWidth.minimum) {
+            const float top = widthY(geometry, measuredWidth.maximum);
             graphics.setColour(blue.withAlpha(ENVELOPE_ALPHA));
-            graphics.fillRect(left, top, width, widthY(geometry, bin.widthMinimum) - top);
+            graphics.fillRect(left, top, width, widthY(geometry, measuredWidth.minimum) - top);
         }
-        if (bin.widthMaximum > HISTORY_WIDTH_DISPLAY_MAX) {
+        if (measuredWidth.maximum > HISTORY_WIDTH_DISPLAY_MAX) {
             graphics.setColour(blue);
             graphics.fillRect(left, geometry.plot.getY(), width, OVER_RANGE_MARKER_HEIGHT);
         }
-        extendTrace(traces.width, traces.widthOpen, {x, widthY(geometry, bin.widthLast)}, bin.afterGap);
+        extendTrace(traces.width, traces.widthOpen, {x, widthY(geometry, measuredWidth.last)}, bin.afterGap);
     } else {
         traces.widthOpen = false;
     }
-    if (geometry.correlationShown && bin.hasCorrelation) {
-        if (bin.correlationMaximum > bin.correlationMinimum) {
-            const float top = correlationY(geometry, bin.correlationMaximum);
+    if (geometry.correlationShown && correlation.available) {
+        if (correlation.maximum > correlation.minimum) {
+            const float top = correlationY(geometry, correlation.maximum);
             graphics.setColour(juce::Colour(plugin_shared::activePalette().caution).withAlpha(ENVELOPE_ALPHA));
-            graphics.fillRect(left, top, width, correlationY(geometry, bin.correlationMinimum) - top);
+            graphics.fillRect(left, top, width, correlationY(geometry, correlation.minimum) - top);
         }
         extendTrace(
-            traces.correlation, traces.correlationOpen, {x, correlationY(geometry, bin.correlationLast)}, bin.afterGap
+            traces.correlation, traces.correlationOpen, {x, correlationY(geometry, correlation.last)}, bin.afterGap
         );
     } else {
         traces.correlationOpen = false;
     }
 }
 }  // namespace
-
-/// Groups the buckets of the shown span into bins of at least one pixel and at least one bucket.
-/// A bin's place is fixed on the history clock by the centre of its buckets,
-/// so a bucket stays in the same bin with the same neighbours while time advances,
-/// and the envelopes and traces only move instead of changing shape from frame to frame.
-/// Buckets separated by a time gap never share a bin.
-/// Runs on the message thread, oldest bin first.
-std::vector<HistoryBin> historyBins(
-    const StereoHistorySeries& source,
-    const double nowSeconds,
-    const double spanSeconds,
-    const int columns
-)
-{
-    std::vector<HistoryBin> bins;
-    if (columns < 1 || !(spanSeconds > 0.0)) {
-        return bins;
-    }
-    const double binSeconds = std::max(spanSeconds / static_cast<double>(columns), HISTORY_BUCKET_SECONDS);
-    std::optional<std::int64_t> currentIndex;
-    std::optional<double> previousStart;
-    for (std::size_t index = source.firstIndexWithin(nowSeconds, spanSeconds); index < source.size(); ++index) {
-        const auto& bucket = source.bucket(index);
-        const auto binIndex
-            = static_cast<std::int64_t>(std::floor((bucket.startSeconds + HISTORY_BUCKET_SECONDS * 0.5) / binSeconds));
-        const bool afterGap
-            = previousStart.has_value() && bucket.startSeconds - *previousStart > GAP_BUCKETS * HISTORY_BUCKET_SECONDS;
-        previousStart = bucket.startSeconds;
-        if (!currentIndex.has_value() || *currentIndex != binIndex || afterGap) {
-            const double start = static_cast<double>(binIndex) * binSeconds;
-            bins.push_back({.startSeconds = start, .endSeconds = start + binSeconds, .afterGap = afterGap});
-            currentIndex = binIndex;
-        }
-        accumulate(bins.back(), bucket);
-    }
-    return bins;
-}
 
 /// Names the lane for assistive technology and explains the traces in its tooltip.
 StereoHistoryLane::StereoHistoryLane(
@@ -258,10 +199,10 @@ StereoHistoryLane::~StereoHistoryLane() = default;
 juce::String StereoHistoryLane::correlationText() const
 {
     const auto bucket = latestBucket();
-    if (!bucket.has_value() || !bucket->get().hasCorrelation) {
+    if (!bucket.has_value() || !bucket->get().readings[CORRELATION_READING].available) {
         return {};
     }
-    const float value = bucket->get().correlationLast;
+    const float value = bucket->get().readings[CORRELATION_READING].last;
     return (value >= 0.0F ? "+" : "") + juce::String(value, 2);
 }
 
@@ -269,10 +210,10 @@ juce::String StereoHistoryLane::correlationText() const
 juce::String StereoHistoryLane::widthText() const
 {
     const auto bucket = latestBucket();
-    if (!bucket.has_value() || !bucket->get().hasWidth) {
+    if (!bucket.has_value() || !bucket->get().readings[WIDTH_READING].available) {
         return {};
     }
-    const float value = bucket->get().widthLast;
+    const float value = bucket->get().readings[WIDTH_READING].last;
     return std::isinf(value) ? juce::String("Side only") : juce::String(value, 2);
 }
 
@@ -403,7 +344,7 @@ void StereoHistoryLane::paint(juce::Graphics& graphics)
     graphics.fillRect(plot.getX(), std::round(plot.getCentreY()), plot.getWidth(), 1.0F);
     const int columns = static_cast<int>(plot.getWidth());
     const double now = history.nowSeconds();
-    const auto bins = historyBins(history.series(series), now, span, columns);
+    const auto bins = plugin_shared::historyBins(history.series(series), now, span, columns);
     if (bins.empty()) {
         return;
     }

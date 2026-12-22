@@ -10,11 +10,11 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/Theme.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -33,6 +33,9 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::DisclosureDirection;
+using plugin_shared::DisplayDisclosure;
+
 namespace
 {
 /// How long a test lets the Settings callout settle before acting outside it, in milliseconds.
@@ -166,7 +169,7 @@ TEST(EditingWorkflow, DisclosureChevronIsVisibleAtRestInBothThemes)
 /// A labelled restore row keeps its chevron beside the label, and a handle only as wide as its label shows no chevron.
 TEST(EditingWorkflow, RestoreHandleShowsItsChevronOnlyBesideTheLabel)
 {
-    DisplayDisclosure row("Correlation", true, true);
+    DisplayDisclosure row("Correlation", true, DisclosureDirection::down);
     row.setExpanded(false);
     row.setSize(600, 18);
     EXPECT_TRUE(row.isIndicatorShown());
@@ -174,6 +177,24 @@ TEST(EditingWorkflow, RestoreHandleShowsItsChevronOnlyBesideTheLabel)
     EXPECT_FALSE(row.isIndicatorShown());
     row.setExpanded(true);
     EXPECT_TRUE(row.isIndicatorShown());
+}
+
+/// A handle whose section closes to the right is a sideways chevron on a tab turned with it,
+/// pointing right while the section is open and left while it is closed.
+TEST(EditingWorkflow, DisclosureThatClosesRightwardsPointsRightWhileOpenAndLeftWhileClosed)
+{
+    DisplayDisclosure disclosure("Scope", false, DisclosureDirection::right);
+    disclosure.setVisible(true);
+    disclosure.setSize(16, 60);
+    EXPECT_EQ(disclosure.getIndicatorDirection(), DisclosureDirection::right);
+    const auto chevron = disclosure.getIndicatorBounds();
+    EXPECT_GT(chevron.getHeight(), chevron.getWidth());
+    EXPECT_GT(disclosure.getTabBounds().getHeight(), disclosure.getTabBounds().getWidth());
+    EXPECT_TRUE(disclosure.getTabBounds().contains(chevron));
+    EXPECT_TRUE(disclosure.getActivationBounds().contains(disclosure.getTabBounds()));
+    disclosure.setExpanded(false);
+    EXPECT_EQ(disclosure.getIndicatorDirection(), DisclosureDirection::left);
+    EXPECT_TRUE(disclosure.isIndicatorShown());
 }
 
 /// A small local proximity region controls a bounded eased highlight without a whole-section hover or lingering tail.

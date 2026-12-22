@@ -92,7 +92,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   Processor correlation lifecycle tests live in `CorrelationTests.cpp`,
   the history lane and full-band panel editor tests share `MeterDisplayTestSupport.h`,
   and non-finite parameter notification tests live in `HostContractsTests.cpp`.
-  Particle projection and band-strip gestures have their own topic suites.
+  Particle projection and band-strip gestures have their own topic suites,
+  and `HistorySeriesTests.cpp` tests the shared history series with other numbers of readings.
   Compact band geometry and input, compact editing workflows, processor state, and preset results have separate files,
   with shared test support headers for helpers used across those files.
   `PluginParity.cpp` hosts cross-implementation workloads from `PluginParityScenarios.*`.
@@ -119,6 +120,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the sound snapshots and codecs, the history, and the preset library,
   and `shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
   the history attachments, the meters and their range, the toolbar,
+  the section handle in `DisplayDisclosure.*`, the history graphs' bucket ring, binning, and spans in `HistorySeries.h`,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,

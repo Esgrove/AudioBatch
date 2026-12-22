@@ -10,6 +10,7 @@
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/Theme.h"
@@ -17,7 +18,6 @@
 #include "tests/MeterDisplayTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -37,6 +37,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::DisplayDisclosure;
+
 namespace
 {
 /// One full-band slider edit and the value that undoing it restores.

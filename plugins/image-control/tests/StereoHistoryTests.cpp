@@ -43,12 +43,12 @@ TEST(StereoHistory, ReadingsInOneBucketKeepTheirExtremaAndLastValue)
         const auto& series = history.series(meter);
         ASSERT_EQ(series.size(), 1U);
         const auto& bucket = series.bucket(0);
-        EXPECT_TRUE(juce::exactlyEqual(bucket.correlationMinimum, -0.25F));
-        EXPECT_TRUE(juce::exactlyEqual(bucket.correlationMaximum, 0.5F));
-        EXPECT_TRUE(juce::exactlyEqual(bucket.correlationLast, 0.1F));
-        EXPECT_TRUE(juce::exactlyEqual(bucket.widthMinimum, 0.75F));
-        EXPECT_TRUE(juce::exactlyEqual(bucket.widthMaximum, 1.5F));
-        EXPECT_TRUE(juce::exactlyEqual(bucket.widthLast, 0.75F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(CORRELATION_READING).minimum, -0.25F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(CORRELATION_READING).maximum, 0.5F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(CORRELATION_READING).last, 0.1F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(WIDTH_READING).minimum, 0.75F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(WIDTH_READING).maximum, 1.5F));
+        EXPECT_TRUE(juce::exactlyEqual(bucket.readings.at(WIDTH_READING).last, 0.75F));
     }
     pushAll(history, 0.0F, 1.0F, HISTORY_BUCKET_SECONDS);
     EXPECT_EQ(history.series(0).size(), 2U);
@@ -61,11 +61,15 @@ TEST(StereoHistory, BucketsExpireOnlyOnceTheyEndBeforeTheLongestSpan)
     pushAll(history, 0.0F, 1.0F, MAX_HISTORY_SECONDS);
     // The first bucket ends one bucket after the clock started, so it is still inside the span.
     ASSERT_EQ(history.series(FULL_BAND_METER).size(), 2U);
-    EXPECT_TRUE(juce::exactlyEqual(history.series(FULL_BAND_METER).bucket(0).correlationLast, 1.0F));
+    EXPECT_TRUE(
+        juce::exactlyEqual(history.series(FULL_BAND_METER).bucket(0).readings.at(CORRELATION_READING).last, 1.0F)
+    );
     // Two bucket steps clear the boundary whatever the rounding of the accumulated clock.
     pushAll(history, 0.0F, 1.0F, 2.0 * HISTORY_BUCKET_SECONDS);
     ASSERT_EQ(history.series(FULL_BAND_METER).size(), 2U);
-    EXPECT_TRUE(juce::exactlyEqual(history.series(FULL_BAND_METER).bucket(0).correlationLast, 0.0F));
+    EXPECT_TRUE(
+        juce::exactlyEqual(history.series(FULL_BAND_METER).bucket(0).readings.at(CORRELATION_READING).last, 0.0F)
+    );
 }
 
 TEST(StereoHistory, UnavailableReadingsLeaveGapsAndPartialReadingsKeepTheirValue)
@@ -83,10 +87,10 @@ TEST(StereoHistory, UnavailableReadingsLeaveGapsAndPartialReadingsKeepTheirValue
     EXPECT_EQ(history.series(0).size(), 0U);
     EXPECT_EQ(history.series(FULL_BAND_METER).size(), 0U);
     ASSERT_EQ(history.series(2).size(), 1U);
-    EXPECT_FALSE(history.series(2).bucket(0).hasCorrelation);
-    EXPECT_TRUE(history.series(2).bucket(0).hasWidth);
+    EXPECT_FALSE(history.series(2).bucket(0).readings.at(CORRELATION_READING).available);
+    EXPECT_TRUE(history.series(2).bucket(0).readings.at(WIDTH_READING).available);
     ASSERT_EQ(history.series(3).size(), 1U);
-    EXPECT_TRUE(std::isinf(history.series(3).bucket(0).widthMaximum));
+    EXPECT_TRUE(std::isinf(history.series(3).bucket(0).readings.at(WIDTH_READING).maximum));
 
     // Readings either side of a silent stretch stay in separate buckets with nothing between them.
     pushAll(history, 0.5F, 1.0F, 1.0);
@@ -126,7 +130,7 @@ TEST(StereoHistory, InvalidStepsAndExplicitClearsForgetEverything)
         ASSERT_EQ(history.series(0).size(), 2U);
         pushAll(history, -0.5F, 0.5F, step);
         ASSERT_EQ(history.series(0).size(), 1U);
-        EXPECT_TRUE(juce::exactlyEqual(history.series(0).bucket(0).correlationLast, -0.5F));
+        EXPECT_TRUE(juce::exactlyEqual(history.series(0).bucket(0).readings.at(CORRELATION_READING).last, -0.5F));
         EXPECT_DOUBLE_EQ(history.nowSeconds(), 0.0);
     }
     StereoHistory history;

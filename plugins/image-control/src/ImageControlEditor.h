@@ -12,6 +12,7 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -19,7 +20,6 @@
 #include "shared/ui/ThemePreference.h"
 #include "shared/ui/TooltipOverlay.h"
 #include "ui/BandStrip.h"
-#include "ui/DisplayDisclosure.h"
 #include "ui/FullBandPanel.h"
 #include "ui/RenderBenchmark.h"
 #include "ui/SettingsPanel.h"
@@ -184,13 +184,21 @@ private:
     /// The plugin name in the header.
     juce::Label titleLabel;
     /// Local spectrogram hide action, or its labelled restore handle.
-    DisplayDisclosure spectrogramDisclosure {"Spectrogram"};
+    plugin_shared::DisplayDisclosure spectrogramDisclosure {"Spectrogram"};
     /// Local correlation hide action, or its labelled restore handle.
-    DisplayDisclosure correlationDisclosure {"Correlation", true, true};
+    plugin_shared::DisplayDisclosure correlationDisclosure {
+        "Correlation",
+        true,
+        plugin_shared::DisclosureDirection::down
+    };
     /// Local history hide action, or its small labelled restore handle beside the band controls action.
-    DisplayDisclosure historyDisclosure {"History", true, false};
+    plugin_shared::DisplayDisclosure historyDisclosure {"History"};
     /// Collapses full band strips to values without adding a toolbar row.
-    DisplayDisclosure bandControlsDisclosure {"Band controls", false, true};
+    plugin_shared::DisplayDisclosure bandControlsDisclosure {
+        "Band controls",
+        false,
+        plugin_shared::DisclosureDirection::down
+    };
     /// Toggles the bypass parameter.
     juce::TextButton bypassButton {"Bypass"};
     /// Toggles the delta parameter, which outputs only what the processing changes.

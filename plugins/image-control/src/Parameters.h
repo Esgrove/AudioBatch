@@ -10,6 +10,7 @@
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/HistorySeries.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -23,6 +24,7 @@ namespace esgrove::image_control
 {
 using plugin_shared::booleanSetting;
 using plugin_shared::DEFAULT_EDITOR_SCALE;
+using plugin_shared::DEFAULT_HISTORY_SECONDS;
 using plugin_shared::DEFAULT_PAN_EDGE_DB;
 using plugin_shared::DEFAULT_PAN_MIDPOINT_DB;
 using plugin_shared::DEFAULT_PERSISTENCE_SECONDS;
@@ -33,8 +35,10 @@ using plugin_shared::formatFrequency;
 using plugin_shared::formatPan;
 using plugin_shared::gainRange;
 using plugin_shared::HERTZ_PER_KILOHERTZ;
+using plugin_shared::HISTORY_SPAN_CHOICES;
 using plugin_shared::LOG_FREQUENCY_RATIO;
 using plugin_shared::MAX_FREQUENCY;
+using plugin_shared::MAX_HISTORY_SECONDS;
 using plugin_shared::MAX_PAN_EDGE_DB;
 using plugin_shared::MAX_PAN_MIDPOINT_DB;
 using plugin_shared::MAX_PERSISTENCE_SECONDS;
@@ -145,12 +149,6 @@ constexpr auto SHOW_FULL_BAND_PANEL_PROPERTY {"showFullBandPanel"};
 constexpr auto SHOW_FULL_BAND_HISTORY_PROPERTY {"showFullBandHistory"};
 /// Name of the editor setting that holds the span of the history graphs, in seconds.
 constexpr auto HISTORY_SECONDS_PROPERTY {"historySeconds"};
-/// Selectable history spans in seconds, from the shortest to the longest.
-constexpr std::array<double, 4> HISTORY_SPAN_CHOICES {5.0, 10.0, 30.0, 60.0};
-/// History span of new states and of states without a valid choice, in seconds.
-constexpr double DEFAULT_HISTORY_SECONDS {10.0};
-/// Longest selectable history span, which bounds the retained history, in seconds.
-constexpr double MAX_HISTORY_SECONDS {HISTORY_SPAN_CHOICES.back()};
 /// Name of the editor setting that selects which readings the history graphs plot.
 constexpr auto HISTORY_TRACES_PROPERTY {"historyTraces"};
 /// Step of the pan midpoint and edge settings, in dB.

@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <vector>
 
 namespace esgrove::image_control
 {
@@ -18,41 +17,6 @@ namespace esgrove::image_control
 constexpr int STEREO_HISTORY_HEIGHT {72};
 /// Highest measured width the lanes plot. Wider readings sit on the top edge with an over-range marker.
 constexpr float HISTORY_WIDTH_DISPLAY_MAX {2.0F};
-
-/// Readings of the buckets that share one bin of a lane: a stretch of the history clock at least one pixel wide.
-/// Bins are fixed on the history clock rather than counted back from the newest reading,
-/// so the same buckets stay together while the lane scrolls and the trace keeps its shape.
-struct HistoryBin final {
-    /// Start of the bin on the history clock, in seconds.
-    double startSeconds {0.0};
-    /// End of the bin on the history clock, in seconds.
-    double endSeconds {0.0};
-    /// Lowest correlation in the bin.
-    float correlationMinimum {0.0F};
-    /// Highest correlation in the bin.
-    float correlationMaximum {0.0F};
-    /// Most recent correlation in the bin.
-    float correlationLast {0.0F};
-    /// Lowest measured width in the bin.
-    float widthMinimum {0.0F};
-    /// Highest measured width in the bin.
-    float widthMaximum {0.0F};
-    /// Most recent measured width in the bin.
-    float widthLast {0.0F};
-    /// Whether any bucket in the bin had a correlation.
-    bool hasCorrelation {false};
-    /// Whether any bucket in the bin had a width.
-    bool hasWidth {false};
-    /// Whether the bin follows a time gap, so the traces do not join across it.
-    bool afterGap {false};
-};
-
-[[nodiscard]] std::vector<HistoryBin> historyBins(
-    const StereoHistorySeries& source,
-    double nowSeconds,
-    double spanSeconds,
-    int columns
-);
 
 /// Plots correlation in yellow on -1 to +1 and measured width in blue on 0 to 2, or only one of them,
 /// scrolling with the newest reading at the right edge.

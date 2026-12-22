@@ -6,60 +6,28 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "shared/ui/HistorySeries.h"
 
 #include <array>
 #include <cstddef>
 
 namespace esgrove::image_control
 {
-/// Duration of one history bucket, fine enough that the shortest span keeps a smooth trace, in seconds.
-constexpr double HISTORY_BUCKET_SECONDS {0.05};
+using plugin_shared::HISTORY_BUCKET_SECONDS;
 
-/// Readings aggregated over one bucket. A series without an available reading in the bucket has no extrema.
-struct StereoHistoryBucket final {
-    /// Start of the bucket on the history clock, in seconds.
-    double startSeconds {0.0};
-    /// Lowest correlation in the bucket.
-    float correlationMinimum {0.0F};
-    /// Highest correlation in the bucket.
-    float correlationMaximum {0.0F};
-    /// Most recent correlation in the bucket.
-    float correlationLast {0.0F};
-    /// Lowest measured width in the bucket.
-    float widthMinimum {0.0F};
-    /// Highest measured width in the bucket, infinite when only Side had power.
-    float widthMaximum {0.0F};
-    /// Most recent measured width in the bucket, infinite when only Side had power.
-    float widthLast {0.0F};
-    /// Whether any correlation reading was available in the bucket.
-    bool hasCorrelation {false};
-    /// Whether any width reading was available in the bucket.
-    bool hasWidth {false};
-};
+/// Index of the correlation among the readings of a history.
+constexpr std::size_t CORRELATION_READING {0};
+/// Index of the measured width among the readings of a history.
+constexpr std::size_t WIDTH_READING {1};
+/// Number of readings each meter's history keeps.
+constexpr std::size_t STEREO_READING_COUNT {2};
 
-/// One meter's bounded bucket ring, oldest first.
-/// Unavailable readings add nothing, so they leave gaps rather than zeros.
-class StereoHistorySeries final
-{
-public:
-    /// One bucket beyond the longest span retains the partial bucket at the trailing edge.
-    static constexpr std::size_t CAPACITY {static_cast<std::size_t>(MAX_HISTORY_SECONDS / HISTORY_BUCKET_SECONDS) + 2};
-
-    [[nodiscard]] const StereoHistoryBucket& bucket(std::size_t index) const;
-    [[nodiscard]] std::size_t firstIndexWithin(double nowSeconds, double spanSeconds) const noexcept;
-    [[nodiscard]] std::size_t size() const noexcept;
-    void add(plugin_shared::StereoReading reading, double nowSeconds) noexcept;
-    void clear() noexcept;
-    void expire(double nowSeconds) noexcept;
-
-private:
-    /// Ring storage, with size entries starting at begin.
-    std::array<StereoHistoryBucket, CAPACITY> buckets {};
-    /// Index of the oldest occupied bucket.
-    std::size_t begin {0};
-    /// Number of occupied buckets.
-    std::size_t count {0};
-};
+/// One meter's bucket ring. A width is infinite when only Side had power.
+using StereoHistorySeries = plugin_shared::HistorySeries<STEREO_READING_COUNT>;
+/// One bucket of a meter's history.
+using StereoHistoryBucket = plugin_shared::HistoryBucket<STEREO_READING_COUNT>;
+/// One bin of a meter's history, as a lane paints it.
+using StereoHistoryBin = plugin_shared::HistoryBin<STEREO_READING_COUNT>;
 
 /// The histories of every band meter and the full-band meter on one shared clock.
 class StereoHistory final

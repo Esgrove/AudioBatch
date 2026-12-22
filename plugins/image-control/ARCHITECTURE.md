@@ -529,8 +529,9 @@ Peaks are measured only while an editor requests them, and disabling clears the 
 The editor requests them whenever it is showing, because the collapsed rail also shows live peaks.
 
 [`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band
-and the full band on the message thread for the history graphs.
-It aggregates them into 50 ms buckets holding each value's minimum, maximum, and last reading,
+and the full band on the message thread for the history graphs,
+in one [`HistorySeries`](../shared/ui/HistorySeries.h) of two readings per meter.
+A series aggregates them into 50 ms buckets holding each value's minimum, maximum, and last reading,
 and retains the longest selectable span, 60 s, whatever span is shown, so changing the span needs no reset.
 Time advances by the elapsed seconds between refreshes, not by frame counts.
 Unavailable readings add nothing and leave gaps.
@@ -538,7 +539,7 @@ A step that is negative, not finite, or longer than 60 s clears it, and it is ne
 The editor clears it when neither the lanes nor the full-band panel shows it,
 when metering stops, and when the monitoring generation changes.
 [`StereoHistoryLane`](src/ui/StereoHistoryLane.h) draws one series over the selected span.
-`historyBins` folds the buckets into bins of at least one pixel,
+`historyBins`, shared with the series, folds the buckets into bins of at least one pixel,
 fixed on the history clock rather than counted back from the newest reading,
 so a bucket keeps its neighbours while the lane scrolls and long spans do not shimmer.
 The lane draws each bin as translucent min and max envelopes behind the traces of the last values,
@@ -777,7 +778,8 @@ and the numbers that fit without overlapping, each centred on its tick.
 In the rail its ticks reach from the two tracks toward the numbers between them,
 and the 0 dBFS ticks continue the meters' 0 dBFS lines in their stronger colour.
 Compact layout and row visibility preserve the saved expanded editor height.
-`DisplayDisclosure` draws a line chevron that stays visible in a quiet colour and points the way its section closes,
+The shared [`DisplayDisclosure`](../shared/ui/DisplayDisclosure.h) draws a line chevron
+that stays visible in a quiet colour and points the way its section closes, upward, downward, or to a side,
 and fades a tab in behind it while the pointer is near.
 The resting chevron keeps a contrast of at least 3 to 1 against the window and panel backgrounds of both themes.
 A narrow proximity region retargets the fade immediately, with a bounded 100 ms fade-out after exit.
