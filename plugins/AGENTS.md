@@ -81,8 +81,9 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
   and the band correlation.
   It uses no components or OpenGL.
-- `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
+- `image-control/src/analysis/` holds the spatial spectral analysis.
 - `image-control/src/ui/` holds the reusable controls, gestures, and display algorithms.
+  `SettingsChoices.*` there describes ImageControl's choices and toggles, and resets the display appearance.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
@@ -108,6 +109,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
 - `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
+  `shared/analysis/` holds the audio-to-editor SPSC queue.
   `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
   the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,
@@ -118,6 +120,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the history attachments, the meters and their range, the toolbar,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
+  the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   `shared/ui/gl/` holds the particle renderer with its render targets and shaders,
   and the particle type and colours, which need no OpenGL.
@@ -131,7 +134,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
-  and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections.
+  and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections,
+  with the Processing choices of `processingChoices()`.
   `BuildInfo.h.in` is the template of the generated header with MS Control's own version.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
   `TestSignals.h`, the editor suites' shared `EditorTestSupport.h`, and the RTSan-only `RealtimeTests.cpp`.

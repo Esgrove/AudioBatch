@@ -45,6 +45,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
   and the dB, percent, and pan conversions.
+- `analysis/`: `StereoSampleFifo`, the lock-free stereo queue from the audio thread to an analysis thread,
+  which ImageControl's spectrogram worker drains.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
   `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,
@@ -66,6 +68,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `TooltipOverlay`, the `DesktopOverlay` placement helpers, `EditorScale`, and `PluginLookAndFeel`.
   `SettingsControls.*` holds the gear button, the `SettingsCallout`,
   and the Processing and Interface sections that each plugin's Settings panel composes.
+  `SettingsChoices.*` describes each editor setting with a few options, or on and off, once,
+  with how to read and apply it, so every view of a setting offers the same texts and values.
   `Theme.*` holds the dark and light palettes,
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
 - `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.

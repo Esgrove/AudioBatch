@@ -4,7 +4,7 @@
 /// Also tests the renderer's bounded pending-particle hand-off and its context capability rule entirely on the CPU.
 
 #include "analysis/SpatialAnalyzer.h"
-#include "analysis/StereoSampleFifo.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/Particle.h"
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramParticles.h"
@@ -64,9 +64,11 @@ struct ParticleRendererTestAccess {
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
 using plugin_shared::MAX_PENDING_PARTICLES;
 using plugin_shared::ParticleContextCapabilities;
 using plugin_shared::ParticleRenderer;
+using plugin_shared::StereoSampleFifo;
 using plugin_shared::supportsParticleRendering;
 using plugin_shared::test::ParticleRendererTestAccess;
 

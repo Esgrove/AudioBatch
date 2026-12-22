@@ -469,7 +469,9 @@ Projection merges flags per screen column so isolated subpixel warnings stay vis
 and extends true peak coverage conservatively across interpolation boundaries without shifting sample regions.
 
 `spectrogram.rs` builds the source spectrogram from the same blocks, so fresh analysis needs no second decode.
-Centered 4096-point symmetric Hann windows advance by 1024 frames through a `realfft` plan owned by each builder.
+Centered 4096-point symmetric Hann windows advance by 1024 frames
+through a double-precision `realfft` plan owned by each builder.
+Single precision `realfft` rounding moves quiet cells beside loud tones across intensity steps.
 Each column averages independent channel powers, calibrated so a full-scale interior sinusoid reads 0 dB,
 and keeps the maximum power of the FFT cells overlapping each of 512 equal HTK mel intervals up to source Nyquist.
 Quantization to bytes on a fixed -120 to 24 dB scale is monotone, so keeping byte maxima is exact.
@@ -480,7 +482,8 @@ Cached bands end at source Nyquist, while the GUI axis extends to at least 20 kH
 leaving the region above a lower Nyquist empty.
 `SpectrogramData` validates its canonical geometry and owns the little-endian `SPEC` codec,
 whose 72-byte header pins every profile field before the payload is allocated.
-The C++ application uses `juce::dsp::FFT`, so grids may differ by one intensity step in at most one cell per thousand.
+The C++ application uses the single-precision `juce::dsp::FFT`,
+so grids may differ by one intensity step in at most one cell per thousand.
 `crates/core/tests/shared_cache.rs` measures that bound against the C++ test executable when `AUDIOBATCH_CPP_TESTS` is set.
 For the selected file, the coordinator publishes a throttled, latest-only waveform snapshot,
 rejecting stale runs, selections, and source identities, and never persisting it.
@@ -809,12 +812,12 @@ There is no generic parameter editor for plugins without a supported native GUI.
 `clack-host`, `clack-plugin`, and `clack-extensions` have coordinated exact `=0.2.0` workspace pins,
 shared with the deterministic test effect and ImageControl's Clack adapter.
 
-Strict Stacked Borrows Miri remains blocked in Clack 0.2.0's output-event adapters.
-The event adapters derive mutable event buffers from a shared pointer supplied by `clack-host/src/process.rs`.
-The affected adapters are `clack-extensions/src/params/plugin.rs` and `clack-plugin/src/process.rs`.
-These findings occur before the fixture's flush or processing implementation runs.
-The fixture owns shared parameter state through `Arc`, avoiding wrapper self-references,
-but that ownership does not repair the dependency's event-buffer provenance.
+The workspace patches Clack 0.2.0 to the `Esgrove/clack` fork, pinned by revision.
+The published `clack-host` passes output events and streams to plugins through shared references,
+and `clack-common` derives whole events from a reference to their header.
+Both are undefined behaviour under strict Stacked Borrows, which `miri.sh` checks with the CLAP contracts.
+The fork also fixes channel lists of multi-port host buffers that could be invalidated or left dangling.
+Drop the patch once a Clack release contains these fixes.
 The Miri runner keeps the failing contracts enabled, without relaxed borrow checking or dependency patches.
 Native tests and clean exercised RealtimeSanitizer cases do not qualify this Miri boundary.
 

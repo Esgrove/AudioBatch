@@ -6,17 +6,16 @@
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsChoices.h"
 #include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
+#include "ui/SettingsChoices.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <functional>
-#include <iterator>
 #include <optional>
 #include <utility>
-#include <vector>
 
 namespace esgrove::image_control
 {
@@ -32,30 +31,6 @@ constexpr int VALUE_BOX_HEIGHT {22};
 /// Settings use their persisted precision rather than arbitrary keyboard-only increments.
 constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
-/// History trace selections in the order of the History shows options.
-constexpr std::array HISTORY_TRACE_CHOICES {HistoryTraces::both, HistoryTraces::correlation, HistoryTraces::width};
-
-/// Returns the Phase and Slope choices of the crossovers for the Processing section.
-std::vector<plugin_shared::ProcessingChoice> crossoverChoices()
-{
-    return {
-        {
-            .parameterId = PHASE_ID,
-            .caption = "Phase",
-            .title = "Crossover Phase",
-            .options = {"Linear", "Minimum"},
-            .tooltip = "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
-                       "Minimum-phase crossovers have no latency and shift the phase around each crossover",
-        },
-        {
-            .parameterId = SLOPE_ID,
-            .caption = "Slope",
-            .title = "Crossover Slope",
-            .options = {"24 dB/oct", "48 dB/oct"},
-            .tooltip = "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave",
-        },
-    };
-}
 
 /// Accepts a finite, full numeric token and at most one matching optional suffix.
 /// Returning the current value prevents malformed edits from silently becoming zero or a partial number.
@@ -89,12 +64,19 @@ void configureSlider(
     slider.getValueObject().referTo(value);
 }
 
-/// Binds a two-option radio choice to a boolean setting, the first option for false and the second for true,
-/// so both alternatives stay visible instead of making the default an unlabeled unchecked state.
-void configureChoice(plugin_shared::RadioChoice& choice, juce::ValueTree& state, const juce::Identifier& property)
+/// Binds a toggle button to its setting, names it, and adds it to the panel's content.
+void addToggle(
+    juce::Component& content,
+    juce::ToggleButton& button,
+    const plugin_shared::SettingsToggle& toggle,
+    juce::ValueTree& state
+)
 {
-    choice.setSelectedIndex(static_cast<bool>(state.getProperty(property)) ? 1 : 0, juce::dontSendNotification);
-    choice.onChange = [&state, property](const std::size_t index) { state.setProperty(property, index == 1, nullptr); };
+    button.setButtonText(toggle.label);
+    plugin_shared::identifySettingsControl(button, toggle.property, toggle.label);
+    button.setTooltip(toggle.tooltip);
+    button.getToggleStateValue().referTo(state.getPropertyAsValue(juce::Identifier(toggle.property), nullptr));
+    content.addAndMakeVisible(button);
 }
 }  // namespace
 
@@ -138,16 +120,20 @@ SettingsPanel::SettingsPanel(
         panMidpointLabel, "Midpoint (50%)", plugin_shared::SettingsLabelStyle::sliderCaption
     );
     plugin_shared::configureSettingsLabel(panEdgeLabel, "Edge (99%)", plugin_shared::SettingsLabelStyle::sliderCaption);
-    plugin_shared::configureSettingsLabel(colourLabel, "Colour", plugin_shared::SettingsLabelStyle::rowCaption);
     plugin_shared::configureSettingsLabel(
-        frequencyLabel, "Frequency scale", plugin_shared::SettingsLabelStyle::rowCaption
-    );
-    plugin_shared::configureSettingsLabel(renderingLabel, "Rendering", plugin_shared::SettingsLabelStyle::rowCaption);
-    plugin_shared::configureSettingsLabel(
-        historySpanLabel, "History span", plugin_shared::SettingsLabelStyle::rowCaption
+        colourLabel, choices.colour.caption, plugin_shared::SettingsLabelStyle::rowCaption
     );
     plugin_shared::configureSettingsLabel(
-        historyTracesLabel, "History shows", plugin_shared::SettingsLabelStyle::rowCaption
+        frequencyLabel, choices.frequencyScale.caption, plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configureSettingsLabel(
+        renderingLabel, choices.rendering.caption, plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configureSettingsLabel(
+        historySpanLabel, choices.historySpan.caption, plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configureSettingsLabel(
+        historyTracesLabel, choices.historyTraces.caption, plugin_shared::SettingsLabelStyle::rowCaption
     );
     for (auto* label :
          {
@@ -169,84 +155,22 @@ SettingsPanel::SettingsPanel(
         content.addAndMakeVisible(*label);
     }
 
-    const std::array toggles {
-        std::pair<juce::ToggleButton*, const char*> {&showFpsButton, SHOW_FPS_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&showBandCorrelationButton, SHOW_BAND_CORRELATION_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&showStereoHistoryButton, SHOW_STEREO_HISTORY_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&showFullBandPanelButton, SHOW_FULL_BAND_PANEL_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&showFullBandHistoryButton, SHOW_FULL_BAND_HISTORY_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {
-            &smoothCorrelationReadoutButton, SMOOTH_CORRELATION_READOUT_PROPERTY
-        },
-        std::pair<juce::ToggleButton*, const char*> {&bypassRenderingButton, BYPASS_RENDERING_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&hideSpectrogramButton, HIDE_SPECTROGRAM_PROPERTY},
-        std::pair<juce::ToggleButton*, const char*> {&maximizeSpectrogramButton, MAXIMIZE_SPECTROGRAM_PROPERTY},
-    };
-    for (const auto& [button, property] : toggles) {
-        plugin_shared::identifySettingsControl(*button, property, button->getButtonText());
-        button->getToggleStateValue().referTo(state.getPropertyAsValue(property, nullptr));
-        content.addAndMakeVisible(*button);
-    }
-    showFpsButton.setTooltip("Show the spectrogram refresh rate. This diagnostic does not measure audio performance.");
-    showBandCorrelationButton.setTooltip("Show each processed band's correlation, independently of the spectrogram.");
-    showFullBandPanelButton.setTooltip(
-        "Open the right-side panel with full-band Mid, Side, and Width, their peak meters, and full-band "
-        "correlation."
-    );
-    showFullBandHistoryButton.setTooltip(
-        "Show recent correlation and width of the whole output in the full band panel. "
-        "Off gives its height to the peak meters."
-    );
-    showStereoHistoryButton.setTooltip(
-        "Show recent correlation and Side to Mid width of each processed band below the correlation row."
-    );
-    smoothCorrelationReadoutButton.setTooltip(
-        "Use shared Persistence for correlation numbers. Off shows live numbers, without changing markers or audio."
-    );
-    bypassRenderingButton.setTooltip(
-        "Stop spectrogram analysis and drawing to save CPU and GPU work. Audio processing continues. "
-        "Use the main audio Bypass control to bypass the effect."
-    );
-    hideSpectrogramButton.setTooltip("Hide the spectrogram and shrink its section. Sound settings remain unchanged.");
-    maximizeSpectrogramButton.setTooltip(
-        "Expand the plot near the panel edges and place frequency and stereo-position labels inside it. "
-        "Turn off to restore the outside-axis layout. Window size and sound stay unchanged."
-    );
+    const DisplayToggles toggles = displayToggles();
+    addToggle(content, showFpsButton, toggles.frameRate, state);
+    addToggle(content, showBandCorrelationButton, toggles.bandCorrelation, state);
+    addToggle(content, showStereoHistoryButton, toggles.stereoHistory, state);
+    addToggle(content, showFullBandPanelButton, toggles.fullBandPanel, state);
+    addToggle(content, showFullBandHistoryButton, toggles.fullBandHistory, state);
+    addToggle(content, smoothCorrelationReadoutButton, toggles.smoothCorrelationReadout, state);
+    addToggle(content, bypassRenderingButton, toggles.bypassRendering, state);
+    addToggle(content, hideSpectrogramButton, toggles.hideSpectrogram, state);
+    addToggle(content, maximizeSpectrogramButton, toggles.maximizeSpectrogram, state);
 
-    configureChoice(colourChoice, state, PHASE_COLOURS_PROPERTY);
-    configureChoice(frequencyChoice, state, MEL_SCALE_PROPERTY);
-    configureChoice(renderingChoice, state, SOLID_RENDERING_PROPERTY);
-    plugin_shared::identifySettingsControl(colourChoice, PHASE_COLOURS_PROPERTY, "Spectrogram colour");
-    plugin_shared::identifySettingsControl(frequencyChoice, MEL_SCALE_PROPERTY, "Spectrogram frequency scale");
-    plugin_shared::identifySettingsControl(renderingChoice, SOLID_RENDERING_PROPERTY, "Spectrogram rendering");
-    colourChoice.setTooltip(
-        "Frequency colours run from red bass to blue highs. Phase coherence runs from blue in-phase to red "
-        "anti-phase."
-    );
-    frequencyChoice.setTooltip("Logarithmic gives equal room to octaves. Mel devotes relatively less room to bass.");
-    renderingChoice.setTooltip("Choose individual particles or stacked translucent solid layers with outlines.");
-    for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
-        historySpanChoice.addItem(
-            juce::String(juce::roundToInt(HISTORY_SPAN_CHOICES.at(index))) + " s", static_cast<int>(index) + 1
-        );
-    }
-    historySpanChoice.onChange = [this] {
-        const int selected = historySpanChoice.getSelectedId();
-        if (selected >= 1 && std::cmp_less_equal(selected, HISTORY_SPAN_CHOICES.size())) {
-            state.setProperty(
-                HISTORY_SECONDS_PROPERTY, HISTORY_SPAN_CHOICES.at(static_cast<std::size_t>(selected - 1)), nullptr
-            );
-        }
-    };
-    plugin_shared::identifySettingsControl(historySpanChoice, HISTORY_SECONDS_PROPERTY, "History span");
-    historySpanChoice.setTooltip("How many seconds of correlation and width the history graphs show.");
-    historyTracesChoice.onChange = [this](const std::size_t index) {
-        if (index < HISTORY_TRACE_CHOICES.size()) {
-            state.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HISTORY_TRACE_CHOICES.at(index)), nullptr);
-        }
-    };
-    plugin_shared::identifySettingsControl(historyTracesChoice, HISTORY_TRACES_PROPERTY, "History graph readings");
-    historyTracesChoice.setTooltip("Plot correlation, Side to Mid width, or both in the history graphs.");
+    plugin_shared::configureSettingsChoice(colourChoice, choices.colour, state);
+    plugin_shared::configureSettingsChoice(frequencyChoice, choices.frequencyScale, state);
+    plugin_shared::configureSettingsChoice(renderingChoice, choices.rendering, state);
+    plugin_shared::configureSettingsChoice(historySpanChoice, choices.historySpan, state);
+    plugin_shared::configureSettingsChoice(historyTracesChoice, choices.historyTraces, state);
     content.addAndMakeVisible(historySpanChoice);
     for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice}) {
         content.addAndMakeVisible(*choice);
@@ -383,20 +307,10 @@ int SettingsPanel::getNaturalHeight() const
     return buildInfoLabel.getBottom() + plugin_shared::SETTINGS_MARGIN;
 }
 
-/// Resets display appearance only, leaving sound, links, presets, visibility, layout, and analysis enablement intact.
+/// Resets the display appearance settings. The bound controls follow the editor state.
 void SettingsPanel::resetDisplayAppearance()
 {
-    persistenceSlider.setValue(DEFAULT_PERSISTENCE_SECONDS, juce::sendNotificationSync);
-    contrastSlider.setValue(DEFAULT_CONTRAST_PERCENT, juce::sendNotificationSync);
-    panMidpointSlider.setValue(DEFAULT_PAN_MIDPOINT_DB, juce::sendNotificationSync);
-    panEdgeSlider.setValue(DEFAULT_PAN_EDGE_DB, juce::sendNotificationSync);
-    state.setProperty(PHASE_COLOURS_PROPERTY, false, nullptr);
-    state.setProperty(MEL_SCALE_PROPERTY, false, nullptr);
-    state.setProperty(SOLID_RENDERING_PROPERTY, false, nullptr);
-    state.setProperty(SHOW_FPS_PROPERTY, false, nullptr);
-    state.setProperty(SMOOTH_CORRELATION_READOUT_PROPERTY, true, nullptr);
-    state.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
-    state.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
+    image_control::resetDisplayAppearance(state);
 }
 
 /// Replaces preferences with the nested shortcuts reference inside the existing callout.
@@ -463,21 +377,13 @@ void SettingsPanel::revealControl(juce::Component& control)
 /// Reflects live state recalls in explicit choices without writing those updates back into the tree.
 void SettingsPanel::syncChoices()
 {
-    colourChoice.setSelectedIndex(booleanSetting(state, PHASE_COLOURS_PROPERTY) ? 1 : 0, juce::dontSendNotification);
-    frequencyChoice.setSelectedIndex(booleanSetting(state, MEL_SCALE_PROPERTY) ? 1 : 0, juce::dontSendNotification);
-    renderingChoice.setSelectedIndex(
-        booleanSetting(state, SOLID_RENDERING_PROPERTY) ? 1 : 0, juce::dontSendNotification
+    colourChoice.setSelectedIndex(choices.colour.selectedIndex(state), juce::dontSendNotification);
+    frequencyChoice.setSelectedIndex(choices.frequencyScale.selectedIndex(state), juce::dontSendNotification);
+    renderingChoice.setSelectedIndex(choices.rendering.selectedIndex(state), juce::dontSendNotification);
+    historyTracesChoice.setSelectedIndex(choices.historyTraces.selectedIndex(state), juce::dontSendNotification);
+    historySpanChoice.setSelectedId(
+        static_cast<int>(choices.historySpan.selectedIndex(state)) + 1, juce::dontSendNotification
     );
-    const auto traces = std::ranges::distance(
-        HISTORY_TRACE_CHOICES.begin(), std::ranges::find(HISTORY_TRACE_CHOICES, historyTracesSetting(state))
-    );
-    historyTracesChoice.setSelectedIndex(static_cast<std::size_t>(traces), juce::dontSendNotification);
-    const double span = historySpanSetting(state);
-    for (std::size_t index = 0; index < HISTORY_SPAN_CHOICES.size(); ++index) {
-        if (juce::approximatelyEqual(HISTORY_SPAN_CHOICES.at(index), span)) {
-            historySpanChoice.setSelectedId(static_cast<int>(index) + 1, juce::dontSendNotification);
-        }
-    }
 }
 
 /// Dims the Slope choice while linear-phase mode leaves the slope without effect.

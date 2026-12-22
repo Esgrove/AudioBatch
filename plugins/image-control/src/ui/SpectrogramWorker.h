@@ -4,8 +4,8 @@
 #pragma once
 
 #include "analysis/SpatialAnalyzer.h"
-#include "analysis/StereoSampleFifo.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <juce_core/juce_core.h>
@@ -57,7 +57,7 @@ struct SpectrogramAnalysisSettings {
 class SpectrogramWorker final : private juce::Thread
 {
 public:
-    SpectrogramWorker(StereoSampleFifo& fifo, plugin_shared::ParticleRenderer& renderer);
+    SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plugin_shared::ParticleRenderer& renderer);
 
     ~SpectrogramWorker() override;
 
@@ -78,13 +78,13 @@ public:
 private:
     friend struct test::ImageControlEditorTestAccess;
 
-    void analyzeCurrentEpoch(std::size_t frames, AnalyzerEpoch epoch);
-    void drainQueuedAudio(bool analyze, AnalyzerEpoch epoch);
+    void analyzeCurrentEpoch(std::size_t frames, plugin_shared::AnalyzerEpoch epoch);
+    void drainQueuedAudio(bool analyze, plugin_shared::AnalyzerEpoch epoch);
     void processQueuedAudio();
     void run() override;
 
     /// The processor's analyzer ring, which outlives the worker. The worker is its only consumer.
-    StereoSampleFifo& analyzerFifo;
+    plugin_shared::StereoSampleFifo& analyzerFifo;
     /// Receives the particles. Owned by the editor, which stops the worker before it goes away.
     plugin_shared::ParticleRenderer& spectrogramRenderer;
 
@@ -97,7 +97,7 @@ private:
     /// Scratch buffer the right channel of the ring is drained into.
     std::vector<float> rightScratch;
     /// Source generations copied under the same SPSC read scope as the samples.
-    std::vector<AnalyzerEpoch> epochScratch;
+    std::vector<plugin_shared::AnalyzerEpoch> epochScratch;
 
     /// Guards settings.
     std::mutex settingsMutex;
@@ -113,7 +113,7 @@ private:
     /// Last completed ticket, published only after particles and clears reach the renderer.
     std::atomic<std::uint64_t> completedPasses {0};
     /// Source generation the analyzer history belongs to, used on the worker thread only.
-    AnalyzerEpoch appliedEpoch {0};
+    plugin_shared::AnalyzerEpoch appliedEpoch {0};
     /// Sample rate the analyzer was last prepared for, or 0 before the first preparation.
     double preparedSampleRate {0.0};
 };

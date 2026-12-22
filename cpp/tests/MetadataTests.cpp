@@ -61,6 +61,7 @@ private:
 
     static bool hasFrameWithId(const AudioMetadata& metadata, std::string_view frameId);
 
+    void checkCompressedFrames();
     void checkFlacFrames();
     void checkLegacyFrames();
 
@@ -104,6 +105,7 @@ void MetadataTests::runTest()
     checkFlacFrames();
     checkMixedFlacFrames();
     checkUnsupportedFrames();
+    checkCompressedFrames();
     checkVorbisConventions();
     checkMappedTextFrames();
 
@@ -298,6 +300,53 @@ void MetadataTests::checkUnsupportedFrames()
     juce::MemoryBlock unchanged;
     expect(source.loadFileAsData(unchanged));
     expect(original == unchanged);
+}
+
+/// Checks compressed ID3v2.4 frames are decoded and copied, which needs a TagLib that was built with zlib.
+void MetadataTests::checkCompressedFrames()
+{
+    beginTest("A compressed text frame is read and survives conversion to AIFF");
+    const TemporaryDirectory directory;
+    const auto source = directory.copyFixture("sine_stereo_44100_320k.mp3");
+    juce::MemoryBlock audio;
+    expect(source.loadFileAsData(audio));
+
+    // UTF-8 text encoding, the description, its terminator, and the value.
+    constexpr std::string_view text {"\3Packed\0Kept value", 18};
+    juce::MemoryOutputStream compressed;
+    {
+        juce::GZIPCompressorOutputStream compressor(compressed);
+        expect(compressor.write(text.data(), text.size()));
+    }
+
+    // Every size is below 128, so a synchsafe integer equals the plain big-endian one.
+    constexpr int frameHeaderSize = 10;
+    constexpr int dataLengthSize = 4;
+    constexpr char compressionAndDataLengthFlags = 0x09;
+    const auto frameSize = dataLengthSize + static_cast<int>(compressed.getDataSize());
+    expect(frameHeaderSize + frameSize < 128);
+    juce::MemoryOutputStream tagged;
+    tagged.write("ID3\4\0\0", 6);
+    tagged.writeIntBigEndian(frameHeaderSize + frameSize);
+    tagged.write("TXXX", 4);
+    tagged.writeIntBigEndian(frameSize);
+    tagged.writeByte(0);
+    tagged.writeByte(compressionAndDataLengthFlags);
+    tagged.writeIntBigEndian(static_cast<int>(text.size()));
+    tagged.write(compressed.getData(), compressed.getDataSize());
+    tagged.write(audio.getData(), audio.getSize());
+    expect(source.replaceWithData(tagged.getData(), tagged.getDataSize()));
+
+    AudioMetadata metadata;
+    expect(readMetadata(source, metadata));
+    expect(!metadata.hasUnsupportedId3Frames);
+    expectEquals(firstPropertyValue(metadata, "PACKED"), juce::String("Kept value"));
+
+    const auto output = directory.copyFixture("sine_stereo_44100_16.aif");
+    expect(copyMetadata(source, output));
+    AudioMetadata copied;
+    expect(readMetadata(output, copied));
+    expectEquals(firstPropertyValue(copied, "PACKED"), juce::String("Kept value"));
 }
 
 /// Checks optional FLAC ID3 tags neither replace native custom values nor accumulate translated objects.

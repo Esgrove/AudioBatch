@@ -46,6 +46,7 @@ multiple-versions = "warn"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
+  "https://github.com/Esgrove/clack",
   "https://github.com/Esgrove/iced_baseview.git",
   "https://github.com/Esgrove/cli-tools",
   "https://github.com/Esgrove/cpal",

@@ -533,7 +533,7 @@ The macOS deployment target is 15.0, and the macOS presets use Clang.
 The Windows presets use Visual Studio 18 2026 with x64 output, or Ninja with MSVC or LLVM clang-cl.
 GCC is not a supported compiler.
 JUCE is included as a submodule.
-CMake fetches the other dependencies as needed: SQLite 3, libebur128, TagLib, {fmt} and GoogleTest (tests only).
+CMake fetches the other dependencies as needed: SQLite 3, zlib, libebur128, TagLib, {fmt} and GoogleTest (tests only).
 Install [uv](https://docs.astral.sh/uv/) before configuring with `BUILD_TESTING=ON`,
 including unit-only and sanitizer builds.
 CMake requires it for the registered shared CLI integration suite even when that tier will not run.

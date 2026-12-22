@@ -47,7 +47,7 @@ parse_arguments() {
 }
 
 # Runs one Miri command and adds its label to FAILED_STEPS when it fails,
-# so a failing step, such as the known Clack blocker, does not skip the steps after it.
+# so a failing step does not skip the steps after it.
 run_step() {
     local label="$1"
     shift
@@ -95,13 +95,12 @@ run_miri() {
 
     # In-process CLAP lifecycle tests use the same process-lifetime UI dispatcher.
     # Native module loading tests are explicitly ignored under Miri, never dynamically loaded here.
-    # Clack 0.2.0's output-event adapters currently violate strict Stacked Borrows.
-    # Keep the contracts enabled and their failures nonzero, without relaxing aliasing checks.
-    print_magenta "Running strict in-process CLAP fixture contracts, known Clack 0.2.0 blocker remains a failure..."
+    # They rely on the pointer provenance fixes in the pinned Esgrove/clack fork.
+    print_magenta "Running strict in-process CLAP fixture contracts..."
     run_step "CLAP fixture contracts" \
         cargo +nightly miri nextest run --no-fail-fast -p audiobatch-test-clap-plugin --test contracts
 
-    print_magenta "Running strict in-process CLAP host contracts, known Clack 0.2.0 blocker remains a failure..."
+    print_magenta "Running strict in-process CLAP host contracts..."
     run_step "CLAP host contracts" env MIRIFLAGS="${MIRIFLAGS:+$MIRIFLAGS }-Zmiri-ignore-leaks" \
         cargo +nightly miri nextest run --no-fail-fast -p clap-host --test contracts --test request_delivery
 

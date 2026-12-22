@@ -4,12 +4,12 @@
 
 #include "ImageControlProcessor.h"
 
-#include "analysis/StereoSampleFifo.h"
 #include "dsp/BandCorrelation.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlEditor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/dsp/CrossoverDesign.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
@@ -144,7 +144,7 @@ ImageControlProcessor::ImageControlProcessor() :
 ImageControlProcessor::~ImageControlProcessor() = default;
 
 /// Returns the ring the audio thread fills for the editor's analyzer.
-StereoSampleFifo& ImageControlProcessor::getAnalyzerFifo()
+plugin_shared::StereoSampleFifo& ImageControlProcessor::getAnalyzerFifo()
 {
     return analyzerFifo;
 }
@@ -377,7 +377,7 @@ void ImageControlProcessor::processWithBypass(juce::AudioBuffer<float>& buffer, 
     imager.setCorrelationEnabled(meterEnabled);
 
     const auto analyzerEpoch = analyzerFifo.getEpoch();
-    const bool tapOutput = StereoSampleFifo::analyzesOutput(analyzerEpoch);
+    const bool tapOutput = plugin_shared::StereoSampleFifo::analyzesOutput(analyzerEpoch);
     if (!tapOutput) {
         pushToAnalyzer(buffer, analyzerEpoch);
     }
@@ -626,7 +626,10 @@ void ImageControlProcessor::migrateRestoredEditorSettings(juce::ValueTree& setti
 }
 
 /// Pushes a block to the analyzer ring, with a mono signal on both channels.
-void ImageControlProcessor::pushToAnalyzer(const juce::AudioBuffer<float>& buffer, const AnalyzerEpoch epoch)
+void ImageControlProcessor::pushToAnalyzer(
+    const juce::AudioBuffer<float>& buffer,
+    const plugin_shared::AnalyzerEpoch epoch
+)
 {
     const auto samples = static_cast<std::size_t>(buffer.getNumSamples());
     if (buffer.getNumChannels() == 0 || samples == 0) {
