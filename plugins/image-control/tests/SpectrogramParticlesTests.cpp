@@ -21,6 +21,12 @@ namespace
 /// Time one analyzed frame stands for in the tests, in seconds: a hop of 512 samples at 48 kHz.
 constexpr double FRAME_SECONDS {512.0 / 48'000.0};
 
+/// A coherence with the phase colour expected for it.
+struct PhaseColourCase {
+    float coherence {0.0F};
+    LinearColour colour;
+};
+
 /// Returns an analyzed point at a frequency, a stereo position, and a level.
 SpectralPoint point(const float frequency, const float position, const float level)
 {
@@ -41,7 +47,7 @@ float levelFromDecibels(const float decibels)
 }
 
 /// Returns the summed colour channels of a particle, which follow its weight.
-float brightness(const SpectrogramParticle& particle)
+float brightness(const Particle& particle)
 {
     return particle.red + particle.green + particle.blue;
 }
@@ -319,6 +325,22 @@ TEST(SpectrogramParticles, PhaseColoursCoverBothEndsTheMidpointAndClamp)
         EXPECT_NEAR(particles[index].red / flash, red[index], 1.0e-6F);
         EXPECT_NEAR(particles[index].green / flash, green[index], 1.0e-6F);
         EXPECT_NEAR(particles[index].blue / flash, blue[index], 1.0e-6F);
+    }
+}
+
+TEST(SpectrogramParticles, PhaseColourRunsFromInPhaseBlueToAntiPhaseRed)
+{
+    const std::array cases {
+        PhaseColourCase {.coherence = 1.0F, .colour = {.red = 0.1F, .green = 0.45F, .blue = 1.0F}},
+        PhaseColourCase {.coherence = 0.5F, .colour = {.red = 0.325F, .green = 0.355F, .blue = 0.775F}},
+        PhaseColourCase {.coherence = -1.0F, .colour = {.red = 1.0F, .green = 0.07F, .blue = 0.1F}},
+    };
+    for (const auto& expected : cases) {
+        SCOPED_TRACE(expected.coherence);
+        const LinearColour colour = phaseColour(expected.coherence);
+        EXPECT_NEAR(colour.red, expected.colour.red, 1.0e-6F);
+        EXPECT_NEAR(colour.green, expected.colour.green, 1.0e-6F);
+        EXPECT_NEAR(colour.blue, expected.colour.blue, 1.0e-6F);
     }
 }
 

@@ -5,7 +5,8 @@ ImageControl is a multiband mid/side stereo imaging effect.
 It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
 MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
-`shared/` holds the controls, meters, state, presets, and history that both plugins link.
+`shared/` holds the controls, meters, state, presets, and history that both plugins link,
+and the particle renderer that ImageControl draws with.
 This file governs everything under `plugins/`,
 and paths below are relative to it unless they start with `../`.
 Run the build, format, lint, and test commands below from `plugins/`.
@@ -81,7 +82,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and the band correlation.
   It uses no components or OpenGL.
 - `image-control/src/analysis/` holds the audio-to-editor SPSC queue and the spatial spectral analysis.
-- `image-control/src/ui/` holds the reusable controls, gestures, display algorithms, and the OpenGL renderer.
+- `image-control/src/ui/` holds the reusable controls, gestures, and display algorithms.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
@@ -118,6 +119,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
+  `shared/ui/gl/` holds the particle renderer with its render targets and shaders,
+  and the particle type and colours, which need no OpenGL.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
   its audition parameters, and its preset identity.
@@ -141,9 +144,12 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   so the plugins target the same CPUs and optimizations as AudioBatch.
 
 Every source is listed explicitly:
-`PLUGIN_SHARED_SOURCES`, `IMAGE_CONTROL_SOURCES`, and `IMAGE_CONTROL_TEST_SOURCES` in `CMakeLists.txt`,
+`PLUGIN_SHARED_SOURCES`, `PLUGIN_SHARED_GL_SOURCES`, `IMAGE_CONTROL_SOURCES`,
+and `IMAGE_CONTROL_TEST_SOURCES` in `CMakeLists.txt`,
 and `MS_CONTROL_SOURCES` and `MS_CONTROL_TEST_SOURCES` in the MS Control CMake files.
 Add a new file to the matching list.
+Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`, which only ImageControl compiles,
+so MS Control does not link the module.
 Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
 shared headers by their path relative to this directory, such as `#include "shared/ui/ControlSlider.h"`,
 and test helpers by their path relative to the plugin directory, such as `#include "tests/TestSignals.h"`.
@@ -262,9 +268,10 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Use concepts and `requires` clauses when they express a meaningful type requirement,
   instead of SFINAE or `std::enable_if`.
 - Keep the DSP independent of components and OpenGL,
-  `SpatialAnalyzer` independent of the editor and the renderer, and OpenGL code in the `SpectrogramRenderer` files only.
-- Keep GLSL programs in `image-control/src/ui/shaders/` as `.vert` and `.frag` files,
-  embedded by `ImageControlAssets` at build time.
+  `SpatialAnalyzer` independent of the editor and the renderer,
+  and OpenGL drawing code in the `ParticleRenderer` files in `shared/ui/gl/` only.
+- Keep GLSL programs in `shared/ui/gl/shaders/` as `.vert` and `.frag` files,
+  embedded by `PluginShaders` at build time.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
   Follow the root shader-source rules and include GLSL in the plugin's clang-format checks.
@@ -329,7 +336,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - Plugin code in `image-control/src/`, `ms-control/src/`, and `shared/` never prints to stdout or stderr.
   It runs inside hosts without a console, and output from the audio thread would break the real-time contract.
   `DBG` is acceptable only for debug-build diagnostics off the audio thread,
-  such as the shader link failure in `SpectrogramRenderer.cpp`, because Release builds compile it out.
+  such as the shader link failure in `ParticleRenderer.cpp`, because Release builds compile it out.
 - The console tools print with `fmt::print`, to `stdout` or `stderr`, with literal format strings.
   Avoid `fmt::println`, because it triggers MSVC warning C4702 inside fmt with warnings as errors.
 - Every source builds with the strict warning set in `CMakeLists.txt` and warnings as errors,

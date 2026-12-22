@@ -11,6 +11,7 @@
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -20,7 +21,6 @@
 #include "ui/SettingsPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include "ui/SplitDivider.h"
 

@@ -4,7 +4,7 @@
 #include "benchmarks/BenchmarkSupport.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "ui/SpectrogramRenderer.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include <fmt/base.h>
 #include <string_view>
@@ -179,14 +179,14 @@ public:
             1.0 / REFRESH_RATE,
             DEFAULT_PERSISTENCE_SECONDS,
             juce::Rectangle<float>(0.0F, 0.0F, static_cast<float>(VIEW_WIDTH), static_cast<float>(VIEW_HEIGHT)),
-            SpectrogramRenderMode::particles
+            plugin_shared::ParticleRenderMode::particles
         );
         worker.wake();
     }
 
 private:
     juce::OpenGLContext context;
-    SpectrogramRenderer renderer;
+    plugin_shared::ParticleRenderer renderer;
     SpectrogramWorker worker;
 };
 

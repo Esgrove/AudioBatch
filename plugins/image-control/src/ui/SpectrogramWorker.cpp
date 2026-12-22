@@ -5,8 +5,8 @@
 
 #include "analysis/SpatialAnalyzer.h"
 #include "analysis/StereoSampleFifo.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRenderer.h"
 
 #include <atomic>
 #include <cstddef>
@@ -26,7 +26,7 @@ constexpr int WAKE_TIMEOUT_MILLISECONDS {50};
 }  // namespace
 
 /// Creates the worker for the processor's analyzer ring and the renderer. The thread starts with start.
-SpectrogramWorker::SpectrogramWorker(StereoSampleFifo& fifo, SpectrogramRenderer& renderer) :
+SpectrogramWorker::SpectrogramWorker(StereoSampleFifo& fifo, plugin_shared::ParticleRenderer& renderer) :
     juce::Thread("ImageControl spectrogram analysis"),
     analyzerFifo(fifo),
     spectrogramRenderer(renderer),

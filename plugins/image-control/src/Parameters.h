@@ -30,6 +30,7 @@ using plugin_shared::formatFrequency;
 using plugin_shared::formatPan;
 using plugin_shared::gainRange;
 using plugin_shared::HERTZ_PER_KILOHERTZ;
+using plugin_shared::LOG_FREQUENCY_RATIO;
 using plugin_shared::MAX_FREQUENCY;
 using plugin_shared::MAX_PERSISTENCE_SECONDS;
 using plugin_shared::MIN_FREQUENCY;
