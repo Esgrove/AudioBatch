@@ -8,6 +8,7 @@
 /// a vertical drag or the mouse wheel over a band with Ctrl or Cmd changes its mid gain,
 /// and with Alt or Option, or the plain mouse wheel, its side gain.
 /// Bands that the solos mute are veiled.
+/// An optional strip at the right edge draws the position profile, the energy at each stereo position.
 
 #pragma once
 
@@ -15,6 +16,7 @@
 #include "Parameters.h"
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -59,6 +61,9 @@ struct SpectrogramBandResponses {
 /// Corner radius of the plot inside the spectrogram box, in logical pixels.
 /// The view cuts it out of the box and the renderer rounds the picture to it.
 constexpr float SPECTROGRAM_PLOT_CORNER_RADIUS {plugin_shared::corner_radius::PLOT};
+
+/// Width of the position profile strip, in logical pixels, which the plot gives up while the strip shows.
+constexpr float POSITION_PROFILE_WIDTH {48.0F};
 
 /// What a mouse drag on the spectrogram changes, chosen when the button goes down.
 /// A drag on a crossover line moves that crossover, a drag on a band moves the band,
@@ -124,7 +129,9 @@ public:
     SpatialSpectrogramView& operator=(SpatialSpectrogramView&&) = delete;
 
     [[nodiscard]] juce::Rectangle<float> crossoverLabelBounds(std::size_t crossover) const;
+    [[nodiscard]] juce::Path positionProfilePath() const;
     [[nodiscard]] juce::Rectangle<float> getPlotBounds() const;
+    [[nodiscard]] juce::Rectangle<float> getPositionProfileBounds() const;
     [[nodiscard]] std::optional<std::size_t> getHoveredBand() const;
     [[nodiscard]] float positionCurveOpacity() const;
     [[nodiscard]] SpectrogramTarget targetAt(juce::Point<float> position) const;
@@ -138,6 +145,8 @@ public:
     void setFrequencyScale(FrequencyScale newScale);
     void setMaximized(bool maximized);
     void setPositionCurve(const plugin_shared::StereoPositionCurve& curve);
+    void setPositionProfile(const PositionProfile& profile);
+    void setPositionProfileShown(bool shown);
     void setRenderingBypassed(bool bypassed);
     void setRenderingUnavailable(bool unavailable);
 
@@ -161,6 +170,7 @@ private:
     [[nodiscard]] Crossovers currentCrossovers() const;
     [[nodiscard]] SpectrogramOverlayState currentOverlayState() const;
     [[nodiscard]] juce::Rectangle<float> framesPerSecondArea() const;
+    [[nodiscard]] juce::Rectangle<float> plotAreaBounds() const;
     [[nodiscard]] juce::Rectangle<float> frequencyAxisLabelBounds(double frequency) const;
     [[nodiscard]] juce::Rectangle<float> positionAxisLabelBounds(double position) const;
     [[nodiscard]] juce::Rectangle<float> positionCurveLabelBounds(float difference, bool leftChannel) const;
@@ -193,6 +203,7 @@ private:
     void paintFramesPerSecond(juce::Graphics& graphics) const;
     void paintGrid(juce::Graphics& graphics) const;
     void paintPositionCurve(juce::Graphics& graphics) const;
+    void paintPositionProfile(juce::Graphics& graphics) const;
     void paintRenderingStatus(juce::Graphics& graphics) const;
     void updateCursor(const juce::ModifierKeys& modifiers);
     void updateHover(juce::Point<float> position);
@@ -207,6 +218,8 @@ private:
     SpectrogramOverlayState shownOverlay;
     /// The stereo position curve the particles are placed with, which the curve overlay draws.
     plugin_shared::StereoPositionCurve positionCurve;
+    /// How far the position profile reaches across its strip at each position bin, from 0 to 1.
+    PositionProfile positionProfileReach {};
     /// The editor settings, which hold the Link toggle of each band.
     juce::ValueTree editorSettings;
 
@@ -276,5 +289,7 @@ private:
     bool renderingUnavailable {false};
     /// Expands the plot to a thin panel inset and draws both axes as noninteractive overlays inside it.
     bool maximized {false};
+    /// Whether the position profile strip takes the right edge of the plot.
+    bool positionProfileShown {false};
 };
 }  // namespace esgrove::image_control

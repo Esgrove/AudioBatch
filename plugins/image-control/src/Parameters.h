@@ -137,6 +137,8 @@ constexpr auto BYPASS_RENDERING_PROPERTY {"bypassRendering"};
 constexpr auto HIDE_SPECTROGRAM_PROPERTY {"hideSpectrogram"};
 /// Name of the editor setting that expands the plot near its panel edges and places axis labels inside it.
 constexpr auto MAXIMIZE_SPECTROGRAM_PROPERTY {"maximizeSpectrogram"};
+/// Name of the editor setting that shows the energy at each stereo position in a strip beside the spectrogram.
+constexpr auto SHOW_POSITION_PROFILE_PROPERTY {"showPositionProfile"};
 /// Name of the editor setting that shows the second toolbar row with A/B comparison and user presets.
 constexpr auto SHOW_PROCESSING_TOOLBAR_PROPERTY {"showProcessingToolbar"};
 /// Name of the editor setting that replaces full band strips with compact Mid, Side, Width, and Pan values.

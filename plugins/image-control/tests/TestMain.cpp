@@ -16,7 +16,9 @@
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/MeterDisplayTestSupport.h"
 #include "ui/FullBandPanel.h"
+#include "ui/PositionProfile.h"
 #include "ui/SettingsPanel.h"
+#include "ui/SpatialSpectrogramView.h"
 
 #include <gtest/gtest.h>
 
@@ -25,6 +27,7 @@
 #include <juce_events/juce_events.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <span>
 
@@ -44,11 +47,15 @@ struct EditorScene {
     bool fullBandHistory {true};
     /// Shows the band controls in their compact strip.
     bool compactBands {false};
+    /// Shows the position profile beside the spectrogram, holding SNAPSHOT_PROFILE_PEAKS.
+    bool positionProfile {false};
 };
 
 /// Peak levels the full-band meters show in the pictures, in dBFS: one inside the range and one above 0 dBFS.
 constexpr float SNAPSHOT_MID_PEAK_DB {-9.0F};
 constexpr float SNAPSHOT_SIDE_PEAK_DB {3.0F};
+/// Bins with energy in the picture of the position profile: a centred source and a quieter one on the left.
+constexpr std::array SNAPSHOT_PROFILE_PEAKS {24, 64};
 /// The editor layouts whose pictures the snapshot mode writes.
 constexpr std::array EDITOR_SCENES {
     EditorScene {
@@ -79,7 +86,30 @@ constexpr std::array EDITOR_SCENES {
         .fullBandHistory = false,
         .compactBands = true,
     },
+    EditorScene {
+        .name = "editor-position-profile",
+        .fullBandPanel = false,
+        .history = false,
+        .fullBandHistory = true,
+        .compactBands = false,
+        .positionProfile = true,
+    },
 };
+
+/// Returns a profile with a soft hump around each of SNAPSHOT_PROFILE_PEAKS, the later ones louder.
+PositionProfile snapshotProfile()
+{
+    PositionProfile profile {};
+    float level = 0.1F;
+    for (const int peak : SNAPSHOT_PROFILE_PEAKS) {
+        for (std::size_t bin = 0; bin < POSITION_PROFILE_BINS; ++bin) {
+            const auto distance = static_cast<float>(static_cast<int>(bin) - peak);
+            profile.at(bin) += level * std::exp(-0.05F * distance * distance);
+        }
+        level = 1.0F;
+    }
+    return profile;
+}
 
 /// Writes the Settings panel at every selected scale, and every editor scene at every selected size and scale,
 /// in both themes, and returns whether all were written.
@@ -119,6 +149,7 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, scene.history, nullptr);
                     state.setProperty(SHOW_FULL_BAND_HISTORY_PROPERTY, scene.fullBandHistory, nullptr);
                     state.setProperty(COMPACT_BAND_CONTROLS_PROPERTY, scene.compactBands, nullptr);
+                    state.setProperty(SHOW_POSITION_PROFILE_PROPERTY, scene.positionProfile, nullptr);
                     ImageControlEditor editor(processor);
                     MeterDisplayTestAccess access(editor);
                     access.disableDisplayCallbacks();
@@ -131,6 +162,11 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                             juce::Decibels::decibelsToGain(SNAPSHOT_SIDE_PEAK_DB),
                             0.0
                         );
+                    }
+                    if (auto* view = childOfType<SpatialSpectrogramView>(editor);
+                        view != nullptr && scene.positionProfile)
+                    {
+                        view->setPositionProfile(snapshotProfile());
                     }
                     const auto name = "image-control-" + juce::String(scene.name) + "-" + themeName + "-" + size.name
                         + "-" + juce::String(scale);

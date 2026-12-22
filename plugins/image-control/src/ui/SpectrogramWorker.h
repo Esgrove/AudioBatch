@@ -7,11 +7,13 @@
 #include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/analysis/StereoSampleFifo.h"
+#include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -46,6 +48,8 @@ struct SpectrogramAnalysisSettings {
     SpectrogramColours colours {SpectrogramColours::frequency};
     /// Whether to analyze the queued audio. Otherwise it is discarded, such as while rendering is bypassed.
     bool analyze {true};
+    /// Whether to average the analyzed points into the position profile.
+    bool positionProfile {false};
 };
 
 /// Drains the processor's analyzer ring, runs the spatial analysis, and builds the particles on its own thread,
@@ -54,7 +58,8 @@ struct SpectrogramAnalysisSettings {
 /// The editor wakes it once per display refresh, keeping analysis off the message thread.
 /// It also wakes on its own now and then, so the ring keeps draining if the display refreshes stall.
 /// The analyzer and the particle builder belong to the worker thread alone.
-/// The editor talks to it only through setSettings, requestClear, and wake, which are thread safe.
+/// The editor talks to it only through setSettings, requestClear, and wake, which are thread safe,
+/// and takes the position profile with positionProfile on the message thread.
 class SpectrogramWorker final : private juce::Thread
 {
 public:
@@ -67,6 +72,7 @@ public:
     SpectrogramWorker& operator=(const SpectrogramWorker&) = delete;
     SpectrogramWorker& operator=(SpectrogramWorker&&) = delete;
 
+    [[nodiscard]] const PositionProfile& positionProfile() noexcept;
     [[nodiscard]] std::uint64_t completedPassCount() const noexcept;
     [[nodiscard]] std::uint64_t requestPass() noexcept;
 
@@ -80,7 +86,9 @@ private:
     friend struct test::ImageControlEditorTestAccess;
 
     void analyzeCurrentEpoch(std::size_t frames, plugin_shared::AnalyzerEpoch epoch);
-    void drainQueuedAudio(bool analyze, plugin_shared::AnalyzerEpoch epoch);
+    [[nodiscard]] std::size_t drainQueuedAudio(bool analyze, plugin_shared::AnalyzerEpoch epoch);
+    void clearPositionProfile();
+    void publishPositionProfile(std::size_t drained);
     void processQueuedAudio();
     void run() override;
 
@@ -93,6 +101,10 @@ private:
     plugin_shared::SpatialAnalyzer analyzer {plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS};
     /// Turns the analyzed frames into particles. Used only on the worker thread.
     SpectrogramParticleBuilder particleBuilder;
+    /// Averages the analyzed points by stereo position. Used only on the worker thread.
+    PositionProfileAccumulator profileAccumulator;
+    /// Hands the averages to the message thread.
+    PositionProfileExchange profileExchange;
     /// Scratch buffer the left channel of the ring is drained into.
     std::vector<float> leftScratch;
     /// Scratch buffer the right channel of the ring is drained into.
@@ -117,5 +129,11 @@ private:
     plugin_shared::AnalyzerEpoch appliedEpoch {0};
     /// Sample rate the analyzer was last prepared for, or 0 before the first preparation.
     double preparedSampleRate {0.0};
+    /// Time up to which the position profile has audio or has faded for the lack of it. Used on the worker thread only.
+    std::chrono::steady_clock::time_point profileTime;
+    /// Whether the position profile is averaged, used on the worker thread only.
+    bool profiling {false};
+    /// Whether the last published position profile may hold energy, used on the worker thread only.
+    bool profilePublished {false};
 };
 }  // namespace esgrove::image_control

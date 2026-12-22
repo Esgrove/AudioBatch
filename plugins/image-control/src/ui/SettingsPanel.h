@@ -134,6 +134,8 @@ private:
     juce::ToggleButton hideSpectrogramButton;
     /// Expands the spectrogram plot and draws axes inside it.
     juce::ToggleButton maximizeSpectrogramButton;
+    /// Shows or hides the position profile beside the spectrogram.
+    juce::ToggleButton positionProfileButton;
     /// Shows or hides the per-band correlation row.
     juce::ToggleButton showBandCorrelationButton;
     /// Opens the full-band panel or collapses it to its rail.

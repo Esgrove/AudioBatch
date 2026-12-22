@@ -112,12 +112,6 @@ std::function<void()> ContextMenuBuilder::guarded(Action action) const
     };
 }
 
-/// Sets the items added so far apart from the next ones.
-void ContextMenuBuilder::addSeparator()
-{
-    menu.addSeparator();
-}
-
 /// Adds an item that runs an action.
 void ContextMenuBuilder::addAction(const juce::String& label, std::function<void()> action)
 {

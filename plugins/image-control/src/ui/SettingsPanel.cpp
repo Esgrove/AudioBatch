@@ -165,6 +165,7 @@ SettingsPanel::SettingsPanel(
     addToggle(content, bypassRenderingButton, toggles.bypassRendering, state);
     addToggle(content, hideSpectrogramButton, toggles.hideSpectrogram, state);
     addToggle(content, maximizeSpectrogramButton, toggles.maximizeSpectrogram, state);
+    addToggle(content, positionProfileButton, toggles.positionProfile, state);
 
     plugin_shared::configureSettingsChoice(colourChoice, choices.colour, state);
     plugin_shared::configureSettingsChoice(frequencyChoice, choices.frequencyScale, state);
@@ -482,6 +483,7 @@ void SettingsPanel::layoutPreferences(const int width)
     persistenceLabel.setBounds(takeRow(SLIDER_LABEL_HEIGHT));
     persistenceSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     maximizeSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    positionProfileButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     hideSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     bypassRenderingButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     showFpsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));

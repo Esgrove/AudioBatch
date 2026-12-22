@@ -6,9 +6,11 @@
 #include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/ParticleRenderer.h"
+#include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -23,6 +25,9 @@ constexpr std::size_t DRAIN_CHUNK {4096};
 /// Longest wait between two passes when no display refresh wakes the worker, in milliseconds,
 /// so the ring keeps draining while the editor's refreshes stall.
 constexpr int WAKE_TIMEOUT_MILLISECONDS {50};
+/// Time without audio after which the host is taken to have stopped processing, and the position profile fades.
+/// The band correlation readings expire after the same time.
+constexpr std::chrono::milliseconds HOST_STALL_TIME {250};
 }  // namespace
 
 /// Creates the worker for the processor's analyzer ring and the renderer. The thread starts with start.
@@ -37,13 +42,25 @@ SpectrogramWorker::SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plug
     analyzer.setFrameCallback([this](
                                   const std::span<const plugin_shared::SpectralPoint> points,
                                   const plugin_shared::SpectralFrameInfo& frame
-                              ) { particleBuilder.addFrame(points, frame); });
+                              ) {
+        particleBuilder.addFrame(points, frame);
+        if (profiling) {
+            profileAccumulator.addFrame(points, frame);
+        }
+    });
 }
 
 /// Stops the thread before the analyzer and the buffers it uses go away.
 SpectrogramWorker::~SpectrogramWorker()
 {
     stop();
+}
+
+/// Returns the newest position profile, which is all zeros while the profile is off or has been cleared.
+/// Only the message thread calls this.
+const PositionProfile& SpectrogramWorker::positionProfile() noexcept
+{
+    return profileExchange.latest();
 }
 
 /// Returns the last completed synchronization ticket without touching the SPSC consumer index.
@@ -119,6 +136,32 @@ void SpectrogramWorker::run()
     }
 }
 
+/// Forgets the position profile and publishes an empty one if the last published one may hold energy.
+void SpectrogramWorker::clearPositionProfile()
+{
+    profileAccumulator.clear();
+    if (profilePublished) {
+        profileExchange.publish({});
+        profilePublished = false;
+    }
+}
+
+/// Publishes the position profile after a pass that drained a number of frames.
+/// While no audio arrives, such as after the host stops processing,
+/// the profile fades in real time as the particles on screen do.
+void SpectrogramWorker::publishPositionProfile(const std::size_t drained)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (drained > 0) {
+        profileTime = now;
+    } else if (now - profileTime >= HOST_STALL_TIME) {
+        profileAccumulator.decay(std::chrono::duration<double>(now - profileTime).count());
+        profileTime = now;
+    }
+    profileExchange.publish(profileAccumulator.profile());
+    profilePublished = true;
+}
+
 /// Applies the latest settings and clears, analyzes the queued audio, and hands the particles to the renderer.
 void SpectrogramWorker::processQueuedAudio()
 {
@@ -155,16 +198,25 @@ void SpectrogramWorker::processQueuedAudio()
     particleBuilder.setColours(current.colours);
     particleBuilder.setPersistence(current.persistenceSeconds);
     particleBuilder.setContrast(current.contrast);
+    profiling = current.positionProfile;
+    profileAccumulator.setPersistence(current.persistenceSeconds);
+    if (!profiling || clear) {
+        clearPositionProfile();
+    }
 
     particleBuilder.clear();
-    drainQueuedAudio(current.analyze, epoch);
+    const std::size_t drained = drainQueuedAudio(current.analyze, epoch);
     if (analyzerFifo.getEpoch() != epoch) {
         // A source boundary crossed during analysis. Never publish this generation under the new settings.
         analyzer.clear();
         particleBuilder.clear();
         particleBuilder.resetLevel();
+        clearPositionProfile();
         spectrogramRenderer.submitParticles({}, true);
         return;
+    }
+    if (profiling) {
+        publishPositionProfile(drained);
     }
     if (clear || !particleBuilder.particles().empty()) {
         spectrogramRenderer.submitParticles(particleBuilder.particles(), clear);
@@ -198,24 +250,26 @@ void SpectrogramWorker::analyzeCurrentEpoch(const std::size_t frames, const plug
 /// A producer that runs faster than real time, such as an offline render or pluginval,
 /// would otherwise refill the ring as fast as it drains and keep the worker in this loop forever.
 /// At most a ring's capacity is examined per pass, even if the producer refills the freed slots.
-void SpectrogramWorker::drainQueuedAudio(const bool analyze, const plugin_shared::AnalyzerEpoch epoch)
+/// Returns the number of frames taken from the ring.
+std::size_t SpectrogramWorker::drainQueuedAudio(const bool analyze, const plugin_shared::AnalyzerEpoch epoch)
 {
     std::size_t drained {0};
     while (drained < static_cast<std::size_t>(plugin_shared::ANALYZER_FIFO_FRAMES) && !threadShouldExit()) {
         if (analyzerFifo.getEpoch() != epoch) {
-            return;
+            break;
         }
         const auto frames = static_cast<std::size_t>(analyzerFifo.pop(leftScratch, rightScratch, epochScratch));
         if (frames == 0) {
-            return;
+            break;
         }
         drained += frames;
         if (analyze) {
             analyzeCurrentEpoch(frames, epoch);
         }
         if (frames < DRAIN_CHUNK) {
-            return;
+            break;
         }
     }
+    return drained;
 }
 }  // namespace esgrove::image_control

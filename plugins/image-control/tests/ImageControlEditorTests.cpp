@@ -16,6 +16,7 @@
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "tests/ControlLayoutTestSupport.h"
+#include "tests/TestSignals.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include "ui/RenderBenchmark.h"
@@ -991,5 +992,85 @@ TEST(ImageControlEditorBenchmark, LiveSweepUsesNormalStateListenersWithoutResett
     EXPECT_EQ(static_cast<int>(sweep.getProperty("accepted_updates", 0)), 3);
     EXPECT_EQ(static_cast<int>(sweep.getProperty("generation_changes", -1)), 0);
     EXPECT_TRUE(report.deleteFile());
+}
+
+/// Without the property the editor shows no profile and keeps the plot bounds.
+/// With it, stopping analysis, hiding the spectrogram, and changing the tap or the sample rate leave no curve behind.
+TEST(ImageControlEditorLifecycle, PositionProfileIsOptionalAndNeverStale)
+{
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    EXPECT_FALSE(static_cast<bool>(state.getProperty(SHOW_POSITION_PROFILE_PROPERTY, true)));
+    ImageControlEditor editor(processor);
+    ImageControlEditorTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    juce::Component host;
+    host.addToDesktop(0);
+    host.setVisible(true);
+    host.addAndMakeVisible(editor);
+    auto* view = childOfType<SpatialSpectrogramView>(editor);
+    ASSERT_NE(view, nullptr);
+    const auto without = view->getPlotBounds();
+    EXPECT_TRUE(view->getPositionProfileBounds().isEmpty());
+    EXPECT_FALSE(access.workerSettings().positionProfile);
+
+    // A saved state without the property restores to no profile.
+    juce::MemoryBlock saved;
+    processor.getStateInformation(saved);
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_NE(xml, nullptr);
+    auto* editorXml = xml->getChildByName("EditorState");
+    ASSERT_NE(editorXml, nullptr);
+    editorXml->removeAttribute(SHOW_POSITION_PROFILE_PROPERTY);
+    state.setProperty(SHOW_POSITION_PROFILE_PROPERTY, true, nullptr);
+    access.applySettings();
+    EXPECT_EQ(view->getPlotBounds(), without.withTrimmedRight(48.0F));
+    juce::AudioProcessor::copyXmlToBinary(*xml, saved);
+    processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    access.applySettings();
+    EXPECT_EQ(view->getPlotBounds(), without);
+    EXPECT_FALSE(access.workerSettings().positionProfile);
+
+    state.setProperty(SHOW_POSITION_PROFILE_PROPERTY, true, nullptr);
+    access.applySettings();
+    auto& fifo = processor.getAnalyzerFifo();
+    const auto tone = makeSine(1000.0, 0.5F, 8192);
+    const auto fill = [&] {
+        EXPECT_TRUE(access.finishPass());
+        fifo.push(tone, tone);
+        EXPECT_TRUE(access.finishPass());
+        access.applySettings();
+        return !view->positionProfilePath().isEmpty();
+    };
+    ASSERT_TRUE(fill());
+
+    for (const auto* property : {BYPASS_RENDERING_PROPERTY, HIDE_SPECTROGRAM_PROPERTY}) {
+        SCOPED_TRACE(property);
+        state.setProperty(property, true, nullptr);
+        access.applySettings();
+        EXPECT_TRUE(view->positionProfilePath().isEmpty());
+        state.setProperty(property, false, nullptr);
+        access.applySettings();
+        ASSERT_TRUE(access.finishPass());
+        access.applySettings();
+        EXPECT_TRUE(view->positionProfilePath().isEmpty());
+        ASSERT_TRUE(fill());
+    }
+
+    state.setProperty(ANALYZE_OUTPUT_PROPERTY, false, nullptr);
+    access.applySettings();
+    ASSERT_TRUE(access.finishPass());
+    access.applySettings();
+    EXPECT_TRUE(view->positionProfilePath().isEmpty());
+    ASSERT_TRUE(fill());
+
+    processor.setRateAndBufferSizeDetails(96'000.0, 256);
+    processor.prepareToPlay(96'000.0, 256);
+    access.applySettings();
+    ASSERT_TRUE(access.finishPass());
+    access.applySettings();
+    EXPECT_TRUE(view->positionProfilePath().isEmpty());
+    processor.releaseResources();
+    host.removeChildComponent(&editor);
 }
 }  // namespace esgrove::image_control::test

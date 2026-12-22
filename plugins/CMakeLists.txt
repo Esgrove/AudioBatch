@@ -351,6 +351,8 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ui/SettingsPanel.h"
     "${IMAGE_CONTROL_DIR}/src/ui/KeyboardShortcutsPanel.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/KeyboardShortcutsPanel.h"
+    "${IMAGE_CONTROL_DIR}/src/ui/PositionProfile.cpp"
+    "${IMAGE_CONTROL_DIR}/src/ui/PositionProfile.h"
     "${IMAGE_CONTROL_DIR}/src/ui/SpatialSpectrogramView.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpatialSpectrogramViewInput.cpp"
     "${IMAGE_CONTROL_DIR}/src/ui/SpatialSpectrogramView.h"
