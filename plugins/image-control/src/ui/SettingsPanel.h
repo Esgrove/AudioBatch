@@ -8,6 +8,7 @@
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/SettingsControls.h"
 #include "ui/KeyboardShortcutsPanel.h"
+#include "ui/SettingsChoices.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -62,6 +63,8 @@ private:
 
     /// Processor-owned message-thread settings tree, which outlives the panel and its bound controls.
     juce::ValueTree& state;
+    /// The display settings with a few options, which the choices below offer.
+    const DisplayChoices choices {displayChoices()};
     /// Content must outlive the non-owning viewport, and controls detach before both are destroyed.
     juce::Component content;
     /// Scrollable viewport containing the preference controls.
@@ -103,13 +106,13 @@ private:
     juce::ComboBox historySpanChoice;
 
     /// Selects frequency or phase-coherence colours.
-    plugin_shared::RadioChoice colourChoice {{"Frequency", "Phase coherence"}};
+    plugin_shared::RadioChoice colourChoice {plugin_shared::settingsOptionLabels(choices.colour)};
     /// Selects logarithmic or mel frequency spacing.
-    plugin_shared::RadioChoice frequencyChoice {{"Logarithmic", "Mel"}};
+    plugin_shared::RadioChoice frequencyChoice {plugin_shared::settingsOptionLabels(choices.frequencyScale)};
     /// Selects whether the history graphs plot correlation, measured width, or both.
-    plugin_shared::RadioChoice historyTracesChoice {{"Both", "Correlation", "Width"}};
+    plugin_shared::RadioChoice historyTracesChoice {plugin_shared::settingsOptionLabels(choices.historyTraces)};
     /// Selects particles or solid-layer rendering.
-    plugin_shared::RadioChoice renderingChoice {{"Particles", "Solid layers"}};
+    plugin_shared::RadioChoice renderingChoice {plugin_shared::settingsOptionLabels(choices.rendering)};
 
     /// Spectrogram contrast slider.
     plugin_shared::ControlSlider contrastSlider;
@@ -126,23 +129,23 @@ private:
     juce::TextButton resetAppearanceButton {"Reset display appearance"};
 
     /// Stops spectrogram analysis and rendering without bypassing audio.
-    juce::ToggleButton bypassRenderingButton {"Stop spectrogram analysis"};
+    juce::ToggleButton bypassRenderingButton;
     /// Hides the spectrogram section.
-    juce::ToggleButton hideSpectrogramButton {"Hide spectrogram"};
+    juce::ToggleButton hideSpectrogramButton;
     /// Expands the spectrogram plot and draws axes inside it.
-    juce::ToggleButton maximizeSpectrogramButton {"Maximize spectrogram"};
+    juce::ToggleButton maximizeSpectrogramButton;
     /// Shows or hides the per-band correlation row.
-    juce::ToggleButton showBandCorrelationButton {"Show band correlation"};
+    juce::ToggleButton showBandCorrelationButton;
     /// Opens the full-band panel or collapses it to its rail.
-    juce::ToggleButton showFullBandPanelButton {"Show full band controls"};
+    juce::ToggleButton showFullBandPanelButton;
     /// Shows the history lane of the open full-band panel when it fits.
-    juce::ToggleButton showFullBandHistoryButton {"Show full band history"};
+    juce::ToggleButton showFullBandHistoryButton;
     /// Shows or hides the diagnostic frame-rate readout.
-    juce::ToggleButton showFpsButton {"Show frame rate"};
+    juce::ToggleButton showFpsButton;
     /// Shows or hides the per-band correlation and width history lanes.
-    juce::ToggleButton showStereoHistoryButton {"Show correlation and width history"};
+    juce::ToggleButton showStereoHistoryButton;
     /// Selects smoothed or live correlation readout numbers.
-    juce::ToggleButton smoothCorrelationReadoutButton {"Smooth correlation numbers"};
+    juce::ToggleButton smoothCorrelationReadoutButton;
 
     /// Nested reference replaces preferences within the same callout, without another window or modal layer.
     KeyboardShortcutsPanel shortcutsPanel;

@@ -45,8 +45,10 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
   and the dB, percent, and pan conversions.
-- `analysis/`: `SpatialAnalyzer`, which gives every frequency bin a stereo position, channel balance, level,
-  and phase coherence, and `StereoPositionCurve`, which maps a level difference to a position.
+- `analysis/`: `StereoSampleFifo`, the lock-free stereo queue from the audio thread to an analysis thread,
+  which ImageControl's spectrogram worker drains.
+  `SpatialAnalyzer` gives every frequency bin a stereo position, channel balance, level, and phase coherence,
+  and `StereoPositionCurve` maps a level difference to a position.
   The analyzer takes its tier layouts at construction.
   `MULTI_RESOLUTION_TIER_LAYOUTS` are the six tiers of ImageControl's spectrogram,
   and `SINGLE_TIER_LAYOUTS` is one 8192-sample window over all frequencies, for displays with less time to analyze.
@@ -72,6 +74,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `TooltipOverlay`, the `DesktopOverlay` placement helpers, `EditorScale`, and `PluginLookAndFeel`.
   `SettingsControls.*` holds the gear button, the `SettingsCallout`,
   and the Processing and Interface sections that each plugin's Settings panel composes.
+  `SettingsChoices.*` describes each editor setting with a few options, or on and off, once,
+  with how to read and apply it, so every view of a setting offers the same texts and values.
   `Theme.*` holds the dark and light palettes,
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
 - `tests/`: test support that both plugins' suites include,

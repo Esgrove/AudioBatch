@@ -1,13 +1,13 @@
 /// Tests responsive editor layout and visibility-driven analysis with the real editor and worker.
 /// CPU-only observations preserve the worker's single-consumer queue ownership and avoid GPU assertions.
 
-#include "analysis/StereoSampleFifo.h"
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/analysis/StereoPositionCurve.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -47,6 +47,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+
 /// Provides worker synchronization and observations while leaving its single-consumer queue ownership intact.
 struct ImageControlEditorTestAccess {
     /// Selects the real editor whose settings and background worker are observed.

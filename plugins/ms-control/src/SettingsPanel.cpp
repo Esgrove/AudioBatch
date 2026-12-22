@@ -21,6 +21,7 @@ namespace
 {
 /// Space above the first section, in pixels.
 constexpr int TOP_INSET {4};
+}  // namespace
 
 /// Returns the choices of the Processing section: the Pan law, then the Phase and Slope of the crossovers.
 std::vector<plugin_shared::ProcessingChoice> processingChoices()
@@ -50,7 +51,6 @@ std::vector<plugin_shared::ProcessingChoice> processingChoices()
         },
     };
 }
-}  // namespace
 
 /// Builds the sections and sizes the panel to hold them without scrolling.
 SettingsPanel::SettingsPanel(

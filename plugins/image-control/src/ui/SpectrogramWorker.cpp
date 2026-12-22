@@ -3,8 +3,8 @@
 
 #include "ui/SpectrogramWorker.h"
 
-#include "analysis/StereoSampleFifo.h"
 #include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "ui/SpectrogramParticles.h"
 #include "ui/SpectrogramRenderer.h"
 
@@ -26,7 +26,7 @@ constexpr int WAKE_TIMEOUT_MILLISECONDS {50};
 }  // namespace
 
 /// Creates the worker for the processor's analyzer ring and the renderer. The thread starts with start.
-SpectrogramWorker::SpectrogramWorker(StereoSampleFifo& fifo, SpectrogramRenderer& renderer) :
+SpectrogramWorker::SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, SpectrogramRenderer& renderer) :
     juce::Thread("ImageControl spectrogram analysis"),
     analyzerFifo(fifo),
     spectrogramRenderer(renderer),
@@ -123,13 +123,13 @@ void SpectrogramWorker::run()
 void SpectrogramWorker::processQueuedAudio()
 {
     SpectrogramAnalysisSettings current;
-    AnalyzerEpoch epoch = 0;
+    plugin_shared::AnalyzerEpoch epoch = 0;
     {
         const std::scoped_lock lock(settingsMutex);
         current = settings;
         epoch = analyzerFifo.getEpoch();
     }
-    if (!StereoSampleFifo::isStable(epoch)) {
+    if (!plugin_shared::StereoSampleFifo::isStable(epoch)) {
         return;
     }
     const auto sourceRate = analyzerFifo.getSampleRate();
@@ -172,7 +172,7 @@ void SpectrogramWorker::processQueuedAudio()
 }
 
 /// Feeds only contiguous spans captured under the current source configuration to the analyzer.
-void SpectrogramWorker::analyzeCurrentEpoch(const std::size_t frames, const AnalyzerEpoch epoch)
+void SpectrogramWorker::analyzeCurrentEpoch(const std::size_t frames, const plugin_shared::AnalyzerEpoch epoch)
 {
     std::size_t first = 0;
     while (first < frames) {
@@ -198,10 +198,10 @@ void SpectrogramWorker::analyzeCurrentEpoch(const std::size_t frames, const Anal
 /// A producer that runs faster than real time, such as an offline render or pluginval,
 /// would otherwise refill the ring as fast as it drains and keep the worker in this loop forever.
 /// At most a ring's capacity is examined per pass, even if the producer refills the freed slots.
-void SpectrogramWorker::drainQueuedAudio(const bool analyze, const AnalyzerEpoch epoch)
+void SpectrogramWorker::drainQueuedAudio(const bool analyze, const plugin_shared::AnalyzerEpoch epoch)
 {
     std::size_t drained {0};
-    while (drained < static_cast<std::size_t>(ANALYZER_FIFO_FRAMES) && !threadShouldExit()) {
+    while (drained < static_cast<std::size_t>(plugin_shared::ANALYZER_FIFO_FRAMES) && !threadShouldExit()) {
         if (analyzerFifo.getEpoch() != epoch) {
             return;
         }

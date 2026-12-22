@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace esgrove::image_control
+namespace esgrove::plugin_shared
 {
 /// Storage frames. AbstractFifo reserves one slot to distinguish full from empty.
 constexpr int ANALYZER_FIFO_FRAMES {32'768};
@@ -213,4 +213,4 @@ private:
     /// Source sample rate, read with the sourceEpoch publication protocol.
     std::atomic<double> sampleRate {ANALYZER_FIFO_DEFAULT_SAMPLE_RATE};
 };
-}  // namespace esgrove::image_control
+}  // namespace esgrove::plugin_shared

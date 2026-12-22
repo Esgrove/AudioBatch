@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>
@@ -23,6 +24,8 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::StereoSampleFifo;
+
 namespace
 {
 /// Records dirty notifications and the thread used for bound editor-tree notifications.

@@ -2,10 +2,10 @@
 /// Preparation, control changes, allocation, assertions, and thread lifecycle stay outside marked regions.
 /// Each process runs one scenario so a fatal sanitizer diagnostic cannot hide another scenario's first callback.
 
-#include "analysis/StereoSampleFifo.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include <fmt/base.h>
 #include <mach-o/dyld.h>
 #include <string_view>
@@ -39,6 +39,8 @@
 
 namespace esgrove::image_control::realtime
 {
+using plugin_shared::ANALYZER_FIFO_FRAMES;
+
 namespace
 {
 /// Prepared callback rate, independent of physical audio hardware.

@@ -44,8 +44,8 @@ The code is divided by responsibility rather than by plugin format:
   and band correlation.
   The linear-phase filter design, partitioned convolution, and crossover bank,
   the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../shared/dsp/`.
-- [`analysis/`](src/analysis/StereoSampleFifo.h) contains the audio-to-editor SPSC queue.
-  The spatial spectral analysis and the stereo position curve are shared in `../shared/analysis/`.
+  The audio-to-editor SPSC queue, the spatial spectral analysis that it feeds,
+  and the stereo position curve are shared in [`../shared/analysis/`](../shared/analysis/SpatialAnalyzer.h).
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
 
@@ -573,7 +573,7 @@ History is never saved, and display smoothing does not change DSP accumulation o
 
 ## Analyzer transport and stream boundaries
 
-[`StereoSampleFifo.h`](src/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
+The shared [`StereoSampleFifo.h`](../shared/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
 and a source epoch for each frame.
 It uses `juce::AbstractFifo` with one producer, the audio callback, and one consumer, the spectrogram worker.
 Storage is 32768 frames, with one slot reserved by the ring's full/empty convention.
@@ -817,7 +817,10 @@ It retains numeric editing after a changed value. Substep and clamped events pre
 `SettingsPanel` opens with the shared `ProcessingSettings` section,
 whose Phase and Slope choices bind through `HistoryChoiceAttachment`, so a selection is an undoable sound edit,
 and Slope is dimmed while linear-phase mode leaves it without effect.
-Every other control of the panel edits only the editor state.
+Every other control of the panel edits only the editor state,
+except the theme, which every editor of both plugins shares through `ThemePreference`.
+The texts, options, and stored values of the panel's choices and toggles come from the descriptors in
+[`ui/SettingsChoices.h`](src/ui/SettingsChoices.h) and [`shared/ui/SettingsChoices.h`](../shared/ui/SettingsChoices.h).
 It uses natural content height up to the editor's available bottom edge,
 bounds any remaining scrolling content to that space, keeps focused controls visible,
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
