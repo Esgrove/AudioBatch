@@ -98,8 +98,9 @@ In fix mode, run `prek run --all-files` as a final check and review any hook edi
 
 For `all` or application scopes, also verify independent expectations from the repository root:
 
-- `uv run --script fixtures/spectrogram_expected.py --check`.
-- `uv run --script fixtures/metrics_expected.py --check`.
+- On macOS, `uv run --script fixtures/spectrogram_expected.py --check`
+  and `uv run --script fixtures/metrics_expected.py --check`.
+  They compare exact bytes, and NumPy and SciPy round differently on Windows.
 - Compare test-plugin expectations with `fixtures/plugin_expected.py` without rewriting committed expectations.
   This generator has no `--check` or output-directory option.
   Copy the generator and its required source WAV files into a matching scratch directory,
@@ -153,7 +154,8 @@ Then, from `rust/`:
 6. `./test.sh --optimized`.
 7. `./test.sh --cli-integration`.
 8. `./test.sh --doc` for documentation tests not run by nextest.
-9. `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions`.
+9. On macOS, `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions`.
+   Cargo also links the fuzz targets for it, which have no entry point for the MSVC linker.
 
 Set `AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES=1` on test invocations when the complete corpus is available.
 A full run must not claim normalization coverage from a locally skipped corpus.

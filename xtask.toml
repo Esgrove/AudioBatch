@@ -225,10 +225,12 @@ scopes = ["shared"]
 skip_if_missing = { name = "actionlint", hint = "Install it with: brew install actionlint" }
 command = ["actionlint"]
 
+# The checks compare exact bytes, and NumPy and SciPy round differently on Windows.
 [tasks.shared-expectations]
 label = "Independent spectrogram and source-metric expectations"
 priority = 3
 scopes = ["shared"]
+platforms = ["macos"]
 require_commands = [
   { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
   { name = "jq", hint = "Install it with: brew install jq" },
@@ -372,10 +374,12 @@ locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [{ argv = ["bash", "test.sh", "--doc"], cwd = "rust" }]
 
+# Cargo also links the fuzz targets for this test, and they have no entry point for the MSVC linker.
 [tasks.rust-decoder-regressions]
 label = "Rust decoder panic regressions"
 priority = 5
 scopes = ["rust"]
+platforms = ["macos"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "rustup", hint = "Install Rust with rustup and add the nightly toolchain" }]
 commands = [
