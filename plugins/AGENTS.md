@@ -509,7 +509,10 @@ It requires both installed formats, so it is not a routine check.
   Mark only the callback under test as nonblocking, and keep setup and assertions outside the marked region.
 - Test the plugin itself, not the shell scripts, Python tooling, or CI configuration.
 - The tests' `.clang-tidy` links disable `readability-magic-numbers`, since tests compare against literal expected values.
-- CI runs `../.github/workflows/plugins.yml`:
+- Pull requests run `../.github/workflows/pr-plugins.yml`: Debug builds and tests on macOS and Windows,
+  and the console tools on macOS.
+  `pr-image-control-rs.yml` checks the Rust implementation the same way, with Clippy.
+- Pushes to `main` run the full suite in `../.github/workflows/plugins.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
   and, on macOS only, clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
   and coverage.

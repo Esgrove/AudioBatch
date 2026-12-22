@@ -17,20 +17,6 @@ on:
       - "fixtures/**"
       - "rust/**"
       - "!**/*.md"
-  pull_request:
-    paths:
-      - ".gitattributes"
-      - ".github/workflows/parity.yml"
-      - ".cargo/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "clippy.toml"
-      - "common.sh"
-      - "rustfmt.toml"
-      - "cpp/**"
-      - "fixtures/**"
-      - "rust/**"
-      - "!**/*.md"
 
 # Only the newest revision of a branch needs runner time.
 concurrency:
@@ -59,33 +45,40 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 10
         with:
           submodules: recursive
 
       # The checkout leaves the LFS files as pointers.
       # Caching the objects by their IDs downloads the collection only when it changes, saving LFS bandwidth.
       - name: List LFS objects
+        timeout-minutes: 5
         run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-objects
 
       - name: Restore LFS objects
         uses: actions/cache@v6
+        timeout-minutes: 10
         with:
           path: .git/lfs
           key: lfs-${{ hashFiles('.lfs-objects') }}
 
       - name: Pull LFS files
+        timeout-minutes: 10
         run: git lfs pull
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
 
       - name: Install Ninja and ccache
+        timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install ninja ccache
 
       - name: Get JUCE commit
         id: juce
+        timeout-minutes: 5
         run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
 
       # Restores the shared Debug/Release archive of the C++ platform suite.
@@ -93,6 +86,7 @@ jobs:
       # Restore-only, since the build job owns saving it.
       - name: Restore C++ build directory
         uses: actions/cache/restore@v6
+        timeout-minutes: 10
         with:
           path: |
             cpp/cmake-build-mac-debug
@@ -104,14 +98,17 @@ jobs:
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+        timeout-minutes: 10
         with:
           workspaces: ". -> rust/target"
 
       # Requires every normalization fixture represented by the golden snapshots, not an empty or partial LFS checkout.
       - name: Check exact full normalization corpus
+        timeout-minutes: 25
         working-directory: rust
         env:
           AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES: "1"
@@ -122,6 +119,7 @@ jobs:
 
       # Configures with the same arguments as build.sh, so a restored build directory is reused as it is.
       - name: Build C++ CLI
+        timeout-minutes: 30
         working-directory: cpp
         run: |
           export CCACHE_DIR="$PWD/cmake-build-mac-release/ccache"
@@ -130,12 +128,14 @@ jobs:
           cmake --build cmake-build-mac-release --target AudioBatchCli AudioBatchTests
 
       - name: Verify bidirectional shared-cache reuse
+        timeout-minutes: 20
         working-directory: rust
         env:
           AUDIOBATCH_CPP_TESTS: ${{ github.workspace }}/cpp/cmake-build-mac-release/AudioBatchTests_artefacts/Release/AudioBatchTests
         run: cargo test --release -p audiobatch-core --test shared_cache -- --nocapture
 
       - name: Compare CLIs
+        timeout-minutes: 20
         working-directory: rust
         run: |
           export AUDIOBATCH_CPP_CLI="$PWD/../cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch"
@@ -143,6 +143,7 @@ jobs:
           ./scripts/parity.sh --release ../fixtures/normalization
 
       - name: Compare normalized outputs
+        timeout-minutes: 20
         working-directory: rust
         run: |
           export AUDIOBATCH_CPP_CLI="$PWD/../cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch"

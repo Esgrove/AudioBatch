@@ -47,17 +47,21 @@ jobs:
       # The tests read the shared fixtures in place and need no submodule.
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 10
 
       - name: Set up stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
 
       - name: Install cargo-mutants and nextest
         uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-mutants,nextest
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+        timeout-minutes: 10
         with:
           workspaces: ". -> rust/target"
           cache-bin: false
@@ -65,6 +69,7 @@ jobs:
       # The checkout is disposable, so mutants are applied in place instead of in a copy of the repository.
       - name: Test mutants
         id: mutants
+        timeout-minutes: 270
         env:
           SHARD: ${{ matrix.shard }}
         run: |
@@ -77,6 +82,7 @@ jobs:
 
       - name: Summarize missed mutants
         if: ${{ !cancelled() && steps.mutants.outputs.status != '' }}
+        timeout-minutes: 5
         env:
           SHARD: ${{ matrix.shard }}
         run: |
@@ -93,6 +99,7 @@ jobs:
       - name: Upload mutation results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: mutants-shard-${{ matrix.shard }}
           path: |

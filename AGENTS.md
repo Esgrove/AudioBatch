@@ -71,7 +71,8 @@ These rules apply to its builder, reviewer, and estimator runs.
   A builder pushes its own branch and opens its pull request ready for review,
   even where the commands in `.agents/commands/` say not to push.
 - Do not run the `/code-review`, `/all-checks`, `/guidelines-review`, or `/audit-docs` commands in a role run.
-  Run the scoped checks of the touched projects, and leave the other platform and the full matrix to CI.
+  Run the scoped checks of the touched projects, and leave the other platform to the pull request checks.
+  The full matrix runs only after the merge to `main`, so run the audits that the change needs locally.
 - A worktree starts with an empty `cpp/JUCE`.
   Before building C++ code, the plugins, or the test plugin,
   initialize it from the worktree root with
@@ -273,7 +274,15 @@ It also checks the GitHub workflows with actionlint when it is installed.
   and basic file checks through [prek](https://prek.j178.dev).
 - CI builds, tests, lints, format-checks, sanitizes, fuzzes, and measures coverage of the applications and plugins.
   It runs no benchmarks and no tests of the scripts themselves.
-  Each project workflow uses one macOS and one Windows suite, with Debug, Release, and audits as sequential steps.
+  Pull requests run only quick checks: `format.yml` and the `pr-*.yml` workflows of the touched projects.
+  `pr-cpp.yml`, `pr-rust.yml`, `pr-plugins.yml`, and `pr-image-control-rs.yml` build Debug,
+  and run the unit tests on macOS and Windows in parallel.
+  The Rust workflows also run Clippy.
+  The driven GUI tier and the C++ CLI contracts run only on macOS, and the Rust CLI contracts on both platforms.
+  Pull request workflows restore the caches that the full suites save on `main`, so keep their cache keys identical.
+  The full suites `cpp.yml`, `rust.yml`, `plugins.yml`, and `parity.yml` run only after a push to `main`.
+  Every job and every step in the workflows has a `timeout-minutes` limit, with room for a build without a warm cache.
+  Each full suite uses one macOS and one Windows runner, with Debug, Release, and audits as sequential steps.
   Its platform matrix admits one runner at a time to limit public-runner concurrency.
   Formatting and independent fixture checks share one runner, while parity keeps its own runner.
   New commits cancel superseded runs of the same workflow and branch,

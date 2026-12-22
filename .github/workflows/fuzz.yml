@@ -55,28 +55,34 @@ jobs:
       # The C++ harnesses build with the JUCE submodule.
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 10
         with:
           submodules: true
 
       - name: Set up nightly Rust
         uses: dtolnay/rust-toolchain@nightly
+        timeout-minutes: 10
 
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-fuzz
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
 
       # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
       - name: Install LLVM and Ninja
+        timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install llvm ninja
 
       # A first run, an expired artifact, or a failed download starts from the committed seeds only.
       - name: Restore the corpora of the last successful run on main
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,25 +101,30 @@ jobs:
           done
 
       - name: Build the Rust fuzz targets
+        timeout-minutes: 30
         working-directory: rust
         run: ./fuzz.sh --build-only
 
       - name: Build the C++ fuzz harnesses
+        timeout-minutes: 30
         working-directory: cpp
         run: ./fuzz.sh --build-only
 
       - name: Replay the committed Rust corpora
+        timeout-minutes: 10
         working-directory: rust
         run: ./fuzz.sh --no-build --replay --targets "$RUST_TARGETS"
 
       - name: Replay the committed C++ corpora
         if: ${{ !cancelled() }}
+        timeout-minutes: 10
         working-directory: cpp
         run: ./fuzz.sh --no-build --replay
 
       # New inputs that add coverage merge into the persisted corpus, never into the committed one.
       - name: Fuzz the Rust parser targets (required)
         if: ${{ !cancelled() && env.RUST_TARGETS != 'decoder' }}
+        timeout-minutes: 150
         working-directory: rust
         run: |
           ./fuzz.sh --no-build --fuzz --targets parsers --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
@@ -123,6 +134,7 @@ jobs:
       # so both implementations get the same campaign.
       - name: Fuzz the C++ harnesses (required)
         if: ${{ !cancelled() }}
+        timeout-minutes: 150
         working-directory: cpp
         run: |
           ./fuzz.sh --no-build --fuzz --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
@@ -134,6 +146,7 @@ jobs:
         id: decoder
         if: ${{ !cancelled() && env.RUST_TARGETS != 'parsers' }}
         continue-on-error: true
+        timeout-minutes: 150
         working-directory: rust
         run: |
           ./fuzz.sh --no-build --fuzz --targets decoder --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
@@ -141,6 +154,7 @@ jobs:
 
       - name: Summarize the decoder outcome
         if: ${{ !cancelled() && steps.decoder.outcome != 'skipped' }}
+        timeout-minutes: 5
         env:
           DECODER_OUTCOME: ${{ steps.decoder.outcome }}
         run: echo "Rust decoder fuzzing outcome is $DECODER_OUTCOME." >> "$GITHUB_STEP_SUMMARY"
@@ -148,6 +162,7 @@ jobs:
       - name: Upload the Rust corpus
         if: ${{ success() && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: fuzz-corpus-rust
           path: ${{ runner.temp }}/corpus/rust
@@ -157,6 +172,7 @@ jobs:
       - name: Upload the C++ corpus
         if: ${{ success() && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: fuzz-corpus-cpp
           path: ${{ runner.temp }}/corpus/cpp
@@ -166,6 +182,7 @@ jobs:
       - name: Upload crashing inputs
         if: ${{ failure() || steps.decoder.outcome == 'failure' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: fuzz-findings
           path: |

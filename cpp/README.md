@@ -796,7 +796,8 @@ Use `--unit` or `--integration` to build and run only that tier.
 On a fresh workspace, build all test targets before selecting integration-only tests so that the test plugin is present.
 Only `AudioBatchTests` declares the plugin build dependency, so an integration-only build does not ensure it exists.
 
-CI compiles all test targets first, then runs each tier separately with its own timeout:
+Pull requests run the Debug unit suites on both platforms and the integration tier on macOS.
+The full suite on `main` compiles all test targets first, then runs each tier separately with its own timeout:
 
 ```shell
 ./test.sh --build-type Debug --build-only

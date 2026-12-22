@@ -1,0 +1,152 @@
+name: Rust PR
+
+# Quick checks of the Rust application for pull requests.
+# rust.yml runs the full suite, with optimized tests, audits, fuzzing, and coverage, after a push to main.
+on:
+  pull_request:
+    paths:
+      - ".gitattributes"
+      - ".github/workflows/pr-rust.yml"
+      - ".cargo/**"
+      - ".config/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "about.toml"
+      - "deny.toml"
+      - "clippy.toml"
+      - "rustfmt.toml"
+      - "xtask.toml"
+      - "assets/**"
+      - "common.sh"
+      - "cpp/JUCE"
+      - "cpp/cmake/Pluginval.cmake"
+      - "cpp/tests/fuzz/corpus/**"
+      - "fixtures/**"
+      - "rust/**"
+      - "test-plugin/**"
+      - "tests/**"
+      - "!**/*.md"
+
+# Superseded runs of the same pull request release their runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CLICOLOR_FORCE: "1"
+  # Override target-cpu=native from .cargo/config.toml, since runners have varying CPU capabilities.
+  RUSTFLAGS: ""
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+jobs:
+  quick:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-2025-vs2026]
+      fail-fast: false
+    name: quick (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      # The LFS fixtures stay as pointers here, so rust.yml requires the full normalization corpus instead.
+      AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES: "0"
+      # Bindgen reads the MSVC headers with the runner's Clang,
+      # which is older than the version that the newest MSVC standard library accepts by default.
+      BINDGEN_EXTRA_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    steps:
+      # The test VST3 in test-plugin/ builds with the JUCE submodule.
+      - name: Check out repository
+        uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          submodules: true
+
+      - name: Get JUCE commit
+        id: juce
+        timeout-minutes: 1
+        run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
+
+      # Restores the build that rust.yml saves on main, so the key must match its own.
+      - name: Restore test plugin build
+        uses: actions/cache/restore@v6
+        timeout-minutes: 5
+        with:
+          path: test-plugin/cmake-build-release
+          key: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**') }}
+          restore-keys: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-
+
+      - name: Set up stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
+        with:
+          components: clippy
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
+        timeout-minutes: 5
+        with:
+          tool: nextest
+
+      # Shares the cache of the full suite, which only main saves.
+      - name: Restore Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        timeout-minutes: 10
+        with:
+          workspaces: ". -> rust/target"
+          shared-key: rust-suite
+          save-if: false
+          cache-bin: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
+
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install ninja
+
+      - name: Build test plugin
+        timeout-minutes: 15
+        working-directory: test-plugin
+        run: ./build.sh
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: ./lint.sh --check --application-only
+
+      - name: Run unit and service tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: ./test.sh --unit
+
+      - name: Driven GUI integration workflows
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 15
+        run: ./test.sh --gui-integration
+
+      - name: CLI integration contracts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: ./test.sh --cli-integration
+
+      - name: Upload test diagnostics and JUnit reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: rust-pr-${{ runner.os }}
+          path: rust/target/integration-artifacts
+          if-no-files-found: ignore

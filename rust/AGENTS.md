@@ -451,7 +451,9 @@ whose accepted licenses must match `about.toml`.
 `./lint.sh` checks application packages and the fuzz crate with Clippy and `-D warnings`,
 and `./lint.sh --check` reports the warnings without applying fixes.
 `-a` or `--application-only` omits the separate fuzz crate when another check owns it.
-CI uses one runner per platform, with the lint and format scripts and a separate macOS fuzz lint step.
+Pull requests run lint, the unit tier, and the CLI contracts on both platforms, and the GUI tier on macOS.
+The full suite runs after a push to `main`.
+It uses one runner per platform, with the lint and format scripts and a separate macOS fuzz lint step.
 The platform matrix runs serially, and macOS adds coverage, Miri, fuzzing, and realtime checks as independent steps.
 
 Other commands:

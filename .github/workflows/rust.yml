@@ -27,32 +27,8 @@ on:
       - "test-plugin/**"
       - "tests/**"
       - "!**/*.md"
-  pull_request:
-    paths:
-      - ".gitattributes"
-      - ".github/workflows/rust.yml"
-      - ".cargo/**"
-      - ".config/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "about.toml"
-      - "deny.toml"
-      - "clippy.toml"
-      - "rustfmt.toml"
-      - "xtask.toml"
-      - "plugins/image-control-rs/**"
-      - "assets/**"
-      - "common.sh"
-      - "cpp/JUCE"
-      - "cpp/cmake/Pluginval.cmake"
-      - "cpp/tests/fuzz/corpus/**"
-      - "fixtures/**"
-      - "rust/**"
-      - "test-plugin/**"
-      - "tests/**"
-      - "!**/*.md"
 
-# Superseded runs on the same branch or PR release their runners.
+# Superseded runs on the same branch release their runners.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -96,33 +72,39 @@ jobs:
       # The JUCE submodule is the only one, and checkout fetches it at depth 1.
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 10
         with:
           submodules: true
 
       - name: List LFS objects
         if: runner.os == 'Windows'
+        timeout-minutes: 5
         working-directory: .
         run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-objects
 
       - name: Restore LFS objects
         if: runner.os == 'Windows'
         uses: actions/cache@v6
+        timeout-minutes: 10
         with:
           path: .git/lfs
           key: lfs-${{ hashFiles('.lfs-objects') }}
 
       - name: Pull LFS files
         if: runner.os == 'Windows'
+        timeout-minutes: 10
         working-directory: .
         run: git lfs pull
 
       - name: Get JUCE commit
         id: juce
+        timeout-minutes: 5
         run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
 
       - name: Restore test plugin build
         id: test-plugin-cache
         uses: actions/cache/restore@v6
+        timeout-minutes: 10
         with:
           path: test-plugin/cmake-build-release
           key: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**') }}
@@ -131,6 +113,7 @@ jobs:
       - name: Set up stable Rust toolchain
         if: ${{ !cancelled() }}
         uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy,rustfmt,llvm-tools-preview
 
@@ -138,6 +121,7 @@ jobs:
         id: ci-tools
         if: ${{ !cancelled() }}
         uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: ${{ runner.os == 'macOS' && 'nextest,cargo-llvm-cov,cargo-fuzz,cargo-deny' || 'nextest' }}
 
@@ -145,8 +129,11 @@ jobs:
       - name: Cache Rust dependencies
         if: ${{ !cancelled() }}
         uses: Swatinem/rust-cache@v2
+        timeout-minutes: 10
         with:
           workspaces: ". -> rust/target"
+          # The pull request workflow restores this cache.
+          shared-key: rust-suite
           # Keep caches warm even when strict Miri reports its known dependency blocker.
           cache-on-failure: true
           # Tools are installed once above, never restored over those selected versions.
@@ -156,15 +143,18 @@ jobs:
         id: nightly
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         uses: dtolnay/rust-toolchain@nightly
+        timeout-minutes: 10
         with:
           components: miri,rust-src
 
       - name: Set up uv
         if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
 
       - name: Install Homebrew LLVM and native build tools
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 15
         run: |
           mkdir -p target/rtsan/artifacts
           brew install llvm ninja jq ripgrep 2>&1 | tee target/rtsan/artifacts/dependencies.log
@@ -173,6 +163,7 @@ jobs:
       # rtsan.sh must fail on an LLVM major.minor mismatch or an unusable startup runtime, never skip the check.
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         run: |
           mkdir -p target/rtsan/artifacts
           {
@@ -191,6 +182,7 @@ jobs:
       - name: Build test plugin
         id: test-plugin-build
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         working-directory: test-plugin
         run: |
           mkdir -p "$GITHUB_WORKSPACE/rust/target/rtsan/artifacts"
@@ -199,62 +191,72 @@ jobs:
       - name: Save test plugin build before independent audits
         if: ${{ !cancelled() && steps.test-plugin-build.outcome == 'success' && steps.test-plugin-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
+        timeout-minutes: 10
         with:
           path: test-plugin/cmake-build-release
           key: ${{ steps.test-plugin-cache.outputs.cache-primary-key }}
 
       - name: Check formatting
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: ./format.sh --check
 
       - name: Lint
         if: ${{ !cancelled() }}
+        timeout-minutes: 25
         run: ./lint.sh --check --application-only
 
       - name: Audit application dependencies
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: ./test.sh --audit
 
       # The fuzz crate is its own workspace, and its targets build on stable outside cargo-fuzz.
       - name: Lint fuzz targets
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
 
       # The snapshot feature is off in normal builds, so it needs its own compile check.
       - name: Build GUI with the snapshot feature
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 15
         run: cargo build -p audiobatch-gui --features snapshot
 
       # Includes shared fixture checksums, generated input identities, and exact platform goldens.
       # Nextest builds the test targets, avoiding a separate all-targets build.
       - name: Run unit and service tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 30
         run: ./test.sh --unit
 
       # The unit tier runs the xtask crate tests, which parse the task file and resolve every group.
       # Listing the groups also validates every task against the builtins of the runner.
       - name: Validate the xtask task file
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: cargo xtask list
 
       - name: Driven GUI integration workflows
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: ./test.sh --gui-integration
 
       # Each backend must preserve its platform baseline in optimized builds too.
       - name: Run optimized core and Windows CLI tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 25
         run: ./test.sh --optimized
 
       - name: CLI integration contracts
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: ./test.sh --cli-integration
 
       - name: Upload test diagnostics and JUnit reports
         if: failure()
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: rust-integration-${{ runner.os }}
           path: rust/target/integration-artifacts
@@ -271,29 +273,35 @@ jobs:
 
       - name: Release Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         run: rm -rf "$RUNNER_TEMP/audiobatch-miri-target"
 
       # Keep nightly explicit, matching the fuzz harness toolchain rather than the stable job default.
       - name: Check exact decoder panic regressions with overflow checks
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 15
         run: cargo +nightly test --manifest-path fuzz/Cargo.toml --target-dir fuzz/target --test decoder_regressions
 
       - name: Build fuzz targets
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 20
         run: ./fuzz.sh --build-only
 
       - name: Replay every corpus including decoder regressions
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: ./fuzz.sh --no-build --replay
 
       # New inputs go to a scratch corpus, so the committed corpus stays as it is.
       - name: Fuzz Serato, CLI arguments, and cache blobs (required)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 20
         run: ./fuzz.sh --no-build --fuzz --targets parsers --seconds 60
 
       - name: Upload crashing inputs
         if: ${{ always() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: rust-fuzz-artifacts
           path: rust/fuzz/artifacts
@@ -302,16 +310,19 @@ jobs:
       # First-party audio data callbacks must pass strictly, independently of native/error-ownership audits.
       - name: Require clean first-party audio callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 20
         run: ./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party 2>&1 | tee target/rtsan/artifacts/first-party.log
 
       # --diagnostic verifies specific native dependency reports as BLOCKED, never clean callback passes.
       - name: Check callbacks and verify known blockers
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 20
         run: ./rtsan.sh --diagnostic 2>&1 | tee target/rtsan/artifacts/run.log
 
       - name: Upload realtime sanitizer diagnostics
         if: ${{ always() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: rust-realtime-sanitizer
           path: rust/target/rtsan/artifacts
@@ -319,11 +330,13 @@ jobs:
 
       - name: Release realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         run: rm -rf target/rtsan
 
       # Coverage invokes nextest directly, so build its test-only CLAP module explicitly.
       - name: Build CLAP test module
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 10
         run: CARGO_TARGET_DIR=target/llvm-cov-target cargo build -p audiobatch-test-clap-plugin --example clap_module
 
       - name: Run tests and CLI subprocesses with coverage
@@ -333,11 +346,13 @@ jobs:
 
       - name: Write coverage reports
         if: ${{ always() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         run: ./coverage.sh --report-only
 
       - name: Upload coverage reports
         if: ${{ always() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: rust-coverage
           path: |
@@ -348,6 +363,7 @@ jobs:
 
       - name: Release instrumented coverage build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         run: rm -rf target/llvm-cov-target
 
       # Known Symphonia arithmetic defects remain visible without making any required check optional.
@@ -372,6 +388,7 @@ jobs:
 
       - name: Report decoder diagnostic outcome
         if: ${{ always() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         env:
           NIGHTLY_OUTCOME: ${{ steps.nightly.outcome }}
           TOOLS_OUTCOME: ${{ steps.ci-tools.outcome }}
@@ -395,6 +412,7 @@ jobs:
       - name: Upload decoder diagnostic logs and crashing inputs
         if: ${{ always() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@v7
+        timeout-minutes: 5
         with:
           name: rust-decoder-fuzz-diagnostics
           path: rust/fuzz/artifacts

@@ -1,0 +1,87 @@
+name: Plugins PR
+
+# Quick checks of the C++ ImageControl and MS Control plugins for pull requests.
+# plugins.yml runs the full suite, with Release, validation, audits, and coverage, after a push to main.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pr-plugins.yml"
+      - "assets/**"
+      - "common.sh"
+      - "cpp/cmake/DetectNativeCpu.cpp"
+      - "cpp/cmake/Optimizations.cmake"
+      - "cpp/JUCE"
+      - "plugins/**"
+      # pr-image-control-rs.yml checks the separate Rust implementation.
+      - "!plugins/image-control-rs/**"
+      - "!**/*.md"
+
+# Superseded runs of the same pull request release their runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CLICOLOR_FORCE: "1"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: plugins
+
+jobs:
+  quick:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-2025-vs2026]
+      fail-fast: false
+    name: quick (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          submodules: true
+
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install ninja
+
+      # The hosted Windows runner needs about 21 minutes to build and run the tests serially.
+      - name: Build and test Debug
+        id: debug
+        timeout-minutes: 35
+        run: ./build.sh --test --build-type Debug
+
+      # Compiling the console tools and printing their help keeps them building, without any measurements.
+      - name: Build console tools and check their help
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.debug.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
+          cmake --build cmake-build-debug --config Debug --target "${tools[@]}"
+          for tool in "${tools[@]}"; do
+            executable=$(find cmake-build-debug -type f -name "$tool" -print -quit)
+            if [ -z "$executable" ]; then
+              echo "::error::$tool was not built"
+              exit 1
+            fi
+            "$executable" --help > /dev/null
+          done
+
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: plugins-pr-${{ runner.os }}
+          path: plugins/cmake-build-debug/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore

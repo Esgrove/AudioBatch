@@ -26,20 +26,24 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 10
 
       # One runner owns formatting and independent expectations, without competing checkouts or setup.
       - name: Install formatters and fixture tools
+        timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install actionlint clang-format shfmt jq uv
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt
 
       - name: Check formatting
         if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: |
           clang-format --version
           ./format.sh --check
@@ -47,20 +51,24 @@ jobs:
       # Regeneration stays inside this disposable checkout, never a developer's fixture tree.
       - name: Regenerate the expected plugin outputs
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: |
           rm -rf fixtures/plugin_expected
           uv run fixtures/plugin_expected.py
 
       - name: Check plugin output differences
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: |
           git status --porcelain fixtures/plugin_expected
           test -z "$(git status --porcelain fixtures/plugin_expected)"
 
       - name: Check independent spectrogram fixtures
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: uv run --script fixtures/spectrogram_expected.py --check
 
       - name: Check independent source metrics
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: uv run --script fixtures/metrics_expected.py --check

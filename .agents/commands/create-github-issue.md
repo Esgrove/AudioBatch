@@ -125,7 +125,8 @@ For a defect, include the smallest reproduction, observed and expected results, 
 ## Verification and delivery
 - Run the exact scoped test or command for each acceptance item and state what passing looks like.
 - Run the scoped checks of each touched project, such as `cpp/test.sh --unit` and `rust/test.sh --unit`.
-- Name the CI workflows that prove the rest, such as the driven GUI tier, Windows, or parity.
+- Name the CI workflows that prove the rest, such as the driven GUI tier or Windows on the pull request,
+  or parity and the audits, which run only after the merge to `main`.
 - Note any logical commit boundaries or PR conventions required by the repository.
 ```
 

@@ -148,7 +148,8 @@ Use Release builds and a matched baseline, and treat DSP, GPU completion, and co
 
 ## CI verification
 
-CI builds and tests the Rust plugin in Debug and Release on macOS and Windows.
+Pull requests lint, build, and test the Rust plugin in Debug on macOS and Windows.
+On `main`, CI builds and tests it in Debug and Release on both.
 It validates VST3 with pinned pluginval strictness 10 and CLAP with pinned clap-validator, exercises CLAP host scenarios,
 checks packaged C++/Rust parity, and runs Miri, RealtimeSanitizer, and the cargo-deny license audit.
 macOS CI also checks native CLAP and AU editors and validates the installed Audio Unit.
