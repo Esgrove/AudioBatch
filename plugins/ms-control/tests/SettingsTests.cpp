@@ -2,6 +2,7 @@
 /// the callout below the gear, the Pan law and the crossover Phase and Slope with local undo,
 /// the choices dimmed while they have no effect, the Pan tooltip that names the law,
 /// the editor scale and theme choices, and the build information.
+/// Also tests the setting descriptors on MS Control's editor state.
 
 #include "BuildInfo.h"
 #include "MSControlEditor.h"
@@ -11,6 +12,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsChoices.h"
 #include "shared/ui/SettingsControls.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/ThemePreference.h"
@@ -243,5 +245,35 @@ TEST(Settings, FooterShowsTheVersion)
     EXPECT_TRUE(footer->getText().startsWith("Version " + juce::String(build_info::VERSION) + " "))
         << footer->getText();
     EXPECT_TRUE(footer->getText().contains(build_info::COMMIT));
+}
+
+/// Every option of the Interface settings reads back as the selected one once it is applied to MS Control's state.
+TEST(Settings, InterfaceDescriptorsRoundTripEveryOption)
+{
+    const plugin_shared::test::ScopedTheme restore(plugin_shared::Theme::dark);
+    MSControlProcessor processor;
+    auto& state = processor.getEditorState();
+    const auto shared = plugin_shared::interfaceChoices();
+    for (const auto* choice : {&shared.theme, &shared.editorScale, &shared.meterBottom, &shared.meterTop}) {
+        SCOPED_TRACE(choice->title.toStdString());
+        for (std::size_t index = 0; index < choice->options.size(); ++index) {
+            plugin_shared::applySettingsChoice(*choice, state, index);
+            EXPECT_EQ(choice->selectedIndex(state), index);
+        }
+    }
+}
+
+/// The Processing descriptors name one option for every choice of their parameters.
+TEST(Settings, ProcessingDescriptorsNameEveryParameterChoice)
+{
+    MSControlProcessor processor;
+    const auto choices = processingChoices();
+    ASSERT_EQ(choices.size(), 3U);
+    for (const auto& choice : choices) {
+        SCOPED_TRACE(choice.parameterId.toStdString());
+        const auto* parameter = processor.getParameters().getParameter(choice.parameterId);
+        ASSERT_NE(parameter, nullptr);
+        EXPECT_EQ(parameter->getNumSteps(), choice.options.size());
+    }
 }
 }  // namespace esgrove::ms_control::test

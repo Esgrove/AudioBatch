@@ -9,6 +9,7 @@
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/RadioChoice.h"
+#include "shared/ui/SettingsChoices.h"
 #include "shared/ui/ThemePreference.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -58,6 +59,8 @@ void configureBuildInfoLabel(
     const juce::String& commit
 );
 void configureSettingsButton(juce::DrawableButton& button);
+void configureSettingsChoice(juce::ComboBox& control, const SettingsChoice& choice, juce::ValueTree& editorState);
+void configureSettingsChoice(RadioChoice& control, const SettingsChoice& choice, juce::ValueTree& editorState);
 void configureSettingsLabel(juce::Label& label, const juce::String& text, SettingsLabelStyle style);
 void identifySettingsControl(juce::Component& control, const juce::String& identifier, const juce::String& title);
 
@@ -113,6 +116,8 @@ private:
 
     /// Processor-owned message-thread settings tree, which outlives the section and its bound controls.
     juce::ValueTree& state;
+    /// The theme, the editor scale, and the meter range, which the controls below offer.
+    const InterfaceChoices choices {interfaceChoices()};
     /// The theme preference of this loaded plugin, which the Theme choice selects and follows.
     juce::SharedResourcePointer<ThemePreference> themePreference;
 
@@ -133,9 +138,9 @@ private:
     juce::ComboBox meterMinChoice;
 
     /// Selects the editor scale, one choice per entry of EDITOR_SCALES.
-    RadioChoice editorScaleChoice {{"100%", "125%", "150%", "200%"}};
+    RadioChoice editorScaleChoice {settingsOptionLabels(choices.editorScale)};
     /// Selects the dark or the light theme of every editor of both plugins.
-    RadioChoice themeChoice {{"Dark", "Light"}};
+    RadioChoice themeChoice {settingsOptionLabels(choices.theme)};
 };
 
 /// One radio choice of a ProcessingSettings section and the choice parameter it edits.
