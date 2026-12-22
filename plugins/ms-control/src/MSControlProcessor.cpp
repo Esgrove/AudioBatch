@@ -8,6 +8,7 @@
 #include "dsp/StripControls.h"
 #include "MSControlEditor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/dsp/CrossoverDesign.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/dsp/PhaseSwitch.h"
@@ -210,6 +211,7 @@ void MSControlProcessor::prepareToPlay(const double hostSampleRate, int /*maximu
         = std::isfinite(hostSampleRate) && hostSampleRate > 0.0 ? hostSampleRate : plugin_shared::REFERENCE_SAMPLE_RATE;
     inputChannels = getMainBusNumInputChannels();
     momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
+    scopeFifo.setSampleRate(sampleRate);
     meteredPreviousBlock = false;
     phaseSwitch.prepare(sampleRate, requestedMode(), requestedSlope());
     strip.setSlope(phaseSwitch.getActiveSlope());
@@ -293,6 +295,13 @@ OutputMeters MSControlProcessor::takeOutputMeters() noexcept
     };
 }
 
+/// Returns the queue of the final stereo output, which only the message thread may pop.
+/// It carries the prepared sample rate, and only frames of its current epoch belong to the open scope.
+plugin_shared::StereoSampleFifo& MSControlProcessor::getScopeFifo() noexcept
+{
+    return scopeFifo;
+}
+
 /// Starts or stops metering the output for an editor.
 /// Stopping clears the readings, so the next editor starts without stale values.
 void MSControlProcessor::setMeteringEnabled(const bool enabled) noexcept
@@ -304,6 +313,17 @@ void MSControlProcessor::setMeteringEnabled(const bool enabled) noexcept
         outputCorrelation.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
         outputWidth.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
     }
+}
+
+/// Starts or stops queueing the output for a stereo scope. Runs on the message thread.
+/// Starting begins a new epoch before the audio thread can see the flag,
+/// so neither queued frames nor a block already in progress count as current in a reopened scope.
+void MSControlProcessor::setScopeTapEnabled(const bool enabled) noexcept
+{
+    if (enabled) {
+        scopeFifo.beginEpoch();
+    }
+    scopeTapEnabled.store(enabled, std::memory_order_release);
 }
 
 /// Creates MS Control's compact editor, which the host owns.
@@ -357,9 +377,12 @@ StripTargets MSControlProcessor::currentTargets(const bool bypassed) const noexc
 /// switches the path while it is silent, and fades the input of the new path in,
 /// because the paths are not time-aligned and the slopes do not share filter states.
 /// The idle linear-phase path keeps following the crossovers, so a switch to it starts with their kernels.
+/// The meters and the scope tap read the final output, and the scope epoch is captured before the processing,
+/// so a scope that opens during a block starts with the next one.
 void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool bypassed) noexcept
 {
     const juce::ScopedNoDenormals noDenormals;
+    const auto scopeEpoch = scopeFifo.getEpoch();
     const auto targets = currentTargets(bypassed);
     strip.setTargets(targets);
     linearStrip.setTargets(targets);
@@ -393,6 +416,9 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
         meterOutput(buffer);
     } else {
         meteredPreviousBlock = false;
+    }
+    if (scopeTapEnabled.load(std::memory_order_acquire)) {
+        pushToScope(buffer, scopeEpoch);
     }
 }
 
@@ -441,6 +467,23 @@ void MSControlProcessor::meterOutput(const juce::AudioBuffer<float>& buffer) noe
                                 : plugin_shared::StereoReading {.correlation = unavailable, .width = unavailable};
     outputCorrelation.store(reading.correlation, std::memory_order_relaxed);
     outputWidth.store(reading.width, std::memory_order_relaxed);
+}
+
+/// Queues the final output for the stereo scope, dropping the frames that do not fit.
+/// Mono output has no Side to show, so it is not queued.
+/// Runs on the audio thread without allocating, locking, or waiting for the reader.
+void MSControlProcessor::pushToScope(
+    const juce::AudioBuffer<float>& buffer,
+    const plugin_shared::AnalyzerEpoch epoch
+) noexcept
+{
+    if (buffer.getNumChannels() < 2) {
+        return;
+    }
+    const auto samples = static_cast<std::size_t>(buffer.getNumSamples());
+    const std::span<const float> left(buffer.getReadPointer(0), samples);
+    const std::span<const float> right(buffer.getReadPointer(1), samples);
+    scopeFifo.push(left, right, epoch);
 }
 
 /// Switches to the active phase mode and slope while the output is silent between the fades of a switch,
