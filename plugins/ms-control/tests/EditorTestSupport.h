@@ -64,13 +64,14 @@ inline void setPlainValue(MSControlProcessor& processor, const juce::String& par
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
 }
 
-/// Expects every visible content child to lie within the content and no two of them to overlap.
+/// Expects every visible content child to lie within the content and no two of them to overlap,
+/// apart from the backdrop of the Bands card, which lies behind the card's controls.
 inline void expectTidyLayout(MSControlEditor& editor)
 {
     const auto& content = editor.getContent();
     std::vector<juce::Component*> visible;
     for (auto* child : content.getChildren()) {
-        if (child->isVisible() && !child->getBounds().isEmpty()) {
+        if (child->isVisible() && !child->getBounds().isEmpty() && child->getComponentID() != "bands-card") {
             visible.push_back(child);
         }
     }

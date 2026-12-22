@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/ContextMenuTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/ContextMenuSections.h"
 #include "shared/ui/ControlSlider.h"
@@ -15,7 +16,6 @@
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/SettingsChoices.h"
 #include "shared/ui/Theme.h"
-#include "tests/ContextMenuTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/SettingsChoices.h"
 
@@ -33,6 +33,14 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::test::choose;
+using plugin_shared::test::FakeHostContext;
+using plugin_shared::test::generalLines;
+using plugin_shared::test::HOST_ITEM;
+using plugin_shared::test::linesOf;
+using plugin_shared::test::popupPresses;
+using plugin_shared::test::withGeneralLines;
+
 namespace
 {
 /// Side of the test editor and its components, in pixels.

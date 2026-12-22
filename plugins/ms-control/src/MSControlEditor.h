@@ -2,13 +2,14 @@
 /// a header with Settings, the history, the Listen segments, Mono, Delta, and Bypass, the A/B and preset toolbar,
 /// and cards for the input switches, the Mid and Side levels, the image, the output, the bands with their Solo buttons,
 /// and the output meters,
-/// all drawn by the CPU with JUCE graphics.
+/// all drawn by the CPU with JUCE graphics, with a context menu on every element.
 
 #pragma once
 
 #include "Parameters.h"
 #include "SettingsPanel.h"
 #include "shared/ParameterSupport.h"
+#include "shared/ui/ContextMenu.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
@@ -121,6 +122,7 @@ private:
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,
 /// independently of the host's display scaling.
 /// The content height follows the band count, so only the width resizes.
+/// The context menu router opens the menu of each element, and then Theme, Editor scale, and Settings.
 /// The scale and the content width live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the Listen controls, the band rows,
 /// the dimmed controls, and the meters.
@@ -131,7 +133,10 @@ class MSControlEditor final :
     private plugin_shared::ThemeListener
 {
 public:
-    explicit MSControlEditor(MSControlProcessor& owner);
+    explicit MSControlEditor(
+        MSControlProcessor& owner,
+        plugin_shared::ContextMenuPresenter menuPresenter = plugin_shared::showContextMenu
+    );
 
     ~MSControlEditor() override;
 
@@ -141,6 +146,7 @@ public:
     MSControlEditor& operator=(MSControlEditor&&) = delete;
 
     [[nodiscard]] juce::Component& getContent() noexcept;
+    [[nodiscard]] plugin_shared::ContextMenuRouter& getContextMenus() noexcept;
     [[nodiscard]] plugin_shared::TooltipOverlay& getTooltips() noexcept;
     [[nodiscard]] plugin_shared::OptionalRef<SettingsPanel> getSettingsPanel() const noexcept;
     [[nodiscard]] std::span<const juce::Rectangle<int>> getCards() const noexcept;
@@ -153,13 +159,18 @@ public:
     void updateMeters(double elapsedSeconds);
 
     bool keyPressed(const juce::KeyPress& key) override;
+    bool keyStateChanged(bool isKeyDown) override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
     [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
     [[nodiscard]] int parameterBandCount() const;
+    [[nodiscard]] bool isPanLawAudible() const;
+    [[nodiscard]] bool isSlopeAudible() const;
+    void addCrossoverChoices(plugin_shared::ContextMenuBuilder& builder) const;
     void configureBands();
+    void configureContextMenus();
     void configureHeader();
     void configureMainControls();
     void configureMeters();
@@ -242,6 +253,8 @@ private:
     /// Output gain.
     CaptionedSlider output;
 
+    /// Covers the Bands card behind its controls, so a press on the card finds the card's context menu.
+    juce::Component bandsBackdrop;
     /// Title of the Bands card.
     juce::Label bandsTitle;
     /// Number of bands.
@@ -274,6 +287,9 @@ private:
     std::unique_ptr<SettingsPanel> settingsPanel;
     /// The callout that shows Settings below its button, a child of the content, or null.
     std::unique_ptr<juce::CallOutBox> settingsCallout;
+    /// Opens the context menu of each element.
+    /// Declared after the controls its sections refer to, so it detaches before they are destroyed.
+    plugin_shared::ContextMenuRouter contextMenus;
 
     /// Display time of the previous frame in seconds, zero before the first frame.
     double previousFrameSeconds {0.0};

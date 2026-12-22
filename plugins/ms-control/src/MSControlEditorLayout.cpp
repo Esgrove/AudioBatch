@@ -211,6 +211,7 @@ void MSControlEditor::applyEditorState()
 /// and one row per band, with the crossover at the top of each band but the highest.
 void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
 {
+    bandsBackdrop.setBounds(card);
     auto area = card.reduced(CARD_PADDING);
     auto header = area.removeFromTop(BUTTON_HEIGHT);
     bandsTitle.setBounds(header.removeFromLeft(BANDS_TITLE_WIDTH));

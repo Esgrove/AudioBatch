@@ -7,11 +7,11 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/ContextMenuTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/RadioChoice.h"
-#include "tests/ContextMenuTestSupport.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/SettingsPanel.h"
@@ -30,6 +30,14 @@
 
 namespace esgrove::image_control::test
 {
+using plugin_shared::test::choose;
+using plugin_shared::test::FakeHostContext;
+using plugin_shared::test::generalLines;
+using plugin_shared::test::HOST_ITEM;
+using plugin_shared::test::linesOf;
+using plugin_shared::test::popupPresses;
+using plugin_shared::test::withGeneralLines;
+
 /// Reaches the editor's router, its presenter, and the layout values the menus change,
 /// without a display refresh, an OpenGL context, or a popup window.
 struct EditorContextMenuTestAccess {

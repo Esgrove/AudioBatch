@@ -59,8 +59,9 @@ public:
 
     void addAction(const juce::String& label, std::function<void()> action);
     void addHostItems(const juce::String& parameterId);
-    void addParameterChoice(const ProcessingChoice& choice);
+    void addParameterChoice(const ProcessingChoice& choice, bool enabled = true);
     void addParameterToggle(const juce::String& parameterId, const juce::String& label);
+    void addSeparator();
     void addStateChoice(const SettingsChoice& choice);
     void addStateToggle(const SettingsToggle& toggle);
 

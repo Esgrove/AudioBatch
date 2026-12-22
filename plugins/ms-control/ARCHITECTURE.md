@@ -21,7 +21,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   It derives from `plugin_shared::EditableProcessor`,
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
 - `src/MSControlEditor.*` composes the header, the toolbar, the cards of controls, the band rows, and the meters,
-  all drawn by the CPU with JUCE graphics, and `src/MSControlEditorLayout.cpp` lays them out.
+  all drawn by the CPU with JUCE graphics, `src/MSControlEditorLayout.cpp` lays them out,
+  and `src/MSControlEditorMenus.cpp` registers their context menu sections with the shared router.
   `EditorSurface` holds every control as a direct child with a stable id and draws the cards behind them.
 - `src/SettingsPanel.*` is the content of the Settings callout:
   the shared `ProcessingSettings` with the Pan law, Phase, and Slope, the shared `InterfaceSettings`,
@@ -82,7 +83,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `DisplayDisclosure.*` is the handle that closes and opens a section,
   and `HistorySeries.h` the bucket ring, binning, and spans of the history graphs, for any number of readings.
   Only ImageControl's editor shows either.
-  `ContextMenu.*` holds the context menu router and item builders, which only ImageControl's editor creates.
+  `ContextMenu.*` holds the context menu router, which each editor creates, and the item builders.
   `ContextMenuRouter` listens on an editor's content and all its children.
   A right click, a Control click on macOS, Shift+F10,
   or the Windows menu key opens the section of the nearest registered element under the pointer
@@ -106,6 +107,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `tests/`: test support that both plugins' suites include,
   `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
   `ThemeTestSupport.h` for a scoped theme and contrast ratios,
+  `ContextMenuTestSupport.h` for reading and choosing menu items,
   and `SnapshotSupport.h` for the snapshot mode of the test executables.
 
 ## Ownership and threads
@@ -338,7 +340,8 @@ and the panel dims the Pan law for a mono output and Slope while it has no effec
   the linear-phase bands, recovery, latency, tail, and mode switches,
   the designed recovery filters against an independent long double evaluation from 44.1 kHz to 192 kHz,
   the scope tap against the output of each layout and phase mode,
-  the band sums and trims against analytical crossover responses, the editor, the meters, the state codecs,
+  the band sums and trims against analytical crossover responses, the editor and its context menus, the meters,
+  the state codecs,
   and the shared A/B, preset, and undo workflows, with RapidCheck properties for linearity, symmetry,
   and state round trips.
 - `MSControlRealtimeTests` runs the callback under RealtimeSanitizer on macOS,
