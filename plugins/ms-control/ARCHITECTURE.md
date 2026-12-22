@@ -78,6 +78,11 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   with how to read and apply it, so every view of a setting offers the same texts and values.
   `Theme.*` holds the dark and light palettes,
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
+- `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.
+  The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
+  `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,
+  listed in `PLUGIN_SHARED_GL_SOURCES` with the shaders embedded by `PluginShaders`,
+  which only ImageControl compiles and links, so MS Control does not link `juce_opengl`.
 - `tests/`: test support that both plugins' suites include,
   `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
   `ThemeTestSupport.h` for a scoped theme and contrast ratios,

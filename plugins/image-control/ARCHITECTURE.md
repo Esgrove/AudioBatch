@@ -27,7 +27,7 @@ This document explains ownership, signal flow, concurrency, and the numerical co
   and its framework, all signed ad hoc by Xcode with JUCE-generated entitlements.
   Its plugin code `Egi3` differs from the AUv2 `Egic`, because hosts cannot tell apart two components with the same codes.
 - `PluginFonts` embeds the Roboto fonts from the repository's shared `assets/` directory for both plugins,
-  and `ImageControlAssets` embeds the GLSL shaders.
+  and `PluginShaders` embeds the GLSL shaders of the shared particle renderer.
 - `ImageControlTests` links the real plugin shared code into a GoogleTest executable.
   `ImageControlBenchmark` measures the processor and display CPU workloads.
   `ImageControlPresetWriter` hosts installed formats to prepare the format-comparison benchmark's chain presets.
@@ -47,15 +47,17 @@ The code is divided by responsibility rather than by plugin format:
   The audio-to-editor SPSC queue, the spatial spectral analysis that it feeds,
   and the stereo position curve are shared in [`../shared/analysis/`](../shared/analysis/SpatialAnalyzer.h).
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
-  [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, display algorithms, and GPU drawing.
+  [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, and display algorithms.
 
 The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or OpenGL.
 `SpatialAnalyzer` knows neither the editor nor the renderer.
 `SpectrogramParticleBuilder` converts analysis into graphics data without a component or graphics context.
-Only `SpectrogramRenderer` implements the OpenGL backend,
-with its render targets and binding restoration in `SpectrogramRendererTargets.*`.
-Its GLSL programs live in `src/ui/shaders/` with stage-specific extensions.
-`ImageControlAssets` embeds those files during the build, so the renderer needs no runtime shader files.
+Only `ParticleRenderer` implements the OpenGL backend,
+with its render targets and binding restoration in `ParticleRendererTargets.*`,
+both in [`../shared/ui/gl/`](../shared/ui/gl/ParticleRenderer.h) with the `Particle` type and `ParticleColours.*`.
+Its GLSL programs live in `../shared/ui/gl/shaders/` with stage-specific extensions.
+`PluginShaders` embeds those files during the build, so the renderer needs no runtime shader files.
+A `ParticleRendererStyle` given at construction holds the solid layer levels and the plot corner radius.
 Shader uniform locations are cached for each linked program and rebuilt with the context.
 Band-response overlay geometry is cached by plot bounds, frequency scale, and ordered crossovers,
 and rebuilt when the sample rate, phase mode, or slope of the response model changes,
@@ -836,7 +838,7 @@ The stereo-position overlay starts at the plot's right edge, leaving the centre-
 
 ### OpenGL passes
 
-[`SpectrogramRenderer`](src/ui/SpectrogramRenderer.h) receives particles from the worker
+[`ParticleRenderer`](../shared/ui/gl/ParticleRenderer.h) receives particles from the worker
 and frame settings from the message thread.
 A mutex protects pending work, never the audio callback.
 Particles accumulate in a bounded queue, and elapsed fade is bounded until the GL thread consumes it.

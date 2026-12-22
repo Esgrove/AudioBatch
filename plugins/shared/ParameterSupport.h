@@ -35,6 +35,8 @@ constexpr auto SLOPE_ID {"slope"};
 constexpr float MIN_FREQUENCY {20.0F};
 /// Highest frequency a frequency parameter can be set to, in Hz.
 constexpr float MAX_FREQUENCY {20'000.0F};
+/// Ratio between the upper and lower frequency bounds on a logarithmic frequency axis.
+constexpr double LOG_FREQUENCY_RATIO {static_cast<double>(MAX_FREQUENCY) / static_cast<double>(MIN_FREQUENCY)};
 /// Hz in one kHz, for formatting frequencies.
 constexpr float HERTZ_PER_KILOHERTZ {1000.0F};
 

@@ -17,9 +17,13 @@
 #include <mutex>
 #include <vector>
 
+namespace esgrove::plugin_shared
+{
+class ParticleRenderer;
+}
+
 namespace esgrove::image_control
 {
-class SpectrogramRenderer;
 namespace test
 {
 struct ImageControlEditorTestAccess;
@@ -54,7 +58,7 @@ struct SpectrogramAnalysisSettings {
 class SpectrogramWorker final : private juce::Thread
 {
 public:
-    SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, SpectrogramRenderer& renderer);
+    SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plugin_shared::ParticleRenderer& renderer);
 
     ~SpectrogramWorker() override;
 
@@ -83,7 +87,7 @@ private:
     /// The processor's analyzer ring, which outlives the worker. The worker is its only consumer.
     plugin_shared::StereoSampleFifo& analyzerFifo;
     /// Receives the particles. Owned by the editor, which stops the worker before it goes away.
-    SpectrogramRenderer& spectrogramRenderer;
+    plugin_shared::ParticleRenderer& spectrogramRenderer;
 
     /// Analyzes the queued audio. Used only on the worker thread.
     plugin_shared::SpatialAnalyzer analyzer {plugin_shared::MULTI_RESOLUTION_TIER_LAYOUTS};

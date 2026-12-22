@@ -18,6 +18,7 @@
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -27,7 +28,6 @@
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
-#include "ui/SpectrogramRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include "ui/StereoHistoryLane.h"
 
@@ -401,17 +401,17 @@ double ImageControlEditor::persistenceSeconds() const
 
 /// Returns what the renderer draws: nothing while the spectrogram is hidden,
 /// the background while rendering is bypassed, and otherwise the particles or their solid layers.
-SpectrogramRenderMode ImageControlEditor::renderMode() const
+plugin_shared::ParticleRenderMode ImageControlEditor::renderMode() const
 {
     if (spectrogramHidden) {
-        return SpectrogramRenderMode::hidden;
+        return plugin_shared::ParticleRenderMode::hidden;
     }
     if (renderingBypassed) {
-        return SpectrogramRenderMode::background;
+        return plugin_shared::ParticleRenderMode::background;
     }
     return booleanSetting(imageControlProcessor.getEditorState(), SOLID_RENDERING_PROPERTY)
-        ? SpectrogramRenderMode::solid
-        : SpectrogramRenderMode::particles;
+        ? plugin_shared::ParticleRenderMode::solid
+        : plugin_shared::ParticleRenderMode::particles;
 }
 
 /// Updates property-derived controls and analysis values only after a live settings edit or host layout restore.
@@ -781,7 +781,7 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const bool plotChanged = lastSubmittedPlot != plotInSurface;
     lastSubmittedPlot = plotInSurface;
     const bool animatingSpectrogram = isShowing() && !spectrogramRenderer.isUnavailable()
-        && (mode == SpectrogramRenderMode::particles || mode == SpectrogramRenderMode::solid);
+        && (mode == plugin_shared::ParticleRenderMode::particles || mode == plugin_shared::ParticleRenderMode::solid);
     if (animatingSpectrogram || modeChanged || plotChanged || renderBenchmark != nullptr) {
         openGLContext.triggerRepaint();
     }

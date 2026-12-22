@@ -1,12 +1,16 @@
-/// Declares the spatial spectrogram's particles and how analyzed bins become them:
-/// the frequency axis scales, the frequency and phase colours, and SpectrogramParticleBuilder.
+/// Declares how analyzed bins become the spatial spectrogram's particles:
+/// the frequency axis scales and SpectrogramParticleBuilder,
+/// which puts frequency across the plot and the stereo position down it.
+/// Re-exports the particle and colour types of the shared renderer.
 /// None of it touches a component or the GPU, so the analysis worker thread can build particles
-/// while the view and the renderer use the same axis definitions.
+/// while the view uses the same axis definitions.
 
 #pragma once
 
 #include "Parameters.h"
 #include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/ui/gl/Particle.h"
+#include "shared/ui/gl/ParticleColours.h"
 
 #include <array>
 #include <cstddef>
@@ -16,6 +20,11 @@
 
 namespace esgrove::image_control
 {
+using plugin_shared::frequencyColour;
+using plugin_shared::LinearColour;
+using plugin_shared::Particle;
+using plugin_shared::phaseColour;
+using plugin_shared::toSrgb;
 
 /// Lowest auto-scale reference of the particle brightness, in tilted dB,
 /// so silence and noise floors are not scaled up to full brightness.
@@ -41,41 +50,6 @@ enum class FrequencyScale : std::uint8_t {
     mel,
 };
 
-/// A colour with float channels from 0 to 1 in linear light, for the additive particle buffer.
-struct LinearColour {
-    float red {0.0F};
-    float green {0.0F};
-    float blue {0.0F};
-};
-
-/// One analyzed bin, ready for the GPU.
-/// The position is in shares of the plot, so it does not depend on the plot size or the display scale,
-/// and the renderer turns it into physical pixels.
-/// The layout is the instance layout of the renderer's particle shader.
-struct SpectrogramParticle {
-    /// Centre on the frequency axis, from 0 at the left edge to 1 at the right edge.
-    float x {0.0F};
-    /// Centre on the position axis, from 0 at the top (full left) to 1 at the bottom (full right).
-    float y {0.0F};
-    /// Horizontal spread that the distance to the neighbouring bins asks for, as a share of the plot width.
-    /// The renderer never draws a particle narrower than its sharp core.
-    float spread {0.0F};
-    /// Red channel of the colour, in linear light, multiplied by the particle's weight.
-    float red {0.0F};
-    /// Green channel of the colour, in linear light, multiplied by the particle's weight.
-    float green {0.0F};
-    /// Blue channel of the colour, in linear light, multiplied by the particle's weight.
-    float blue {0.0F};
-    /// Size of the particle relative to the loudest, which the renderer scales its core and halo by.
-    float size {1.0F};
-    /// How strongly the contrast curve emphasises the particle, from 0 for the faintest to 1 for the strongest,
-    /// which scales the brightness of its halo, so faint particles draw only their sharp cores.
-    float emphasis {1.0F};
-    /// Share of the particle's weight drawn as a wide, dim haze instead of its core and halo, from 0 to 1.
-    /// Content below the display range draws only haze, so faint content stays distinguishable from silence.
-    float haze {0.0F};
-};
-
 /// Reusable storage for one tier at a common analyzer deadline.
 struct PendingSpectralFrame {
     /// Valid display points, retained until all tiers due at the deadline have arrived.
@@ -93,7 +67,7 @@ class SpectrogramParticleBuilder
 public:
     SpectrogramParticleBuilder();
 
-    [[nodiscard]] std::span<const SpectrogramParticle> particles() const noexcept;
+    [[nodiscard]] std::span<const Particle> particles() const noexcept;
     [[nodiscard]] float referenceLevel() const noexcept;
 
     void addFrame(std::span<const plugin_shared::SpectralPoint> points, const plugin_shared::SpectralFrameInfo& frame);
@@ -120,7 +94,7 @@ private:
     std::array<float, plugin_shared::ANALYSIS_TIER_COUNT> tierPeaks {};
 
     /// The particles added since the last clear.
-    std::vector<SpectrogramParticle> collected;
+    std::vector<Particle> collected;
     /// Frequency colour of evenly spaced shares of the logarithmic frequency axis.
     std::vector<LinearColour> frequencyColours;
     /// How new particles are coloured.
@@ -141,9 +115,6 @@ private:
     /// Auto-scale reference: the tilted level in dB that draws the brightest particles.
     float referenceDecibels {MIN_REFERENCE_DB};
 };
-
-[[nodiscard]] LinearColour frequencyColour(float share);
-[[nodiscard]] LinearColour toSrgb(const LinearColour& colour);
 
 [[nodiscard]] double frequencyToShare(double frequency, FrequencyScale scale);
 [[nodiscard]] double shareToFrequency(double share, FrequencyScale scale);

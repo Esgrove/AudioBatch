@@ -387,7 +387,7 @@ These inputs are not a record of listening evaluations.
 
 ## Future work
 
-- Add a Metal backend for `SpectrogramRenderer` on macOS.
+- Add a Metal backend for `ParticleRenderer` on macOS.
   [JUCE Metal rendering on macOS](https://github.com/UVI-Dev/JUCE/tree/metal-renderer)
 - Investigate keeping a soloed quiet band from auto-scaling too bright in the Post spectrogram.
   The reference could also follow the full-band signal, limiting the lift to about 12 dB,
