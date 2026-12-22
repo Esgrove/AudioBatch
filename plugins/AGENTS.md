@@ -138,6 +138,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and `shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file and its seed corpus.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
+  `ms-control/src/scope/` holds the stereo scope's choices, its sample projections, and its gain,
+  without components or OpenGL.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
   `MSControlEditorMenus.cpp` holds the context menu sections of its elements,
   and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections,
@@ -264,7 +266,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
 - RapidCheck, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
   only for the property tests of the versioned state codecs, the minimum-phase filter stability,
-  and the analyzer's noise levels in the unit tests.
+  the stereo scope's projections and gain, and the analyzer's noise levels in the unit tests.
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
   The slow noise level property runs a tenth of the configured cases.
