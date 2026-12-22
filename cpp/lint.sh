@@ -488,6 +488,11 @@ prepare_lint_sources() {
     # MSVC compile commands contain flags like /MP that clang does not use,
     # which would otherwise be reported as errors.
     EXTRA_ARGS=(--extra-arg=-Wno-unused-command-line-argument)
+    if [ "$BASH_PLATFORM" = "windows" ]; then
+        # clang-tidy's cl driver ignores the -std:c++23 that current MSVC toolsets record and falls back to C++14,
+        # so pass the language standard to the Clang frontend directly.
+        EXTRA_ARGS+=(--extra-arg=/clang:-std=c++23)
+    fi
     if [ "$BASH_PLATFORM" = "mac" ] && command -v xcrun > /dev/null 2>&1; then
         SDK=$(xcrun --show-sdk-path 2> /dev/null || true)
         if [ -n "$SDK" ]; then
