@@ -262,7 +262,8 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
 
 /// Both production analyzers produce matching spectral bytes for the same lossless PCM.
 ///
-/// The headers must be identical. The FFT libraries differ, `juce::dsp::FFT` against `realfft`,
+/// The headers must be identical.
+/// The FFTs differ, single precision `juce::dsp::FFT` against double precision `realfft`,
 /// and their last-bit rounding can move a power across a quantization boundary.
 /// That documented exception allows only one intensity step, in at most one cell per thousand and file.
 /// Window, power normalization, mel support, quantization, and reduction are otherwise identical.

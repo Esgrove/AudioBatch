@@ -31,6 +31,10 @@ AudioBatch can be rebuilt against a modified TagLib from its complete source at 
         append_third_party_statement "$output" "SQLite (public domain)" \
             "SQLite is in the public domain. See https://sqlite.org/copyright.html."
     fi
+    # Builds without an installed zlib link the fetched copy through TagLib.
+    if [ -d "$deps/zlib-src" ]; then
+        append_third_party_notice "$output" "zlib for TagLib (Zlib)" "$deps/zlib-src/LICENSE"
+    fi
     append_roboto_font_notices "$output"
 }
 

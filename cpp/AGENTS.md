@@ -301,6 +301,8 @@ Tests:
   `cmake/PatchLibebur128.cmake` turns the gates that `ebur128_init` writes into globals into constants,
   so meters can be created on several threads at once.
 - TagLib, fetched via CMake, for cross-format metadata handling.
+- zlib, resolved via CMake (installed package if present, otherwise fetched at a pinned commit),
+  for the compressed ID3v2 frames that TagLib reads.
 - {fmt}, fetched via CMake, for string formatting (see `src/utils/StringFormat.h`).
 - GoogleTest, fetched via CMake at a pinned commit for the test executables.
 - RapidCheck, fetched via CMake at a pinned commit and linked only into `AudioBatchTests`.
