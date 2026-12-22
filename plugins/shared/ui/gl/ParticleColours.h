@@ -1,6 +1,6 @@
 /// Declares LinearColour and the particle colours:
 /// the frequency colour of a place on the logarithmic frequency axis, the phase colour of a coherence,
-/// and the sRGB encoding for drawing either outside ParticleRenderer.
+/// and the conversions from and to sRGB, for theme colours in the renderer and particle colours outside it.
 /// They need no OpenGL, and any thread can use them.
 
 #pragma once
@@ -16,5 +16,6 @@ struct LinearColour {
 
 [[nodiscard]] LinearColour frequencyColour(float share);
 [[nodiscard]] LinearColour phaseColour(float coherence);
+[[nodiscard]] LinearColour fromSrgb(const LinearColour& colour);
 [[nodiscard]] LinearColour toSrgb(const LinearColour& colour);
 }  // namespace esgrove::plugin_shared

@@ -36,6 +36,10 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
   and `src/dsp/StripControls.*` the control glides both strips share.
   They use no components and no parameter tree, so tests drive them directly.
+- `src/scope/` holds the stereo scope's calculations, without components or OpenGL:
+  its choices, the projections and the gain of its sample displays, the colour of each sample in `ScopeColours.*`,
+  and the Mid/Side history on the shared `HistorySeries` in `ScopeHistory.*`.
+  Each advances per sample on one thread, so no result depends on the block split.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.

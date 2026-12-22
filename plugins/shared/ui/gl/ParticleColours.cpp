@@ -72,7 +72,7 @@ float linearToSrgb(const float value)
 /// Returns the colour of a palette stop in linear light.
 LinearColour linearStopColour(const FrequencyColourStop& stop)
 {
-    return {.red = srgbToLinear(stop.red), .green = srgbToLinear(stop.green), .blue = srgbToLinear(stop.blue)};
+    return fromSrgb({.red = stop.red, .green = stop.green, .blue = stop.blue});
 }
 }  // namespace
 
@@ -120,6 +120,12 @@ LinearColour phaseColour(const float coherence)
         .green = IN_PHASE_COLOUR.green + (ANTI_PHASE_COLOUR.green - IN_PHASE_COLOUR.green) * antiPhaseShare,
         .blue = IN_PHASE_COLOUR.blue + (ANTI_PHASE_COLOUR.blue - IN_PHASE_COLOUR.blue) * antiPhaseShare,
     };
+}
+
+/// Returns a colour with sRGB channels from 0 to 1 in linear light, for drawing a theme colour with the renderer.
+LinearColour fromSrgb(const LinearColour& colour)
+{
+    return {.red = srgbToLinear(colour.red), .green = srgbToLinear(colour.green), .blue = srgbToLinear(colour.blue)};
 }
 
 /// Returns a colour in linear light encoded with the sRGB transfer curve,

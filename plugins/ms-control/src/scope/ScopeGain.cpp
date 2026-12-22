@@ -4,6 +4,7 @@
 
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
+#include "shared/dsp/StereoMoments.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -30,18 +31,12 @@ constexpr double MIN_AUTOMATIC_GAIN {1.0};
 constexpr double MAX_AUTOMATIC_GAIN {31.622'776'601'683'793};
 /// Distance between the fixed gains, in dB.
 constexpr float FIXED_GAIN_STEP {6.0F};
-
-/// Returns the weight of one new sample in an exponential average with the given time constant.
-double sampleWeight(const double sampleRate, const double seconds) noexcept
-{
-    return -std::expm1(-1.0 / (sampleRate * seconds));
-}
 }  // namespace
 
 /// Starts at 0 dB with no signal. The sample rate is that of the points and must be positive.
 ScopeGain::ScopeGain(const double sampleRate) noexcept :
-    attackWeight(sampleWeight(sampleRate, ATTACK_SECONDS)),
-    releaseWeight(sampleWeight(sampleRate, RELEASE_SECONDS))
+    attackWeight(plugin_shared::exponentialSampleWeight(sampleRate, ATTACK_SECONDS)),
+    releaseWeight(plugin_shared::exponentialSampleWeight(sampleRate, RELEASE_SECONDS))
 {
     jassert(sampleRate > 0.0);
 }
