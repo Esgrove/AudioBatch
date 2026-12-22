@@ -87,6 +87,9 @@ jobs:
       # Installing nightly must not change the toolchain of application checks or coverage.
       RUSTUP_TOOLCHAIN: stable
       AUDIOBATCH_RTSAN_TOOLCHAIN: nightly
+      # Bindgen reads the MSVC headers with the runner's Clang,
+      # which is older than the version that the newest MSVC standard library accepts by default.
+      BINDGEN_EXTRA_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
       AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES: ${{ startsWith(matrix.os, 'windows-') && '1' || '0' }}
     steps:
       # The Rust port does not use JUCE, but the test VST3 in test-plugin/ is built with it.
