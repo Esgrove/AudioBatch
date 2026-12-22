@@ -4,13 +4,13 @@
 
 #include "analysis/SpectrogramBuilder.h"
 
+#include "analysis/RealFft.h"
 #include "analysis/SpectrogramData.h"
-
-#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -22,9 +22,8 @@ namespace audiobatch
 {
 namespace
 {
-constexpr int FFT_ORDER {12};
 constexpr int HALF_WINDOW {SpectrogramData::FFT_SIZE / 2};
-constexpr int FREQUENCY_BINS {HALF_WINDOW + 1};
+static_assert(RealFft::SIZE == static_cast<std::size_t>(SpectrogramData::FFT_SIZE));
 constexpr int MAXIMUM_CHANNELS {2};
 constexpr double DECIBEL_STEPS {255.0};
 constexpr double POWER_DECIBEL_FACTOR {10.0};
@@ -67,12 +66,18 @@ const SpectrogramWindow& spectrogramWindow()
     return WINDOW;
 }
 
+/// Rounds one FFT part to single precision, as the Rust application does, or to infinity beyond the float range.
+double roundToFloat(const double value)
+{
+    if (std::abs(value) > static_cast<double>(std::numeric_limits<float>::max())) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return static_cast<double>(static_cast<float>(value));
+}
+
 /// Clips power to the fixed dB profile and rounds to nearest byte, with half-way values rounded upward.
-/// Parity exception: this uses the single precision juce::dsp::FFT,
-/// and the Rust application realfft in double precision.
-/// Their last-bit FFT rounding can move a power across a byte boundary,
-/// so cached grids may differ by one intensity step in at most one cell per thousand.
-/// The Rust shared-cache tests measure that bound against this executable on the shared spectral fixtures.
+/// Both applications transform in double precision,
+/// and the Rust shared-cache tests require equal grids on the shared spectral fixtures.
 std::uint8_t quantizePower(const double power)
 {
     const auto decibels = POWER_DECIBEL_FACTOR * std::log10(std::max(power, MINIMUM_POWER));
@@ -92,19 +97,21 @@ struct SpectrogramBuilderState {
 
     /// Bounded column-major artifact and its actual decoded source geometry.
     SpectrogramData data;
-    /// Reusable FFT plan, private to this decoding worker.
-    juce::dsp::FFT transform {FFT_ORDER};
+    /// Reusable FFT working memory, private to this decoding worker.
+    RealFft fft;
     /// Published immutable artifact retained for idempotent completion.
     std::shared_ptr<const SpectrogramData> result;
 
     /// Fixed source-frame ring storage for the supported mono or stereo channels.
     std::array<std::array<float, SpectrogramData::FFT_SIZE>, MAXIMUM_CHANNELS> pcm {};
     /// Independent channel powers accumulated for the current source window.
-    std::array<double, FREQUENCY_BINS> powers {};
+    std::array<double, RealFft::BINS> powers {};
     /// Per-source-rate mel row supports calculated once for this builder.
     std::array<SpectrogramRowSupport, SpectrogramData::FREQUENCY_ROWS> rowSupports {};
-    /// Fixed input/output work array reused for every channel FFT.
-    std::array<float, static_cast<std::size_t>(SpectrogramData::FFT_SIZE) * 2> scratch {};
+    /// Windowed samples of one channel, reused for every FFT.
+    std::array<double, RealFft::SIZE> windowed {};
+    /// Frequency bins of one channel, reused for every FFT.
+    std::array<std::complex<double>, RealFft::BINS> bins {};
 
     /// Channel-average and window-sum power normalization, constant throughout this stream.
     double inverseWindowPower {0.0};
@@ -168,6 +175,8 @@ void SpectrogramBuilderState::mergePairs()
 /// Measures one source hop center using leading/trailing zero padding and mean independent channel powers.
 /// Interior FFT bins use 4 * magnitudeSquared / windowSumSquared for sinusoid amplitude calibration.
 /// DC and Nyquist use factor 1, since their real sinusoids have no distinct negative-frequency partner.
+/// Windowed samples and FFT values are rounded to single precision like those of the Rust application,
+/// so both share the power arithmetic and reject a spectrum that overflows a float.
 void SpectrogramBuilderState::appendColumn()
 {
     const auto& window = spectrogramWindow().symmetricHann;
@@ -181,24 +190,24 @@ void SpectrogramBuilderState::appendColumn()
     const auto ringStart = static_cast<std::size_t>(firstSource % SpectrogramData::FFT_SIZE);
     const auto leading = std::min(validFrames, static_cast<std::size_t>(SpectrogramData::FFT_SIZE) - ringStart);
     for (int channel = 0; channel < data.channelCount; ++channel) {
-        scratch.fill(0.0f);
+        windowed.fill(0.0);
         const auto& ring = pcm[static_cast<std::size_t>(channel)];
         for (std::size_t index = 0; index < leading; ++index) {
-            scratch[firstFrame + index] = ring[ringStart + index] * window[firstFrame + index];
+            windowed[firstFrame + index] = static_cast<double>(ring[ringStart + index] * window[firstFrame + index]);
         }
         for (std::size_t index = leading; index < validFrames; ++index) {
-            scratch[firstFrame + index] = ring[index - leading] * window[firstFrame + index];
+            windowed[firstFrame + index] = static_cast<double>(ring[index - leading] * window[firstFrame + index]);
         }
-        transform.performRealOnlyForwardTransform(scratch.data(), true);
-        for (int bin = 0; bin < FREQUENCY_BINS; ++bin) {
-            const auto real = static_cast<double>(scratch[2 * static_cast<std::size_t>(bin)]);
-            const auto imaginary = static_cast<double>(scratch[2 * static_cast<std::size_t>(bin) + 1]);
-            const auto factor = bin == 0 || bin == HALF_WINDOW ? 1.0 : 4.0;
-            powers[static_cast<std::size_t>(bin)]
-                += (real * real + imaginary * imaginary) * factor * inverseWindowPower;
+        fft.transform(windowed, bins);
+        for (std::size_t bin = 0; bin < bins.size(); ++bin) {
+            const auto real = roundToFloat(bins[bin].real());
+            const auto imaginary = roundToFloat(bins[bin].imag());
+            const auto factor = bin == 0 || bin == bins.size() - 1 ? 1.0 : 4.0;
+            powers[bin] += (real * real + imaginary * imaginary) * factor * inverseWindowPower;
         }
     }
-    // Finite PCM may overflow a float FFT. Treat that as a missing artifact rather than quantizing NaNs.
+    // Finite PCM may overflow the single precision FFT values.
+    // Treat that as a missing artifact rather than quantizing NaNs.
     if (std::ranges::any_of(powers, [](const auto power) { return !std::isfinite(power); })) {
         valid = false;
         return;

@@ -18,8 +18,6 @@ use rusqlite::types::Value;
 const HELPER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Size of the shared `SPEC` envelope that precedes the intensity grid.
 const SPECTRAL_HEADER_BYTES: usize = 72;
-/// Intensity cells per cell that may differ by one step between the two FFT libraries.
-const FFT_DIFFERENCE_CELLS_PER_ALLOWED: usize = 1000;
 /// Largest relative true peak difference between the applications, about 0.00001 dB and far below audibility.
 ///
 /// The C++ application measures with its libebur128 build and Rust with its own meter.
@@ -260,17 +258,12 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
     );
 }
 
-/// Both production analyzers produce matching spectral bytes for the same lossless PCM.
+/// Both production analyzers produce identical spectral bytes for the same lossless PCM.
 ///
-/// The headers must be identical.
-/// The FFTs differ, single precision `juce::dsp::FFT` against double precision `realfft`,
-/// and their last-bit rounding can move a power across a quantization boundary.
-/// That documented exception allows only one intensity step, in at most one cell per thousand and file.
-/// Window, power normalization, mel support, quantization, and reduction are otherwise identical.
-/// The C++ Release build's floating-point contraction leaves these bytes unchanged,
-/// and this test against that build keeps it from widening the bound.
+/// Both transform in double precision and round the FFT values to single precision,
+/// so the last-bit differences of their transforms stay far below a quantization boundary.
 #[test]
-fn both_implementations_produce_matching_spectra_from_the_same_pcm() {
+fn both_implementations_produce_equal_spectra_from_the_same_pcm() {
     let Some(executable) = cpp_executable() else {
         return;
     };
@@ -309,23 +302,13 @@ fn both_implementations_produce_matching_spectra_from_the_same_pcm() {
             .filter(|(_, (rust, cpp))| rust != cpp)
             .map(|(index, (rust, cpp))| (index, *rust, *cpp))
             .collect();
-        let largest = differing
-            .iter()
-            .map(|(_, rust, cpp)| rust.abs_diff(*cpp))
-            .max()
-            .unwrap_or_default();
-        let allowed_cells = rust_grid.len().div_ceil(FFT_DIFFERENCE_CELLS_PER_ALLOWED);
-        if largest > 1 || differing.len() > allowed_cells {
-            mismatches.push(format!(
-                "{name}: {} cells differ (allowed {allowed_cells}), largest difference {largest}, first at {:?}",
-                differing.len(),
-                differing.first()
-            ));
+        if let Some(first) = differing.first() {
+            mismatches.push(format!("{name}: {} cells differ, first at {first:?}", differing.len()));
         }
     }
     assert!(
         mismatches.is_empty(),
-        "spectral bytes exceed the documented FFT bound:\n{}",
+        "spectral bytes differ between the applications:\n{}",
         mismatches.join("\n")
     );
 }

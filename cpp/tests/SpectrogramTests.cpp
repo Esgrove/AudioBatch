@@ -2,6 +2,7 @@
 /// Covers arbitrary streaming chunks, bounded pairwise merging, EOF padding, and strict portable codec validation.
 
 #include "analysis/AudioAnalysisTypes.h"
+#include "analysis/RealFft.h"
 #include "analysis/SpectrogramBuilder.h"
 #include "analysis/SpectrogramData.h"
 #include "TestSuites.h"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -87,15 +89,44 @@ private:
     void runMergeTests();
     void runStreamingTests();
     void runToneTests();
+    void runTransformTests();
 };
 
 /// Runs focused, device-free checks of the optional analysis artifact.
 void SpectrogramTests::runTest()
 {
+    runTransformTests();
     runToneTests();
     runStreamingTests();
     runMergeTests();
     runCodecTests();
+}
+
+/// Compares the transform with the discrete Fourier sum, evaluated directly at selected bins.
+void SpectrogramTests::runTransformTests()
+{
+    beginTest("The real FFT matches the direct Fourier sum in double precision");
+    std::array<double, RealFft::SIZE> samples {};
+    juce::Random random(20261222);
+    for (auto& sample : samples) {
+        sample = random.nextDouble() * 2.0 - 1.0;
+    }
+    std::array<std::complex<double>, RealFft::BINS> bins {};
+    RealFft fft;
+    // The second pass proves that the reused working memory carries nothing over.
+    for (int pass = 0; pass < 2; ++pass) {
+        fft.transform(samples, bins);
+        for (const auto bin : std::to_array<std::size_t>({0, 1, 2, 3, 511, 1023, 1024, 1025, 1777, 2046, 2047, 2048})) {
+            std::complex<double> expected;
+            for (std::size_t index = 0; index < samples.size(); ++index) {
+                // Reducing the phase index first keeps the angle exact for every sample.
+                const auto phase = static_cast<double>(bin * index % RealFft::SIZE) / RealFft::SIZE;
+                expected += samples[index] * std::polar(1.0, -2.0 * std::numbers::pi * phase);
+            }
+            expectWithinAbsoluteError(bins[bin].real(), expected.real(), 1.0e-10);
+            expectWithinAbsoluteError(bins[bin].imag(), expected.imag(), 1.0e-10);
+        }
+    }
 }
 
 /// Checks physical amplitude, independent mel positions, channel powers, and endpoint calibration.

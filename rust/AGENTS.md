@@ -404,9 +404,8 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Successful measurements are reusable in either direction, while decoder failures are producer-specific.
   Rust waveforms use `rust_waveform_cache`, leaving JUCE waveform columns untouched for compatible unchanged sources.
   Both applications share `spectrogram_cache` and its `SPEC` codec.
-  Grids may differ by one intensity step in at most one cell per thousand,
-  because the C++ FFT is single precision and the Rust one double precision.
-  `crates/core/tests/shared_cache.rs` measures that documented bound
+  Both transform in double precision, and their grids must be equal.
+  `crates/core/tests/shared_cache.rs` checks that
   when `AUDIOBATCH_CPP_TESTS` names the C++ test executable.
   Missing or corrupt waveforms, spectrograms, and Serato cache payloads are artifact misses, not measurement misses.
 - The GUI fills missing native waveforms, spectrograms, and Serato outcomes after initial loading.

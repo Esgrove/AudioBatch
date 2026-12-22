@@ -338,6 +338,9 @@ sequenceDiagram
   The spectrogram uses a 4096-point symmetric Hann STFT with a 1024-frame hop, averages channel powers,
   keeps the maximum power within each of 512 mel rows,
   and merges adjacent time columns in place to stay within 4096 columns.
+  `RealFft` transforms in double precision,
+  because the rounding of the single-precision `juce::dsp::FFT` moved quiet cells
+  across intensity steps differently on each platform and from the Rust application.
   Both artifacts are optional, so their failures never fail the measurement.
   `AnalysisCoordinator` persists them before publishing the lighter record without them.
   For the selected file, `AnalysisCoordinatorPreview.cpp` publishes a throttled `AnalysisPreview` waveform snapshot,
