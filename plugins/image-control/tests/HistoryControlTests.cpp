@@ -488,7 +488,7 @@ TEST(HistoryControls, TeardownClosesLinkedSliderAndSpectrogramGestures)
         view.setSize(1000, 400);
         const juce::Point<float> start {historyX(view, 60.0), view.getPlotBounds().getCentreY()};
         const auto modifiers
-            = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier).withFlags(juce::ModifierKeys::ctrlModifier);
+            = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier).withFlags(juce::ModifierKeys::commandModifier);
         view.mouseDown(historyMouse(view, start, start, modifiers));
         view.mouseDrag(historyMouse(view, start.translated(0.0F, -20.0F), start, modifiers));
         EXPECT_TRUE(history.isEditing());
@@ -842,7 +842,7 @@ TEST(HistoryControls, HostRestoreCancelsStaleSliderAndSpectrogramFrames)
             view.setSize(1000, 400);
             const juce::Point<float> start {historyX(view, 60.0), view.getPlotBounds().getCentreY()};
             const auto modifiers = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)
-                                       .withFlags(juce::ModifierKeys::ctrlModifier);
+                                       .withFlags(juce::ModifierKeys::commandModifier);
             view.mouseDown(historyMouse(view, start, start, modifiers));
             view.mouseDrag(historyMouse(view, start.translated(0.0F, -20.0F), start, modifiers));
             processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));

@@ -7,6 +7,7 @@
 
 #include "Parameters.h"
 #include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
@@ -19,6 +20,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -43,6 +45,13 @@ constexpr int FULL_BAND_PANEL_MIN_HEIGHT {238};
 constexpr int FULL_BAND_HISTORY_MAX_HEIGHT {140};
 /// Smallest height the vertical peak meters take, with their captions and readouts, in pixels.
 constexpr int FULL_BAND_VERTICAL_METERS_MIN_HEIGHT {140};
+/// Number of sliders of the full-band panel: Mid, Side, and Width.
+constexpr std::size_t FULL_BAND_SLIDER_COUNT {3};
+/// Number of peak meters of the full-band panel: Mid and Side of the open panel and of the rail.
+constexpr std::size_t FULL_BAND_METER_COUNT {4};
+/// Number of dB scales of the full-band panel: the open panel's and the rail's.
+constexpr std::size_t FULL_BAND_SCALE_COUNT {2};
+
 /// The full-band inspector: captioned Mid, Side, and Width sliders laid out as in the band strips,
 /// Mid and Side peak meters of the final output on a shared scale,
 /// tall vertical bars around the scale while the height fits them and horizontal bars over it otherwise,
@@ -66,7 +75,14 @@ public:
     FullBandPanel& operator=(const FullBandPanel&) = delete;
     FullBandPanel& operator=(FullBandPanel&&) = delete;
 
+    [[nodiscard]] std::array<ParameterSlider, FULL_BAND_SLIDER_COUNT> getParameterSliders();
+    [[nodiscard]] std::array<std::reference_wrapper<plugin_shared::PeakMeter>, FULL_BAND_METER_COUNT>
+        getPeakMeters() noexcept;
+    [[nodiscard]] std::array<std::reference_wrapper<plugin_shared::PeakMeterScale>, FULL_BAND_SCALE_COUNT>
+        getPeakMeterScales() noexcept;
+    [[nodiscard]] plugin_shared::CorrelationMeter& getCorrelationMeter() noexcept;
     [[nodiscard]] plugin_shared::DisplayDisclosure& getHistoryDisclosure() noexcept;
+    [[nodiscard]] StereoHistoryLane& getHistoryLane() noexcept;
     [[nodiscard]] bool areMetersVertical() const noexcept;
     [[nodiscard]] bool isExpanded() const noexcept;
     [[nodiscard]] bool isHistoryShown() const;

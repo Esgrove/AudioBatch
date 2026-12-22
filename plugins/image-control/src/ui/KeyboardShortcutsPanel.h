@@ -23,7 +23,7 @@ private:
     /// Number of shortcut category headings.
     static constexpr std::size_t GROUP_COUNT {4};
     /// Total number of documented keyboard and pointer shortcuts.
-    static constexpr std::size_t SHORTCUT_COUNT {18};
+    static constexpr std::size_t SHORTCUT_COUNT {19};
 
     /// Content outlives the non-owning viewport, which permits smaller host-constrained windows.
     juce::Component content;

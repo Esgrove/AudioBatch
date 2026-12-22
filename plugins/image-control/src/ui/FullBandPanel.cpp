@@ -4,6 +4,7 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -14,6 +15,7 @@
 #include <initializer_list>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -210,15 +212,18 @@ FullBandPanel::FullBandPanel(
     widthAttachment
         = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_WIDTH_ID, widthSlider, history);
 
+    meterScale.setComponentID("full-band-peak-scale");
+    railScale.setComponentID("full-band-rail-peak-scale");
+    // The scales take presses for their context menu. They go behind the meters, so they cover none of them.
+    for (auto* scale : {&meterScale, &railScale}) {
+        scale->setInterceptsMouseClicks(true, false);
+        addChildComponent(*scale);
+    }
     for (auto* meter : {&midMeter, &sideMeter, &railMidMeter, &railSideMeter}) {
         addChildComponent(*meter);
     }
     railMidMeter.setTitle("Full band Mid peak, collapsed");
     railSideMeter.setTitle("Full band Side peak, collapsed");
-    meterScale.setComponentID("full-band-peak-scale");
-    railScale.setComponentID("full-band-rail-peak-scale");
-    addChildComponent(meterScale);
-    addChildComponent(railScale);
     addChildComponent(correlationMeter);
     addChildComponent(historyLane);
     historyDisclosure.setComponentID("full-band-history-disclosure");
@@ -238,6 +243,42 @@ FullBandPanel::~FullBandPanel()
     midAttachment.reset();
     sideAttachment.reset();
     widthAttachment.reset();
+}
+
+/// Returns the sliders of the open panel with their parameters.
+std::array<ParameterSlider, FULL_BAND_SLIDER_COUNT> FullBandPanel::getParameterSliders()
+{
+    return std::array {
+        ParameterSlider {.slider = midSlider, .parameterId = FULL_MID_ID},
+        ParameterSlider {.slider = sideSlider, .parameterId = FULL_SIDE_ID},
+        ParameterSlider {.slider = widthSlider, .parameterId = FULL_WIDTH_ID},
+    };
+}
+
+/// Returns the peak meters of the open panel and the rail, which show the same two signals.
+std::array<std::reference_wrapper<plugin_shared::PeakMeter>, FULL_BAND_METER_COUNT> FullBandPanel::
+    getPeakMeters() noexcept
+{
+    return {midMeter, sideMeter, railMidMeter, railSideMeter};
+}
+
+/// Returns the dB scales of the open panel and the rail.
+std::array<std::reference_wrapper<plugin_shared::PeakMeterScale>, FULL_BAND_SCALE_COUNT> FullBandPanel::
+    getPeakMeterScales() noexcept
+{
+    return {meterScale, railScale};
+}
+
+/// Returns the correlation meter of the open panel.
+plugin_shared::CorrelationMeter& FullBandPanel::getCorrelationMeter() noexcept
+{
+    return correlationMeter;
+}
+
+/// Returns the history lane of the open panel.
+StereoHistoryLane& FullBandPanel::getHistoryLane() noexcept
+{
+    return historyLane;
 }
 
 /// Returns the handle that hides or restores the history lane,

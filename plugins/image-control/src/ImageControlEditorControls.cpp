@@ -186,6 +186,12 @@ bool ImageControlEditor::keyPressed(const juce::KeyPress& key, juce::Component* 
     return spectrogram.keyPressed(key);
 }
 
+/// Opens the context menu on the release of the Windows menu key, which JUCE reports only as a key state change.
+bool ImageControlEditor::keyStateChanged(const bool isKeyDown)
+{
+    return contextMenus.keyStateChanged(isKeyDown, juce::Component::getCurrentlyFocusedComponent());
+}
+
 /// Routes local editing and display shortcuts without taking text-editor commands or unrelated host shortcuts.
 bool ImageControlEditor::keyPressed(const juce::KeyPress& key)
 {
@@ -214,6 +220,9 @@ bool ImageControlEditor::keyPressed(const juce::KeyPress& key)
     }
     if (textEditing) {
         return false;
+    }
+    if (contextMenus.keyPressed(key, juce::Component::getCurrentlyFocusedComponent())) {
+        return true;
     }
     const bool commandOnly = modifiers.isCommandDown() && !modifiers.isAltDown() && !modifiers.isShiftDown();
     if (commandOnly && letter == ',') {

@@ -6,10 +6,12 @@
 /// and four band strips below it,
 /// and a divider between them resizes the two.
 /// The full-band panel, or its collapsed rail, runs down the right side below the header and the toolbar.
+/// Context menus offer each element's own settings.
 
 #pragma once
 
 #include "Parameters.h"
+#include "shared/ui/ContextMenu.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/DesktopOverlay.h"
 #include "shared/ui/DisplayDisclosure.h"
@@ -36,6 +38,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -48,6 +51,7 @@ struct ImageControlEditorBenchmarkAccess;
 }
 namespace test
 {
+struct EditorContextMenuTestAccess;
 struct ImageControlEditorTestAccess;
 struct MeterDisplayTestAccess;
 }  // namespace test
@@ -91,12 +95,14 @@ public:
     void setEditorScale(int percent);
 
     bool keyPressed(const juce::KeyPress& key) override;
+    bool keyStateChanged(bool isKeyDown) override;
     void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
     friend struct benchmark::ImageControlEditorBenchmarkAccess;
+    friend struct test::EditorContextMenuTestAccess;
     friend struct test::ImageControlEditorTestAccess;
     friend struct test::MeterDisplayTestAccess;
 
@@ -118,6 +124,7 @@ private:
     void applyLayoutSettings();
     void applySpectrogramHidden(bool hidden);
     void applyViewSettings();
+    void configureContextMenus();
     void configureHeaderIcons();
     void layoutBandControlsDisclosure();
     void layoutContent();
@@ -128,8 +135,10 @@ private:
     void openSettings();
     void placeSpectrogramDisclosure(juce::Rectangle<int> boundsInContent);
     void refreshDisplay(double timestamp);
+    void resetBandSectionHeight();
     void restoreSavedLayout();
     void setAnalyzeOutput(bool output);
+    void setBandSectionHeight(int height);
     void setContentLimits(int minimumWidth, int minimumHeight, int maximumWidth, int maximumHeight);
     void setContentSize(int width, int height);
     void setKeyboardRouting(bool enabled);
@@ -143,6 +152,8 @@ private:
     void updateSpectrogramMonitoring();
 
     bool keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) override;
+    /// The key listener's overload stays visible beside the editor's own key state handler.
+    using juce::KeyListener::keyStateChanged;
 
     void componentMovedOrResized(bool wasMoved, bool wasResized) override;
     void componentPeerChanged() override;
@@ -329,6 +340,13 @@ private:
 
     /// The tooltip bubble, kept above the other components, or in its own window above them.
     plugin_shared::TooltipOverlay tooltips;
+
+    /// Shows each context menu. Tests replace it to read the menu instead.
+    plugin_shared::ContextMenuPresenter menuPresenter {plugin_shared::showContextMenu};
+    /// Returns whether the Windows menu key is held. Tests replace it, since they have no keyboard.
+    std::function<bool()> menuKeyState {plugin_shared::isMenuKeyDown};
+    /// Opens the context menus. Declared after every element with a section, so it is destroyed before them.
+    plugin_shared::ContextMenuRouter contextMenus;
 
     /// Calls refreshDisplay on every display refresh while the editor is on screen.
     /// Declared last, so it is created after and destroyed before everything its callback uses.
