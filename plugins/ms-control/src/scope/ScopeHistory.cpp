@@ -1,7 +1,9 @@
-/// Implements the bucket measurements and the clock of the stereo scope's Mid/Side history.
+/// Implements the bucket measurements and the clock of the stereo scope's Mid/Side history,
+/// and the spectral centre frequency.
 
 #include "scope/ScopeHistory.h"
 
+#include "shared/analysis/SpatialAnalyzer.h"
 #include "shared/dsp/StereoMoments.h"
 #include "shared/ui/HistorySeries.h"
 
@@ -10,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <span>
 
 namespace esgrove::ms_control
 {
@@ -29,6 +32,24 @@ std::optional<float> peakDecibels(const double peak) noexcept
     return std::nullopt;
 }
 }  // namespace
+
+/// Returns the centre of an analyzed frame's spectrum, in Hz:
+/// the power-weighted mean of the logarithm of the bin frequencies, so each octave counts alike.
+/// A frame without bins, as in silence, has none.
+std::optional<float> spectralCentreFrequency(const std::span<const plugin_shared::SpectralPoint> points) noexcept
+{
+    double power {0.0};
+    double weightedLogarithm {0.0};
+    for (const auto& point : points) {
+        const auto level = static_cast<double>(point.level);
+        power += level;
+        weightedLogarithm += level * std::log(static_cast<double>(point.frequency));
+    }
+    if (power > 0.0) {
+        return static_cast<float>(std::exp(weightedLogarithm / power));
+    }
+    return std::nullopt;
+}
 
 /// Starts empty at time zero. The sample rate is that of the samples and must be positive.
 ScopeHistory::ScopeHistory(const double sampleRate) noexcept :

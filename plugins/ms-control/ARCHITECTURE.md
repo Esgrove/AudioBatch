@@ -43,6 +43,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ScopeParticles.*` turns samples into the shared renderer's particles of the sample displays,
   inside a viewport of the plot, with weights that follow audio time.
   One block draws a limited number of particles, so only a block above the limit draws a subset of its samples.
+  `ScopeSpectralParticles.*` turns one frame of the shared `SpatialAnalyzer` into the particles of Polar level
+  and Position histogram, which keep no state between frames, so several viewports can share one analysis.
+  The history's spectral centre frequency comes from the same frames.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.

@@ -48,11 +48,7 @@ std::array<LinearColour, SCOPE_BAND_COUNT> buildBandColours()
     std::array<LinearColour, SCOPE_BAND_COUNT> result;
     LinearColour sum;
     for (std::size_t band = 0; band < SCOPE_BAND_COUNT; ++band) {
-        // The share of the logarithmic frequency axis that the frequency has.
-        const double share
-            = std::log(BAND_COLOUR_FREQUENCIES.at(band) / static_cast<double>(plugin_shared::MIN_FREQUENCY))
-            / std::log(plugin_shared::LOG_FREQUENCY_RATIO);
-        const LinearColour colour = plugin_shared::frequencyColour(static_cast<float>(share));
+        const LinearColour colour = scopeFrequencyColour(BAND_COLOUR_FREQUENCIES.at(band));
         result.at(band) = colour;
         sum.red += colour.red;
         sum.green += colour.green;
@@ -65,19 +61,27 @@ std::array<LinearColour, SCOPE_BAND_COUNT> buildBandColours()
     }
     return result;
 }
+}  // namespace
 
-/// Returns the level colour of a sample from the louder channel:
-/// brighter and from blue towards green as the level rises in dB, and the active theme's alert colour near full scale.
-LinearColour levelColour(const float left, const float right)
+/// Returns the palette colour, in linear light, of a frequency's place on the logarithmic frequency axis.
+LinearColour scopeFrequencyColour(const double frequency)
 {
-    const float level = std::max(std::abs(left), std::abs(right));
-    if (level >= juce::Decibels::decibelsToGain(ALERT_DECIBELS)) {
+    const double share = std::log(frequency / static_cast<double>(plugin_shared::MIN_FREQUENCY))
+        / std::log(plugin_shared::LOG_FREQUENCY_RATIO);
+    return plugin_shared::frequencyColour(static_cast<float>(share));
+}
+
+/// Returns the level colour of a linear amplitude:
+/// brighter and from blue towards green as the level rises in dB, and the active theme's alert colour near full scale.
+LinearColour scopeLevelColour(const float amplitude)
+{
+    if (amplitude >= juce::Decibels::decibelsToGain(ALERT_DECIBELS)) {
         const juce::Colour alert(plugin_shared::activePalette().alert);
         return plugin_shared::fromSrgb(
             {.red = alert.getFloatRed(), .green = alert.getFloatGreen(), .blue = alert.getFloatBlue()}
         );
     }
-    const float decibels = juce::Decibels::gainToDecibels(level, QUIET_DECIBELS);
+    const float decibels = juce::Decibels::gainToDecibels(amplitude, QUIET_DECIBELS);
     const float share = (decibels - QUIET_DECIBELS) / (ALERT_DECIBELS - QUIET_DECIBELS);
     return {
         .red = QUIET_COLOUR.red + (LOUD_COLOUR.red - QUIET_COLOUR.red) * share,
@@ -85,7 +89,6 @@ LinearColour levelColour(const float left, const float right)
         .blue = QUIET_COLOUR.blue + (LOUD_COLOUR.blue - QUIET_COLOUR.blue) * share,
     };
 }
-}  // namespace
 
 /// Starts with the level colours and no signal. The sample rate is that of the samples and must be positive.
 ScopeColouring::ScopeColouring(const double sampleRate) :
@@ -109,7 +112,12 @@ std::span<const ColouredSample> ScopeColouring::process(const float left, const 
     }
     switch (colours) {
         case ScopeColours::level:
-            samples[0] = {.colour = levelColour(left, right), .left = left, .right = right};
+            // The louder channel sets the level.
+            samples[0] = {
+                .colour = scopeLevelColour(std::max(std::abs(left), std::abs(right))),
+                .left = left,
+                .right = right,
+            };
             break;
         case ScopeColours::frequency: {
             const auto leftBands = leftSplitter.process(static_cast<double>(left), splitCoefficients);

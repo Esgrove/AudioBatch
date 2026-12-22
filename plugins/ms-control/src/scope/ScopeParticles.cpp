@@ -41,6 +41,24 @@ std::size_t connectedCount(const ColouredSample& from, const ColouredSample& nex
 }
 }  // namespace
 
+/// Centres a display's own rectangle in the viewport at the largest size that fits:
+/// a square around the origin for Lissajous, and for the polar displays a half disc twice as wide as high,
+/// whose origin is at the middle of its bottom edge.
+ScopeFit fitScopeDisplay(const ScopeViewport& viewport, const ScopeDisplay display) noexcept
+{
+    const bool halfDisc = display != ScopeDisplay::lissajous;
+    // Lengths are in shares of the plot height until the horizontal ones are divided by the plot aspect.
+    const auto aspect = static_cast<double>(viewport.plotAspect);
+    const double width = static_cast<double>(viewport.width) * aspect;
+    const auto height = static_cast<double>(viewport.height);
+    const double radius = halfDisc ? std::min(width * 0.5, height) : std::min(width, height) * 0.5;
+    return {
+        .originX = static_cast<float>(static_cast<double>(viewport.x) + width / aspect * 0.5),
+        .originY = static_cast<float>(static_cast<double>(viewport.y) + height * 0.5 + (halfDisc ? radius * 0.5 : 0.0)),
+        .radius = radius,
+    };
+}
+
 /// Starts with the level colours and no signal. The sample rate is that of the samples and must be positive.
 ScopeParticleBuilder::ScopeParticleBuilder(const double sampleRate) :
     colouring(sampleRate),
@@ -106,7 +124,7 @@ void ScopeParticleBuilder::setColours(const ScopeColours newColours) noexcept
 
 /// Appends the particles of one segment, which share the weight of its sample.
 /// The display's own rectangle, square for Lissajous and twice as wide as high for Polar sample,
-/// is centred in the viewport at the largest size that fits.
+/// sits in the viewport as `fitScopeDisplay` places it.
 /// Each particle projects its own place between the two samples,
 /// so the Polar sample trace folds at the bottom edge instead of crossing the half disc.
 /// Particles whose centre lies outside the viewport are dropped.
@@ -118,15 +136,9 @@ void ScopeParticleBuilder::appendParticles(
 {
     const ScopeViewport& viewport = drawing.viewport;
     const bool polar = drawing.display == ScopeDisplay::polarSample;
-    // Lengths are in shares of the plot height until the horizontal ones are divided by the plot aspect.
     const auto aspect = static_cast<double>(viewport.plotAspect);
-    const double width = static_cast<double>(viewport.width) * aspect;
-    const auto height = static_cast<double>(viewport.height);
-    const double radius = polar ? std::min(width * 0.5, height) : std::min(width, height) * 0.5;
-    const double scale = radius / static_cast<double>(SCOPE_PLOT_RADIUS) * static_cast<double>(drawing.gain);
-    const auto originX = static_cast<float>(static_cast<double>(viewport.x) + width / aspect * 0.5);
-    const auto originY
-        = static_cast<float>(static_cast<double>(viewport.y) + height * 0.5 + (polar ? radius * 0.5 : 0.0));
+    const ScopeFit fit = fitScopeDisplay(viewport, drawing.display);
+    const double scale = fit.radius / static_cast<double>(SCOPE_PLOT_RADIUS) * static_cast<double>(drawing.gain);
 
     const double share = weight / static_cast<double>(segment.particleCount);
     const auto particleWeight = static_cast<float>(share);
@@ -139,8 +151,8 @@ void ScopeParticleBuilder::appendParticles(
             continue;
         }
         // Adding in float keeps a sample that reaches the edge of the display on the edge instead of just outside it.
-        const float x = originX + static_cast<float>(static_cast<double>(point->x) * scale / aspect);
-        const float y = originY - static_cast<float>(static_cast<double>(point->y) * scale);
+        const float x = fit.originX + static_cast<float>(static_cast<double>(point->x) * scale / aspect);
+        const float y = fit.originY - static_cast<float>(static_cast<double>(point->y) * scale);
         // Written so that a NaN coordinate is outside.
         const bool inside = x >= viewport.x && x <= viewport.x + viewport.width && y >= viewport.y
             && y <= viewport.y + viewport.height;
