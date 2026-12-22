@@ -78,6 +78,19 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   with how to read and apply it, so every view of a setting offers the same texts and values.
   `Theme.*` holds the dark and light palettes,
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
+  `ContextMenu.*` holds the context menu router and item builders, which neither editor creates yet.
+  `ContextMenuRouter` listens on an editor's content and all its children.
+  A right click, a Control click on macOS, Shift+F10,
+  or the Windows menu key opens the section of the nearest registered element under the pointer
+  or with the keyboard focus, then Theme, Editor scale, and Settings.
+  A text editor keeps its own menu.
+  A button under a menu press is not clicked.
+  The editor forwards its key presses and key state changes,
+  because JUCE's Windows peer reports the menu key only as a key state change.
+  `ContextMenuBuilder` adds parameter items, each one undo step with a host gesture,
+  editor setting items outside the history, actions, and the host's own items for a parameter.
+  Menus run asynchronously, so every item does nothing once its editor or element is destroyed.
+  The function that shows a menu is injected, so tests inspect menus without a window.
 - `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
   `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,
