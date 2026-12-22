@@ -612,16 +612,23 @@ class CliIntegration(unittest.TestCase):
                 assert json.loads(csv_rows[0]["dcOffsets"]) == cached["dcOffsets"]
 
     def test_machine_output_writes_serde_json_text_and_m4a_name(self) -> None:
-        """Both CLIs write the JSON and CSV text of serde_json, including exponent numbers and the M4A format name."""
-        split = self.copy_fixture("stereo_split_44100_16.wav")
-        aac = self.copy_fixture("sine_stereo_44100_aac.m4a")
-        output = self.invoke("--output", "json", split, aac).stdout
+        """
+        Both CLIs write the JSON and CSV text of serde_json, including exponent numbers and the M4A format name.
+
+        The C++ application reads AAC through Core Audio, so it has no M4A support on Windows.
+        """
+        sources = [self.copy_fixture("stereo_split_44100_16.wav")]
+        reads_aac = os.name != "nt" or self.executable.name.startswith("audiobatch-rs")
+        if reads_aac:
+            sources.append(self.copy_fixture("sine_stereo_44100_aac.m4a"))
+        output = self.invoke("--output", "json", *sources).stdout
         records = json.loads(output)
         assert output == serde_json_text(records) + "\n"
         assert any("e-" in serde_number(record["stereoCorrelation"]) for record in records), output
         by_name = {record["name"]: record for record in records}
-        assert by_name[aac.name]["format"] == "M4A file"
-        rows = list(csv.DictReader(io.StringIO(self.invoke("--output", "csv", split, aac).stdout)))
+        if reads_aac:
+            assert by_name["sine_stereo_44100_aac.m4a"]["format"] == "M4A file"
+        rows = list(csv.DictReader(io.StringIO(self.invoke("--output", "csv", *sources).stdout)))
         for row in rows:
             record = by_name[row["name"]]
             for field in ("durationSeconds", "peakDbfs", "truePeakDbtp", "stereoCorrelation"):
