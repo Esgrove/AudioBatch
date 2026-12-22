@@ -203,7 +203,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   and `format.yml` runs it with `--check`.
   Both applications share the bounded `spectrogram_cache` table and its `SPEC` codec.
   Their grids may differ by one intensity step in at most one cell per thousand,
-  because `juce::dsp::FFT` and `realfft` round their last bits differently.
+  because `juce::dsp::FFT` rounds in single precision and the Rust `realfft` transform runs in double precision.
   The Rust shared-cache tests measure that documented exception against the C++ test executable.
 - `fixtures/limiter_model.py` fits the empirical limiter model of the gain-adjusted integrated loudness estimate.
   Its observations come from the Rust `limiter_probe` example, and `fixtures/README.md` describes both.
