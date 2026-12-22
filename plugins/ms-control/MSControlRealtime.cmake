@@ -16,9 +16,11 @@ foreach(
         neutral
         active
         transitions
+        scope
         linear-neutral
         linear-active
         linear-transitions
+        linear-scope
 )
     foreach(layout IN ITEMS mono stereo mono-to-stereo)
         set(case_name "direct-${kind}-${layout}")

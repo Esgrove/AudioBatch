@@ -1,12 +1,14 @@
 /// Exercises MS Control's real-time callback in an isolated, startup-linked RealtimeSanitizer executable.
 /// Each process runs one scenario in minimum-phase or linear-phase mode:
 /// neutral or active processing of one bus layout, or the transitions between band counts, recovery states,
-/// Listen choices, the utility toggles, Bypass, crossover frequencies, slopes, and phase modes.
+/// Listen choices, the utility toggles, Bypass, crossover frequencies, slopes, and phase modes,
+/// or the stereo scope tap with a drained and a full queue.
 /// The active scenarios run every band count with recovery engaged and released.
 /// Preparation, parameter changes, assertions, and thread lifecycle stay outside the marked region.
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include <fmt/base.h>
 #include <mach-o/dyld.h>
@@ -26,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if !__has_feature(realtime_sanitizer)
 #error "MSControlRealtimeTests must be compiled and linked with -fsanitize=realtime"
@@ -166,6 +169,40 @@ void directPhase(
     }
 }
 
+/// Runs the callback over every band count with recovery engaged and released.
+void activePhases(MSControlProcessor& processor, juce::AudioBuffer<float>& storage, const int inputChannels)
+{
+    for (const bool recovery : {true, false}) {
+        activate(processor, recovery);
+        for (std::size_t bands = MIN_BANDS; bands <= MAX_BANDS; ++bands) {
+            setBandCount(processor, bands);
+            directPhase(processor, storage, inputChannels);
+        }
+    }
+}
+
+/// Runs the active callback with the scope tap into a drained queue, into a queue that fills up,
+/// and after draining it again. Only stereo output reaches the queue.
+/// Popping stays outside the marked region.
+void scopePhases(MSControlProcessor& processor, juce::AudioBuffer<float>& storage, const int inputChannels)
+{
+    std::vector<float> left(plugin_shared::ANALYZER_FIFO_FRAMES);
+    std::vector<float> right(plugin_shared::ANALYZER_FIFO_FRAMES);
+    const bool stereo = storage.getNumChannels() > 1;
+    auto& fifo = processor.getScopeFifo();
+    activate(processor, true);
+    directPhase(processor, storage, inputChannels);
+    fifo.pop(left, right);
+    for (int samples = 0; samples < plugin_shared::ANALYZER_FIFO_FRAMES; samples += PHASE_SAMPLES) {
+        directPhase(processor, storage, inputChannels);
+    }
+    // The ring keeps one slot free to tell a full queue from an empty one.
+    const int fullFrames = stereo ? plugin_shared::ANALYZER_FIFO_FRAMES - 1 : 0;
+    require(fifo.pop(left, right) == fullFrames, "Scope queue did not fill up as expected");
+    directPhase(processor, storage, inputChannels);
+    require((fifo.pop(left, right) > 0) == stereo, "Scope queue did not resume as expected");
+}
+
 /// Returns the layout a scenario name ends with.
 Layout layoutOf(const std::string_view scenario)
 {
@@ -176,7 +213,8 @@ Layout layoutOf(const std::string_view scenario)
 }
 
 /// Exercises one layout's callback in one phase mode, neutral, active over every band count and recovery state,
-/// or through every transition, with the output meters enabled as an open editor enables them.
+/// or through every transition, with the output meters enabled as an open editor enables them,
+/// or active with the scope tap enabled as an open scope enables it.
 void runDirect(const std::string_view scenario)
 {
     const auto layout = layoutOf(scenario);
@@ -184,6 +222,7 @@ void runDirect(const std::string_view scenario)
     const auto kind = linear ? scenario.substr(LINEAR_PREFIX.size()) : scenario.substr(DIRECT_PREFIX.size());
     const bool active = kind.starts_with("active");
     const bool transitions = kind.starts_with("transitions");
+    const bool scope = kind.starts_with("scope");
     const auto input = layout == Layout::stereo ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono();
     const auto output = layout == Layout::mono ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
     MSControlProcessor processor;
@@ -196,19 +235,17 @@ void runDirect(const std::string_view scenario)
     const auto otherMode = linear ? plugin_shared::PhaseMode::minimum : plugin_shared::PhaseMode::linear;
     setPlain(processor, PHASE_ID, static_cast<float>(ownMode));
     processor.setMeteringEnabled(active || transitions);
+    processor.setScopeTapEnabled(scope);
     processor.prepareToPlay(SAMPLE_RATE, BLOCK_SIZES.back());
     const int inputChannels = input.size();
     juce::AudioBuffer<float> storage(output.size(), BLOCK_SIZES.back());
     onFreshThread([&] {
         directPhase(processor, storage, inputChannels);
         if (active) {
-            for (const bool recovery : {true, false}) {
-                activate(processor, recovery);
-                for (std::size_t bands = MIN_BANDS; bands <= MAX_BANDS; ++bands) {
-                    setBandCount(processor, bands);
-                    directPhase(processor, storage, inputChannels);
-                }
-            }
+            activePhases(processor, storage, inputChannels);
+        }
+        if (scope) {
+            scopePhases(processor, storage, inputChannels);
         }
         if (transitions) {
             activate(processor, true);
@@ -274,13 +311,15 @@ void checkSingleRuntime()
 /// Returns whether a scenario name is one of the direct processing scenarios.
 bool isDirectScenario(const std::string_view scenario)
 {
-    constexpr std::array<std::string_view, 6> kinds {
+    constexpr std::array<std::string_view, 8> kinds {
         "direct-neutral-",
         "direct-active-",
         "direct-transitions-",
+        "direct-scope-",
         "direct-linear-neutral-",
         "direct-linear-active-",
         "direct-linear-transitions-",
+        "direct-linear-scope-",
     };
     constexpr std::array<std::string_view, 3> layouts {"mono", "stereo", "mono-to-stereo"};
     for (const auto kind : kinds) {

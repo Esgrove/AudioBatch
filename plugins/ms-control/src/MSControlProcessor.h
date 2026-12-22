@@ -7,6 +7,7 @@
 #include "dsp/LinearPhaseStrip.h"
 #include "dsp/MidSideStrip.h"
 #include "Parameters.h"
+#include "shared/analysis/StereoSampleFifo.h"
 #include "shared/dsp/PhaseSwitch.h"
 #include "shared/dsp/StereoMoments.h"
 #include "shared/state/EditableProcessor.h"
@@ -48,7 +49,9 @@ public:
     [[nodiscard]] const juce::String getName() const override;
     [[nodiscard]] const juce::String getProgramName(int index) override;
     [[nodiscard]] OutputMeters takeOutputMeters() noexcept;
+    [[nodiscard]] plugin_shared::StereoSampleFifo& getScopeFifo() noexcept;
     void setMeteringEnabled(bool enabled) noexcept;
+    void setScopeTapEnabled(bool enabled) noexcept;
 
     [[nodiscard]] juce::AudioProcessorParameter* getBypassParameter() const override;
 
@@ -83,6 +86,7 @@ private:
 
     void meterOutput(const juce::AudioBuffer<float>& buffer) noexcept;
     void process(juce::AudioBuffer<float>& buffer, bool bypassed) noexcept;
+    void pushToScope(const juce::AudioBuffer<float>& buffer, plugin_shared::AnalyzerEpoch epoch) noexcept;
     void switchPath() noexcept;
 
     /// The minimum-phase Mid/Side processing, owned by the audio thread once prepared.
@@ -152,6 +156,11 @@ private:
     std::atomic<float> outputCorrelation {std::numeric_limits<float>::quiet_NaN()};
     /// Latest output Side to Mid width, published by the audio thread.
     std::atomic<float> outputWidth {std::numeric_limits<float>::quiet_NaN()};
+
+    /// The final stereo output for the stereo scope, filled by the audio thread and drained by the message thread.
+    plugin_shared::StereoSampleFifo scopeFifo;
+    /// Whether a stereo scope reads the output. Independent of the meters and never serialized.
+    std::atomic<bool> scopeTapEnabled {false};
 
     /// Channels of the main input bus, 1 for the mono layouts, set when the processor is prepared.
     int inputChannels {2};

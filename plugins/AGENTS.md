@@ -457,8 +457,8 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
   It checks detector controls, clean direct-processing cases,
   and the exact build-tree VST3 with its known JUCE host and wrapper findings as explicit `BLOCKED` audits.
   It also builds `MSControlRealtimeTests`, whose clean cases cover each layout neutral,
-  active over every band count with recovery engaged and released, and through every transition,
-  in both phase modes.
+  active over every band count with recovery engaged and released, through every transition,
+  and with the scope tap into a drained and a full queue, in both phase modes.
   Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
 - `./sanitize.sh --fuzz` builds `SoundStateFuzzer`, `MSControlStateFuzzer`,

@@ -17,7 +17,7 @@ and the sources of `../shared/`.
 and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - `src/MSControlProcessor.*` owns the host-facing lifecycle, the bus layouts, the parameter reads,
-  the processing callback, and the output meters.
+  the processing callback, the output meters, and the stereo scope tap.
   It derives from `plugin_shared::EditableProcessor`,
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
 - `src/MSControlEditor.*` composes the header, the toolbar, the cards of controls, the band rows, and the meters,
@@ -53,6 +53,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `MULTI_RESOLUTION_TIER_LAYOUTS` are the six tiers of ImageControl's spectrogram,
   and `SINGLE_TIER_LAYOUTS` is one 8192-sample window over all frequencies, for displays with less time to analyze.
   Only ImageControl's worker runs the analyzer.
+  MS Control's processor owns a queue for its stereo scope, which its editor does not show yet.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
   `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,
@@ -105,10 +106,14 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 - The host's audio thread calls `processBlock`.
   Each block reads every raw parameter value once into `StripTargets`,
-  hands them to the strip, processes the buffer in place, and updates the output meters while an editor shows them.
+  hands them to the strip, processes the buffer in place, updates the output meters while an editor shows them,
+  and pushes stereo output to the scope queue while its tap is enabled.
   It never allocates, locks, or logs.
 - The message thread owns the editor, the live editor `ValueTree`, the history, and the preset menu.
   The editor reads the meters each frame through a `VBlankAttachment` and starts and stops metering with its lifetime.
+- The scope queue has one producer, the audio thread, and one consumer, the message thread.
+  `setScopeTapEnabled` turns the tap on and off from the message thread,
+  and `getScopeFifo` gives the reader the queue with its sample rate and current epoch.
 - Host state save and restore run on host threads with detached snapshots, as in ImageControl,
   through `EditableProcessor`.
 
@@ -279,6 +284,16 @@ Metering runs only while an editor is open, and starting it clears the moments,
 so a reopened editor shows no stale reading.
 Mono output has no Side, correlation, or width, so those readings are NaN and the editor dims their meters.
 
+The stereo scope tap sits beside the meters and pushes the final output into a `StereoSampleFifo`, bit for bit,
+after Listen, Delta, Output, Mono, Bypass, and the phase fades, so it carries what the host gets.
+It has its own atomic flag, independent of metering, off by default and never saved.
+While it is off, a block only reads the flag and the queue's epoch.
+Enabling it starts a new epoch, and `prepareToPlay` publishes the sample rate, which starts one when the rate changes.
+Each block captures the epoch before processing, so the queue rejects a block that was in progress at the change,
+and the reader discards queued frames of an earlier epoch.
+Frames that do not fit are dropped, and the output never depends on the tap.
+Mono output has no Side, so it is not queued.
+
 ## Saved state and editing
 
 `EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
@@ -316,11 +331,13 @@ and the panel dims the Pan law for a mono output and Slope while it has no effec
   the bit-exact neutral output of every layout in both phase modes, block-split and offline independence,
   the linear-phase bands, recovery, latency, tail, and mode switches,
   the designed recovery filters against an independent long double evaluation from 44.1 kHz to 192 kHz,
+  the scope tap against the output of each layout and phase mode,
   the band sums and trims against analytical crossover responses, the editor, the meters, the state codecs,
   and the shared A/B, preset, and undo workflows, with RapidCheck properties for linearity, symmetry,
   and state round trips.
 - `MSControlRealtimeTests` runs the callback under RealtimeSanitizer on macOS,
   neutral, active over every band count with recovery engaged and released,
-  and through every transition, for each layout in both phase modes, each scenario in its own process.
+  through every transition, and with the scope tap into a drained and a full queue,
+  for each layout in both phase modes, each scenario in its own process.
 - `MSControlStateFuzzer` fuzzes the state codecs with ASan and UBSan on macOS.
 - pluginval validates the VST3 on both platforms, and auval the Audio Unit on macOS.
