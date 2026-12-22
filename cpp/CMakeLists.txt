@@ -314,6 +314,32 @@ if(WIN32)
 endif()
 find_package(ZLIB QUIET)
 
+# Windows has no system zlib, and without one TagLib builds with only a status message
+# and treats compressed ID3v2 frames as unsupported, which makes metadata copying refuse the whole file.
+# Fetch zlib when none is installed, so every build reads the same tags.
+if(NOT ZLIB_FOUND)
+    # OVERRIDE_FIND_PACKAGE makes TagLib's own find_package(ZLIB) succeed with this copy.
+    FetchContent_Declare(
+        ZLIB
+        GIT_REPOSITORY https://github.com/madler/zlib.git
+        # v1.4
+        GIT_TAG 99623ef7097352da7993ba614161fd6a311e046e
+        EXCLUDE_FROM_ALL OVERRIDE_FIND_PACKAGE
+    )
+    block()
+    set(ZLIB_BUILD_SHARED OFF)
+    set(ZLIB_BUILD_TESTING OFF)
+    set(ZLIB_INSTALL OFF)
+    FetchContent_MakeAvailable(ZLIB)
+    endblock()
+
+    # zlib names its static target ZLIB::ZLIBSTATIC, while TagLib links ZLIB::ZLIB.
+    # An imported target is used instead of an alias,
+    # because TagLib's install export rejects a linked target that no export set contains.
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+    target_link_libraries(ZLIB::ZLIB INTERFACE zlibstatic)
+endif()
+
 # Apple SDK headers are already found through the compiler's sysroot.
 # FindZLIB and FindSQLite3 can return the SDK's unversioned symlink as an explicit system include,
 # which puts the C headers before libc++ when the compiler uses a different SDK path.

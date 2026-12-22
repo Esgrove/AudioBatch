@@ -1,0 +1,95 @@
+name: C++ PR
+
+# Quick checks of the C++ application for pull requests.
+# cpp.yml runs the full suite, with Release, audits, and coverage, after a push to main.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pr-cpp.yml"
+      - "assets/**"
+      - "common.sh"
+      - "cpp/**"
+      - "fixtures/**"
+      - "!fixtures/normalization/**"
+      - "test-plugin/**"
+      - "tests/**"
+      - "!**/*.md"
+
+# Superseded runs of the same pull request release their runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: cpp
+
+jobs:
+  quick:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-2025-vs2026]
+      fail-fast: false
+    name: quick (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          submodules: recursive
+
+      - name: Install Ninja and ccache
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install ninja ccache
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
+
+      - name: Get JUCE commit
+        id: juce
+        timeout-minutes: 1
+        run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
+
+      # Restores the build directories that cpp.yml saves on main, so the key and path list must match its own.
+      - name: Restore CMake build directories and ccache
+        uses: actions/cache/restore@v6
+        timeout-minutes: 10
+        with:
+          path: |
+            cpp/cmake-build-mac-debug
+            cpp/cmake-build-mac-release
+            cpp/cmake-build-windows-debug
+            cpp/cmake-build-windows-release
+          key: ${{ runner.os }}-suite-cmake-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/CMakePresets.json', 'cpp/cmake/*.cmake', 'test-plugin/CMakeLists.txt') }}
+          restore-keys: ${{ runner.os }}-suite-cmake-
+
+      - name: Build Debug and run unit suites
+        timeout-minutes: 40
+        run: ./test.sh --build-type Debug --unit
+
+      # The Windows build of these targets is too slow for a quick check.
+      - name: Build Debug and run CLI contracts and driven GUI integration
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 15
+        run: ./test.sh --build-type Debug --integration
+
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: cpp-pr-${{ runner.os }}
+          path: |
+            cpp/cmake-build-*-debug/integration-artifacts
+            cpp/cmake-build-*-debug/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore

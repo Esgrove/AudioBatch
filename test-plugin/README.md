@@ -83,4 +83,4 @@ When the processing changes, keep the expected outputs in step:
    then use the scoped capture and verification procedure in [Test fixtures](../fixtures/README.md#regeneration-provenance).
    Review any affected metric expectations and regression goldens independently.
 
-The format workflow in CI fails when `../fixtures/plugin_expected/` differs from what the script writes.
+The fixtures workflow in CI fails when `../fixtures/plugin_expected/` differs from what the script writes.

@@ -71,7 +71,8 @@ These rules apply to its builder, reviewer, and estimator runs.
   A builder pushes its own branch and opens its pull request ready for review,
   even where the commands in `.agents/commands/` say not to push.
 - Do not run the `/code-review`, `/all-checks`, `/guidelines-review`, or `/audit-docs` commands in a role run.
-  Run the scoped checks of the touched projects, and leave the other platform and the full matrix to CI.
+  Run the scoped checks of the touched projects, and leave the other platform to the pull request checks.
+  The full matrix runs only after the merge to `main`, so run the audits that the change needs locally.
 - A worktree starts with an empty `cpp/JUCE`.
   Before building C++ code, the plugins, or the test plugin,
   initialize it from the worktree root with
@@ -97,6 +98,8 @@ AudioBatch supports only macOS and Windows, as the README states.
 Linux is not a target, and VST3 plugin hosting does not exist there for this project.
 Do not add Linux builds, CI jobs, code paths, dependencies, tests, or documentation,
 and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
+The only exception is `format.yml`, which runs the text-only formatting checks on an Ubuntu runner.
+Never build or test the applications or plugins there.
 
 ## Shared Files
 
@@ -199,10 +202,10 @@ It also checks the GitHub workflows with actionlint when it is installed.
 - `fixtures/spectrogram_expected/` holds short PCM16 inputs and sparse NumPy power expectations for the spectrogram,
   which both test suites read in place.
   `uv run --script fixtures/spectrogram_expected.py` regenerates them independently of either application's DSP,
-  and `format.yml` runs it with `--check`.
+  and `fixtures.yml` runs it with `--check`.
   Both applications share the bounded `spectrogram_cache` table and its `SPEC` codec.
   Their grids may differ by one intensity step in at most one cell per thousand,
-  because `juce::dsp::FFT` and `realfft` round their last bits differently.
+  because `juce::dsp::FFT` rounds in single precision and the Rust `realfft` transform runs in double precision.
   The Rust shared-cache tests measure that documented exception against the C++ test executable.
 - `fixtures/limiter_model.py` fits the empirical limiter model of the gain-adjusted integrated loudness estimate.
   Its observations come from the Rust `limiter_probe` example, and `fixtures/README.md` describes both.
@@ -273,17 +276,26 @@ It also checks the GitHub workflows with actionlint when it is installed.
   and basic file checks through [prek](https://prek.j178.dev).
 - CI builds, tests, lints, format-checks, sanitizes, fuzzes, and measures coverage of the applications and plugins.
   It runs no benchmarks and no tests of the scripts themselves.
-  Each project workflow uses one macOS and one Windows suite, with Debug, Release, and audits as sequential steps.
+  Pull requests run only quick checks: `format.yml`, the `pr-*.yml` workflows of the touched projects,
+  and `fixtures.yml` when `fixtures/` changes.
+  `pr-cpp.yml`, `pr-rust.yml`, `pr-plugins.yml`, and `pr-image-control-rs.yml` build Debug,
+  and run the unit tests on macOS and Windows in parallel.
+  The Rust workflows also run Clippy.
+  The driven GUI tier and the C++ CLI contracts run only on macOS, and the Rust CLI contracts on both platforms.
+  Pull request workflows restore the caches that the full suites save on `main`, so keep their cache keys identical.
+  The full suites `cpp.yml`, `rust.yml`, `plugins.yml`, and `parity.yml` run only after a push to `main`.
+  Every job and every step in the workflows has a `timeout-minutes` limit, with room for a build without a warm cache.
+  Each full suite uses one macOS and one Windows runner, with Debug, Release, and audits as sequential steps.
   Its platform matrix admits one runner at a time to limit public-runner concurrency.
-  Formatting and independent fixture checks share one runner, while parity keeps its own runner.
+  Formatting runs on Ubuntu, while the independent fixture checks and parity each keep their own macOS runner.
   New commits cancel superseded runs of the same workflow and branch,
   except for the fuzz campaign, because a cancelled campaign loses the corpus it grew.
   `.github/workflows/cpp.yml` builds and checks the C++ project, and `rust.yml` the Rust application.
   Their path filters include their own project, fixtures, the test plugin, assets, shared shell helpers,
   the root `tests/` scripts, and their workflow files, and exclude Markdown-only changes.
   The C++ workflow excludes the normalization collection.
-  `format.yml` runs the root `./format.sh --check` on every change,
-  checks that `fixtures/plugin_expected/` matches what its script writes,
+  `format.yml` runs the root `./format.sh --check` on every change with pinned formatter versions.
+  `fixtures.yml` checks that `fixtures/plugin_expected/` matches what its script writes,
   and verifies the independent spectrogram and source-metric expectations with their generators' `--check` modes.
   `cpp.yml` builds and tests Debug and Release on macOS and Windows,
   and runs coverage, clang-tidy, the sanitizers, RealtimeSanitizer, and fuzzing.

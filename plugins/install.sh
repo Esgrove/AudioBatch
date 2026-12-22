@@ -382,13 +382,17 @@ install_plugin() {
 
     # The build script resolves the VST3 bundle paths for the selected build type, in PLUGIN_PRODUCTS order.
     # Each Audio Unit is built next to its VST3 in the same artefacts folder.
-    mapfile -t BUNDLES < <("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
+    # macOS ships bash 3.2, which has no mapfile.
+    BUNDLES=()
+    local index bundle
+    while IFS= read -r bundle; do
+        BUNDLES+=("$bundle")
+    done < <("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
     if [ ${#BUNDLES[@]} -ne ${#PLUGIN_PRODUCTS[@]} ]; then
         print_error_and_exit "build.sh --print listed ${#BUNDLES[@]} bundles instead of ${#PLUGIN_PRODUCTS[@]}"
     fi
     AU_BUNDLES=()
     AU_SUBTYPES=()
-    local index bundle
     for index in "${!PLUGIN_PRODUCTS[@]}"; do
         plugin_read_product "${PLUGIN_PRODUCTS[$index]}"
         bundle="${BUNDLES[$index]}"

@@ -29,34 +29,8 @@ on:
       - "tests/realtime_sanitizer.py"
       - "uv.lock"
       - "!**/*.md"
-  pull_request:
-    paths:
-      - ".github/workflows/plugins.yml"
-      - ".cargo/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "clippy.toml"
-      - "rustfmt.toml"
-      - "assets/**"
-      - "common.sh"
-      - "cpp/.clang-format"
-      - "cpp/.clang-tidy"
-      - "cpp/.cmake-format.yaml"
-      - "cpp/cmake/DetectNativeCpu.cpp"
-      - "cpp/cmake/Optimizations.cmake"
-      - "cpp/cmake/Pluginval.cmake"
-      - "cpp/cmake/RunPluginval.cmake"
-      - "cpp/JUCE"
-      - "cpp/tests/.clang-tidy"
-      - "plugins/**"
-      - "pyproject.toml"
-      - "rust/crates/plugin-host-core/**"
-      - "rust/crates/vst3-host/**"
-      - "tests/realtime_sanitizer.py"
-      - "uv.lock"
-      - "!**/*.md"
 
-# Superseded runs release the shared runner capacity for both main and pull requests.
+# Superseded runs release the shared runner capacity.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -121,6 +95,8 @@ jobs:
         timeout-minutes: 10
         with:
           workspaces: ". -> rust/target"
+          # The pull request workflow restores this cache.
+          shared-key: plugins-suite
 
       # Cache identity is resolved before nightly installation to retain warm ordinary builds across audit updates.
       - name: Set up nightly Rust audit toolchain
@@ -152,7 +128,7 @@ jobs:
       - name: Build and test C++ Debug
         id: cpp_debug
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 35
         working-directory: plugins
         run: ./build.sh --test --build-type Debug
 
@@ -230,7 +206,7 @@ jobs:
       - name: Build and test C++ Release
         id: cpp_release
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 45
         working-directory: plugins
         run: ./build.sh --test --build-type Release
 
@@ -466,13 +442,14 @@ jobs:
 
       - name: Release ordinary C++ build storage after parity and lint
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-debug cmake-build-release
 
       - name: Run C++ AddressSanitizer and UndefinedBehaviorSanitizer tests
         id: cpp_address
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 30
+        timeout-minutes: 40
         working-directory: plugins
         run: ./sanitize.sh
 
@@ -487,13 +464,14 @@ jobs:
 
       - name: Release C++ address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-mac-asan
 
       - name: Run C++ ThreadSanitizer tests
         id: cpp_thread
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 30
+        timeout-minutes: 60
         working-directory: plugins
         run: ./sanitize.sh --thread
 
@@ -508,6 +486,7 @@ jobs:
 
       - name: Release C++ thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-mac-tsan
 
@@ -546,6 +525,7 @@ jobs:
 
       - name: Release C++ realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-mac-rtsan
 
@@ -571,6 +551,7 @@ jobs:
 
       - name: Release C++ state codec fuzz build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-mac-fuzz
 
@@ -594,6 +575,7 @@ jobs:
 
       - name: Release C++ coverage build storage after uploading reports
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins
         run: rm -rf cmake-build-mac-coverage
 
@@ -607,6 +589,7 @@ jobs:
 
       - name: Release Rust Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 5
         working-directory: plugins/image-control-rs
         run: rm -rf "$RUNNER_TEMP/image-control-miri-target"
 

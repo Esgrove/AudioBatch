@@ -330,7 +330,8 @@ It replays their committed corpora and fuzzes each for 60 seconds, or `--seconds
 Each sanitizer uses a separate build directory and does not build the AudioBatch applications.
 Lint also checks RTSan-only sources when their instrumented compilation database exists,
 and otherwise reports that those probes need `./sanitize.sh --realtime` first.
-CI builds and tests Debug and Release on macOS and Windows, validates VST3 with pinned pluginval,
+Pull requests build and test Debug on macOS and Windows.
+On `main`, CI builds and tests Debug and Release on both, validates VST3 with pinned pluginval,
 and validates the Audio Unit on macOS. On macOS it also runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
 ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
 CI builds the console tools and checks their `--help`, but runs no benchmarks.

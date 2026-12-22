@@ -1,5 +1,8 @@
 name: Format
 
+# Text-only checks of the whole repository, on Ubuntu because its runners start without the wait of the macOS ones.
+# Nothing is built or tested here, since the project supports only macOS and Windows.
+
 on:
   push:
     branches:
@@ -20,47 +23,40 @@ defaults:
 
 jobs:
   format:
-    name: Formatting and independent fixtures
-    runs-on: macos-latest
-    timeout-minutes: 30
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        timeout-minutes: 5
 
-      # One runner owns formatting and independent expectations, without competing checkouts or setup.
-      - name: Install formatters and fixture tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: brew install actionlint clang-format shfmt jq uv
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
+
+      # The pinned versions keep the results independent of the runner image, which also provides jq.
+      # actionlint runs shellcheck on the workflow scripts.
+      - name: Install formatters
+        timeout-minutes: 5
+        run: |
+          uv tool install clang-format==23.1.8
+          uv tool install shfmt-py==4.3.0
+          uv tool install shellcheck-py==0.12.0.1
+          uv tool install actionlint-py==1.7.12.25
+          uv tool dir --bin >> "$GITHUB_PATH"
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 5
         with:
           components: rustfmt
 
       - name: Check formatting
-        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: |
           clang-format --version
+          shfmt --version
+          shellcheck --version
+          actionlint --version
           ./format.sh --check
-
-      # Regeneration stays inside this disposable checkout, never a developer's fixture tree.
-      - name: Regenerate the expected plugin outputs
-        if: ${{ !cancelled() }}
-        run: |
-          rm -rf fixtures/plugin_expected
-          uv run fixtures/plugin_expected.py
-
-      - name: Check plugin output differences
-        if: ${{ !cancelled() }}
-        run: |
-          git status --porcelain fixtures/plugin_expected
-          test -z "$(git status --porcelain fixtures/plugin_expected)"
-
-      - name: Check independent spectrogram fixtures
-        if: ${{ !cancelled() }}
-        run: uv run --script fixtures/spectrogram_expected.py --check
-
-      - name: Check independent source metrics
-        if: ${{ !cancelled() }}
-        run: uv run --script fixtures/metrics_expected.py --check

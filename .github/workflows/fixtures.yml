@@ -1,0 +1,65 @@
+name: Fixtures
+
+# The committed expectations match what their independent generators write.
+# The checks compare exact bytes, and NumPy and SciPy round differently on other platforms, so they run on macOS.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - ".github/workflows/fixtures.yml"
+      - "fixtures/**"
+      - "!**/*.md"
+
+# Only the newest revision of a branch needs runner time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fixtures:
+    name: Independent fixtures
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        timeout-minutes: 10
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        timeout-minutes: 5
+
+      # Regeneration stays inside this disposable checkout, never a developer's fixture tree.
+      - name: Regenerate the expected plugin outputs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          rm -rf fixtures/plugin_expected
+          uv run fixtures/plugin_expected.py
+
+      - name: Check plugin output differences
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          git status --porcelain fixtures/plugin_expected
+          test -z "$(git status --porcelain fixtures/plugin_expected)"
+
+      - name: Check independent spectrogram fixtures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: uv run --script fixtures/spectrogram_expected.py --check
+
+      - name: Check independent source metrics
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: uv run --script fixtures/metrics_expected.py --check

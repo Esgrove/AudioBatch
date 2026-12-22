@@ -1,0 +1,89 @@
+name: ImageControl RS PR
+
+# Quick checks of the Rust ImageControl plugin for pull requests.
+# plugins.yml runs the full suite, with Release, validation, parity, and audits, after a push to main.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pr-image-control-rs.yml"
+      - ".cargo/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "clippy.toml"
+      - "rustfmt.toml"
+      - "common.sh"
+      - "plugins/common.sh"
+      - "plugins/image-control-rs/**"
+      - "rust/crates/plugin-host-core/**"
+      - "rust/crates/vst3-host/**"
+      - "!**/*.md"
+
+# Superseded runs of the same pull request release their runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CLICOLOR_FORCE: "1"
+  # Override target-cpu=native from .cargo/config.toml, since runners have varying CPU capabilities.
+  RUSTFLAGS: ""
+  RUSTUP_TOOLCHAIN: stable
+
+defaults:
+  run:
+    shell: bash
+    working-directory: plugins/image-control-rs
+
+jobs:
+  quick:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-2025-vs2026]
+      fail-fast: false
+    name: quick (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        timeout-minutes: 10
+
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install ninja
+
+      - name: Set up stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
+        with:
+          components: clippy,rustfmt
+
+      # Shares the cache of the full suite, which only main saves.
+      - name: Restore Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        timeout-minutes: 10
+        with:
+          workspaces: ". -> rust/target"
+          shared-key: plugins-suite
+          save-if: false
+
+      - name: Check formatting
+        timeout-minutes: 5
+        run: ./format.sh --check
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: ./lint.sh --check
+
+      # Includes the direct Audio Unit host contracts on macOS, without installing anything.
+      - name: Build and test Debug
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        run: ./build.sh --debug --test

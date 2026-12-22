@@ -248,7 +248,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
     std::ranges::sort(ids);
     std::array<AudioUnitParameterInfo, PARAMETER_COUNT> result {};
     for (UInt32 id = 0; id < PARAMETER_COUNT; ++id) {
-        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 30");
+        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 33");
         auto info
             = property<AudioUnitParameterInfo>(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id);
         const auto name = info.cfNameString != nullptr ? stringValue(info.cfNameString) : std::string(info.name);
@@ -300,6 +300,14 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
                 default:
                     throw std::runtime_error("Invalid band parameter field");
             }
+        } else if (id == 31 || id == 32) {
+            // Full-band Mid and Side gains share the band trim range.
+            expectedMinimum = -60.0F;
+            expectedMaximum = 12.0F;
+        } else if (id == 33) {
+            // Full-band Width shares the band Width range.
+            expectedMaximum = 2.0F;
+            expectedDefault = 1.0F;
         }
         // The native float-skew frequency default returns through its float normalized host representation.
         // Bound only frequency round trips by float precision, not the gain, percentage, or switch contracts.
@@ -315,7 +323,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         require((info.flags & requiredFlags) == requiredFlags, "A sound parameter is not readable and writable");
         result[id] = info;
     }
-    fmt::print("PASS metadata IDs 0..30 and stable names\n");
+    fmt::print("PASS metadata IDs 0..33 and stable names\n");
     return result;
 }
 
