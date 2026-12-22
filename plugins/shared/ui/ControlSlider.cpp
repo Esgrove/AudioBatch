@@ -521,17 +521,21 @@ void ControlSlider::resized()
 }
 
 /// Ends the pointer gesture before JUCE opens the separate double-click reset gesture.
+/// A popup press resets nothing, since it belongs to the context menu.
 void ControlSlider::mouseDoubleClick(const juce::MouseEvent& event)
 {
     endDrag();
-    juce::Slider::mouseDoubleClick(event);
+    if (!event.mods.isPopupMenu()) {
+        juce::Slider::mouseDoubleClick(event);
+    }
 }
 
 /// Starts a pointer gesture, retaining its event so owners can close it before detaching listeners.
+/// A popup press starts none, also as a Control click on macOS, which holds the left button.
 void ControlSlider::mouseDown(const juce::MouseEvent& event)
 {
     endDrag();
-    if (!isEnabled() || !event.mods.isLeftButtonDown()) {
+    if (!isEnabled() || !event.mods.isLeftButtonDown() || event.mods.isPopupMenu()) {
         return;
     }
     dragStartEvent.emplace(event);

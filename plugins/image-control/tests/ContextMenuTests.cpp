@@ -6,8 +6,15 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/ContextMenu.h"
+#include "shared/ui/ContextMenuSections.h"
+#include "shared/ui/ControlSlider.h"
+#include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/HistoryAttachments.h"
+#include "shared/ui/MeterRange.h"
+#include "shared/ui/PeakMeter.h"
 #include "shared/ui/SettingsChoices.h"
+#include "shared/ui/Theme.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/SettingsChoices.h"
 
@@ -16,6 +23,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <tuple>
@@ -28,6 +36,10 @@ namespace
 {
 /// Side of the test editor and its components, in pixels.
 constexpr int EDITOR_SIZE {200};
+/// Height of a slider or meter under test, in pixels.
+constexpr int CONTROL_HEIGHT {20};
+/// Normalised value of a parameter away from its default.
+constexpr float CHANGED_VALUE {0.25F};
 /// Label of the item a test section adds first.
 constexpr auto PANEL_ACTION {"Panel action"};
 /// Label of the item of the fake host menu.
@@ -260,13 +272,47 @@ juce::StringArray panelLines()
     };
 }
 
-/// Returns the menu of a popup press on the panel's label, or an empty menu when there is none.
-juce::PopupMenu panelMenu(MenuEditor& editor)
+/// Returns the menu of a popup press on a component, or an empty menu when there is none.
+juce::PopupMenu menuOf(MenuEditor& editor, juce::Component& component)
 {
     editor.menus.clear();
-    press(editor, editor.label, popupPresses().front());
+    press(editor, component, popupPresses().front());
     EXPECT_EQ(editor.menus.size(), 1U);
     return editor.menus.empty() ? juce::PopupMenu() : editor.menus.back();
+}
+
+/// Returns the menu of a popup press on the panel's label.
+juce::PopupMenu panelMenu(MenuEditor& editor)
+{
+    return menuOf(editor, editor.label);
+}
+
+/// Returns the lines of a menu with the given section above the general one.
+juce::StringArray withGeneralLines(juce::StringArray section)
+{
+    if (!section.isEmpty()) {
+        section.add("-");
+    }
+    section.addArray(generalLines());
+    return section;
+}
+
+/// Adds a control to the editor content with a size that pointer gestures can move in.
+void addControl(MenuEditor& editor, juce::Component& control)
+{
+    editor.content.addAndMakeVisible(control);
+    control.setSize(EDITOR_SIZE, CONTROL_HEIGHT);
+}
+
+/// Returns whether the text entry of a slider is open.
+bool isEditingValue(const juce::Slider& slider)
+{
+    for (const auto* child : slider.getChildren()) {
+        if (const auto* label = dynamic_cast<const juce::Label*>(child)) {
+            return label->isBeingEdited();
+        }
+    }
+    return false;
 }
 }  // namespace
 
@@ -559,5 +605,263 @@ TEST(ContextMenu, ItemsDoNothingOnceTheElementOrEditorIsDestroyed)
     EXPECT_FLOAT_EQ(processor.getParameters().getParameter(DELTA_ID)->getValue(), delta);
     EXPECT_EQ(state.toXmlString(), properties);
     EXPECT_FALSE(processor.getHistory().canUndo());
+}
+
+/// A slider offers Reset to default, Edit value, and the host's items,
+/// and the reset restores the parameter's default as one undo step with a host gesture.
+TEST(ContextMenu, SliderResetRestoresTheDefaultAsOneUndoStep)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    auto& history = processor.getHistory();
+    auto& width = *processor.getParameters().getParameter(FULL_WIDTH_ID);
+    plugin_shared::ControlSlider slider;
+    addControl(editor, slider);
+    const plugin_shared::HistorySliderAttachment attachment(processor.getParameters(), FULL_WIDTH_ID, slider, history);
+    editor.router.addSection(slider, plugin_shared::sliderMenuSection(slider, width));
+    FakeHostContext host(width);
+    editor.setHostContext(&host);
+    width.setValueNotifyingHost(CHANGED_VALUE);
+
+    const auto menu = menuOf(editor, slider);
+    EXPECT_EQ(linesOf(menu), withGeneralLines({"Reset to default", "Edit value", "-", HOST_ITEM}));
+
+    GestureCounter gestures;
+    width.addListener(&gestures);
+    choose(menu, "Reset to default");
+
+    EXPECT_FLOAT_EQ(width.getValue(), width.getDefaultValue());
+    EXPECT_EQ(gestures.events, (std::vector<bool> {true, false}));
+    ASSERT_TRUE(history.undo());
+    EXPECT_FLOAT_EQ(width.getValue(), CHANGED_VALUE);
+    EXPECT_FALSE(history.canUndo());
+    width.removeListener(&gestures);
+    editor.setHostContext(nullptr);
+}
+
+/// Edit value opens the text entry of the slider, as Return does.
+TEST(ContextMenu, SliderEditValueOpensTheTextEntry)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    plugin_shared::ControlSlider slider;
+    addControl(editor, slider);
+    editor.router.addSection(
+        slider, plugin_shared::sliderMenuSection(slider, *processor.getParameters().getParameter(FULL_WIDTH_ID))
+    );
+    ASSERT_TRUE(slider.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    ASSERT_TRUE(isEditingValue(slider));
+    slider.hideTextBox(true);
+
+    choose(menuOf(editor, slider), "Edit value");
+
+    EXPECT_TRUE(isEditingValue(slider));
+    slider.hideTextBox(true);
+}
+
+/// A popup press, with the drag, release, and double click that can follow it,
+/// starts no gesture on a slider and changes no value, while a left drag and a left double click still do.
+TEST(ContextMenu, PopupPressOnASliderStartsNoGestureAndChangesNoValue)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    auto& width = *processor.getParameters().getParameter(FULL_WIDTH_ID);
+    plugin_shared::ControlSlider slider;
+    addControl(editor, slider);
+    const plugin_shared::HistorySliderAttachment attachment(
+        processor.getParameters(), FULL_WIDTH_ID, slider, processor.getHistory()
+    );
+    width.setValueNotifyingHost(CHANGED_VALUE);
+    GestureCounter gestures;
+    width.addListener(&gestures);
+    const juce::Point<float> start {1.0F, 1.0F};
+    const juce::Point<float> end {static_cast<float>(EDITOR_SIZE) * 0.5F, 1.0F};
+
+    for (const auto modifiers : popupPresses()) {
+        press(editor, slider, modifiers);
+        slider.mouseDrag(mouseEvent(slider, end, {}, modifiers));
+        release(slider, modifiers);
+        slider.mouseDoubleClick(mouseEvent(slider, {}, {}, modifiers));
+        EXPECT_TRUE(gestures.events.empty());
+        EXPECT_FLOAT_EQ(width.getValue(), CHANGED_VALUE);
+    }
+
+    const juce::ModifierKeys leftButton(juce::ModifierKeys::leftButtonModifier);
+    slider.mouseDown(mouseEvent(slider, start, start, leftButton));
+    slider.mouseDrag(mouseEvent(slider, end, start, leftButton));
+    slider.mouseUp(mouseEvent(slider, end, start, leftButton));
+    EXPECT_GT(width.getValue(), CHANGED_VALUE);
+    EXPECT_EQ(gestures.events, (std::vector<bool> {true, false}));
+    slider.mouseDoubleClick(mouseEvent(slider, {}, {}, leftButton));
+    EXPECT_FLOAT_EQ(width.getValue(), width.getDefaultValue());
+    width.removeListener(&gestures);
+}
+
+/// A parameter button offers Reset to default and the host's items. The reset is one undo step,
+/// and writes nothing for a button in its default state.
+TEST(ContextMenu, ParameterButtonResetRestoresTheDefaultAsOneUndoStep)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    auto& history = processor.getHistory();
+    auto& delta = *processor.getParameters().getParameter(DELTA_ID);
+    const plugin_shared::HistoryButtonAttachment attachment(
+        processor.getParameters(), DELTA_ID, editor.toggle, history
+    );
+    editor.router.addSection(editor.toggle, plugin_shared::parameterButtonMenuSection(editor.toggle, delta));
+    FakeHostContext host(delta);
+    editor.setHostContext(&host);
+    delta.setValueNotifyingHost(1.0F);
+
+    const auto menu = menuOf(editor, editor.toggle);
+    EXPECT_EQ(linesOf(menu), withGeneralLines({"Reset to default", "-", HOST_ITEM}));
+
+    GestureCounter gestures;
+    delta.addListener(&gestures);
+    choose(menu, "Reset to default");
+
+    EXPECT_FLOAT_EQ(delta.getValue(), 0.0F);
+    EXPECT_FALSE(editor.toggle.getToggleState());
+    EXPECT_EQ(gestures.events, (std::vector<bool> {true, false}));
+    ASSERT_TRUE(history.undo());
+    EXPECT_FLOAT_EQ(delta.getValue(), 1.0F);
+    EXPECT_FALSE(history.canUndo());
+
+    delta.setValueNotifyingHost(0.0F);
+    gestures.events.clear();
+    choose(menuOf(editor, editor.toggle), "Reset to default");
+    EXPECT_TRUE(gestures.events.empty());
+    EXPECT_FALSE(history.canUndo());
+    delta.removeListener(&gestures);
+    editor.setHostContext(nullptr);
+}
+
+/// The peak meters and their scale offer Reset peak hold, which clears the held peak of every meter of the group,
+/// and the ends of the meter range, which store what Settings stores and keep the ends apart, outside the history.
+TEST(ContextMenu, PeakMeterItemsResetEveryHoldAndStoreTheMeterRange)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    plugin_shared::PeakMeter mid("Mid", plugin_shared::ColourRole::accent, true);
+    plugin_shared::PeakMeter side("Side", plugin_shared::ColourRole::side, true);
+    plugin_shared::PeakMeterScale scale;
+    const auto section = plugin_shared::peakMeterMenuSection({mid, side});
+    for (auto* element : std::array<juce::Component*, 3> {&mid, &side, &scale}) {
+        addControl(editor, *element);
+        editor.router.addSection(*element, section);
+    }
+
+    for (auto* element : std::array<juce::Component*, 3> {&mid, &side, &scale}) {
+        mid.push(0.5F, 0.0);
+        side.push(0.25F, 0.0);
+        ASSERT_TRUE(mid.heldPeakDecibels().has_value());
+        ASSERT_TRUE(side.heldPeakDecibels().has_value());
+
+        choose(menuOf(editor, *element), "Reset peak hold");
+
+        EXPECT_FALSE(mid.heldPeakDecibels().has_value());
+        EXPECT_FALSE(side.heldPeakDecibels().has_value());
+    }
+
+    EXPECT_EQ(
+        linesOf(menuOf(editor, scale)),
+        withGeneralLines({
+            "Reset peak hold",
+            "Meter range maximum/-24 dB",
+            "Meter range maximum/-18 dB",
+            "Meter range maximum/-12 dB",
+            "Meter range maximum/-6 dB",
+            "Meter range maximum/0 dB",
+            "Meter range maximum/+6 dB *",
+            "Meter range maximum/+12 dB",
+            "Meter range minimum/-60 dB",
+            "Meter range minimum/-54 dB",
+            "Meter range minimum/-48 dB *",
+            "Meter range minimum/-42 dB",
+            "Meter range minimum/-36 dB",
+            "Meter range minimum/-30 dB",
+            "Meter range minimum/-24 dB",
+        })
+    );
+
+    const auto& state = processor.getEditorState();
+    choose(menuOf(editor, mid), "Meter range maximum/-24 dB");
+    EXPECT_EQ(plugin_shared::meterRangeSetting(state), (plugin_shared::MeterRange {.minDb = -48, .maxDb = -24}));
+    choose(menuOf(editor, mid), "Meter range minimum/-24 dB");
+    EXPECT_EQ(plugin_shared::meterRangeSetting(state), (plugin_shared::MeterRange {.minDb = -24, .maxDb = -12}));
+    choose(menuOf(editor, side), "Meter range maximum/-18 dB");
+    EXPECT_EQ(plugin_shared::meterRangeSetting(state), (plugin_shared::MeterRange {.minDb = -30, .maxDb = -18}));
+    EXPECT_FALSE(processor.getHistory().canUndo());
+}
+
+/// A popup press on a peak meter keeps its held peak, while a left press resets it.
+TEST(ContextMenu, PopupPressOnAPeakMeterKeepsItsHeldPeak)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    plugin_shared::PeakMeter meter("Mid", plugin_shared::ColourRole::accent, true);
+    addControl(editor, meter);
+    meter.push(0.5F, 0.0);
+
+    for (const auto modifiers : popupPresses()) {
+        press(editor, meter, modifiers);
+        release(meter, modifiers);
+        EXPECT_TRUE(meter.heldPeakDecibels().has_value());
+    }
+
+    press(editor, meter, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier));
+    EXPECT_FALSE(meter.heldPeakDecibels().has_value());
+}
+
+/// A correlation meter offers Smooth numbers only when its caller names the editor state property.
+TEST(ContextMenu, CorrelationMeterOffersSmoothNumbersForAGivenProperty)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    plugin_shared::CorrelationMeter meter("Output");
+    addControl(editor, meter);
+    editor.router.addSection(
+        meter, plugin_shared::correlationMeterMenuSection(meter, SMOOTH_CORRELATION_READOUT_PROPERTY)
+    );
+    const auto& state = processor.getEditorState();
+
+    const auto menu = menuOf(editor, meter);
+    EXPECT_EQ(linesOf(menu), withGeneralLines({"Smooth numbers *"}));
+    choose(menu, "Smooth numbers");
+    EXPECT_FALSE(static_cast<bool>(state.getProperty(SMOOTH_CORRELATION_READOUT_PROPERTY)));
+    EXPECT_EQ(linesOf(menuOf(editor, meter)), withGeneralLines({"Smooth numbers"}));
+    EXPECT_FALSE(processor.getHistory().canUndo());
+
+    editor.router.addSection(meter, plugin_shared::correlationMeterMenuSection(meter));
+    EXPECT_EQ(linesOf(menuOf(editor, meter)), generalLines());
+}
+
+/// A disabled control offers no items that change it, while the host's items for its parameter stay.
+TEST(ContextMenu, DisabledControlsOfferNoItemsThatChangeThem)
+{
+    ImageControlProcessor processor;
+    MenuEditor editor(processor);
+    const auto& delta = *processor.getParameters().getParameter(DELTA_ID);
+    plugin_shared::ControlSlider slider;
+    plugin_shared::PeakMeter meter("Mid", plugin_shared::ColourRole::accent, true);
+    plugin_shared::CorrelationMeter correlation("Output");
+    for (auto* control : std::array<juce::Component*, 3> {&slider, &meter, &correlation}) {
+        addControl(editor, *control);
+    }
+    editor.router.addSection(slider, plugin_shared::sliderMenuSection(slider, delta));
+    editor.router.addSection(editor.toggle, plugin_shared::parameterButtonMenuSection(editor.toggle, delta));
+    editor.router.addSection(meter, plugin_shared::peakMeterMenuSection({meter}));
+    editor.router.addSection(
+        correlation, plugin_shared::correlationMeterMenuSection(correlation, SMOOTH_CORRELATION_READOUT_PROPERTY)
+    );
+    FakeHostContext host(delta);
+    editor.setHostContext(&host);
+    editor.content.setEnabled(false);
+
+    EXPECT_EQ(linesOf(menuOf(editor, slider)), withGeneralLines({HOST_ITEM}));
+    EXPECT_EQ(linesOf(menuOf(editor, editor.toggle)), withGeneralLines({HOST_ITEM}));
+    EXPECT_EQ(linesOf(menuOf(editor, meter)), generalLines());
+    EXPECT_EQ(linesOf(menuOf(editor, correlation)), generalLines());
+    editor.setHostContext(nullptr);
 }
 }  // namespace esgrove::image_control::test

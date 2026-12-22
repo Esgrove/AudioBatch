@@ -125,6 +125,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the gear button, callout, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,
   the context menu router and item builders in `ContextMenu.*`,
+  the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   `shared/ui/gl/` holds the particle renderer with its render targets and shaders,
   and the particle type and colours, which need no OpenGL.
