@@ -168,6 +168,10 @@ run_fuzzing() {
     # The native CPU flags of .cargo/config.toml would make the targets depend on the build machine.
     export RUSTFLAGS=""
 
+    # cargo-fuzz defaults to the platform its own executable was built for,
+    # which differs from the host when an x86_64 cargo-fuzz runs under Rosetta.
+    HOST=$(rustc +nightly -vV | awk '/^host:/ { print $2 }')
+
     build_targets
     if [ "$BUILD_ONLY" = true ]; then
         exit 0
@@ -209,10 +213,10 @@ build_targets() {
     if [ "$NO_BUILD" != true ]; then
         print_magenta "Building $TARGET_GROUP fuzz targets..."
         if [ "$TARGET_GROUP" = all ]; then
-            cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz"
+            cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz" --target "$HOST"
         else
             for target in "${TARGETS[@]}"; do
-                cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz" "$target"
+                cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz" --target "$HOST" "$target"
             done
         fi
     fi
@@ -221,7 +225,6 @@ build_targets() {
 # Replays and fuzzes each selected target with its built executable.
 run_targets() {
     # cargo fuzz run always rebuilds, so the built targets run directly, like the C++ harnesses.
-    HOST=$(rustc +nightly -vV | awk '/^host:/ { print $2 }')
     TARGET_DIRECTORY="target/$HOST/release"
     for target in "${TARGETS[@]}"; do
         if [ ! -x "$TARGET_DIRECTORY/$target" ]; then
