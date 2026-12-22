@@ -91,6 +91,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   editor setting items outside the history, actions, and the host's own items for a parameter.
   Menus run asynchronously, so every item does nothing once its editor or element is destroyed.
   The function that shows a menu is injected, so tests inspect menus without a window.
+  `ContextMenuSections.*` holds the sections of the sliders, parameter buttons, peak meters with their scale,
+  and correlation meters, so each offers the same items in either plugin.
+  A popup press starts no slider gesture and keeps a meter's held peak.
 - `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
   `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,

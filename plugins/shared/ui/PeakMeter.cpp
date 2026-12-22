@@ -459,9 +459,10 @@ std::unique_ptr<juce::AccessibilityHandler> PeakMeter::createAccessibilityHandle
 }
 
 /// Resets the held peak on a left click.
+/// A Control click on macOS also holds the left button, but opens the context menu, so it keeps the hold.
 void PeakMeter::mouseDown(const juce::MouseEvent& event)
 {
-    if (event.mods.isLeftButtonDown()) {
+    if (event.mods.isLeftButtonDown() && !event.mods.isPopupMenu()) {
         resetHold();
     }
 }
