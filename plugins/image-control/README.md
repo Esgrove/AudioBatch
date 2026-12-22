@@ -392,13 +392,3 @@ These inputs are not a record of listening evaluations.
   The reference could also follow the full-band signal, limiting the lift to about 12 dB,
   either from a light analysis of the full-band output or by holding the reference from before the solo.
   Delta stays exempt, since magnifying small differences is its purpose.
-
-## Known issues
-
-- On Windows, resizing the editor while a numeric value field is being edited commits the entry instead of keeping it.
-  The spectrogram's OpenGL context repositions its native child window,
-  which makes JUCE's Windows window hook dismiss the modal text editor.
-  macOS keeps the entry.
-  `CompactLayout.InlineNamesDoNotCommitOrDismissNumericEntry` fails on Windows in Debug and Release because of this.
-  The fix belongs in the JUCE fork, in the OpenGL window positioning,
-  and needs a submodule update committed together with the test result.
