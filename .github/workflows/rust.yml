@@ -134,7 +134,7 @@ jobs:
           workspaces: ". -> rust/target"
           # The pull request workflow restores this cache.
           shared-key: rust-suite
-          # Keep caches warm even when strict Miri reports its known dependency blocker.
+          # Keep caches warm even when a check fails.
           cache-on-failure: true
           # Tools are installed once above, never restored over those selected versions.
           cache-bin: false
@@ -262,7 +262,7 @@ jobs:
           path: rust/target/integration-artifacts
           if-no-files-found: ignore
 
-      # Required phases run independently of earlier failures, including known strict Miri blockers.
+      # Required phases run independently of earlier failures.
       # Miri checks the unsafe VST3/CLAP hosts, shared host core, test plugins, parsers, and cache blob readers.
       - name: Run tests under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' }}

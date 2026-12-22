@@ -812,12 +812,12 @@ There is no generic parameter editor for plugins without a supported native GUI.
 `clack-host`, `clack-plugin`, and `clack-extensions` have coordinated exact `=0.2.0` workspace pins,
 shared with the deterministic test effect and ImageControl's Clack adapter.
 
-Strict Stacked Borrows Miri remains blocked in Clack 0.2.0's output-event adapters.
-The event adapters derive mutable event buffers from a shared pointer supplied by `clack-host/src/process.rs`.
-The affected adapters are `clack-extensions/src/params/plugin.rs` and `clack-plugin/src/process.rs`.
-These findings occur before the fixture's flush or processing implementation runs.
-The fixture owns shared parameter state through `Arc`, avoiding wrapper self-references,
-but that ownership does not repair the dependency's event-buffer provenance.
+The workspace patches Clack 0.2.0 to the `Esgrove/clack` fork, pinned by revision.
+The published `clack-host` passes output events and streams to plugins through shared references,
+and `clack-common` derives whole events from a reference to their header.
+Both are undefined behaviour under strict Stacked Borrows, which `miri.sh` checks with the CLAP contracts.
+The fork also fixes channel lists of multi-port host buffers that could be invalidated or left dangling.
+Drop the patch once a Clack release contains these fixes.
 The Miri runner keeps the failing contracts enabled, without relaxed borrow checking or dependency patches.
 Native tests and clean exercised RealtimeSanitizer cases do not qualify this Miri boundary.
 

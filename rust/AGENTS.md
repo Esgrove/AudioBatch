@@ -344,7 +344,8 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   the SDK that JUCE bundles in the C++ application.
   Keep both applications on the same SDK version, and upgrade them together.
   The bindings are pre-generated, so building needs no SDK or extra toolchain.
-  `clack-host`, `clack-plugin`, and `clack-extensions` use coordinated exact `=0.2.0` pins in the root workspace.
+  `clack-host`, `clack-plugin`, and `clack-extensions` use coordinated exact `=0.2.0` pins in the root workspace,
+  patched to one revision of the `Esgrove/clack` fork there and in `rust/fuzz/Cargo.toml`.
   Upgrade the host, deterministic test plugin, and ImageControl's Clack adapter together.
 - **Format and state.** `HostInstance`, `HostProcessor`, and `HostState` dispatch VST3 and CLAP in safe code.
   ABI pointers remain inside the host crates.
@@ -734,9 +735,9 @@ Mention the C++ application only when it matters for the implementation:
   In those crates, mark a test that needs the file system, a plugin bundle, an audio device, or SQLite,
   or that takes minutes under Miri, with `#[cfg_attr(miri, ignore = "reason")]`.
   Fix undefined behaviour that Miri finds instead of ignoring the test.
-  Clack 0.2.0's output-event adapters currently block the CLAP lifecycle contracts under strict Stacked Borrows.
-  Keep those contracts enabled, and do not relax the borrow model or report a clean CLAP Miri result.
-  The CLAP architecture section describes the dependency boundary.
+  The CLAP lifecycle contracts pass under strict Stacked Borrows only with the pinned `Esgrove/clack` fork.
+  Keep those contracts enabled, and do not relax the borrow model.
+  The CLAP architecture section describes the fork.
 - `rtsan.sh` builds and runs the RealtimeSanitizer contracts on macOS with an installed nightly Rust
   and the matching Homebrew LLVM runtime, each scenario in its own process.
   `--skip-native` requires clean first-party callbacks, including admission and guard destruction,

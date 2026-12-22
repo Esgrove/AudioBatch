@@ -1376,8 +1376,7 @@ dependencies = [
 [[package]]
 name = "clack-common"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ca905d78f46117492bce49e64a765f8b3f5c71794486a1369242721860e2640"
+source = "git+https://github.com/Esgrove/clack?rev=56835d8476511e2142dfa9c9379862e7c71460da#56835d8476511e2142dfa9c9379862e7c71460da"
 dependencies = [
  "bitflags 2.13.2",
  "clap-sys",
@@ -1386,8 +1385,7 @@ dependencies = [
 [[package]]
 name = "clack-extensions"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "733d43b7ebd76a65931e8de2aa077200add4902514f4bda941c99326c14937dd"
+source = "git+https://github.com/Esgrove/clack?rev=56835d8476511e2142dfa9c9379862e7c71460da#56835d8476511e2142dfa9c9379862e7c71460da"
 dependencies = [
  "bitflags 2.13.2",
  "clack-common",
@@ -1399,8 +1397,7 @@ dependencies = [
 [[package]]
 name = "clack-host"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "103a00f784a6477d82dc4580ea125e875074729c2703ccb29e5e9fb40bea5308"
+source = "git+https://github.com/Esgrove/clack?rev=56835d8476511e2142dfa9c9379862e7c71460da#56835d8476511e2142dfa9c9379862e7c71460da"
 dependencies = [
  "clack-common",
  "clack-plugin",
@@ -1412,8 +1409,7 @@ dependencies = [
 [[package]]
 name = "clack-plugin"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d36954ed91d485b42f8329b12618e6ec398cc806a8e1f5ae8a50ccaba1d9b94f"
+source = "git+https://github.com/Esgrove/clack?rev=56835d8476511e2142dfa9c9379862e7c71460da#56835d8476511e2142dfa9c9379862e7c71460da"
 dependencies = [
  "clack-common",
  "clap-sys",

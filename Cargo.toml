@@ -119,6 +119,13 @@ iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "d
 # The Esgrove/lofty-rs fork skips the rest of an ID3v2 frame that its content parser leaves unread,
 # so bytes inside a frame are never read as more frames, as TagLib reads them in the C++ application.
 lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
+# The Esgrove/clack fork keeps the pointer provenance of CLAP events and streams under strict Stacked Borrows,
+# and fixes the channel lists of multi-port host buffers.
+# Keep the revision equal to the one in rust/fuzz/Cargo.toml.
+clack-common = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
+clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
+clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
+clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 
 [profile.dev]
 incremental = true
