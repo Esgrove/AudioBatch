@@ -171,9 +171,12 @@ void SpatialSpectrogramView::applyKeyboardCrossovers(
 }
 
 /// Resets a double-clicked crossover to its default frequency.
+/// A popup press resets nothing, since it belongs to the context menu.
 void SpatialSpectrogramView::mouseDoubleClick(const juce::MouseEvent& event)
 {
-    if (!isEnabled() || !event.mods.isLeftButtonDown() || !getPlotBounds().contains(event.position)) {
+    if (!isEnabled() || !event.mods.isLeftButtonDown() || event.mods.isPopupMenu()
+        || !getPlotBounds().contains(event.position))
+    {
         return;
     }
     endDrag();
@@ -190,14 +193,17 @@ void SpatialSpectrogramView::mouseDoubleClick(const juce::MouseEvent& event)
 }
 
 /// Starts a drag as one host gesture: of the crossover line under the pointer,
-/// of the band's mid gain with Ctrl or Cmd held, of its side gain with Alt or Option held,
+/// of the band's mid gain with Cmd held, or Ctrl on Windows, of its side gain with Alt or Option held,
 /// or of the whole band under the pointer.
 /// A mid gain drag also moves Side, in the same gesture, while the band's Link is on and its side is not off.
 /// The dragged band or crossover stays highlighted until release.
+/// A popup press starts no drag, also as a Control click on macOS, which holds the left button.
 void SpatialSpectrogramView::mouseDown(const juce::MouseEvent& event)
 {
     endDrag();
-    if (!isEnabled() || !event.mods.isLeftButtonDown() || !getPlotBounds().contains(event.position)) {
+    if (!isEnabled() || !event.mods.isLeftButtonDown() || event.mods.isPopupMenu()
+        || !getPlotBounds().contains(event.position))
+    {
         return;
     }
     dragStartCrossovers = currentCrossovers();

@@ -92,6 +92,7 @@ Text fields keep their own editing shortcuts instead of triggering plugin-wide c
 | --- | --- |
 | Focus next / previous control | Tab / Shift+Tab |
 | Open Settings | Cmd+comma (macOS) / Ctrl+comma (Windows) |
+| Open the context menu of an element | Right-click, or Shift+F10 for the focused element |
 | Open the Keyboard shortcuts submenu | F1 or Keyboard shortcuts in Settings |
 | Return from shortcuts / dismiss Settings / cancel a preset dialog | Escape |
 | Resize with the divider focused | Up / Down, 8 pixels per press |

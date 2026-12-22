@@ -54,7 +54,7 @@ constexpr const char* SIDE_KEYS {"Alt+drag / wheel"};
 
 constexpr std::array GROUPS {
     ShortcutGroup {.identifier = "editing", .title = "Editing", .rows = 5},
-    ShortcutGroup {.identifier = "displaysNavigation", .title = "Displays / navigation", .rows = 5},
+    ShortcutGroup {.identifier = "displaysNavigation", .title = "Displays / navigation", .rows = 6},
     ShortcutGroup {.identifier = "values", .title = "Values", .rows = 4},
     ShortcutGroup {.identifier = "spectrogram", .title = "Spectrogram", .rows = 4},
 };
@@ -70,6 +70,7 @@ constexpr std::array SHORTCUTS {
     Shortcut {.identifier = "help", .action = "Keyboard shortcuts", .keys = "F1"},
     Shortcut {.identifier = "close", .action = "Back / close Settings", .keys = "Escape"},
     Shortcut {.identifier = "divider", .action = "Resize focused divider", .keys = "Up / Down (Shift: fine)"},
+    Shortcut {.identifier = "contextMenu", .action = "Context menu", .keys = "Right-click / Shift+F10"},
     Shortcut {.identifier = "adjust", .action = "Adjust focused value", .keys = "Arrows (Shift: fine)"},
     Shortcut {.identifier = "enter", .action = "Type a value", .keys = "Enter"},
     Shortcut {.identifier = "fine", .action = "Fine slider drag / wheel", .keys = "Shift+drag / Shift+wheel"},
@@ -86,7 +87,7 @@ constexpr std::array SHORTCUTS {
 
 /// A compact reference fits its ordinary window and scrolls only when the host constrains its height.
 constexpr int PANEL_WIDTH {520};
-constexpr int PANEL_HEIGHT {500};
+constexpr int PANEL_HEIGHT {518};
 constexpr int MARGIN {12};
 constexpr int TITLE_HEIGHT {24};
 constexpr int DESCRIPTION_HEIGHT {20};

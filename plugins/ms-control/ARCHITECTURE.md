@@ -82,7 +82,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `DisplayDisclosure.*` is the handle that closes and opens a section,
   and `HistorySeries.h` the bucket ring, binning, and spans of the history graphs, for any number of readings.
   Only ImageControl's editor shows either.
-  `ContextMenu.*` holds the context menu router and item builders, which neither editor creates yet.
+  `ContextMenu.*` holds the context menu router and item builders, which only ImageControl's editor creates.
   `ContextMenuRouter` listens on an editor's content and all its children.
   A right click, a Control click on macOS, Shift+F10,
   or the Windows menu key opens the section of the nearest registered element under the pointer
@@ -97,7 +97,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   The function that shows a menu is injected, so tests inspect menus without a window.
   `ContextMenuSections.*` holds the sections of the sliders, parameter buttons, peak meters with their scale,
   and correlation meters, so each offers the same items in either plugin.
-  A popup press starts no slider gesture and keeps a meter's held peak.
+  A popup press starts no slider gesture, keeps a meter's held peak, and starts no preset name edit.
 - `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
   `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,

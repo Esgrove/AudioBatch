@@ -93,24 +93,8 @@ TEST(KeyboardShortcutsPanel, RowsNameActualEditorActionsInTwoColumns)
     KeyboardShortcutsPanel panel;
     panel.addToDesktop(0);
     const std::array identifiers {
-        "undo",
-        "redo",
-        "audioBypass",
-        "delta",
-        "solo",
-        "focus",
-        "settings",
-        "help",
-        "close",
-        "divider",
-        "adjust",
-        "enter",
-        "fine",
-        "reset",
-        "move",
-        "mid",
-        "side",
-        "fineGain",
+        "undo",        "redo",   "audioBypass", "delta", "solo",  "focus", "settings", "help", "close",    "divider",
+        "contextMenu", "adjust", "enter",       "fine",  "reset", "move",  "mid",      "side", "fineGain",
     };
     for (const auto* identifier : identifiers) {
         SCOPED_TRACE(identifier);
@@ -139,6 +123,8 @@ TEST(KeyboardShortcutsPanel, RowsNameActualEditorActionsInTwoColumns)
     EXPECT_EQ(shortcutLabel(panel, "shortcut.close.action")->getText(), "Back / close Settings");
     EXPECT_EQ(shortcutLabel(panel, "shortcut.close.keys")->getText(), "Escape");
     EXPECT_EQ(shortcutLabel(panel, "shortcut.enter.keys")->getText(), "Enter");
+    EXPECT_EQ(shortcutLabel(panel, "shortcut.contextMenu.action")->getText(), "Context menu");
+    EXPECT_EQ(shortcutLabel(panel, "shortcut.contextMenu.keys")->getText(), "Right-click / Shift+F10");
     EXPECT_EQ(shortcutLabel(panel, "shortcut.move.action")->getText(), "Hovered crossover / band (1-1000 Hz)");
     EXPECT_EQ(shortcutLabel(panel, "shortcut.move.keys")->getText(), "Drag / arrows: 10% (Shift: 1%)");
     EXPECT_EQ(shortcutLabel(panel, "shortcut.fineGain.keys")->getText(), "Shift+drag / Shift+wheel");
@@ -184,7 +170,7 @@ TEST(KeyboardShortcutsPanel, NaturalPanelFitsAndSmallerHeightRetainsCompleteRefe
 {
     KeyboardShortcutsPanel panel;
     EXPECT_EQ(panel.getWidth(), 520);
-    EXPECT_EQ(panel.getHeight(), 500);
+    EXPECT_EQ(panel.getHeight(), 518);
     auto* viewport = shortcutViewport(panel);
     ASSERT_NE(viewport, nullptr);
     auto* content = viewport->getViewedComponent();
@@ -219,24 +205,8 @@ TEST(KeyboardShortcutsPanel, NarrowSubmenuStacksCompleteRowsBelowResponsiveThres
     ASSERT_NE(content, nullptr);
     const int naturalContentHeight = content->getHeight();
     const std::array identifiers {
-        "undo",
-        "redo",
-        "audioBypass",
-        "delta",
-        "solo",
-        "focus",
-        "settings",
-        "help",
-        "close",
-        "divider",
-        "adjust",
-        "enter",
-        "fine",
-        "reset",
-        "move",
-        "mid",
-        "side",
-        "fineGain",
+        "undo",        "redo",   "audioBypass", "delta", "solo",  "focus", "settings", "help", "close",    "divider",
+        "contextMenu", "adjust", "enter",       "fine",  "reset", "move",  "mid",      "side", "fineGain",
     };
     for (const int width : {390, 459, 460, 520}) {
         SCOPED_TRACE(width);

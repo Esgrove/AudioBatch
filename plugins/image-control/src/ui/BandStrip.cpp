@@ -103,7 +103,8 @@ BandStrip::BandStrip(
 ) :
     sideParameter(*parameters.getParameter(sideGainParameterId(band))),
     history(localHistory),
-    sideId(sideGainParameterId(band))
+    sideId(sideGainParameterId(band)),
+    bandIndex(band)
 {
     setTitle(bandName(band) + " band controls");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -261,6 +262,24 @@ BandStrip::~BandStrip()
     widthAttachment.reset();
     recoverAttachment.reset();
     soloAttachment.reset();
+}
+
+/// Returns every slider of the strip with its parameter, in the order of the rows.
+std::array<ParameterSlider, BAND_SLIDER_COUNT> BandStrip::getParameterSliders()
+{
+    return std::array {
+        ParameterSlider {.slider = midSlider, .parameterId = midGainParameterId(bandIndex)},
+        ParameterSlider {.slider = sideSlider, .parameterId = sideGainParameterId(bandIndex)},
+        ParameterSlider {.slider = widthSlider, .parameterId = widthParameterId(bandIndex)},
+        ParameterSlider {.slider = recoverSlider, .parameterId = recoverParameterId(bandIndex)},
+        ParameterSlider {.slider = panSlider, .parameterId = panParameterId(bandIndex)},
+    };
+}
+
+/// Returns the Solo button of the band.
+juce::Button& BandStrip::getSoloButton() noexcept
+{
+    return soloButton;
 }
 
 /// Checks uncompressed heading glyphs against the current width, including buttons, gaps, and disclosure space.

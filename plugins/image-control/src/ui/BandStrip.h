@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -28,6 +29,17 @@ constexpr int BAND_STRIP_COMPACT_HEIGHT {28};
 
 /// Height of the independent band correlation row, in pixels.
 constexpr int BAND_CORRELATION_HEIGHT {48};
+
+/// Number of sliders of a band strip: Mid, Side, Width, Recover, and Pan.
+constexpr std::size_t BAND_SLIDER_COUNT {5};
+
+/// A slider of a band strip or the full-band panel and the parameter it edits, which its context menu offers.
+struct ParameterSlider {
+    /// The slider, which its strip or panel owns.
+    std::reference_wrapper<plugin_shared::ControlSlider> slider;
+    /// Id of the parameter the slider is attached to.
+    juce::String parameterId;
+};
 
 /// The controls of one band.
 ///
@@ -54,6 +66,8 @@ public:
     BandStrip& operator=(const BandStrip&) = delete;
     BandStrip& operator=(BandStrip&&) = delete;
 
+    [[nodiscard]] std::array<ParameterSlider, BAND_SLIDER_COUNT> getParameterSliders();
+    [[nodiscard]] juce::Button& getSoloButton() noexcept;
     [[nodiscard]] bool canFitInlineRange();
     void discardPendingEdits();
     void setHeaderDisclosureInset(int inset);
@@ -120,6 +134,8 @@ private:
     plugin_shared::ParameterHistory& history;
     /// Stable Side identity for capture before a linked write.
     juce::String sideId;
+    /// Band of this strip, from the lowest, which names the parameters of its sliders.
+    std::size_t bandIndex {0};
     /// Host-state generation when the Mid gesture started.
     std::uint64_t linkedGeneration {0};
 
