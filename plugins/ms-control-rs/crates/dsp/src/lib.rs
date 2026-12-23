@@ -7,6 +7,7 @@
 //! Listen, Delta, Mono, and the band solos audition parts of the result.
 //! Every control glides from the first sample that it changes on, so no result depends on the host's block sizes,
 //! and neutral settings return the input bit for bit.
+//! [`scope`] turns the final output into the particles and the history of the stereo scope.
 //! Mutable processing state belongs to the host's processing thread, and [`SharedState`] carries the controls to it.
 
 mod controls;
@@ -15,6 +16,7 @@ mod minimum_phase;
 mod monitoring;
 mod parameters;
 mod processor;
+pub mod scope;
 mod shared;
 mod stages;
 
