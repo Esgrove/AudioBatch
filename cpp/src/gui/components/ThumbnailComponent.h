@@ -127,9 +127,9 @@ public:
     [[nodiscard]] PreviewViewMode getViewMode() const noexcept;
     [[nodiscard]] std::optional<double> getPendingSeekPosition() const noexcept;
     [[nodiscard]] bool hasSpectrogramRaster() const noexcept;
+    void setSpectrogramData(std::shared_ptr<const SpectrogramData> data);
     void setViewMode(PreviewViewMode mode);
     void setViewModeChangedCallback(std::function<void(PreviewViewMode)> callback);
-    void setSpectrogramData(std::shared_ptr<const SpectrogramData> data);
 
     [[nodiscard]] std::vector<CueArrows> getCueArrows() const;
     [[nodiscard]] std::vector<CueArrows> getCueArrows(juce::Rectangle<int> bounds) const;

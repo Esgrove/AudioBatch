@@ -186,10 +186,10 @@ private:
 
     juce::Array<juce::File> getSelectedListedFiles() const;
     juce::Array<juce::File> getSelectedRecordFiles() const;
-    juce::StringArray getSelectedRecordPaths() const;
     [[nodiscard]] juce::Array<juce::File> releasePreviewBeforeProcessing(
         const std::vector<AudioAnalysisRecord>& records
     );
+    juce::StringArray getSelectedRecordPaths() const;
 
     [[nodiscard]] std::vector<AudioAnalysisRecord> getAllReadyRecords() const;
     std::vector<AudioAnalysisRecord> getSelectedNormalizableRecords() const;

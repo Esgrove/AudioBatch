@@ -27,6 +27,14 @@ constexpr int PALETTE_SIZE {PALETTE_PLANE_SIZE * PALETTE_LEVELS};
 constexpr int PALETTE_COMPONENT_STEP {51};
 constexpr double MAXIMUM_COLOUR_COMPONENT {255.0};
 
+/// Retains decoded RGB sums and foreground cell weight until the final arithmetic mean.
+struct ColourContributions {
+    /// Summed weight of the foreground cells that contributed.
+    double weight {0.0};
+    /// Weighted sums of the red, green, and blue components.
+    std::array<double, 3> components {};
+};
+
 /// Decodes the fixed RGB cube at compile time, including its two background entries.
 consteval auto makePaletteComponents()
 {
@@ -44,14 +52,6 @@ consteval auto makePaletteComponents()
 
 /// Exact integer palette components shared by all slices.
 constexpr auto PALETTE_COMPONENTS {makePaletteComponents()};
-
-/// Retains decoded RGB sums and foreground cell weight until the final arithmetic mean.
-struct ColourContributions {
-    /// Summed weight of the foreground cells that contributed.
-    double weight {0.0};
-    /// Weighted sums of the red, green, and blue components.
-    std::array<double, 3> components {};
-};
 
 /// Decodes every vertical cell with a time-sample weight, independently of its row position.
 /// Indices 0 and 1 are background. Indices 216 through 255 remain provisionally unknown or reserved.

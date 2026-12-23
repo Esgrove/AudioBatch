@@ -123,8 +123,8 @@ public:
     }
 
     [[nodiscard]] static const juce::Font& getMonoBaseFont();
-    [[nodiscard]] static juce::Font getTableHeaderFont(int headerHeight);
     [[nodiscard]] static const juce::Font& getTextFont();
+    [[nodiscard]] static juce::Font getTableHeaderFont(int headerHeight);
 
     static juce::TextLayout layoutTooltipText(const juce::String& text, juce::Colour colour) noexcept;
 

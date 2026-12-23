@@ -65,11 +65,11 @@ public:
     [[nodiscard]] bool removeAnalysis(const AudioAnalysisRecord& record);
     [[nodiscard]] bool storeAnalysis(const AudioAnalysisRecord& record);
     [[nodiscard]] bool storeCustomGain(const juce::File& file, std::optional<Decibels> customGain);
-    [[nodiscard]] bool storeWaveformData(const utils::FileIdentity& identity, const juce::MemoryBlock& waveformData);
     [[nodiscard]] bool storeSpectrogramData(
         const utils::FileIdentity& identity,
         const SpectrogramData& spectrogramData
     );
+    [[nodiscard]] bool storeWaveformData(const utils::FileIdentity& identity, const juce::MemoryBlock& waveformData);
 
     [[nodiscard]] int pruneMissingFiles(const std::function<bool()>& shouldStop = {});
     [[nodiscard]] int storeCustomGains(const std::vector<CustomGainUpdate>& updates);
