@@ -591,7 +591,7 @@ cargo xtask build --scope cpp --generator clang --debug
 
 Leave out `--debug` for an optimized Release build with checked LLVM LTO and LLD linking.
 The command loads the Visual Studio developer environment, configures the workspace, and builds.
-To run its tests, build the `windows-clang-debug` preset and run CTest in its build directory.
+To run its tests, build the `app-windows-clang-debug` preset and run CTest in its build directory.
 Clang's strict source warnings are enabled even though JUCE's clang-cl warning defaults follow MSVC.
 Linting uses the MSVC Ninja Debug workspace.
 Other build types, including `RelWithDebInfo` and `MinSizeRel`, need their own directories.
@@ -655,21 +655,21 @@ Xcode automatic signing is disabled.
 An invalid identity fails the build.
 Building only `--target AudioBatch` skips signing, so build `AudioBatchSign` too.
 The signature uses the hardened runtime,
-and the shared [`macos.entitlements`](../assets/macos.entitlements) relaxes library validation
+and the shared [`macos.entitlements`](../../assets/macos.entitlements) relaxes library validation
 and unsigned executable memory so third-party plugins load in-process.
 Pass `--notarize` to `install.sh` or `./package-macos.sh` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
 `INSTALLER_SIGN_IDENTITY`, and `APPLE_NOTARY_PROFILE` configured to notarize and staple with Apple's notary service.
 Local `install.sh --notarize` covers the GUI bundle only and rejects `--cli-only`.
 Distributed CLIs are signed before packaging and covered by notarization of the final `.pkg`.
 `./package-macos.sh` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
-installer in `../dist/macos/AudioBatch-<version>.pkg` with customizable Application
+installer in `dist/macos/AudioBatch-<version>.pkg` with customizable Application
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 The app bundle and CLI include the third-party notices of JUCE, its bundled libraries, and the fetched dependencies.
 
 ### Windows installer
 
-`./package-windows.sh` builds `../dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.
-It builds in `cmake-build-windows-dist` with Ninja, MSVC, the AVX2 baseline, and the static Visual C++ runtime,
+`./package-windows.sh` builds `dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.
+It builds in `build/app-dist` with Ninja, MSVC, the AVX2 baseline, and the static Visual C++ runtime,
 and fails if either binary still imports the runtime DLLs.
 The installer offers Application and Command-Line Tool components.
 It puts the GUI in `Program Files\AudioBatch` and the CLI in its `bin` folder, which it adds to PATH.
@@ -680,7 +680,7 @@ and the uninstaller keeps the settings and the shared analysis database.
 See `./package-windows.sh --help` for the options and the signing variables.
 
 ```shell
-codesign --verify --deep --strict --verbose=2 cmake-build-mac-debug/AudioBatch_artefacts/Debug/AudioBatch.app
+codesign --verify --deep --strict --verbose=2 build/app-debug/audiobatch/AudioBatch_artefacts/Debug/AudioBatch.app
 ```
 
 ### Building and installation
@@ -740,14 +740,14 @@ cargo install --locked samply
 ```
 
 Cargo is needed to install this optional development tool, not to build or run the C++ application.
-See [Analysis performance](../docs/performance.md#reproducing-the-measurements) for shared benchmark
+See [Analysis performance](../../docs/performance.md#reproducing-the-measurements) for shared benchmark
 and profiling setup.
 
 ### Formatting and verification
 
 The plugin-linked test executable also has a standalone `--vst3-benchmark` mode.
 It does not run unit tests or change the application CLIs.
-Run the shared [VST3 benchmark runner](../rust/scripts/vst3_benchmark.sh) from `../rust`:
+Run the shared [VST3 benchmark runner](../../rust/scripts/vst3_benchmark.sh) from `rust/`:
 
 ```shell
 ./scripts/vst3_benchmark.sh
@@ -784,15 +784,15 @@ Pull requests run the Debug unit suites on both platforms and the integration ti
 The full suite on `main` runs each tier in Debug and Release.
 
 For Release tests, add `--release`.
-For another workspace, such as `cmake-build-windows-clang-debug`, build it with CMake and run CTest there.
+For another workspace, such as `build/app-clang-debug`, build it with CMake and run CTest there.
 
-The tests build the `AudioBatch Test MS` VST3 in `../test-plugin/` as part of the project,
-and check its output against the expected files in `../fixtures/plugin_expected/`.
+The tests build the `AudioBatch Test MS` VST3 in `cpp/test-plugin/` as part of the project,
+and check its output against the expected files in `fixtures/plugin_expected/`.
 
 `./sanitize.sh` builds and runs only unit suites.
-It uses AddressSanitizer and UndefinedBehaviorSanitizer with `macos-asan`,
-or MSVC AddressSanitizer only with `windows-asan`.
-`./sanitize.sh --clang` uses LLVM AddressSanitizer with `windows-clang-asan` on Windows.
+It uses AddressSanitizer and UndefinedBehaviorSanitizer with `app-macos-asan`,
+or MSVC AddressSanitizer only with `app-windows-asan`.
+`./sanitize.sh --clang` uses LLVM AddressSanitizer with `app-windows-clang-asan` on Windows.
 `./sanitize.sh --thread` runs them under ThreadSanitizer on macOS.
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols.
 The macOS builds also retain frame pointers for sanitizer stack traces.
@@ -806,7 +806,7 @@ and explicit blocked audits of downstream JUCE buffering, device dispatch, and n
 The application callback uses single-attempt atomic admission,
 with waiting and native synchronization only on control threads.
 A verified `BLOCKED` report is not a clean callback result.
-Per-case logs are in `cmake-build-mac-rtsan/realtime-artifacts/`.
+Per-case logs are in `build/app-rtsan/realtime-artifacts/`.
 Known locks in JUCE buffering, resampling, device dispatch, and native plugin hosting remain visible without suppressions.
 RTSan checks exercised unsafe calls, not audio deadlines or arbitrary third-party plugin safety.
 Lint the dedicated probes with `cargo xtask lint-cpp-realtime` after preparing that workspace.

@@ -18,12 +18,13 @@ Default to the whole repository, applying safe fixes. `check-only` reports witho
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: all first-party code and configuration in the repository.
-- `audiobatch`: `cpp/` and the application crates in `crates/`,
+- `audiobatch`: `cpp/audiobatch/` and the application crates in `crates/`,
   plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared support relevant to it.
 - `rust`: the Rust application and shared support relevant to it.
-- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
   and the shared C++ configuration, assets, helpers, and tests relevant to it.
 
 An explicit file or directory narrows that scope.
@@ -40,8 +41,8 @@ Read root `AGENTS.md` and record `git status --short` before edits.
 For selected application code, read its `AGENTS.md` and `ARCHITECTURE.md`.
 For Rust, also read the C++ prose, naming, and documentation rules that Rust explicitly inherits.
 For C++ and the plugins, read `.agents/rules/code-organization.md` and `.agents/rules/comments.md`.
-For the plugins, read `plugins/AGENTS.md`, and the `README.md`
-and `ARCHITECTURE.md` of `plugins/image-control/` and `plugins/ms-control/`.
+For the plugins, read `cpp/plugin-shared/AGENTS.md`, and the `README.md`
+and `ARCHITECTURE.md` of `cpp/image-control/` and `cpp/ms-control/`.
 Apply their own namespaces and branding, not AudioBatch application-specific names or parity requirements.
 For Rust GUI architecture, ownership, API, or test decisions, load the GPUI Kit coding skill when available.
 Do not redesign screens. If a requested cleanup changes presentation or interaction,

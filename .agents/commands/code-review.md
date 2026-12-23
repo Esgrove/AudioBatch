@@ -20,11 +20,12 @@ Do not infer a narrower scope from an open file, current directory, or recent co
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no selector: both applications, the plugins, and all first-party shared support and configuration.
-- `audiobatch`: both applications in `cpp/` and `crates/`, including shared fixtures, test plugin, assets,
+- `audiobatch`: both applications in `cpp/audiobatch/` and `crates/`, including shared fixtures, test plugin, assets,
   root scripts, executable contracts, and relevant CI. Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
 - `rust`: the Rust application and shared code, configuration, tests, and workflows that affect it.
-- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
   and the JUCE integration, shared C++ configuration, assets, helpers, and workflows it depends on.
 
 Shared support is in scope only where it affects the selected project.
@@ -45,11 +46,11 @@ Do not interpolate arbitrary command arguments into shell commands.
 ## Load project guidance
 
 1. Read root `AGENTS.md` and `README.md`, and record `git status --short`.
-2. For `cpp`, read `cpp/AGENTS.md`, `cpp/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
+2. For `cpp`, read `cpp/AGENTS.md`, `cpp/audiobatch/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
 3. For `rust`, read `crates/AGENTS.md` and `crates/ARCHITECTURE.md`.
    Read the C++ instructions where Rust explicitly inherits prose, naming, and documentation conventions.
-4. For the plugins, read `plugins/AGENTS.md`, the `README.md`
-   and `ARCHITECTURE.md` of `plugins/image-control/` and `plugins/ms-control/`,
+4. For the plugins, read `cpp/plugin-shared/AGENTS.md`, the `README.md`
+   and `ARCHITECTURE.md` of `cpp/image-control/` and `cpp/ms-control/`,
    and applicable `.agents/rules/` files.
    Do not impose AudioBatch branding or application parity on these plugins.
 5. Load the GPUI Kit coding skill before reviewing Rust GUI architecture, ownership, API, or testing decisions.
@@ -105,7 +106,7 @@ Do not invoke specialized Bugbot or security-review agents unless the user expli
   saved-state compatibility, presets, undo/A-B state, and analyzer handoff.
   MS Control's own contracts: zero latency and tail, bit-exact neutral output for every layout,
   glides from the block that changed a control, the mono-to-stereo layout, and its schema-versioned state.
-  Shared code under `plugins/shared/` must keep both plugins' contracts.
+  Shared code under `cpp/plugin-shared/` must keep both plugins' contracts.
   Apply these only when the plugins are selected.
 - CLI argument handling, exit codes, and error reporting,
   and panics, `unwrap`, ignored errors, or unchecked results in production code.

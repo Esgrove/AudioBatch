@@ -1,14 +1,18 @@
 # AGENTS.md
 
 AudioBatch is a JUCE-based C++23 application for analyzing and batch processing audio files.
-This file governs the C++ project in `cpp/`, and paths below are relative to it unless they start with `../`.
-The Rust application lives next to it in `../rust`, and the root `AGENTS.md` describes the repository layout.
-Run the build, format, lint, and test commands below from `cpp/`.
+This file governs the application in `cpp/audiobatch/`, its scripts and the shared CMake modules in `cpp/`,
+and the test plugin in `cpp/test-plugin/`.
+Paths below that start with `src/` or `tests/`, `CMakeLists.txt`, and `ARCHITECTURE.md` are in `cpp/audiobatch/`.
+Build directories and the finished executables are in `build/` at the repository root.
+Other paths are relative to `cpp/`. Run the commands below from there.
+The plugins next to the application follow [`plugin-shared/AGENTS.md`](plugin-shared/AGENTS.md).
+The Rust application lives in `../crates`, and the root `AGENTS.md` describes the repository layout.
 
 It builds two deliverables from a shared core:
 
 - GUI target: `AudioBatch` producing `AudioBatch.app` on macOS and `AudioBatch.exe` on Windows,
-  which `cargo xtask build` copies to the project folder as `AudioBatchApp.exe`. This is the primary deliverable.
+  which `cargo xtask build` copies to `build/bin/` as `AudioBatchApp.exe`. This is the primary deliverable.
 - CLI target: `AudioBatchCli` producing `audiobatch`.
 
 The GUI is the primary interface and the main focus of development.
@@ -227,7 +231,7 @@ The domains include each other in one direction only.
 `analysis/` uses only `utils/`, `serato/` adds `analysis/`, `metadata/` adds `serato/`,
 and `normalization/` adds `metadata/`.
 `plugins/` builds on those and on `normalization/`, and `cli/` and `gui/` use any domain below them.
-[`ARCHITECTURE.md`](ARCHITECTURE.md) charts these dependencies and explains how the parts work together.
+[`ARCHITECTURE.md`](audiobatch/ARCHITECTURE.md) charts these dependencies and explains how the parts work together.
 
 Put a new file in the directory of its domain, and add a directory only for a new domain with several files.
 Include project headers by their path relative to `src/`, for example `#include "analysis/AudioAnalysis.h"`,
@@ -259,7 +263,7 @@ Tests:
   and `--vst3-benchmark` for `../rust/scripts/vst3_benchmark.sh`.
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
-- `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `macos-rtsan` preset,
+- `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `app-macos-rtsan` preset,
   holds the RealtimeSanitizer preview callback scenarios that `./sanitize.sh --realtime` runs.
 - `../fixtures/` at the repository root holds small committed audio files, shared with the Rust application:
   one second 1 kHz tones at -6.02 dBFS in WAV, AIFF, FLAC, and MP3, mono and stereo,
@@ -275,8 +279,8 @@ Tests:
   and `../fixtures/serato_overview.py` writes the Serato tag, which ffmpeg cannot.
   `../fixtures/README.md` lists every fixture, including the real recordings in `../fixtures/metadata/`,
   the display tables, and the independent spectrogram and source-metric expectations.
-- `../test-plugin/` holds `AudioBatch Test MS`, a JUCE VST3 effect with a gain, a mid/side width,
-  and a latency parameter, described in `../test-plugin/README.md`,
+- `../cpp/test-plugin/` holds `AudioBatch Test MS`, a JUCE VST3 effect with a gain, a mid/side width,
+  and a latency parameter, described in `../cpp/test-plugin/README.md`,
   which the C++ and the Rust tests both load.
   With `BUILD_TESTING`, `CMakeLists.txt` adds it as a subdirectory
   and passes the bundle path to the tests as `AUDIOBATCH_TEST_VST3_PATH`.
@@ -292,7 +296,7 @@ Tests:
 - `tests/fuzz/` holds the libFuzzer harnesses for the Serato tag parsers and the CLI argument parser,
   one executable per file, with a committed seed corpus per harness in `tests/fuzz/corpus/`
   and a libFuzzer dictionary per harness in `tests/fuzz/dictionaries/`, both shared with the Rust targets.
-  Only the `macos-fuzz` preset builds them, because they need the libFuzzer runtime of Homebrew LLVM,
+  Only the `app-macos-fuzz` preset builds them, because they need the libFuzzer runtime of Homebrew LLVM,
   and `./fuzz.sh` builds and runs them.
 
 ## Dependencies
@@ -518,42 +522,43 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   so terminal builds reuse the same build directory as the editor or IDE.
 - Install uv before configuring with `BUILD_TESTING=ON`, including unit-only and sanitizer builds.
   CMake requires it for the registered shared CLI integration suite even when that tier will not run.
-- On macOS, use `cmake --preset macos-debug` then `cmake --build --preset macos-debug`.
-- On Windows, prefer `cmake --preset windows-debug` then `cmake --build --preset windows-debug`.
-- The `macos-release`, `windows-release`, `windows-vs-*`, and `windows-clang-*` presets select the other configurations.
-  Each preset uses its own `cmake-build-*` directory.
+- On macOS, use `cmake --preset app-macos-debug` then `cmake --build --preset app-macos-debug`.
+- On Windows, prefer `cmake --preset app-windows-debug` then `cmake --build --preset app-windows-debug`.
+- The `app-macos-release`, `app-windows-release`, `app-windows-vs-*`, and `app-windows-clang-*`
+  presets select the other configurations.
+  Each preset uses its own `build/app-*` directory.
 - To run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, run `./sanitize.sh`.
-  It configures the `macos-asan` preset in `cmake-build-mac-asan`, builds `AudioBatchTests`, and runs `ctest -L unit`.
+  It configures the `app-macos-asan` preset in `build/app-asan`, builds `AudioBatchTests`, and runs `ctest -L unit`.
   Sanitizer scripts run only unit suites, not the CLI or driven GUI integration tier.
-  `./sanitize.sh --thread` does the same under ThreadSanitizer with the `macos-tsan` preset in `cmake-build-mac-tsan`.
-  On Windows, `./sanitize.sh` uses the MSVC AddressSanitizer with the `windows-asan` preset in `cmake-build-windows-asan`.
-  `./sanitize.sh --clang` uses LLVM AddressSanitizer with the `windows-clang-asan` preset.
+  `./sanitize.sh --thread` does the same under ThreadSanitizer with the `app-macos-tsan` preset in `build/app-tsan`.
+  On Windows, `./sanitize.sh` uses the MSVC AddressSanitizer with the `app-windows-asan` preset in `build/app-asan`.
+  `./sanitize.sh --clang` uses LLVM AddressSanitizer with the `app-windows-clang-asan` preset.
   All sanitizer presets use RelWithDebInfo for optimization with debug symbols.
   Sanitizer targets, including the test plugin and its JUCE modules, treat warnings as errors.
   The Windows LLVM preset uses the dynamic release CRT because LLVM AddressSanitizer rejects the Debug CRT.
   The `AUDIOBATCH_SANITIZE` CMake option takes a comma separated list such as `address,undefined`.
 - `./sanitize.sh --realtime` checks the hardware-free preview callbacks with Homebrew LLVM RealtimeSanitizer on macOS,
-  using the `macos-rtsan` preset in `cmake-build-mac-rtsan`.
+  using the `app-macos-rtsan` preset in `build/app-rtsan`.
   It builds `AudioBatchRealtimeTests` and runs each scenario in its own process through `../tests/realtime_sanitizer.py`.
   Detector controls and clean first-party callback cases must pass with no finding.
   Known locks in JUCE buffering, resampling, device dispatch, and native plugin hosting are explicit `BLOCKED` audits,
   not suppressions and not clean results.
-  Per-case logs are in `cmake-build-mac-rtsan/realtime-artifacts/`.
+  Per-case logs are in `build/app-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines or arbitrary plugin safety.
   Run it after changing preview callback code.
   Lint its sources with `cargo xtask lint-cpp-realtime`,
   because the ordinary compilation database omits them.
 - To measure code coverage on macOS, run `./coverage.sh`.
-  It configures and builds the `macos-coverage` preset in `cmake-build-mac-coverage`,
+  It configures and builds the `app-macos-coverage` preset in `build/app-coverage`,
   which sets the `AUDIOBATCH_COVERAGE` CMake option for Clang source based coverage,
   builds the unit, GUI integration, and CLI targets, runs all CTest tiers,
   and merges their profiles for a per-file summary of `src/` with `llvm-cov`.
   `--lcov` also writes an LCOV report, and `--open` writes and opens the HTML report.
-  The reports are in `cmake-build-mac-coverage/coverage`.
+  The reports are in `build/app-coverage/coverage`.
 - Every build enables standard library hardening,
   `_LIBCPP_HARDENING_MODE` on macOS and `_MSVC_STL_HARDENING` on Windows,
   so out of range access through the standard containers traps instead of reading past the end.
-- To fuzz, run `./fuzz.sh`, which builds the `macos-fuzz` preset, replays the committed corpus,
+- To fuzz, run `./fuzz.sh`, which builds the `app-macos-fuzz` preset, replays the committed corpus,
   and fuzzes each harness for 60 seconds.
   `--build-only` only builds, `--no-build` reuses the built harnesses, `--replay` only replays the corpus,
   `--fuzz` only fuzzes, and `--seconds <count>` sets the fuzzing time per harness.
@@ -613,8 +618,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   `--tier cli` runs the CLI contracts, and `--tier gui` the driven GUI integration tests.
   Every tier builds the targets it needs, including the test plugin.
   CTest runs the unit suites in parallel, each in its own process, so they must not share files or other global state.
-- Alternatively, build the debug preset and run `ctest --test-dir cmake-build-mac-debug --output-on-failure`,
-  or `ctest --test-dir cmake-build-windows-debug --build-config Debug --output-on-failure` on Windows.
+- Alternatively, build the debug preset and run `ctest --test-dir ../build/app-debug --output-on-failure`,
+  or `ctest --test-dir ../build/app-debug --build-config Debug --output-on-failure` on Windows.
   Run the `AudioBatchTests` executable directly for the full test log.
   CTest's `-R` filters suite names, and the executable accepts GoogleTest's `--gtest_filter`.
   Build all test targets first, including the unit target's plugin dependency, then use `ctest -L integration`.
@@ -649,7 +654,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   The fallback uses Python 3.14 because cmakelang's token scanner is incompatible with Python 3.15.
   After changing `CMakeLists.txt`, run `cargo xtask format-cmake` or cmake-format on it.
 - `cargo xtask format --scope cpp` covers this `cpp/` directory and the sources,
-  CMake files, and scripts of `../test-plugin/`.
+  CMake files, and scripts of `../cpp/test-plugin/`.
 - `../.pre-commit-config.yaml` at the repository root runs clang-format, cmake-format, rsorder, cargo fmt, ruff,
   shfmt, shellcheck, `slb --fix`, and basic file checks through [prek](https://prek.j178.dev).
 - CI runs `cargo xtask format --check`, which includes this directory, in `../.github/workflows/format.yml`.
@@ -667,9 +672,9 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   A changed header also lints the source file of the same name next to it.
 - It exits with code 1 when clang-tidy reports any warning, and `--fix` applies the offered fixes.
 - `cargo xtask lint-cpp-fuzz` lints the fuzz harnesses in `tests/fuzz/`,
-  using the `macos-fuzz` workspace, which it configures and builds when needed.
+  using the `app-macos-fuzz` workspace, which it configures and builds when needed.
   CI runs it on macOS with the latest Homebrew LLVM, so the build must stay free of clang-tidy warnings.
-- The RealtimeSanitizer probes in `tests/RealtimeTests.cpp` exist only in the `cmake-build-mac-rtsan` database.
+- The RealtimeSanitizer probes in `tests/RealtimeTests.cpp` exist only in the `build/app-rtsan` database.
   Run `./sanitize.sh --realtime` first, then `cargo xtask lint-cpp-realtime`.
 - If `clang-tidy` reports a check that is genuinely a poor fit for the project,
   disable it explicitly in `.clang-tidy` and add a short comment explaining why.
@@ -712,7 +717,9 @@ Example (C++ doc comment):
 
 ## Notes
 
-- The main application code lives in `src/`.
-- Shell scripts live in the C++ project root, `cpp/`.
-  Their `common.sh` sets `REPO` to `cpp/` and sources `../common.sh`, which holds the helpers shared with `../rust`.
+- `CMakeLists.txt` in `cpp/` is the entry point of every C++ project.
+  Its `CPP_PROJECT` variable selects the application, the plugins, or the test plugin for a build directory,
+  because their global compiler flags differ.
+- Shell scripts live in `cpp/`.
+  Their `common.sh` sets `REPO` to `cpp/` and sources `../common.sh`, which holds the helpers shared with the other projects.
 - `CLAUDE.md` is a symlink to this file, so both point at the same guidance. Only edit `AGENTS.md` directly.

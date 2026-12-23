@@ -42,18 +42,20 @@ and the fixes and reporting below apply the same way.
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: the whole repository, including both applications, the plugins, and shared tooling.
-- `audiobatch`: both `cpp/` and the application crates in `crates/`,
+- `audiobatch`: both `cpp/audiobatch/` and the application crates in `crates/`,
   plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific work.
 - `cpp`: the C++ application and shared support that affects it.
 - `rust`: the Rust application and shared support that affects it, including the JUCE test plugin.
-- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`: `plugins/`
+- `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
   and the shared C++ configuration, JUCE, assets, helpers, and tests it depends on.
 
 Read root `AGENTS.md`, the selected projects' instructions and architecture documents,
 and their verification scripts and relevant `.github/workflows/` files before running commands.
-For the plugins, read `plugins/AGENTS.md`, the `README.md` and `ARCHITECTURE.md` of `plugins/image-control/`
-and `plugins/ms-control/`, and the applicable `.agents/rules/` files.
+For the plugins, read `cpp/plugin-shared/AGENTS.md` and `crates/plugin-framework/AGENTS.md`,
+the `README.md` and `ARCHITECTURE.md` of `cpp/image-control/`
+and `cpp/ms-control/`, and the applicable `.agents/rules/` files.
 The current scripts and workflows are authoritative if this checklist becomes stale.
 Support only macOS and Windows. Run each project's commands from its own directory.
 Only the checks that the current host can run are applicable.

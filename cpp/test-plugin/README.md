@@ -2,7 +2,7 @@
 
 A minimal JUCE VST3 effect that the C++ and the Rust test suites both host.
 Its processing is plain float arithmetic,
-so `../fixtures/plugin_expected.py` can compute exactly what it must output without any plugin host.
+so `fixtures/plugin_expected.py` can compute exactly what it must output without any plugin host.
 Both suites null test their processed files against those expected files,
 so passing both means the two applications process audio the same way.
 
@@ -50,21 +50,21 @@ The Rust tests need it built separately:
 cargo xtask build-test-plugin
 ```
 
-The task builds the Release bundle into `cmake-build-release/` with the JUCE submodule in `../cpp/JUCE`,
+The task builds the Release bundle into `build/test-plugin-release/` with the JUCE submodule in `cpp/JUCE`,
 and prints its path.
 `cargo xtask test --scope rust` runs it first.
 The Rust `test-fixtures` crate automatically finds only this bundle.
 To use a Debug build or another location, set `AUDIOBATCH_TEST_VST3` to the full bundle path.
 Without the bundle the Rust plugin tests skip, except in CI, where they fail.
 
-Use the C++ project's [lint and format commands](../cpp/AGENTS.md#formatting) for this plugin.
+Use the C++ project's [lint and format commands](../AGENTS.md#formatting) for this plugin.
 
 ### Optional VST3 Validation
 
 In a standalone CMake build, configure with `-DAUDIOBATCH_PLUGINVAL=ON`,
 then explicitly build `AudioBatchTestPlugin_pluginval` with the selected build directory and configuration.
 The target is absent when this plugin is added as a subdirectory of the C++ application.
-The shared helper in `../cpp/cmake/Pluginval.cmake` fetches and builds pinned pluginval in the repository's `.deps/`
+The shared helper in `cpp/cmake/Pluginval.cmake` fetches and builds pinned pluginval in the repository's `.deps/`
 and validates the built VST3 at strictness level 5.
 It requires Git, a working build toolchain, and network access for missing dependencies.
 It is opt-in, not part of the normal plugin build or host tests.
@@ -73,11 +73,11 @@ It is opt-in, not part of the normal plugin build or host tests.
 
 When the processing changes, keep the expected outputs in step:
 
-1. Update `../fixtures/plugin_expected.py` to repeat the new arithmetic.
+1. Update `fixtures/plugin_expected.py` to repeat the new arithmetic.
 2. Regenerate the expected files with `uv run fixtures/plugin_expected.py` from the repository root.
-3. Update the expectation lists in `../cpp/tests/PluginPresetTests.cpp` and in the Rust `test-fixtures` crate.
-4. Review the changed plugin-output entries in `../fixtures/checksums.sha256`,
-   then use the scoped capture and verification procedure in [Test fixtures](../fixtures/README.md#regeneration-provenance).
+3. Update the expectation lists in `cpp/audiobatch/tests/PluginPresetTests.cpp` and in the Rust `test-fixtures` crate.
+4. Review the changed plugin-output entries in `fixtures/checksums.sha256`,
+   then follow the scoped procedure in [Test fixtures](../../fixtures/README.md#regeneration-provenance).
    Review any affected metric expectations and regression goldens independently.
 
-The fixtures workflow in CI fails when `../fixtures/plugin_expected/` differs from what the script writes.
+The fixtures workflow in CI fails when `fixtures/plugin_expected/` differs from what the script writes.

@@ -176,8 +176,8 @@ The linear-phase filters introduce substantial latency: about 90 ms at 48 kHz.
 The plugin reports this to the host for compensation,
 making Linear better suited to mixing and offline processing than latency-sensitive live monitoring,
 where Minimum fits.
-Exact filter lengths and convolution details are in [CrossoverDesign.h](../shared/dsp/CrossoverDesign.h)
-and [LinearPhaseBank.h](../shared/dsp/LinearPhaseBank.h).
+Exact filter lengths and convolution details are in [CrossoverDesign.h](../plugin-shared/dsp/CrossoverDesign.h)
+and [LinearPhaseBank.h](../plugin-shared/dsp/LinearPhaseBank.h).
 [ImagerTests.cpp](tests/ImagerTests.cpp), [RecoveryTests.cpp](tests/RecoveryTests.cpp), [FullBandTests.cpp](tests/FullBandTests.cpp),
 [MinimumPhaseTests.cpp](tests/MinimumPhaseTests.cpp),
 and [ProcessorTests.cpp](tests/ProcessorTests.cpp) cover transparency and processing behavior.
@@ -210,7 +210,7 @@ The strip starts off, hides with the spectrogram, and empties when the analysis 
 The analyzer and rendering run separately from audio processing.
 The display needs OpenGL 3.3.
 Audio processing and controls remain available without it.
-See [SpatialAnalyzer.h](../shared/analysis/SpatialAnalyzer.h)
+See [SpatialAnalyzer.h](../plugin-shared/analysis/SpatialAnalyzer.h)
 and [AnalyzerTests.cpp](tests/AnalyzerTests.cpp) for the analysis contract,
 and [test-signals/generate.py](test-signals/generate.py) for reference signals.
 
@@ -266,8 +266,8 @@ cargo xtask build --scope plugins-cpp
 ```
 
 The build writes the Release bundles of ImageControl and [MS Control](../ms-control/README.md)
-under `cmake-build-release/`, and `--debug` selects Debug.
-Windows builds with Visual Studio use `cmake-build-vs-release/` instead.
+under `build/plugins-release/`, and `--debug` selects Debug.
+Windows builds with Visual Studio use `build/plugins-vs-release/` instead.
 See `cargo xtask build --help` and `./install.sh --help` for other options.
 
 The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins/VST3` on macOS
@@ -277,13 +277,13 @@ Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local
 `./bump-version.sh` bumps the C++ and Rust plugin versions, or only one of them with `--cpp` or `--rust`.
 MS Control releases on its own version, which `--ms-control` bumps alone.
 The packaging scripts below build one installer per plugin, or only ImageControl's with `--plugin image-control`.
-For distribution on macOS, `./package-macos.sh` builds `../dist/macos/ImageControl-<version>.pkg` for Apple Silicon
+For distribution on macOS, `./package-macos.sh` builds `dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),
 plus optional `--sign` and `--notarize`.
 Both bundles include `THIRD-PARTY-NOTICES.txt` with the notices of JUCE, its bundled libraries,
 and the Roboto fonts in `Contents/Resources/licenses/`.
-On Windows, `./package-windows.sh` builds `../dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
+On Windows, `./package-windows.sh` builds `dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
 Like `install.sh`, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
 or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
 built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
@@ -302,7 +302,7 @@ The level controls pluginval strictness. Audio Unit validation always uses auval
 
 `cargo xtask build --scope plugins-cpp --auv3` also builds an AUv3 on macOS,
 as an app extension inside the `ImageControl AUv3` Standalone app.
-JUCE builds AUv3 only with the Xcode generator, so it goes into a separate `cmake-build-xcode-release/` workspace.
+JUCE builds AUv3 only with the Xcode generator, so it goes into a separate `build/plugins-xcode-release/` workspace.
 `./install.sh --auv3` installs the app into `~/Applications` and registers its extension,
 and `--validate` also runs strict auval on `aufx Egi3 Esgr`.
 The AUv3 has its own plugin code and appears as `ImageControl AUv3`,
@@ -334,7 +334,7 @@ On macOS, `./sanitize.sh` runs the plugin tests with AddressSanitizer and Undefi
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols and frame pointers.
 `./sanitize.sh --realtime` uses Homebrew LLVM to check cold real-time processing and the build-tree VST3 on macOS.
 Detector controls and clean direct-processing cases are separate from verified `BLOCKED` JUCE host/wrapper audits.
-Diagnostics are retained under `cmake-build-mac-rtsan/realtime-artifacts/`. No plugin is installed.
+Diagnostics are retained under `build/plugins-rtsan/realtime-artifacts/`. No plugin is installed.
 Offline kernel design is intentionally outside the checked boundary,
 and passing checks do not establish audio deadlines.
 `./sanitize.sh --fuzz` builds the libFuzzer harnesses of both plugins' state codecs,
@@ -355,8 +355,8 @@ CI builds the console tools and checks their `--help`, but runs no benchmarks.
 For reproducible VST3 validation, enable the pinned pluginval build and explicitly run its target:
 
 ```shell
-cmake -S . -B cmake-build-release -DAUDIOBATCH_PLUGINVAL=ON
-cmake --build cmake-build-release --config Release --target ImageControl_pluginval
+cmake -S ../cpp -B ../build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
+cmake --build ../build/plugins-release --config Release --target ImageControl_pluginval
 ```
 
 This needs Git, the build toolchain, and network access for missing dependencies.
@@ -375,7 +375,7 @@ After configuring tests, build the benchmark explicitly.
 `--test` does not build it:
 
 ```shell
-cmake --build cmake-build-release --config Release --target ImageControlBenchmark
+cmake --build ../build/plugins-release --config Release --target ImageControlBenchmark
 ```
 
 Run `ImageControlBenchmark` from that build directory (`Release/ImageControlBenchmark.exe` on Windows).
@@ -385,15 +385,15 @@ Use a Release build for measurements. `--quick` shortens the full matrix, and `-
 On macOS, [compare_formats.py](benchmarks/compare_formats.py) compares VST3
 and Audio Unit rendering speed and PCM output.
 It requires both installed formats, a built AudioBatch CLI, uv, ffmpeg, CMake, and generated benchmark inputs.
-From `plugins/`:
+From the repository root:
 
 ```shell
-uv run --script ../fixtures/benchmark/generate.py
-uv run --script image-control/benchmarks/compare_formats.py --cli /absolute/path/to/audiobatch
+uv run fixtures/benchmark/generate.py
+uv run --script cpp/image-control/benchmarks/compare_formats.py --cli /absolute/path/to/audiobatch
 ```
 
-Generate reference signals with `uv run --script image-control/test-signals/generate.py` from `plugins/`.
-Output goes to the ignored `image-control/test-signals/output/` directory.
+Generate reference signals with `uv run --script cpp/image-control/test-signals/generate.py`.
+Output goes to the ignored `cpp/image-control/test-signals/output/` directory.
 Use `--group listening` for manual Width/Recover comparisons.
 It selects synthetic decays, pure-Side signals, adversarial phase pairs, and hard-panned transients/bass.
 Use `--output /tmp/image-control-signals` to select scratch output.

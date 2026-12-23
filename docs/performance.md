@@ -290,7 +290,7 @@ bench=./target/release/deps/misc-9423a221e819b0f6
 env -u AUDIOBATCH_CPP_TESTS /usr/bin/time -l "$bench" --bench cache/shared \
   --sample-size 10 --measurement-time 0.5 --warm-up-time 0.5 --noplot
 # Runs the real Rust-to-C++ reader before the Rust benchmarks.
-AUDIOBATCH_CPP_TESTS="$PWD/cpp/cmake-build-mac-debug/AudioBatchTests_artefacts/Debug/AudioBatchTests" \
+AUDIOBATCH_CPP_TESTS="$PWD/build/app-debug/audiobatch/AudioBatchTests_artefacts/Debug/AudioBatchTests" \
   "$bench" --bench cache/shared --sample-size 10 --measurement-time 0.5 --warm-up-time 0.5 --noplot
 ```
 
@@ -306,11 +306,11 @@ Install hyperfine and uv, and use the platform build prerequisites in the projec
 Initialize the JUCE submodule and build the C++ CLI separately from `cpp/`:
 
 ```shell
-cmake --preset macos-release
-cmake --build --preset macos-release --target AudioBatchCli
+cmake --preset app-macos-release
+cmake --build --preset app-macos-release --target AudioBatchCli
 ```
 
-On Windows, use `windows-release` instead of `macos-release` and run shell scripts from Git Bash with `cygpath`.
+On Windows, use `app-windows-release` instead of `app-macos-release` and run shell scripts from Git Bash with `cygpath`.
 Download the normalization collection with Git LFS before measuring it.
 Optionally generate the larger corpus from the repository root with `uv run fixtures/benchmark/generate.py`,
 which requires ffmpeg and uv.
@@ -379,8 +379,8 @@ RTSan is a separate safety gate, not performance evidence or a guarantee for arb
 
 The first-party callback-admission comparison on Apple Silicon used frozen mutex baseline executables
 and alternating Release candidate runs, with the JUCE revision unchanged.
-Reports remain in `cpp/cmake-build-mac-release/callback-evidence/` and `target/callback-evidence/`.
-The baseline binaries and initial captures remain in `cpp/cmake-build-mac-callback-baseline/`
+Reports remain in `build/app-release/callback-evidence/` and `target/callback-evidence/`.
+The baseline binaries and initial captures remain in `build/app-callback-baseline/`
 and `target/callback-baseline/`.
 All paired audio-work, frame-count, silence, and checksum checks matched.
 Thirteen C++ latency/paced comparisons were inconclusive, with no detected timing regression.
@@ -527,17 +527,16 @@ Measured entry points reject development, unoptimized, or non-native builds.
 Run these macOS commands from the repository root:
 
 ```shell
-(cd plugins && \
-  cmake -S . -B cmake-build-release -DCMAKE_BUILD_TYPE=Release \
-    -DAUDIOBATCH_NATIVE_CPU=ON -DAUDIOBATCH_LTO=ON -DIMAGE_CONTROL_BUILD_TESTS=ON && \
-  cmake --build cmake-build-release --config Release --target ImageControlRenderBenchmark ImageControl_VST3)
+cmake -S cpp -B build/plugins-release -DCPP_PROJECT=plugins -DCMAKE_BUILD_TYPE=Release \
+  -DAUDIOBATCH_NATIVE_CPU=ON -DAUDIOBATCH_LTO=ON -DIMAGE_CONTROL_BUILD_TESTS=ON
+cmake --build build/plugins-release --config Release --target ImageControlRenderBenchmark ImageControl_VST3
 cargo build --release -p image-control-plugin-rs --features render-benchmark \
   --lib --example render_benchmark --example editor_benchmark
 cargo xtask bundle image-control --release --no-build --format vst3
-cpp="$PWD/plugins/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
+cpp="$PWD/build/plugins-release/image-control/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
 rust="$PWD/target/release/examples/render_benchmark"
 evidence="$PWD/plugins/image-control-rs/target"
-uv run --script plugins/image-control/benchmarks/render_benchmark.py \
+uv run --script cpp/image-control/benchmarks/render_benchmark.py \
   --cpp "$cpp" --rust "$rust" --no-build --artifacts "$evidence/render-new" \
   --runs 3 --frames 240 --warmup 32 --size 1280x720 --size 2560x1440 \
   --scale 1 --mode particles --mode solid --particles 4096 --particles 16384
@@ -545,7 +544,7 @@ target/release/examples/editor_benchmark \
   --bundle "$PWD/target/bundled/ImageControl RS.vst3" \
   --seconds 6 --warmup 2 --width 1000 --height 764 --case default \
   --report "$evidence/editor-rust-new.json"
-uv run --script plugins/image-control/benchmarks/render_compare.py \
+uv run --script cpp/image-control/benchmarks/render_compare.py \
   --compare "$evidence/render-baseline" --compare "$evidence/render-new" \
   --artifacts "$evidence/render-comparison-new"
 ```

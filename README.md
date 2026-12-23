@@ -7,20 +7,21 @@ Both applications provide a GUI with waveform and spectrogram previews, artwork,
 
 ## Projects
 
-- [`cpp/`](cpp/README.md): the C++23 and JUCE application, `AudioBatch` and `audiobatch`.
+- [`cpp/audiobatch/`](cpp/audiobatch/README.md): the C++23 and JUCE application, `AudioBatch` and `audiobatch`.
   Hosts VST3 effects and, on macOS, Audio Units.
 - [`crates/`](crates/README.md): the Rust application, `AudioBatchRs` and `audiobatch-rs`, built on gpui-kit.
   Hosts VST3 and CLAP effects on both supported platforms.
-- [`plugins/`](plugins/image-control/README.md): ImageControl, an independent four-band stereo imaging effect,
-  and [MS Control](plugins/ms-control/README.md), its zero-latency Mid/Side companion for single tracks.
-  Both are available as VST3 and, on macOS, an Audio Unit.
+- [`cpp/image-control/`](cpp/image-control/README.md): ImageControl, an independent four-band stereo imaging effect,
+  and [MS Control](cpp/ms-control/README.md), its zero-latency Mid/Side companion for single tracks.
+  Both are available as VST3 and, on macOS, an Audio Unit,
+  and as [independent Rust versions](crates/image-control/README.md) with CLAP.
 
 The two applications are equal implementations of the same behavior, and neither is a reference for the other.
 The applications share `AudioBatch/analysis.db`, but keep settings, logs, plugin lists, chains, and presets separate.
 Their CLIs use matching analysis and normalization options and table, CSV, and JSON output.
 
 Shared resources include [`assets/`](assets), [test fixtures](fixtures/README.md),
-and the [test VST3 plugin](test-plugin/README.md).
+and the [test VST3 plugin](cpp/test-plugin/README.md).
 See [Performance](docs/performance.md) for dated measurements and reproduction instructions.
 
 ## Build And Install
@@ -37,6 +38,7 @@ cargo xtask format --check
 ```
 
 Select a project to run just its part, for example `./build.sh rust` or `./install.sh cpp --app-only`.
+The build copies the finished applications to `build/bin/`.
 Use `--debug` for Debug application builds and each command's `--help` for its options.
 `cargo xtask list` shows every build, test, lint, and audit task.
 Options that `install.sh` passes to both applications must be supported by both scripts.
@@ -123,5 +125,5 @@ cargo xtask all-checks
 ```
 
 Read [repository agent instructions](AGENTS.md) and the project's own instructions before making changes.
-Implementation details are in the [C++ architecture](cpp/ARCHITECTURE.md)
+Implementation details are in the [C++ architecture](cpp/audiobatch/ARCHITECTURE.md)
 and [Rust architecture](crates/ARCHITECTURE.md).

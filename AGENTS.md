@@ -3,15 +3,24 @@
 AudioBatch analyzes and batch processes audio files.
 This repository holds two versions of it side by side, each with its own agent instructions:
 
-- `cpp/`: the C++23 and JUCE application.
-  Read [`cpp/AGENTS.md`](cpp/AGENTS.md) before changing anything under `cpp/`.
+- `cpp/audiobatch/`: the C++23 and JUCE application.
+  Read [`cpp/AGENTS.md`](cpp/AGENTS.md) before changing it, the test plugin, or the shared files in `cpp/`.
 - `crates/`: the Rust application, with its fuzz targets in `fuzz/` and its scripts in `rust/`.
-  Read [`crates/AGENTS.md`](crates/AGENTS.md) before changing them. The crates of the Rust plugins are there too.
+  Read [`crates/AGENTS.md`](crates/AGENTS.md) before changing them.
 
-Each version also has an `ARCHITECTURE.md`, [`cpp/ARCHITECTURE.md`](cpp/ARCHITECTURE.md) and [`crates/ARCHITECTURE.md`](crates/ARCHITECTURE.md),
+Each version also has an `ARCHITECTURE.md`, [`cpp/audiobatch/ARCHITECTURE.md`](cpp/audiobatch/ARCHITECTURE.md) and [`crates/ARCHITECTURE.md`](crates/ARCHITECTURE.md),
 which explains how its parts work together.
-The ImageControl and MS Control plugins in `plugins/` are a separate C++ project with its own instructions.
-Read [`plugins/AGENTS.md`](plugins/AGENTS.md) before changing anything under it.
+The ImageControl and MS Control plugins are independent of both applications, with their own instructions:
+
+- `cpp/image-control/`, `cpp/ms-control/`, and `cpp/plugin-shared/`: the C++ plugins and the code they share.
+  Read [`cpp/plugin-shared/AGENTS.md`](cpp/plugin-shared/AGENTS.md) before changing them.
+- The crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, and `plugin-ui`: the Rust plugins.
+  Read [`crates/plugin-framework/AGENTS.md`](crates/plugin-framework/AGENTS.md) before changing them.
+
+`plugins/` holds the scripts of both.
+Every build writes to `target/` or `build/` at the repository root,
+with one directory per CMake project and configuration, such as `build/app-debug/`,
+and `cargo xtask build` copies the finished applications to `build/bin/`.
 
 ## Planning
 
@@ -165,11 +174,9 @@ Develop on either macOS or Windows, and require only the checks that the current
   configured by the root `about.toml`.
 - `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/`
   through the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
-  Their product scripts are `cpp/installer/AudioBatch.iss`, `rust/installer/AudioBatchRs.iss`,
-  and `plugins/installer/ImageControl.iss` and `plugins/installer/MSControl.iss`.
-  They include the shared settings in `installer/windows/common.iss`.
-  The plugins also include their shared VST3 layout from `plugins/installer/plugin.iss`.
-  The applications also include their shared App/CLI layout and PATH handling from `installer/windows/application.iss`.
+  Their product scripts are in `installer/windows/`, one per product, and include the shared settings in `common.iss`.
+  The plugins also include their shared VST3 layout from `plugin.iss`,
+  and the applications their shared App/CLI layout and PATH handling from `application.iss`.
   Setup installs for all users by default and offers a current-user install, follows the Windows dark mode,
   and keeps a fixed AppId per product, so newer installers upgrade in place.
   Distribution builds target AVX2 (`x86-64-v3`) with the static Visual C++ runtime,
@@ -203,21 +210,21 @@ Develop on either macOS or Windows, and require only the checks that the current
   Do not refresh unrelated expectations or identities to make a failure pass.
   `fixtures/metrics_expected.py` generates independent source-metric expectations and requires jq.
   The real recordings under `fixtures/metadata/` are immutable inputs, with independently inspected expectations.
-- `test-plugin/` holds `AudioBatch Test MS`, the JUCE VST3 effect that both test suites load,
-  described in `test-plugin/README.md`,
+- `cpp/test-plugin/` holds `AudioBatch Test MS`, the JUCE VST3 effect that both test suites load,
+  described in `cpp/test-plugin/README.md`,
   with a gain, a mid/side width, and a latency parameter that the hosts must compensate.
   The C++ build adds it with its tests,
-  and `cargo xtask build-test-plugin` builds it into `test-plugin/cmake-build-release` for the Rust tests.
+  and `cargo xtask build-test-plugin` builds it into `build/test-plugin-release` for the Rust tests.
   It builds with the JUCE submodule in `cpp/JUCE`, and `cargo xtask format --scope cpp` formats it.
   `uv run fixtures/plugin_expected.py` computes its expected outputs with numpy into `fixtures/plugin_expected/`.
   When its processing changes, update the script, regenerate the files,
-  and update the expectation lists in `cpp/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate.
+  and update the expectation lists in `cpp/audiobatch/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate.
   Review and update only the affected checksum entries using the fixture identity-capture procedure.
-- `plugins/` holds ImageControl, a multiband mid/side stereo imaging effect,
-  as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `plugins/image-control/README.md`.
-  It also holds MS Control, its zero-latency Mid/Side companion for single tracks with an optional stereo scope,
-  as a VST3 and, on macOS, an Audio Unit, described in `plugins/ms-control/README.md`,
-  and `plugins/shared/`, the controls, state, presets, history, and particle renderer that both plugins link.
+- `cpp/image-control/` holds ImageControl, a multiband mid/side stereo imaging effect,
+  as a VST3 and, on macOS, an Audio Unit and an optional AUv3, described in `cpp/image-control/README.md`.
+  `cpp/ms-control/` holds MS Control, its zero-latency Mid/Side companion for single tracks with an optional stereo scope,
+  as a VST3 and, on macOS, an Audio Unit, described in `cpp/ms-control/README.md`,
+  and `cpp/plugin-shared/`, the controls, state, presets, history, and particle renderer that both plugins link.
   They are real plugins for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
   Their C++ and independent Rust implementations are outside the application feature scope
   and behavioral parity rules.
@@ -233,9 +240,9 @@ Develop on either macOS or Windows, and require only the checks that the current
   without replacing the C++ plugins.
   The scripts in `plugins/image-control-rs/` install both, and run their parity, realtime, and benchmark checks.
   The project includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
-  `plugins/image-control/benchmarks/compare_formats.py` renders files through its VST3
+  `cpp/image-control/benchmarks/compare_formats.py` renders files through its VST3
   and Audio Unit with the AudioBatch CLI, and compares their speed and output.
-  `plugins/image-control/test-signals/generate.py` writes stereo sines, sine combs,
+  `cpp/image-control/test-signals/generate.py` writes stereo sines, sine combs,
   and noise at set level differences into its ignored `output/` directory, for checking the spatial spectrogram by eye.
 - `fixtures/spectrogram_expected/` holds short PCM16 inputs and sparse NumPy power expectations for the spectrogram,
   which both test suites read in place.
@@ -257,7 +264,7 @@ Develop on either macOS or Windows, and require only the checks that the current
 - `fixtures/benchmark/generate.py` generates the long audio inputs for the Rust Criterion benchmarks.
   Its `output/` directory is ignored by git, and the benchmarks skip files that are absent.
   Run it through uv before measuring decoding or file analysis throughput.
-- `cpp/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cpp/fuzz.sh`.
+- `cpp/audiobatch/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cpp/fuzz.sh`.
   The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `fuzz/` share their input layouts,
   `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
   and `rust/fuzz.sh` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
@@ -295,7 +302,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   Add a control there when both applications gain it, and drive GUI workflows through these ids.
   Both GUI integration tiers send real pointer, key, wheel, and file-drop events to the production view
   and assert application results, never screenshots or pixels.
-  The C++ tier drives a transparent desktop window through `cpp/tests/GuiDriver.*`,
+  The C++ tier drives a transparent desktop window through `cpp/audiobatch/tests/GuiDriver.*`,
   and the Rust tier uses gpui-kit's test window helpers.
 - `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `scripts/`,
   and `plugins/`, and pins them in `uv.lock`.
@@ -307,7 +314,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   Also add them to the `dev` dependency group in `pyproject.toml`, so ty can resolve the script imports.
   From the repository root, check the scripts with `uv run ruff format`, `uv run ruff check --fix`,
   and `uv run ty check`.
-- `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`, `test-plugin/`, and `plugins/`,
+- `.pre-commit-config.yaml` runs clang-format and cmake-format on `cpp/`,
   rsorder, cargo fmt, and cargo clippy on the Rust workspace, ruff and ty on the Python scripts,
   shfmt and shellcheck on the shell scripts, actionlint on the GitHub workflows,
   `slb --fix` on the prose of comments, docstrings, and Markdown,

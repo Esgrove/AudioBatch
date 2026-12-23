@@ -239,7 +239,7 @@ Project behavior and verification:
 
 - [Rust architecture](../ARCHITECTURE.md)
 - [Rust user guide](../README.md)
-- [Plugin agent instructions](../../../plugins/AGENTS.md)
+- [Plugin agent instructions](../../plugin-framework/AGENTS.md)
 - [ImageControl CI workflow](../../../.github/workflows/plugins.yml)
 - [Root Cargo workspace and dependency versions](../../../Cargo.toml)
 - [AU component build](../../plugin-framework/au/CMakeLists.txt)

@@ -6,13 +6,13 @@ The audio processor has no dependency on AudioBatch's application services, stor
 Its namespace is `esgrove::image_control` and its plugin identity is `com.esgrove.imagecontrol`.
 
 [README.md](README.md) describes features and commands.
-The repository [agent instructions](../../AGENTS.md), shared [C++ conventions](../../cpp/AGENTS.md),
+The repository [agent instructions](../../AGENTS.md), shared [C++ conventions](../AGENTS.md),
 and [organization rules](../../.agents/rules/code-organization.md) describe development constraints.
 This document explains ownership, signal flow, concurrency, and the numerical contracts behind the implementation.
 
 ## Targets and source organization
 
-[CMakeLists.txt](../CMakeLists.txt) defines the source lists and JUCE wrapper targets.
+[CMakeLists.txt](CMakeLists.txt) defines the source lists and JUCE wrapper targets.
 
 - `ImageControl` is the shared plugin code built by `juce_add_plugin`.
   It links JUCE audio processing, audio utilities, DSP, OpenGL, and embedded fonts.
@@ -39,13 +39,13 @@ The code is divided by responsibility rather than by plugin format:
 - [`Parameters.*`](src/Parameters.h) defines stable parameter IDs, version hints, ranges, defaults,
   display conversions, crossover ordering, and editor-setting property names.
   The finite-value parameter class and its parsing are the shared `FiniteParameter` in
-  [`../shared/ParameterSupport.h`](../shared/ParameterSupport.h).
+  [`../plugin-shared/ParameterSupport.h`](../plugin-shared/ParameterSupport.h).
 - [`dsp/`](src/dsp/MultibandImager.h) contains imaging, the minimum-phase band split, the realized band responses,
   and band correlation.
   The linear-phase filter design, partitioned convolution, and crossover bank,
-  the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../shared/dsp/`.
+  the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../plugin-shared/dsp/`.
   The audio-to-editor SPSC queue, the spatial spectral analysis that it feeds,
-  and the stereo position curve are shared in [`../shared/analysis/`](../shared/analysis/SpatialAnalyzer.h).
+  and the stereo position curve are shared in [`../plugin-shared/analysis/`](../plugin-shared/analysis/SpatialAnalyzer.h).
 - [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and OpenGL rendering.
   [`ImageControlEditorMenus.cpp`](src/ImageControlEditorMenus.cpp)
   registers each element's context menu section with the shared `ContextMenuRouter`, which the editor owns.
@@ -58,8 +58,9 @@ The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access com
 `SpectrogramParticleBuilder` converts analysis into graphics data without a component or graphics context.
 Only `ParticleRenderer` implements the OpenGL backend,
 with its render targets and binding restoration in `ParticleRendererTargets.*`,
-both in [`../shared/ui/gl/`](../shared/ui/gl/ParticleRenderer.h) with the `Particle` type and `ParticleColours.*`.
-Its GLSL programs live in `../shared/ui/gl/shaders/` with stage-specific extensions.
+both in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/ParticleRenderer.h)
+with the `Particle` type and `ParticleColours.*`.
+Its GLSL programs live in `../plugin-shared/ui/gl/shaders/` with stage-specific extensions.
 `PluginShaders` embeds those files during the build, so the renderer needs no runtime shader files.
 A `ParticleRendererStyle` given at construction holds the solid layer levels and the plot corner radius.
 Shader uniform locations are cached for each linked program and rebuilt with the context.
@@ -141,7 +142,7 @@ Host parameters are sampled by block.
 Gain, Width, Recover, Pan, Solo, and Delta glides start at the first sample of the block that changed them,
 even when that block begins partway through a convolution partition,
 so their timing does not depend on how the host splits its blocks.
-The shared [`SmoothedGain`](../shared/dsp/SmoothedGain.h)
+The shared [`SmoothedGain`](../plugin-shared/dsp/SmoothedGain.h)
 delays the glide by the samples already buffered in the partition.
 Crossover changes take effect at partition boundaries.
 The plugin does not implement a separate sample-accurate VST3 parameter-queue engine.
@@ -168,10 +169,10 @@ so `tests/fuzz/SoundStateFuzzer.cpp` fuzzes the sound, comparison, and provenanc
 It requires every accepted state to serialize and parse again to the same values.
 Solo, Delta, and Bypass remain live audition controls. Editor settings, including Link, stay outside sound snapshots.
 
-The shared `../shared/state/ParameterHistory.*` belongs to the processor, survives editor replacement,
+The shared `../plugin-shared/state/ParameterHistory.*` belongs to the processor, survives editor replacement,
 and is never serialized.
 Explicit local transactions capture only touched parameters before their writes.
-The shared `../shared/ui/HistoryAttachments.*` separates user writes from parameter-to-control synchronization.
+The shared `../plugin-shared/ui/HistoryAttachments.*` separates user writes from parameter-to-control synchronization.
 Linked controls and two-crossover spectrogram drags nest their boundaries into one logical transaction.
 Host automation does not enter history, and host restore invalidates open transactions and recorded actions.
 Replay sends balanced host gestures without recording itself or resetting the DSP.
@@ -188,14 +189,14 @@ Legacy states initialize both slots from the restored sound and select A.
 Bulk recall retains ordinary parameter-by-parameter host update and smoothing semantics,
 not a sample-atomic audio transaction.
 
-`UserPresets.*` is the shared `../shared/state/PresetLibrary.*` with ImageControl's schema and folder.
+`UserPresets.*` is the shared `../plugin-shared/state/PresetLibrary.*` with ImageControl's schema and folder.
 It owns a separate per-user library, shared by plugin formats and instances.
 The sandboxed AUv3 resolves the same location inside its extension container, so it has its own library.
 Each versioned file contains one sound snapshot and preset metadata, not a host-state blob.
 Library operations validate names and content, serialize cooperating writers,
 check stale selections, and replace files through temporary outputs.
 The directory is injectable for tests, and construction does not create it.
-The shared `../shared/ui/ProcessingToolbar.*` schedules filesystem work outside audio and host-state callbacks,
+The shared `../plugin-shared/ui/ProcessingToolbar.*` schedules filesystem work outside audio and host-state callbacks,
 then applies completed user commands on the message thread through checked component lifetimes.
 Undo/redo live in the header as vector curved-arrow buttons, alongside a chevron for the A/B and preset row.
 The persisted `showProcessingToolbar` editor property defaults to true.
@@ -296,7 +297,7 @@ Otherwise it reconstructs and pans each band before summing.
 
 ### Crossover design
 
-[`CrossoverDesign.cpp`](../shared/dsp/CrossoverDesign.cpp) designs symmetric FIR lowpasses by frequency sampling.
+[`CrossoverDesign.cpp`](../plugin-shared/dsp/CrossoverDesign.cpp) designs symmetric FIR lowpasses by frequency sampling.
 The desired magnitude transitions from one to zero over one octave on a logarithmic frequency axis,
 using a raised-cosine step centered on the crossover.
 The design samples that response on an FFT grid four times the kernel half-length,
@@ -366,8 +367,9 @@ Global polarity inversion remains consistent with the linear signal law for fixe
 
 ### Partitioned convolution and latency
 
-[`PartitionedConvolver.cpp`](../shared/dsp/PartitionedConvolver.cpp) implements uniform overlap-save convolution,
-and the shared [`LinearPhaseBank`](../shared/dsp/LinearPhaseBank.h) owns the convolvers, kernel slots, and delay line.
+[`PartitionedConvolver.cpp`](../plugin-shared/dsp/PartitionedConvolver.cpp) implements uniform overlap-save convolution,
+and the shared [`LinearPhaseBank`](../plugin-shared/dsp/LinearPhaseBank.h) owns the convolvers,
+kernel slots, and delay line.
 The processing partition $P$ is 256 samples and the transform size is $2P=512$.
 Each kernel partition is zero-padded and transformed once during kernel design.
 Each Mid or Side input partition is transformed together with the previous partition and retained in a spectral ring.
@@ -426,7 +428,7 @@ It is not a real-time-safe mode switch policy for a host that mislabels its call
 ### Minimum-phase mode
 
 [`MinimumPhaseSplit`](src/dsp/MinimumPhaseSplit.h) splits Mid, Side,
-and the quadrature Side with three shared [`LinkwitzRileySplitter`](../shared/dsp/LinkwitzRileySplitter.h)
+and the quadrature Side with three shared [`LinkwitzRileySplitter`](../plugin-shared/dsp/LinkwitzRileySplitter.h)
 trees per sample, fourth- or eighth-order as Slope selects,
 built from topology-preserving-transform state variable filters whose state stays bounded
 while their coefficients glide.
@@ -444,7 +446,7 @@ The overlay model limits its crossovers the same way.
 A block that leaves any filter history non-finite, such as after one NaN input sample,
 clears every allpass and splitter state at its end, so the next block is finite again without a per-sample check.
 
-The quadrature Side comes from the shared [`QuadratureAllpass`](../shared/dsp/QuadratureAllpass.h) pair.
+The quadrature Side comes from the shared [`QuadratureAllpass`](../plugin-shared/dsp/QuadratureAllpass.h) pair.
 While some band's recovery is engaged, Mid and the ordinary Side pass its reference path,
 so the recovered Side stays 90 degrees from them,
 and engaging or releasing recovery crossfades between the direct and the allpass-filtered signals over 20 ms.
@@ -454,7 +456,7 @@ Every filter runs on every sample, so engaging recovery or soloing a band needs 
 The imager processes each host block in chunks of at most one partition with zero latency and no tail,
 so band correlation, the meters, and the Post tap take variable-length chunks.
 Bypass crossfades the processed output to the dry input, which is exact once settled.
-A Phase or Slope change goes through the shared [`PhaseSwitch`](../shared/dsp/PhaseSwitch.h):
+A Phase or Slope change goes through the shared [`PhaseSwitch`](../plugin-shared/dsp/PhaseSwitch.h):
 the output fades out over 10 ms, the new path starts cleared while it is silent,
 and its input fades in over 10 ms.
 The processor reports the latency of the selected mode through `latencySamplesFor`.
@@ -535,7 +537,7 @@ The editor requests them whenever it is showing, because the collapsed rail also
 
 [`StereoHistory`](src/ui/StereoHistory.h) records the correlation and width readings of every band
 and the full band on the message thread for the history graphs,
-in one [`HistorySeries`](../shared/ui/HistorySeries.h) of two readings per meter.
+in one [`HistorySeries`](../plugin-shared/ui/HistorySeries.h) of two readings per meter.
 A series aggregates them into 50 ms buckets holding each value's minimum, maximum, and last reading,
 and retains the longest selectable span, 60 s, whatever span is shown, so changing the span needs no reset.
 Time advances by the elapsed seconds between refreshes, not by frame counts.
@@ -581,7 +583,7 @@ History is never saved, and display smoothing does not change DSP accumulation o
 
 ## Analyzer transport and stream boundaries
 
-The shared [`StereoSampleFifo.h`](../shared/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
+The shared [`StereoSampleFifo.h`](../plugin-shared/analysis/StereoSampleFifo.h) owns fixed stereo audio storage
 and a source epoch for each frame.
 It uses `juce::AbstractFifo` with one producer, the audio callback, and one consumer, the spectrogram worker.
 Storage is 32768 frames, with one slot reserved by the ring's full/empty convention.
@@ -602,7 +604,7 @@ Completion tickets let tests observe a finished pass without consuming audio the
 
 ## Multi-resolution spatial analysis
 
-The shared [`SpatialAnalyzer`](../shared/analysis/SpatialAnalyzer.h) retains stereo history
+The shared [`SpatialAnalyzer`](../plugin-shared/analysis/SpatialAnalyzer.h) retains stereo history
 and runs the independent analysis tiers it is given at construction.
 ImageControl gives it the six of `MULTI_RESOLUTION_TIER_LAYOUTS`.
 At rates through 48 kHz, the window and hop sample counts are fixed.
@@ -673,7 +675,7 @@ The derivative estimates instantaneous frequency for reassignment, bounded to th
 Reassignment changes where the point is drawn, not the source power assigned to it.
 
 Stereo position comes from the channel magnitude ratio in dB through
-[`StereoPositionCurve`](../shared/analysis/StereoPositionCurve.h).
+[`StereoPositionCurve`](../plugin-shared/analysis/StereoPositionCurve.h).
 The configurable midpoint maps to half the distance from center, and the edge setting maps to 99%.
 Position and phase coherence average neighboring bins over a narrow one-thirty-second-octave interval.
 Each point's brightness input remains its own normalized combined channel power.
@@ -768,7 +770,7 @@ Otherwise all ranges move to the second line together, keeping the slider rows a
 Resizing and live range changes update that shared layout without committing numeric drafts.
 Band names use embedded Roboto SemiBold at 16 logical units, with zero-border headings aligned to the slider labels.
 Solo fits 16-unit artwork inside its unchanged 20-unit hit and focus target.
-The `corner_radius` constants of `../shared/ui/PluginLookAndFeel.h` centralize surface radii,
+The `corner_radius` constants of `../plugin-shared/ui/PluginLookAndFeel.h` centralize surface radii,
 including the 8-unit panels and 6-unit plot mask shared by the CPU cutout and GPU composite.
 The independent shared `CorrelationMeter` components occupy columns aligned with those strips.
 The optional `StereoHistoryLane` row below them uses the same columns.
@@ -804,7 +806,7 @@ and the numbers that fit without overlapping, each centred on its tick.
 In the rail its ticks reach from the two tracks toward the numbers between them,
 and the 0 dBFS ticks continue the meters' 0 dBFS lines in their stronger colour.
 Compact layout and row visibility preserve the saved expanded editor height.
-The shared [`DisplayDisclosure`](../shared/ui/DisplayDisclosure.h) draws a line chevron
+The shared [`DisplayDisclosure`](../plugin-shared/ui/DisplayDisclosure.h) draws a line chevron
 that stays visible in a quiet colour and points the way its section closes, upward, downward, or to a side,
 and fades a tab in behind it while the pointer is near.
 The resting chevron keeps a contrast of at least 3 to 1 against the window and panel backgrounds of both themes.
@@ -850,7 +852,8 @@ and Slope is dimmed while linear-phase mode leaves it without effect.
 Every other control of the panel edits only the editor state,
 except the theme, which every editor of both plugins shares through `ThemePreference`.
 The texts, options, and stored values of the panel's choices and toggles come from the descriptors in
-[`ui/SettingsChoices.h`](src/ui/SettingsChoices.h) and [`shared/ui/SettingsChoices.h`](../shared/ui/SettingsChoices.h).
+[`ui/SettingsChoices.h`](src/ui/SettingsChoices.h) and
+[`plugin-shared/ui/SettingsChoices.h`](../plugin-shared/ui/SettingsChoices.h).
 It uses natural content height up to the editor's available bottom edge,
 bounds any remaining scrolling content to that space, keeps focused controls visible,
 validates numeric tokens, and scopes appearance reset separately from sound, visibility, and geometry.
@@ -866,14 +869,15 @@ The stereo-position overlay starts at the plot's right edge, leaving the centre-
 
 ### OpenGL passes
 
-[`ParticleRenderer`](../shared/ui/gl/ParticleRenderer.h) receives particles from the worker
+[`ParticleRenderer`](../plugin-shared/ui/gl/ParticleRenderer.h) receives particles from the worker
 and frame settings from the message thread.
 A mutex protects pending work, never the audio callback.
 Particles accumulate in a bounded queue, and elapsed fade is bounded until the GL thread consumes it.
 The renderer swaps vector storage for reuse instead of copying the whole queue each frame.
 
 The context requests OpenGL 4.1, and the shaders require 3.3.
-`OPENGL_SURFACE` in [`DesktopOverlay.h`](../shared/ui/DesktopOverlay.h) chooses the component the context is attached to.
+`OPENGL_SURFACE` in [`DesktopOverlay.h`](../plugin-shared/ui/DesktopOverlay.h)
+chooses the component the context is attached to.
 On macOS it is the whole editor, and JUCE paints every component in the context over the plot.
 On Windows it is `SpatialSpectrogramView` alone.
 JUCE's OpenGL renderer fills unhinted glyph outlines,
@@ -971,7 +975,7 @@ and the faded switches with their latency publication.
 the compact height lock, the divider drag, and the restored scale.
 These numerical contracts do not establish the subjective sound of recovered reverb or transient detail.
 
-`cmake/Verification.cmake` adds plugin-specific sanitizer, libFuzzer, or source-coverage instrumentation.
+`../cmake/Verification.cmake` adds plugin-specific sanitizer, libFuzzer, or source-coverage instrumentation.
 CI runs Debug and Release builds and tests on macOS and Windows, pinned pluginval validation,
 macOS AU validation, and, on macOS only, clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,
 ThreadSanitizer, RealtimeSanitizer, state codec fuzzing, and coverage.
@@ -1016,6 +1020,6 @@ The host verifies one loaded RTSan runtime before checking the exact build-tree 
 Clean callback cases reject every detected violation.
 Known host/wrapper findings are explicit `BLOCKED` audit contracts,
 matching unsafe call names and callback stacks rather than suppressing those calls.
-Per-case stdout, stderr, and outcome records remain under `cmake-build-mac-rtsan/realtime-artifacts/`.
+Per-case stdout, stderr, and outcome records remain under `build/plugins-rtsan/realtime-artifacts/`.
 The checks detect exercised intercepted calls, not deadline compliance,
 arbitrary plugin safety, or every atomic spin loop.

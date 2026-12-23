@@ -154,7 +154,7 @@ The scope needs OpenGL 3.3 for every display but the history, and a stereo outpu
 
 ## Build and install
 
-MS Control builds with ImageControl in the `plugins/` CMake project, with the same requirements.
+MS Control builds with ImageControl in the same CMake project, with the same requirements.
 Run the commands from `plugins/`:
 
 ```shell
@@ -169,7 +169,7 @@ cargo xtask test --scope plugins-cpp --validate
 The `MSControl_pluginval` target validates the VST3 with the pinned pluginval.
 `./package-macos.sh --plugin ms-control` and `./package-windows.sh --plugin ms-control` build its installers,
 and `./bump-version.sh --ms-control` bumps its own version.
-[`../AGENTS.md`](../AGENTS.md) describes the tests, sanitizers, fuzzing, coverage, and lint.
+[`cpp/plugin-shared/AGENTS.md`](../plugin-shared/AGENTS.md) describes the tests, sanitizers, fuzzing, coverage, and lint.
 
 ## Future work
 

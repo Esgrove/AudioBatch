@@ -172,7 +172,7 @@ installer in `dist/macos/AudioBatchRs-<version>.pkg` with customizable Applicati
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 
 ```shell
-codesign --verify --deep --strict --verbose=2 rust/AudioBatchRs.app
+codesign --verify --deep --strict --verbose=2 build/bin/AudioBatchRs.app
 ```
 
 ### Windows installer
@@ -531,7 +531,7 @@ For these platform cases this writes only differing overrides, preserves the sha
 and removes an override when its output becomes identical to the shared snapshot.
 Both debug and release tests must pass without `UPDATE_GOLDEN`.
 
-The plugin tests also load `AudioBatch Test MS`, the JUCE VST3 in `test-plugin/` that the C++ tests use,
+The plugin tests also load `AudioBatch Test MS`, the JUCE VST3 in `cpp/test-plugin/` that the C++ tests use,
 and check its output against the expected files in `fixtures/plugin_expected/`.
 Build it once with CMake and the JUCE submodule:
 
@@ -540,7 +540,7 @@ git submodule update --init cpp/JUCE
 cargo xtask build-test-plugin
 ```
 
-The tests find the bundle in `test-plugin/cmake-build-release`, or at the path in `AUDIOBATCH_TEST_VST3`.
+The tests find the bundle in `build/test-plugin-release`, or at the path in `AUDIOBATCH_TEST_VST3`.
 Without it they are skipped, except when the `CI` variable is set, where they fail.
 Normalization golden corpus tests skip missing Git LFS audio locally,
 unless `AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES=1` requires the complete corpus.
@@ -698,7 +698,7 @@ in its own workspace because the targets build only on nightly.
 The library crates expose the private readers that some targets need in a hidden `fuzz_support` module,
 which only the `fuzzing` feature of the fuzz crate builds.
 The seeds of each target are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
-or in `cpp/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
+or in `cpp/audiobatch/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
 `fuzz.sh` takes the options of `cpp/fuzz.sh` plus `--targets all|parsers|decoder`,
 where `parsers` is every target except `decode_audio`.
 New inputs go to `fuzz/scratch/` and crashing inputs to `fuzz/artifacts/`, so the committed corpus never changes.

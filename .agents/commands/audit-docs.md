@@ -16,7 +16,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 Accept the scope selectors of `.agents/commands/code-review.md`, case-insensitively, defaulting to `all`.
 The documents in scope are the root `AGENTS.md` and `README.md`, the selected projects' `AGENTS.md`,
 `ARCHITECTURE.md`, and `README.md` files, the crate and directory READMEs under them,
-`fixtures/README.md`, `test-plugin/README.md`, `docs/`, and the commands and rules in `.agents/`.
+`fixtures/README.md`, `cpp/test-plugin/README.md`, `docs/`, and the commands and rules in `.agents/`.
 The sources of truth are the scripts and their `--help` output, the `.github/workflows/` files,
 the Cargo and CMake manifests, `xtask.toml`, `.pre-commit-config.yaml`, `pyproject.toml`, and the code itself.
 

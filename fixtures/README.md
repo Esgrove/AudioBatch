@@ -252,7 +252,7 @@ Normal C++ and Rust tests read committed expectations and do not require Python 
 
 ## Plugin Expected Outputs
 
-`plugin_expected/` holds the files the `AudioBatch Test MS` plugin in `../test-plugin/` must make of the 16-bit tones,
+`plugin_expected/` holds the files the `AudioBatch Test MS` plugin in `../cpp/test-plugin/` must make of the 16-bit tones,
 one file per combination of source, gain, width, and latency.
 `plugin_expected.py` computes them with numpy, repeating the plugin's arithmetic in float32 operation by operation,
 then flooring to 16 bits without dither the way both applications write processed files.
@@ -262,7 +262,7 @@ Regenerate them from the repository root with:
 uv run fixtures/plugin_expected.py
 ```
 
-The C++ tests in `../cpp/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate list the same cases.
+The C++ tests in `../cpp/audiobatch/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate list the same cases.
 The fixtures workflow in CI fails when the committed files differ from what the script writes.
 
 ## Folder Display
@@ -279,7 +279,7 @@ Its observations are integrated loudness measurements of four music files render
 FabFilter Pro-L 2 preset with a -0.3 dB ceiling, at six input gains, with no audio or plugin state committed.
 The model starts from the hard-clipped loudness at 0 dBFS, applies the ceiling offset,
 and subtracts extra attenuation that grows with the hard-clip loudness loss.
-Its fitted scale and exponent are the `LIMITER_LOSS_*` constants in `../cpp/src/analysis/AudioAnalysis.cpp`
+Its fitted scale and exponent are the `LIMITER_LOSS_*` constants in `../cpp/audiobatch/src/analysis/AudioAnalysis.cpp`
 and `../crates/core/src/gain_loudness.rs`.
 Print the coefficients and the leave-one-track-out errors from the repository root with:
 

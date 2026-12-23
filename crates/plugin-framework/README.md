@@ -24,4 +24,4 @@ Some tests of the particle renderer need a GPU that wgpu supports through Metal 
 A change here affects both plugins, so run the tests of [`image-control`](../image-control/README.md)
 and [`ms-control`](../ms-control/README.md) too.
 `cargo xtask test --scope plugins-rust` runs all of them.
-[`plugins/AGENTS.md`](../../plugins/AGENTS.md) governs development.
+[`AGENTS.md`](AGENTS.md) governs development.

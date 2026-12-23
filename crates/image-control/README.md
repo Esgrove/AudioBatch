@@ -142,12 +142,12 @@ The same host compares MS Control and MS Control RS with `--plugin ms-control`.
 ```shell
 # Build C++ once, then its independent packaged-plugin comparison host.
 cargo xtask build --scope plugins-cpp
-cmake --build ../cmake-build-release --config Release --target ImageControlParity
+cmake --build ../../build/plugins-release --config Release --target ImageControlParity
 cargo xtask build --scope plugins-rust
-./parity.sh --cpp "$PWD/../cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
-    --executable "$PWD/../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
-./parity.sh --plugin ms-control --cpp "$PWD/../cmake-build-release/MSControl_artefacts/Release/VST3/MS Control.vst3" \
-    --executable "$PWD/../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
+./parity.sh --cpp "$PWD/../../build/plugins-release/image-control/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
+    --executable "$PWD/../../build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
+./parity.sh --plugin ms-control --cpp "$PWD/../../build/plugins-release/image-control/MSControl_artefacts/Release/VST3/MS Control.vst3" \
+    --executable "$PWD/../../build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
 
 # Optional local DSP benchmark.
 cargo bench -p image-control-dsp --bench dsp -- --quick
@@ -227,4 +227,4 @@ Use it for manual layout and spectrum comparison without audio hardware.
 The [current-status evaluation](docs/rust-evaluation.md) summarizes the selected stack and remaining gates.
 [Follow-up work](docs/follow-up-work.md) describes planned changes,
 including Windows keyboard qualification and AUv3.
-[Plugin agent instructions](../../plugins/AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.
+[Plugin agent instructions](../plugin-framework/AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.

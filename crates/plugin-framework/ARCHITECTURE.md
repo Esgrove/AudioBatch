@@ -236,8 +236,8 @@ Analysis starts at each tier's first hop using zero-filled preceding history.
 Input spans stop at exact shared deadlines, making observations independent of host block and worker chunk sizes.
 Non-finite channel samples become silence independently without restarting the clock.
 
-The shared [analysis response timing](../../plugins/image-control/ARCHITECTURE.md#analysis-response-timing)
-and [per-tier timing table](../../plugins/image-control/ARCHITECTURE.md#multi-resolution-spatial-analysis)
+The shared [analysis response timing](../../cpp/image-control/ARCHITECTURE.md#analysis-response-timing)
+and [per-tier timing table](../../cpp/image-control/ARCHITECTURE.md#multi-resolution-spatial-analysis)
 also apply to this analyzer.
 At 48 kHz the lowest tier updates every 42.7 ms but spans 682.7 ms of Hann-weighted history,
 with approximately 341.3 ms of window-center lag.

@@ -5,14 +5,14 @@ a second plugin target of the `plugins/` CMake project.
 This document explains how its parts work together: the targets, the threads, the signal flow,
 the recovery and band designs, the linear-phase mode, the layouts, the stereo scope, and the saved state.
 [README.md](README.md) describes the features for users,
-and [`../AGENTS.md`](../AGENTS.md) the contracts and the commands.
+and [`../plugin-shared/AGENTS.md`](../plugin-shared/AGENTS.md) the contracts and the commands.
 
 ## Targets and source organization
 
 `MSControl.cmake` adds the `MSControl` plugin with its own version, bundle id `com.esgrove.mscontrol`,
 and plugin code `Egms`, in the formats ImageControl builds, VST3 and, on macOS, AU.
 `CMakeLists.txt` includes it after ImageControl, so both plugins share the options, warnings, fonts,
-and the sources of `../shared/`.
+and the sources of `../plugin-shared/`.
 `MSControlTests.cmake` adds the `MSControlTests` GoogleTest executable with the `unit` label,
 and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
@@ -36,7 +36,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `src/Parameters.*` defines the stable parameter ids, ranges, defaults, choices, the crossover ordering rule,
   the editor-state property names, and MS Control's `SoundSchema`.
 - `src/dsp/MidSideStrip.*` holds the per-sample minimum-phase processing,
-  with the shared quadrature allpass pair and Linkwitz-Riley crossovers from `../shared/dsp/`.
+  with the shared quadrature allpass pair and Linkwitz-Riley crossovers from `../plugin-shared/dsp/`.
   `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
   and `src/dsp/StripControls.*` the control glides both strips share.
   They use no components and no parameter tree, so tests drive them directly.
@@ -60,7 +60,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 
 ## Shared code
 
-`../shared/`, in namespace `esgrove::plugin_shared`, holds what both plugins use, so they edit and behave alike:
+`../plugin-shared/`, in namespace `esgrove::plugin_shared`, holds what both plugins use, so they edit and behave alike:
 
 - `ParameterSupport.*`: `FiniteParameter`, the gain, Width, Recover, Pan, frequency, choice, and switch factories,
   and the dB, percent, and pan conversions.

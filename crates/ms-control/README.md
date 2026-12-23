@@ -1,13 +1,13 @@
 # MS Control RS
 
 A Mid/Side utility for single tracks, zero-latency by default, written in Rust with a native Iced and wgpu editor.
-It is the Rust version of [MS Control](../../plugins/ms-control/README.md)
+It is the Rust version of [MS Control](../../cpp/ms-control/README.md)
 and the companion of [ImageControl RS](../image-control/README.md).
 It provides VST3 and CLAP for macOS and Windows, plus an Audio Unit for macOS,
 and installs alongside the C++ plugin rather than replacing it.
 The C++ plugin remains the supported implementation, and the reference for the features, the sound, and the workflow.
 
-The [C++ README](../../plugins/ms-control/README.md) describes the controls,
+The [C++ README](../../cpp/ms-control/README.md) describes the controls,
 the layouts, the phase modes, and the stereo scope,
 which work the same here. This one covers what differs.
 

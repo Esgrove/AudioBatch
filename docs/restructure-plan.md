@@ -435,6 +435,17 @@ Keep this in its own commit, because it touches many files without changing beha
 - Plugin ids, codes, bundle names, versions, and parameter tables match those of a build from before the move.
 - pluginval passes for both plugins, and the CLI parity checks give the same results as before.
 
+### Results
+
+- 605 files moved as pure renames. The entry point, the presets, and the build directories are one commit,
+  because each of them needs the others to build.
+- The finished applications go to `build/bin/` instead of `cpp/` and `rust/`,
+  where the executable `cpp/audiobatch` would collide with the new directory.
+- The build directories hold the targets of a project one level deeper, such as `build/app-debug/audiobatch/`.
+- The moved projects run the same tests, with 38 application suites and 982 plugin tests in Debug.
+  Both plugins report byte-identical VST3 module information.
+- `version.h.in` read the name of the top-level CMake project, which a unit test caught after the move.
+
 ## Phase 5: Remaining scripts
 
 - Port, one commit each: coverage, sanitizers, RealtimeSanitizer, fuzzing, Miri, mutation tests, parity,

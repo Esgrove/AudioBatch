@@ -2,7 +2,7 @@
 
 This file governs the crates of the Rust version of AudioBatch, `../fuzz/`, and the scripts in `../rust/`.
 The crates `image-control*`, `ms-control*`, and `plugin-dsp`, `plugin-framework`, and `plugin-ui` belong to the plugins,
-and follow [`../plugins/AGENTS.md`](../plugins/AGENTS.md).
+and follow [`plugin-framework/AGENTS.md`](plugin-framework/AGENTS.md).
 `../cpp/AGENTS.md` describes the C++ application in `../cpp/`, the other, equal implementation of AudioBatch.
 Its build, format, lint, and CMake instructions do not apply here.
 Its prose style, naming, and documentation rules do.
@@ -16,9 +16,10 @@ When the two files disagree about this code, this file wins.
   Neither application is a reference, and the file format and independently verified expectations decide what is correct.
   When the two differ, fix the worse side, and do not make the Rust code worse merely to match C++.
   Question anything that looks wrong before carrying it over, and fix a confirmed bug in both applications.
-  `../cpp/src/analysis/AudioAnalysis.cpp`, `../cpp/src/analysis/AnalysisCache*.cpp`, and `../cpp/src/cli/`
-  are the closest counterparts of `crates/core` and `crates/cli`, and `../cpp/src/plugins/`
-  and `../cpp/src/gui/LiveChain*.cpp` of `crates/plugins` and the GUI's `plugins/`.
+  `../cpp/audiobatch/src/analysis/AudioAnalysis.cpp`, `../cpp/audiobatch/src/analysis/AnalysisCache*.cpp`,
+  and `../cpp/audiobatch/src/cli/` are the closest counterparts of `crates/core` and `crates/cli`,
+  and `../cpp/audiobatch/src/plugins/` and `../cpp/audiobatch/src/gui/LiveChain*.cpp` of `crates/plugins`
+  and the GUI's `plugins/`.
 - The tests read the shared fixtures in place from the root `fixtures` directory through the `test-fixtures` crate.
   Do not copy fixtures into the crates.
 - The GUI embeds the Roboto fonts from the root `assets` directory, the same files the C++ application bundles,
@@ -383,7 +384,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   so messages from worker threads name their file.
   Never hold a stderr lock across a run, since worker threads log to stderr, and never log from the audio callback.
 - **Tests** use the fake VST3 plugins, the deterministic CLAP effect in `crates/test-clap-plugin`,
-  and the JUCE `AudioBatch Test MS` VST3 in `../test-plugin/`, never installed plugins.
+  and the JUCE `AudioBatch Test MS` VST3 in `../cpp/test-plugin/`, never installed plugins.
   `crates/plugins/tests/juce_test_plugin.rs` saves its settings in a preset, loads it back, processes a fixture,
   and requires the output to cancel against the expected file that `../fixtures/plugin_expected.py` computes.
   These tests skip when the bundle has not been built with `cargo xtask build-test-plugin`, and fail in CI.
@@ -466,7 +467,7 @@ The platform matrix runs serially, and macOS adds coverage, Miri, fuzzing, and r
 Other commands:
 
 ```shell
-# Build the release binaries into rust/, or install them and the CLI shell completions.
+# Build the release binaries into build/bin/, or install them and the CLI shell completions.
 # On macOS, the GUI becomes AudioBatchRs.app, and install.sh puts it in /Applications.
 cargo xtask build --scope rust
 ./install.sh
@@ -561,7 +562,7 @@ The `snapshot` feature also reads `AUDIOBATCH_GUI_SNAPSHOT_DELAY` in seconds,
 and `AUDIOBATCH_GUI_SNAPSHOT_ACTIONS` with action names such as `audiobatch::ToggleLoudnessGraph`
 that are dispatched before the image is taken.
 The GUI shares its palette, fonts, and icons with the C++ application,
-so both versions look alike, and `../cpp/src/gui/` is worth comparing when changing the layout.
+so both versions look alike, and `../cpp/audiobatch/src/gui/` is worth comparing when changing the layout.
 
 Dependencies are compiled with optimizations even in debug builds, because decoding is too slow otherwise.
 The root `.cargo/config.toml` compiles for the native CPU, and CI clears that tuning with an empty `RUSTFLAGS`.
@@ -758,10 +759,10 @@ Mention the C++ application only when it matters for the implementation:
   following [`../docs/performance.md`](../docs/performance.md).
 - The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, decoding,
   the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, and the AIFF writer.
-  `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/tests/fuzz/`,
+  `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/audiobatch/tests/fuzz/`,
   and `fuzz.sh` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.
-  Fuzzing passes the shared dictionaries in `../cpp/tests/fuzz/dictionaries/` to those two targets
+  Fuzzing passes the shared dictionaries in `../cpp/audiobatch/tests/fuzz/dictionaries/` to those two targets
   and the Rust-only ones in `fuzz/dictionaries/` to the others.
   `cargo test --manifest-path fuzz/Cargo.toml --test dictionaries` requires every long option
   and subcommand of the CLI in the shared CLI dictionary.

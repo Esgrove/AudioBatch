@@ -4,7 +4,7 @@ This document describes how the C++23 and JUCE version of AudioBatch is put toge
 It analyzes audio files for sample peak, true peak, EBU R128 loudness, and a waveform,
 normalizes them to a peak or loudness target as AIFF, processes them through a chain of VST3 or Audio Unit plugins,
 and previews them through the live plugin chain.
-[`README.md`](README.md) describes the features, and [`AGENTS.md`](AGENTS.md) the file layout and the coding rules.
+[`README.md`](README.md) describes the features, and [`AGENTS.md`](../AGENTS.md) the file layout and the coding rules.
 
 ## Domains and targets
 
@@ -603,9 +603,9 @@ and they live in JUCE because the code they change is private to JUCE's hosting 
 
 ## Differences from the Rust version
 
-The Rust version in [`../rust`](../crates/README.md) follows the same behaviour
+The Rust version in [`crates/`](../../crates/README.md) follows the same behaviour
 where the two are compared, and the root README lists the user facing differences under
-[Formats And Compatibility](../README.md#formats-and-compatibility).
+[Formats And Compatibility](../../README.md#formats-and-compatibility).
 The deliberate differences are these:
 
 - Only the C++ version hosts Audio Unit plugins.

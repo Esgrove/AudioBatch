@@ -60,7 +60,7 @@ Queueing is a separate opt-in.
 - A feature or a shared behavior covers both the C++ and the Rust application in one issue, unless the user names one.
   State the shared expectation, such as a fixture, `tests/cli_integration.py`, or `tests/gui_controls.json`,
   and never plan implementation-specific expected values or wider tolerances.
-- ImageControl and MS Control in `plugins/` are separate from the applications and get their own issues.
+- ImageControl and MS Control are separate from the applications and get their own issues.
 - Support only macOS and Windows.
   Add `factory-platform:macos` or `factory-platform:windows` only
   when the changed code or its acceptance cannot be built or tested on the other one.

@@ -1,30 +1,31 @@
 ---
 description: Declaration order and file organization of the C++ sources
 trigger: glob
-globs: cpp/src/**, cpp/tests/**, test-plugin/src/**, plugins/image-control/src/**, plugins/image-control/tests/**, plugins/image-control/benchmarks/**, plugins/ms-control/src/**, plugins/ms-control/tests/**, plugins/shared/**
+globs: cpp/audiobatch/src/**, cpp/audiobatch/tests/**, cpp/test-plugin/src/**, cpp/image-control/src/**, cpp/image-control/tests/**, cpp/image-control/benchmarks/**, cpp/ms-control/src/**, cpp/ms-control/tests/**, cpp/plugin-shared/**
 paths:
-  - "cpp/src/**"
-  - "cpp/tests/**"
-  - "test-plugin/src/**"
-  - "plugins/image-control/src/**"
-  - "plugins/image-control/tests/**"
-  - "plugins/image-control/benchmarks/**"
-  - "plugins/ms-control/src/**"
-  - "plugins/ms-control/tests/**"
-  - "plugins/shared/**"
+  - "cpp/audiobatch/src/**"
+  - "cpp/audiobatch/tests/**"
+  - "cpp/test-plugin/src/**"
+  - "cpp/image-control/src/**"
+  - "cpp/image-control/tests/**"
+  - "cpp/image-control/benchmarks/**"
+  - "cpp/ms-control/src/**"
+  - "cpp/ms-control/tests/**"
+  - "cpp/plugin-shared/**"
 alwaysApply: false
 ---
 
 # Code organization
 
-These rules apply to every C++ source and header under `cpp/src/`, `cpp/tests/`, and `test-plugin/src/`,
-under `plugins/image-control/src/`, `plugins/image-control/tests/`, and `plugins/image-control/benchmarks/`
-for the ImageControl plugin, under `plugins/ms-control/src/` and `plugins/ms-control/tests/` for MS Control,
-and under `plugins/shared/` for the code both plugins share.
-Paths below are relative to the project being changed, `cpp/` or `plugins/`,
+These rules apply to every C++ source
+and header under `cpp/audiobatch/src/`, `cpp/audiobatch/tests/`, and `cpp/test-plugin/src/`,
+under `cpp/image-control/src/`, `cpp/image-control/tests/`, and `cpp/image-control/benchmarks/` for the ImageControl plugin,
+under `cpp/ms-control/src/` and `cpp/ms-control/tests/` for MS Control,
+and under `cpp/plugin-shared/` for the code both plugins share.
+Paths below are relative to the project being changed, such as `cpp/audiobatch/` or `cpp/image-control/`,
 and `AGENTS.md` means that project's `AGENTS.md`.
 Where the plugins use their own names, such as their namespaces and the `OptionalRef` alias,
-`plugins/AGENTS.md` states them.
+`cpp/plugin-shared/AGENTS.md` states them.
 
 ## Declaration order
 
@@ -192,5 +193,5 @@ Both the C++ application and the plugins have a `./sanitize.sh`, each with its o
 - Use `./sanitize.sh --realtime` on macOS, with Homebrew LLVM, when changing audio callback code.
   It runs the RealtimeSanitizer callback scenarios.
   Verified `BLOCKED` audits of dependency code are not clean results.
-- On Windows, the C++ application's `./sanitize.sh` uses `windows-asan` with MSVC AddressSanitizer only,
+- On Windows, the C++ application's `./sanitize.sh` uses `app-windows-asan` with MSVC AddressSanitizer only,
   and `--clang` uses LLVM AddressSanitizer. The plugins' sanitizers are macOS only.

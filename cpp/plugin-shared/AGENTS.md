@@ -1,15 +1,17 @@
 # AGENTS.md
 
-`plugins/` is one C++23 and JUCE project with two plugins and the code they share.
+`image-control/`, `ms-control/`, and `plugin-shared/` in `cpp/` are one C++23
+and JUCE project with two plugins and the code they share.
 ImageControl is a multiband mid/side stereo imaging effect.
 It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an optional AUv3 on macOS.
 MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
-`shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link,
+`plugin-shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link,
 and the OpenGL particle renderer of ImageControl's spectrogram and MS Control's stereo scope.
-This file governs everything under `plugins/`,
-and paths below are relative to it unless they start with `../`.
-Run the build, format, lint, and test commands below from `plugins/`.
+This file governs these three directories and the C++ scripts in `../plugins/`.
+Paths below are relative to `cpp/`, except the build directories in `build/`, which is at the repository root.
+Run the shell scripts below from `plugins/`.
+The Rust versions of the plugins follow [`crates/plugin-framework/AGENTS.md`](../../crates/plugin-framework/AGENTS.md).
 
 The plugins live in the AudioBatch repository and are mainly used from AudioBatch's plugin chain,
 but they are independent plugins, not part of either application.
@@ -22,71 +24,16 @@ but they are independent plugins, not part of either application.
 - The repository's feature scope and behavioral parity rules for the C++ and Rust applications do not apply here.
 - It does not link AudioBatch's application code, so `audiobatch::utils`, `console::`, `utils::format`,
   `utils::enumFromId`, and the logging helpers are not available.
-- The root [`AGENTS.md`](../AGENTS.md) still applies,
+- The root [`AGENTS.md`](../../AGENTS.md) still applies,
   including the platform scope, the Python and uv rules, staging with explicit paths,
   and never running destructive git commands.
 
-[image-control/README.md](image-control/README.md) and [ms-control/README.md](ms-control/README.md)
+[image-control/README.md](../image-control/README.md) and [ms-control/README.md](../ms-control/README.md)
 describe the features and commands for users.
-[image-control/ARCHITECTURE.md](image-control/ARCHITECTURE.md)
-and [ms-control/ARCHITECTURE.md](ms-control/ARCHITECTURE.md) explain ownership,
+[image-control/ARCHITECTURE.md](../image-control/ARCHITECTURE.md)
+and [ms-control/ARCHITECTURE.md](../ms-control/ARCHITECTURE.md) explain ownership,
 signal flow, threading, and the numerical contracts. The MS Control one also describes the shared code.
 Read the architecture section of the area you change before changing DSP, state, threading, or rendering code.
-
-## Rust implementations
-
-`../crates/image-control/` and `../crates/ms-control/` contain independent
-Rust versions of the plugins in the repository-root Cargo workspace.
-They export VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
-The `plugin-*` crates hold what both use, described in
-[`plugin-framework/ARCHITECTURE.md`](../crates/plugin-framework/ARCHITECTURE.md):
-`../crates/plugin-dsp` the crossover filters, ramps, and spatial analysis,
-`../crates/plugin-framework` the parameters, state, presets, and VST3, CLAP, and AU adapters,
-and `../crates/plugin-ui` the native window bridge, controls, menus, themes, and particle renderer.
-These crates know neither plugin. A difference comes in through `PluginDescription` and the static tables.
-`../crates/image-control-dsp` owns the imager and its display analysis,
-`../crates/image-control` its identity, parameters, state, and editor,
-and `../crates/xtask` the bundler of both plugins.
-`../crates/plugin-framework/au/` owns the native AU build of both plugins
-and the isolated qualification host of ImageControl RS.
-The AU component calls Rust through the versioned table in `../crates/plugin-framework/src/au_adapter/mod.rs`,
-with distinct `aufx / Egir / Esgr` and `aufx / Emsr / Esgr` identities, never C++ `Egic` or `Egms`.
-Keep that table and `../crates/plugin-framework/au/include/ImageControlAUTable.h` in lockstep,
-and bump its version on any layout change.
-Do not generalize VST3 or CLAP realtime evidence to the AU.
-`../crates/ms-control-dsp` owns the strip and the scope analysis of MS Control RS,
-and `../crates/ms-control` its identity, parameters, bus layouts, state, and editor.
-`../crates/ms-control/tests/contracts/table.rs` pins its parameter table in the host order of the C++ plugin,
-and `../crates/ms-control/tests/documents/` its saved formats,
-as `../crates/image-control/tests/documents/` does for ImageControl RS.
-Add a document there when a saved format changes, and keep the older ones.
-Each plugin's `fuzz_contracts.rs` runs the contracts of the `../fuzz/` targets over them on every platform.
-The package and plugin identities are stable across directory renames.
-There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
-AudioBatch's application GPUI dependencies remain separate.
-Use `cargo xtask build`, `test`, `lint`, and `format --check` with `--scope plugins-rust` for both plugins
-and the shared crates.
-The scripts in `image-control-rs/` install them and run their parity, realtime, and benchmark checks.
-`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin,
-and selects the plugin that `parity.sh` and `rtsan.sh` check.
-A change in the `plugin-*` crates affects both plugins, so test both.
-To look at an editor design by eye,
-run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,
-such as `cargo test -p ms-control-plugin-rs --lib editor::snapshots -- --ignored`.
-Use root Rust lints and formatting, narrow documented unsafe ABI boundaries, and the plugin realtime contracts below.
-For all Rust plugin code, including test helpers, benchmarks, and examples,
-return domain-specific structs with named fields for values with distinct meanings instead of raw tuples,
-especially three or more values or ambiguous two-value results.
-For example, use `ParameterRange { minimum, maximum, step }` instead of `(f64, f64, f64)`.
-Tuple aliases are not a substitute for named fields.
-Keep conventional coordinates, homogeneous bounds, key-value iterator items, channel endpoints,
-and tuples required by external traits when their positional meaning is clear.
-Preserve external interfaces and serialized formats when improving internal return types.
-Treat Rust state/class identities separately from the C++ persistence contracts.
-Cross-implementation state migration is not implied.
-The evaluation and remaining platform/lifecycle gates are documented in
-[`rust-evaluation.md`](../crates/image-control/docs/rust-evaluation.md).
-The C++-specific organization, JUCE, and OpenGL instructions below apply to the C++ implementation.
 
 ## Layout
 
@@ -96,11 +43,11 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
 - `image-control/src/Parameters.*` defines the stable parameter ids, version hints, ranges, defaults, display conversions,
   the crossover ordering rule, and the editor-setting property names.
   It also holds the helpers that several areas share,
-  and re-exports the `OptionalRef` alias of `shared/ParameterSupport.h`.
+  and re-exports the `OptionalRef` alias of `plugin-shared/ParameterSupport.h`.
 - `image-control/src/ProcessingState.*` holds ImageControl's `SoundSchema`
-  and its sound state codecs, which forward to the shared codecs in `shared/state/`.
+  and its sound state codecs, which forward to the shared codecs in `plugin-shared/state/`.
   `image-control/src/UserPresets.*` is the shared preset library with that schema and ImageControl's folder.
-  The local undo history is the shared `shared/state/ParameterHistory.*`.
+  The local undo history is the shared `plugin-shared/state/ParameterHistory.*`.
 - `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
   and the band correlation.
   It uses no components or OpenGL.
@@ -132,17 +79,17 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   Benchmarks run locally only. CI only builds the console tools and checks their `--help`.
 - `image-control/test-signals/generate.py` writes reference signals
   into the ignored `image-control/test-signals/output/` directory.
-- `shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
-  `shared/analysis/` holds the audio-to-editor SPSC queue,
+- `plugin-shared/ParameterSupport.*` holds `FiniteParameter`, the parameter factories, and the unit conversions.
+  `plugin-shared/analysis/` holds the audio-to-editor SPSC queue,
   the spatial spectral analysis with its multi-resolution and single tier layouts,
   and the stereo position curve with its limits and defaults.
-  `shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
+  `plugin-shared/dsp/` holds the control glide, the stereo moments, and the crossover filters both plugins use:
   the linear-phase filter design, partitioned convolution, and crossover bank,
   the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,
   and the phase switch that fades between the modes.
-  `shared/state/` holds the `EditableProcessor` base,
+  `plugin-shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
-  and `shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
+  and `plugin-shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
   the history attachments, the meters and their range, the toolbar,
   the section handle in `DisplayDisclosure.*`, the history graphs' bucket ring, binning, and spans in `HistorySeries.h`,
   the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
@@ -151,15 +98,16 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   the context menu router and item builders in `ContextMenu.*`,
   the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
-  `shared/ui/gl/` holds the particle renderer with its render targets and shaders,
+  `plugin-shared/ui/gl/` holds the particle renderer with its render targets and shaders,
   and the particle type and colours, which need no OpenGL.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
   its audition parameters, and its preset identity.
   The comparison, provenance, and preset file versions are shared constants, so a bump changes both plugins.
-  `shared/tests/` holds test support that both plugins' suites include,
+  `plugin-shared/tests/` holds test support that both plugins' suites include,
   with the snapshot mode of the test executables in `SnapshotSupport.h`,
-  and `shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file and its seed corpus.
+  and `plugin-shared/tests/fuzz/` the `ThemePreferenceFuzzer` harness of the shared theme preference file
+  and its seed corpus.
 - `ms-control/src/` holds MS Control's processor, editor, and parameters,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/src/scope/` holds the stereo scope's choices,
@@ -179,24 +127,23 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness, its dictionary, and its seed corpus.
 - `ms-control/MSControl.cmake` adds the MS Control plugin with its own version,
   `ms-control/MSControlTests.cmake` its tests, and `ms-control/MSControlRealtime.cmake` its RTSan scenarios.
-  `CMakeLists.txt` includes them after ImageControl.
+  `image-control/CMakeLists.txt` includes them after ImageControl.
 - `cmake/Verification.cmake` adds the sanitizer and coverage options.
-  `CMakeLists.txt` also includes `../cpp/cmake/Optimizations.cmake`,
+  `image-control/CMakeLists.txt` also includes `cmake/Optimizations.cmake`,
   so the plugins target the same CPUs and optimizations as AudioBatch.
 
 Every source is listed explicitly:
 `PLUGIN_SHARED_SOURCES`, `PLUGIN_SHARED_GL_SOURCES`, `IMAGE_CONTROL_SOURCES`,
-and `IMAGE_CONTROL_TEST_SOURCES` in `CMakeLists.txt`,
+and `IMAGE_CONTROL_TEST_SOURCES` in `image-control/CMakeLists.txt`,
 and `MS_CONTROL_SOURCES` and `MS_CONTROL_TEST_SOURCES` in the MS Control CMake files.
 Add a new file to the matching list.
 Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`,
 which both plugins and `ImageControlRenderBenchmark` compile.
 Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
-shared headers by their path relative to this directory, such as `#include "plugin-shared/ui/ControlSlider.h"`,
+shared headers by their path relative to `cpp/`, such as `#include "plugin-shared/ui/ControlSlider.h"`,
 and test helpers by their path relative to the plugin directory, such as `#include "tests/TestSignals.h"`.
 Never include with `../`.
-`.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, `image-control/tests/.clang-tidy`,
-and `ms-control/tests/.clang-tidy` are symlinks to the C++ project's files.
+`image-control/tests/.clang-tidy` and `ms-control/tests/.clang-tidy` are symlinks to the file of the application's tests.
 On Windows they need Developer Mode and `git config core.symlinks true` before checkout.
 
 ## Plugin Contracts
@@ -284,7 +231,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 ## Dependencies
 
-- JUCE, from the [Esgrove/JUCE](https://github.com/Esgrove/JUCE) fork, as the shared `../cpp/JUCE` submodule.
+- JUCE, from the [Esgrove/JUCE](https://github.com/Esgrove/JUCE) fork, as the shared `JUCE` submodule.
   Fix JUCE bugs in the fork instead of working around them in plugin code.
   Commit the fix on the fork's `master` in JUCE's own code style, keep each patch small and upstreamable,
   push it before the commit that refers to it, and update the submodule in the commit that relies on the fix,
@@ -293,13 +240,13 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   The C++ application and the test plugin build against the same submodule,
   so a submodule update must also pass the C++ workflow.
 - GoogleTest, fetched by CMake at a pinned commit, for the unit tests.
-- RapidCheck, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
+- RapidCheck, fetched by CMake at the same pin as `audiobatch/CMakeLists.txt`,
   only for the property tests of the versioned state codecs, the minimum-phase filter stability,
   the stereo scope's projections and gain, and the analyzer's noise levels in the unit tests.
   Each property runs through `rc::check` inside a GoogleTest case,
   and `RC_PARAMS="max_success=10000"` runs a deeper sweep.
   The slow noise level property runs a tenth of the configured cases.
-- {fmt}, fetched by CMake at the same pin as `../cpp/CMakeLists.txt`,
+- {fmt}, fetched by CMake at the same pin as `audiobatch/CMakeLists.txt`,
   only for the console tools: the benchmarks, the preset writer, the parity host, the RTSan test hosts,
   and the snapshot mode of the test executables.
   It is never linked into the plugin or its format wrappers.
@@ -312,8 +259,8 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   instead of SFINAE or `std::enable_if`.
 - Keep the DSP independent of components and OpenGL,
   `SpatialAnalyzer` independent of the editor and the renderer,
-  and OpenGL drawing code in the `ParticleRenderer` files in `shared/ui/gl/` only.
-- Keep GLSL programs in `shared/ui/gl/shaders/` as `.vert` and `.frag` files,
+  and OpenGL drawing code in the `ParticleRenderer` files in `plugin-shared/ui/gl/` only.
+- Keep GLSL programs in `plugin-shared/ui/gl/shaders/` as `.vert` and `.frag` files,
   embedded by `PluginShaders` at build time.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
@@ -340,7 +287,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   so the other components get sharp Direct2D text.
   Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
   Place a new overlay
-  that can reach over the spectrogram or the plot with `OVERLAY_PLACEMENT` from `shared/ui/DesktopOverlay.h`,
+  that can reach over the spectrogram or the plot with `OVERLAY_PLACEMENT` from `plugin-shared/ui/DesktopOverlay.h`,
   or make it a child of that view.
   MS Control uses that placement only while its scope is open, through `MSControlEditor::overlayPlacement`.
 - MS Control creates the scope's context when the scope opens and destroys it when the scope closes,
@@ -381,7 +328,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Use `juce::exactlyEqual` only where a bit-exact comparison is the intent, such as neutral-setting checks.
   Direct `==` and `!=` on floating-point values trigger `-Wfloat-equal`, which is an error.
 - Index per-sample audio loops with `operator[]`, not the throwing `at()`.
-- Plugin code in `image-control/src/`, `ms-control/src/`, and `shared/` never prints to stdout or stderr.
+- Plugin code in `image-control/src/`, `ms-control/src/`, and `plugin-shared/` never prints to stdout or stderr.
   It runs inside hosts without a console, and output from the audio thread would break the real-time contract.
   `DBG` is acceptable only for debug-build diagnostics off the audio thread,
   such as the shader link failure in `ParticleRenderer.cpp`, because Release builds compile it out.
@@ -414,8 +361,8 @@ Prefer a value or a reference, then a smart pointer, and a raw pointer only at a
 
 ## Code Organization
 
-The detailed rules are in [`../.agents/rules/code-organization.md`](../.agents/rules/code-organization.md)
-and [`../.agents/rules/comments.md`](../.agents/rules/comments.md), which cover this plugin too.
+The detailed rules are in [`../.agents/rules/code-organization.md`](../../.agents/rules/code-organization.md)
+and [`../.agents/rules/comments.md`](../../.agents/rules/comments.md), which cover this plugin too.
 
 - Follow the C++ Core Guidelines NL.16 order: types and aliases, special members, functions, then data.
 - Within a class, put `public` before `protected` before `private`.
@@ -447,10 +394,10 @@ The build needs CMake 4.2 or newer, a C++23 compiler, and the JUCE submodule,
 initialized from the repository root with `git submodule update --init cpp/JUCE`.
 macOS builds use the Xcode toolchain and Ninja when available, with macOS 15 as the minimum deployment target.
 Windows builds use Ninja by default, or Visual Studio with `--generator visual-studio`.
-Both projects take ccache from `../cpp/cmake/CompilerCache.cmake` when it is installed, except with Visual Studio.
+Both projects take ccache from `cmake/CompilerCache.cmake` when it is installed, except with Visual Studio.
 
 ```shell
-# Build the Release VST3s, and on macOS the signed Audio Units, of both plugins into cmake-build-release/
+# Build the Release VST3s, and on macOS the signed Audio Units, of both plugins into build/plugins-release/
 cargo xtask build --scope plugins-cpp
 # Build and run the unit tests of both plugins, in Debug or Release
 cargo xtask test --scope plugins-cpp
@@ -461,15 +408,15 @@ cargo xtask test --scope plugins-cpp --release --validate
 
 The build also accepts `--debug`, `--clean`, `--plugin`, and `--auv3`,
 and the test command `--validation-level <5-10>`.
-Debug builds go into `cmake-build-debug/`, and Windows builds with Visual Studio into `cmake-build-vs-<type>/`.
+Debug builds go into `build/plugins-debug/`, and Windows builds with Visual Studio into `build/plugins-vs-<type>/`.
 pluginval comes from `PATH`, or is built at a pinned version in the repository's `.deps/` directory.
 For the pinned validator explicitly, configure with `-DAUDIOBATCH_PLUGINVAL=ON`
 and build the `ImageControl_pluginval` and `MSControl_pluginval` targets.
 On macOS, `--auv3` also builds the `ImageControlAUv3` target, with plugin code `Egi3`.
 Its AUv3 extension is embedded in the `ImageControl AUv3` Standalone app.
-JUCE builds AUv3 only with the Xcode generator, so it uses the separate `cmake-build-xcode-<type>/` workspace,
+JUCE builds AUv3 only with the Xcode generator, so it uses the separate `build/plugins-xcode-<type>/` workspace,
 configured with `IMAGE_CONTROL_AUV3=ON` and without tests.
-Keep the AUv3 target on the shared source, definition, and library lists in `CMakeLists.txt`.
+Keep the AUv3 target on the shared source, definition, and library lists in `image-control/CMakeLists.txt`.
 The extension is sandboxed, so it has its own preset library container.
 
 `./install.sh` builds and copies both plugins into the user's plugin folders,
@@ -486,12 +433,13 @@ Sanitizer builds treat warnings in owned targets, including their JUCE modules, 
 Fetched dependencies keep their own warning policies.
 `CMakePresets.json` owns the sanitizer configure, build, and test settings.
 `sanitize.sh` selects the matching preset and discovers Homebrew LLVM for RTSan and libFuzzer.
-Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
+Direct `plugins-macos-rtsan`
+or `plugins-macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
 
 - `./sanitize.sh` runs the unit tests of both plugins under AddressSanitizer
-  and UndefinedBehaviorSanitizer in `cmake-build-mac-asan/`.
-- `./sanitize.sh --thread` runs them under ThreadSanitizer in `cmake-build-mac-tsan/`.
-- `./sanitize.sh --realtime` checks the callbacks with Homebrew LLVM RealtimeSanitizer in `cmake-build-mac-rtsan/`.
+  and UndefinedBehaviorSanitizer in `build/plugins-asan/`.
+- `./sanitize.sh --thread` runs them under ThreadSanitizer in `build/plugins-tsan/`.
+- `./sanitize.sh --realtime` checks the callbacks with Homebrew LLVM RealtimeSanitizer in `build/plugins-rtsan/`.
   It builds `ImageControlRealtimeTests`
   and runs one CTest case per callback scenario through `../tests/realtime_sanitizer.py`.
   It checks detector controls, clean direct-processing cases,
@@ -499,25 +447,25 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
   It also builds `MSControlRealtimeTests`, whose clean cases cover each layout neutral,
   active over every band count with recovery engaged and released, through every transition,
   and with the scope tap into a drained and a full queue, in both phase modes.
-  Diagnostics are kept under `cmake-build-mac-rtsan/realtime-artifacts/`.
+  Diagnostics are kept under `build/plugins-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
 - `./sanitize.sh --fuzz` builds `SoundStateFuzzer`, `MSControlStateFuzzer`,
-  and `ThemePreferenceFuzzer` with Homebrew LLVM, ASan, and UBSan in `cmake-build-mac-fuzz/`.
+  and `ThemePreferenceFuzzer` with Homebrew LLVM, ASan, and UBSan in `build/plugins-fuzz/`.
   It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/`,
   `ms-control/tests/fuzz/corpus/MSControlStateFuzzer/`,
-  and `shared/tests/fuzz/corpus/ThemePreferenceFuzzer/` through CTest,
+  and `plugin-shared/tests/fuzz/corpus/ThemePreferenceFuzzer/` through CTest,
   then fuzzes each for 60 seconds, or `--seconds <count>`.
-  New inputs go to `cmake-build-mac-fuzz/fuzz-corpus/` and crashing inputs to `cmake-build-mac-fuzz/fuzz-artifacts/`,
+  New inputs go to `build/plugins-fuzz/fuzz-corpus/` and crashing inputs to `build/plugins-fuzz/fuzz-artifacts/`,
   so the committed corpus never changes.
   Add a seed there when a state or preference format changes, and keep each harness in step with the code it fuzzes.
-- `./coverage.sh --lcov` measures source coverage of `image-control/src/`, `ms-control/src/`, and `shared/`
+- `./coverage.sh --lcov` measures source coverage of `image-control/src/`, `ms-control/src/`, and `plugin-shared/`
   across both test executables, and `--open` opens the HTML report.
-  The reports are in `cmake-build-mac-coverage/coverage/`.
+  The reports are in `build/plugins-coverage/coverage/`.
 
 Run the sanitizers after changing ownership, threading, buffer handling, or callback code.
 
 CTest runs the tests in parallel, each in its own process.
-A test that needs a native window opens it with `showOnDesktop` from `shared/tests/DesktopTestSupport.h`,
+A test that needs a native window opens it with `showOnDesktop` from `plugin-shared/tests/DesktopTestSupport.h`,
 never `addToDesktop`, because windows of concurrent tests take the keyboard focus from each other.
 
 Benchmarks are not tests, and the test command does not build them.
@@ -525,9 +473,9 @@ They need a workspace configured with the tests, which it does:
 
 ```shell
 cargo xtask test --scope plugins-cpp --release
-cmake --build cmake-build-release --config Release --target ImageControlBenchmark
-# On macOS. The Visual Studio generator writes cmake-build-vs-release/Release/ImageControlBenchmark.exe.
-./cmake-build-release/ImageControlBenchmark --quick
+cmake --build ../build/plugins-release --config Release --target ImageControlBenchmark
+# On macOS. The Visual Studio generator writes build/plugins-vs-release/image-control/Release/ImageControlBenchmark.exe.
+../build/plugins-release/image-control/ImageControlBenchmark --quick
 ```
 
 Use a Release build for measurements, and `--help` for the workload options such as `--focused`.
@@ -542,7 +490,7 @@ It requires both installed formats, so it is not a routine check.
 
 - `ImageControlTests` and `MSControlTests` hold plain GoogleTest suites, one topic per file,
   registered with CTest under the `unit` label.
-  Run one suite with `ctest --test-dir cmake-build-debug -R <Suite>`,
+  Run one suite with `ctest --test-dir ../build/plugins-debug -R <Suite>`,
   or the executable with `--gtest_filter=<Suite>.*`.
 - Tests exercise the real processor, imager, and components, not a separate model of them.
   Prefer independent expectations, such as analytical signals, direct convolution, and exact neutral output,
@@ -632,7 +580,7 @@ Example:
 
 ## Notes
 
-- Shell scripts live in this directory.
+- Shell scripts live in `../plugins/`.
   Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
 - `bump-version.sh` bumps the C++ version in `CMakeLists.txt`
