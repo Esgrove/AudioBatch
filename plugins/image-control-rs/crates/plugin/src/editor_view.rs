@@ -1076,4 +1076,38 @@ mod responsive_tests {
         assert_eq!(state.numeric_draft.as_ref().expect("retained draft").text, "6 dB");
         assert_eq!(binding.edits.get(), 0);
     }
+
+    #[test]
+    fn resizing_compact_bands_and_the_full_band_panel_keeps_the_numeric_entry_open() {
+        let binding = Rc::new(Binding::default());
+        let mut state = EditorState::for_host_test(
+            Arc::new(Parameters::default()),
+            image_control_dsp::Imager::new().shared(),
+            binding.clone(),
+        );
+        let id = band_parameter_id(0, 0).expect("band Mid");
+        let _ = state.update(Message::NumericDraft(id, "6 dB".into()));
+        // The narrow strip shows short names, and the wide one full names beside the open entry.
+        let mut tree = Tree::new(state.compact_band(0, 180.0).as_widget());
+        assert_eq!(focus_native_inputs(&mut tree), 1);
+        for width in [600.0, 180.0, 1000.0, 240.0] {
+            tree.diff(state.compact_band(0, width).as_widget());
+            assert_eq!(focused_native_inputs(&tree), 1, "compact band width {width}");
+        }
+
+        let _ = state.update(Message::NumericDraft(FULL_BAND_MID_PARAMETER, "3 dB".into()));
+        let edits = binding.edits.get();
+        state.full_band_open = true;
+        let mut tree = Tree::new(state.full_band_panel(Size::new(260.0, 700.0)).as_widget());
+        let fields = focus_native_inputs(&mut tree);
+        assert_eq!(fields, 3);
+        // A short panel drops its correlation meter and history, which must not replace the value fields.
+        for height in [200.0, 1200.0, 300.0, 700.0] {
+            tree.diff(state.full_band_panel(Size::new(260.0, height)).as_widget());
+            assert_eq!(focused_native_inputs(&tree), fields, "panel height {height}");
+        }
+        let _ = state.update(Message::Resize);
+        assert_eq!(state.numeric_draft.as_ref().expect("retained draft").text, "3 dB");
+        assert_eq!(binding.edits.get(), edits);
+    }
 }
