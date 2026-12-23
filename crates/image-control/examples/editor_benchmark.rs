@@ -272,7 +272,7 @@ fn write_report(
                     "available_parallelism": std::thread::available_parallelism().ok().map(std::num::NonZero::get)},
         "signal": {"hash_algorithm": "fnv1a64-f32le-channel-major", "hash": signal_hash,
                    "kind": options.signal.name(), "sample_rate": SAMPLE_RATE,
-                   "loop_frames": if options.signal == SignalKind::MovingNoise { SAMPLE_RATE * 8 } else { SAMPLE_RATE },
+                   "loop_frames": if options.signal == SignalKind::Tones { SAMPLE_RATE } else { SAMPLE_RATE * 8 },
                    "channels": 2, "block_frames": BLOCK_FRAMES},
         "observation": observation,
         "render_summary": summary,
@@ -444,15 +444,7 @@ fn observe_editor(ui: &UiThread, instance: &PluginInstance, options: &Options) -
 
 /// Builds the requested repeatable audio and hashes exact precomputed sample bits before timing.
 fn precompute_signal(kind: SignalKind) -> Signal {
-    let channels = if kind == SignalKind::MovingNoise {
-        let frames = kind.frames(SAMPLE_RATE as f64, 2, SAMPLE_RATE * 8);
-        std::array::from_fn(|channel| {
-            frames
-                .iter()
-                .map(|frame| *frame.get(channel).expect("stereo channel"))
-                .collect::<Vec<_>>()
-        })
-    } else {
+    let channels = if kind == SignalKind::Tones {
         std::array::from_fn(|channel| {
             (0..SAMPLE_RATE)
                 .map(|frame| {
@@ -469,6 +461,14 @@ fn precompute_signal(kind: SignalKind) -> Signal {
                             ((std::f64::consts::TAU * frequency * time).sin() * gain).mul_add(0.015, value)
                         }) as f32
                 })
+                .collect::<Vec<_>>()
+        })
+    } else {
+        let frames = kind.frames(SAMPLE_RATE as f64, 2, SAMPLE_RATE * 8);
+        std::array::from_fn(|channel| {
+            frames
+                .iter()
+                .map(|frame| *frame.get(channel).expect("stereo channel"))
                 .collect::<Vec<_>>()
         })
     };
@@ -727,7 +727,7 @@ fn parse_options(arguments: impl Iterator<Item = OsString>) -> Result<Option<Opt
                   -W, --width N       Logical editor width 760..4096 (default 1000)\n\
                   -H, --height N      Logical editor height 600..4096 (default 764)\n\
                   -c, --case NAME     default, solid, persistence-contrast (live sweep), maximize\n\
-                  -a, --signal NAME   tones, moving-noise (default tones; eight-second broadband loop)\n\
+                  -a, --signal NAME   tones, moving-noise, music (default tones; the others loop after eight seconds)\n\
                   -h, --help          Print help without starting native resources"
         );
         return Ok(None);
@@ -756,7 +756,8 @@ fn parse_options(arguments: impl Iterator<Item = OsString>) -> Result<Option<Opt
                 options.signal = match value.to_str() {
                     Some("tones") => SignalKind::Tones,
                     Some("moving-noise") => SignalKind::MovingNoise,
-                    _ => bail!("--signal must be tones or moving-noise"),
+                    Some("music") => SignalKind::Music,
+                    _ => bail!("--signal must be tones, moving-noise, or music"),
                 };
             }
             "--case" | "-c" => {
@@ -1012,5 +1013,21 @@ mod tests {
         assert_eq!(first.hash, second.hash);
         assert_eq!(first.channels.first().expect("left").len(), SAMPLE_RATE);
         assert!(first.channels.iter().flatten().all(|sample| sample.is_finite()));
+    }
+
+    /// The third bar has no drums or bass, so the music must be quieter there, and no bar may clip.
+    #[test]
+    fn music_changes_its_level_without_clipping() {
+        let signal = precompute_signal(SignalKind::Music);
+        for channel in &signal.channels {
+            assert_eq!(channel.len(), SAMPLE_RATE * 8);
+            assert!(channel.iter().all(|sample| sample.is_finite() && sample.abs() < 1.0));
+            let energies: Vec<f32> = channel
+                .chunks_exact(SAMPLE_RATE * 2)
+                .map(|bar| bar.iter().map(|sample| sample * sample).sum())
+                .collect();
+            let [first, second, breakdown, last] = energies.try_into().expect("four bars");
+            assert!(breakdown * 2.0 < first.min(second).min(last));
+        }
     }
 }

@@ -1,4 +1,5 @@
-//! Precomputes shared GPU input from moving broadband audio through the production analyzer and particle builder.
+//! Precomputes shared GPU input from moving broadband audio
+//! or music through the production analyzer and particle builder.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -14,6 +15,8 @@ use sha2::{Digest as _, Sha256};
     reason = "GPU workload export shares audio generation, not saved DSP scenarios"
 )]
 mod workload;
+
+use workload::SignalKind;
 
 /// Source and render cadence are independent of benchmark execution speed.
 const SAMPLE_RATE: usize = 48_000;
@@ -49,10 +52,9 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 /// Warms all FFT tiers for one second, then preserves analysis and adaptive display history across frames.
-fn generate(frame_count: usize) -> Result<AudioWorkload> {
+fn generate(signal: SignalKind, frame_count: usize) -> Result<AudioWorkload> {
     let frames_per_render = SAMPLE_RATE / RENDER_RATE;
-    let audio =
-        workload::SignalKind::MovingNoise.frames(SAMPLE_RATE as f64, 2, SAMPLE_RATE + frame_count * frames_per_render);
+    let audio = signal.frames(SAMPLE_RATE as f64, 2, SAMPLE_RATE + frame_count * frames_per_render);
     let audio_fnv1a64 = fnv1a64(audio.iter().flatten().flat_map(|sample| sample.to_le_bytes()));
     let mut analyzer = SpatialAnalyzer::new(SAMPLE_RATE as f32).context("production analyzer")?;
     let mut builder = ParticleBuilder::new();
@@ -136,20 +138,28 @@ fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.iter().any(|value| value == "-h" || value == "--help") {
         println!(
-            "Usage: audio_render_workload -o|--output PATH [-f|--frames 1..240]\n\
-                  Seeded multiband moving noise, 48 kHz, one-second analyzer warmup, 30 Hz render frames.\n\
+            "Usage: audio_render_workload -o|--output PATH [-f|--frames 1..240] [-a|--signal moving-noise|music]\n\
+                  Seeded multiband moving noise or music, 48 kHz, one-second analyzer warmup, 30 Hz render frames.\n\
                   Default: 240 frames (eight seconds). Writes ICRB0001 and a .json sidecar."
         );
         return Ok(());
     }
     let mut output = None;
     let mut frame_count = 240;
+    let mut signal = SignalKind::MovingNoise;
     let mut arguments = arguments.into_iter();
     while let Some(option) = arguments.next() {
         let value = arguments.next().context("option requires a value")?;
         match option.to_str() {
             Some("-o" | "--output") => output = Some(PathBuf::from(value)),
             Some("-f" | "--frames") => frame_count = value.to_str().context("UTF-8 frame count")?.parse()?,
+            Some("-a" | "--signal") => {
+                signal = match value.to_str() {
+                    Some("moving-noise") => SignalKind::MovingNoise,
+                    Some("music") => SignalKind::Music,
+                    _ => anyhow::bail!("--signal must be moving-noise or music"),
+                };
+            }
             _ => anyhow::bail!("unknown option {}", option.to_string_lossy()),
         }
     }
@@ -160,18 +170,18 @@ fn main() -> Result<()> {
         !output.exists() && !manifest_path.exists(),
         "workload or manifest already exists"
     );
-    let workload = generate(frame_count)?;
+    let workload = generate(signal, frame_count)?;
     let bytes = encode(&workload)?;
     let counts: Vec<_> = workload.frames.iter().map(Vec::len).collect();
     let mut manifest = json!({
         "schema_version": 1,
-        "generator": "imagecontrol-moving-noise-production-analysis-v1",
+        "generator": format!("imagecontrol-{}-production-analysis-v1", signal.name()),
         "seed": 0x1c20_2601_u32,
         "header": {"frame_count": frame_count, "particles_per_frame": counts.iter().max(),
                    "step_seconds": f64::from(1.0 / RENDER_RATE as f32), "persistence_seconds": 1.0},
         "layout": {"magic": "ICRB0001", "header_bytes": 24, "particle_bytes": 32},
         "bytes": bytes.len(), "sha256": sha256(&bytes), "fnv1a64": fnv1a64(bytes.iter().copied()),
-        "audio": {"kind": "moving-noise", "sample_rate": SAMPLE_RATE, "channels": 2,
+        "audio": {"kind": signal.name(), "sample_rate": SAMPLE_RATE, "channels": 2,
                   "warmup_frames": SAMPLE_RATE, "frames": SAMPLE_RATE + frame_count * SAMPLE_RATE / RENDER_RATE,
                   "hash_algorithm": "fnv1a64-f32le-frame-major", "hash": workload.audio_fnv1a64},
         "active_particles_per_frame": counts,
@@ -194,10 +204,10 @@ mod tests {
 
     #[test]
     fn production_audio_particles_cover_the_spectrum_and_move_between_frames() {
-        let first = generate(12).expect("audio workload");
+        let first = generate(SignalKind::MovingNoise, 12).expect("audio workload");
         assert_eq!(
             encode(&first).expect("encoding"),
-            encode(&generate(12).expect("repeat")).expect("encoding")
+            encode(&generate(SignalKind::MovingNoise, 12).expect("repeat")).expect("encoding")
         );
         let particles: Vec<_> = first.frames.iter().flatten().collect();
         assert!(particles.iter().any(|values| values[0] < 0.1));

@@ -50,7 +50,7 @@ using plugin_shared::ParticleStatus;
 namespace
 {
 /// Maximum in-flight frames before a completion fence bounds driver queue depth and query storage.
-constexpr std::size_t BATCH_FRAMES {32};
+constexpr int MAX_BATCH_FRAMES {32};
 /// Binary workload header and particle layout, in bytes.
 constexpr std::uint64_t HEADER_BYTES {24};
 constexpr std::uint64_t PARTICLE_BYTES {32};
@@ -83,6 +83,8 @@ struct Options {
     int frames {600};
     /// Frames before the measured ones.
     int warmup {60};
+    /// Frames between waits for the GPU.
+    int batch {MAX_BATCH_FRAMES};
     /// Physical pixels per logical pixel.
     float scale {1.0F};
     /// Whether to measure the GPU time.
@@ -128,6 +130,8 @@ void printHelp()
         "  -m, --mode MODE        particles or solid (default particles)\n"
         "  -f, --frames N         Measured frames (default 600)\n"
         "  -w, --warmup N         Unmeasured warmup frames (default 60)\n"
+        "  -b, --batch N          Frames between waits for the GPU, 1 to 32 (default 32).\n"
+        "                         Frames of a batch may overlap on the GPU, so only 1 isolates their GPU time\n"
         "  -r, --report PATH      Versioned JSON output\n"
         "  -p, --picture PATH     Also write the last frame as a PNG (not with Metal)\n"
         "  -G, --no-gpu-timing    Disable asynchronous GPU queries\n"
@@ -193,6 +197,8 @@ void applyOption(Options& options, const std::string_view option, const std::str
         options.frames = parseNumber<int>(value);
     } else if (option == "--warmup" || option == "-w") {
         options.warmup = parseNumber<int>(value);
+    } else if (option == "--batch" || option == "-b") {
+        options.batch = parseNumber<int>(value);
     } else if (option == "--scale" || option == "-s") {
         options.scale = parseNumber<float>(value);
     } else if (option == "--mode" || option == "-m") {
@@ -225,9 +231,10 @@ Options parseOptions(const std::span<char*> arguments)
     }
     if (options.width <= 0 || options.height <= 0 || options.width > MAX_DIMENSION || options.height > MAX_DIMENSION
         || options.frames <= 0 || options.frames > MAX_FRAMES || options.warmup < 0 || options.warmup > MAX_FRAMES
-        || !std::isfinite(options.scale) || options.scale <= 0.0F || options.scale > MAX_SCALE)
+        || options.batch <= 0 || options.batch > MAX_BATCH_FRAMES || !std::isfinite(options.scale)
+        || options.scale <= 0.0F || options.scale > MAX_SCALE)
     {
-        throw std::runtime_error("Invalid geometry, scale, or frame count");
+        throw std::runtime_error("Invalid geometry, scale, batch, or frame count");
     }
     return options;
 }
@@ -331,9 +338,10 @@ Results runPhase(
     Results results;
     results.cpuFrameMilliseconds.reserve(static_cast<std::size_t>(frames));
     results.gpuFrames.reserve(static_cast<std::size_t>(frames));
+    const auto batchFrames = static_cast<std::size_t>(options.batch);
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t frame = 0; std::cmp_less(frame, frames);) {
-        const auto end = std::min(frame + BATCH_FRAMES, static_cast<std::size_t>(frames));
+        const auto end = std::min(frame + batchFrames, static_cast<std::size_t>(frames));
         for (; frame < end; ++frame) {
             const auto inputFrame = (inputOffset + frame) % workload.frameCount;
             const auto particles = std::span<const Particle>(workload.particles)
@@ -466,7 +474,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
     root.setProperty("solid_field_format", "RGBA16F");
     root.setProperty("output_format", backend.outputFormat);
     root.setProperty("bloom_levels", static_cast<int>(PARTICLE_BLOOM_LEVEL_COUNT));
-    root.setProperty("batch_frames", static_cast<int>(BATCH_FRAMES));
+    root.setProperty("batch_frames", options.batch);
     root.setProperty("completed_wall_ms", results.completedMilliseconds);
     root.setProperty(
         "completed_frames_per_second",
