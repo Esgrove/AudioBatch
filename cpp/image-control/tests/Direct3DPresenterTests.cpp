@@ -2,10 +2,10 @@
 /// drawing and resizing, windows that come and go, hidden plots, lost devices, and its end at any time.
 
 #include "plugin-shared/tests/DesktopTestSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticlePresenter.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DSupport.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticlePresenter.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"

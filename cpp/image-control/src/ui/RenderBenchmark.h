@@ -129,10 +129,8 @@ public:
         root->setProperty("schema_version", 1);
 #ifdef PLUGIN_PARTICLES_METAL
         root->setProperty("implementation", "cpp-juce-metal");
-#elifdef PLUGIN_PARTICLES_DIRECT3D
-        root->setProperty("implementation", "cpp-juce-direct3d");
 #else
-        root->setProperty("implementation", "cpp-juce-opengl");
+        root->setProperty("implementation", "cpp-juce-direct3d");
 #endif
         root->setProperty("build_type", IMAGE_CONTROL_BUILD_RELEASE != 0 ? "Release" : "non-Release");
         root->setProperty("native_cpu_enabled", IMAGE_CONTROL_BUILD_NATIVE_CPU != 0);

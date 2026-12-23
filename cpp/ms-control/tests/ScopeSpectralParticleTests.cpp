@@ -3,9 +3,9 @@
 /// its viewport, silence, its colours, and the spectral centre frequency of the Mid/Side history.
 
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
-#include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleColours.h"
 #include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/particles/Particle.h"
+#include "plugin-shared/ui/particles/ParticleColours.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeParticles.h"

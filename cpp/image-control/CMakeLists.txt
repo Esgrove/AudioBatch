@@ -272,9 +272,9 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/DisplayDisclosure.h"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.cpp"
     "${PLUGIN_SHARED_DIR}/ui/EditorScale.h"
-    "${PLUGIN_SHARED_DIR}/ui/gl/Particle.h"
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleColours.cpp"
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleColours.h"
+    "${PLUGIN_SHARED_DIR}/ui/particles/Particle.h"
+    "${PLUGIN_SHARED_DIR}/ui/particles/ParticleColours.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/particles/ParticleColours.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.h"
     "${PLUGIN_SHARED_DIR}/ui/HistorySeries.h"
@@ -814,9 +814,6 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             fmt::fmt
     )
     target_include_directories(ImageControlTests PRIVATE "${IMAGE_CONTROL_DIR}")
-    target_compile_definitions(
-        ImageControlTests PRIVATE IMAGE_CONTROL_SHADER_SOURCE_ROOT="${PLUGIN_SHARED_DIR}/ui/gl/shaders"
-    )
     if(WIN32)
         # windows.h defines min and max macros that break std::min and std::max in the tests,
         # and its full form defines small, which breaks RapidCheck in the files that also pump native events.

@@ -3,7 +3,7 @@
 /// the level ramp and the alert colour of both themes, non-finite samples, and a RapidCheck property of block splits.
 
 #include "plugin-shared/tests/ThemeTestSupport.h"
-#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/particles/ParticleColours.h"
 #include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeSettings.h"

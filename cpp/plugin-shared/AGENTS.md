@@ -73,7 +73,7 @@ Read the architecture section of the area you change before changing DSP, state,
   `RenderBenchmark.cpp` measures the selected particle backend for `ImageControlRenderBenchmark`,
   through the interface in `plugin-shared/ui/particles/ParticleBenchmark.h` that each backend implements,
   and `render_benchmark.py` pairs its runs with the Rust renderer benchmark.
-  `compare_pictures.py` compares the pictures that it writes with two backends.
+  `compare_pictures.py` compares the pictures that two builds of it write.
   It also holds `PresetWriter.cpp` for `ImageControlPresetWriter`,
   and `compare_formats.py`, which compares the VST3 and the Audio Unit through the AudioBatch CLI.
   `render_workload.py` generates the shared GPU workload, and `render_compare.py` compares saved render captures.
@@ -99,10 +99,8 @@ Read the architecture section of the area you change before changing DSP, state,
   the context menu router and item builders in `ContextMenu.*`,
   the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
-  `plugin-shared/ui/particles/` holds the particle renderer, its look, and its queue, which know no graphics API,
-  `plugin-shared/ui/particles/metal/` its Metal backend for macOS,
-  and `plugin-shared/ui/gl/` its OpenGL backend with the render targets and shaders,
-  and the particle type and colours, which need no OpenGL.
+  `plugin-shared/ui/particles/` holds the particle type and colours, the renderer, its look, and its queue,
+  which know no graphics API, and `plugin-shared/ui/particles/metal/` the Metal backend for macOS.
   `plugin-shared/ui/particles/direct3d/` holds the Direct3D 11 backend, which Windows uses, and its HLSL shaders,
   which `plugin-shared/Direct3DShaders.cmake` compiles with fxc at build time.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
@@ -267,15 +265,14 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - Keep the DSP independent of components and graphics APIs,
   `SpatialAnalyzer` independent of the editor and the renderer,
   and drawing code of a graphics API in the backends of `ParticleRenderer` only.
-- Keep GLSL programs in `plugin-shared/ui/gl/shaders/` as `.vert` and `.frag` files,
-  embedded by `PluginShaders` at build time,
-  HLSL programs in `plugin-shared/ui/particles/direct3d/shaders/`, compiled by `PluginDirect3DShaders`,
+- Keep the HLSL programs in `plugin-shared/ui/particles/direct3d/shaders/`, compiled by `PluginDirect3DShaders`,
   and the Metal program in `plugin-shared/ui/particles/metal/particles.metal`,
   compiled and embedded by `PluginMetalShaders`.
-  A change of the picture belongs in all of them, checked with `compare_pictures.py` on Windows.
+  A change of the picture belongs in both.
+  On Windows, `compare_pictures.py` compares the pictures of two builds.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
-  Follow the root shader-source rules and include GLSL, HLSL, and Metal in the plugin's clang-format checks.
+  Follow the root shader-source rules and include HLSL and Metal in the plugin's clang-format checks.
 - Keep shared helpers in `Parameters.*` or the file of their topic rather than duplicating them in components.
 - Preserve DSP operation order, precision, and rounding when optimizing.
   Do not substitute approximate constants, reciprocals, or fast math without verification.
@@ -292,7 +289,6 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Prefer `std::ranges::contains` when only membership matters.
 - Review lint autofixes for assumptions about iterator representation, pointer constness, and platform APIs.
 - ImageControl's spectrogram and MS Control's open stereo scope need Direct3D 11 on Windows and Metal on macOS.
-  The CMake option `PLUGIN_PARTICLE_BACKEND` selects the backend, and both platforms also build `opengl` for comparison.
   macOS uses half-float accumulation textures and Windows full-float textures.
   Audio processing and controls must keep working when the renderer is unavailable.
 - The particles lie below everything that JUCE draws in the window, on both platforms,
@@ -341,8 +337,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - Index per-sample audio loops with `operator[]`, not the throwing `at()`.
 - Plugin code in `image-control/src/`, `ms-control/src/`, and `plugin-shared/` never prints to stdout or stderr.
   It runs inside hosts without a console, and output from the audio thread would break the real-time contract.
-  `DBG` is acceptable only for debug-build diagnostics off the audio thread,
-  such as the shader link failure in `OpenGLParticleRenderer.cpp`, because Release builds compile it out.
+  `DBG` is acceptable only for debug-build diagnostics off the audio thread, because Release builds compile it out.
 - The console tools print with `fmt::print`, to `stdout` or `stderr`, with literal format strings.
   Avoid `fmt::println`, because it triggers MSVC warning C4702 inside fmt with warnings as errors.
 - Every source builds with the strict warning set in `CMakeLists.txt` and warnings as errors,

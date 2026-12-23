@@ -5,8 +5,8 @@
 
 #include "plugin-shared/ui/particles/metal/MetalParticlePasses.h"
 
-#include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/particles/metal/ParticleShaderInputs.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "plugin-shared/ui/Theme.h"

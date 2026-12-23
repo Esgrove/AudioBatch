@@ -5,7 +5,7 @@
 #pragma once
 
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 
 #include <juce_graphics/juce_graphics.h>

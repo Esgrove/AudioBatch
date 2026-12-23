@@ -3,7 +3,7 @@
 #include "plugin-shared/ui/particles/ParticleQueue.h"
 
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 
 #include <algorithm>

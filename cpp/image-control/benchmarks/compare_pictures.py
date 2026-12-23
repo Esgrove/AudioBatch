@@ -3,14 +3,13 @@
 # dependencies = ["numpy", "pillow"]
 # ///
 """
-Compare two pictures that ImageControlRenderBenchmark wrote with --picture, such as those of two graphics backends.
+Compare two pictures that ImageControlRenderBenchmark wrote with --picture, such as those of two builds.
 
 Both need the same workload, size, scale, mode, and frame counts.
 The result lists how far the 8-bit channels are apart,
 and exits with 1 when more than the --outliers share of the pixels is further apart than --tolerance.
-OpenGL counts rows from the bottom and Direct3D from the top, so they halve textures and add the display noise
-from opposite edges, which moves a few pixels on steep edges further apart.
-Use it on one computer to check that a new backend draws the same picture. It is not a test, and CI does not run it.
+Use it on one computer to check that a change of the renderer keeps the picture.
+It is not a test, and CI does not run it.
 """
 
 from __future__ import annotations

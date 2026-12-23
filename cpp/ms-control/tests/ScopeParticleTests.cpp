@@ -2,8 +2,8 @@
 /// their places in the viewport against analytical signals, their weights across sample rates, traces,
 /// and the particle limit, their colours, and non-finite samples.
 
-#include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/particles/Particle.h"
+#include "plugin-shared/ui/particles/ParticleColours.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"

@@ -496,7 +496,8 @@ Completed throughput, measured frames divided by mean completed wall time,
 ranges from 1658.0 to 2191.8 frames/s for C++ and 1289.7 to 1570.3 for Rust.
 At 2560×1440 solid with 16_384 particles, the rates are 1658.0 and 1289.7 frames/s.
 
-C++ reports OpenGL per-frame GPU time.
+The C++ plugin drew with OpenGL in this capture and in the one of the visible editor below.
+It reports per-frame GPU time.
 Rust's Metal adapter returns zero or non-monotonic timestamp intervals,
 so its GPU samples are reported as unsupported, not as zero cost.
 The backends, output formats, and target allocations differ,
@@ -649,13 +650,14 @@ uv run --script cpp/image-control/benchmarks/render_compare.py \
   --artifacts "$evidence/render-comparison-new"
 ```
 
-On Windows, configure one build directory with `-DPLUGIN_PARTICLE_BACKEND=opengl` and one with `direct3d`,
-from a Visual Studio developer prompt, and capture each `ImageControlRenderBenchmark.exe` with `--cpp`.
+On Windows, configure and build from a Visual Studio developer prompt,
+and capture `ImageControlRenderBenchmark.exe` with `--cpp`.
+The comparisons with OpenGL above need a commit whose CMake files have the `PLUGIN_PARTICLE_BACKEND` option,
+which selected the OpenGL backend of the C++ plugins.
 
 Pass only `--cpp` or only `--rust` to capture one implementation.
 The visible-editor host also accepts the C++ build-tree bundle through `--bundle`.
 Add `--signal music` for audio that changes as music does.
-Configure a second C++ build directory with `-DPLUGIN_PARTICLE_BACKEND=opengl` to compare the backends on macOS.
 For GPU times that do not overlap, run the C++ benchmark directly with one frame per batch:
 
 ```shell

@@ -1,18 +1,8 @@
 # Particle backend
-# Selects the graphics API that draws the particles of ImageControl's spectrogram and MS Control's stereo scope.
+# Selects the graphics API that draws the particles of ImageControl's spectrogram and MS Control's stereo scope,
+# Direct3D 11 on Windows and Metal on macOS.
 # It sets the sources, libraries, definitions, tests, and benchmark of the backend for every target
 # that compiles the renderer.
-
-# -DPLUGIN_PARTICLE_BACKEND=<backend> selects another one than the default of the platform:
-# direct3d or opengl on Windows, and metal or opengl on macOS.
-# The default stays out of the cache, so an existing build directory follows a changed default.
-if(NOT DEFINED PLUGIN_PARTICLE_BACKEND)
-    if(APPLE)
-        set(PLUGIN_PARTICLE_BACKEND metal)
-    else()
-        set(PLUGIN_PARTICLE_BACKEND direct3d)
-    endif()
-endif()
 
 # The renderer, its queue, and its render thread, which no backend changes.
 # They are listed apart from the shared sources, because the render benchmark compiles them without the editors.
@@ -30,10 +20,7 @@ set(PLUGIN_PARTICLE_SOURCES
 # Test libraries of the backend, if it has any.
 set(PLUGIN_PARTICLE_TEST_LIBRARIES)
 
-if(PLUGIN_PARTICLE_BACKEND STREQUAL "metal")
-    if(NOT APPLE)
-        message(FATAL_ERROR "The Metal particle backend needs macOS")
-    endif()
+if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD ${CMAKE_CXX_STANDARD})
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
@@ -87,45 +74,7 @@ if(PLUGIN_PARTICLE_BACKEND STREQUAL "metal")
         "${IMAGE_CONTROL_DIR}/tests/ParticlePictureTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ParticlePresenterTests.cpp"
     )
-elseif(PLUGIN_PARTICLE_BACKEND STREQUAL "opengl")
-    # The GLSL sources, embedded in every target that compiles the renderer.
-    juce_add_binary_data(
-        PluginShaders
-        HEADER_NAME PluginShadersData.h
-        NAMESPACE PluginShadersData
-        SOURCES
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/composite.frag"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/downsample.frag"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/fade.frag"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.frag"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.vert"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/screen.vert"
-            "${PLUGIN_SHARED_DIR}/ui/gl/shaders/upsample.frag"
-    )
-    list(
-        APPEND
-        PLUGIN_PARTICLE_SOURCES
-        "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticlePresenter.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleRenderer.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleRenderer.h"
-        "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleTargets.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleTargets.h"
-    )
-    # Generates the shader header without compiling anything, for clang-tidy.
-    add_custom_target(
-        PluginParticleShaderHeaders
-        DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/juce_binarydata_PluginShaders/JuceLibraryCode/PluginShadersData.h"
-    )
-    set(PLUGIN_PARTICLE_BENCHMARK_SOURCES "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleBenchmark.cpp")
-    set(PLUGIN_PARTICLE_DEFINITIONS PLUGIN_PARTICLES_OPENGL=1)
-    set(PLUGIN_PARTICLE_LIBRARIES juce::juce_opengl PluginShaders)
-    set(PLUGIN_PARTICLE_TEST_SOURCES "${IMAGE_CONTROL_DIR}/tests/OpenGLParticleTests.cpp"
-        "${IMAGE_CONTROL_DIR}/tests/OpenGLShaderSourceTests.cpp"
-    )
-elseif(PLUGIN_PARTICLE_BACKEND STREQUAL "direct3d")
-    if(NOT WIN32)
-        message(FATAL_ERROR "The Direct3D particle backend needs Windows")
-    endif()
+elseif(WIN32)
     include("${PLUGIN_SHARED_DIR}/Direct3DShaders.cmake")
     list(
         APPEND
@@ -147,7 +96,7 @@ elseif(PLUGIN_PARTICLE_BACKEND STREQUAL "direct3d")
     # The interface ids of the debug layer.
     set(PLUGIN_PARTICLE_TEST_LIBRARIES dxguid)
 else()
-    message(FATAL_ERROR "Unknown PLUGIN_PARTICLE_BACKEND '${PLUGIN_PARTICLE_BACKEND}'")
+    message(FATAL_ERROR "The particle renderer supports only macOS and Windows")
 endif()
 
 # JUCE draws the editors on the GPU with its own Metal renderer, whose window can show the particles behind it.

@@ -5,7 +5,7 @@
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include "plugin-shared/dsp/StereoMoments.h"
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/particles/ParticleColours.h"
 #include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeSettings.h"
 

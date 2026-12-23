@@ -3,7 +3,7 @@
 /// Reports raw CPU submission and asynchronous GPU elapsed samples separately from completed-frame throughput.
 
 #include "Parameters.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleBenchmark.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticlePresenter.h"
@@ -91,7 +91,7 @@ struct Options {
     bool gpuTiming {true};
 };
 
-/// Decoded workload owns frame-major particles, loaded and validated before context creation.
+/// Decoded workload owns frame-major particles, loaded and validated before device creation.
 struct Workload {
     std::vector<Particle> particles;
     std::string inputFnv1a64;
@@ -137,7 +137,7 @@ void printHelp()
         "  -G, --no-gpu-timing    Disable asynchronous GPU queries\n"
         "  -h, --help             Show help before any side effects\n"
         "Frames cycle through input in file order. Measurement continues after warmup,\n"
-        "retaining warmup accumulation. The OpenGL backend opens a small helper window for its context.\n"
+        "retaining warmup accumulation. No window opens.\n"
         "No audio processing, analyzer, overlays, readback, swap, or compositor time is measured.\n"
         "Measurements require Release with -DAUDIOBATCH_NATIVE_CPU=ON. CI builds support --help only.\n"
     );
@@ -334,7 +334,7 @@ Workload loadWorkload(const Options& options)
 }
 
 /// Measures successful production submissions in bounded batches, with one completion fence per batch.
-/// All calls run on JUCE's current GL thread, without message-thread GUI access.
+/// All calls run on the thread that owns the device.
 Results runPhase(
     ParticleBenchmarkRenderer& renderer,
     ParticleQueue& queue,
@@ -567,7 +567,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
         options.report
     );
 }
-/// Writes the last frame, for comparing backends with compare_pictures.py.
+/// Writes the last frame, for comparing two builds with compare_pictures.py.
 void writePicture(const std::string& path, const juce::Image& picture)
 {
     if (!picture.isValid()) {
@@ -582,7 +582,7 @@ void writePicture(const std::string& path, const juce::Image& picture)
     }
 }
 
-/// Parses and loads before GUI initialization, then runs the real context and serializes completed results.
+/// Parses and loads before GUI initialization, then runs the real renderer and serializes completed results.
 int run(const std::span<char*> arguments)
 {
     if (std::ranges::any_of(

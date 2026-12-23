@@ -6,7 +6,7 @@
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "scope/ScopeHistogram.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeProjection.h"

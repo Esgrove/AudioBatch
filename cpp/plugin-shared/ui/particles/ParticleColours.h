@@ -1,7 +1,7 @@
 /// Declares LinearColour and the particle colours:
 /// the frequency colour of a place on the logarithmic frequency axis, the phase colour of a coherence,
 /// and the conversions from and to sRGB, for theme colours in the renderer and particle colours outside it.
-/// They need no OpenGL, and any thread can use them.
+/// They need no graphics API, and any thread can use them.
 
 #pragma once
 

@@ -28,7 +28,7 @@ This document explains ownership, signal flow, concurrency, and the numerical co
   and its framework, all signed ad hoc by Xcode with JUCE-generated entitlements.
   Its plugin code `Egi3` differs from the AUv2 `Egic`, because hosts cannot tell apart two components with the same codes.
 - `PluginFonts` embeds the Roboto fonts from the repository's shared `assets/` directory for both plugins,
-  and `PluginMetalShaders` or `PluginShaders` the shaders of the selected particle backend.
+  and `PluginDirect3DShaders` or `PluginMetalShaders` the shaders of the particle renderer.
 - `ImageControlTests` links the real plugin shared code into a GoogleTest executable.
   `ImageControlBenchmark` measures the processor and display CPU workloads.
   `ImageControlPresetWriter` hosts installed formats to prepare the format-comparison benchmark's chain presets.
@@ -56,31 +56,24 @@ The code is divided by responsibility rather than by plugin format:
 
 The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or a graphics API.
 `SpatialAnalyzer` knows neither the editor nor the renderer.
-`SpectrogramParticleBuilder` converts analysis into graphics data without a component or graphics context.
+`SpectrogramParticleBuilder` converts analysis into graphics data without a component or a graphics device.
 `ParticleRenderer` in [`../plugin-shared/ui/particles/`](../plugin-shared/ui/particles/ParticleRenderer.h)
 hides the graphics API from the editor.
 It owns the `ParticleQueue` that takes the particles and the frame settings,
-and the `ParticlePresenter` of the backend that the CMake option `PLUGIN_PARTICLE_BACKEND` selects,
-`direct3d` by default on Windows and `metal` on macOS.
-Both platforms also build the OpenGL backend, for comparison.
-The Direct3D backend is in
+and the `ParticlePresenter` of the platform's graphics API, which `ParticleBackend.cmake` selects.
+The Direct3D backend of Windows is in
 [`../plugin-shared/ui/particles/direct3d/`](../plugin-shared/ui/particles/direct3d/Direct3DParticlePresenter.h):
 `Direct3DParticlePresenter.*` owns the device and the swap chain, `Direct3DParticlePasses.*` draws the passes,
 and `Direct3DParticleTimer.*` measures their GPU time.
 Its HLSL programs are in `shaders/` next to them.
 `Direct3DShaders.cmake` compiles them with fxc during the build and embeds the bytecode.
-The Metal backend is in `../plugin-shared/ui/particles/metal/`:
+The Metal backend of macOS is in `../plugin-shared/ui/particles/metal/`:
 `MetalParticlePresenter.mm` owns the layer behind the window and the render thread,
 and `MetalParticlePasses.*` draws the passes with the program in `particles.metal`.
 `PluginMetalShaders` compiles that program during the build and embeds the library.
-The OpenGL backend is in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/OpenGLParticleRenderer.h):
-`OpenGLParticlePresenter.cpp` owns the context, `OpenGLParticleRenderer.*` draws the passes,
-and `OpenGLParticleTargets.*` holds the render targets and the binding restoration.
-The `Particle` type and `ParticleColours.*` next to them need no OpenGL, and every backend uses them.
-The GLSL programs live in `../plugin-shared/ui/gl/shaders/` with stage-specific extensions.
-`PluginShaders` embeds those files during the build, so the renderer needs no runtime shader files.
+The `Particle` type and `ParticleColours.*` next to the renderer need no graphics API, and both backends use them.
+The renderer needs no runtime shader files.
 A `ParticleRendererStyle` given at construction holds the solid layer levels and the plot corner radius.
-Shader uniform locations are cached for each linked program and rebuilt with the context.
 Band-response overlay geometry is cached by plot bounds, frequency scale, and ordered crossovers,
 and rebuilt when the sample rate, phase mode, or slope of the response model changes,
 so hover opacity changes reuse the paths.
@@ -108,8 +101,7 @@ The main execution domains are:
   It is the only consumer of the audio FIFO, submits completed particles to the renderer,
   and publishes the position profile.
 - **Particle render thread.** Owns shaders, GPU buffers, render targets, and frame execution.
-  With Direct3D and Metal it is the `ParticleRenderThread` of the presenter, which sleeps until a frame is requested,
-  and with OpenGL the thread of JUCE's context.
+  It is the `ParticleRenderThread` of the presenter, which sleeps until a frame is requested.
   The editor's components show over its picture.
 - **Host state threads.** May save and restore state without being the message thread.
   They use detached snapshots and APVTS's state API, never the live bound editor tree.
@@ -902,7 +894,7 @@ The picture lies below everything that JUCE draws in the window, so any componen
 No backend includes the editor scale, which transforms only the content, in its own scale,
 so the editor passes the scale to the renderer to multiply the particle sizes, the corner radius, and the outline width.
 
-With Direct3D and Metal the picture is a layer of its own that the system composes behind JUCE's drawing.
+The picture is a layer of its own that the system composes behind JUCE's drawing.
 `ComponentPeer::setNativeUnderlay` of the JUCE fork puts it there,
 and `SpatialSpectrogramView` makes its plot transparent with `openParticlePlot` before it paints the overlays.
 It does so only while `ParticleRenderer::isPictureShown` holds, and paints the plot background otherwise.
@@ -931,9 +923,6 @@ so a frame shows the newest ones.
 While the window is covered it draws only the accumulated picture, so the trails are complete when it shows again.
 Closing the editor removes the layer, joins the render thread, and waits for the last frame on the GPU.
 
-With OpenGL, JUCE's context covers the editor, and JUCE paints every component in it over the plot.
-The context requests OpenGL 4.1, and the shaders require 3.3.
-
 The frame pipeline is:
 
 1. Size the accumulation target in physical display pixels and retain its image across a successful resize.
@@ -944,20 +933,16 @@ The frame pipeline is:
 5. In solid mode, retain a smooth density field for translucent layers and contour treatment.
 6. Composite accumulated energy and glow with exposure, tone mapping, background, and rounded plot edges.
 
-The OpenGL backend then restores the GL state that JUCE's component painting needs.
-
 macOS uses half-float accumulation textures.
 Windows uses full-float textures, or half-float ones on a graphics card that cannot blend full floats.
 A failed shader or render target marks rendering unavailable, leaving processing and ordinary controls usable.
-A failed OpenGL render target is retried once the plot changes size,
-so a size that fits restores the spectrogram without a new context.
+Later frames try again, so a plot size that fits restores the spectrogram.
 Debug builds report the GPU time of a frame, from the finished Metal command buffer
-or from Direct3D and OpenGL queries read several frames later, so the timing never waits for the GPU.
+or from Direct3D queries read several frames later, so the timing never waits for the GPU.
 
-Every backend draws the same picture from the same particles.
-`ImageControlRenderBenchmark --picture` and `benchmarks/compare_pictures.py` compare Direct3D
-and OpenGL on a Windows computer.
-No production DSP depends on a successful graphics context.
+Both backends draw the same picture from the same particles.
+On Windows, `ImageControlRenderBenchmark --picture` and `benchmarks/compare_pictures.py` compare the pictures of two builds.
+No production DSP depends on a graphics device.
 
 ## Saved state and host threading
 

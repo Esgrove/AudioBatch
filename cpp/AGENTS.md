@@ -460,7 +460,7 @@ Prefer, in this order, a value or a reference, then a smart pointer, and a raw p
   Include `utils/OptionalRef.h`. It aliases `std::optional<std::reference_wrapper<T>>`.
   Use `T&` for required dependencies and `std::reference_wrapper<T>` for non-null references in assignable containers.
   Neither wrapper extends the pointee's lifetime. Document who owns it and how long it stays valid.
-- Keep raw pointers at JUCE, C, TagLib, OpenGL, and platform API boundaries,
+- Keep raw pointers at JUCE, C, TagLib, and platform API boundaries,
   including ownership transfers, channel pointer arrays, plugin chain views, and `juce::AudioSource*`.
   Documented exceptions also include reseated local observers, movable slots' nullable registration listeners,
   null-terminated literal tables, and scoped test lookup helpers checked before use.

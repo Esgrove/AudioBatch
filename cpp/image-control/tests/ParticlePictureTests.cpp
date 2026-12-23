@@ -2,7 +2,7 @@
 /// The tests describe the picture with independent expectations, so they hold for every graphics backend.
 
 #include "plugin-shared/tests/ParticlePictureSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "plugin-shared/ui/Theme.h"

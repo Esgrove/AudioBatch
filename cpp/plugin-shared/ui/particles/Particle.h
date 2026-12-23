@@ -1,5 +1,5 @@
 /// Declares Particle, one dot of the picture that ParticleRenderer draws.
-/// It needs no OpenGL, so a producer can build particles without a context.
+/// It needs no graphics API, so a producer can build particles without a device.
 
 #pragma once
 

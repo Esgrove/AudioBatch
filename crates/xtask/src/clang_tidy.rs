@@ -29,7 +29,7 @@ const PLUGIN_HEADERS: [&str; 2] = [
 ];
 
 /// Graphics APIs of the particle renderer, as the names of the sources that use only one of them contain them.
-const GRAPHICS_APIS: [&str; 3] = ["Direct3D", "Metal", "OpenGL"];
+const GRAPHICS_APIS: [&str; 2] = ["Direct3D", "Metal"];
 
 /// Tests of the particle picture and its window, which only the Metal backend compiles.
 const METAL_TESTS: [&str; 2] = ["ParticlePictureTests.cpp", "ParticlePresenterTests.cpp"];
@@ -404,7 +404,7 @@ mod test_kinds {
     #[test]
     fn only_sources_of_one_graphics_api_can_be_missing_from_an_ordinary_build() {
         for file in [
-            "cpp/plugin-shared/ui/gl/OpenGLParticleRenderer.cpp",
+            "cpp/plugin-shared/ui/particles/metal/MetalParticlePasses.mm",
             "cpp/plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.cpp",
             "cpp/image-control/tests/Direct3DParticleTests.cpp",
             "cpp/image-control/tests/ParticlePictureTests.cpp",
@@ -414,7 +414,7 @@ mod test_kinds {
         }
         for file in [
             "cpp/plugin-shared/ui/particles/ParticleRenderer.cpp",
-            "cpp/audiobatch/src/gui/OpenGLView.cpp",
+            "cpp/audiobatch/src/gui/MetalView.cpp",
         ] {
             assert_eq!(Kind::of(file), Kind::Ordinary, "{file}");
         }

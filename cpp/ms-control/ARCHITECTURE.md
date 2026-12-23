@@ -121,11 +121,10 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `ui/particles/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
   `ParticleRenderer` is what the editors use, and `ParticleQueue` hands the particles to the render thread.
   Each plugin gives the renderer its own Solid layer levels.
+  The `Particle` type and the colours in `ParticleColours.*` need no graphics API, and both plugins compile them.
 - `ui/particles/direct3d/`: the Direct3D 11 backend of the renderer, which Windows uses, with its HLSL shaders.
 - `ui/particles/metal/`: the Metal backend of the renderer, which macOS uses, with its Metal shaders.
-- `ui/gl/`: the OpenGL backend of the renderer for comparison, with its render targets and GLSL shaders.
-  The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
-- `ParticleBackend.cmake` selects the backend with its sources, libraries, and tests.
+- `ParticleBackend.cmake` selects the backend of the platform with its sources, libraries, and tests.
 - `tests/`: test support that both plugins' suites include,
   `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
   `ThemeTestSupport.h` for a scoped theme and contrast ratios,

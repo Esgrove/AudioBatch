@@ -2,10 +2,10 @@
 /// so the results do not depend on a graphics card:
 /// the plot background, the place and the fade of particles, clearing, resizing, the solid layers, and extreme sizes.
 
-#include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticleTimer.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DSupport.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "plugin-shared/ui/Theme.h"

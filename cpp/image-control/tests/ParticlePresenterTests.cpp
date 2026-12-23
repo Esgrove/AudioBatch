@@ -6,7 +6,7 @@
 #include "Parameters.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/ui/EditorScale.h"
-#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "tests/ControlLayoutTestSupport.h"

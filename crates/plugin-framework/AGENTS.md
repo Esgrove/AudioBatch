@@ -5,7 +5,7 @@ the crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, an
 Paths below are relative to this directory.
 The plugin and realtime contracts, naming, and testing rules in
 [`cpp/plugin-shared/AGENTS.md`](../../cpp/plugin-shared/AGENTS.md) apply too,
-but not its JUCE and OpenGL instructions.
+but not its JUCE, Direct3D, and Metal instructions.
 [`crates/AGENTS.md`](../AGENTS.md) describes the Rust code style.
 
 `../image-control/` and `../ms-control/` contain independent

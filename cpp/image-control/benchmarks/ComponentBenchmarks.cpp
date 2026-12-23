@@ -1,5 +1,5 @@
 /// Measures isolated imager, analyzer, particle construction, and software component rendering workloads.
-/// These CPU probes use no attached GL context or desktop peer and do not represent full callback costs.
+/// These CPU probes use no particle renderer or desktop peer and do not represent full callback costs.
 #include "benchmarks/BenchmarkSupport.h"
 #include "dsp/MultibandImager.h"
 #include "ImageControlEditor.h"
@@ -28,7 +28,7 @@
 
 namespace esgrove::image_control::benchmark
 {
-/// Drives the production settings path without a desktop peer, GL frame, or concurrent analysis work.
+/// Drives the production settings path without a desktop peer, a particle frame, or concurrent analysis work.
 struct ImageControlEditorBenchmarkAccess {
     /// Detaches callbacks and joins the worker outside every measured interval.
     explicit ImageControlEditorBenchmarkAccess(ImageControlEditor& observed) : editor(observed)
@@ -46,7 +46,7 @@ struct ImageControlEditorBenchmarkAccess {
     ImageControlEditorBenchmarkAccess& operator=(const ImageControlEditorBenchmarkAccess&) = delete;
     ImageControlEditorBenchmarkAccess& operator=(ImageControlEditorBenchmarkAccess&&) = delete;
 
-    /// Applies real editor settings, including an optional display-property edit, without requesting a GL frame.
+    /// Applies real editor settings, including an optional display-property edit, without requesting a particle frame.
     void apply(const bool changing, const double contrast)
     {
         if (changing) {
@@ -426,7 +426,7 @@ void timeSpectrogramParticlesOnly(const Options& options)
     );
 }
 
-/// Times CPU software overlay painting with a settled pointer state and no editor, desktop peer, or GL context.
+/// Times CPU software overlay painting with a settled pointer state and no editor, desktop peer, or particle renderer.
 void timeSpectrogramOverlays(const Options& options, const OverlayHover hover)
 {
     ImageControlProcessor processor;

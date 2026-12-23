@@ -6,9 +6,9 @@
 
 #include "Parameters.h"
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/ParticleColours.h"
 #include "plugin-shared/ui/HistorySeries.h"
 #include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/particles/ParticleColours.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"

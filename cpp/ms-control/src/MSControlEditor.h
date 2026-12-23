@@ -319,7 +319,7 @@ private:
         plugin_shared::DisclosureDirection::right,
     };
     /// Analysis and drawing of the scope, or null while it is closed.
-    /// Its context is attached to the plot or to the editor, so the destructor of the editor closes it first.
+    /// Its renderer is attached to the editor, so the destructor of the editor closes it first.
     std::unique_ptr<ScopeEngine> scopeEngine;
     /// The scope settings the editor shows.
     ScopeViewSettings scopeSettings;

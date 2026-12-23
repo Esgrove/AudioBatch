@@ -2,8 +2,10 @@
 
 Replace OpenGL in the C++ plugins with Direct3D 11 on Windows and Metal on macOS.
 Status on 2026-12-24: the Windows tasks W1 to W8 are done, except the checks by hand in a real host.
-The macOS tasks M1 to M5 are committed, and M6, removing OpenGL, is open.
-Windows draws with Direct3D and macOS with Metal, and both can still build the OpenGL backend for comparison.
+The macOS tasks M1 to M5 are committed.
+OpenGL is removed, so Windows draws with Direct3D and macOS with Metal.
+Open from M6 are the checks on a Mac without OpenGL, the merge of the JUCE branch into the fork's `master`,
+and deleting this plan.
 Written on 2026-12-23 against `main` at `bf2a942c`.
 Delete this file in the last commit of the work.
 
@@ -394,7 +396,7 @@ Work on JUCE in its own checkout, not in the submodule.
 
 ## Merging
 
-The branch can merge into `main` before M6 is done:
+The branch can merge into `main` before the rest of M6 is done:
 Windows then draws with Direct3D, and macOS with Metal.
 The checks of the pull request must pass on both platforms first.
 

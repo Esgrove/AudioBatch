@@ -5,8 +5,8 @@
 #pragma once
 
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
-#include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/particles/Particle.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
 
