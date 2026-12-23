@@ -11,7 +11,7 @@
 
 namespace esgrove::image_control::test
 {
-/// Reaches the editor's history and its meter update without a display refresh or OpenGL context.
+/// Reaches the editor's history and its meter update without a display refresh or particle renderer.
 struct MeterDisplayTestAccess {
     /// Selects the real editor under observation.
     explicit MeterDisplayTestAccess(ImageControlEditor& observed) : editor(observed) {}

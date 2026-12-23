@@ -94,6 +94,7 @@ public:
             @autoreleasepool {
                 drawFrame();
             }
+            return true;
         })
     {
         if (device == nil) {

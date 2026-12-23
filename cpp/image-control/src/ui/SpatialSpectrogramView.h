@@ -108,8 +108,8 @@ struct SpectrogramOverlayState {
 
 /// The spatial spectrogram's box, axes, band regions, and crossover lines.
 /// The editor advances it once per display refresh, which animates the hover highlights.
-/// The plot inside the box is left unpainted, so the particles the GPU draws under the view show through.
-/// On Windows the editor attaches its OpenGL context to this view alone, which then paints in that context.
+/// The plot inside the box is transparent, so the particles the GPU draws behind the editor show through.
+/// Without a usable renderer the view paints the background of the plot itself.
 class SpatialSpectrogramView final : public juce::Component, public juce::TooltipClient
 {
 public:

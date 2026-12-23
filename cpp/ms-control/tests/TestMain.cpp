@@ -124,7 +124,7 @@ bool writeEditorSnapshots(
 }
 
 /// Fills the scope of a shown editor with SCOPE_SECONDS of two sines whose levels swell in turn,
-/// so the Mid/Side history has a shape. The other displays draw with OpenGL, which a picture does not capture.
+/// so the Mid/Side history has a shape. The other displays draw particles, which a picture does not capture.
 void fillScope(MSControlProcessor& processor, MSControlEditor& editor)
 {
     processor.prepareToPlay(SNAPSHOT_SAMPLE_RATE, SNAPSHOT_BLOCK);
@@ -219,7 +219,7 @@ ScopeHistogram mixHistogram()
 }
 
 /// Writes the plot of the position histogram alone, in every colour scheme and both renderings.
-/// A plot without an OpenGL context paints itself, so these pictures show it on every platform.
+/// A plot without a particle renderer paints itself, so these pictures show it on every platform.
 /// Returns whether all were written.
 bool writeHistogramSnapshots(const juce::File& directory)
 {

@@ -23,12 +23,6 @@
 
 namespace esgrove::ms_control
 {
-namespace
-{
-/// Whether the OpenGL context covers only the plot instead of the whole editor.
-constexpr bool CONTEXT_ON_PLOT {plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram};
-}  // namespace
-
 /// Returns the scope card, which is hidden while the scope is closed.
 ScopeView& MSControlEditor::getScopeView() noexcept
 {
@@ -75,13 +69,12 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
     }
     const bool running = isScopeRunning();
     scopeEngine->draw({
-        .plotInSurface
-        = CONTEXT_ON_PLOT ? plot.getLocalBounds().toFloat() : getLocalArea(&plot, plot.getLocalBounds()).toFloat(),
+        .plotInSurface = getLocalArea(&plot, plot.getLocalBounds().toFloat()),
         .mode = mode,
         .elapsedSeconds = elapsedSeconds,
         .persistenceSeconds = scopeSettings.persistenceSeconds,
-        // The rendering scale of the whole editor leaves out the content's transform, which the plot's includes.
-        .sizeScale = CONTEXT_ON_PLOT ? 1.0F : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)),
+        // The renderer knows the scale of the editor, but not the transform of its content.
+        .sizeScale = static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)),
         .running = running,
     });
     plot.setFramesPerSecond(scopeSettings.framesPerSecondShown ? scopeEngine->getFramesPerSecond() : std::nullopt);
@@ -114,8 +107,8 @@ bool MSControlEditor::isScopeRunning() const
 }
 
 /// Applies the scope settings of the editor state.
-/// Opening the scope makes room for its card inside the editor and attaches an OpenGL context,
-/// and closing it detaches the context before the card goes away.
+/// Opening the scope makes room for its card inside the editor and attaches its particle renderer,
+/// and closing it detaches the renderer before the card goes away.
 void MSControlEditor::applyScopeSettings()
 {
     const bool wasShown = scopeSettings.shown;
@@ -132,8 +125,7 @@ void MSControlEditor::applyScopeSettings()
         scopeDisclosure.setExpanded(scopeSettings.shown);
         layoutContent();
         if (scopeSettings.shown) {
-            juce::Component& surface = CONTEXT_ON_PLOT ? static_cast<juce::Component&>(scopeView.getPlot()) : *this;
-            scopeEngine = std::make_unique<ScopeEngine>(msControlProcessor.getScopeFifo(), surface);
+            scopeEngine = std::make_unique<ScopeEngine>(msControlProcessor.getScopeFifo(), *this);
         }
         repaint();
         tooltips.setPlacement(overlayPlacement());

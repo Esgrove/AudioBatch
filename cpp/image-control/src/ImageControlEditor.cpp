@@ -1,6 +1,6 @@
 /// Implements the ImageControl editor: the header with the settings button, the Pre and Post analyzer tap switch,
 /// mono, delta, bypass, output gain, and the per-band correlation row,
-/// the OpenGL context that draws the spectrogram, the analysis worker,
+/// the renderer that draws the particles of the spectrogram, the analysis worker,
 /// the display refresh that wakes the worker, advances the overlays, and sets the renderer's fade,
 /// applying the display settings with bypassing the spectrogram, measuring the frame rate,
 /// the header's history and disclosure actions, the A/B/preset toolbar, and the editing and monitoring shortcuts.
@@ -92,6 +92,8 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     // Clicks on controls that take no keyboard focus focus the editor, so its shortcuts work.
     setWantsKeyboardFocus(true);
     content.setComponentID("content");
+    // Windows shows the particles only behind a window with an opaque component, and paint fills everything.
+    setOpaque(true);
     addAndMakeVisible(content);
     auto& editorState = owner.getEditorState();
     auto& parameters = owner.getParameters();
@@ -278,11 +280,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogramWorker.start();
 
     // The frames follow the editor's VBlank callback instead of a free-running render loop.
-    spectrogramRenderer.attachTo(
-        plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
-            ? static_cast<juce::Component&>(spectrogram)
-            : *this
-    );
+    spectrogramRenderer.attachTo(*this);
     setKeyboardRouting(true);
     themePreference->addListener(*this);
     themePreference->refresh();
@@ -769,19 +767,14 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
         disclosure->advance(step);
     }
     const auto mode = renderMode();
-    const auto plotInSurface = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
-        ? spectrogram.getPlotBounds()
-        : getLocalArea(&spectrogram, spectrogram.getPlotBounds());
-    // The rendering scale of the whole editor leaves out the content's transform, which the spectrogram's includes.
-    const float sizeScale = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
-        ? 1.0F
-        : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent));
+    const auto plotInSurface = getLocalArea(&spectrogram, spectrogram.getPlotBounds());
     spectrogramRenderer.submitFrame({
         .plotInSurface = plotInSurface,
         .mode = mode,
         .fadeSeconds = step,
         .persistenceSeconds = analysisSettings.persistenceSeconds,
-        .sizeScale = sizeScale,
+        // The renderer knows the scale of the editor, but not the transform of its content.
+        .sizeScale = static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)),
     });
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;

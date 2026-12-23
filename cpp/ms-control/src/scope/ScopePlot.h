@@ -37,9 +37,7 @@ struct ScopeLabel final {
 
 /// Paints the guide lines and labels of the shown displays, the position histogram, the Mid/Side history,
 /// and the status text.
-/// The particle renderer draws behind it, so the plot is transparent while the renderer shows its picture.
-/// On Windows the OpenGL context is attached to this component,
-/// so its native window covers the plot and nothing else of the card.
+/// The particle renderer draws behind the editor, so the plot is transparent while the renderer shows its picture.
 /// In the grid a press selects a quadrant, which the title row and the keys of the scope then act on.
 /// The selection starts at the top left and is never saved.
 class ScopePlot final : public juce::Component

@@ -143,7 +143,7 @@ juce::Button& ScopeView::getRenderingButton() noexcept
     return renderingButton;
 }
 
-/// Returns the plot, which the editor feeds and may attach its OpenGL context to.
+/// Returns the plot, which the editor feeds and places the particles behind.
 ScopePlot& ScopeView::getPlot() noexcept
 {
     return plot;
@@ -179,12 +179,8 @@ bool ScopeView::keyPressed(const juce::KeyPress& key)
 /// Fills the card around the plot, which paints its own area or makes it transparent.
 void ScopeView::paint(juce::Graphics& graphics)
 {
-    juce::Path card;
-    card.setUsingNonZeroWinding(false);
-    card.addRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
-    card.addRectangle(plot.getBounds());
     graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
-    graphics.fillPath(card);
+    graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
 }
 
 /// Lays out the title row above the plot, which takes the rest of the card.

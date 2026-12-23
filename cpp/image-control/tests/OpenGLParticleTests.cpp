@@ -4,10 +4,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/gl/OpenGLParticleRenderer.h"
-#include "tests/ControlLayoutTestSupport.h"
-#include "ui/SpatialSpectrogramView.h"
 
 #include <gtest/gtest.h>
 
@@ -59,21 +56,14 @@ TEST(OpenGLParticles, RequiresDesktopOpenGl33WithShadersAndEveryEntryPoint)
     EXPECT_FALSE(supportsParticleRendering(embedded));
 }
 
-/// The context requests a core profile on the component OPENGL_SURFACE names,
-/// which on Windows is the spectrogram alone, so the editor's other components paint natively.
+/// The context of the editor requests a core profile.
 TEST(OpenGLParticles, CoreProfileRequested)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
     plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
-    auto* view = childOfType<SpatialSpectrogramView>(editor);
-    ASSERT_NE(view, nullptr);
-    const bool spectrogramSurface = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram;
-    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(editor) == nullptr, spectrogramSurface);
-    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(*view) == nullptr, !spectrogramSurface);
-    const auto* context
-        = juce::OpenGLContext::getContextAttachedTo(spectrogramSurface ? static_cast<juce::Component&>(*view) : editor);
+    const auto* context = juce::OpenGLContext::getContextAttachedTo(editor);
     ASSERT_NE(context, nullptr);
     EXPECT_EQ(context->getPreferredAPI(), juce::OpenGLAPI::openGL);
     EXPECT_EQ(context->getPreferredVersion(), (juce::OpenGLVersion {4, 1}));

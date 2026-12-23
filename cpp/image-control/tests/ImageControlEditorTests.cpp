@@ -68,7 +68,7 @@ struct ImageControlEditorTestAccess {
         return editor.analysisSettings.analyze;
     }
 
-    /// Reads particles that have reached the renderer, which need no OpenGL context to accumulate.
+    /// Reads particles that have reached the renderer, which need no graphics device to accumulate.
     [[nodiscard]] std::size_t pendingParticles()
     {
         return editor.spectrogramRenderer.getQueue().pendingParticleCount();
@@ -299,10 +299,6 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     }
     ASSERT_NE(toggle, nullptr);
     ASSERT_NE(view, nullptr);
-    // The shown hide action is a child of the spectrogram where the spectrogram alone owns the OpenGL context.
-    if (disclosure == nullptr) {
-        disclosure = view->findChildWithID("spectrogram-disclosure");
-    }
     ASSERT_NE(disclosure, nullptr);
     const auto standard = view->getPlotBounds();
     const auto window = editor.getBounds();

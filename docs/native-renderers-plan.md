@@ -380,7 +380,7 @@ Work on JUCE in its own checkout, not in the submodule.
 
 ### M6: Remove OpenGL
 
-- Delete `ui/gl/`, the GLSL files, `ShaderSourceTests.cpp`,
+- Delete `ui/gl/`, the GLSL files, `OpenGLShaderSourceTests.cpp`,
   the OpenGL backend choice, and `juce_opengl` from every target.
   Move `Particle.h` and `ParticleColours.*` to `ui/particles/`.
 - `grep -ri opengl cpp --exclude-dir=JUCE` finds nothing afterwards.

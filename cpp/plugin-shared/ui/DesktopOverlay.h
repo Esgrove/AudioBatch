@@ -14,12 +14,6 @@
 
 namespace esgrove::plugin_shared
 {
-/// The component the editor's OpenGL context is attached to.
-enum class OpenGLSurface : std::uint8_t {
-    editor,
-    spectrogram,
-};
-
 /// Where an overlay that may cover the spectrogram lives: inside the editor, or in its own desktop window.
 enum class OverlayPlacement : std::uint8_t {
     child,
@@ -27,14 +21,9 @@ enum class OverlayPlacement : std::uint8_t {
 };
 
 #if JUCE_WINDOWS
-/// Windows keeps OpenGL to the spectrogram, so the controls get DirectWrite text through Direct2D.
-constexpr OpenGLSurface OPENGL_SURFACE {OpenGLSurface::spectrogram};
 /// The native OpenGL window over the spectrogram would cover overlays inside the editor.
 constexpr OverlayPlacement OVERLAY_PLACEMENT {OverlayPlacement::desktop};
 #else
-/// macOS keeps one context for the whole editor, which Retina displays draw sharply
-/// and which needs no extra windows that floating host panels or AUv3 extensions could hide.
-constexpr OpenGLSurface OPENGL_SURFACE {OpenGLSurface::editor};
 /// The editor-wide context paints overlays with the rest of the editor.
 constexpr OverlayPlacement OVERLAY_PLACEMENT {OverlayPlacement::child};
 #endif

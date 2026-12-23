@@ -472,7 +472,10 @@ void SpatialSpectrogramView::setFrameStatistics(
 /// Stops or resumes drawing the particles. The view shows that rendering is bypassed while it is.
 void SpatialSpectrogramView::setRenderingBypassed(const bool bypassed)
 {
-    renderingBypassed = bypassed;
+    if (renderingBypassed != bypassed) {
+        renderingBypassed = bypassed;
+        repaint();
+    }
 }
 
 /// Returns whether the GPU picture is behind the window, as the editor last told the view.
@@ -484,27 +487,28 @@ bool SpatialSpectrogramView::isPictureShown() const noexcept
 /// Tells the view whether the GPU picture is behind the window, so the plot must be transparent.
 void SpatialSpectrogramView::setPictureShown(const bool shown)
 {
-    pictureShown = shown;
+    if (pictureShown != shown) {
+        pictureShown = shown;
+        repaint();
+    }
 }
 
 /// Tells the view that the GPU renderer could not start, so it can say so in the plot.
 void SpatialSpectrogramView::setRenderingUnavailable(const bool unavailable)
 {
-    renderingUnavailable = unavailable;
+    if (renderingUnavailable != unavailable) {
+        renderingUnavailable = unavailable;
+        repaint();
+    }
 }
 
-/// Makes the plot transparent, so the particles that the GPU renderer draws behind the window show through,
+/// Opens the plot in everything painted so far,
+/// so the particles that the GPU renderer draws behind the window show through,
 /// or fills it with the plot background while there is no such picture.
-/// The view also fills the editor's background around its rounded box,
-/// which matters where it owns the OpenGL context and the editor's own background lies behind the native window.
+/// The box around the plot is painted over the opening, so its edge is the rounded outline of the plot.
 void SpatialSpectrogramView::paint(juce::Graphics& graphics)
 {
     const auto plot = getPlotBounds();
-    {
-        const juce::Graphics::ScopedSaveState background(graphics);
-        graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
-        graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
-    }
     if (pictureShown) {
         plugin_shared::openParticlePlot(graphics, plot.getSmallestIntegerContainer());
     } else {

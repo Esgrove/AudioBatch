@@ -603,10 +603,9 @@ TEST(EditingWorkflow, OpenSettingsAndShortcutsTearDownSynchronouslyWithEditor)
     juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
 }
 
-/// The shown spectrogram action belongs to the component
-/// that owns the OpenGL context, so its native window never covers it,
-/// and the restore handle of the hidden spectrogram returns to the editor with keyboard focus intact.
-TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
+/// The action that hides the spectrogram lies over it as a sibling,
+/// and stays in the editor with its keyboard focus as the restore handle of the hidden spectrogram.
+TEST(EditingWorkflow, SpectrogramDisclosureKeepsItsFocusAndPlace)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
@@ -616,18 +615,15 @@ TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
     auto* spectrum = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "spectrogram-disclosure"));
     ASSERT_NE(view, nullptr);
     ASSERT_NE(spectrum, nullptr);
-    const juce::Component* shownParent = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
-        ? static_cast<const juce::Component*>(view)
-        : static_cast<const juce::Component*>(&editor.getContent());
-    EXPECT_EQ(spectrum->getParentComponent(), shownParent);
+    const auto& content = editor.getContent();
+    EXPECT_EQ(spectrum->getParentComponent(), &content);
+    EXPECT_GT(content.getIndexOfChildComponent(spectrum), content.getIndexOfChildComponent(view));
     spectrum->grabKeyboardFocus();
     ASSERT_TRUE(spectrum->hasKeyboardFocus(false));
     spectrum->onClick();
-    EXPECT_EQ(spectrum->getParentComponent(), &editor.getContent());
     EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
     EXPECT_TRUE(editor.getLocalBounds().contains(spectrum->getBounds()));
     spectrum->onClick();
-    EXPECT_EQ(spectrum->getParentComponent(), shownParent);
     EXPECT_TRUE(spectrum->hasKeyboardFocus(false));
     // The restored handle returns to the padding above the plot.
     const float chevronCentre

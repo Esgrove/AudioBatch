@@ -14,6 +14,9 @@
 
 #include <d3d11.h>
 
+// rpcndr.h defines this name, which JUCE uses for a member.
+#undef small
+
 namespace esgrove::plugin_shared
 {
 /// Owns one reference to a COM object.

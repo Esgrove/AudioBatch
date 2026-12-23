@@ -101,7 +101,8 @@ add_direct3d_shader(
 )
 
 get_property(direct3d_shader_headers GLOBAL PROPERTY DIRECT3D_SHADER_HEADERS)
-add_custom_target(PluginDirect3DShaderHeaders DEPENDS ${direct3d_shader_headers})
+# Generates the shader headers without compiling any C++, for clang-tidy.
+add_custom_target(PluginParticleShaderHeaders DEPENDS ${direct3d_shader_headers})
 add_library(PluginDirect3DShaders INTERFACE)
-add_dependencies(PluginDirect3DShaders PluginDirect3DShaderHeaders)
+add_dependencies(PluginDirect3DShaders PluginParticleShaderHeaders)
 target_include_directories(PluginDirect3DShaders SYSTEM INTERFACE "${DIRECT3D_SHADER_OUTPUT}")

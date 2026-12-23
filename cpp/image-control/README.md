@@ -208,7 +208,7 @@ as a curve in decibels below its peak over a 36 dB range.
 The profile starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
 
 The analyzer and rendering run separately from audio processing.
-The display needs Metal on macOS and OpenGL 3.3 on Windows.
+The display needs Direct3D 11 on Windows and Metal on macOS.
 Audio processing and controls remain available without it.
 See [SpatialAnalyzer.h](../plugin-shared/analysis/SpatialAnalyzer.h)
 and [AnalyzerTests.cpp](tests/AnalyzerTests.cpp) for the analysis contract,

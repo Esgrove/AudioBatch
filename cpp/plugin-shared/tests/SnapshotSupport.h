@@ -181,7 +181,7 @@ inline void requestSnapshotLayout(
 /// Saves the component as `<name>.png` in the directory, replacing an older picture, and prints the path.
 /// The component is painted as it stands, so the caller sizes it and applies its theme first.
 /// An editor already draws at its editor scale, and the image scale magnifies a component that has none of its own.
-/// An OpenGL view is not captured, because its context draws outside the component painting.
+/// The particles are not captured, because their renderer draws outside the component painting.
 /// Returns false when the file cannot be written.
 inline bool writeSnapshot(
     juce::Component& component,

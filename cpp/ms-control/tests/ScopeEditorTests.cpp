@@ -1,7 +1,7 @@
 /// Tests the stereo scope of MS Control's editor:
 /// its settings and their fallbacks, its title row, its keyboard control, its grid,
 /// its options in Settings and in its context menu, its frame rate,
-/// the audio tap and the OpenGL context that exist only while they are needed,
+/// the audio tap and the particle renderer that exist only while they are needed,
 /// and the message without a usable renderer.
 
 #include "MSControlEditor.h"
@@ -906,8 +906,11 @@ TEST(ScopeEditor, PictureShowsOnlyWhileTheScopeIsOpen)
             EXPECT_TRUE(isRendererAttached(editor));
             processSine(processor, 4);
             editor.updateScope(FRAME_SECONDS);
+#if JUCE_MAC
+            // Direct3D shows its picture only after the first frame, which needs a graphics card.
             EXPECT_TRUE(editor.getScopeEngine()->get().getRenderer().isPictureShown());
             EXPECT_FALSE(editor.getScopeEngine()->get().getRenderer().isUnavailable());
+#endif
             setScopeShown(processor, false);
             EXPECT_FALSE(editor.getScopeEngine().has_value());
             editor.updateScope(FRAME_SECONDS);
@@ -1098,5 +1101,38 @@ TEST(ScopeAnalysis, RunsOnlyWhatThePanesNeed)
     processor.setScopeTapEnabled(false);
     processor.setScopeTapEnabled(true);
     EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
+}
+
+/// The plot opens the picture of the window down to the particles, also over the opaque black of a plugin wrapper,
+/// but stays opaque for a display that draws no particles and without a picture behind it.
+TEST(ScopeEditor, PlotOpensTheWindowOnlyForParticles)
+{
+    ScopePlot plot([](std::size_t /*quadrant*/) {}, [] {});
+    plot.setSize(200, 200);
+    const auto isOpen = [&plot] {
+        const juce::Image window(
+            juce::Image::ARGB, plot.getWidth(), plot.getHeight(), true, juce::SoftwareImageType {}
+        );
+        {
+            juce::Graphics graphics(window);
+            graphics.fillAll(juce::Colours::black);
+            plot.paintEntireComponent(graphics, true);
+        }
+        const juce::Image::BitmapData pixels(window, juce::Image::BitmapData::readOnly);
+        for (int row = 0; row < window.getHeight(); ++row) {
+            for (int column = 0; column < window.getWidth(); ++column) {
+                if (!pixels.getPixelColour(column, row).isOpaque()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    plot.setSettings({.display = ScopeDisplay::lissajous});
+    EXPECT_FALSE(isOpen());
+    plot.setPictureShown(true);
+    EXPECT_TRUE(isOpen());
+    plot.setSettings({.display = ScopeDisplay::midSideHistory});
+    EXPECT_FALSE(isOpen());
 }
 }  // namespace esgrove::ms_control::test

@@ -11,7 +11,7 @@ namespace esgrove::plugin_shared
 namespace
 {
 /// Theme every editor of this loaded plugin draws with.
-/// Editors change it on the message thread, and the OpenGL render thread reads it for the plot surround.
+/// Editors change it on the message thread, and the render thread of the particles reads it for the plot surround.
 std::atomic<Theme>& activeThemeStorage() noexcept
 {
     static std::atomic<Theme> theme {Theme::dark};

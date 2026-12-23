@@ -13,7 +13,7 @@ namespace esgrove::plugin_shared
 class ParticleRenderThread final : private juce::Thread
 {
 public:
-    explicit ParticleRenderThread(std::function<void()> frameToDraw);
+    explicit ParticleRenderThread(std::function<bool()> frameToDraw);
 
     ~ParticleRenderThread() override;
 
@@ -29,6 +29,7 @@ private:
     void run() override;
 
     /// Draws a frame, called only on this thread.
-    const std::function<void()> drawFrame;
+    /// Returns false when the surface takes no frame yet, after a short wait for it.
+    const std::function<bool()> drawFrame;
 };
 }  // namespace esgrove::plugin_shared

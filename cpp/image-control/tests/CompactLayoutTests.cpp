@@ -370,7 +370,7 @@ TEST(CompactLayout, ConciseControlsStaySingleRowAcrossEditorHeights)
 }
 
 /// Expanding inline control names with width leaves unfinished numeric input and keyboard focus intact.
-/// On Windows the OpenGL context repositions its native child window while the editor resizes,
+/// A particle renderer with a native child window repositions it while the editor resizes,
 /// which JUCE's window hook must not treat as a click outside the modal text editor.
 TEST(CompactLayout, InlineNamesDoNotCommitOrDismissNumericEntry)
 {

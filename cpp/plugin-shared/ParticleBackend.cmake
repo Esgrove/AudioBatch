@@ -2,17 +2,18 @@
 # Selects the graphics API that draws the particles of ImageControl's spectrogram and MS Control's stereo scope.
 # It sets the sources, libraries, definitions, and tests of the backend for every target that compiles the renderer.
 
-# -DPLUGIN_PARTICLE_BACKEND=<backend> selects another one than the default of the platform: metal or opengl.
+# -DPLUGIN_PARTICLE_BACKEND=<backend> selects another one than the default of the platform:
+# direct3d or opengl on Windows, and metal or opengl on macOS.
 # The default stays out of the cache, so an existing build directory follows a changed default.
 if(NOT DEFINED PLUGIN_PARTICLE_BACKEND)
     if(APPLE)
         set(PLUGIN_PARTICLE_BACKEND metal)
     else()
-        set(PLUGIN_PARTICLE_BACKEND opengl)
+        set(PLUGIN_PARTICLE_BACKEND direct3d)
     endif()
 endif()
 
-# The renderer and its queue, which no backend changes.
+# The renderer, its queue, and its render thread, which no backend changes.
 # They are listed apart from the shared sources, because the render benchmark compiles them without the editors.
 set(PLUGIN_PARTICLE_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleBenchmark.h"
@@ -22,7 +23,11 @@ set(PLUGIN_PARTICLE_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleQueue.h"
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderer.cpp"
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderer.h"
+    "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderThread.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderThread.h"
 )
+# Test libraries of the backend, if it has any.
+set(PLUGIN_PARTICLE_TEST_LIBRARIES)
 
 if(PLUGIN_PARTICLE_BACKEND STREQUAL "metal")
     if(NOT APPLE)
@@ -53,11 +58,15 @@ if(PLUGIN_PARTICLE_BACKEND STREQUAL "metal")
         NAMESPACE PluginMetalShadersData
         SOURCES "${PLUGIN_METAL_LIBRARY}"
     )
+    # Generates the shader header without compiling any C++, for clang-tidy.
+    add_custom_target(
+        PluginParticleShaderHeaders
+        DEPENDS
+            "${CMAKE_CURRENT_BINARY_DIR}/juce_binarydata_PluginMetalShaders/JuceLibraryCode/PluginMetalShadersData.h"
+    )
     list(
         APPEND
         PLUGIN_PARTICLE_SOURCES
-        "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderThread.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/particles/ParticleRenderThread.h"
         "${PLUGIN_METAL_DIR}/MetalParticlePasses.h"
         "${PLUGIN_METAL_DIR}/MetalParticlePasses.mm"
         "${PLUGIN_METAL_DIR}/MetalParticlePresenter.mm"
@@ -101,12 +110,41 @@ elseif(PLUGIN_PARTICLE_BACKEND STREQUAL "opengl")
         "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleTargets.cpp"
         "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleTargets.h"
     )
+    # Generates the shader header without compiling anything, for clang-tidy.
+    add_custom_target(
+        PluginParticleShaderHeaders
+        DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/juce_binarydata_PluginShaders/JuceLibraryCode/PluginShadersData.h"
+    )
     set(PLUGIN_PARTICLE_BENCHMARK_SOURCES "${PLUGIN_SHARED_DIR}/ui/gl/OpenGLParticleBenchmark.cpp")
     set(PLUGIN_PARTICLE_DEFINITIONS PLUGIN_PARTICLES_OPENGL=1)
     set(PLUGIN_PARTICLE_LIBRARIES juce::juce_opengl PluginShaders)
     set(PLUGIN_PARTICLE_TEST_SOURCES "${IMAGE_CONTROL_DIR}/tests/OpenGLParticleTests.cpp"
-        "${IMAGE_CONTROL_DIR}/tests/ShaderSourceTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/OpenGLShaderSourceTests.cpp"
     )
+elseif(PLUGIN_PARTICLE_BACKEND STREQUAL "direct3d")
+    if(NOT WIN32)
+        message(FATAL_ERROR "The Direct3D particle backend needs Windows")
+    endif()
+    include("${PLUGIN_SHARED_DIR}/Direct3DShaders.cmake")
+    list(
+        APPEND
+        PLUGIN_PARTICLE_SOURCES
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.h"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePresenter.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePresenter.h"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.h"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DSupport.h"
+    )
+    set(PLUGIN_PARTICLE_BENCHMARK_SOURCES "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleBenchmark.cpp")
+    set(PLUGIN_PARTICLE_DEFINITIONS PLUGIN_PARTICLES_DIRECT3D=1)
+    set(PLUGIN_PARTICLE_LIBRARIES PluginDirect3DShaders d3d11 dxgi)
+    set(PLUGIN_PARTICLE_TEST_SOURCES "${IMAGE_CONTROL_DIR}/tests/Direct3DParticleTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/Direct3DPresenterTests.cpp"
+    )
+    # The interface ids of the debug layer.
+    set(PLUGIN_PARTICLE_TEST_LIBRARIES dxguid)
 else()
     message(FATAL_ERROR "Unknown PLUGIN_PARTICLE_BACKEND '${PLUGIN_PARTICLE_BACKEND}'")
 endif()
@@ -131,23 +169,3 @@ function(plugin_particle_reference_counting target)
         )
     endif()
 endfunction()
-if(WIN32)
-    # The Direct3D passes, which their tests draw offscreen.
-    include("${PLUGIN_SHARED_DIR}/Direct3DShaders.cmake")
-    list(
-        APPEND
-        PLUGIN_PARTICLE_TEST_SOURCES
-        "${IMAGE_CONTROL_DIR}/tests/Direct3DParticleTests.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.h"
-        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.cpp"
-        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.h"
-        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DSupport.h"
-    )
-    set(PLUGIN_PARTICLE_TEST_LIBRARIES
-        PluginDirect3DShaders
-        d3d11
-        dxgi
-        dxguid
-    )
-endif()

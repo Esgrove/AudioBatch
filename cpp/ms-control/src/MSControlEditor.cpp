@@ -262,6 +262,8 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
     setWantsKeyboardFocus(true);
     content.setComponentID("content");
     content.setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+    // Windows shows the particles only behind a window with an opaque component, and paint fills everything.
+    setOpaque(true);
     addAndMakeVisible(content);
     configureHeader();
     configureMainControls();
@@ -281,7 +283,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
     themePreference->refresh();
 }
 
-/// Closes Settings and the scope, which detaches its OpenGL context and stops its render thread,
+/// Closes Settings and the scope, which detaches its particle renderer and stops its render thread,
 /// then detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {

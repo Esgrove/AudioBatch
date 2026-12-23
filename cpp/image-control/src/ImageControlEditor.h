@@ -58,13 +58,11 @@ struct MeterDisplayTestAccess;
 /// The ImageControl editor.
 /// A VBlankAttachment wakes the analysis worker on every display refresh,
 /// which drains the processor's analyzer ring and builds the particles on its own thread,
-/// advances the spectrogram's overlays and the fade by the time that passed, and asks the OpenGL context for a frame,
+/// advances the spectrogram's overlays and the fade by the time that passed,
+/// and asks the particle renderer for a frame,
 /// so the particles fade smoothly at the native refresh rate of the display, such as 120 or 144 Hz.
-/// The renderer draws the particles, and JUCE paints the components the context covers over them,
-/// repainting only the regions that changed.
-/// OPENGL_SURFACE attaches the context to the whole editor on macOS and to the spectrogram alone on Windows,
-/// where the other components paint through JUCE's native renderer for grid-fitted text.
-/// Overlays that can cover the spectrogram then open in their own windows, as OVERLAY_PLACEMENT says.
+/// The renderer draws the particles behind the editor,
+/// and JUCE paints every component over them, repainting only the regions that changed.
 /// Every control lives in one content component that fills the editor at the editor scale,
 /// and the editor settings hold the content size in logical pixels.
 /// The display settings live in a panel that the Settings button opens,
@@ -132,7 +130,6 @@ private:
     void measureFramesPerSecond(double elapsed);
     void openKeyboardShortcuts();
     void openSettings();
-    void placeSpectrogramDisclosure(juce::Rectangle<int> boundsInContent);
     void refreshDisplay(double timestamp);
     void resetBandSectionHeight();
     void restoreSavedLayout();

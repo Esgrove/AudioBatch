@@ -1,4 +1,5 @@
-/// Implements ParticleRenderThread.
+/// Implements ParticleRenderThread: it sleeps until a frame is requested,
+/// and repeats a frame that the surface did not take yet until it does or the thread ends.
 
 #include "plugin-shared/ui/particles/ParticleRenderThread.h"
 
@@ -11,7 +12,9 @@ namespace esgrove::plugin_shared
 {
 /// Starts the thread, which sleeps until the first request.
 /// It runs above the analysis worker, because a late frame is visible and a late analysis is not.
-ParticleRenderThread::ParticleRenderThread(std::function<void()> frameToDraw) :
+/// The drawing function returns false when the surface takes no frame yet.
+/// It must wait a short time for the surface before that, because the thread calls it again at once.
+ParticleRenderThread::ParticleRenderThread(std::function<bool()> frameToDraw) :
     juce::Thread("Particle renderer"),
     drawFrame(std::move(frameToDraw))
 {
@@ -40,9 +43,8 @@ void ParticleRenderThread::stop()
 void ParticleRenderThread::run()
 {
     while (!threadShouldExit()) {
-        wait(-1);
-        if (!threadShouldExit()) {
-            drawFrame();
+        static_cast<void>(wait(-1));
+        while (!threadShouldExit() && !drawFrame()) {
         }
     }
 }

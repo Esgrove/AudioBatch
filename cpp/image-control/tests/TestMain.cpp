@@ -113,7 +113,7 @@ PositionProfile snapshotProfile()
 
 /// Writes the Settings panel at every selected scale, and every editor scene at every selected size and scale,
 /// in both themes, and returns whether all were written.
-/// The editors draw without OpenGL or display callbacks, so the spectrogram area stays empty.
+/// The editors draw without particles or display callbacks, so the spectrogram area stays empty.
 bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
     bool written = true;

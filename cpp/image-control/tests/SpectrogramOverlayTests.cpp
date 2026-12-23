@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoPositionCurve.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -521,5 +522,67 @@ TEST(SpectrogramOverlayCache, ResponsesMatchTheRealizedBandsAndReachTheExactRigh
             EXPECT_NEAR(sum, 1.0, 1.0e-6);
         }
     }
+}
+
+/// The plot opens the picture of the window down to the particles, also over the opaque black of a plugin wrapper,
+/// and nothing outside the plot does. Without a picture behind it the plot is as opaque as the rest.
+TEST(SpectrogramOverlay, PlotOpensTheWindowOnlyForAShownPicture)
+{
+    ImageControlProcessor processor;
+    SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+    view.setSize(600, 360);
+    const auto plot = view.getPlotBounds().getSmallestIntegerContainer();
+    for (const bool shown : {true, false, true}) {
+        view.setPictureShown(shown);
+        const juce::Image window(
+            juce::Image::ARGB, view.getWidth(), view.getHeight(), true, juce::SoftwareImageType {}
+        );
+        {
+            juce::Graphics graphics(window);
+            graphics.fillAll(juce::Colours::black);
+            view.paintEntireComponent(graphics, true);
+        }
+        const juce::Image::BitmapData pixels(window, juce::Image::BitmapData::readOnly);
+        int openInside = 0;
+        int openOutside = 0;
+        for (int row = 0; row < window.getHeight(); ++row) {
+            for (int column = 0; column < window.getWidth(); ++column) {
+                if (!pixels.getPixelColour(column, row).isOpaque()) {
+                    ++(plot.contains(column, row) ? openInside : openOutside);
+                }
+            }
+        }
+        EXPECT_EQ(openOutside, 0);
+        EXPECT_EQ(openInside > 0, shown);
+    }
+}
+
+/// The window repaints several areas at once, whose clip an outer state of the native context holds.
+/// The opening replaces what the plot showed before instead of blending over it.
+TEST(SpectrogramOverlay, OpeningReplacesThePictureInsideARepaintOfSeveralAreas)
+{
+    const juce::Image window(juce::Image::ARGB, 64, 64, true, juce::NativeImageType {});
+    const juce::Rectangle<int> upperLeft(0, 0, 32, 32);
+    const juce::Rectangle<int> lowerRight(32, 32, 32, 32);
+    {
+        const juce::Graphics graphics(window);
+        graphics.fillAll(juce::Colours::white);
+    }
+    {
+        juce::Graphics graphics(window);
+        juce::RectangleList<int> areas(upperLeft);
+        areas.add(lowerRight);
+        graphics.reduceClipRegion(areas);
+        graphics.setColour(juce::Colours::black);
+        graphics.fillRect(upperLeft);
+        const juce::Graphics::ScopedSaveState plot(graphics);
+        plugin_shared::openParticlePlot(graphics, {16, 16, 32, 32});
+    }
+    const juce::Image::BitmapData pixels(window, juce::Image::BitmapData::readOnly);
+    EXPECT_EQ(pixels.getPixelColour(8, 8), juce::Colours::black);
+    EXPECT_TRUE(pixels.getPixelColour(24, 24).isTransparent());
+    EXPECT_TRUE(pixels.getPixelColour(40, 40).isTransparent());
+    EXPECT_EQ(pixels.getPixelColour(40, 24), juce::Colours::white);
+    EXPECT_EQ(pixels.getPixelColour(56, 56), juce::Colours::white);
 }
 }  // namespace esgrove::image_control::test

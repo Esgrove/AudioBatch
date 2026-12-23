@@ -45,7 +45,6 @@ protected:
 /// buttons that cycle Colours and Rendering, and the plot.
 /// In the grid the name, the arrows, and the keys act on the quadrant that was pressed last.
 /// A double click on a quadrant shows its display alone, and a double click there returns to the grid.
-/// The title row stays outside the plot, because on Windows the native OpenGL window covers its siblings.
 /// The controls write the editor state, whose owner then hands the new settings back.
 /// Left and Right step through the displays while the scope or one of its controls has the keyboard focus.
 class ScopeView final : public juce::Component

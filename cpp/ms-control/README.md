@@ -158,7 +158,7 @@ pause, and frame rate, and dim or disable the options that the shown displays do
 Persistence is a slider from 0.05 to 3 seconds in Settings, and a few of its values in the context menu.
 Level colours run from dark blue for quiet samples through cyan, green, and yellow to amber, with red near full scale.
 The scope needs a stereo output,
-and Metal on macOS or OpenGL 3.3 on Windows for every display but the history and the histogram.
+and Direct3D 11 on Windows or Metal on macOS for every display but the history and the histogram.
 
 ## Build and install
 

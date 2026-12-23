@@ -6,7 +6,6 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "ui/BandStrip.h"
@@ -305,7 +304,7 @@ void ImageControlEditor::layoutContent()
     }
 
     if (spectrogramHidden) {
-        placeSpectrogramDisclosure(area.removeFromTop(RESTORE_HANDLE_HEIGHT));
+        spectrogramDisclosure.setBounds(area.removeFromTop(RESTORE_HANDLE_HEIGHT));
         area.removeFromTop(GAP);
     }
     const int correlationHeight = meterRowsHeight();
@@ -326,8 +325,8 @@ void ImageControlEditor::layoutContent()
         const auto chevron = spectrogramDisclosure.getIndicatorBounds();
         const float chevronCentre = static_cast<float>(spectrogram.getY())
             + std::max(spectrogram.getPlotBounds().getY() * 0.5F, chevron.getHeight() * 0.5F + 1.0F);
-        placeSpectrogramDisclosure(area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, SECTION_ACTION_HEIGHT)
-                                       .withY(juce::roundToInt(chevronCentre - chevron.getCentreY())));
+        spectrogramDisclosure.setBounds(area.withSizeKeepingCentre(SECTION_ACTION_WIDTH, SECTION_ACTION_HEIGHT)
+                                            .withY(juce::roundToInt(chevronCentre - chevron.getCentreY())));
         area = bandArea;
     }
 
@@ -388,26 +387,6 @@ void ImageControlEditor::layoutBandControlsDisclosure()
         SECTION_ACTION_WIDTH,
         CONTROLS_ACTION_HEIGHT
     );
-}
-
-/// Places the spectrogram's hide action on its top border, or its restore handle in the content.
-/// While the spectrogram alone owns the OpenGL context, its native window covers sibling components,
-/// so the shown action becomes a child of the spectrogram and is painted with it.
-/// Moving between parents keeps keyboard focus on the action.
-void ImageControlEditor::placeSpectrogramDisclosure(const juce::Rectangle<int> boundsInContent)
-{
-    juce::Component& parent
-        = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram && !spectrogramHidden
-        ? static_cast<juce::Component&>(spectrogram)
-        : content;
-    if (spectrogramDisclosure.getParentComponent() != &parent) {
-        const bool focused = spectrogramDisclosure.hasKeyboardFocus(false);
-        parent.addAndMakeVisible(spectrogramDisclosure);
-        if (focused && spectrogramDisclosure.isShowing()) {
-            spectrogramDisclosure.grabKeyboardFocus();
-        }
-    }
-    spectrogramDisclosure.setBounds(parent.getLocalArea(&content, boundsInContent));
 }
 
 /// Returns the editor height that fits the header and the band strips without the spectrogram,
