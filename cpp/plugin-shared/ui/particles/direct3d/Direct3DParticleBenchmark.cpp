@@ -211,7 +211,9 @@ public:
             return false;
         }
         const ParticleWork empty {
-            .frame = {.plotInSurface = {}, .mode = ParticleRenderMode::particles}, .particles = {}, .clear = true
+            .frame = {.plotInSurface = {}, .mode = ParticleRenderMode::particles},
+            .particles = {},
+            .clear = true,
         };
         return passes.draw(empty, *target.Get(), size, scale);
     }

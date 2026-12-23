@@ -180,6 +180,18 @@ Value parseNumber(const std::string_view text)
     }
 }
 
+/// Parses the name of a render mode.
+ParticleRenderMode parseMode(const std::string_view name)
+{
+    if (name == "particles") {
+        return ParticleRenderMode::particles;
+    }
+    if (name == "solid") {
+        return ParticleRenderMode::solid;
+    }
+    throw std::runtime_error("Mode must be particles or solid");
+}
+
 /// Applies one value-taking option, keeping token iteration separate from argument interpretation.
 void applyOption(Options& options, const std::string_view option, const std::string_view value)
 {
@@ -202,10 +214,7 @@ void applyOption(Options& options, const std::string_view option, const std::str
     } else if (option == "--scale" || option == "-s") {
         options.scale = parseNumber<float>(value);
     } else if (option == "--mode" || option == "-m") {
-        if (value != "particles" && value != "solid") {
-            throw std::runtime_error("Mode must be particles or solid");
-        }
-        options.mode = value == "solid" ? ParticleRenderMode::solid : ParticleRenderMode::particles;
+        options.mode = parseMode(value);
     } else {
         throw std::runtime_error(fmt::format("Unknown option: {}", option));
     }
