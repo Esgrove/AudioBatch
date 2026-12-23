@@ -1,7 +1,8 @@
 //! The `audiobatch-xtask` binary, which runs the repository tasks of the root `xtask.toml`.
 //!
 //! It is the generic xtask runner with the project builtins registered,
-//! and the `runner` setting of the task file hands an installed generic `xtask` over to it.
+//! and it never hands a run over to the `runner` command of the task file, which is this binary itself.
+//! Only an installed generic `xtask` follows that setting to get here.
 //! `cargo xtask` runs it through the alias in `.cargo/config.toml`.
 
 mod cpp_artifacts;
@@ -20,7 +21,6 @@ fn main() -> ExitCode {
 /// Builds the task runner with every project builtin that `xtask.toml` refers to.
 fn runner() -> Runner {
     Runner::new()
-        .with_delegation()
         .builtin(normalization_corpus::BUILTIN_NAME, normalization_corpus::run)
         .builtin(cpp_artifacts::BUILTIN_NAME, cpp_artifacts::run)
         .builtin(test_plugin::BUILTIN_NAME, test_plugin::run)
