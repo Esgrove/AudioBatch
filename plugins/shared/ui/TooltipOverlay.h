@@ -42,6 +42,7 @@ public:
 
     void advance(double seconds);
     void advance(double seconds, const TooltipPointer& pointerState);
+    void setPlacement(OverlayPlacement newPlacement);
     void setSecondaryRoot(juce::Component* component);
 
     [[nodiscard]] float getDesktopScaleFactor() const override;
@@ -57,7 +58,7 @@ private:
     /// The editor the tooltips belong to, which owns this overlay.
     juce::Component& root;
     /// Whether the bubble is a child of the root or its own desktop window.
-    const OverlayPlacement placement;
+    OverlayPlacement placement;
     /// Another component whose tooltips are shown, such as a Settings callout in its own window, or null.
     juce::Component::SafePointer<juce::Component> secondaryRoot;
     /// Text of the bubble being shown or fading out.

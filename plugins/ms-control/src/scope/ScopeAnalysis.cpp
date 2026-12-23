@@ -1,0 +1,247 @@
+/// Implements ScopeAnalysis: reading the scope queue in blocks of one source generation,
+/// and feeding them to the sample displays, the spectral analysis, and the Mid/Side history.
+
+#include "scope/ScopeAnalysis.h"
+
+#include "scope/ScopeHistory.h"
+#include "scope/ScopeProjection.h"
+#include "scope/ScopeSettings.h"
+#include "scope/ScopeSpectralParticles.h"
+#include "shared/analysis/SpatialAnalyzer.h"
+#include "shared/analysis/StereoSampleFifo.h"
+#include "shared/ParameterSupport.h"
+#include "shared/ui/gl/Particle.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <utility>
+
+namespace esgrove::ms_control
+{
+namespace
+{
+/// Frames read from the queue at a time. The automatic gain holds one value over a block, about 10 ms.
+constexpr std::size_t BLOCK_FRAMES {512};
+}  // namespace
+
+/// Starts without a stream. The queue must outlive this object.
+ScopeAnalysis::ScopeAnalysis(plugin_shared::StereoSampleFifo& source) :
+    fifo(source),
+    analyzer(plugin_shared::SINGLE_TIER_LAYOUTS),
+    leftBlock(BLOCK_FRAMES),
+    rightBlock(BLOCK_FRAMES),
+    epochBlock(BLOCK_FRAMES)
+{
+    analyzer.setFrameCallback([this](
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& info
+                              ) { appendSpectrum(points, info.frameSeconds); });
+}
+
+/// Returns the Mid/Side history, or nothing before the first stream.
+/// The reference stays valid until the next update.
+plugin_shared::OptionalRef<const ScopeHistory> ScopeAnalysis::getHistory() const noexcept
+{
+    if (!history.has_value()) {
+        return std::nullopt;
+    }
+    return std::cref(*history);
+}
+
+/// Reads the audio queued since the last call and returns its particles, which are valid until the next call.
+/// Frames from before the current source generation are dropped,
+/// and a new generation or sample rate restarts every calculation.
+/// Reads at most one full queue, so a fast producer cannot hold the message thread.
+std::span<const plugin_shared::Particle> ScopeAnalysis::update()
+{
+    particles.clear();
+    const auto epoch = fifo.getEpoch();
+    const double rate = fifo.getSampleRate();
+    if (!plugin_shared::StereoSampleFifo::isStable(epoch) || epoch != fifo.getEpoch()) {
+        return particles;
+    }
+    if (streamEpoch != epoch) {
+        restart(rate);
+        streamEpoch = epoch;
+    }
+    int framesRead = 0;
+    while (framesRead < plugin_shared::ANALYZER_FIFO_FRAMES) {
+        const int count = fifo.pop(leftBlock, rightBlock, epochBlock);
+        if (count == 0) {
+            break;
+        }
+        framesRead += count;
+        const auto epochs
+            = std::span<const plugin_shared::AnalyzerEpoch>(epochBlock).first(static_cast<std::size_t>(count));
+        const auto first = std::ranges::find(epochs, epoch);
+        const auto last
+            = std::ranges::find_if(first, epochs.end(), [epoch](const auto other) { return other != epoch; });
+        const auto offset = static_cast<std::size_t>(std::distance(epochs.begin(), first));
+        const auto frames = static_cast<std::size_t>(std::distance(first, last));
+        if (frames > 0) {
+            process(
+                std::span<const float>(leftBlock).subspan(offset, frames),
+                std::span<const float>(rightBlock).subspan(offset, frames)
+            );
+        }
+    }
+    return particles;
+}
+
+/// Changes what to compute. A calculation that starts again after a pause starts empty,
+/// and a new size of a pane keeps the state of every calculation.
+void ScopeAnalysis::setSettings(ScopeAnalysisSettings newSettings)
+{
+    const bool hadHistory = needsHistory();
+    const bool hadSpectrum = needsSpectrum();
+    const bool sameDisplays = sameScopeDisplays(settings.panes, newSettings.panes);
+    const bool sameColours = settings.colours == newSettings.colours;
+    settings = std::move(newSettings);
+    if (!sameDisplays || !sameColours) {
+        createBuilders();
+    }
+    if (history.has_value() && needsHistory() && !hadHistory) {
+        history->clear();
+    }
+    if (needsSpectrum() != hadSpectrum) {
+        analyzer.clear();
+        if (history.has_value()) {
+            history->setCentreFrequency(std::nullopt);
+        }
+    }
+}
+
+/// Returns whether a pane shows the Mid/Side history.
+bool ScopeAnalysis::needsHistory() const noexcept
+{
+    return std::ranges::contains(settings.panes, ScopeDisplay::midSideHistory, &ScopePane::display);
+}
+
+/// Returns whether a pane draws analyzed bins or colours the history by its spectral centre.
+bool ScopeAnalysis::needsSpectrum() const noexcept
+{
+    return std::ranges::any_of(settings.panes, isSpectralDisplay, &ScopePane::display)
+        || (needsHistory() && settings.colours == ScopeColours::frequency);
+}
+
+/// Follows the gain and appends the particles of every sample display for one block.
+/// The builders carry their traces from block to block, so each pane has its own.
+void ScopeAnalysis::appendSampleParticles(const std::span<const float> left, const std::span<const float> right)
+{
+    if (!gain.has_value() || !std::ranges::any_of(settings.panes, isSampleDisplay, &ScopePane::display)) {
+        return;
+    }
+    for (std::size_t frame = 0; frame < left.size(); ++frame) {
+        if (const auto point = projectLissajous(left[frame], right[frame])) {
+            gain->follow(*point);
+        }
+    }
+    const float linearGain = gain->getGain(settings.gain);
+    for (std::size_t index = 0; index < settings.panes.size(); ++index) {
+        const auto& pane = settings.panes.at(index);
+        if (isSampleDisplay(pane.display)) {
+            const auto built = builders.at(index).build(
+                left,
+                right,
+                {
+                    .viewport = pane.viewport,
+                    .display = pane.display,
+                    .trace = settings.trace,
+                    .gain = linearGain,
+                }
+            );
+            particles.insert(particles.end(), built.begin(), built.end());
+        }
+    }
+}
+
+/// Appends one analyzed frame to every spectral display, and gives its spectral centre to the history.
+/// The analyzer calls it from process.
+void ScopeAnalysis::appendSpectrum(
+    const std::span<const plugin_shared::SpectralPoint> points,
+    const double frameSeconds
+)
+{
+    for (const auto& pane : settings.panes) {
+        if (isSpectralDisplay(pane.display)) {
+            appendSpectralParticles(
+                points,
+                frameSeconds,
+                {
+                    .viewport = pane.viewport,
+                    .display = pane.display,
+                    .colours = settings.colours,
+                    .meterRange = settings.meterRange,
+                },
+                particles
+            );
+        }
+    }
+    if (history.has_value() && needsHistory()) {
+        history->setCentreFrequency(spectralCentreFrequency(points));
+    }
+}
+
+/// Creates one particle builder per pane in the selected colours, once the sample rate is known.
+void ScopeAnalysis::createBuilders()
+{
+    builders.clear();
+    if (sampleRate <= 0.0) {
+        return;
+    }
+    for (std::size_t index = 0; index < settings.panes.size(); ++index) {
+        builders.emplace_back(sampleRate).setColours(settings.colours);
+    }
+}
+
+/// Feeds one block of the current stream to the calculations that the panes need.
+/// The spectrum comes first, so a history bucket that ends in the block takes its spectral centre.
+void ScopeAnalysis::process(const std::span<const float> left, const std::span<const float> right)
+{
+    appendSampleParticles(left, right);
+    if (needsSpectrum()) {
+        analyzer.pushSamples(left, right);
+    }
+    if (history.has_value() && needsHistory()) {
+        for (std::size_t frame = 0; frame < left.size(); ++frame) {
+            history->follow(left[frame], right[frame]);
+        }
+    }
+}
+
+/// Starts every calculation again for a new stream at a sample rate.
+void ScopeAnalysis::restart(const double newSampleRate)
+{
+    if (juce::approximatelyEqual(sampleRate, newSampleRate)) {
+        analyzer.clear();
+    } else {
+        analyzer.prepare(newSampleRate);
+    }
+    sampleRate = newSampleRate;
+    gain.emplace(newSampleRate);
+    history.emplace(newSampleRate);
+    createBuilders();
+}
+
+/// Returns whether a display draws the samples themselves.
+bool isSampleDisplay(const ScopeDisplay display) noexcept
+{
+    return display == ScopeDisplay::lissajous || display == ScopeDisplay::polarSample;
+}
+
+/// Returns whether a display draws analyzed frequency bins.
+bool isSpectralDisplay(const ScopeDisplay display) noexcept
+{
+    return display == ScopeDisplay::polarLevel || display == ScopeDisplay::positionHistogram;
+}
+
+/// Returns whether two lists of panes show the same displays in the same order, whatever their size.
+bool sameScopeDisplays(const std::span<const ScopePane> first, const std::span<const ScopePane> second) noexcept
+{
+    return std::ranges::equal(first, second, {}, &ScopePane::display, &ScopePane::display);
+}
+}  // namespace esgrove::ms_control

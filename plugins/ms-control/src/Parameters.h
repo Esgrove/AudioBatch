@@ -1,12 +1,15 @@
 /// Declares the parameters of MS Control: the stable parameter ids and their version hint,
 /// the ranges and defaults, the band and crossover ids, the Pan law and Listen choices, the audition switches,
+/// the editor settings of the stereo scope,
 /// and the SoundSchema that its sound snapshots, A/B comparison, and presets are written with.
 
 #pragma once
 
+#include "scope/ScopeSettings.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/SoundSchema.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/HistorySeries.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -96,9 +99,83 @@ constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
 /// The editor stores it with the width and opens at the height of its band count whatever it holds.
 constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
 
+/// Editor state properties of the stereo scope, which are persistence contracts outside sound snapshots,
+/// A/B, presets, and undo. A missing or unknown value selects the default of ScopeViewSettings.
+constexpr auto SHOW_STEREO_SCOPE_PROPERTY {"showStereoScope"};
+constexpr auto SCOPE_PAUSED_PROPERTY {"scopePaused"};
+constexpr auto SCOPE_MODE_PROPERTY {"scopeMode"};
+constexpr auto SCOPE_RENDERING_PROPERTY {"scopeRendering"};
+constexpr auto SCOPE_COLOURS_PROPERTY {"scopeColours"};
+constexpr auto SCOPE_TRACE_PROPERTY {"scopeTrace"};
+constexpr auto SCOPE_PERSISTENCE_PROPERTY {"scopePersistence"};
+constexpr auto SCOPE_GAIN_PROPERTY {"scopeGain"};
+constexpr auto SCOPE_HISTORY_SECONDS_PROPERTY {"scopeHistorySeconds"};
+constexpr auto SHOW_SCOPE_FPS_PROPERTY {"showScopeFps"};
+/// Every editor state property of the stereo scope.
+constexpr std::array SCOPE_PROPERTIES {
+    SHOW_STEREO_SCOPE_PROPERTY,
+    SCOPE_PAUSED_PROPERTY,
+    SCOPE_MODE_PROPERTY,
+    SCOPE_RENDERING_PROPERTY,
+    SCOPE_COLOURS_PROPERTY,
+    SCOPE_TRACE_PROPERTY,
+    SCOPE_PERSISTENCE_PROPERTY,
+    SCOPE_GAIN_PROPERTY,
+    SCOPE_HISTORY_SECONDS_PROPERTY,
+    SHOW_SCOPE_FPS_PROPERTY,
+};
+
+/// Saved names of the scope displays, in the order of ScopeDisplay.
+constexpr std::array<const char*, 5> SCOPE_DISPLAY_NAMES {
+    "lissajous",
+    "polarSample",
+    "polarLevel",
+    "midSideHistory",
+    "positionHistogram",
+};
+/// Saved names of the scope renderings, in the order of ScopeRendering.
+constexpr std::array<const char*, 2> SCOPE_RENDERING_NAMES {"particles", "solid"};
+/// Saved names of the scope colours, in the order of ScopeColours.
+constexpr std::array<const char*, 3> SCOPE_COLOUR_NAMES {"level", "frequency", "phase"};
+/// Saved names of the scope traces, in the order of ScopeTrace.
+constexpr std::array<const char*, 2> SCOPE_TRACE_NAMES {"dots", "connected"};
+/// Saved values of the scope gains, in the order of ScopeGainChoice. The fixed ones are decibels.
+constexpr std::array<const char*, 6> SCOPE_GAIN_NAMES {"auto", "0", "6", "12", "18", "24"};
+/// Selectable persistence of the scope's picture, in seconds.
+constexpr std::array<double, 5> SCOPE_PERSISTENCE_CHOICES {0.1, 0.3, 0.6, 1.0, 2.0};
+/// Persistence of the scope's picture in a new instance, in seconds.
+constexpr double DEFAULT_SCOPE_PERSISTENCE_SECONDS {0.3};
+
+/// The stereo scope settings of an editor state, with the defaults of a new instance.
+struct ScopeViewSettings final {
+    /// What the plot shows.
+    ScopeDisplay display {ScopeDisplay::lissajous};
+    /// How the picture is drawn.
+    ScopeRendering rendering {ScopeRendering::particles};
+    /// What colours the picture.
+    ScopeColours colours {ScopeColours::level};
+    /// Whether the sample displays connect their samples.
+    ScopeTrace trace {ScopeTrace::connected};
+    /// Gain of the sample displays.
+    ScopeGainChoice gain {ScopeGainChoice::automatic};
+    /// Time constant of the fade of the picture, one of SCOPE_PERSISTENCE_CHOICES.
+    double persistenceSeconds {DEFAULT_SCOPE_PERSISTENCE_SECONDS};
+    /// Span of the Mid/Side history, one of HISTORY_SPAN_CHOICES.
+    double historySeconds {plugin_shared::DEFAULT_HISTORY_SECONDS};
+    /// Whether the scope is open.
+    bool shown {false};
+    /// Whether the scope is stopped.
+    bool paused {false};
+    /// Whether the scope shows its frame rate.
+    bool framesPerSecondShown {false};
+};
+
 [[nodiscard]] const plugin_shared::SoundSchema& msControlSoundSchema();
 
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+[[nodiscard]] ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState);
+void storeScopeDefaults(juce::ValueTree& editorState);
 
 [[nodiscard]] std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSSOVER_COUNT>& requested);
 

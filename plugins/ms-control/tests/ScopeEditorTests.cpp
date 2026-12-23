@@ -1,0 +1,493 @@
+/// Tests the stereo scope of MS Control's editor:
+/// its settings and their fallbacks, the width it adds, its title row, its keyboard control,
+/// the audio tap and the OpenGL context that exist only while they are needed,
+/// and the message without a usable renderer.
+
+#include "MSControlEditor.h"
+#include "MSControlProcessor.h"
+#include "Parameters.h"
+#include "scope/ScopeAnalysis.h"
+#include "scope/ScopeSettings.h"
+#include "scope/ScopeView.h"
+#include "shared/state/ParameterHistory.h"
+#include "shared/state/ProcessingState.h"
+#include "shared/ui/ContextMenu.h"
+#include "shared/ui/EditorScale.h"
+#include "shared/ui/gl/ParticleRenderer.h"
+#include "tests/EditorTestSupport.h"
+
+#include <gtest/gtest.h>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <utility>
+#include <vector>
+
+namespace esgrove::plugin_shared::test
+{
+/// Reports the renderer of a test as unavailable, as a context without OpenGL 3.3 does.
+struct ParticleRendererTestAccess {
+    /// Sets the state that the render thread otherwise publishes.
+    static void setUnavailable(ParticleRenderer& renderer, const bool unavailable)
+    {
+        renderer.unavailable = unavailable;
+    }
+};
+}  // namespace esgrove::plugin_shared::test
+
+namespace esgrove::ms_control::test
+{
+namespace
+{
+/// Sample rate of the test audio, in Hz.
+constexpr double SAMPLE_RATE {48'000.0};
+/// Frames of one processed block.
+constexpr int BLOCK_FRAMES {512};
+/// Time between two display refreshes, in seconds.
+constexpr double FRAME_SECONDS {1.0 / 60.0};
+
+/// Returns a control of the scope card, cast to its type, or nullptr.
+template<typename Control>
+Control* scopeControl(MSControlEditor& editor, const juce::String& componentId)
+{
+    return dynamic_cast<Control*>(editor.getScopeView().findChildWithID(componentId));
+}
+
+/// Opens or closes the scope as its disclosure does.
+void setScopeShown(MSControlProcessor& processor, const bool shown)
+{
+    processor.getEditorState().setProperty(SHOW_STEREO_SCOPE_PROPERTY, shown, nullptr);
+}
+
+/// Returns the saved name of the selected display.
+juce::String shownDisplay(MSControlProcessor& processor)
+{
+    return processor.getEditorState().getProperty(SCOPE_MODE_PROPERTY).toString();
+}
+
+/// Returns the number of history buckets of an analysis, or zero without a history.
+std::size_t historyBuckets(const ScopeAnalysis& analysis)
+{
+    const auto history = analysis.getHistory();
+    return history.has_value() ? history->get().getSeries().size() : 0;
+}
+
+/// Returns whether the editor has a scope engine with an attached OpenGL context.
+bool isContextAttached(const MSControlEditor& editor)
+{
+    const auto engine = editor.getScopeEngine();
+    return engine.has_value() && engine->get().isAttached();
+}
+
+/// Reports OpenGL as unavailable to the open scope of an editor, as a context without OpenGL 3.3 does.
+void makeRendererUnavailable(const MSControlEditor& editor)
+{
+    if (const auto engine = editor.getScopeEngine()) {
+        plugin_shared::test::ParticleRendererTestAccess::setUnavailable(engine->get().getRenderer(), true);
+    }
+}
+
+/// Renders a stereo sine with a quieter right channel through the processor.
+void processSine(MSControlProcessor& processor, const int blocks)
+{
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buffer(2, BLOCK_FRAMES);
+    for (int block = 0; block < blocks; ++block) {
+        for (int frame = 0; frame < BLOCK_FRAMES; ++frame) {
+            const double phase = 2.0 * std::numbers::pi * 440.0 * (block * BLOCK_FRAMES + frame) / SAMPLE_RATE;
+            const auto level = static_cast<float>(std::sin(phase)) * 0.5F;
+            buffer.setSample(0, frame, level);
+            buffer.setSample(1, frame, level * 0.25F);
+        }
+        processor.processBlock(buffer, midi);
+    }
+}
+
+}  // namespace
+
+/// A new state holds the defaults, and a state without the properties or with corrupt values reads as them,
+/// while a valid value beside a corrupt one is kept.
+TEST(ScopeEditor, SettingsFallBackToTheirDefaults)
+{
+    const auto expectDefaults = [](const juce::ValueTree& state) {
+        const auto settings = scopeViewSettings(state);
+        EXPECT_FALSE(settings.shown);
+        EXPECT_FALSE(settings.paused);
+        EXPECT_FALSE(settings.framesPerSecondShown);
+        EXPECT_EQ(settings.display, ScopeDisplay::lissajous);
+        EXPECT_EQ(settings.rendering, ScopeRendering::particles);
+        EXPECT_EQ(settings.colours, ScopeColours::level);
+        EXPECT_EQ(settings.trace, ScopeTrace::connected);
+        EXPECT_EQ(settings.gain, ScopeGainChoice::automatic);
+        EXPECT_DOUBLE_EQ(settings.persistenceSeconds, 0.3);
+        EXPECT_DOUBLE_EQ(settings.historySeconds, 10.0);
+    };
+    MSControlProcessor processor;
+    expectDefaults(processor.getEditorState());
+    for (const auto* property : SCOPE_PROPERTIES) {
+        EXPECT_TRUE(processor.getEditorState().hasProperty(property)) << property;
+    }
+    expectDefaults(juce::ValueTree("EditorState"));
+    for (const auto& corrupt : {juce::var("nonsense"), juce::var(-7), juce::var(1.0e9), juce::var()}) {
+        juce::ValueTree state("EditorState");
+        for (const auto* property : SCOPE_PROPERTIES) {
+            state.setProperty(property, corrupt, nullptr);
+        }
+        expectDefaults(state);
+        state.setProperty(SCOPE_COLOURS_PROPERTY, "phase", nullptr);
+        EXPECT_EQ(scopeViewSettings(state).colours, ScopeColours::phase);
+    }
+    juce::ValueTree saved("EditorState");
+    saved.setProperty(SHOW_STEREO_SCOPE_PROPERTY, "1", nullptr);
+    saved.setProperty(SCOPE_GAIN_PROPERTY, "12", nullptr);
+    saved.setProperty(SCOPE_PERSISTENCE_PROPERTY, "0.6", nullptr);
+    saved.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, "30", nullptr);
+    EXPECT_TRUE(scopeViewSettings(saved).shown);
+    EXPECT_EQ(scopeViewSettings(saved).gain, ScopeGainChoice::decibels12);
+    EXPECT_DOUBLE_EQ(scopeViewSettings(saved).persistenceSeconds, 0.6);
+    EXPECT_DOUBLE_EQ(scopeViewSettings(saved).historySeconds, 30.0);
+}
+
+/// The scope settings change neither the sound nor the history, undo leaves them alone,
+/// and a host state with corrupt ones opens a closed scope.
+TEST(ScopeEditor, SettingsStayOutsideTheSoundAndUndo)
+{
+    MSControlProcessor processor;
+    const auto sound = processor.getSoundSnapshot();
+    MSControlEditor editor(processor);
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_MODE_PROPERTY, "polarLevel", nullptr);
+    EXPECT_TRUE(plugin_shared::sameProcessingState(sound, processor.getSoundSnapshot()));
+    EXPECT_FALSE(processor.getHistory().canUndo());
+
+    ASSERT_TRUE(editor.keyPressed(juce::KeyPress('b', juce::ModifierKeys::commandModifier, 0)));
+    ASSERT_TRUE(processor.getHistory().undo());
+    EXPECT_TRUE(editor.getScopeView().isVisible());
+    EXPECT_EQ(shownDisplay(processor), "polarLevel");
+
+    MSControlProcessor source;
+    for (const auto* property : SCOPE_PROPERTIES) {
+        source.getEditorState().setProperty(property, "corrupt", nullptr);
+    }
+    juce::MemoryBlock saved;
+    source.getStateInformation(saved);
+    MSControlProcessor restored;
+    restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    MSControlEditor reopened(restored);
+    EXPECT_FALSE(reopened.getScopeView().isVisible());
+    EXPECT_EQ(reopened.getWidth(), EDITOR_DEFAULT_WIDTH);
+}
+
+/// Opening the scope adds the square card and the gap to the editor and its limits, and closing it restores the width,
+/// for every band count and scale, also for a pixel width between two logical ones.
+TEST(ScopeEditor, OpeningAndClosingRestoresTheExactWidth)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    for (const int percent : EDITOR_SCALES) {
+        editor.setEditorScale(percent);
+        for (const int bands : {2, 3, 4}) {
+            SCOPED_TRACE(juce::String(percent) + "%, " + juce::String(bands) + " bands");
+            setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
+            editor.refresh();
+            for (const int offset : {0, 1, 2, 3}) {
+                const int width = plugin_shared::scaledEditorLength(900, percent) + offset;
+                editor.setSize(width, editor.getHeight());
+                const int saved = processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY);
+                const int height = editor.getHeight();
+                const int extra = plugin_shared::scaledEditorLength(scopeCardSide(bands) + SCOPE_GAP, percent);
+
+                setScopeShown(processor, true);
+                EXPECT_EQ(editor.getWidth(), width + extra);
+                EXPECT_EQ(editor.getHeight(), height);
+                EXPECT_EQ(
+                    editor.getConstrainer()->getMinimumWidth(),
+                    plugin_shared::scaledEditorLength(EDITOR_MIN_WIDTH, percent) + extra
+                );
+                EXPECT_EQ(
+                    editor.getConstrainer()->getMaximumWidth(),
+                    plugin_shared::scaledEditorLength(EDITOR_MAX_WIDTH, percent) + extra
+                );
+                EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), saved);
+
+                setScopeShown(processor, false);
+                EXPECT_EQ(editor.getWidth(), width);
+                EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), saved);
+            }
+        }
+    }
+}
+
+/// The card is a square beside the main cards, the Bands card, and the Meters card at every band count,
+/// and the layout stays tidy at the smallest and the largest width. A resize while it is open changes the saved width.
+TEST(ScopeEditor, CardStaysSquareAndTidy)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    MSControlEditor editor(processor);
+    constexpr std::array sides {358, 386, 414};
+    for (const int bands : {2, 3, 4}) {
+        SCOPED_TRACE(bands);
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
+        editor.refresh();
+        const int side = sides.at(static_cast<std::size_t>(bands) - 2);
+        EXPECT_EQ(scopeCardSide(bands), side);
+        for (const int width : {EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH}) {
+            editor.setSize(width + side + SCOPE_GAP, editor.getHeight());
+            EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), width);
+            const auto card = editor.getScopeView().getBounds();
+            EXPECT_EQ(card.getWidth(), side);
+            EXPECT_EQ(card.getHeight(), side);
+            const auto cards = editor.getCards();
+            EXPECT_EQ(card.getY(), cards.front().getY());
+            EXPECT_EQ(card.getBottom(), cards.back().getBottom());
+            EXPECT_EQ(card.getX() - cards.back().getRight(), SCOPE_GAP);
+            expectTidyLayout(editor);
+            const auto& children = editor.getScopeView().getChildren();
+            for (int first = 0; first < children.size(); ++first) {
+                EXPECT_FALSE(children[first]->getBounds().isEmpty());
+                EXPECT_TRUE(editor.getScopeView().getLocalBounds().contains(children[first]->getBounds()));
+                for (int second = first + 1; second < children.size(); ++second) {
+                    EXPECT_FALSE(children[first]->getBounds().intersects(children[second]->getBounds()));
+                }
+            }
+        }
+    }
+}
+
+/// The disclosure opens and closes the scope, and every control has its id and accessible name.
+TEST(ScopeEditor, ControlsHaveIdsAndNames)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto* disclosure = control<juce::Button>(editor, "scope-disclosure");
+    ASSERT_NE(disclosure, nullptr);
+    EXPECT_EQ(disclosure->getTitle(), "Show stereo scope");
+    disclosure->onClick();
+    EXPECT_TRUE(editor.getScopeView().isVisible());
+    EXPECT_EQ(disclosure->getTitle(), "Hide stereo scope");
+    EXPECT_EQ(control<ScopeView>(editor, "scope")->getTitle(), "Stereo scope");
+    for (const auto& [controlId, title] :
+         {
+             std::pair {"scope-previous", "Previous display"},
+             std::pair {"scope-display", "Display: Lissajous"},
+             std::pair {"scope-next", "Next display"},
+             std::pair {"scope-colours", "Colours: Level"},
+             std::pair {"scope-rendering", "Rendering: Particles"},
+         })
+    {
+        auto* button = scopeControl<juce::Button>(editor, controlId);
+        ASSERT_NE(button, nullptr) << controlId;
+        EXPECT_EQ(button->getTitle(), title);
+        EXPECT_TRUE(button->getWantsKeyboardFocus());
+    }
+    scopeControl<juce::Button>(editor, "scope-colours")->onClick();
+    scopeControl<juce::Button>(editor, "scope-rendering")->onClick();
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-colours")->getTitle(), "Colours: Frequency");
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-rendering")->getTitle(), "Rendering: Solid");
+    scopeControl<juce::Button>(editor, "scope-rendering")->onClick();
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-rendering")->getTitle(), "Rendering: Particles");
+    disclosure->onClick();
+    EXPECT_FALSE(editor.getScopeView().isVisible());
+}
+
+/// The arrows and the Left and Right keys go through all five displays and wrap at both ends.
+TEST(ScopeEditor, ArrowsAndKeysCycleTheDisplays)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    MSControlEditor editor(processor);
+    auto& scope = editor.getScopeView();
+    const auto next = [&editor] { scopeControl<juce::Button>(editor, "scope-next")->onClick(); };
+    const auto previous = [&editor] { scopeControl<juce::Button>(editor, "scope-previous")->onClick(); };
+    const auto right = [&scope] { EXPECT_TRUE(scope.keyPressed(juce::KeyPress(juce::KeyPress::rightKey))); };
+    const auto left = [&scope] { EXPECT_TRUE(scope.keyPressed(juce::KeyPress(juce::KeyPress::leftKey))); };
+    const auto expectCycle = [&processor](const auto& forwards, const auto& backwards) {
+        for (std::size_t step = 1; step <= SCOPE_DISPLAY_NAMES.size(); ++step) {
+            forwards();
+            EXPECT_EQ(shownDisplay(processor), SCOPE_DISPLAY_NAMES.at(step % SCOPE_DISPLAY_NAMES.size()));
+        }
+        for (std::size_t step = SCOPE_DISPLAY_NAMES.size(); step > 0; --step) {
+            backwards();
+            EXPECT_EQ(shownDisplay(processor), SCOPE_DISPLAY_NAMES.at(step - 1));
+        }
+    };
+    expectCycle(next, previous);
+    expectCycle(right, left);
+    EXPECT_FALSE(scope.keyPressed(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::commandModifier, 0)));
+    EXPECT_FALSE(scope.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+}
+
+/// A click on the name lists the displays with the current one ticked, and a choice shows that display.
+TEST(ScopeEditor, NameOpensTheListOfDisplays)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    scopeControl<juce::Button>(editor, "scope-display")->onClick();
+    ASSERT_EQ(menus.size(), 1U);
+    std::vector<juce::PopupMenu::Item> items;
+    for (juce::PopupMenu::MenuItemIterator iterator(menus.front()); iterator.next();) {
+        items.push_back(iterator.getItem());
+    }
+    ASSERT_EQ(items.size(), SCOPE_DISPLAY_NAMES.size());
+    EXPECT_EQ(items.at(4).text, "Position histogram");
+    EXPECT_TRUE(items.at(0).isTicked);
+    EXPECT_FALSE(items.at(4).isTicked);
+    items.at(4).action();
+    EXPECT_EQ(shownDisplay(processor), "positionHistogram");
+}
+
+/// The audio copy runs only while the scope is open, not paused, showing, and stereo.
+TEST(ScopeEditor, TapRunsOnlyWhileThePictureMoves)
+{
+    MSControlProcessor processor;
+    {
+        MSControlEditor editor(processor);
+        editor.addToDesktop(0);
+        editor.setVisible(true);
+        editor.updateScope(FRAME_SECONDS);
+        EXPECT_FALSE(processor.isScopeTapEnabled());
+        setScopeShown(processor, true);
+        EXPECT_TRUE(processor.isScopeTapEnabled());
+
+        processor.getEditorState().setProperty(SCOPE_PAUSED_PROPERTY, true, nullptr);
+        EXPECT_FALSE(processor.isScopeTapEnabled());
+        EXPECT_TRUE(editor.getScopeView().isVisible());
+        processor.getEditorState().setProperty(SCOPE_PAUSED_PROPERTY, false, nullptr);
+        EXPECT_TRUE(processor.isScopeTapEnabled());
+
+        editor.setVisible(false);
+        EXPECT_FALSE(processor.isScopeTapEnabled());
+        editor.setVisible(true);
+        EXPECT_TRUE(processor.isScopeTapEnabled());
+
+        juce::AudioProcessor::BusesLayout mono;
+        mono.inputBuses.add(juce::AudioChannelSet::mono());
+        mono.outputBuses.add(juce::AudioChannelSet::mono());
+        ASSERT_TRUE(processor.setBusesLayout(mono));
+        editor.refresh();
+        editor.updateScope(FRAME_SECONDS);
+        EXPECT_FALSE(processor.isScopeTapEnabled());
+        EXPECT_TRUE(static_cast<bool>(editor.getScopeView().getProperties()[DIMMED_PROPERTY]));
+        juce::AudioProcessor::BusesLayout stereo;
+        stereo.inputBuses.add(juce::AudioChannelSet::stereo());
+        stereo.outputBuses.add(juce::AudioChannelSet::stereo());
+        ASSERT_TRUE(processor.setBusesLayout(stereo));
+        editor.refresh();
+        editor.updateScope(FRAME_SECONDS);
+        EXPECT_TRUE(processor.isScopeTapEnabled());
+        EXPECT_FALSE(static_cast<bool>(editor.getScopeView().getProperties()[DIMMED_PROPERTY]));
+
+        setScopeShown(processor, false);
+        EXPECT_FALSE(processor.isScopeTapEnabled());
+        setScopeShown(processor, true);
+    }
+    EXPECT_FALSE(processor.isScopeTapEnabled());
+}
+
+/// The tap stops when a component around the editor hides, without another display refresh.
+TEST(ScopeEditor, HiddenAncestorStopsTheTap)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    juce::Component host;
+    MSControlEditor editor(processor);
+    host.setSize(editor.getWidth(), editor.getHeight());
+    host.addAndMakeVisible(editor);
+    host.addToDesktop(0);
+    host.setVisible(true);
+    EXPECT_TRUE(processor.isScopeTapEnabled());
+    host.setVisible(false);
+    EXPECT_FALSE(processor.isScopeTapEnabled());
+    host.setVisible(true);
+    EXPECT_TRUE(processor.isScopeTapEnabled());
+}
+
+/// The context exists only while the scope is open, over repeated openings and with an editor closed over it.
+TEST(ScopeEditor, ContextExistsOnlyWhileTheScopeIsOpen)
+{
+    MSControlProcessor processor;
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+    for (int editorIndex = 0; editorIndex < 2; ++editorIndex) {
+        MSControlEditor editor(processor);
+        editor.addToDesktop(0);
+        editor.setVisible(true);
+        for (int opening = 0; opening < 3; ++opening) {
+            setScopeShown(processor, true);
+            EXPECT_TRUE(isContextAttached(editor));
+            processSine(processor, 4);
+            editor.updateScope(FRAME_SECONDS);
+            setScopeShown(processor, false);
+            EXPECT_FALSE(editor.getScopeEngine().has_value());
+            editor.updateScope(FRAME_SECONDS);
+        }
+        setScopeShown(processor, true);
+    }
+}
+
+/// Without a usable renderer the plot says so, the history shows without the message, and the controls still edit.
+TEST(ScopeEditor, UnavailableRendererShowsAMessageAndKeepsTheControls)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    MSControlEditor editor(processor);
+    editor.updateScope(FRAME_SECONDS);
+    const auto& plot = editor.getScopeView().getPlot();
+    EXPECT_TRUE(plot.getStatusText().isEmpty());
+    makeRendererUnavailable(editor);
+    editor.updateScope(FRAME_SECONDS);
+    EXPECT_TRUE(plot.getStatusText().contains("unavailable"));
+    ASSERT_TRUE(editor.keyPressed(juce::KeyPress('b', juce::ModifierKeys::commandModifier, 0)));
+    EXPECT_FLOAT_EQ(processor.getParameters().getParameter(BYPASS_ID)->getValue(), 1.0F);
+    scopeControl<juce::Button>(editor, "scope-previous")->onClick();
+    EXPECT_EQ(shownDisplay(processor), "positionHistogram");
+    scopeControl<juce::Button>(editor, "scope-previous")->onClick();
+    EXPECT_EQ(shownDisplay(processor), "midSideHistory");
+    EXPECT_TRUE(plot.getStatusText().isEmpty());
+}
+
+/// The analysis draws particles for the particle displays and fills the history only while it is shown,
+/// and drops the audio of an earlier stream.
+TEST(ScopeAnalysis, RunsOnlyWhatThePanesNeed)
+{
+    MSControlProcessor processor;
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+    processor.setScopeTapEnabled(true);
+    ScopeAnalysis analysis(processor.getScopeFifo());
+    const auto show
+        = [&analysis](const ScopeDisplay display) { analysis.setSettings({.panes = {{.display = display}}}); };
+    for (const auto display :
+         {
+             ScopeDisplay::lissajous,
+             ScopeDisplay::polarSample,
+             ScopeDisplay::polarLevel,
+             ScopeDisplay::positionHistogram,
+         })
+    {
+        show(display);
+        processSine(processor, 32);
+        EXPECT_FALSE(analysis.update().empty());
+        EXPECT_EQ(historyBuckets(analysis), 0U);
+        EXPECT_TRUE(analysis.update().empty());
+    }
+    show(ScopeDisplay::midSideHistory);
+    processSine(processor, 32);
+    EXPECT_TRUE(analysis.update().empty());
+    EXPECT_GT(historyBuckets(analysis), 0U);
+
+    show(ScopeDisplay::lissajous);
+    processSine(processor, 2);
+    processor.setScopeTapEnabled(false);
+    processor.setScopeTapEnabled(true);
+    EXPECT_TRUE(analysis.update().empty());
+}
+}  // namespace esgrove::ms_control::test

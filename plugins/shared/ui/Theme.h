@@ -133,6 +133,9 @@ constexpr Palette LIGHT_PALETTE {
 /// Colours of everything drawn over the spectrogram plot, which stays dark in every theme,
 /// because its particles add light to a near-black background.
 constexpr Palette PLOT_PALETTE {DARK_PALETTE};
+/// Near-black background of a particle plot in every theme, which the renderer
+/// and components that paint a plot themselves share.
+constexpr juce::uint32 PLOT_BACKGROUND {0xff050608};
 
 /// Name that saves the dark theme.
 constexpr auto DARK_THEME_NAME {"dark"};

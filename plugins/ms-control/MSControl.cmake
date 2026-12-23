@@ -1,7 +1,7 @@
 # MS Control
 # A zero-latency Mid/Side companion to ImageControl for single tracks, as a VST3 and, on macOS, an Audio Unit.
 # CMakeLists.txt includes this file after the ImageControl plugin, so it reuses the shared plugin options,
-# the plugin formats, the warnings, the fonts, and the shared sources.
+# the plugin formats, the warnings, the fonts, the shaders, and the shared sources.
 
 # MS Control releases on its own version, independent of ImageControl's project version.
 set(MS_CONTROL_VERSION 1.0.0)
@@ -28,30 +28,43 @@ juce_add_plugin(
 
 set(MS_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
+    ${PLUGIN_SHARED_GL_SOURCES}
     "${MS_CONTROL_DIR}/src/dsp/LinearPhaseStrip.cpp"
     "${MS_CONTROL_DIR}/src/dsp/LinearPhaseStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.cpp"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/StripControls.cpp"
     "${MS_CONTROL_DIR}/src/dsp/StripControls.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeAnalysis.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeAnalysis.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeChoices.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeChoices.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeColours.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeColours.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeEngine.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeEngine.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeGain.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeGain.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeHistory.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeHistory.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeParticles.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeParticles.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopePlot.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopePlot.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeProjection.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeProjection.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeSettings.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeSpectralParticles.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeSpectralParticles.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeView.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeView.h"
     "${MS_CONTROL_DIR}/src/BuildInfo.h.in"
     "${MS_CONTROL_DIR}/src/MSControlEditor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditor.h"
     "${MS_CONTROL_DIR}/src/MSControlEditorLayout.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditorMenus.cpp"
+    "${MS_CONTROL_DIR}/src/MSControlEditorScope.cpp"
+    "${MS_CONTROL_DIR}/src/MSControlEditorWindows.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.h"
     "${MS_CONTROL_DIR}/src/Parameters.cpp"
@@ -86,7 +99,13 @@ if(IMAGE_CONTROL_HARDENING)
 endif()
 target_link_libraries(
     MSControl
-    PRIVATE juce::juce_audio_processors juce::juce_audio_utils juce::juce_dsp PluginFonts
+    PRIVATE
+        juce::juce_audio_processors
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_opengl
+        PluginShaders
+        PluginFonts
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
 )
 

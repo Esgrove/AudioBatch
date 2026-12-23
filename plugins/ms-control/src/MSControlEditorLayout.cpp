@@ -26,7 +26,9 @@ constexpr int HEADER_HEIGHT {32};
 /// Gap between the header row and the toolbar row.
 constexpr int HEADER_GAP {6};
 /// Gap between cards, and between the toolbar row and the first cards.
-constexpr int CARD_GAP {8};
+constexpr int CARD_GAP {SCOPE_GAP};
+/// Length of the scope disclosure along the right margin.
+constexpr int DISCLOSURE_LENGTH {48};
 /// Space between the edge of a card and its controls.
 constexpr int CARD_PADDING {12};
 /// Height of the title of a card.
@@ -145,6 +147,14 @@ int editorContentHeight(const int bandCount)
         + MAIN_CARD_HEIGHT + bandsCardHeight(bands) + METERS_CARD_HEIGHT;
 }
 
+/// Returns the side of the square scope card in logical pixels,
+/// from the top of the main cards to the bottom of the Meters card.
+int scopeCardSide(const int bandCount)
+{
+    return editorContentHeight(bandCount) - MARGIN * 2 - HEADER_HEIGHT - HEADER_GAP
+        - plugin_shared::PROCESSING_TOOLBAR_HEIGHT - CARD_GAP;
+}
+
 /// Returns the bounds of the cards, from the Input card to the Meters card.
 std::span<const juce::Rectangle<int>> EditorSurface::getCards() const noexcept
 {
@@ -170,7 +180,8 @@ void EditorSurface::paint(juce::Graphics& graphics)
 }
 
 /// Gives the content the whole editor at the editor scale, lays the controls out in it,
-/// and stores the content size in the editor state, so the next editor opens at the same width.
+/// and stores the size of the controls in the editor state, so the next editor opens at the same width.
+/// The width of the open scope is not part of it, so the scope opens and closes beside unchanged controls.
 void MSControlEditor::resized()
 {
     const int contentWidth = plugin_shared::logicalEditorLength(getWidth(), scalePercent);
@@ -182,28 +193,43 @@ void MSControlEditor::resized()
     layoutContent();
     if (!applyingEditorState) {
         const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
-        editorState.setProperty(EDITOR_WIDTH_PROPERTY, contentWidth, nullptr);
+        editorState.setProperty(
+            EDITOR_WIDTH_PROPERTY, plugin_shared::logicalEditorLength(getWidth() - scopePixels, scalePercent), nullptr
+        );
         editorState.setProperty(EDITOR_HEIGHT_PROPERTY, contentHeight, nullptr);
     }
 }
 
-/// Applies the editor scale and the content width of the editor state, at the content height of the band count.
-/// The resize limits follow the scale and fix the height, and a saved width is clamped to the content limits.
+/// Applies the editor scale and the width of the controls of the editor state,
+/// at the content height of the band count, with the open scope beside the controls.
+/// The resize limits follow the scale and fix the height, and a saved width is clamped to the limits.
+/// Several pixel widths round to one saved width at larger scales,
+/// so a current width that matches the saved one stays as it is.
 void MSControlEditor::applyEditorState()
 {
     const juce::ScopedValueSetter<bool> guard(applyingEditorState, true);
     scalePercent = plugin_shared::validEditorScale(
         static_cast<int>(editorState.getProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE))
     );
-    const int contentWidth = std::clamp(
+    const int controlsWidth = std::clamp(
         static_cast<int>(editorState.getProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH)),
         EDITOR_MIN_WIDTH,
         EDITOR_MAX_WIDTH
     );
     const int contentHeight = editorContentHeight(bandRowsShown);
     const auto scaled = [this](const int length) { return plugin_shared::scaledEditorLength(length, scalePercent); };
-    setResizeLimits(scaled(EDITOR_MIN_WIDTH), scaled(contentHeight), scaled(EDITOR_MAX_WIDTH), scaled(contentHeight));
-    setSize(scaled(contentWidth), scaled(contentHeight));
+    const int currentPixels = getWidth() - scopePixels;
+    const int controlsPixels = plugin_shared::logicalEditorLength(currentPixels, scalePercent) == controlsWidth
+        ? currentPixels
+        : scaled(controlsWidth);
+    scopePixels = scopeWidth(scalePercent);
+    setResizeLimits(
+        scaled(EDITOR_MIN_WIDTH) + scopePixels,
+        scaled(contentHeight),
+        scaled(EDITOR_MAX_WIDTH) + scopePixels,
+        scaled(contentHeight)
+    );
+    setSize(controlsPixels + scopePixels, scaled(contentHeight));
     resized();
 }
 
@@ -255,7 +281,7 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
 }
 
 /// Lays the content out from the top: the header, the toolbar, the main cards side by side,
-/// the Bands card, and the Meters card. Open Settings follow their button.
+/// the Bands card, and the Meters card, with the open scope to the right of them. Open Settings follow their button.
 void MSControlEditor::layoutContent()
 {
     auto area = content.getLocalBounds().reduced(MARGIN);
@@ -266,6 +292,14 @@ void MSControlEditor::layoutContent()
         toolbarRow.removeFromLeft(std::min(toolbarRow.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH))
     );
     area.removeFromTop(CARD_GAP);
+    scopeDisclosure.setBounds(
+        juce::Rectangle<int>(content.getWidth() - MARGIN, area.getY(), MARGIN, area.getHeight())
+            .withSizeKeepingCentre(MARGIN, DISCLOSURE_LENGTH)
+    );
+    if (scopeSettings.shown) {
+        scopeView.setBounds(area.removeFromRight(scopeCardSide(bandRowsShown)));
+        area.removeFromRight(CARD_GAP);
+    }
 
     std::array<juce::Rectangle<int>, CARD_COUNT> cards;
     layoutMainCards(area.removeFromTop(MAIN_CARD_HEIGHT), std::span(cards).first(MAIN_CARD_COUNT));

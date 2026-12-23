@@ -50,6 +50,7 @@ public:
     [[nodiscard]] const juce::String getProgramName(int index) override;
     [[nodiscard]] OutputMeters takeOutputMeters() noexcept;
     [[nodiscard]] plugin_shared::StereoSampleFifo& getScopeFifo() noexcept;
+    [[nodiscard]] bool isScopeTapEnabled() const noexcept;
     void setMeteringEnabled(bool enabled) noexcept;
     void setScopeTapEnabled(bool enabled) noexcept;
 

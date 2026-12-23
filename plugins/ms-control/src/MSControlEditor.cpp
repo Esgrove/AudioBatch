@@ -1,7 +1,8 @@
 /// Implements MSControlEditor: the construction and bindings of its controls, the display refresh,
 /// the band rows that follow the band count, the controls dimmed for mono layouts and Width at or above 1,
-/// the output meters, the Settings callout, and the keyboard shortcuts.
-/// MSControlEditorLayout.cpp lays the controls out, and MSControlEditorMenus.cpp gives them their context menus.
+/// the output meters, and the keyboard shortcuts.
+/// MSControlEditorLayout.cpp lays the controls out, MSControlEditorMenus.cpp gives them their context menus,
+/// MSControlEditorScope.cpp runs the stereo scope, and MSControlEditorWindows.cpp opens Settings.
 
 #include "MSControlEditor.h"
 
@@ -232,11 +233,13 @@ ParameterChoice::ParameterChoice(const juce::StringArray& options, const plugin_
 /// The presenter shows the context menus.
 MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::ContextMenuPresenter menuPresenter) :
     AudioProcessorEditor(owner),
+    ComponentMovementWatcher(this),
     msControlProcessor(owner),
     editorState(owner.getEditorState()),
     toolbar(owner),
     midMeter("M", plugin_shared::ColourRole::accent, true),
     sideMeter("S", plugin_shared::ColourRole::side, true),
+    scopeView(editorState, menuPresenter),
     tooltips(content, plugin_shared::OverlayPlacement::child),
     contextMenus(
         *this,
@@ -264,11 +267,13 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
     configureMainControls();
     configureBands();
     configureMeters();
+    configureScope();
     configureContextMenus();
     content.addChildComponent(tooltips);
     owner.setMeteringEnabled(true);
     setResizable(true, true);
     applyEditorState();
+    applyScopeSettings();
     applyMeterRange();
     editorState.addListener(this);
     refresh();
@@ -276,13 +281,16 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
     themePreference->refresh();
 }
 
-/// Closes Settings, then detaches the look and feel before the controls that use it are destroyed.
+/// Closes Settings and the scope, which detaches its OpenGL context and stops its render thread,
+/// then detaches the look and feel before the controls that use it are destroyed.
 MSControlEditor::~MSControlEditor()
 {
     settingsCallout.reset();
     settingsPanel.reset();
     themePreference->removeListener(*this);
     editorState.removeListener(this);
+    scopeEngine.reset();
+    msControlProcessor.setScopeTapEnabled(false);
     msControlProcessor.setMeteringEnabled(false);
     setLookAndFeel(nullptr);
 }
@@ -334,6 +342,7 @@ int MSControlEditor::shownBandCount() const noexcept
 }
 
 /// Draws the editor, its header and Solo icons, and its open Settings in the active theme.
+/// A desktop callout is not a child of the editor, so it is refreshed on its own.
 void MSControlEditor::applyTheme()
 {
     lookAndFeel.applyTheme();
@@ -343,43 +352,9 @@ void MSControlEditor::applyTheme()
         plugin_shared::setSoloButtonImages(row.solo);
     }
     plugin_shared::refreshTheme(*this);
-}
-
-/// Opens Settings in a callout below the gear, or closes them when they are open.
-/// The callout is a child of the content, so it scales with the editor and closes with it.
-/// Closing returns the keyboard focus to the gear unless a click outside has focused another control.
-void MSControlEditor::openSettings()
-{
-    if (settingsCallout != nullptr) {
-        settingsCallout->dismiss();
-        return;
+    if (settingsCallout != nullptr && !isParentOf(settingsCallout.get())) {
+        plugin_shared::refreshTheme(*settingsCallout);
     }
-    settingsPanel = std::make_unique<SettingsPanel>(
-        msControlProcessor.getParameters(), msControlProcessor.getHistory(), editorState
-    );
-    settingsCallout = std::make_unique<plugin_shared::SettingsCallout>(
-        *settingsPanel, settingsButton, content, plugin_shared::OverlayPlacement::child, "settings-callout"
-    );
-    updateDimming();
-    updateSettingsBounds();
-    const juce::Component::SafePointer<MSControlEditor> safeThis(this);
-    const juce::Component::SafePointer<juce::CallOutBox> safeCallout(settingsCallout.get());
-    settingsCallout->enterModalState(true, juce::ModalCallbackFunction::create([safeThis, safeCallout](int) {
-                                         if (safeThis == nullptr || safeCallout == nullptr
-                                             || safeThis->settingsCallout.get() != safeCallout.getComponent())
-                                         {
-                                             return;
-                                         }
-                                         const auto* focused = juce::Component::getCurrentlyFocusedComponent();
-                                         const bool restoreFocus = focused == nullptr
-                                             || focused == safeCallout.getComponent()
-                                             || safeCallout->isParentOf(focused) || focused == safeThis.getComponent();
-                                         safeThis->settingsCallout.reset();
-                                         safeThis->settingsPanel.reset();
-                                         if (restoreFocus && safeThis->isShowing()) {
-                                             safeThis->settingsButton.grabKeyboardFocus();
-                                         }
-                                     }));
 }
 
 /// Synchronizes the display with the processor once per frame:
@@ -465,9 +440,14 @@ bool MSControlEditor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-/// Fills the background in the window colour of the active theme.
+/// Fills the background in the window colour of the active theme,
+/// leaving the plot of the scope unpainted so an editor-wide OpenGL picture shows through.
 void MSControlEditor::paint(juce::Graphics& graphics)
 {
+    if (scopeView.isVisible()) {
+        const auto& plot = scopeView.getPlot();
+        graphics.excludeClipRegion(getLocalArea(&plot, plot.getLocalBounds()));
+    }
     graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 
@@ -754,16 +734,18 @@ void MSControlEditor::configureMeters()
     }
 }
 
-/// Shows the meter range of the editor state on both peak meters and their scale.
+/// Shows the meter range of the editor state on both peak meters, their scale, and the level displays of the scope.
 void MSControlEditor::applyMeterRange()
 {
     const auto range = plugin_shared::meterRangeSetting(editorState);
     midMeter.setMeterRange(range);
     sideMeter.setMeterRange(range);
     meterScale.setMeterRange(range);
+    scopeView.getPlot().setMeterRange(range);
 }
 
-/// Refreshes the controls and advances the meters and the tooltip bubble by the time since the previous frame.
+/// Refreshes the controls and advances the meters, the scope,
+/// and the tooltip bubble by the time since the previous frame.
 /// The first frame and long stalls advance them by at most MAX_FRAME_SECONDS.
 void MSControlEditor::refreshFrame(const double timestampSeconds)
 {
@@ -773,7 +755,12 @@ void MSControlEditor::refreshFrame(const double timestampSeconds)
     previousFrameSeconds = timestampSeconds;
     refresh();
     updateMeters(elapsed);
+    updateScope(elapsed);
+    updateScopeDisclosure(elapsed);
     tooltips.advance(elapsed);
+    if (settingsCallout != nullptr && settingsCallout->isOnDesktop()) {
+        updateSettingsBounds();
+    }
 }
 
 /// Returns Listen from its Delta choice to Stereo in one host gesture, and returns whether it did.
@@ -844,7 +831,7 @@ void MSControlEditor::updateCrossoverText()
 /// and the band Side and Width trims have no effect.
 /// With one channel inverted it has no Mid, so Mid and the band Mid trims have no effect instead.
 /// Recover also has no effect while every shown band's Width, the global Width times its trim, is at or above 1.
-/// A mono output has nothing to fold, so Mono has no effect.
+/// A mono output has nothing to fold, so Mono has no effect, and no stereo image, so the scope shows nothing.
 /// The open Settings show the same for the Pan law, which needs a stereo output,
 /// and for Slope, which only shapes minimum-phase crossovers between bands.
 void MSControlEditor::updateDimming()
@@ -884,7 +871,7 @@ void MSControlEditor::updateDimming()
         setDimmed(row.width.slider, noSide);
     }
     for (juce::Component* control :
-         std::array<juce::Component*, 8> {
+         std::array<juce::Component*, 9> {
              &pan.control.slider,
              &pan.caption,
              &invertRight.button,
@@ -893,6 +880,7 @@ void MSControlEditor::updateDimming()
              &correlationMeter,
              &widthCaption,
              &widthReadout,
+             &scopeView,
          })
     {
         setDimmed(*control, monoOutput);
@@ -959,17 +947,7 @@ void MSControlEditor::updatePanTooltip()
     );
 }
 
-/// Keeps the open Settings callout below the gear, inside the content.
-void MSControlEditor::updateSettingsBounds()
-{
-    if (settingsCallout == nullptr) {
-        return;
-    }
-    const auto anchor = content.getLocalArea(&settingsButton, settingsButton.getLocalBounds());
-    settingsCallout->updatePosition(anchor, content.getLocalBounds().withTrimmedTop(anchor.getBottom()));
-}
-
-/// Applies an editor scale, width, or meter range from Settings, a host restore,
+/// Applies an editor scale, width, meter range, or scope setting from a control, Settings, a host restore,
 /// or another editor of the same instance.
 void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
 {
@@ -984,6 +962,14 @@ void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce
     )
     {
         applyMeterRange();
+    } else if (
+        std::ranges::any_of(
+            SCOPE_PROPERTIES,
+            [&property](const char* scopeProperty) { return property == juce::Identifier(scopeProperty); }
+        )
+    )
+    {
+        applyScopeSettings();
     }
 }
 

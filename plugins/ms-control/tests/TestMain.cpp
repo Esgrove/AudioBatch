@@ -38,6 +38,10 @@ constexpr float SNAPSHOT_LEFT_AMPLITUDE {0.9F};
 constexpr float SNAPSHOT_RIGHT_AMPLITUDE {0.5F};
 constexpr double SNAPSHOT_LEFT_FREQUENCY {1000.0};
 constexpr double SNAPSHOT_RIGHT_FREQUENCY {1500.0};
+/// Audio that fills the scope before a picture, in seconds.
+constexpr double SCOPE_SECONDS {9.0};
+/// Half the rate at which the levels of the scope signal swell, in Hz.
+constexpr double SCOPE_SWELL_FREQUENCY {0.15};
 
 /// Renders two sines through the processor and shows their readings on the editor's meters,
 /// so a picture shows the meters with levels instead of empty.
@@ -77,7 +81,8 @@ void setAudition(MSControlProcessor& processor, const bool active)
 
 /// Writes the editor of a processor with its current band count, named with an ending for the theme, size, and scale:
 /// the editor itself, with its Settings open for two bands, which leave them the least room,
-/// and with its audition controls on for four bands. Returns whether all were written.
+/// and with its audition controls on for four bands.
+/// Returns whether all were written.
 bool writeEditorSnapshots(
     MSControlProcessor& processor,
     const int bands,
@@ -100,6 +105,68 @@ bool writeEditorSnapshots(
         written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-audition-" + ending) && written;
         setAudition(processor, false);
     }
+    return written;
+}
+
+/// Fills the scope of a shown editor with SCOPE_SECONDS of two sines whose levels swell in turn,
+/// so the Mid/Side history has a shape. The other displays draw with OpenGL, which a picture does not capture.
+void fillScope(MSControlProcessor& processor, MSControlEditor& editor)
+{
+    processor.prepareToPlay(SNAPSHOT_SAMPLE_RATE, SNAPSHOT_BLOCK);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buffer(2, SNAPSHOT_BLOCK);
+    const int blocks = juce::roundToInt(SCOPE_SECONDS * SNAPSHOT_SAMPLE_RATE / SNAPSHOT_BLOCK);
+    for (int block = 0; block < blocks; ++block) {
+        for (int sample = 0; sample < SNAPSHOT_BLOCK; ++sample) {
+            const double turns = 2.0 * std::numbers::pi * (block * SNAPSHOT_BLOCK + sample) / SNAPSHOT_SAMPLE_RATE;
+            const double swell = std::pow(std::sin(turns * SCOPE_SWELL_FREQUENCY), 2.0);
+            const double mid = swell * std::sin(turns * SNAPSHOT_LEFT_FREQUENCY);
+            const double side = (1.0 - swell) * 0.5 * std::sin(turns * SNAPSHOT_RIGHT_FREQUENCY);
+            buffer.setSample(0, sample, static_cast<float>(mid + side));
+            buffer.setSample(1, sample, static_cast<float>(mid - side));
+        }
+        processor.processBlock(buffer, midi);
+        // Often enough that the queue never fills.
+        if (block % SNAPSHOT_BLOCKS == 0) {
+            editor.updateScope(0.0);
+        }
+    }
+    editor.updateScope(0.0);
+    editor.updateMeters(0.0);
+}
+
+/// Writes the editor of a processor with the scope open on every display,
+/// and with the Mid/Side history also as Solid layers coloured by phase. Returns whether all were written.
+bool writeScopeSnapshots(
+    MSControlProcessor& processor,
+    const int bands,
+    const juce::String& ending,
+    const juce::File& directory
+)
+{
+    auto& state = processor.getEditorState();
+    state.setProperty(SHOW_STEREO_SCOPE_PROPERTY, true, nullptr);
+    MSControlEditor editor(processor);
+    // The scope analyzes audio only in a shown editor.
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    editor.refresh();
+    bool written = true;
+    const auto write = [&](const juce::String& scene) {
+        const auto name = "ms-control-scope-" + scene + "-" + juce::String(bands) + "-bands-" + ending;
+        written = plugin_shared::test::writeSnapshot(editor, directory, name) && written;
+    };
+    for (const auto* display : SCOPE_DISPLAY_NAMES) {
+        state.setProperty(SCOPE_MODE_PROPERTY, display, nullptr);
+        fillScope(processor, editor);
+        write(display);
+    }
+    state.setProperty(SCOPE_MODE_PROPERTY, "midSideHistory", nullptr);
+    state.setProperty(SCOPE_RENDERING_PROPERTY, "solid", nullptr);
+    state.setProperty(SCOPE_COLOURS_PROPERTY, "phase", nullptr);
+    fillScope(processor, editor);
+    write("midSideHistory-solid");
+    storeScopeDefaults(state);
     return written;
 }
 
@@ -126,6 +193,7 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                     );
                     const auto ending = themeName + "-" + size.name + "-" + juce::String(scale);
                     written = writeEditorSnapshots(processor, bands, ending, options.directory) && written;
+                    written = writeScopeSnapshots(processor, bands, ending, options.directory) && written;
                 }
             }
         }

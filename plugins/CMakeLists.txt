@@ -307,7 +307,7 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
 
-# Shared code that needs juce_opengl, listed apart so that only a plugin that draws with OpenGL compiles and links it.
+# Shared code that needs juce_opengl, listed apart because the render benchmark compiles it without the other sources.
 set(PLUGIN_SHARED_GL_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.cpp"
     "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.h"

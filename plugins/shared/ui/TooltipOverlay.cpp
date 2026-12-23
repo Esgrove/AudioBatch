@@ -134,6 +134,29 @@ void TooltipOverlay::advance(const double seconds, const TooltipPointer& pointer
     }
 }
 
+/// Moves the bubble between the root and its own desktop window, hiding a shown one.
+/// A child bubble joins the root above its other children, and a desktop bubble leaves it.
+void TooltipOverlay::setPlacement(const OverlayPlacement newPlacement)
+{
+    if (placement == newPlacement) {
+        return;
+    }
+    hide();
+    showing = false;
+    restSeconds = 0.0;
+    opacity = 0.0F;
+    placement = newPlacement;
+    if (placement == OverlayPlacement::child) {
+        root.addChildComponent(this);
+        return;
+    }
+    if (auto* parent = getParentComponent()) {
+        parent->removeChildComponent(this);
+    }
+    // A desktop bubble fades in paint, so its component stays opaque.
+    setAlpha(1.0F);
+}
+
 /// Adds the tooltips of another component, such as a Settings callout in its own desktop window.
 /// The overlay keeps only a safe pointer, so the component may go away at any time.
 void TooltipOverlay::setSecondaryRoot(juce::Component* component)

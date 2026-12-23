@@ -182,7 +182,8 @@ TEST(Editor, LayoutFitsAtItsWidthLimitsForEveryBandCount)
 }
 
 /// The cards lie inside the content without overlaps, the main ones side by side above Bands and Meters,
-/// and every visible control below the toolbar sits inside one of them.
+/// and every visible control below the toolbar sits inside one of them,
+/// apart from the handle in the margin that opens the scope.
 TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
 {
     MSControlProcessor processor;
@@ -215,7 +216,9 @@ TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
             ASSERT_NE(toolbar, nullptr);
             EXPECT_LE(toolbar->getBottom(), cards[0].getY());
             for (const auto* child : content.getChildren()) {
-                if (!child->isVisible() || child->getBounds().isEmpty() || child->getY() < toolbar->getBottom()) {
+                if (!child->isVisible() || child->getBounds().isEmpty() || child->getY() < toolbar->getBottom()
+                    || child->getComponentID() == "scope-disclosure")
+                {
                     continue;
                 }
                 EXPECT_TRUE(

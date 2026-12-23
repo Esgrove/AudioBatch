@@ -21,8 +21,11 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   It derives from `plugin_shared::EditableProcessor`,
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
 - `src/MSControlEditor.*` composes the header, the toolbar, the cards of controls, the band rows, and the meters,
-  all drawn by the CPU with JUCE graphics, `src/MSControlEditorLayout.cpp` lays them out,
-  and `src/MSControlEditorMenus.cpp` registers their context menu sections with the shared router.
+  drawn by the CPU with JUCE graphics, and the optional stereo scope beside them.
+  `src/MSControlEditorLayout.cpp` lays them out,
+  `src/MSControlEditorMenus.cpp` registers their context menu sections with the shared router,
+  `src/MSControlEditorScope.cpp` opens, closes, and runs the scope,
+  and `src/MSControlEditorWindows.cpp` opens Settings and chooses where overlays go.
   `EditorSurface` holds every control as a direct child with a stable id and draws the cards behind them.
 - `src/SettingsPanel.*` is the content of the Settings callout:
   the shared `ProcessingSettings` with the Pan law, Phase, and Slope, the shared `InterfaceSettings`,
@@ -36,7 +39,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
   and `src/dsp/StripControls.*` the control glides both strips share.
   They use no components and no parameter tree, so tests drive them directly.
-- `src/scope/` holds the stereo scope's calculations, without components or OpenGL:
+- `src/scope/` holds the stereo scope. Its calculations use no components or OpenGL:
   its choices, the projections and the gain of its sample displays, the colour of each sample in `ScopeColours.*`,
   and the Mid/Side history on the shared `HistorySeries` in `ScopeHistory.*`.
   Each advances per sample on one thread, so no result depends on the block split.
@@ -46,6 +49,10 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ScopeSpectralParticles.*` turns one frame of the shared `SpatialAnalyzer` into the particles of Polar level
   and Position histogram, which keep no state between frames, so several viewports can share one analysis.
   The history's spectral centre frequency comes from the same frames.
+  `ScopeAnalysis.*` reads the scope queue and runs only the calculations that the shown displays need.
+  `ScopeEngine.*` owns that analysis with the OpenGL context and the particle renderer,
+  `ScopePlot.*` paints the guides, the labels, and the history over the particles,
+  `ScopeView.*` is the card with its title row, and `ScopeChoices.*` describes the settings it offers.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
@@ -63,8 +70,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   The analyzer takes its tier layouts at construction.
   `MULTI_RESOLUTION_TIER_LAYOUTS` are the six tiers of ImageControl's spectrogram,
   and `SINGLE_TIER_LAYOUTS` is one 8192-sample window over all frequencies, for displays with less time to analyze.
-  Only ImageControl's worker runs the analyzer.
-  MS Control's processor owns a queue for its stereo scope, which its editor does not show yet.
+  ImageControl's worker thread runs the analyzer, and MS Control's scope runs it on the message thread.
 - `dsp/`: `SmoothedGain`, the linear control glide,
   and the time-weighted stereo moments behind correlation and width.
   `CrossoverDesign.*` designs ImageControl's linear-phase lowpass and quadrature kernels,
@@ -92,7 +98,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   and `ThemePreference.*` the preference file that every editor of both plugins follows.
   `DisplayDisclosure.*` is the handle that closes and opens a section,
   and `HistorySeries.h` the bucket ring, binning, and spans of the history graphs, for any number of readings.
-  Only ImageControl's editor shows either.
+  ImageControl folds its sections with the handle, and MS Control opens its scope with it.
+  Both draw history graphs from the series.
   `ContextMenu.*` holds the context menu router, which each editor creates, and the item builders.
   `ContextMenuRouter` listens on an editor's content and all its children.
   A right click, a Control click on macOS, Shift+F10,
@@ -109,11 +116,12 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ContextMenuSections.*` holds the sections of the sliders, parameter buttons, peak meters with their scale,
   and correlation meters, so each offers the same items in either plugin.
   A popup press starts no slider gesture, keeps a meter's held peak, and starts no preset name edit.
-- `ui/gl/`: the fading, glowing particle picture that ImageControl's spectrogram draws.
+- `ui/gl/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
   `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,
   listed in `PLUGIN_SHARED_GL_SOURCES` with the shaders embedded by `PluginShaders`,
-  which only ImageControl compiles and links, so MS Control does not link `juce_opengl`.
+  which both plugins compile and link with `juce_opengl`.
+  Each plugin gives the renderer its own Solid layer levels.
 - `tests/`: test support that both plugins' suites include,
   `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
   `ThemeTestSupport.h` for a scoped theme and contrast ratios,
@@ -132,6 +140,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - The scope queue has one producer, the audio thread, and one consumer, the message thread.
   `setScopeTapEnabled` turns the tap on and off from the message thread,
   and `getScopeFifo` gives the reader the queue with its sample rate and current epoch.
+- The open scope's OpenGL context draws on its own render thread.
+  The message thread hands it particles, the fade, and the plot through `ParticleRenderer`,
+  and requests one frame per display refresh instead of continuous repainting.
 - Host state save and restore run on host threads with detached snapshots, as in ImageControl,
   through `EditableProcessor`.
 
@@ -312,6 +323,35 @@ and the reader discards queued frames of an earlier epoch.
 Frames that do not fit are dropped, and the output never depends on the tap.
 Mono output has no Side, so it is not queued.
 
+## Stereo scope
+
+The scope is closed by default. A handle in the right margin opens a square card beside the controls.
+The card adds its side and one gap to the editor width and to the resize limits,
+while the saved `editorWidth` stays the width of the controls, so closing it restores the exact width.
+Its side is the height from the top of the main cards to the bottom of the Meters card, 358, 386, or 414 logical pixels.
+The plot shows one display: Lissajous, Polar sample, Polar level, Mid/Side history, or Position histogram.
+
+Opening the scope creates a `ScopeEngine`, and closing it or the editor destroys it,
+which detaches the OpenGL context and stops its render thread before the component it is attached to goes away.
+On macOS the context covers the editor, whose paint leaves the plot free for the picture.
+On Windows it covers only the plot, whose native window would hide the overlays above it,
+so while the scope is open the tooltip bubble and Settings open as desktop windows.
+
+Every display refresh runs `MSControlEditor::updateScope` on the message thread:
+
+1. The tap follows the state: on while the scope is open, not paused, showing on screen, and the output is stereo.
+   A `ComponentMovementWatcher` also turns it off when the editor or an ancestor hides without another refresh.
+2. `ScopeAnalysis` reads the queued frames of the current epoch in blocks, at most one full queue.
+   A new epoch or sample rate restarts every calculation.
+   Only what the display needs runs: the gain and the sample particles, the single tier `SpatialAnalyzer`,
+   or the history, which needs the analyzer only for its frequency colours.
+3. The particles and the elapsed time go to the renderer, and the context is asked for one frame.
+   The plot repaints itself only for the moving history, which the CPU draws.
+
+A paused scope keeps its picture and requests no frames.
+A mono output dims the card and shows an empty plot.
+Without OpenGL 3.3 the plot says that the display is unavailable, while the history and every control keep working.
+
 ## Saved state and editing
 
 `EditableProcessor` saves the parameter tree, the A/B comparison state with each slot's preset provenance,
@@ -335,10 +375,12 @@ The editor scale multiplies one content component that holds every control in lo
 independently of the host's display scaling, and the window size limits follow it.
 The content is 740 to 1600 logical pixels wide, and `editorContentHeight` gives its height for the band count,
 so the resize limits fix the height and a band count change resizes the editor.
-The scale is an editor setting, outside sound snapshots, A/B, presets, and undo.
+The scale and the scope settings are editor settings, outside sound snapshots, A/B, presets, and undo.
+`scopeViewSettings` reads the scope settings, and a missing or invalid one reads as its default.
 The editor state also holds the content height, which the editor writes and never reads.
 
-Settings open in the shared `SettingsCallout` as a child of the content, so they scale and close with the editor.
+Settings open in the shared `SettingsCallout`, which scales and closes with the editor.
+It is a child of the content, or a desktop window while the scope is open on Windows.
 The panel always fits below the gear at its natural size, since the shortest content is taller than it.
 The Pan law, Phase, and Slope bind through `HistoryChoiceAttachment` there like the choices of the main editor,
 and the panel dims the Pan law for a mono output and Slope while it has no effect.
@@ -350,7 +392,8 @@ and the panel dims the Pan law for a mono output and Slope while it has no effec
   the linear-phase bands, recovery, latency, tail, and mode switches,
   the designed recovery filters against an independent long double evaluation from 44.1 kHz to 192 kHz,
   the scope tap against the output of each layout and phase mode,
-  the band sums and trims against analytical crossover responses, the editor and its context menus, the meters,
+  the band sums and trims against analytical crossover responses,
+  the editor and its context menus, the stereo scope, the meters,
   the state codecs,
   and the shared A/B, preset, and undo workflows, with RapidCheck properties for linearity, symmetry,
   and state round trips.

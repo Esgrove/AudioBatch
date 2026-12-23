@@ -97,8 +97,6 @@ constexpr float SOLID_GLOW_SHARE {0.5F};
 /// Nanoseconds in a millisecond, for the GPU timer.
 constexpr double NANOSECONDS_PER_MILLISECOND {1.0e6};
 #endif
-/// Background of the plot, as ARGB.
-constexpr juce::uint32 BACKGROUND {0xff050608};
 
 static_assert(sizeof(Particle) == sizeof(float) * PARTICLE_FLOATS);
 
@@ -113,6 +111,9 @@ const void* bufferOffset(const std::size_t bytes)
 /// Reads what the current context offers, calling only functions that exist in every OpenGL version.
 /// A context without OpenGL 3.3, such as Windows' software fallback, can leave the later entry points null,
 /// so the renderer checks their pointers before it calls any of them.
+/// The shader language version comes from OpenGL and not from `areShadersAvailable`,
+/// because a context attached to a showing component starts the render thread
+/// before `attachTo` has stored the attachment that `areShadersAvailable` reads.
 ParticleContextCapabilities readContextCapabilities(const juce::OpenGLContext& context)
 {
     const bool functionsLoaded = juce::gl::glCreateShader != nullptr && juce::gl::glGenVertexArrays != nullptr
@@ -122,7 +123,7 @@ ParticleContextCapabilities readContextCapabilities(const juce::OpenGLContext& c
     const auto version = context.getVersion();
     return {
         .desktopOpenGL = context.getAPI() == juce::OpenGLAPI::openGL,
-        .shadersAvailable = context.areShadersAvailable(),
+        .shadersAvailable = juce::OpenGLShaderProgram::getLanguageVersion() > 0.0,
         .majorVersion = version.major,
         .minorVersion = version.minor,
         .requiredFunctionsLoaded = functionsLoaded,
@@ -507,7 +508,7 @@ bool ParticleRenderer::createPrograms()
         SOLID_OUTLINE_STRENGTHS[0], SOLID_OUTLINE_STRENGTHS[1], SOLID_OUTLINE_STRENGTHS[2], SOLID_OUTLINE_STRENGTHS[3]
     );
     compositeUniforms->solidHighlight.set(SOLID_HIGHLIGHT_START, SOLID_HIGHLIGHT_END);
-    const auto background = juce::Colour(BACKGROUND);
+    const auto background = juce::Colour(PLOT_BACKGROUND);
     compositeUniforms->background.set(background.getFloatRed(), background.getFloatGreen(), background.getFloatBlue());
     juce::gl::glUseProgram(0);
     return true;

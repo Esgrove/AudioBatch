@@ -43,6 +43,7 @@ juce::ValueTree defaultEditorState()
     defaults.setProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH, nullptr);
     defaults.setProperty(EDITOR_HEIGHT_PROPERTY, editorContentHeight(static_cast<int>(MIN_BANDS)), nullptr);
     plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});
+    storeScopeDefaults(defaults);
     return defaults;
 }
 
@@ -300,6 +301,12 @@ OutputMeters MSControlProcessor::takeOutputMeters() noexcept
 plugin_shared::StereoSampleFifo& MSControlProcessor::getScopeFifo() noexcept
 {
     return scopeFifo;
+}
+
+/// Returns whether the audio thread copies the output into the scope queue.
+bool MSControlProcessor::isScopeTapEnabled() const noexcept
+{
+    return scopeTapEnabled.load(std::memory_order_acquire);
 }
 
 /// Starts or stops metering the output for an editor.

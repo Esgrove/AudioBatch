@@ -15,6 +15,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/ProcessingTests.cpp"
     "${MS_CONTROL_DIR}/tests/RecoveryTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeColourTests.cpp"
+    "${MS_CONTROL_DIR}/tests/ScopeEditorTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeHistoryTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeParticleTests.cpp"
     "${MS_CONTROL_DIR}/tests/ScopeProjectionTests.cpp"

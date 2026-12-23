@@ -1,17 +1,21 @@
 /// Declares MSControlEditor, MS Control's compact editor:
 /// a header with Settings, the history, the Listen segments, Mono, Delta, and Bypass, the A/B and preset toolbar,
 /// and cards for the input switches, the Mid and Side levels, the image, the output, the bands with their Solo buttons,
-/// and the output meters,
-/// all drawn by the CPU with JUCE graphics, with a context menu on every element.
+/// and the output meters, and beside them the optional stereo scope.
+/// The CPU draws everything but the particles of the scope, and every element has a context menu.
 
 #pragma once
 
 #include "Parameters.h"
+#include "scope/ScopeEngine.h"
+#include "scope/ScopeView.h"
 #include "SettingsPanel.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
+#include "shared/ui/DesktopOverlay.h"
+#include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PeakMeter.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -32,12 +36,14 @@ namespace esgrove::ms_control
 {
 class MSControlProcessor;
 
-/// Default width of the editor content in logical pixels.
+/// Default width of the controls in logical pixels.
 constexpr int EDITOR_DEFAULT_WIDTH {800};
-/// Smallest content width, which keeps the header and the four sliders of a band row readable.
+/// Smallest width of the controls, which keeps the header and the four sliders of a band row readable.
 constexpr int EDITOR_MIN_WIDTH {740};
-/// Largest content width in logical pixels.
+/// Largest width of the controls in logical pixels.
 constexpr int EDITOR_MAX_WIDTH {1600};
+/// Gap between the controls and the stereo scope, and between all other cards, in logical pixels.
+constexpr int SCOPE_GAP {8};
 /// Number of cards with the main controls, side by side below the toolbar: Input, Levels, Image, and Output.
 constexpr std::size_t MAIN_CARD_COUNT {4};
 /// Number of cards: the main ones, then Bands and Meters below them.
@@ -117,18 +123,21 @@ private:
 
 [[nodiscard]] juce::String widthReadoutText(float width);
 [[nodiscard]] int editorContentHeight(int bandCount);
+[[nodiscard]] int scopeCardSide(int bandCount);
 
 /// MS Control's editor.
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,
 /// independently of the host's display scaling.
 /// The content height follows the band count, so only the width resizes.
 /// The context menu router opens the menu of each element, and then Theme, Editor scale, and Settings.
-/// The scale and the content width live in the editor state.
+/// The stereo scope opens a square card on the right, which widens the editor and leaves the controls as they are.
+/// The scale, the width of the controls, and the scope settings live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the Listen controls, the band rows,
-/// the dimmed controls, and the meters.
+/// the dimmed controls, the meters, and the scope.
 /// Runs on the message thread. The processor outlives the editor.
 class MSControlEditor final :
     public juce::AudioProcessorEditor,
+    private juce::ComponentMovementWatcher,
     private juce::ValueTree::Listener,
     private plugin_shared::ThemeListener
 {
@@ -148,6 +157,8 @@ public:
     [[nodiscard]] juce::Component& getContent() noexcept;
     [[nodiscard]] plugin_shared::ContextMenuRouter& getContextMenus() noexcept;
     [[nodiscard]] plugin_shared::TooltipOverlay& getTooltips() noexcept;
+    [[nodiscard]] ScopeView& getScopeView() noexcept;
+    [[nodiscard]] plugin_shared::OptionalRef<ScopeEngine> getScopeEngine() const noexcept;
     [[nodiscard]] plugin_shared::OptionalRef<SettingsPanel> getSettingsPanel() const noexcept;
     [[nodiscard]] std::span<const juce::Rectangle<int>> getCards() const noexcept;
     [[nodiscard]] int editorScale() const noexcept;
@@ -157,6 +168,7 @@ public:
     void refresh();
     void setEditorScale(int percent);
     void updateMeters(double elapsedSeconds);
+    void updateScope(double elapsedSeconds);
 
     bool keyPressed(const juce::KeyPress& key) override;
     bool keyStateChanged(bool isKeyDown) override;
@@ -165,8 +177,11 @@ public:
 
 private:
     [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
+    [[nodiscard]] plugin_shared::OverlayPlacement overlayPlacement() const;
     [[nodiscard]] int parameterBandCount() const;
+    [[nodiscard]] int scopeWidth(int percent) const;
     [[nodiscard]] bool isPanLawAudible() const;
+    [[nodiscard]] bool isScopeRunning() const;
     [[nodiscard]] bool isSlopeAudible() const;
     void addCrossoverChoices(plugin_shared::ContextMenuBuilder& builder) const;
     void configureBands();
@@ -174,6 +189,7 @@ private:
     void configureHeader();
     void configureMainControls();
     void configureMeters();
+    void configureScope();
     void layoutBands(juce::Rectangle<int> card);
     void layoutContent();
     void layoutHeader(juce::Rectangle<int> area);
@@ -183,7 +199,9 @@ private:
     bool leaveListenDelta();
     void applyEditorState();
     void applyMeterRange();
+    void applyScopeSettings();
     void refreshFrame(double timestampSeconds);
+    void reopenSettings();
     void toggleBypass();
     void toggleDelta();
     void updateBands();
@@ -192,7 +210,13 @@ private:
     void updateHistoryButtons();
     void updateListen();
     void updatePanTooltip();
+    void updateScopeDisclosure(double elapsedSeconds);
+    void updateScopeTap();
     void updateSettingsBounds();
+
+    void componentMovedOrResized(bool wasMoved, bool wasResized) override;
+    void componentPeerChanged() override;
+    void componentVisibilityChanged() override;
 
     void valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property) override;
 
@@ -280,12 +304,25 @@ private:
     juce::Label widthCaption;
     /// Measured Side to Mid width of the output.
     juce::Label widthReadout;
-    /// The tooltip bubble of every control, a child of the content above the controls.
+    /// The stereo scope, visible while it is open.
+    ScopeView scopeView;
+    /// Opens and closes the scope from the right margin.
+    plugin_shared::DisplayDisclosure scopeDisclosure {
+        "stereo scope",
+        false,
+        plugin_shared::DisclosureDirection::right,
+    };
+    /// Analysis and drawing of the scope, or null while it is closed.
+    /// Its context is attached to the plot or to the editor, so the destructor of the editor closes it first.
+    std::unique_ptr<ScopeEngine> scopeEngine;
+    /// The scope settings the editor shows.
+    ScopeViewSettings scopeSettings;
+    /// The tooltip bubble of every control, above the controls.
     plugin_shared::TooltipOverlay tooltips;
 
     /// The open Settings, or null. Declared before its callout, which refers to it.
     std::unique_ptr<SettingsPanel> settingsPanel;
-    /// The callout that shows Settings below its button, a child of the content, or null.
+    /// The callout that shows Settings below its button, or null.
     std::unique_ptr<juce::CallOutBox> settingsCallout;
     /// Opens the context menu of each element.
     /// Declared after the controls its sections refer to, so it detaches before they are destroyed.
@@ -300,6 +337,8 @@ private:
     int panLawShown {-1};
     /// Applied editor scale in percent.
     int scalePercent {DEFAULT_EDITOR_SCALE};
+    /// Pixels of the editor width that the open scope takes, zero while it is closed.
+    int scopePixels {0};
     /// Ignores editor state changes the editor writes itself while it applies the state.
     bool applyingEditorState {false};
 

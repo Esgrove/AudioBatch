@@ -1,10 +1,12 @@
-/// Implements the parameter layout of MS Control, its band and crossover ids, and its SoundSchema.
+/// Implements the parameter layout of MS Control, its band and crossover ids, the stereo scope's editor settings,
+/// and its SoundSchema.
 
 #include "Parameters.h"
 
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/SoundSchema.h"
+#include "shared/ui/HistorySeries.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +38,49 @@ constexpr std::array<const char*, CROSSOVER_COUNT> CROSSOVER_NAMES {"Low Crossov
 constexpr float NEUTRAL_TRIM_DB {0.0F};
 /// Plain value of a band's Width trim that leaves the band unchanged.
 constexpr float NEUTRAL_BAND_WIDTH {1.0F};
+
+/// Reads a switch of an editor state. Anything but a stored true is off, including a corrupt value.
+bool switchSetting(const juce::ValueTree& editorState, const char* property)
+{
+    const auto text = editorState.getProperty(property).toString();
+    return text == "1" || text == "true";
+}
+
+/// Reads an enum of an editor state by its saved name. An unknown name selects the fallback.
+template<typename Choice, std::size_t Count>
+Choice namedSetting(
+    const juce::ValueTree& editorState,
+    const char* property,
+    const std::array<const char*, Count>& names,
+    const Choice fallback
+)
+{
+    const auto text = editorState.getProperty(property).toString();
+    for (std::size_t index = 0; index < Count; ++index) {
+        if (text == names.at(index)) {
+            return static_cast<Choice>(index);
+        }
+    }
+    return fallback;
+}
+
+/// Reads a number of an editor state that must be one of the choices. Any other value selects the fallback.
+template<std::size_t Count>
+double numberSetting(
+    const juce::ValueTree& editorState,
+    const char* property,
+    const std::array<double, Count>& choices,
+    const double fallback
+)
+{
+    const auto stored = static_cast<double>(editorState.getProperty(property, fallback));
+    for (const double choice : choices) {
+        if (juce::approximatelyEqual(choice, stored)) {
+            return choice;
+        }
+    }
+    return fallback;
+}
 
 /// Returns the id of a per-band parameter, from band1 upwards.
 juce::String bandParameterId(const std::size_t band, const char* suffix)
@@ -280,5 +325,45 @@ juce::String bandWidthParameterId(const std::size_t band)
 juce::String crossoverParameterId(const std::size_t crossover)
 {
     return "crossover" + juce::String(crossover + 1);
+}
+
+/// Reads the stereo scope settings of an editor state on the message thread.
+/// Every setting falls back to its default on its own, so one corrupt value keeps the others.
+ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState)
+{
+    const ScopeViewSettings defaults;
+    return {
+        .display = namedSetting(editorState, SCOPE_MODE_PROPERTY, SCOPE_DISPLAY_NAMES, defaults.display),
+        .rendering = namedSetting(editorState, SCOPE_RENDERING_PROPERTY, SCOPE_RENDERING_NAMES, defaults.rendering),
+        .colours = namedSetting(editorState, SCOPE_COLOURS_PROPERTY, SCOPE_COLOUR_NAMES, defaults.colours),
+        .trace = namedSetting(editorState, SCOPE_TRACE_PROPERTY, SCOPE_TRACE_NAMES, defaults.trace),
+        .gain = namedSetting(editorState, SCOPE_GAIN_PROPERTY, SCOPE_GAIN_NAMES, defaults.gain),
+        .persistenceSeconds = numberSetting(
+            editorState, SCOPE_PERSISTENCE_PROPERTY, SCOPE_PERSISTENCE_CHOICES, defaults.persistenceSeconds
+        ),
+        .historySeconds = numberSetting(
+            editorState, SCOPE_HISTORY_SECONDS_PROPERTY, plugin_shared::HISTORY_SPAN_CHOICES, defaults.historySeconds
+        ),
+        .shown = switchSetting(editorState, SHOW_STEREO_SCOPE_PROPERTY),
+        .paused = switchSetting(editorState, SCOPE_PAUSED_PROPERTY),
+        .framesPerSecondShown = switchSetting(editorState, SHOW_SCOPE_FPS_PROPERTY),
+    };
+}
+
+/// Writes the settings of a new instance's stereo scope into an editor state.
+void storeScopeDefaults(juce::ValueTree& editorState)
+{
+    const ScopeViewSettings defaults;
+    const auto nameOf = [](const auto& names, const auto choice) { return names.at(static_cast<std::size_t>(choice)); };
+    editorState.setProperty(SHOW_STEREO_SCOPE_PROPERTY, defaults.shown, nullptr);
+    editorState.setProperty(SCOPE_PAUSED_PROPERTY, defaults.paused, nullptr);
+    editorState.setProperty(SCOPE_MODE_PROPERTY, nameOf(SCOPE_DISPLAY_NAMES, defaults.display), nullptr);
+    editorState.setProperty(SCOPE_RENDERING_PROPERTY, nameOf(SCOPE_RENDERING_NAMES, defaults.rendering), nullptr);
+    editorState.setProperty(SCOPE_COLOURS_PROPERTY, nameOf(SCOPE_COLOUR_NAMES, defaults.colours), nullptr);
+    editorState.setProperty(SCOPE_TRACE_PROPERTY, nameOf(SCOPE_TRACE_NAMES, defaults.trace), nullptr);
+    editorState.setProperty(SCOPE_PERSISTENCE_PROPERTY, defaults.persistenceSeconds, nullptr);
+    editorState.setProperty(SCOPE_GAIN_PROPERTY, nameOf(SCOPE_GAIN_NAMES, defaults.gain), nullptr);
+    editorState.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, defaults.historySeconds, nullptr);
+    editorState.setProperty(SHOW_SCOPE_FPS_PROPERTY, defaults.framesPerSecondShown, nullptr);
 }
 }  // namespace esgrove::ms_control

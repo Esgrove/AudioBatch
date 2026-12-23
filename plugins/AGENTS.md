@@ -6,7 +6,7 @@ It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an
 MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
 `shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link,
-and the particle renderer that ImageControl draws with.
+and the OpenGL particle renderer of ImageControl's spectrogram and MS Control's stereo scope.
 This file governs everything under `plugins/`,
 and paths below are relative to it unless they start with `../`.
 Run the build, format, lint, and test commands below from `plugins/`.
@@ -140,9 +140,13 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/src/scope/` holds the stereo scope's choices,
   its sample projections, colours, gain, and particles, and its Mid/Side history,
-  without components or OpenGL.
+  which `ScopeAnalysis.*` runs for the shown displays, all without components or OpenGL.
+  `ScopeEngine.*` there owns the OpenGL context and the renderer while the scope is open,
+  `ScopePlot.*` paints the guides, labels, and history, `ScopeView.*` is the card with its title row,
+  and `ScopeChoices.*` describes the scope settings.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
   `MSControlEditorMenus.cpp` holds the context menu sections of its elements,
+  `MSControlEditorScope.cpp` runs the stereo scope, `MSControlEditorWindows.cpp` opens Settings,
   and `SettingsPanel.*` is the content of its Settings callout, built from the shared settings sections,
   with the Processing choices of `processingChoices()`.
   `BuildInfo.h.in` is the template of the generated header with MS Control's own version.
@@ -161,8 +165,8 @@ Every source is listed explicitly:
 and `IMAGE_CONTROL_TEST_SOURCES` in `CMakeLists.txt`,
 and `MS_CONTROL_SOURCES` and `MS_CONTROL_TEST_SOURCES` in the MS Control CMake files.
 Add a new file to the matching list.
-Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`, which only ImageControl compiles,
-so MS Control does not link the module.
+Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`,
+which both plugins and `ImageControlRenderBenchmark` compile.
 Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
 shared headers by their path relative to this directory, such as `#include "shared/ui/ControlSlider.h"`,
 and test helpers by their path relative to the plugin directory, such as `#include "tests/TestSignals.h"`.
@@ -305,13 +309,18 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Do not declare the result of `std::ranges::find` with `auto*`, even when macOS clang-tidy suggests it.
   Prefer `std::ranges::contains` when only membership matters.
 - Review lint autofixes for assumptions about iterator representation, pointer constness, and platform APIs.
-- The editor needs OpenGL 3.3. macOS uses half-float accumulation textures and Windows full-float textures.
+- ImageControl's editor and MS Control's open stereo scope need OpenGL 3.3. macOS uses half-float accumulation textures
+  and Windows full-float textures.
   Audio processing and controls must keep working when the renderer is unavailable.
-- On Windows the OpenGL context covers only the spectrogram view, so the other components get sharp Direct2D text.
+- On Windows the OpenGL context covers only the spectrogram view or the plot of the scope,
+  so the other components get sharp Direct2D text.
   Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
   Place a new overlay
-  that can reach over the spectrogram with `OVERLAY_PLACEMENT` from `shared/ui/DesktopOverlay.h`,
-  or make it a child of the spectrogram view.
+  that can reach over the spectrogram or the plot with `OVERLAY_PLACEMENT` from `shared/ui/DesktopOverlay.h`,
+  or make it a child of that view.
+  MS Control uses that placement only while its scope is open, through `MSControlEditor::overlayPlacement`.
+- MS Control creates the scope's context when the scope opens and destroys it when the scope closes,
+  so a closed scope has no context, no render thread, and no audio copy.
 - If only macOS validation is possible, state that limit rather than claiming both platforms were verified.
 
 ## Code Style
@@ -522,7 +531,7 @@ It requires both installed formats, so it is not a routine check.
   Both take comma-separated lists and write every combination, by default `medium` at `100`.
   Add a scene to the plugin's `tests/TestMain.cpp` when a new layout needs a picture.
   The pictures are a tool, not a test, so write them outside the repository and never compare them in a test.
-  The OpenGL spectrogram is not captured, so its area stays empty.
+  The OpenGL spectrogram and the particles of the stereo scope are not captured, so their areas stay empty.
 - Add tests for new DSP behaviour, parameters, state formats, and host lifecycle contracts.
   A new parameter needs tests of its host index, its default for older states,
   and its automation in real-time and offline processing.
