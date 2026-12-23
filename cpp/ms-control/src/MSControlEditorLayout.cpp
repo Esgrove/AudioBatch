@@ -85,7 +85,8 @@ constexpr int METER_ROW_HEIGHT {14};
 constexpr int METER_ROW_GAP {2};
 /// Height of the numbered scale below the peak meters.
 constexpr int SCALE_HEIGHT {14};
-/// Smallest height of the controls of the Meters card, which the correlation meter fills.
+/// Smallest height of the controls of the Meters card.
+/// The correlation meter keeps it in a higher card, so its axis labels stay at its line.
 constexpr int METERS_HEIGHT {48};
 /// Gap between the peak meters, the correlation meter, and the measured width.
 constexpr int METER_SECTION_GAP {24};
@@ -117,9 +118,10 @@ constexpr int CARDS_MIN_HEIGHT {MAIN_CARD_HEIGHT + BANDS_CARD_HEIGHT + METERS_CA
 /// Largest height that the main cards gain in a higher editor, and their share of its extra height.
 constexpr int MAIN_CARD_GROWTH {60};
 constexpr float MAIN_CARD_GROWTH_SHARE {0.3F};
-/// Largest height that the Meters card gains in a higher editor, and its share of its extra height.
+/// Largest height that the Meters card gains in a higher editor, and its share of its extra height,
+/// which makes only the peak meters a little higher.
 /// The Bands card takes the rest.
-constexpr int METERS_CARD_GROWTH {48};
+constexpr int METERS_CARD_GROWTH {12};
 constexpr float METERS_CARD_GROWTH_SHARE {0.2F};
 /// Smallest width of the cards beside the scope, which keeps the four sliders of a band row readable.
 constexpr int CARDS_MIN_WIDTH {640};
@@ -431,7 +433,7 @@ void MSControlEditor::layoutMainCards(juce::Rectangle<int> area, const std::span
 /// then the correlation meter, and the measured width, whose caption and value end at the edge of the card.
 /// The correlation meter takes its share of the width up to its largest width,
 /// so the peak meters, whose scale gains resolution with width, take most of the card and all of a wide one.
-/// A higher card has higher meters.
+/// A higher card has higher peak meters.
 void MSControlEditor::layoutMeters(const juce::Rectangle<int> card)
 {
     auto area = card.reduced(CARD_PADDING);
@@ -454,7 +456,7 @@ void MSControlEditor::layoutMeters(const juce::Rectangle<int> card)
     const auto levels = sideMeter.levelBounds().toNearestInt() + sideMeter.getPosition();
     meterScale.setBoundsAroundLevels({levels.getX(), peaks.getY(), levels.getWidth(), SCALE_HEIGHT});
     area.removeFromLeft(METER_SECTION_GAP);
-    correlationMeter.setBounds(area);
+    correlationMeter.setBounds(area.withSizeKeepingCentre(area.getWidth(), METERS_HEIGHT));
 }
 
 /// Shows or hides every control of the Input, Levels, Image, Output, and Bands cards.

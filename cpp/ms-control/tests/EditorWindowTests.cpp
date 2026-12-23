@@ -188,4 +188,21 @@ TEST(EditorWindow, ToolbarJoinsAWideHeader)
         EXPECT_EQ(editor.getCards().back().getBottom(), EDITOR_MIN_HEIGHT - editor.getCards().front().getX());
     }
 }
+
+/// A higher window hardly grows the Meters card,
+/// and the correlation meter keeps its height, so its axis labels stay at its line.
+TEST(EditorWindow, MetersStayCompactInAHighWindow)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    const auto* correlation = control<juce::Component>(editor, "correlation-meter");
+    ASSERT_NE(correlation, nullptr);
+    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
+    const int meterHeight = correlation->getHeight();
+    const int cardHeight = editor.getCards().back().getHeight();
+    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MAX_HEIGHT);
+    EXPECT_EQ(correlation->getHeight(), meterHeight);
+    EXPECT_LE(editor.getCards().back().getHeight(), cardHeight + 12);
+    EXPECT_NEAR(correlation->getBounds().getCentreY(), editor.getCards().back().getCentreY(), 1);
+}
 }  // namespace esgrove::ms_control::test
