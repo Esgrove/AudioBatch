@@ -1,8 +1,11 @@
-/// ImageControlParity hosts the two explicit build-tree VST3 bundles without editors or audio hardware.
+/// ImageControlParity hosts two explicit build-tree VST3 bundles without editors or audio hardware:
+/// the C++ and the Rust plugin of ImageControl or of MS Control, which the names of the loaded plugins select.
 /// Independent delayed-input and analytical expectations complement absolute full-scale null residual limits.
 /// Neither implementation supplies expected PCM. DSP mismatches and unsupported common-domain values fail.
-/// A baseline run instead compares two builds of the Rust plugin and requires bit-identical output,
+/// A baseline run instead compares two builds of the same plugin and requires bit-identical output,
 /// which shows that a refactoring changed nothing.
+/// A self run compares one bundle with itself, which checks the workloads against a single implementation,
+/// and requires the comparison to notice a slightly detuned second render.
 /// Recover is compared across the shared 0..200% domain, including its upper endpoint and automation ramps.
 
 #include "tests/PluginParityScenarios.h"
@@ -47,23 +50,57 @@ constexpr int PARTITION_FRAMES {256};
 /// Silence after the input for the recovery filters of minimum-phase mode, whose slowest pole is above 5 Hz.
 /// It decays by more than 130 dB in this time, below the drain limit from any input here.
 constexpr double RECOVERY_RINGING_SECONDS {0.5};
+/// Sample rate that the kernel sizes are specified for, and the rate of a quick run.
+constexpr double REFERENCE_RATE {48'000.0};
 /// Length of every control glide of both plugins.
 constexpr double GLIDE_SECONDS {0.02};
+/// Output gain change of the detuned render in a self run, the smallest step of the parameter.
+constexpr double DETUNE_DECIBELS {0.01};
+/// Lowest output peak that the detuned render has to change by more than the residual limit.
+constexpr double DETUNE_AUDIBLE_PEAK {0.02};
+/// Frames of the test signal before the silence that captures the tail.
+constexpr int INPUT_FRAMES {20'483};
+/// Largest block that the host announces when it prepares a plugin.
+constexpr int MAX_BLOCK_FRAMES {512};
 /// Deterministic broadband sequence identity, with independent state for each channel.
 constexpr std::uint32_t NOISE_SEED {0x243f6a88U};
 
+/// What the two compared bundles are to each other:
+/// the C++ and the Rust implementation, two builds of one implementation, or the same bundle twice.
+enum class Comparison : std::uint8_t { implementations, builds, self };
+
 /// Command-line paths are explicit. No installed plugin search or application storage is used.
 struct Options {
-    /// The C++ bundle, or the earlier Rust build in a baseline run.
+    /// The C++ bundle, the earlier build in a baseline run, or the only bundle in a self run.
     juce::File reference;
-    /// The Rust bundle under test.
-    juce::File rust;
+    /// The Rust bundle under test, or the only bundle in a self run.
+    juce::File candidate;
     /// Optional JSON report path.
     juce::File report;
+    /// What the bundles are to each other. Anything but two implementations must produce identical bits.
+    Comparison comparison {Comparison::implementations};
     /// Runs one sample rate with two block patterns.
     bool quick {false};
-    /// Whether both bundles are Rust builds, which must then produce identical bits.
-    bool baseline {false};
+};
+/// The only effect of one bundle, and whether it names its parameters like the Rust implementation.
+struct Plugin {
+    juce::PluginDescription description;
+    bool rust {false};
+};
+/// Everything that every case of a run shares.
+struct Session {
+    std::unique_ptr<juce::AudioPluginFormatManager> formats {std::make_unique<juce::AudioPluginFormatManager>()};
+    Product product;
+    Plugin reference;
+    Plugin candidate;
+    Comparison comparison {Comparison::implementations};
+};
+/// The host conditions of a case: the buses, the sequence of block sizes with its index, and the sample rate.
+struct Workload {
+    BusLayout layout;
+    std::vector<int> blocks;
+    double rate {REFERENCE_RATE};
+    int pattern {0};
 };
 /// Statistics retain absolute error for silence and near-zero Delta, where ratios are undefined.
 struct Metrics {
@@ -152,6 +189,14 @@ juce::File checkedBundle(const juce::File& bundle)
     return juceFile(path);
 }
 
+/// Selects the first bundle and what it is compared with, which only one option may do.
+void selectReference(Options& options, const juce::String& path, const Comparison comparison)
+{
+    require(options.reference == juce::File {}, "Give one of --cpp, --baseline, and --self once");
+    options.reference = juce::File(path);
+    options.comparison = comparison;
+}
+
 /// Resolves the explicit paths only after --help has been handled, never scanning standard plugin locations.
 Options parseOptions(const std::span<char*> arguments)
 {
@@ -166,14 +211,13 @@ Options parseOptions(const std::span<char*> arguments)
         const juce::String path(arguments[++index]);
         require(juce::File::isAbsolutePath(path), "Plugin and report paths must be absolute");
         if (argument == "--cpp" || argument == "-C" || argument == "-c") {
-            require(result.reference == juce::File {}, "Give either --cpp or --baseline once");
-            result.reference = juce::File(path);
+            selectReference(result, path, Comparison::implementations);
         } else if (argument == "--baseline" || argument == "-b") {
-            require(result.reference == juce::File {}, "Give either --cpp or --baseline once");
-            result.reference = juce::File(path);
-            result.baseline = true;
+            selectReference(result, path, Comparison::builds);
+        } else if (argument == "--self" || argument == "-s") {
+            selectReference(result, path, Comparison::self);
         } else if (argument == "--rust" || argument == "-r") {
-            result.rust = juce::File(path);
+            result.candidate = juce::File(path);
         } else if (argument == "--report" || argument == "-o") {
             result.report = juce::File(path);
         } else {
@@ -181,29 +225,71 @@ Options parseOptions(const std::span<char*> arguments)
         }
     }
     result.reference = checkedBundle(result.reference);
-    result.rust = checkedBundle(result.rust);
-    require(result.reference != result.rust, "The two plugin bundle paths must differ");
+    if (result.comparison == Comparison::self) {
+        require(result.candidate == juce::File {}, "A self run takes no second bundle");
+        result.candidate = result.reference;
+        return result;
+    }
+    result.candidate = checkedBundle(result.candidate);
+    require(result.reference != result.candidate, "The two plugin bundle paths must differ");
     return result;
 }
 
-/// Loads only the named effect from one exact bundle through JUCE's actual VST3 format manager.
-std::unique_ptr<juce::AudioPluginInstance> load(
-    juce::AudioPluginFormatManager const& formats,
-    const juce::File& bundle,
-    const bool rust,
-    const double rate
-)
+/// Reads the only effect of one exact bundle through JUCE's actual VST3 format manager.
+juce::PluginDescription describe(const juce::AudioPluginFormatManager& formats, const juce::File& bundle)
 {
     juce::OwnedArray<juce::PluginDescription> descriptions;
     require(formats.getNumFormats() == 1, "Only VST3 may be registered");
     formats.getFormat(0)->findAllTypesForFile(descriptions, bundle.getFullPathName());
     require(descriptions.size() == 1, "Expected exactly one effect in the explicit bundle");
-    require(descriptions[0]->name == (rust ? "ImageControl RS" : "ImageControl"), "Unexpected plugin identity");
+    return *descriptions[0];
+}
+
+/// Registers VST3, and selects the product and both effects by the names of the loaded plugins.
+/// Two implementations must be the C++ and the Rust plugin of one product, and two builds the same plugin.
+Session openSession(const Options& options)
+{
+    Session session;
+    session.comparison = options.comparison;
+    session.formats->addFormat(std::make_unique<juce::VST3PluginFormat>());
+    session.reference.description = describe(*session.formats, options.reference);
+    session.candidate.description = describe(*session.formats, options.candidate);
+    const auto referenceName = session.reference.description.name.toStdString();
+    const auto candidateName = session.candidate.description.name.toStdString();
+    for (const auto& product : {imageControlProduct(), msControlProduct()}) {
+        if (referenceName == product.cppName || referenceName == product.rustName) {
+            session.product = product;
+        }
+    }
+    const auto& product = session.product;
+    require(!product.scenarios.empty(), fmt::format("Unknown plugin {}", referenceName));
+    session.reference.rust = referenceName == product.rustName;
+    session.candidate.rust = candidateName == product.rustName;
+    if (options.comparison == Comparison::implementations) {
+        require(
+            referenceName == product.cppName && candidateName == product.rustName,
+            fmt::format(
+                "Expected the C++ and the Rust plugin of one product, not {} and {}", referenceName, candidateName
+            )
+        );
+    } else {
+        require(referenceName == candidateName, fmt::format("{} is no build of {}", candidateName, referenceName));
+    }
+    return session;
+}
+
+/// Creates an independent instance of one effect.
+std::unique_ptr<juce::AudioPluginInstance> load(
+    const juce::AudioPluginFormatManager& formats,
+    const Plugin& plugin,
+    const double rate
+)
+{
     juce::String error;
-    auto instance = formats.createPluginInstance(*descriptions[0], rate, 512, error);
+    auto instance = formats.createPluginInstance(plugin.description, rate, MAX_BLOCK_FRAMES, error);
     require(
         instance != nullptr,
-        fmt::format("Cannot load {}: {}", bundle.getFullPathName().toStdString(), error.toStdString())
+        fmt::format("Cannot load {}: {}", plugin.description.fileOrIdentifier.toStdString(), error.toStdString())
     );
     return instance;
 }
@@ -325,7 +411,7 @@ void apply(
 int halfLength(const double rate)
 {
     int result = 4096;
-    double reference = 48'000.0;
+    double reference = REFERENCE_RATE;
     while (rate > reference) {
         result *= 2;
         reference *= 2.0;
@@ -351,25 +437,33 @@ int eventFrame(const Event& event, const double rate)
     return event.frame + (event.afterGlide ? static_cast<int>(std::lround(rate * GLIDE_SECONDS)) : 0);
 }
 
-/// Returns the phase mode that a list of settings selects, or the current one when they leave Phase alone.
-double selectedPhase(const std::vector<Setting>& settings, const double current)
+/// Returns the value that a list of settings leaves a parameter at, or the current one when they leave it alone.
+double selectedValue(const std::vector<Setting>& settings, const int parameter, const double current)
 {
     double result = current;
     for (const auto& setting : settings) {
-        if (setting.parameter == PHASE_PARAMETER) {
+        if (setting.parameter == parameter) {
             result = setting.value;
         }
     }
     return result;
 }
 
+/// Returns the value of a parameter before the first event of a scenario.
+double initialValue(const Product& product, const Scenario& scenario, const int parameter)
+{
+    return selectedValue(
+        scenario.settings, parameter, product.parameters.at(static_cast<std::size_t>(parameter)).neutral
+    );
+}
+
 /// Counts the frames that hold the whole response to an input and two partitions of verified drain.
 /// The bound comes from the filter designs, so it cannot shrink when a plugin under-reports its tail.
-int renderedFrames(const Scenario& scenario, const int inputFrames, const double rate)
+int renderedFrames(const Product& product, const Scenario& scenario, const int inputFrames, const double rate)
 {
-    double phase = selectedPhase(scenario.settings, LINEAR_PHASE);
+    double phase = initialValue(product, scenario, product.phaseParameter);
     for (const auto& event : scenario.events) {
-        phase = selectedPhase(event.settings, phase);
+        phase = selectedValue(event.settings, product.phaseParameter, phase);
     }
     const int ringing = isMinimumPhase(phase) ? static_cast<int>(std::ceil(rate * RECOVERY_RINGING_SECONDS)) : 0;
     return inputFrames + phaseLatency(LINEAR_PHASE, rate) + halfLength(rate) + ringing + 2 * PARTITION_FRAMES;
@@ -470,31 +564,35 @@ std::string checksum(const juce::AudioBuffer<float>& audio)
 /// The reported latency must follow the Phase parameter after the settling,
 /// after every change, and in a new preparation.
 Render render(
-    juce::AudioPluginInstance& instance,
-    const ParameterMap& parameters,
-    const std::vector<ParameterSpec>& specs,
+    const Session& session,
+    const Plugin& plugin,
     const Scenario& scenario,
-    const juce::AudioBuffer<float>& input,
-    const double rate,
-    const std::vector<int>& blocks
+    const Workload& workload,
+    const juce::AudioBuffer<float>& input
 )
 {
     Render result;
+    const auto& product = session.product;
+    const auto& specs = product.parameters;
+    const auto& blocks = workload.blocks;
+    const double rate = workload.rate;
     require(
         scenario.events.empty() || eventFrame(scenario.events.back(), rate) < input.getNumSamples(),
         "Automation must stop before the independent input endpoint"
     );
+    const auto instancePointer = load(*session.formats, plugin, rate);
+    auto& instance = *instancePointer;
+    const auto parameters = mapParameters(instance, specs, plugin.rust);
     instance.releaseResources();
-    const auto channels = input.getNumChannels();
-    if (channels != 1 && channels != 2) {
-        throw std::runtime_error("Parity rendering requires mono or stereo input");
-    }
+    const int inputs = workload.layout.inputs;
+    const int outputs = workload.layout.outputs;
+    const int channels = std::max(inputs, outputs);
     auto layout = instance.getBusesLayout();
-    layout.inputBuses.set(0, juce::AudioChannelSet::canonicalChannelSet(channels));
-    layout.outputBuses.set(0, juce::AudioChannelSet::canonicalChannelSet(channels));
-    require(instance.setBusesLayout(layout), "Plugin rejected matching mono/stereo buses");
+    layout.inputBuses.set(0, juce::AudioChannelSet::canonicalChannelSet(inputs));
+    layout.outputBuses.set(0, juce::AudioChannelSet::canonicalChannelSet(outputs));
+    require(instance.setBusesLayout(layout), "Plugin rejected the bus layout");
     instance.setNonRealtime(true);
-    instance.prepareToPlay(rate, 512);
+    instance.prepareToPlay(rate, MAX_BLOCK_FRAMES);
     for (std::size_t index = 0; index < specs.size(); ++index) {
         apply({.parameter = static_cast<int>(index), .value = specs[index].neutral}, parameters, specs, result, -1);
     }
@@ -502,13 +600,13 @@ Render render(
         apply(setting, parameters, specs, result, -1);
     }
     juce::MidiBuffer midi;
-    juce::AudioBuffer<float> buffer(channels, 512);
+    juce::AudioBuffer<float> buffer(channels, MAX_BLOCK_FRAMES);
     // Text edits travel through VST3 parameter queues on process(), not prepare().
     // Warm zeros settle all 20 ms ramps and synchronous crossover replacements before recording the entire response.
-    double phase = selectedPhase(scenario.settings, specs.at(PHASE_PARAMETER).neutral);
+    double phase = initialValue(product, scenario, product.phaseParameter);
     result.warmup = 2 * phaseLatency(LINEAR_PHASE, rate) + static_cast<int>(std::ceil(rate * 0.025));
-    for (int offset = 0; offset < result.warmup; offset += 512) {
-        buffer.setSize(channels, std::min(512, result.warmup - offset), false, false, true);
+    for (int offset = 0; offset < result.warmup; offset += MAX_BLOCK_FRAMES) {
+        buffer.setSize(channels, std::min(MAX_BLOCK_FRAMES, result.warmup - offset), false, false, true);
         buffer.clear();
         instance.processBlock(buffer, midi);
     }
@@ -519,8 +617,8 @@ Render render(
     if (!std::isfinite(result.tail) || std::abs(result.tail * rate - expectedTail) > 1.0) {
         result.errors.add("Tail report differs from independent FIR support");
     }
-    const int total = renderedFrames(scenario, input.getNumSamples(), rate);
-    result.audio.setSize(channels, total);
+    const int total = renderedFrames(product, scenario, input.getNumSamples(), rate);
+    result.audio.setSize(outputs, total);
     std::size_t blockIndex = 0;
     std::size_t eventIndex = 0;
     for (int offset = 0; offset < total;) {
@@ -528,7 +626,7 @@ Render render(
             for (const auto& setting : scenario.events[eventIndex].settings) {
                 apply(setting, parameters, specs, result, offset);
             }
-            phase = selectedPhase(scenario.events[eventIndex].settings, phase);
+            phase = selectedValue(scenario.events[eventIndex].settings, product.phaseParameter, phase);
             ++eventIndex;
         }
         int count = std::min(blocks[blockIndex++ % blocks.size()], total - offset);
@@ -540,20 +638,20 @@ Render render(
         buffer.clear();
         const int available = std::min(count, input.getNumSamples() - offset);
         if (available > 0) {
-            for (int channel = 0; channel < channels; ++channel) {
+            for (int channel = 0; channel < inputs; ++channel) {
                 buffer.copyFrom(channel, 0, input, channel, offset, available);
             }
         }
         midi.clear();
         instance.processBlock(buffer, midi);
         checkLatency(instance, phaseLatency(phase, rate), offset, result);
-        for (int channel = 0; channel < channels; ++channel) {
+        for (int channel = 0; channel < outputs; ++channel) {
             result.audio.copyFrom(channel, offset, buffer, channel, 0, count);
         }
         offset += count;
     }
     instance.releaseResources();
-    instance.prepareToPlay(rate, 512);
+    instance.prepareToPlay(rate, MAX_BLOCK_FRAMES);
     checkLatency(instance, phaseLatency(phase, rate), total, result);
     instance.releaseResources();
     return result;
@@ -574,6 +672,7 @@ double expectedSample(
         case Oracle::delayed:
             return source;
         case Oracle::silence:
+        case Oracle::null:
             return 0.0;
         case Oracle::gain:
             return source * std::pow(10.0, -6.0 / 20.0);
@@ -587,33 +686,41 @@ double expectedSample(
                 return source;
             }
             return channel == 1 ? left + right : 0.0;
+        case Oracle::balanceLeft:
+            return channels == 1 || channel == 0 ? source : 0.0;
+        case Oracle::balanceRight:
+            return channels == 1 || channel == 1 ? source : 0.0;
         case Oracle::mono:
             return (left + right) * 0.5;
+        case Oracle::side:
+            return (left - right) * 0.5;
+        case Oracle::swapped:
+            return channel == 0 ? right : left;
+        case Oracle::inverted:
+            return -source;
     }
     throw std::runtime_error("Unknown independent oracle");
 }
 
 /// Builds full-stream expected PCM from source samples and analytical fullband laws, not filtered plugin output.
+/// A mono input feeds every output channel.
 juce::AudioBuffer<float> expected(
     const juce::AudioBuffer<float>& input,
+    const int channels,
     const int total,
     const int latency,
     const Oracle oracle
 )
 {
-    const auto channels = input.getNumChannels();
-    if ((channels != 1 && channels != 2) || total <= 0) {
-        throw std::runtime_error("Independent oracle requires positive mono/stereo dimensions");
-    }
     juce::AudioBuffer<float> result(channels, total);
     result.clear();
+    const int lastInput = input.getNumChannels() - 1;
     for (int frame = 0; frame < input.getNumSamples(); ++frame) {
         const auto left = static_cast<double>(input.getSample(0, frame));
-        const auto right = static_cast<double>(input.getSample(input.getNumChannels() - 1, frame));
-        for (int channel = 0; channel < input.getNumChannels(); ++channel) {
-            const auto value = expectedSample(
-                static_cast<double>(input.getSample(channel, frame)), left, right, channel, channels, oracle
-            );
+        const auto right = static_cast<double>(input.getSample(lastInput, frame));
+        for (int channel = 0; channel < channels; ++channel) {
+            const auto source = static_cast<double>(input.getSample(std::min(channel, lastInput), frame));
+            const auto value = expectedSample(source, left, right, channel, channels, oracle);
             result.setSample(channel, frame + latency, static_cast<float>(value));
         }
     }
@@ -749,18 +856,17 @@ bool checkIndependent(
     const juce::AudioBuffer<float>& input,
     const Render& first,
     const Render& second,
-    const Scenario& scenario,
-    const double rate
+    const Oracle oracle,
+    const int latency
 )
 {
-    if (scenario.oracle == Oracle::none) {
+    if (oracle == Oracle::none) {
         return true;
     }
-    const double phase = selectedPhase(scenario.settings, LINEAR_PHASE);
-    const auto reference = expected(input, first.audio.getNumSamples(), phaseLatency(phase, rate), scenario.oracle);
+    const auto reference = expected(input, first.audio.getNumChannels(), first.audio.getNumSamples(), latency, oracle);
     const auto cppExpected = compare(first.audio, reference);
     const auto rustExpected = compare(second.audio, reference);
-    const bool exact = scenario.oracle == Oracle::delayed || scenario.oracle == Oracle::silence;
+    const bool exact = oracle == Oracle::delayed || oracle == Oracle::silence || oracle == Oracle::swapped;
     details.setProperty("expected_checksum_fnv1a64_le", juce::String(checksum(reference)));
     details.setProperty("cpp_independent", metricJson(cppExpected));
     details.setProperty("rust_independent", metricJson(rustExpected));
@@ -768,47 +874,83 @@ bool checkIndependent(
     return passes(cppExpected, exact) && passes(rustExpected, exact);
 }
 
-/// Executes an isolated workload and records exceptions as failed cases rather than aborting remaining coverage.
-juce::var runCase(
-    juce::AudioPluginFormatManager const& formats,
-    const Options& options,
-    const std::vector<ParameterSpec>& specs,
+/// Lowers every output gain of a scenario by the smallest step of the parameter.
+Scenario detuned(Scenario scenario, const Product& product)
+{
+    const int parameter = product.outputGainParameter;
+    // The gain needs an explicit value to lower, which the settings of the scenario may replace.
+    const double neutral = product.parameters.at(static_cast<std::size_t>(parameter)).neutral;
+    scenario.settings.insert(scenario.settings.begin(), {.parameter = parameter, .value = neutral});
+    const auto lower = [parameter](std::vector<Setting>& settings) {
+        for (auto& setting : settings) {
+            if (setting.parameter == parameter) {
+                setting.value -= DETUNE_DECIBELS;
+            }
+        }
+    };
+    lower(scenario.settings);
+    for (auto& event : scenario.events) {
+        lower(event.settings);
+    }
+    return scenario;
+}
+
+/// Proves on a whole render that the comparison notices a deliberate difference.
+/// Bypassed and almost silent outputs carry no output gain, so nothing is required of them.
+bool checkDetuned(
+    juce::DynamicObject& details,
+    const Session& session,
     const Scenario& scenario,
-    const double rate,
-    const int channels,
-    const std::vector<int>& blocks,
-    const int pattern
+    const Workload& workload,
+    const juce::AudioBuffer<float>& input,
+    const Render& tuned
 )
 {
-    const auto identity = fmt::format("{}/{}/{}/{}", scenario.name, rate, channels, pattern);
+    const auto& product = session.product;
+    const auto changed = render(session, session.candidate, detuned(scenario, product), workload, input);
+    const auto residual = compare(tuned.audio, changed.audio);
+    const bool audible = initialValue(product, scenario, product.bypassParameter) < 0.5
+        && static_cast<double>(tuned.audio.getMagnitude(0, tuned.audio.getNumSamples())) >= DETUNE_AUDIBLE_PEAK;
+    details.setProperty("detuned_residual", metricJson(residual));
+    details.setProperty("detuned_must_fail", audible);
+    return changed.errors.isEmpty() && (!audible || !passes(residual));
+}
+
+/// Executes an isolated workload and records exceptions as failed cases rather than aborting remaining coverage.
+juce::var runCase(const Session& session, const Scenario& scenario, const Workload& workload)
+{
+    const auto& product = session.product;
+    const auto& layout = workload.layout;
+    const auto identity
+        = fmt::format("{}/{}/{}to{}/{}", scenario.name, workload.rate, layout.inputs, layout.outputs, workload.pattern);
     const auto entry = object({
         {"identity", juce::String(identity)},
         {"scenario", juce::String(scenario.name)},
-        {"sample_rate", rate},
-        {"channels", channels},
-        {"block_pattern_index", pattern},
+        {"sample_rate", workload.rate},
+        {"input_channels", layout.inputs},
+        {"output_channels", layout.outputs},
+        {"block_pattern_index", workload.pattern},
         {"exceptions", juce::Array<juce::var> {}},
     });
     auto& details = *entry.getDynamicObject();
     juce::Array<juce::var> blockPattern;
-    for (const auto block : blocks) {
+    for (const auto block : workload.blocks) {
         blockPattern.add(block);
     }
     details.setProperty("block_frames", blockPattern);
     try {
-        const auto reference = load(formats, options.reference, options.baseline, rate);
-        const auto rust = load(formats, options.rust, true, rate);
-        const auto referenceParameters = mapParameters(*reference, specs, options.baseline);
-        const auto rustParameters = mapParameters(*rust, specs, true);
-        constexpr int inputFrames = 20'483;
-        const auto input = makeInput(channels, inputFrames, rate, scenario.signal);
-        const auto first = render(*reference, referenceParameters, specs, scenario, input, rate, blocks);
-        const auto second = render(*rust, rustParameters, specs, scenario, input, rate, blocks);
+        const auto input = makeInput(layout.inputs, INPUT_FRAMES, workload.rate, scenario.signal);
+        const auto first = render(session, session.reference, scenario, workload, input);
+        const auto second = render(session, session.candidate, scenario, workload, input);
         const auto residual = compare(first.audio, second.audio);
-        const bool independent = checkIndependent(details, input, first, second, scenario, rate);
-        const bool passed = passes(residual, options.baseline) && first.errors.isEmpty() && second.errors.isEmpty()
-            && independent && drainPasses(measureDrain(first.audio)) && drainPasses(measureDrain(second.audio));
-        details.setProperty("input_frames", inputFrames);
+        const int latency = phaseLatency(initialValue(product, scenario, product.phaseParameter), workload.rate);
+        const bool independent = checkIndependent(details, input, first, second, scenario.oracle, latency);
+        const bool detected = session.comparison != Comparison::self
+            || checkDetuned(details, session, scenario, workload, input, first);
+        const bool passed = passes(residual, session.comparison != Comparison::implementations)
+            && first.errors.isEmpty() && second.errors.isEmpty() && independent && detected
+            && drainPasses(measureDrain(first.audio)) && drainPasses(measureDrain(second.audio));
+        details.setProperty("input_frames", INPUT_FRAMES);
         details.setProperty("rendered_frames", first.audio.getNumSamples());
         details.setProperty("independent_drain_start_frame", first.audio.getNumSamples() - 2 * PARTITION_FRAMES);
         details.setProperty("independent_drain_frames", 2 * PARTITION_FRAMES);
@@ -834,56 +976,51 @@ juce::var runCase(
     return entry;
 }
 
-/// Exercises every scenario, or those of every pattern, for one rate, layout, and host-block pattern.
-void runPattern(
-    const juce::AudioPluginFormatManager& formats,
-    const Options& options,
-    const std::vector<ParameterSpec>& specs,
-    const std::vector<Scenario>& cases,
-    const double rate,
-    const int channels,
-    const std::vector<int>& blocks,
-    const int pattern,
-    const bool extended,
-    juce::Array<juce::var>& results
-)
+/// Describes the acceptance rule of a run for its last line.
+std::string_view acceptanceRule(const Comparison comparison)
 {
-    for (const auto& scenario : cases) {
-        if (extended || scenario.everyPattern) {
-            results.add(runCase(formats, options, specs, scenario, rate, channels, blocks, pattern));
-        }
+    switch (comparison) {
+        case Comparison::implementations:
+            return "Absolute limits: max 1e-5 FS (-100 dBFS), RMS 1e-6 FS (-120 dBFS).";
+        case Comparison::builds:
+            return "Both builds must produce identical bits.";
+        case Comparison::self:
+            return "Both instances must produce identical bits, and a detuned one must exceed the absolute limits.";
     }
+    throw std::runtime_error("Unknown comparison");
 }
 
 /// Exercises the common block/rate/layout matrix, then extended cases with a bounded irregular host workload.
 int run(const Options& options)
 {
     verifyDrainGate();
-    juce::AudioPluginFormatManager formats;
-    formats.addFormat(std::make_unique<juce::VST3PluginFormat>());
-    const auto specs = parameterSpecs();
-    const auto cases = scenarios();
-    const std::vector<double> rates = options.quick ? std::vector<double> {48'000.0}
+    const auto session = openSession(options);
+    // Every case creates its own instances. These idle ones only keep both modules loaded between the cases,
+    // because loading a module takes longer than most renders.
+    const auto idleReference = load(*session.formats, session.reference, REFERENCE_RATE);
+    const auto idleCandidate = load(*session.formats, session.candidate, REFERENCE_RATE);
+    const auto& product = session.product;
+    const std::vector<double> rates = options.quick ? std::vector<double> {REFERENCE_RATE}
                                                     : std::vector<double> {44'100.0, 48'000.0, 96'000.0, 192'000.0};
     const std::vector<std::vector<int>> patterns = options.quick
         ? std::vector<std::vector<int>> {{256}, {17, 511, 1, 73, 256}}
         : std::vector<std::vector<int>> {{32}, {256}, {512}, {17, 511, 1, 73, 256}};
     juce::Array<juce::var> results;
     for (const double rate : rates) {
-        for (const int channels : {1, 2}) {
+        for (const auto& layout : product.layouts) {
             for (std::size_t pattern = 0; pattern < patterns.size(); ++pattern) {
-                runPattern(
-                    formats,
-                    options,
-                    specs,
-                    cases,
-                    rate,
-                    channels,
-                    patterns[pattern],
-                    static_cast<int>(pattern),
-                    pattern + 1 == patterns.size(),
-                    results
-                );
+                const Workload workload {
+                    .layout = layout,
+                    .blocks = patterns[pattern],
+                    .rate = rate,
+                    .pattern = static_cast<int>(pattern),
+                };
+                const bool extended = pattern + 1 == patterns.size();
+                for (const auto& scenario : product.scenarios) {
+                    if (extended || scenario.everyPattern) {
+                        results.add(runCase(session, scenario, workload));
+                    }
+                }
             }
         }
     }
@@ -893,9 +1030,11 @@ int run(const Options& options)
     const auto report = object({
         {"schema_version", 1},
         {"cpp_bundle", options.reference.getFullPathName()},
-        {"rust_bundle", options.rust.getFullPathName()},
+        {"rust_bundle", options.candidate.getFullPathName()},
+        {"product", juce::String(product.cppName)},
         {"quick", options.quick},
-        {"baseline", options.baseline},
+        {"baseline", options.comparison == Comparison::builds},
+        {"self", options.comparison == Comparison::self},
         {"max_residual_fs_limit", MAX_RESIDUAL_FS},
         {"rms_residual_fs_limit", RMS_RESIDUAL_FS},
         {"drain_max_fs_limit", DRAIN_MAX_FS},
@@ -915,11 +1054,11 @@ int run(const Options& options)
         require(options.report.replaceWithText(juce::JSON::toString(report)), "Cannot write parity report");
     }
     fmt::print(
-        "ImageControl parity: {} cases, {} failed. {}\n",
+        "{} parity: {} cases, {} failed. {}\n",
+        product.cppName,
         results.size(),
         failed,
-        options.baseline ? "Both builds must produce identical bits."
-                         : "Absolute limits: max 1e-5 FS (-100 dBFS), RMS 1e-6 FS (-120 dBFS)."
+        acceptanceRule(options.comparison)
     );
     return failed == 0 ? 0 : 1;
 }
@@ -935,13 +1074,17 @@ int main(const int argc, char* argv[])
         if (value == "--help" || value == "-h") {
             fmt::print(
                 "Usage: ImageControlParity -C <absolute C++ .vst3> -r <absolute Rust .vst3> [options]\n"
+                "Compares ImageControl or MS Control, selected by the names of the loaded plugins.\n"
                 "  -C, --cpp PATH    Explicit build-tree C++ bundle (-c is a compatibility alias)\n"
-                "  -b, --baseline PATH  Earlier Rust bundle instead of --cpp, requiring bit-identical output\n"
+                "  -b, --baseline PATH  Earlier build of the same plugin instead of --cpp,\n"
+                "                    requiring bit-identical output\n"
+                "  -s, --self PATH   One bundle against itself instead of --cpp and --rust, requiring bit-identical\n"
+                "                    output and a detected difference when the second output gain is 0.01 dB lower\n"
                 "  -r, --rust PATH   Explicit build-tree Rust bundle\n"
                 "  -o, --report PATH Write per-case JSON diagnostics to this absolute path\n"
                 "  -q, --quick       Use 48 kHz with fixed and irregular blocks (all extended scenarios)\n"
                 "  -h, --help        Show help without loading plugins\n"
-                "Full: 44.1/48/96/192 kHz, mono/stereo, blocks 32/256/512/irregular. No editors or audio device.\n"
+                "Full: 44.1/48/96/192 kHz, every bus layout, blocks 32/256/512/irregular. No editors or audio device.\n"
                 "Recover common domain: 0..200%, including endpoint and automation comparisons.\n"
                 "Bundles must be inside the repository or explicit CARGO_TARGET_DIR. No installed-plugin search.\n"
             );
@@ -953,7 +1096,7 @@ int main(const int argc, char* argv[])
         const juce::ScopedJuceInitialiser_GUI initializer;
         return esgrove::image_control::test::run(options);
     } catch (const std::exception& error) {
-        fmt::print(stderr, "ImageControl parity setup failed: {}\n", error.what());
+        fmt::print(stderr, "Plugin parity setup failed: {}\n", error.what());
         return 2;
     }
 }

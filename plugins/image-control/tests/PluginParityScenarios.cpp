@@ -1,4 +1,6 @@
-/// PluginParityScenarios defines independent semantic parameter mappings and the ordered parity workload catalogue.
+/// PluginParityScenarios defines the independent semantic parameter mapping
+/// and the ordered parity workloads of both ImageControl plugins,
+/// and the specifications that every product shares.
 
 #include "tests/PluginParityScenarios.h"
 
@@ -25,10 +27,10 @@ constexpr int MONO {30};
 constexpr int FULL_BAND_MID {31};
 constexpr int FULL_BAND_SIDE {32};
 constexpr int FULL_BAND_WIDTH {33};
+constexpr int PHASE {34};
 constexpr int SLOPE {35};
-/// Plain values of the Slope choice.
-constexpr double SLOPE_24 {0.0};
-constexpr double SLOPE_48 {1.0};
+/// Number of semantic sound controls, independent of either plugin's exposed host index order.
+constexpr int PARAMETER_COUNT {36};
 
 /// Workloads that also run in minimum-phase mode with both slopes.
 constexpr std::array<std::string_view, 14> MINIMUM_PHASE_SCENARIOS {
@@ -73,21 +75,13 @@ std::vector<Setting> allBands(const int field, const double value)
     return result;
 }
 
-/// Appends related plain-unit controls to a scenario without changing their explicit values.
-void append(std::vector<Setting>& destination, const std::vector<Setting>& source)
-{
-    destination.insert(destination.end(), source.begin(), source.end());
-}
-
 /// Copies a scenario into minimum-phase mode with a slope.
 /// The crossovers shift the phase of everything they sum, so only silence and the dry bypass keep a known output.
 Scenario inMinimumPhase(const Scenario& source, const double slope)
 {
     auto result = source;
     result.name = fmt::format("minimum_{}_{}", slope > SLOPE_24 ? 48 : 24, source.name);
-    append(
-        result.settings, {{.parameter = PHASE_PARAMETER, .value = MINIMUM_PHASE}, {.parameter = SLOPE, .value = slope}}
-    );
+    append(result.settings, {{.parameter = PHASE, .value = MINIMUM_PHASE}, {.parameter = SLOPE, .value = slope}});
     const bool bypassed = std::ranges::any_of(source.settings, [](const Setting& setting) {
         return setting.parameter == BYPASS && setting.value >= 0.5;
     });
@@ -109,40 +103,24 @@ Scenario phaseSwitchScenario()
         "phase_switch",
         settings,
         {
-            {.frame = 3072, .settings = {{.parameter = PHASE_PARAMETER, .value = MINIMUM_PHASE}}},
+            {.frame = 3072, .settings = {{.parameter = PHASE, .value = MINIMUM_PHASE}}},
             {.frame = 6144, .settings = {{.parameter = SLOPE, .value = SLOPE_48}}},
-            {.frame = 9216, .settings = {{.parameter = PHASE_PARAMETER, .value = LINEAR_PHASE}}},
+            {.frame = 9216, .settings = {{.parameter = PHASE, .value = LINEAR_PHASE}}},
             {.frame = 12'288, .settings = {{.parameter = SLOPE, .value = SLOPE_24}}},
             {
                 .frame = 13'312,
-                .settings = {{.parameter = 0, .value = 300.0}, {.parameter = PHASE_PARAMETER, .value = MINIMUM_PHASE}},
+                .settings = {{.parameter = 0, .value = 300.0}, {.parameter = PHASE, .value = MINIMUM_PHASE}},
             },
             {
                 .frame = 16'384,
-                .settings = {{.parameter = 1, .value = 2000.0}, {.parameter = PHASE_PARAMETER, .value = LINEAR_PHASE}},
+                .settings = {{.parameter = 1, .value = 2000.0}, {.parameter = PHASE, .value = LINEAR_PHASE}},
             },
         },
     };
 }
-}  // namespace
-
-/// Owns one case's explicit controls and events, leaving omitted controls at independently specified neutrality.
-Scenario::Scenario(
-    std::string caseName,
-    std::vector<Setting> controls,
-    std::vector<Event> automation,
-    const Oracle expectation,
-    const Signal source
-) :
-    name(std::move(caseName)),
-    settings(std::move(controls)),
-    events(std::move(automation)),
-    oracle(expectation),
-    signal(source)
-{}
 
 /// Defines all semantic controls independently of production parameter registries.
-std::vector<ParameterSpec> parameterSpecs()
+std::vector<ParameterSpec> parameters()
 {
     std::vector<ParameterSpec> result;
     result.reserve(PARAMETER_COUNT);
@@ -178,20 +156,8 @@ std::vector<ParameterSpec> parameterSpecs()
     result.push_back(
         {.cppName = "Full Band: Width", .rustName = "Full Band: Width", .kind = Kind::width, .neutral = 1.0}
     );
-    result.push_back({
-        .cppName = "Phase",
-        .rustName = "Phase",
-        .kind = Kind::choice,
-        .neutral = LINEAR_PHASE,
-        .choices = {"Linear", "Minimum"},
-    });
-    result.push_back({
-        .cppName = "Slope",
-        .rustName = "Slope",
-        .kind = Kind::choice,
-        .neutral = SLOPE_24,
-        .choices = {"24 dB/oct", "48 dB/oct"},
-    });
+    result.push_back(phaseSpec(LINEAR_PHASE));
+    result.push_back(slopeSpec());
     if (result.size() != PARAMETER_COUNT) {
         throw std::runtime_error("Internal semantic parameter count differs from the specification");
     }
@@ -366,4 +332,66 @@ std::vector<Scenario> scenarios()
     }
     return result;
 }
+}  // namespace
+
+/// Owns one case's explicit controls and events, leaving omitted controls at independently specified neutrality.
+Scenario::Scenario(
+    std::string caseName,
+    std::vector<Setting> controls,
+    std::vector<Event> automation,
+    const Oracle expectation,
+    const Signal source
+) :
+    name(std::move(caseName)),
+    settings(std::move(controls)),
+    events(std::move(automation)),
+    oracle(expectation),
+    signal(source)
+{}
+
+/// Describes the Phase choice of both products, which decides the latency and tail that the plugins report.
+ParameterSpec phaseSpec(const double neutral)
+{
+    return {
+        .cppName = "Phase",
+        .rustName = "Phase",
+        .kind = Kind::choice,
+        .neutral = neutral,
+        .choices = {"Linear", "Minimum"},
+    };
+}
+
+/// Describes the Slope choice of both products, which acts in minimum-phase mode.
+ParameterSpec slopeSpec()
+{
+    return {
+        .cppName = "Slope",
+        .rustName = "Slope",
+        .kind = Kind::choice,
+        .neutral = SLOPE_24,
+        .choices = {"24 dB/oct", "48 dB/oct"},
+    };
+}
+
+/// Describes both ImageControl plugins with matching mono and stereo buses.
+Product imageControlProduct()
+{
+    return {
+        .cppName = "ImageControl",
+        .rustName = "ImageControl RS",
+        .layouts = {{.inputs = 1, .outputs = 1}, {.inputs = 2, .outputs = 2}},
+        .parameters = parameters(),
+        .scenarios = scenarios(),
+        .bypassParameter = BYPASS,
+        .outputGainParameter = OUTPUT_GAIN,
+        .phaseParameter = PHASE,
+    };
+}
+
+/// Appends related plain-unit controls to a scenario without changing their explicit values.
+void append(std::vector<Setting>& destination, const std::vector<Setting>& source)
+{
+    destination.insert(destination.end(), source.begin(), source.end());
+}
+
 }  // namespace esgrove::image_control::test

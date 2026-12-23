@@ -1,4 +1,5 @@
-/// PluginParityScenarios declares the independent semantic controls and ordered workloads for the parity host.
+/// PluginParityScenarios declares the independent semantic controls and ordered workloads for the parity host,
+/// and the products it compares, ImageControl and MS Control.
 
 #pragma once
 
@@ -10,18 +11,32 @@ namespace esgrove::image_control::test
 {
 /// Both implementations map normalized automation onto the same Recover percentage range.
 inline constexpr double RECOVER_COMMON_MAX_PERCENT {200.0};
-/// Number of semantic sound controls, independent of either plugin's exposed host index order.
-inline constexpr int PARAMETER_COUNT {36};
-/// Semantic index of the Phase choice, which decides the latency and tail that both plugins report.
-inline constexpr int PHASE_PARAMETER {34};
 /// Plain values of the Phase choice.
 inline constexpr double LINEAR_PHASE {0.0};
 inline constexpr double MINIMUM_PHASE {1.0};
+/// Plain values of the Slope choice.
+inline constexpr double SLOPE_24 {0.0};
+inline constexpr double SLOPE_48 {1.0};
 
 /// The independently specified shared plain-unit parameter domain.
 enum class Kind : std::uint8_t { frequency, gain, width, recover, pan, toggle, choice };
 /// Independent expected output laws, deliberately separate from production DSP code.
-enum class Oracle : std::uint8_t { none, delayed, silence, gain, panLeft, panRight, mono };
+/// Silence is exact, and a null is silent within the residual limits.
+enum class Oracle : std::uint8_t {
+    none,
+    delayed,
+    silence,
+    null,
+    gain,
+    panLeft,
+    panRight,
+    balanceLeft,
+    balanceRight,
+    mono,
+    side,
+    swapped,
+    inverted,
+};
 /// Input transforms cover polarity consistency and distinct channel ordering without assuming recovery symmetry.
 enum class Signal : std::uint8_t { ordinary, inverted, swapped, antiPhase, impulse, silence };
 
@@ -66,6 +81,27 @@ struct Scenario {
     bool everyPattern {false};
 };
 
-std::vector<ParameterSpec> parameterSpecs();
-std::vector<Scenario> scenarios();
+/// Channel counts of the main input and output bus.
+struct BusLayout {
+    int inputs {2};
+    int outputs {2};
+};
+/// One plugin with a C++ and a Rust implementation, and everything the host compares of it.
+/// The parameter indices refer to the semantic order of its parameters.
+struct Product {
+    std::string cppName;
+    std::string rustName;
+    std::vector<BusLayout> layouts;
+    std::vector<ParameterSpec> parameters;
+    std::vector<Scenario> scenarios;
+    int bypassParameter {0};
+    int outputGainParameter {0};
+    int phaseParameter {0};
+};
+
+ParameterSpec phaseSpec(double neutral);
+ParameterSpec slopeSpec();
+Product imageControlProduct();
+Product msControlProduct();
+void append(std::vector<Setting>& destination, const std::vector<Setting>& source);
 }  // namespace esgrove::image_control::test

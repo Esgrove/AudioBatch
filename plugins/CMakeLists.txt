@@ -532,8 +532,10 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     juce_add_console_app(ImageControlParity PRODUCT_NAME "ImageControlParity")
     target_sources(
         ImageControlParity
-        PRIVATE "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp" "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
-                "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.h"
+        PRIVATE
+            "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp" "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
+            "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.h"
+            "${IMAGE_CONTROL_DIR}/tests/MSControlParityScenarios.cpp"
     )
     target_include_directories(ImageControlParity PRIVATE "${IMAGE_CONTROL_DIR}")
     target_compile_definitions(
@@ -562,8 +564,12 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         endif()
     endif()
     set_source_files_properties(
-        "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp" "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
-        TARGET_DIRECTORY ImageControlParity PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+        "${IMAGE_CONTROL_DIR}/tests/PluginParity.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/PluginParityScenarios.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/MSControlParityScenarios.cpp"
+        TARGET_DIRECTORY
+        ImageControlParity
+        PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
     set(IMAGE_CONTROL_PARITY_RUST_BUNDLE "" CACHE PATH
                                                   "Explicit Rust build-tree VST3 for CTest cross-implementation parity"
