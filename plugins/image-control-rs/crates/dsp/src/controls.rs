@@ -315,6 +315,14 @@ impl MixRamps {
         self.bands.iter().any(BandRamps::recovering)
     }
 
+    /// Tests whether any band recovers Side or is about to, independently of its Width.
+    /// The minimum-phase split keeps the phase relation for recovery that long,
+    /// so moving Width across unity does not change the phase.
+    #[inline]
+    pub fn recovery_engaged(&self) -> bool {
+        self.bands.iter().any(|ramps| ramps.recover.highest() > 0.0)
+    }
+
     /// Tests whether the full-band stage stays at unity through the next partition, ignoring its Side for mono input.
     #[inline]
     pub const fn full_band_neutral(&self, stereo: bool) -> bool {

@@ -1,6 +1,7 @@
 //! Framework-independent mid/side processing, atomic controls, and bounded analyzer transport.
 //!
-//! Complementary linear-phase bands report their real convolution latency and finite tail.
+//! Complementary linear-phase bands report their real convolution latency and finite tail,
+//! and minimum-phase bands report neither.
 //! Mutable processing state and the SPSC producer belong exclusively to the host's processing thread.
 
 mod controls;
@@ -31,8 +32,8 @@ pub use particles::{
     ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, contrast_curve, frequency_to_share, share_to_frequency,
 };
 pub use plugin_shared_dsp::{
-    ANALYSIS_TIER_COUNT, AnalysisError, CrossoverError, DenormalGuard, SpatialAnalyzer, SpectralFrameInfo,
-    SpectralPoint, StereoPositionCurve, order_crossovers,
+    ANALYSIS_TIER_COUNT, AnalysisError, CrossoverError, CrossoverSlope, DenormalGuard, PhaseMode, PhaseSelection,
+    SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve, order_crossovers,
 };
 pub use worker::{AnalysisShutdown, AnalysisUpdate, AnalysisWorker};
 
@@ -63,6 +64,14 @@ pub struct SharedState {
     full_band: [AtomicU32; 3],
     /// Bits of the three crossover frequencies in hertz.
     crossovers: [AtomicU32; 3],
+    /// Whether the bands come from the minimum-phase crossovers instead of the linear-phase ones.
+    minimum_phase: AtomicBool,
+    /// Whether the minimum-phase crossovers fall by 48 dB per octave instead of 24.
+    steep_slope: AtomicBool,
+    /// Latency of the linear-phase mode at the most recently prepared rate, zero before preparation.
+    linear_latency: AtomicU32,
+    /// Tail of the linear-phase mode at the most recently prepared rate, zero before preparation.
+    linear_tail: AtomicU32,
     /// Whether the latency-preserving bypass is on.
     bypass: AtomicBool,
     /// Whether the output is the processed signal minus the delayed input.
@@ -187,6 +196,49 @@ impl SharedState {
         }
     }
 
+    /// Requests how the bands are split. The processing thread fades to the mode from its next block.
+    pub fn set_phase_mode(&self, mode: PhaseMode) {
+        self.minimum_phase.store(mode == PhaseMode::Minimum, Ordering::Relaxed);
+    }
+
+    /// Requests the slope of the minimum-phase crossovers, which the linear-phase mode does not use.
+    pub fn set_crossover_slope(&self, slope: CrossoverSlope) {
+        self.steep_slope
+            .store(slope == CrossoverSlope::Decibels48, Ordering::Relaxed);
+    }
+
+    /// Returns the requested phase mode and slope, linear phase and 24 dB per octave by default.
+    #[must_use]
+    pub fn phase(&self) -> PhaseSelection {
+        PhaseSelection {
+            mode: if self.minimum_phase.load(Ordering::Relaxed) {
+                PhaseMode::Minimum
+            } else {
+                PhaseMode::Linear
+            },
+            slope: if self.steep_slope.load(Ordering::Relaxed) {
+                CrossoverSlope::Decibels48
+            } else {
+                CrossoverSlope::Decibels24
+            },
+        }
+    }
+
+    /// Returns the latency in samples of the requested phase mode at the most recently prepared rate.
+    ///
+    /// Any thread may read it, so a phase change reaches the host without waiting for the processing thread.
+    /// It is zero before the first preparation, and survives the release of the processing.
+    #[must_use]
+    pub fn latency_samples(&self) -> u32 {
+        self.requested_length(&self.linear_latency)
+    }
+
+    /// Returns the tail in samples of the requested phase mode, under the same conditions as the latency.
+    #[must_use]
+    pub fn tail_samples(&self) -> u32 {
+        self.requested_length(&self.linear_tail)
+    }
+
     /// Selects smoothed latency-preserving bypass without replacing saved sound controls.
     pub fn set_bypass(&self, enabled: bool) {
         self.bypass.store(enabled, Ordering::Relaxed);
@@ -255,6 +307,14 @@ impl SharedState {
         self.monitoring.claimed.store(false, Ordering::Release);
     }
 
+    /// Returns a prepared length of the linear-phase mode while it is requested, and zero in minimum-phase mode.
+    fn requested_length(&self, linear: &AtomicU32) -> u32 {
+        match self.phase().mode {
+            PhaseMode::Linear => linear.load(Ordering::Acquire),
+            PhaseMode::Minimum => 0,
+        }
+    }
+
     /// Drains one bounded worker chunk while preserving source tokens. Only the claimed worker calls this.
     fn drain_analysis(&self, destination: &mut Vec<AnalysisSample>) {
         destination.clear();
@@ -281,6 +341,10 @@ impl Imager {
                 }),
                 full_band: NEUTRAL_FULL_BAND.map(|value| AtomicU32::new(value.to_bits())),
                 crossovers: [100.0_f32, 500.0, 5000.0].map(|value| AtomicU32::new(value.to_bits())),
+                minimum_phase: AtomicBool::new(false),
+                steep_slope: AtomicBool::new(false),
+                linear_latency: AtomicU32::new(0),
+                linear_tail: AtomicU32::new(0),
                 bypass: AtomicBool::new(false),
                 delta: AtomicBool::new(false),
                 mono: AtomicBool::new(false),
@@ -334,6 +398,15 @@ impl Imager {
         if multiband.set_offline(self.offline).is_err() {
             return false;
         }
+        for (slot, length) in [
+            (
+                &self.shared.linear_latency,
+                multiband.latency_samples_for(PhaseMode::Linear),
+            ),
+            (&self.shared.linear_tail, multiband.tail_samples_for(PhaseMode::Linear)),
+        ] {
+            slot.store(length as u32, Ordering::Release);
+        }
         self.multiband = Some(multiband);
         self.shared.monitoring.set_rate(sample_rate);
         self.ramp_samples = ramp_samples(sample_rate);
@@ -384,18 +457,17 @@ impl Imager {
         }
     }
 
-    /// Reports actual prepared audio latency, zero before preparation.
+    /// Reports the prepared latency of the requested phase mode, zero before preparation and after release.
     #[must_use]
     pub fn latency_samples(&self) -> u32 {
-        self.multiband
-            .as_ref()
-            .map_or(0, |imager| imager.latency_samples() as u32)
+        self.multiband.as_ref().map_or(0, |_| self.shared.latency_samples())
     }
 
-    /// Reports finite ringing beyond the latency-compensated endpoint, zero before preparation.
+    /// Reports the ringing of the requested phase mode beyond the latency-compensated endpoint,
+    /// zero before preparation and after release.
     #[must_use]
     pub fn tail_samples(&self) -> u32 {
-        self.multiband.as_ref().map_or(0, |imager| imager.tail_samples() as u32)
+        self.multiband.as_ref().map_or(0, |_| self.shared.tail_samples())
     }
 
     /// Samples atomic targets once at the start of a host block.
@@ -605,6 +677,8 @@ impl Imager {
                 None => multiband.set_full_band(full_mid, full_side, full_width),
             };
             let _ = multiband.set_crossovers(self.shared.crossovers());
+            multiband.set_phase(self.shared.phase());
+            multiband.set_bypassed(bypass);
         }
     }
 }

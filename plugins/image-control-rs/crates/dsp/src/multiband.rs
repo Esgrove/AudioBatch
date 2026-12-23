@@ -1,13 +1,18 @@
-//! Four complementary linear-phase bands with independent Mid/Side trims, Width, quadrature Recover, Pan, and Solo.
+//! Four complementary bands with independent Mid/Side trims, Width, quadrature Recover, Pan, and Solo.
+//!
+//! The bands come from the linear-phase crossover bank or from the zero-latency minimum-phase split,
+//! and a change between them fades through silence, because the two paths are not time-aligned.
 //!
 //! Construction and destruction require stopped callbacks. Real-time setters, reset, and processing never allocate,
 //! lock, wake a worker, or destroy heap-backed kernels. Explicit offline mode permits synchronous kernel design.
 
 use plugin_shared_dsp::{
-    BankRequest, CrossoverError, LinearBank, PARTITION_SIZE, StereoMoments, order_crossovers, ramp_samples,
+    BankRequest, ControlRamp, CrossoverError, LinearBank, PARTITION_SIZE, PhaseMode, PhaseSelection, PhaseSwitch,
+    StereoMoments, order_crossovers, ramp_samples,
 };
 
 use crate::controls::{BandControls, ControlOffsets, MixRamps};
+use crate::minimum_phase::MinimumPhaseSplit;
 use crate::mixer::{METER_COUNT, MixPlan, MixedFrame, mix_frame, observe_frame};
 
 /// Crossover frequencies used before the first host request, in Hz.
@@ -17,6 +22,12 @@ const DEFAULT_CROSSOVERS: [f32; 3] = [100.0, 500.0, 5000.0];
 pub struct MultibandImager {
     /// Linear-phase crossovers with the delayed dry signal.
     bank: LinearBank<3>,
+    /// Minimum-phase crossovers with the allpassed signal that their bands sum to.
+    split: MinimumPhaseSplit,
+    /// Active and requested phase mode and slope, and the fades between them.
+    phase: PhaseSwitch,
+    /// Weight of the processed minimum-phase output against the dry input, zero while bypassed.
+    wet: ControlRamp,
     /// Ramps of every band and output control.
     ramps: MixRamps,
     /// Correlation and width moments of the bands and the full band.
@@ -29,8 +40,10 @@ pub struct MultibandImager {
     output: [MixedFrame; PARTITION_SIZE],
     /// Dry reference of the most recently returned frame.
     last_reference: [f32; 2],
-    /// Index of the next frame within the current partition.
+    /// Index of the next frame within the current linear-phase partition, zero in minimum-phase mode.
     block_position: usize,
+    /// Minimum-phase frames since the idle bank last adopted kernels and the meters last published.
+    minimum_position: usize,
     /// Length of control ramps in frames at the prepared sample rate.
     ramp_samples: u32,
     /// Matching input and output channel count, one or two.
@@ -46,8 +59,12 @@ impl MultibandImager {
     /// # Errors
     /// Rejects invalid rates, operating-system thread creation failures, and design transform errors.
     pub fn new(sample_rate: f32) -> Result<Self, CrossoverError> {
+        let phase = PhaseSelection::default();
         Ok(Self {
             bank: LinearBank::new(DEFAULT_CROSSOVERS, sample_rate)?,
+            split: MinimumPhaseSplit::new(sample_rate, DEFAULT_CROSSOVERS, phase.slope),
+            phase: PhaseSwitch::new(sample_rate, phase),
+            wet: ControlRamp::new(1.0),
             ramps: MixRamps::new(),
             correlation: StereoMoments::new(sample_rate),
             correlation_enabled: false,
@@ -55,6 +72,7 @@ impl MultibandImager {
             output: [MixedFrame::default(); PARTITION_SIZE],
             last_reference: [0.0; 2],
             block_position: 0,
+            minimum_position: 0,
             ramp_samples: ramp_samples(sample_rate),
             channels: 2,
             offline: false,
@@ -114,6 +132,31 @@ impl MultibandImager {
             .set_full_band(mid_gain, side_gain, width, self.ramp_samples, &offsets)
     }
 
+    /// Requests a phase mode and a minimum-phase crossover slope.
+    /// The output switches to them from its next frame, with a fade out and in.
+    /// The slope is unused in linear-phase mode, so a change there needs no fade.
+    pub const fn set_phase(&mut self, selection: PhaseSelection) {
+        self.phase.request(selection);
+    }
+
+    /// Returns the phase mode and slope that the output currently comes from.
+    #[must_use]
+    pub const fn active_phase(&self) -> PhaseSelection {
+        self.phase.active()
+    }
+
+    /// Sets whether the minimum-phase output crossfades to the dry input, which passes unchanged once settled.
+    ///
+    /// Neutral controls bypass the linear-phase mode instead, since they return the delayed input bit for bit,
+    /// so the crossfade jumps to its target there.
+    pub fn set_bypassed(&mut self, bypassed: bool) {
+        let target = f32::from(!bypassed);
+        match self.phase.active().mode {
+            PhaseMode::Linear => self.wet = ControlRamp::new(target),
+            PhaseMode::Minimum => self.wet.set_target(target, self.ramp_samples),
+        }
+    }
+
     /// Enables observation only while requested by the editor or diagnostics, without changing audio history.
     /// Every enablement change invalidates meter history. Repeating the same request preserves accumulation.
     /// Only the processing owner calls this allocation-free setter, serialized against processing and reset.
@@ -163,12 +206,14 @@ impl MultibandImager {
     }
 
     /// Orders and publishes a finite request with no real-time allocation or callback-side waiting.
+    /// The minimum-phase crossovers glide to it on the processing thread.
     /// Explicit offline mode designs synchronously here, before the next partition boundary.
     /// Returns false for invalid requests or an offline design error, retaining the accepted request.
     pub fn set_crossovers(&mut self, crossovers: [f32; 3]) -> bool {
         let Some(ordered) = order_crossovers(crossovers) else {
             return false;
         };
+        self.split.set_crossovers(ordered);
         self.bank.set_crossovers(ordered)
     }
 
@@ -197,36 +242,41 @@ impl MultibandImager {
     }
 
     /// Clears signal history and settles all current control targets without changing crossover requests.
+    /// A pending change of the phase mode or the slope completes without a fade.
     /// Hosts serialize reset against processing, and no worker accesses these audio-owned buffers.
     pub fn reset(&mut self) {
-        self.input.fill([0.0; 2]);
-        self.output.fill(MixedFrame::default());
-        self.last_reference = [0.0; 2];
-        self.bank.reset();
-        self.correlation.reset();
+        let previous = self.phase.active().mode;
+        self.phase.settle();
         self.ramps.settle();
-        self.block_position = 0;
+        self.last_reference = [0.0; 2];
+        self.start_path(previous);
     }
 
-    /// Processes one frame through an arbitrary-block adapter with exactly H + 256 samples of latency.
+    /// Processes one frame in the active phase mode, with the latency that `latency_samples` reports for it.
     /// In mono mode only the first input is read, and both returned values contain the processed mono sample.
     #[must_use]
-    pub fn process_frame(&mut self, frame: [f32; 2]) -> [f32; 2] {
-        // Copy this frame before a completed input partition overwrites the output buffer.
-        let MixedFrame { output, reference } = self.output.get(self.block_position).copied().unwrap_or_default();
+    pub fn process_frame(&mut self, mut frame: [f32; 2]) -> [f32; 2] {
+        let mode = self.phase.active().mode;
+        let length = self.phase.begin_segment(1);
+        self.phase.fade_input(std::slice::from_mut(&mut frame));
+        let MixedFrame {
+            mut output,
+            mut reference,
+        } = match mode {
+            PhaseMode::Linear => self.process_linear(frame),
+            PhaseMode::Minimum => self.process_minimum(frame),
+        };
+        self.phase.fade_output(std::slice::from_mut(&mut output));
+        self.phase.fade_output(std::slice::from_mut(&mut reference));
         self.last_reference = reference;
-        if let Some(destination) = self.input.get_mut(self.block_position) {
-            *destination = frame;
-        }
-        self.block_position += 1;
-        if self.block_position == PARTITION_SIZE {
-            self.process_partition();
-            self.block_position = 0;
+        if self.phase.advance(length) {
+            self.start_path(mode);
         }
         output
     }
 
     /// Returns the ordinary dry reference aligned with the most recent `process_frame` or `process_mono` output.
+    /// It is the delayed input in linear-phase mode, and the sum of the unprocessed bands in minimum-phase mode.
     /// Only the same smoothed Solo factors affect it, not source trims, Width, Recover, Pan, or global controls.
     /// Reads audio-thread-owned state without processing, advancing ramps, allocation, or locks. Reset returns silence.
     #[must_use]
@@ -241,16 +291,37 @@ impl MultibandImager {
         output
     }
 
-    /// Returns the FIR center delay plus one adapter partition, independent of controls and crossover requests.
+    /// Returns the latency of the requested phase mode, independent of controls and crossover requests.
     #[must_use]
     pub const fn latency_samples(&self) -> usize {
-        self.bank.latency_samples()
+        self.latency_samples_for(self.phase.requested().mode)
     }
 
-    /// Returns the conservative FIR ringing beyond the latency-compensated endpoint.
+    /// Returns the latency of a phase mode:
+    /// the FIR center delay plus one adapter partition in linear-phase mode, and zero in minimum-phase mode.
+    #[must_use]
+    pub const fn latency_samples_for(&self, mode: PhaseMode) -> usize {
+        match mode {
+            PhaseMode::Linear => self.bank.latency_samples(),
+            PhaseMode::Minimum => 0,
+        }
+    }
+
+    /// Returns the tail of the requested phase mode.
     #[must_use]
     pub const fn tail_samples(&self) -> usize {
-        self.bank.tail_samples()
+        self.tail_samples_for(self.phase.requested().mode)
+    }
+
+    /// Returns the ringing of a phase mode beyond the latency-compensated endpoint:
+    /// the conservative FIR ringing in linear-phase mode,
+    /// and none in minimum-phase mode, as hosts expect of recursive filters without latency.
+    #[must_use]
+    pub const fn tail_samples_for(&self, mode: PhaseMode) -> usize {
+        match mode {
+            PhaseMode::Linear => self.bank.tail_samples(),
+            PhaseMode::Minimum => 0,
+        }
     }
 
     /// Returns the kernels most recently activated at a processing partition boundary.
@@ -263,6 +334,77 @@ impl MultibandImager {
     #[must_use]
     pub fn kernel_worker_failed(&self) -> bool {
         self.bank.worker_failed()
+    }
+
+    /// Buffers one frame for the linear-phase bank and returns the frame that completed its latency.
+    #[inline]
+    fn process_linear(&mut self, frame: [f32; 2]) -> MixedFrame {
+        // Copy the frame before a completed input partition overwrites the output buffer.
+        let mixed = self.output.get(self.block_position).copied().unwrap_or_default();
+        if let Some(destination) = self.input.get_mut(self.block_position) {
+            *destination = frame;
+        }
+        self.block_position += 1;
+        if self.block_position == PARTITION_SIZE {
+            self.process_partition();
+            self.block_position = 0;
+        }
+        mixed
+    }
+
+    /// Splits and mixes one frame without latency, and crossfades it with the dry input while bypass changes.
+    fn process_minimum(&mut self, frame: [f32; 2]) -> MixedFrame {
+        let stereo = self.channels == 2;
+        self.split.set_recovering(stereo && self.ramps.recovery_engaged());
+        let data = self.split.process(frame, stereo);
+        let plan = MixPlan::new(&self.ramps, stereo);
+        let levels = self.ramps.advance();
+        if self.correlation_enabled {
+            observe_frame(&mut self.correlation, &levels, &data, plan);
+        }
+        let mut mixed = mix_frame(&levels, &self.ramps, &data, plan);
+        let wet = self.wet.advance();
+        if wet.to_bits() != 1.0_f32.to_bits() {
+            let [left, right] = frame;
+            let input = [left, if stereo { right } else { left }];
+            if wet.to_bits() == 0.0_f32.to_bits() {
+                mixed.output = input;
+            } else {
+                for (sample, dry) in mixed.output.iter_mut().zip(input) {
+                    *sample = wet.mul_add(*sample, (1.0 - wet) * dry);
+                }
+            }
+        }
+        self.minimum_position += 1;
+        if self.minimum_position == PARTITION_SIZE {
+            self.minimum_position = 0;
+            // The idle bank follows the crossovers, so a switch to linear phase starts with the newest ones.
+            self.bank.adopt_finished_kernels();
+            if self.correlation_enabled {
+                self.correlation.publish();
+            }
+        }
+        mixed
+    }
+
+    /// Starts the active phase mode and slope without history, while the output is silent between the switch fades.
+    /// Clears both paths and starts a new partition, so the control ramps start without delay.
+    /// A bank that was idle in the previous mode starts with the newest finished kernels.
+    fn start_path(&mut self, previous: PhaseMode) {
+        if previous == PhaseMode::Minimum {
+            self.bank.adopt_finished_kernels();
+        }
+        self.split.set_slope(self.phase.active().slope);
+        self.split
+            .set_recovering(self.channels == 2 && self.ramps.recovery_engaged());
+        self.split.reset();
+        self.bank.reset();
+        self.input.fill([0.0; 2]);
+        self.output.fill(MixedFrame::default());
+        self.block_position = 0;
+        self.minimum_position = 0;
+        self.wet.settle();
+        self.correlation.reset();
     }
 
     /// Advances shared histories and computes the next partition with one coherent crossover handoff.
