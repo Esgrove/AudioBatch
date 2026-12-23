@@ -1,4 +1,4 @@
-//! Cached analytical crossover responses and transient stereo-position mapping guides, rendered as GPU geometry.
+//! Cached band responses and transient stereo-position mapping guides, rendered as GPU geometry.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -7,7 +7,7 @@ use iced::advanced::{renderer, text};
 use iced::widget::canvas::{self, Path, Stroke};
 use iced::{Color, Point, Rectangle, Size};
 use iced_baseview as iced;
-use image_control_dsp::FrequencyScale;
+use image_control_dsp::{BandResponseKey, BandResponseModel, FrequencyScale};
 
 use super::{
     LABEL_GAP, MAX_FREQUENCY, MIN_FREQUENCY, contained_label, frequency_x, label_at, label_size, line, overlaps_labels,
@@ -53,6 +53,7 @@ pub(super) trait PlotRenderer:
 /// Settled hover choices retain tessellation, while one transient cache recolors the same paths during easing.
 pub(super) struct ResponseCache<Renderer: PlotRenderer = iced::Renderer> {
     key: Option<ResponseKey>,
+    model: Option<BandResponseModel>,
     samples: Vec<ResponseSample>,
     paths: Vec<ResponsePaths>,
     colours: [Color; 4],
@@ -77,18 +78,18 @@ pub(super) struct PositionOverlay<Renderer: PlotRenderer = iced::Renderer> {
     builds: usize,
 }
 
-/// One sample holds all four amplitude-complementary target magnitudes at a projected x coordinate.
+/// One sample holds the magnitudes of all four bands at a projected x coordinate.
 #[derive(Clone, Copy)]
 struct ResponseSample {
     x: f32,
     levels: [f32; 4],
 }
 
-/// Response evaluation depends only on the shared plot geometry and ordered target crossovers.
+/// Response evaluation depends only on the plot geometry, the frequency scale, and what shapes the bands.
 #[derive(Clone, Copy, PartialEq)]
 struct ResponseKey {
     bounds: Rectangle,
-    crossovers: [f64; 3],
+    bands: BandResponseKey,
     scale: FrequencyScale,
 }
 
@@ -119,6 +120,7 @@ impl<Renderer: PlotRenderer> Default for ResponseCache<Renderer> {
     fn default() -> Self {
         Self {
             key: None,
+            model: None,
             samples: Vec::new(),
             paths: Vec::new(),
             colours: [Color::TRANSPARENT; 4],
@@ -150,12 +152,8 @@ impl<Renderer: PlotRenderer> ResponseCache<Renderer> {
     }
 
     /// Builds only when the geometry or projection changes, and only while a band highlight remains visible.
-    fn prepare(&mut self, bounds: Rectangle, crossovers: [f64; 3], scale: FrequencyScale) {
-        let key = ResponseKey {
-            bounds,
-            crossovers,
-            scale,
-        };
+    fn prepare(&mut self, bounds: Rectangle, bands: BandResponseKey, scale: FrequencyScale) {
+        let key = ResponseKey { bounds, bands, scale };
         if self.key == Some(key) {
             return;
         }
@@ -171,17 +169,19 @@ impl<Renderer: PlotRenderer> ResponseCache<Renderer> {
         }
         self.transient_geometry.clear();
         self.rendered_highlights = None;
-        self.colours = std::array::from_fn(|band| band_colour(band, crossovers));
+        self.colours = std::array::from_fn(|band| band_colour(band, bands.crossovers().map(f64::from)));
         if bounds.width <= 0.0 || bounds.height <= 0.0 {
             return;
         }
+        let model = self.model.get_or_insert_with(|| BandResponseModel::new(bands));
+        model.update(bands);
         let steps = (bounds.width / RESPONSE_STEP).ceil() as usize;
         for step in 0..=steps {
             let x = (step as f32 * RESPONSE_STEP).min(bounds.width);
             let frequency = scale.frequency(f64::from(x / bounds.width));
             self.samples.push(ResponseSample {
                 x: bounds.x + x,
-                levels: band_magnitudes(frequency, crossovers),
+                levels: model.magnitudes(frequency).map(|level| level as f32),
             });
         }
         self.paths = (0..4)
@@ -408,12 +408,14 @@ impl<Renderer> PlotRenderer for Renderer where
 {
 }
 
-/// Draws solo veils first, then the hovered region and cached analytical responses without a CPU pixel buffer.
+/// Draws solo veils first, then the hovered region and the cached band responses without a CPU pixel buffer.
+/// `crossovers` places the regions, and `bands` shapes the curves.
 pub(super) fn draw_bands<Renderer: PlotRenderer>(
     renderer: &mut Renderer,
     cache: &RefCell<ResponseCache<Renderer>>,
     bounds: Rectangle,
     crossovers: [f64; 3],
+    bands: BandResponseKey,
     scale: FrequencyScale,
     soloed: [bool; 4],
 ) {
@@ -447,7 +449,7 @@ pub(super) fn draw_bands<Renderer: PlotRenderer>(
     if highlights.into_iter().all(|highlight| highlight <= 0.0) {
         return;
     }
-    cache.prepare(bounds, crossovers, scale);
+    cache.prepare(bounds, bands, scale);
     cache.draw(renderer, bounds);
 }
 
@@ -565,29 +567,6 @@ fn gradient(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, col
     );
 }
 
-/// Uses the analytical target rather than a finite FIR FFT or gain-dependent response.
-fn band_magnitudes(frequency: f64, crossovers: [f64; 3]) -> [f32; 4] {
-    let [low, middle, high] = crossovers.map(|crossover| lowpass(frequency, crossover));
-    [
-        low as f32,
-        (middle - low) as f32,
-        (high - middle) as f32,
-        (1.0 - high) as f32,
-    ]
-}
-
-/// One-octave raised-cosine crossover magnitude with exact flat passband and stopband endpoints.
-fn lowpass(frequency: f64, crossover: f64) -> f64 {
-    let position = (frequency / crossover).log2();
-    if position <= -0.5 {
-        1.0
-    } else if position >= 0.5 {
-        0.0
-    } else {
-        (1.0 - (std::f64::consts::PI * position).sin()) * 0.5
-    }
-}
-
 /// Samples the same bass-red to treble-violet palette at a band's geometric frequency center.
 fn band_colour(band: usize, crossovers: [f64; 3]) -> Color {
     let low = band
@@ -666,6 +645,8 @@ fn draw_pill(
 
 #[cfg(test)]
 mod tests {
+    use image_control_dsp::{CrossoverSlope, PhaseMode, PhaseSelection};
+
     use super::*;
     use canvas::path::lyon_path::Event;
 
@@ -724,38 +705,74 @@ mod tests {
     }
 
     #[test]
-    fn analytical_response_is_complementary_and_half_at_each_separated_crossover() {
+    fn curves_follow_the_phase_mode_and_the_sample_rate_of_the_processor() {
+        let bounds = Rectangle::with_size(Size::new(700.0, 200.0));
         let crossovers = [100.0, 1000.0, 10_000.0];
-        for frequency in [20.0, 50.0, 100.0, 500.0, 1000.0, 5000.0, 10_000.0, 20_000.0] {
-            let levels = band_magnitudes(frequency, crossovers);
-            assert!((levels.into_iter().sum::<f32>() - 1.0).abs() < 1.0e-6);
-            assert!(levels.into_iter().all(|level| (0.0..=1.0).contains(&level)));
+        let mut cache = ResponseCache::<iced::Renderer>::default();
+        let mut levels_at = |frequency: f64, rate: f32, phase: PhaseSelection| {
+            let key = BandResponseKey::new(rate, phase, crossovers);
+            cache.prepare(bounds, key, FrequencyScale::Logarithmic);
+            let x = frequency_x(frequency, bounds, FrequencyScale::Logarithmic);
+            cache
+                .samples
+                .iter()
+                .min_by(|first, second| (first.x - x).abs().total_cmp(&(second.x - x).abs()))
+                .expect("samples")
+                .levels
+        };
+        let linear = PhaseSelection::default();
+        let minimum = PhaseSelection {
+            mode: PhaseMode::Minimum,
+            ..linear
+        };
+        // The bands of the linear-phase mode are complementary, and those of the minimum-phase mode sum to an allpass.
+        for frequency in [20.0, 100.0, 1000.0, 10_000.0, 20_000.0] {
+            let total: f32 = levels_at(frequency, 48_000.0, linear).into_iter().sum();
+            assert!((total - 1.0).abs() < 0.001, "{total}");
         }
-        assert_eq!(band_magnitudes(100.0, crossovers), [0.5, 0.5, 0.0, 0.0]);
-        assert_eq!(band_magnitudes(1000.0, crossovers), [0.0, 0.5, 0.5, 0.0]);
-        assert_eq!(band_magnitudes(10_000.0, crossovers), [0.0, 0.0, 0.5, 0.5]);
+        // Two octaves above a crossover the linear-phase band has ended, and the Linkwitz-Riley band has not.
+        let [linear_low, linear_middle, ..] = levels_at(4000.0, 48_000.0, linear);
+        let [_, minimum_middle, ..] = levels_at(4000.0, 48_000.0, minimum);
+        assert!(linear_low < 0.001 && linear_middle < 0.001);
+        assert!((0.002..0.02).contains(&minimum_middle), "{minimum_middle}");
+        assert_eq!(cache.builds, 2);
+        // The slope does not shape the linear-phase curves, so choosing it keeps them.
+        let steep = PhaseSelection {
+            slope: CrossoverSlope::Decibels48,
+            ..linear
+        };
+        for (phase, rate, builds) in [(linear, 48_000.0, 3), (steep, 48_000.0, 3), (linear, 96_000.0, 4)] {
+            cache.prepare(
+                bounds,
+                BandResponseKey::new(rate, phase, crossovers),
+                FrequencyScale::Logarithmic,
+            );
+            assert_eq!(cache.builds, builds);
+        }
     }
 
     #[test]
     fn response_cache_reuses_hover_redraws_and_includes_exact_right_endpoint() {
         let mut cache = ResponseCache::<iced::Renderer>::default();
+        let bands = BandResponseKey::new(48_000.0, PhaseSelection::default(), [100.0, 500.0, 5000.0]);
         let bounds = Rectangle::with_size(Size::new(701.5, 200.0));
-        cache.prepare(bounds, [100.0, 500.0, 5000.0], FrequencyScale::Logarithmic);
+        cache.prepare(bounds, bands, FrequencyScale::Logarithmic);
         assert_eq!(cache.builds, 1);
         assert_eq!(cache.samples.last().map(|sample| sample.x), Some(701.5));
-        cache.prepare(bounds, [100.0, 500.0, 5000.0], FrequencyScale::Logarithmic);
+        cache.prepare(bounds, bands, FrequencyScale::Logarithmic);
         assert_eq!(cache.builds, 1);
-        cache.prepare(bounds, [100.0, 500.0, 5000.0], FrequencyScale::Mel);
+        cache.prepare(bounds, bands, FrequencyScale::Mel);
         assert_eq!(cache.builds, 2);
     }
 
     #[test]
     fn response_paths_share_one_continuous_contour_and_close_only_along_the_baseline() {
         let mut cache = ResponseCache::<iced::Renderer>::default();
+        let bands = BandResponseKey::new(48_000.0, PhaseSelection::default(), [100.0, 500.0, 5000.0]);
         for width in [0.5, 701.5, 984.0] {
             let bounds = Rectangle::new(Point::new(28.0, 40.0), Size::new(width, 200.0));
             for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
-                cache.prepare(bounds, [100.0, 500.0, 5000.0], scale);
+                cache.prepare(bounds, bands, scale);
                 assert_eq!(cache.paths.len(), 4);
                 for paths in &cache.paths {
                     let stroke = paths.stroke.raw().iter().collect::<Vec<_>>();

@@ -7,7 +7,7 @@ use iced::advanced::text::Paragraph as _;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, text, widget::tree};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
-use image_control_dsp::FrequencyScale;
+use image_control_dsp::{BandResponseKey, FrequencyScale, PhaseSelection};
 
 use super::{layout::PLOT_INSETS, theme};
 use crate::params::{Snapshot, band_parameter_id, parameter_spec};
@@ -45,6 +45,8 @@ pub(super) struct PlotOverlay<Message> {
     widths: [f64; 4],
     soloed: [bool; 4],
     scale: FrequencyScale,
+    sample_rate: f32,
+    phase: PhaseSelection,
     epoch: u64,
     enabled: bool,
     maximized: bool,
@@ -86,12 +88,14 @@ pub enum PlotEvent {
 
 impl<Message> PlotOverlay<Message> {
     /// Uses ordered authoritative plain-Hz crossover readback for every new view.
-    pub(super) const fn new(crossovers: [f64; 3], on_event: fn(PlotEvent) -> Message) -> Self {
+    pub(super) fn new(crossovers: [f64; 3], on_event: fn(PlotEvent) -> Message) -> Self {
         Self {
             crossovers,
             widths: [1.0; 4],
             soloed: [false; 4],
             scale: FrequencyScale::Logarithmic,
+            sample_rate: 48_000.0,
+            phase: PhaseSelection::default(),
             epoch: 0,
             enabled: true,
             maximized: false,
@@ -103,6 +107,13 @@ impl<Message> PlotOverlay<Message> {
     /// Expands the plot and moves axes inside it without changing gesture coordinates independently.
     pub(super) const fn maximized(mut self, maximized: bool) -> Self {
         self.maximized = maximized;
+        self
+    }
+
+    /// Shapes the band curves for the sample rate in hertz and the phase that the processor uses.
+    pub(super) const fn band_responses(mut self, sample_rate: f32, phase: PhaseSelection) -> Self {
+        self.sample_rate = sample_rate;
+        self.phase = phase;
         self
     }
 
@@ -387,6 +398,11 @@ where
             &state.responses,
             bounds,
             self.crossovers,
+            BandResponseKey::new(
+                self.sample_rate,
+                self.phase,
+                self.crossovers.map(|frequency| frequency as f32),
+            ),
             self.scale,
             self.soloed,
         );

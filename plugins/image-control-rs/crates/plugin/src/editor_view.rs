@@ -247,6 +247,7 @@ impl EditorState {
                 .height(Length::Fill),
             plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
                 .maximized(self.maximize_spectrogram)
+                .band_responses(self.shared.sample_rate(), self.shared.phase())
                 .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
                 .enabled(!self.sound.modal_shown())

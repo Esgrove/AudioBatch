@@ -375,6 +375,7 @@ fn animated_response_recolors_one_transient_cache_without_resampling_paths() {
             &cache,
             bounds,
             [100.0, 500.0, 5000.0],
+            BandResponseKey::new(48_000.0, PhaseSelection::default(), [100.0, 500.0, 5000.0]),
             FrequencyScale::Mel,
             [false; 4],
         );
