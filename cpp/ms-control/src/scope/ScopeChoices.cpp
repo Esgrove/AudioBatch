@@ -155,7 +155,7 @@ ScopeToggles scopeToggles()
         .shown = {
             .property = SHOW_STEREO_SCOPE_PROPERTY,
             .label = "Show stereo scope",
-            .tooltip = "Opens the stereo scope beside the controls",
+            .tooltip = "Opens the stereo scope inside the window",
         },
         .paused = {
             .property = SCOPE_PAUSED_PROPERTY,
