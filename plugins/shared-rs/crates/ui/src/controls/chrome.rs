@@ -30,6 +30,12 @@ const DISCLOSURE_FADE_IN_SECONDS: f32 = 0.14;
 const DISCLOSURE_FADE_OUT_SECONDS: f32 = 0.1;
 /// Font size of the label of a hidden section.
 const DISCLOSURE_LABEL_SIZE: f32 = 10.0;
+/// Chevron of an arrow, along its open side by its depth.
+const ARROW_SIZE: Size = Size::new(10.0, 5.0);
+/// Side length of the icon of the grid layout.
+const GRID_ICON_SIZE: f32 = 12.0;
+/// Gap between the squares of the grid icon.
+const GRID_ICON_GAP: f32 = 2.0;
 /// Space before the label of a hidden section, and at least before the chevron after it.
 const DISCLOSURE_LABEL_INSET: f32 = 4.0;
 
@@ -114,6 +120,10 @@ pub enum Symbol {
     Chevron(bool),
     /// Horizontal chevron of the full-band panel, pointing right to collapse it and left to open it.
     SideChevron(bool),
+    /// Arrow of a button that steps through a list.
+    Arrow(Direction),
+    /// Four squares of a button that switches to a grid, in the accent color while the grid is on.
+    Grid,
     /// Headphones of a band's Solo button.
     Headphones,
     /// Always visible handle that hides or shows a section, pointing the way the edge of the section moves.
@@ -405,6 +415,8 @@ where
             colors.text_secondary.scale_alpha(0.3)
         } else if self.active && matches!(self.symbol, Symbol::Headphones) {
             colors.caution
+        } else if self.active && matches!(self.symbol, Symbol::Grid) {
+            colors.accent
         } else if hovered {
             colors.text_strong
         } else {
@@ -577,6 +589,8 @@ impl Symbol {
             Self::Redo => "redo",
             Self::Chevron(_) => "processing-toolbar-disclosure",
             Self::SideChevron(_) => "full-band-chevron",
+            Self::Arrow(_) => "arrow",
+            Self::Grid => "grid",
             Self::Headphones => "solo",
             Self::Disclosure(_) => "section-disclosure",
             Self::Divider => "split-divider",
@@ -637,6 +651,17 @@ fn draw_symbol<Renderer: geometry::Renderer>(
                 path.line_to(Point::new(sign.mul_add(-1.5, center.x), center.y + 3.5));
             });
             frame.stroke(&path, icon_stroke(color, 1.0));
+        }
+        Symbol::Arrow(direction) => {
+            frame.stroke(&chevron_path(center, ARROW_SIZE, direction), icon_stroke(color, 1.5));
+        }
+        Symbol::Grid => {
+            let side = (GRID_ICON_SIZE - GRID_ICON_GAP) * 0.5;
+            for (column, row) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let middle = Vector::new(column, row) * f32::midpoint(side, GRID_ICON_GAP);
+                let corner = center + middle - Vector::new(side, side) * 0.5;
+                frame.fill_rectangle(corner, Size::new(side, side), color);
+            }
         }
         Symbol::Headphones => {
             let radius = bounds.height * 0.29;
@@ -710,8 +735,17 @@ fn icon_stroke(color: Color, width: f32) -> Stroke<'static> {
 
 /// Builds the open chevron of a section disclosure, inside its bounds by half of its stroke.
 fn disclosure_path(center: Point, direction: Direction) -> Path {
-    let along = (DISCLOSURE_SIZE.width - DISCLOSURE_STROKE_WIDTH) * 0.5;
-    let across = (DISCLOSURE_SIZE.height - DISCLOSURE_STROKE_WIDTH) * 0.5;
+    let size = Size::new(
+        DISCLOSURE_SIZE.width - DISCLOSURE_STROKE_WIDTH,
+        DISCLOSURE_SIZE.height - DISCLOSURE_STROKE_WIDTH,
+    );
+    chevron_path(center, size, direction)
+}
+
+/// Builds an open chevron whose tip points in a direction, with the width of its open side and its depth as the size.
+fn chevron_path(center: Point, size: Size, direction: Direction) -> Path {
+    let along = size.width * 0.5;
+    let across = size.height * 0.5;
     let offset = |along: f32, across: f32| match direction {
         Direction::Up => Vector::new(along, -across),
         Direction::Down => Vector::new(along, across),
