@@ -84,9 +84,6 @@ template<std::size_t ReadingCount>
 class HistorySeries final
 {
 public:
-    /// One bucket beyond the longest span retains the partial bucket at the trailing edge.
-    static constexpr std::size_t CAPACITY {static_cast<std::size_t>(MAX_HISTORY_SECONDS / HISTORY_BUCKET_SECONDS) + 2};
-
     /// Returns a bucket by age, from 0 for the oldest to size() - 1 for the newest.
     [[nodiscard]] const HistoryBucket<ReadingCount>& bucket(const std::size_t index) const
     {
@@ -157,6 +154,9 @@ public:
             --count;
         }
     }
+
+    /// One bucket beyond the longest span retains the partial bucket at the trailing edge.
+    static constexpr std::size_t CAPACITY {static_cast<std::size_t>(MAX_HISTORY_SECONDS / HISTORY_BUCKET_SECONDS) + 2};
 
 private:
     /// Ring storage, with count entries starting at begin.
