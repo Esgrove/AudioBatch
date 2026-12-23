@@ -58,7 +58,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 330
+    timeout-minutes: 360
     steps:
       - name: Check out repository
         id: checkout
@@ -284,18 +284,18 @@ jobs:
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
         working-directory: plugins/image-control-rs
-        run: cargo check -p image-control-plugin-rs --no-default-features
+        run: cargo check -p image-control-plugin-rs -p ms-control-plugin-rs --no-default-features
 
       - name: Test Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
         working-directory: plugins/image-control-rs
-        run: cargo test -p image-control-plugin-rs --no-default-features --lib
+        run: cargo test -p image-control-plugin-rs -p ms-control-plugin-rs --no-default-features --lib
 
       - name: Build and test Debug Rust VST3, CLAP, and macOS AU
         id: rust_debug
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         working-directory: plugins/image-control-rs
         run: ./build.sh --debug --test --validate
 
@@ -326,13 +326,15 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-RS-${{ runner.os }}-Debug
-          path: rust/target/bundled/ImageControl RS.*
+          path: |
+            rust/target/bundled/ImageControl RS.*
+            rust/target/bundled/MS Control RS.*
           if-no-files-found: error
 
       - name: Build and test Release Rust VST3, CLAP, and macOS AU
         id: rust_release
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         working-directory: plugins/image-control-rs
         run: ./build.sh --test --validate
 
@@ -365,14 +367,16 @@ jobs:
             "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.vst3"
 
       # Invoke the exact pinned build directly. Do not accept an unrelated validator found on PATH.
-      - name: Gate Release Rust VST3 with pinned pluginval strictness 10
+      - name: Gate Release Rust VST3s with pinned pluginval strictness 10
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
         working-directory: plugins/image-control-rs
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          "$IMAGE_CONTROL_PLUGINVAL" validate --strictness-level 10 \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.vst3"
+          for product in "ImageControl RS" "MS Control RS"; do
+            "$IMAGE_CONTROL_PLUGINVAL" validate --strictness-level 10 \
+              "$(git rev-parse --show-toplevel)/rust/target/bundled/$product.vst3"
+          done
 
       - name: Qualify native Rust CLAP editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
@@ -392,7 +396,7 @@ jobs:
           "$repository/rust/target/image-control-au/$architecture/release/ImageControlRSAUHost" --editor --bundle \
             "$repository/rust/target/bundled/ImageControl RS.component"
 
-      - name: Install and validate the Rust Audio Unit
+      - name: Install and validate the Rust Audio Units
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
         working-directory: plugins/image-control-rs
@@ -406,13 +410,15 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-RS-${{ runner.os }}-Release
-          path: rust/target/bundled/ImageControl RS.*
+          path: |
+            rust/target/bundled/ImageControl RS.*
+            rust/target/bundled/MS Control RS.*
           if-no-files-found: error
 
-      - name: Compare both packaged implementations
+      - name: Compare both packaged implementations of each plugin
         id: parity
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' && steps.rust_release.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         working-directory: plugins/image-control-rs
         run: |
           repository="$(git rev-parse --show-toplevel)"
@@ -422,6 +428,9 @@ jobs:
           fi
           ./parity.sh \
             --cpp "$repository/plugins/cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
+            --executable "$parity"
+          ./parity.sh --plugin ms-control \
+            --cpp "$repository/plugins/cmake-build-release/MSControl_artefacts/Release/VST3/MS Control.vst3" \
             --executable "$parity"
 
       - name: Upload cross-implementation diagnostics
@@ -579,9 +588,9 @@ jobs:
         working-directory: plugins
         run: rm -rf cmake-build-mac-coverage
 
-      - name: Check Rust scalar and admission contracts under Miri
+      - name: Check Rust state, admission, and format adapter contracts under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 30
         working-directory: plugins/image-control-rs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/image-control-miri-target
@@ -612,13 +621,21 @@ jobs:
         working-directory: plugins/image-control-rs
         run: ./rtsan.sh --format au
 
+      - name: Build and require clean MS Control RS callbacks
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
+        timeout-minutes: 45
+        working-directory: plugins/image-control-rs
+        run: ./rtsan.sh --plugin ms-control
+
       - name: Upload Rust sanitizer evidence
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         timeout-minutes: 5
         with:
           name: image-control-rust-realtime
-          path: plugins/image-control-rs/target/rtsan-own/artifacts
+          path: |
+            plugins/image-control-rs/target/rtsan-own/artifacts
+            plugins/image-control-rs/target/rtsan-ms-control/artifacts
           if-no-files-found: error
 
       - name: Install Rust license audit tool

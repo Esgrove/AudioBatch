@@ -17,6 +17,8 @@ on:
       - "rustfmt.toml"
       - "xtask.toml"
       - "plugins/image-control-rs/**"
+      - "plugins/ms-control-rs/**"
+      - "plugins/shared-rs/**"
       - "assets/**"
       - "common.sh"
       - "cpp/JUCE"

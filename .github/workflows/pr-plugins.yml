@@ -12,8 +12,10 @@ on:
       - "cpp/cmake/Optimizations.cmake"
       - "cpp/JUCE"
       - "plugins/**"
-      # pr-image-control-rs.yml checks the separate Rust implementation.
+      # pr-image-control-rs.yml checks the separate Rust implementations.
       - "!plugins/image-control-rs/**"
+      - "!plugins/ms-control-rs/**"
+      - "!plugins/shared-rs/**"
       - "!**/*.md"
 
 # Superseded runs of the same pull request release their runners.
