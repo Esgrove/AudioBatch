@@ -27,7 +27,9 @@ const HEADER_HEIGHT: f32 = 32.0;
 const HEADER_GAP: f32 = 6.0;
 /// Widest toolbar, which holds its widest preset name field.
 const TOOLBAR_MAX_WIDTH: f32 = 552.0;
-/// Gap between cards, and between the toolbar row and the first cards.
+/// Narrowest toolbar in the header row, which holds its narrowest preset name field.
+const TOOLBAR_MIN_WIDTH: f32 = 328.0;
+/// Gap between cards, and between the first cards and the row above them.
 const CARD_GAP: f32 = 8.0;
 /// Length of the scope handle along the right margin.
 const SCOPE_HANDLE_LENGTH: f32 = 48.0;
@@ -136,7 +138,7 @@ const BAND_NAMES: [&[&str]; MAX_BANDS - MIN_BANDS + 1] = [
 pub struct ContentLayout {
     /// Header row.
     pub header: HeaderLayout,
-    /// A/B comparison and presets.
+    /// A/B comparison and presets, in the header row or in a row of their own below it.
     pub toolbar: Rectangle,
     /// Handle in the right margin that opens and closes the scope.
     pub scope_handle: Rectangle,
@@ -170,6 +172,8 @@ pub struct HeaderLayout {
     pub undo: Rectangle,
     /// Redo button.
     pub redo: Rectangle,
+    /// Toolbar, where the row has room for it between the history buttons and the listening controls.
+    pub toolbar: Option<Rectangle>,
     /// Caption before the Listen segments.
     pub listen_caption: Rectangle,
     /// Listen segments.
@@ -292,9 +296,14 @@ impl ContentLayout {
     pub fn new(size: Size, band_count: usize, scope_open: bool) -> Self {
         let mut area = Area(inset(Rectangle::with_size(size), MARGIN));
         let header = HeaderLayout::new(area.top(HEADER_HEIGHT));
-        area.skip_top(HEADER_GAP);
-        let mut toolbar = Area(area.top(TOOLBAR_HEIGHT));
-        let toolbar = toolbar.left(TOOLBAR_MAX_WIDTH.min(toolbar.0.width));
+        let toolbar = header.toolbar.unwrap_or_else(|| {
+            area.skip_top(HEADER_GAP);
+            let row = area.top(TOOLBAR_HEIGHT);
+            Rectangle {
+                width: TOOLBAR_MAX_WIDTH.min(row.width),
+                ..row
+            }
+        });
         area.skip_top(CARD_GAP);
         let scope_handle = centered(
             rectangle(size.width - MARGIN, area.0.y, MARGIN, area.0.height),
@@ -348,15 +357,14 @@ impl ControlCards {
 
 impl HeaderLayout {
     /// Places the product name and the icon buttons from the left, and the listening controls from the right.
+    /// A wide row has the toolbar between them. The toolbar stops growing at its widest,
+    /// and the history buttons then move with it, so the group stays centered.
     fn new(row: Rectangle) -> Self {
         let mut area = Area(row);
         let title = area.left(TITLE_WIDTH);
         area.skip_left(TIGHT_GAP);
         let settings = button_slot(area.left(ICON_WIDTH));
         area.skip_left(CONTROL_GAP);
-        let undo = button_slot(area.left(ICON_WIDTH));
-        area.skip_left(TIGHT_GAP);
-        let redo = button_slot(area.left(ICON_WIDTH));
         let bypass = button_slot(area.right(BYPASS_WIDTH));
         area.skip_right(CONTROL_GAP);
         let delta = button_slot(area.right(AUDITION_WIDTH));
@@ -365,12 +373,24 @@ impl HeaderLayout {
         area.skip_right(CONTROL_GAP);
         let listen = button_slot(area.right(LISTEN_WIDTH));
         area.skip_right(TIGHT_GAP * 2.0);
+        let listen_caption = button_slot(area.right(LISTEN_CAPTION_WIDTH));
+        let toolbar_space = area.0.width - 2.0_f32.mul_add(ICON_WIDTH + CONTROL_GAP, TIGHT_GAP);
+        let has_toolbar = toolbar_space >= TOOLBAR_MIN_WIDTH;
+        if has_toolbar {
+            area.skip_left(((toolbar_space - TOOLBAR_MAX_WIDTH).max(0.0) * 0.5).floor());
+        }
+        let undo = button_slot(area.left(ICON_WIDTH));
+        area.skip_left(TIGHT_GAP);
+        let redo = button_slot(area.left(ICON_WIDTH));
+        area.skip_left(CONTROL_GAP);
+        let toolbar = has_toolbar.then(|| area.left(toolbar_space.min(TOOLBAR_MAX_WIDTH)));
         Self {
             title,
             settings,
             undo,
             redo,
-            listen_caption: button_slot(area.right(LISTEN_CAPTION_WIDTH)),
+            toolbar,
+            listen_caption,
             listen,
             mono,
             delta,
@@ -780,6 +800,7 @@ mod tests {
                 settings: rectangle(118.0, 14.0, 24.0, 24.0),
                 undo: rectangle(154.0, 14.0, 24.0, 24.0),
                 redo: rectangle(182.0, 14.0, 24.0, 24.0),
+                toolbar: None,
                 listen_caption: rectangle(328.0, 14.0, 48.0, 24.0),
                 listen: rectangle(384.0, 14.0, 186.0, 24.0),
                 mono: rectangle(582.0, 14.0, 60.0, 24.0),
@@ -789,6 +810,27 @@ mod tests {
         );
         assert_eq!(layout.toolbar, rectangle(10.0, 48.0, 552.0, 32.0));
         assert_eq!(layout.scope_handle, rectangle(790.0, 271.0, 10.0, 48.0));
+    }
+
+    /// A wide header has the toolbar in its row, and the cards start below that row.
+    /// The widest toolbar stays in the middle of its space, together with the history buttons.
+    #[test]
+    fn a_wide_header_holds_the_toolbar() {
+        for (width, undo, toolbar) in [
+            (1029.0, 154.0, rectangle(10.0, 48.0, 552.0, 32.0)),
+            (1030.0, 154.0, rectangle(218.0, 10.0, 328.0, 32.0)),
+            (1080.0, 154.0, rectangle(218.0, 10.0, 378.0, 32.0)),
+            (1254.0, 154.0, rectangle(218.0, 10.0, 552.0, 32.0)),
+            (1455.0, 254.0, rectangle(318.0, 10.0, 552.0, 32.0)),
+        ] {
+            let size = Size::new(width, 512.0);
+            let layout = ContentLayout::new(size, 2, false);
+            assert_eq!(layout.toolbar, toolbar, "{width}");
+            assert_eq!(layout.header.toolbar.is_some(), toolbar.y < 40.0);
+            assert_eq!([layout.header.undo.x, layout.header.redo.x], [undo, undo + 28.0]);
+            assert_eq!(layout.header.listen_caption.x, width - 472.0);
+            assert_eq!(controls(size, 2).input.card.y, toolbar.y + 40.0);
+        }
     }
 
     /// Card positions of a narrow window, worked out by hand. The last card takes the two left over units.
@@ -924,11 +966,11 @@ mod tests {
             for (window, scope, control_cards) in [
                 (SMALLEST, rectangle(10.0, 88.0, 720.0, 334.0), false),
                 // The cards and the scope share the 54 units beyond their smallest widths.
-                (DEFAULT, rectangle(685.0, 88.0, 385.0, 414.0), true),
-                (size(2040.0, 512.0), rectangle(1616.0, 88.0, 414.0, 414.0), true),
+                (DEFAULT, rectangle(685.0, 50.0, 385.0, 452.0), true),
+                (size(2040.0, 512.0), rectangle(1578.0, 50.0, 452.0, 452.0), true),
                 (size(740.0, 1200.0), rectangle(10.0, 510.0, 720.0, 680.0), true),
-                (size(1080.0, 1200.0), rectangle(10.0, 510.0, 1060.0, 680.0), true),
-                (LARGEST, rectangle(1165.0, 88.0, 865.0, 1102.0), true),
+                (size(1080.0, 1200.0), rectangle(10.0, 472.0, 1060.0, 718.0), true),
+                (LARGEST, rectangle(1165.0, 50.0, 865.0, 1140.0), true),
             ] {
                 let layout = ContentLayout::new(window, bands, true);
                 assert_eq!(layout.scope, Some(scope), "{window:?}");
@@ -951,7 +993,9 @@ mod tests {
         };
         for bands in MIN_BANDS..=MAX_BANDS {
             for scope in [false, true] {
-                for width in [740.0, 741.0, 800.4, 1025.0, 1026.0, 1029.5, 1080.0, 1600.3, 2040.0] {
+                for width in [
+                    740.0, 741.0, 800.4, 1025.0, 1026.0, 1029.5, 1030.0, 1080.0, 1600.3, 2040.0,
+                ] {
                     for height in [512.0, 513.0, 600.6, 759.0, 760.0, 900.2, 1200.0] {
                         let size = Size::new(width, height);
                         let layout = ContentLayout::new(size, bands, scope);
