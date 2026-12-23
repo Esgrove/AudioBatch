@@ -269,8 +269,8 @@ private:
     void testNullTest();
     void testPluginProcessing();
     void testPresetEditsAcrossPreparation();
-    void testReentrantPreviewCreation();
     void testPresetFiles();
+    void testReentrantPreviewCreation();
 };
 
 /// Runs the preset file, live chain preset, and test VST3 null tests.

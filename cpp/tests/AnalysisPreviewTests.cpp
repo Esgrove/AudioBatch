@@ -38,10 +38,10 @@ public:
     }
 
 private:
+    void runCancellationTests();
+    void runLatestSlotTests();
     void runObserverTests();
     void runSelectionTests();
-    void runLatestSlotTests();
-    void runCancellationTests();
 };
 
 /// Confirms snapshots exist before completion and observer failures cannot change measured results.

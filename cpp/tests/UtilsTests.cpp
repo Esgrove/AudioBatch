@@ -95,7 +95,6 @@ private:
 
     void runCallbackAccessTests();
     void runConcurrentDirectoryTests();
-    void runPickerFilterTests();
     void runDisposalTests();
     void runFolderGroupingTests(const juce::File& root);
     void runMessageLoopTest();
@@ -103,6 +102,7 @@ private:
     void runNullTestFormatTests();
 
     void runOutputOwnershipTests();
+    void runPickerFilterTests();
     void runRecoveryPreservationTests();
     void runSettingsBackupTests();
     void runSourceSafetyTests();

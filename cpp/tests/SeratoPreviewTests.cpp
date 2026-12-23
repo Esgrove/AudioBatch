@@ -133,25 +133,27 @@ public:
     void runTest() override;
 
 private:
+    void testAmplitudeLabels();
+    void testCompactAmplitudeLabels();
     void testCueArrows();
     void testCueReset();
     void testHotCueKeys();
-    void testOverloadMarks();
-    void testOverloadSettings();
-    void testOverloadFlagFiltering();
-    void verifyOverloadProjection(ThumbnailComponent& thumbnail, int channels, bool sample, bool truePeak, bool lines);
-    void testTrackInfo();
     void testInfoDetails();
     void testMetricCaptions();
-    void testPreviewModes();
+
+    void testOverloadFlagFiltering();
+    void testOverloadMarks();
+    void testOverloadSettings();
+    void testPaneScrubbing();
     void testPreviewAxes();
     void testPreviewAxesForMode(bool enabled, PreviewViewMode mode);
-    void testAmplitudeLabels();
-    void verifyAmplitudeLabel(const PreviewAmplitudeLabel& label, const PreviewPlotGeometry& geometry, int channels);
-    void testCompactAmplitudeLabels();
+    void testPreviewModes();
     void testSpectrogramDisplayIntensity();
     void testSpectrogramReset();
-    void testPaneScrubbing();
+    void testTrackInfo();
+
+    void verifyAmplitudeLabel(const PreviewAmplitudeLabel& label, const PreviewPlotGeometry& geometry, int channels);
+    void verifyOverloadProjection(ThumbnailComponent& thumbnail, int channels, bool sample, bool truePeak, bool lines);
 };
 
 /// Checks the arrow placement, colour, projection, clipping, resets and info-field precedence.

@@ -85,13 +85,12 @@ public:
 private:
     void testAsioDeviceSelection();
     void testCallbackLifecycleHandoffs();
-    void testExcludedCallback();
-    void testRepeatedDeviceAndInsertHandoffs();
     void testCueStartPosition();
     void testDeviceOwnership();
+    void testExcludedCallback();
     void testInitialPosition();
-    void testInspectorStatusRemoval();
     void testInspectorDetailsLayout();
+    void testInspectorStatusRemoval();
 
     void testLoudnessAxisIntervals();
     void testOutputStatusFormatting();
@@ -100,6 +99,7 @@ private:
     void testPreviewFitHeight();
     void testPreviewViewModes();
     void testPreviewWidths();
+    void testRepeatedDeviceAndInsertHandoffs();
     void testSettingsDeviceFailure();
     void testSettingsGeometry();
     void verifyDisabledLoudnessRange(
