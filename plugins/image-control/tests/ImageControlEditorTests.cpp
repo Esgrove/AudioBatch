@@ -1017,7 +1017,7 @@ TEST(ImageControlEditorLifecycle, PositionProfileIsOptionalAndNeverStale)
     // A saved state without the property restores to no profile.
     juce::MemoryBlock saved;
     processor.getStateInformation(saved);
-    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
     ASSERT_NE(xml, nullptr);
     auto* editorXml = xml->getChildByName("EditorState");
     ASSERT_NE(editorXml, nullptr);

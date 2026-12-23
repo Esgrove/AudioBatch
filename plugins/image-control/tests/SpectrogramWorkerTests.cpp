@@ -102,7 +102,7 @@ struct SinePlacement {
     /// Samples of the right channel.
     std::span<const float> right;
     /// Stereo position, +1 for full left and -1 for full right.
-    double position;
+    double position {0.0};
 };
 
 /// Something that ends what the position profile has averaged.
