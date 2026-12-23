@@ -15,7 +15,7 @@ const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch.cli";
 /// Name of the `CTest` test that runs the executable-level contracts, which share a label with the driven GUI tests.
 const CLI_CONTRACTS: &str = "^AudioBatchCliIntegration$";
 
-/// Builds the application and CLI and copies them into the project folder.
+/// Builds the application and CLI and copies them into the folder for finished executables.
 ///
 /// # Errors
 ///
@@ -43,13 +43,14 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
     }
     workspace.build(session, &targets)?;
 
-    let destination = session.project.cpp_source(CppProject::App);
+    let destination = session.project.binaries();
     let suffix = platform.executable_suffix();
     let cli = destination.join(format!("audiobatch{suffix}"));
     if session.executes() {
+        std::fs::create_dir_all(&destination)?;
         let artefacts = |target: &str| {
             workspace
-                .directory
+                .outputs
                 .join(format!("{target}_artefacts/{}", build_type.cmake_name()))
         };
         replace_file(&artefacts("AudioBatchCli").join(format!("audiobatch{suffix}")), &cli)?;
@@ -183,24 +184,23 @@ mod test_plans {
         let windows = plan(Platform::Windows, |session| {
             build(session, BuildType::Release, options).unwrap();
         });
-        assert!(windows[0].contains("-B cpp/cmake-build-windows-release -G Ninja -DCMAKE_BUILD_TYPE=Release"));
+        assert!(windows[0].contains("-B build/app-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCPP_PROJECT=app"));
         assert!(windows[0].contains("-DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING=OFF"));
         assert_eq!(
             windows[1..],
             [
-                "cmake --build cpp/cmake-build-windows-release --config Release --parallel 4 --target AudioBatchCli AudioBatch",
-                "cpp/audiobatch.exe --version"
+                "cmake --build build/app-release --config Release --parallel 4 --target AudioBatchCli AudioBatch",
+                "build/bin/audiobatch.exe --version"
             ]
         );
         let macos = plan(Platform::MacOs, |session| {
             build(session, BuildType::Debug, options).unwrap();
         });
         assert!(
-            macos[1]
-                .ends_with("cmake-build-mac-debug --config Debug --parallel 4 --target AudioBatchCli AudioBatchSign")
+            macos[1].ends_with("build/app-debug --config Debug --parallel 4 --target AudioBatchCli AudioBatchSign")
         );
         assert!(macos[2].contains("sign_mac_cli_binary"));
-        assert_eq!(macos[3], "cpp/audiobatch --version");
+        assert_eq!(macos[3], "build/bin/audiobatch --version");
     }
 
     #[test]
@@ -220,7 +220,7 @@ mod test_plans {
         let commands = plan(Platform::Windows, |session| unit(session, BuildType::Debug).unwrap());
         assert!(commands[0].contains("-DBUILD_TESTING=ON"));
         assert!(commands[1].ends_with("--target AudioBatchTests"));
-        assert!(commands[2].starts_with("ctest --test-dir cpp/cmake-build-windows-debug --build-config Debug"));
+        assert!(commands[2].starts_with("ctest --test-dir build/app-debug --build-config Debug"));
         assert!(commands[2].ends_with("-L unit --output-on-failure --no-tests=error"));
         let commands = plan(Platform::Windows, |session| cli(session, BuildType::Debug).unwrap());
         assert!(commands[2].contains("-L integration -R"));

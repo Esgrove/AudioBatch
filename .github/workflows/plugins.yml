@@ -17,13 +17,14 @@ on:
       - "cpp/.clang-format"
       - "cpp/.clang-tidy"
       - "cpp/.cmake-format.yaml"
-      - "cpp/cmake/CompilerCache.cmake"
-      - "cpp/cmake/DetectNativeCpu.cpp"
-      - "cpp/cmake/Optimizations.cmake"
-      - "cpp/cmake/Pluginval.cmake"
-      - "cpp/cmake/RunPluginval.cmake"
+      - "cpp/CMakeLists.txt"
+      - "cpp/CMakePresets.json"
+      - "cpp/cmake/**"
+      - "cpp/image-control/**"
+      - "cpp/ms-control/**"
+      - "cpp/plugin-shared/**"
       - "cpp/JUCE"
-      - "cpp/tests/.clang-tidy"
+      - "cpp/audiobatch/tests/.clang-tidy"
       - "plugins/**"
       - "pyproject.toml"
       - "crates/image-control/**"
@@ -87,8 +88,8 @@ jobs:
         timeout-minutes: 15
         working-directory: plugins
         run: |
-          mkdir -p cmake-build-mac-rtsan/realtime-artifacts
-          brew install llvm ninja ccache jq ripgrep 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/dependencies.log
+          mkdir -p ../build/plugins-rtsan/realtime-artifacts
+          brew install llvm ninja ccache jq ripgrep 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/dependencies.log
 
       - name: Install ccache
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.checkout.outcome == 'success' }}
@@ -190,9 +191,9 @@ jobs:
           source ../common.sh
           load_msvc_environment
           tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
-          cmake --build cmake-build-debug --config Debug --target "${tools[@]}"
+          cmake --build ../build/plugins-debug --config Debug --target "${tools[@]}"
           for tool in "${tools[@]}"; do
-            executable=$(find cmake-build-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
+            executable=$(find ../build/plugins-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
             if [ -z "$executable" ]; then
               echo "::error::$tool was not built"
               exit 1
@@ -210,8 +211,8 @@ jobs:
         run: |
           source ../common.sh
           load_msvc_environment
-          cmake -S . -B cmake-build-debug -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build cmake-build-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
+          cmake -S ../cpp -B ../build/plugins-debug -DAUDIOBATCH_PLUGINVAL=ON
+          cmake --build ../build/plugins-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
 
       # The installer preserves the completed AU signature and requires registered, strict auval validation.
       - name: Install and validate C++ Debug Audio Units
@@ -230,8 +231,8 @@ jobs:
         with:
           name: ImageControl-${{ runner.os }}-Debug
           path: |
-            plugins/cmake-build-debug/ImageControl_artefacts/Debug/VST3
-            plugins/cmake-build-debug/ImageControl_artefacts/Debug/AU
+            build/plugins-debug/image-control/ImageControl_artefacts/Debug/VST3
+            build/plugins-debug/image-control/ImageControl_artefacts/Debug/AU
           if-no-files-found: error
 
       - name: Upload C++ Debug MS Control plugin
@@ -241,8 +242,8 @@ jobs:
         with:
           name: MSControl-${{ runner.os }}-Debug
           path: |
-            plugins/cmake-build-debug/MSControl_artefacts/Debug/VST3
-            plugins/cmake-build-debug/MSControl_artefacts/Debug/AU
+            build/plugins-debug/image-control/MSControl_artefacts/Debug/VST3
+            build/plugins-debug/image-control/MSControl_artefacts/Debug/AU
           if-no-files-found: error
 
       - name: Upload C++ Debug test diagnostics
@@ -251,7 +252,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-tests-${{ runner.os }}-Debug
-          path: plugins/cmake-build-debug/Testing/Temporary/LastTest.log
+          path: build/plugins-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Build and test C++ Release
@@ -269,8 +270,8 @@ jobs:
         run: |
           source ../common.sh
           load_msvc_environment
-          cmake -S . -B cmake-build-release -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build cmake-build-release --config Release --target ImageControlParity ImageControl_pluginval \
+          cmake -S ../cpp -B ../build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
+          cmake --build ../build/plugins-release --config Release --target ImageControlParity ImageControl_pluginval \
             MSControl_pluginval
 
       - name: Save compiler cache
@@ -297,8 +298,8 @@ jobs:
         with:
           name: ImageControl-${{ runner.os }}-Release
           path: |
-            plugins/cmake-build-release/ImageControl_artefacts/Release/VST3
-            plugins/cmake-build-release/ImageControl_artefacts/Release/AU
+            build/plugins-release/image-control/ImageControl_artefacts/Release/VST3
+            build/plugins-release/image-control/ImageControl_artefacts/Release/AU
           if-no-files-found: error
 
       - name: Upload C++ Release MS Control plugin
@@ -308,8 +309,8 @@ jobs:
         with:
           name: MSControl-${{ runner.os }}-Release
           path: |
-            plugins/cmake-build-release/MSControl_artefacts/Release/VST3
-            plugins/cmake-build-release/MSControl_artefacts/Release/AU
+            build/plugins-release/image-control/MSControl_artefacts/Release/VST3
+            build/plugins-release/image-control/MSControl_artefacts/Release/AU
           if-no-files-found: error
 
       - name: Upload C++ Release test diagnostics
@@ -318,7 +319,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-tests-${{ runner.os }}-Release
-          path: plugins/cmake-build-release/Testing/Temporary/LastTest.log
+          path: build/plugins-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       # A C++ validation finding must not suppress independent Rust contracts when the pinned binary exists.
@@ -461,15 +462,15 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           repository="$(git rev-parse --show-toplevel)"
-          parity="$repository/plugins/cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
+          parity="$repository/build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
           if [ "$RUNNER_OS" = Windows ]; then
             parity="$parity.exe"
           fi
           ./parity.sh \
-            --cpp "$repository/plugins/cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
+            --cpp "$repository/build/plugins-release/image-control/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
             --executable "$parity"
           ./parity.sh --plugin ms-control \
-            --cpp "$repository/plugins/cmake-build-release/MSControl_artefacts/Release/VST3/MS Control.vst3" \
+            --cpp "$repository/build/plugins-release/image-control/MSControl_artefacts/Release/VST3/MS Control.vst3" \
             --executable "$parity"
 
       - name: Upload cross-implementation diagnostics
@@ -491,7 +492,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-debug cmake-build-release
+        run: rm -rf ../build/plugins-debug ../build/plugins-release
 
       - name: Run C++ AddressSanitizer and UndefinedBehaviorSanitizer tests
         id: cpp_address
@@ -506,14 +507,14 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-sanitizer-address
-          path: plugins/cmake-build-mac-asan/Testing/Temporary/LastTest.log
+          path: build/plugins-asan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-mac-asan
+        run: rm -rf ../build/plugins-asan
 
       - name: Run C++ ThreadSanitizer tests
         id: cpp_thread
@@ -528,14 +529,14 @@ jobs:
         timeout-minutes: 5
         with:
           name: ImageControl-sanitizer-thread
-          path: plugins/cmake-build-mac-tsan/Testing/Temporary/LastTest.log
+          path: build/plugins-tsan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-mac-tsan
+        run: rm -rf ../build/plugins-tsan
 
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -548,7 +549,7 @@ jobs:
             cmake --version
             ninja --version
             uv --version
-          } 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/toolchain.log
+          } 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/toolchain.log
 
       # Hosts the build-tree VST3 with startup-linked RTSan, without installation or physical audio devices.
       # Expected baseline findings remain BLOCKED in result.json, not clean callback passes.
@@ -556,7 +557,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
         working-directory: plugins
-        run: ./sanitize.sh --realtime 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/run.log
+        run: ./sanitize.sh --realtime 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/run.log
 
       - name: Upload C++ realtime sanitizer diagnostics
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}
@@ -565,16 +566,16 @@ jobs:
         with:
           name: ImageControl-realtime-sanitizer
           path: |
-            plugins/cmake-build-mac-rtsan/realtime-artifacts
-            plugins/cmake-build-mac-rtsan/Testing/Temporary/LastTest.log
-            plugins/cmake-build-mac-rtsan/CMakeFiles/CMakeConfigureLog.yaml
+            build/plugins-rtsan/realtime-artifacts
+            build/plugins-rtsan/Testing/Temporary/LastTest.log
+            build/plugins-rtsan/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error
 
       - name: Release C++ realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-mac-rtsan
+        run: rm -rf ../build/plugins-rtsan
 
       # Replays the committed seeds through CTest, then fuzzes the state codecs for a bounded time.
       # New inputs stay in the build tree, so the committed corpus never changes.
@@ -592,15 +593,15 @@ jobs:
         with:
           name: ImageControl-fuzz
           path: |
-            plugins/cmake-build-mac-fuzz/fuzz-artifacts
-            plugins/cmake-build-mac-fuzz/Testing/Temporary/LastTest.log
+            build/plugins-fuzz/fuzz-artifacts
+            build/plugins-fuzz/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release C++ state codec fuzz build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-mac-fuzz
+        run: rm -rf ../build/plugins-fuzz
 
       - name: Measure C++ plugin source coverage
         id: cpp_coverage
@@ -616,15 +617,15 @@ jobs:
         with:
           name: ImageControl-coverage
           path: |
-            plugins/cmake-build-mac-coverage/coverage/lcov.info
-            plugins/cmake-build-mac-coverage/Testing/Temporary/LastTest.log
+            build/plugins-coverage/coverage/lcov.info
+            build/plugins-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: error
 
       - name: Release C++ coverage build storage after uploading reports
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         working-directory: plugins
-        run: rm -rf cmake-build-mac-coverage
+        run: rm -rf ../build/plugins-coverage
 
       - name: Check Rust state, admission, and format adapter contracts under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}

@@ -27,9 +27,8 @@ foreach(
         add_test(
             NAME MSControlRealtime.${case_name}
             COMMAND
-                "${IMAGE_CONTROL_UV_EXECUTABLE}" run --script
-                "${CMAKE_CURRENT_SOURCE_DIR}/../tests/realtime_sanitizer.py" --executable
-                "$<TARGET_FILE:MSControlRealtimeTests>" --case "${case_name}" --artifacts
+                "${IMAGE_CONTROL_UV_EXECUTABLE}" run --script "${REPOSITORY_ROOT}/tests/realtime_sanitizer.py"
+                --executable "$<TARGET_FILE:MSControlRealtimeTests>" --case "${case_name}" --artifacts
                 "${CMAKE_CURRENT_BINARY_DIR}/realtime-artifacts/ms-control" --require-output
                 "^MS Control RTSan scenario completed: ${case_name}$"
         )

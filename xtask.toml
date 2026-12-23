@@ -494,7 +494,7 @@ scopes = ["audiobatch"]
 after = ["build-cpp-release", "test-cpp-release"]
 builtin = "cpp-artifacts"
 
-# Builds. They copy the executables into the project folders and install nothing.
+# Builds. They copy the finished applications to build/bin/ and install nothing.
 # The runner chooses the build directories and gives each task a share of the cores.
 
 [tasks.build-cpp-debug]
@@ -829,7 +829,7 @@ commands = [
     "fuzz/target",
     "--test",
     "decoder_regressions",
-  ], cwd = "rust" },
+  ] },
 ]
 
 [tasks.rust-miri]
@@ -942,7 +942,7 @@ scopes = ["cpp"]
 platforms = ["macos"]
 locks = ["cpp-rtsan"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-notes = ["C++ RealtimeSanitizer reports: cpp/cmake-build-mac-rtsan/realtime-artifacts"]
+notes = ["C++ RealtimeSanitizer reports: build/app-rtsan/realtime-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--realtime"], cwd = "cpp" }]
 
 [tasks.cpp-fuzz-replay]
@@ -976,7 +976,7 @@ scopes = ["cpp"]
 platforms = ["macos"]
 locks = ["cpp-coverage", "desktop-gui"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-notes = ["C++ LCOV report: cpp/cmake-build-mac-coverage/coverage"]
+notes = ["C++ LCOV report: build/app-coverage/coverage"]
 commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "cpp" }]
 
 # Checks across both applications
@@ -1000,7 +1000,7 @@ commands = [
     "shared_cache",
     "--",
     "--nocapture",
-  ], cwd = "rust" },
+  ] },
 ]
 
 [tasks.cross-parity-fixtures]
@@ -1092,12 +1092,12 @@ require_commands = [
   { name = "afconvert", hint = "It comes with macOS" },
 ]
 commands = [
-  { argv = ["cargo", "build", "--release", "-p", "audiobatch-cli"], cwd = "rust" },
+  { argv = ["cargo", "build", "--release", "-p", "audiobatch-cli"] },
   { argv = [
     "bash",
     "-c",
     'exec uv run --script scripts/test_aac_reconstruction.py --cpp-cli "$AUDIOBATCH_CPP_CLI" --rust-cli "$PWD/target/release/audiobatch-rs"',
-  ], cwd = "rust" },
+  ] },
 ]
 
 # Plugins
@@ -1131,5 +1131,5 @@ scopes = ["plugins-cpp"]
 platforms = ["macos"]
 locks = ["plugins-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
+notes = ["Plugin fuzz findings: build/plugins-fuzz/fuzz-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]

@@ -71,7 +71,7 @@ parse_arguments() {
     done
     parse_windows_package_arguments "${shared_arguments[@]}"
     parse_package_plugins "$plugin"
-    BUILD_DIR="$REPO/cmake-build-windows-dist"
+    BUILD_DIR="$REPO_ROOT/build/plugins-dist"
 }
 
 # Build the selected VST3s with the portable AVX2 baseline and the static Visual C++ runtime.
@@ -128,7 +128,7 @@ package_plugin() {
 
     print_magenta "Compiling Windows installer for $PACKAGE_NAME $PACKAGE_VERSION..."
     compile_windows_installer \
-        "$REPO/installer/$PACKAGE_TARGET.iss" \
+        "$REPO_ROOT/installer/windows/$PACKAGE_TARGET.iss" \
         "$stage_dir" \
         "$PACKAGE_VERSION" \
         "$OUTPUT_DIR" \

@@ -70,7 +70,7 @@ parse_arguments() {
 # Match only project metadata, leaving dependency versions, examples, and fake plugin data untouched.
 bump_project_versions() {
     local bump="$1"
-    perl - "$bump" "$REPO_ROOT/Cargo.toml" "$REPO_ROOT/cpp/CMakeLists.txt" "$REPO_ROOT/test-plugin/CMakeLists.txt" << 'PERL'
+    perl - "$bump" "$REPO_ROOT/Cargo.toml" "$REPO_ROOT/cpp/audiobatch/CMakeLists.txt" "$REPO_ROOT/cpp/test-plugin/CMakeLists.txt" << 'PERL'
 use strict;
 use warnings;
 
@@ -118,7 +118,7 @@ PERL
 # Commit only the coordinated version files, leaving unrelated staged work alone.
 commit_version() {
     local version
-    local version_files=(cpp/CMakeLists.txt Cargo.toml Cargo.lock fuzz/Cargo.lock test-plugin/CMakeLists.txt)
+    local version_files=(cpp/audiobatch/CMakeLists.txt Cargo.toml Cargo.lock fuzz/Cargo.lock cpp/test-plugin/CMakeLists.txt)
     version=$(perl -ne 'print $1 if /^version = "([0-9]+\.[0-9]+\.[0-9]+)"/' "$REPO_ROOT/Cargo.toml")
     git add -- "${version_files[@]}"
     git commit --only -m "Version $version" -- "${version_files[@]}"

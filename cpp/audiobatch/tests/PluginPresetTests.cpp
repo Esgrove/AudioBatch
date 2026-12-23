@@ -1,6 +1,6 @@
 /// Tests for the plugin chain presets and for processing through the repository's test VST3.
 /// The preset tests save and load chains of plugins that are not installed, so they need no plugin at all.
-/// The VST3 tests load the AudioBatch Test MS plugin that CMake builds from test-plugin/,
+/// The VST3 tests load the AudioBatch Test MS plugin that CMake builds from cpp/test-plugin/,
 /// save its parameters in a preset, load the preset into a new chain, and process the committed fixtures with it.
 /// Every output is null tested against the expected file that fixtures/plugin_expected.py computes independently,
 /// and must cancel to the last 16-bit step, the same files the Rust tests compare against.

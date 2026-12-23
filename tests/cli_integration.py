@@ -233,17 +233,15 @@ class CliIntegration(unittest.TestCase):
         self, gain: float = 0.5, width: float = 0.5, latency: int = 256, *, named: bool = False
     ) -> Path | str:
         """Write each host's native preset independently for the repository's known test effect, without conversion."""
-        repository = FIXTURES.parent
+        build = FIXTURES.parent / "build"
         candidates = [
             self.test_plugin,
             Path(os.environ["AUDIOBATCH_TEST_VST3"]) if "AUDIOBATCH_TEST_VST3" in os.environ else None,
-            repository
-            / "test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3",
-            repository
-            / "test-plugin/cmake-build-debug/AudioBatchTestPlugin_artefacts/Debug/VST3/AudioBatch Test MS.vst3",
-            repository / "test-plugin/build/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3",
-            repository
-            / "cpp/cmake-build-mac-debug/test-plugin/AudioBatchTestPlugin_artefacts/Debug/VST3/AudioBatch Test MS.vst3",
+            build
+            / "test-plugin-release/test-plugin/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3",
+            build / "test-plugin-debug/test-plugin/AudioBatchTestPlugin_artefacts/Debug/VST3/AudioBatch Test MS.vst3",
+            build
+            / "app-debug/audiobatch/test-plugin/AudioBatchTestPlugin_artefacts/Debug/VST3/AudioBatch Test MS.vst3",
         ]
         bundle = next((candidate.resolve() for candidate in candidates if candidate and candidate.is_dir()), None)
         assert bundle is not None, "Build AudioBatch Test MS or set AUDIOBATCH_TEST_VST3 before CLI contracts"
@@ -1112,7 +1110,7 @@ class PluginDiscoveryContracts(unittest.TestCase):
                 root = Path(name).resolve()
                 bundle = (
                     root
-                    / f"test-plugin/cmake-build-{profile.lower()}/AudioBatchTestPlugin_artefacts"
+                    / f"build/test-plugin-{profile.lower()}/test-plugin/AudioBatchTestPlugin_artefacts"
                     / profile
                     / "VST3/AudioBatch Test MS.vst3"
                 )

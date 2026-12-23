@@ -11,8 +11,8 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Install the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
-The plugins are built first with cargo xtask build, which builds Release into cmake-build-release/,
-or cmake-build-vs-release/ with --visual-studio on Windows.
+The plugins are built first with cargo xtask build, which builds Release into build/plugins-release/,
+or build/plugins-vs-release/ with --visual-studio on Windows.
 
 The VST3s are copied into the standard VST3 folder,
 ~/Library/Audio/Plug-Ins/VST3 on macOS and C:\\Program Files\\Common Files\\VST3 on Windows,

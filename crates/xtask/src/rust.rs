@@ -7,7 +7,7 @@ use crate::bundle::{self, BuildContext, FormatSelection, PluginFormat, Product};
 use crate::cpp::replace_file;
 use crate::cpp_plugins::validate_vst3;
 use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
-use crate::paths::{Platform, RUST, RUST_COMMON, RUST_PLUGINS_COMMON, slashed};
+use crate::paths::{Platform, RUST_COMMON, RUST_PLUGINS_COMMON, slashed};
 use crate::session::Session;
 use crate::{cargo, nextest};
 
@@ -18,7 +18,7 @@ const GUI: &str = "AudioBatchRs";
 /// Bundle id that the local CLI is signed with on macOS.
 const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch-rs.cli";
 
-/// Builds the application and CLI and copies them into the project folder with their license notices.
+/// Builds the application and CLI and copies them into the folder for finished executables with their license notices.
 ///
 /// # Errors
 ///
@@ -34,7 +34,10 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
     session.run(&command)?;
 
     let project = session.project;
-    let directory = project.root.join(RUST);
+    let directory = project.binaries();
+    if session.executes() {
+        std::fs::create_dir_all(&directory)?;
+    }
     let licenses = slashed(&directory.join("audiobatch-rs-licenses"));
     session.run_shell_function(RUST_COMMON, "copy_third_party_licenses", &[&licenses])?;
     let macos = project.platform == Platform::MacOs;
@@ -241,7 +244,7 @@ mod test_plans {
         assert!(commands.iter().any(|command| command.contains("sign_mac_cli_binary")));
         assert_eq!(
             commands.last().map(String::as_str),
-            Some("rust/audiobatch-rs --version")
+            Some("build/bin/audiobatch-rs --version")
         );
     }
 
@@ -255,7 +258,10 @@ mod test_plans {
         assert!(commands[1].contains("copy_third_party_licenses"));
         assert_eq!(
             commands[2..],
-            ["rust/AudioBatchRs.exe --version", "rust/audiobatch-rs.exe --version"]
+            [
+                "build/bin/AudioBatchRs.exe --version",
+                "build/bin/audiobatch-rs.exe --version"
+            ]
         );
     }
 

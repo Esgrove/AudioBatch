@@ -7,7 +7,7 @@
   },
   "configurePresets": [
     {
-      "name": "windows-vs2026-base",
+      "name": "app-windows-vs2026-base",
       "hidden": true,
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
@@ -15,10 +15,13 @@
         "type": "equals",
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CPP_PROJECT": "app"
       }
     },
     {
-      "name": "windows-ninja-msvc-base",
+      "name": "app-windows-ninja-msvc-base",
       "hidden": true,
       "generator": "Ninja",
       "architecture": {
@@ -26,6 +29,7 @@
         "strategy": "external"
       },
       "cacheVariables": {
+        "CPP_PROJECT": "app",
         "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl"
       },
@@ -36,9 +40,9 @@
       }
     },
     {
-      "name": "windows-clang-base",
+      "name": "app-windows-clang-base",
       "hidden": true,
-      "inherits": "windows-ninja-msvc-base",
+      "inherits": "app-windows-ninja-msvc-base",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang-cl",
         "CMAKE_CXX_COMPILER": "clang-cl",
@@ -46,10 +50,11 @@
       }
     },
     {
-      "name": "macos-ninja-base",
+      "name": "app-macos-ninja-base",
       "hidden": true,
       "generator": "Ninja",
       "cacheVariables": {
+        "CPP_PROJECT": "app",
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_OSX_SYSROOT": "macosx"
@@ -61,128 +66,128 @@
       }
     },
     {
-      "name": "windows-vs-debug",
+      "name": "app-windows-vs-debug",
       "displayName": "Windows Visual Studio Debug",
-      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-vs-debug.",
-      "inherits": "windows-vs2026-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-vs-debug"
+      "description": "Use Visual Studio 18 2026 with x64 output in build/app-vs-debug.",
+      "inherits": "app-windows-vs2026-base",
+      "binaryDir": "${sourceDir}/../build/app-vs-debug"
     },
     {
-      "name": "windows-vs-release",
+      "name": "app-windows-vs-release",
       "displayName": "Windows Visual Studio Release",
-      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-vs-release.",
-      "inherits": "windows-vs2026-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-vs-release"
+      "description": "Use Visual Studio 18 2026 with x64 output in build/app-vs-release.",
+      "inherits": "app-windows-vs2026-base",
+      "binaryDir": "${sourceDir}/../build/app-vs-release"
     },
     {
-      "name": "windows-asan",
+      "name": "app-windows-asan",
       "displayName": "Windows AddressSanitizer",
-      "description": "RelWithDebInfo build with AddressSanitizer using Visual Studio 18 2026 in cmake-build-windows-asan.",
-      "inherits": "windows-vs2026-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-asan",
+      "description": "RelWithDebInfo build with AddressSanitizer using Visual Studio 18 2026 in build/app-asan.",
+      "inherits": "app-windows-vs2026-base",
+      "binaryDir": "${sourceDir}/../build/app-asan",
       "cacheVariables": {
         "AUDIOBATCH_SANITIZE": "address"
       }
     },
     {
-      "name": "windows-debug",
+      "name": "app-windows-debug",
       "displayName": "Windows Debug",
-      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-debug.",
-      "inherits": "windows-ninja-msvc-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-debug",
+      "description": "Use Ninja with the MSVC toolchain in build/app-debug.",
+      "inherits": "app-windows-ninja-msvc-base",
+      "binaryDir": "${sourceDir}/../build/app-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "windows-release",
+      "name": "app-windows-release",
       "displayName": "Windows Release",
-      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-release.",
-      "inherits": "windows-ninja-msvc-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-release",
+      "description": "Use Ninja with the MSVC toolchain in build/app-release.",
+      "inherits": "app-windows-ninja-msvc-base",
+      "binaryDir": "${sourceDir}/../build/app-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
-      "name": "windows-clang-debug",
+      "name": "app-windows-clang-debug",
       "displayName": "Windows Clang Debug",
       "description": "Use Ninja, LLVM clang-cl and LLD with the Visual Studio SDK and STL.",
-      "inherits": "windows-clang-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-clang-debug",
+      "inherits": "app-windows-clang-base",
+      "binaryDir": "${sourceDir}/../build/app-clang-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "windows-clang-release",
+      "name": "app-windows-clang-release",
       "displayName": "Windows Clang Release",
       "description": "Use Ninja, LLVM clang-cl and LLD with checked Release LTO and local native CPU targeting.",
-      "inherits": "windows-clang-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-clang-release",
+      "inherits": "app-windows-clang-base",
+      "binaryDir": "${sourceDir}/../build/app-clang-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
-      "name": "windows-clang-asan",
+      "name": "app-windows-clang-asan",
       "displayName": "Windows Clang AddressSanitizer",
       "description": "Use Ninja, LLVM clang-cl and LLD with AddressSanitizer and release CRT debug symbols.",
-      "inherits": "windows-clang-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-clang-asan",
+      "inherits": "app-windows-clang-base",
+      "binaryDir": "${sourceDir}/../build/app-clang-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "AUDIOBATCH_SANITIZE": "address"
       }
     },
     {
-      "name": "macos-debug",
+      "name": "app-macos-debug",
       "displayName": "macOS Debug",
-      "description": "Use Ninja with clang output in cmake-build-mac-debug.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-debug",
+      "description": "Use Ninja with clang output in build/app-debug.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "macos-release",
+      "name": "app-macos-release",
       "displayName": "macOS Release",
-      "description": "Use Ninja with clang output in cmake-build-mac-release.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-release",
+      "description": "Use Ninja with clang output in build/app-release.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
-      "name": "macos-asan",
+      "name": "app-macos-asan",
       "displayName": "macOS ASan",
-      "description": "RelWithDebInfo build with AddressSanitizer and UndefinedBehaviorSanitizer in cmake-build-mac-asan.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-asan",
+      "description": "RelWithDebInfo build with AddressSanitizer and UndefinedBehaviorSanitizer in build/app-asan.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "AUDIOBATCH_SANITIZE": "address,undefined"
       }
     },
     {
-      "name": "macos-tsan",
+      "name": "app-macos-tsan",
       "displayName": "macOS TSan",
-      "description": "RelWithDebInfo build with ThreadSanitizer in cmake-build-mac-tsan.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-tsan",
+      "description": "RelWithDebInfo build with ThreadSanitizer in build/app-tsan.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-tsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "AUDIOBATCH_SANITIZE": "thread"
       }
     },
     {
-      "name": "macos-rtsan",
+      "name": "app-macos-rtsan",
       "displayName": "macOS RealtimeSanitizer",
-      "description": "Native Homebrew LLVM realtime callback checks in cmake-build-mac-rtsan, without LTO or native CPU flags.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-rtsan",
+      "description": "Native Homebrew LLVM realtime callback checks in build/app-rtsan, without LTO or native CPU flags.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-rtsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
@@ -194,22 +199,22 @@
       }
     },
     {
-      "name": "macos-coverage",
+      "name": "app-macos-coverage",
       "displayName": "macOS Coverage",
-      "description": "Debug build with source based code coverage instrumentation in cmake-build-mac-coverage.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-coverage",
+      "description": "Debug build with source based code coverage instrumentation in build/app-coverage.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-coverage",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "AUDIOBATCH_COVERAGE": "ON"
       }
     },
     {
-      "name": "macos-fuzz",
+      "name": "app-macos-fuzz",
       "displayName": "macOS Fuzz",
-      "description": "libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer, built with Homebrew LLVM in cmake-build-mac-fuzz.",
-      "inherits": "macos-ninja-base",
-      "binaryDir": "${sourceDir}/cmake-build-mac-fuzz",
+      "description": "libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer, built with Homebrew LLVM in build/app-fuzz.",
+      "inherits": "app-macos-ninja-base",
+      "binaryDir": "${sourceDir}/../build/app-fuzz",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
@@ -218,78 +223,248 @@
         "AUDIOBATCH_SANITIZE": "address,undefined",
         "BUILD_TESTING": "OFF"
       }
+    },
+    {
+      "name": "plugins-macos-sanitizer-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CPP_PROJECT": "plugins",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "IMAGE_CONTROL_BUILD_TESTS": "ON",
+        "IMAGE_CONTROL_COVERAGE": "OFF",
+        "AUDIOBATCH_LTO": "OFF",
+        "AUDIOBATCH_NATIVE_CPU": "OFF"
+      }
+    },
+    {
+      "name": "plugins-macos-asan",
+      "displayName": "ImageControl ASan and UBSan",
+      "inherits": "plugins-macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/../build/plugins-asan",
+      "cacheVariables": {
+        "IMAGE_CONTROL_SANITIZE": "address,undefined"
+      }
+    },
+    {
+      "name": "plugins-macos-tsan",
+      "displayName": "ImageControl TSan",
+      "inherits": "plugins-macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/../build/plugins-tsan",
+      "cacheVariables": {
+        "IMAGE_CONTROL_SANITIZE": "thread"
+      }
+    },
+    {
+      "name": "plugins-macos-rtsan",
+      "displayName": "ImageControl RealtimeSanitizer",
+      "inherits": "plugins-macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/../build/plugins-rtsan",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
+        "CMAKE_CXX_COMPILER": "/opt/homebrew/opt/llvm/bin/clang++",
+        "IMAGE_CONTROL_SANITIZE": "realtime"
+      }
+    },
+    {
+      "name": "plugins-macos-coverage",
+      "displayName": "ImageControl Coverage",
+      "inherits": "plugins-macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/../build/plugins-coverage",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IMAGE_CONTROL_COVERAGE": "ON"
+      }
+    },
+    {
+      "name": "plugins-macos-fuzz",
+      "displayName": "ImageControl libFuzzer with ASan and UBSan",
+      "inherits": "plugins-macos-sanitizer-base",
+      "binaryDir": "${sourceDir}/../build/plugins-fuzz",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
+        "CMAKE_CXX_COMPILER": "/opt/homebrew/opt/llvm/bin/clang++",
+        "IMAGE_CONTROL_BUILD_TESTS": "OFF",
+        "IMAGE_CONTROL_FUZZ": "ON",
+        "IMAGE_CONTROL_SANITIZE": "address,undefined"
+      }
     }
   ],
   "buildPresets": [
     {
-      "name": "windows-vs-debug",
-      "configurePreset": "windows-vs-debug",
+      "name": "app-windows-vs-debug",
+      "configurePreset": "app-windows-vs-debug",
       "configuration": "Debug"
     },
     {
-      "name": "windows-vs-release",
-      "configurePreset": "windows-vs-release",
+      "name": "app-windows-vs-release",
+      "configurePreset": "app-windows-vs-release",
       "configuration": "Release"
     },
     {
-      "name": "windows-asan",
-      "configurePreset": "windows-asan",
+      "name": "app-windows-asan",
+      "configurePreset": "app-windows-asan",
       "configuration": "RelWithDebInfo"
     },
     {
-      "name": "windows-debug",
-      "configurePreset": "windows-debug"
+      "name": "app-windows-debug",
+      "configurePreset": "app-windows-debug"
     },
     {
-      "name": "windows-release",
-      "configurePreset": "windows-release"
+      "name": "app-windows-release",
+      "configurePreset": "app-windows-release"
     },
     {
-      "name": "windows-clang-debug",
-      "configurePreset": "windows-clang-debug"
+      "name": "app-windows-clang-debug",
+      "configurePreset": "app-windows-clang-debug"
     },
     {
-      "name": "windows-clang-release",
-      "configurePreset": "windows-clang-release"
+      "name": "app-windows-clang-release",
+      "configurePreset": "app-windows-clang-release"
     },
     {
-      "name": "windows-clang-asan",
-      "configurePreset": "windows-clang-asan"
+      "name": "app-windows-clang-asan",
+      "configurePreset": "app-windows-clang-asan"
     },
     {
-      "name": "macos-debug",
-      "configurePreset": "macos-debug"
+      "name": "app-macos-debug",
+      "configurePreset": "app-macos-debug"
     },
     {
-      "name": "macos-release",
-      "configurePreset": "macos-release"
+      "name": "app-macos-release",
+      "configurePreset": "app-macos-release"
     },
     {
-      "name": "macos-asan",
-      "configurePreset": "macos-asan"
+      "name": "app-macos-asan",
+      "configurePreset": "app-macos-asan"
     },
     {
-      "name": "macos-tsan",
-      "configurePreset": "macos-tsan"
+      "name": "app-macos-tsan",
+      "configurePreset": "app-macos-tsan"
     },
     {
-      "name": "macos-rtsan",
-      "configurePreset": "macos-rtsan",
+      "name": "app-macos-rtsan",
+      "configurePreset": "app-macos-rtsan",
       "targets": [
         "AudioBatchRealtimeTests"
       ]
     },
     {
-      "name": "macos-coverage",
-      "configurePreset": "macos-coverage"
+      "name": "app-macos-coverage",
+      "configurePreset": "app-macos-coverage"
     },
     {
-      "name": "macos-fuzz",
-      "configurePreset": "macos-fuzz",
+      "name": "app-macos-fuzz",
+      "configurePreset": "app-macos-fuzz",
       "targets": [
         "SeratoTagFuzzer",
         "CliArgumentsFuzzer"
       ]
+    },
+    {
+      "name": "plugins-macos-asan",
+      "configurePreset": "plugins-macos-asan",
+      "targets": [
+        "ImageControlTests",
+        "MSControlTests"
+      ]
+    },
+    {
+      "name": "plugins-macos-tsan",
+      "configurePreset": "plugins-macos-tsan",
+      "targets": [
+        "ImageControlTests",
+        "MSControlTests"
+      ]
+    },
+    {
+      "name": "plugins-macos-rtsan",
+      "configurePreset": "plugins-macos-rtsan",
+      "targets": [
+        "ImageControlRealtimeTests",
+        "MSControlRealtimeTests"
+      ],
+      "jobs": 4
+    },
+    {
+      "name": "plugins-macos-coverage",
+      "configurePreset": "plugins-macos-coverage"
+    },
+    {
+      "name": "plugins-macos-fuzz",
+      "configurePreset": "plugins-macos-fuzz",
+      "targets": [
+        "SoundStateFuzzer",
+        "MSControlStateFuzzer",
+        "ThemePreferenceFuzzer"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "plugins-macos-sanitizer-tests-base",
+      "hidden": true,
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "timeout": 180
+      },
+      "filter": {
+        "include": {
+          "label": "unit"
+        }
+      }
+    },
+    {
+      "name": "plugins-macos-asan",
+      "inherits": "plugins-macos-sanitizer-tests-base",
+      "configurePreset": "plugins-macos-asan",
+      "environment": {
+        "UBSAN_OPTIONS": "$penv{UBSAN_OPTIONS}:halt_on_error=1:print_stacktrace=1"
+      }
+    },
+    {
+      "name": "plugins-macos-tsan",
+      "inherits": "plugins-macos-sanitizer-tests-base",
+      "configurePreset": "plugins-macos-tsan",
+      "environment": {
+        "TSAN_OPTIONS": "$penv{TSAN_OPTIONS}:halt_on_error=1:exitcode=66"
+      }
+    },
+    {
+      "name": "plugins-macos-rtsan",
+      "inherits": "plugins-macos-sanitizer-tests-base",
+      "configurePreset": "plugins-macos-rtsan",
+      "filter": {
+        "include": {
+          "label": "realtime"
+        }
+      },
+      "environment": {
+        "RTSAN_SYMBOLIZER_PATH": "/opt/homebrew/opt/llvm/bin/llvm-symbolizer"
+      }
+    },
+    {
+      "name": "plugins-macos-fuzz",
+      "inherits": "plugins-macos-sanitizer-tests-base",
+      "configurePreset": "plugins-macos-fuzz",
+      "filter": {
+        "include": {
+          "label": "fuzz"
+        }
+      },
+      "environment": {
+        "UBSAN_OPTIONS": "$penv{UBSAN_OPTIONS}:halt_on_error=1:print_stacktrace=1"
+      }
     }
   ]
 }

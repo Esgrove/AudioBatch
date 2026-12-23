@@ -8,7 +8,7 @@ Writes the outputs the AudioBatch Test MS plugin must produce from the 16-bit fi
 
 Both applications process a file through the plugin chain and write 16-bit AIFF,
 and their tests compare that output against these files sample by sample.
-The script repeats the arithmetic of test-plugin/src/MidSideTestProcessor.cpp in float32, operation by operation,
+The script repeats the arithmetic of cpp/test-plugin/src/MidSideTestProcessor.cpp in float32, operation by operation,
 then floors to 16 bits without dither and saturates, the way both applications write their output.
 With a latency, the plugin delays its output, and both hosts render the delayed tail and drop the delayed start,
 so a correct latency compensation writes the same samples as the plugin without latency.

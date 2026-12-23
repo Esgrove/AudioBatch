@@ -63,7 +63,7 @@ jobs:
             map(select(.ref == "refs/heads/main"))
             | map(. + {family: (
                 .key | (capture("^(?<family>[A-Za-z]+-ccache-[a-z]+)-")
-                  // capture("^(?<family>[A-Za-z]+-test-plugin-ninja)-")
+                  // capture("^(?<family>[A-Za-z]+-test-plugin-build)-")
                   // capture("^(?<family>[A-Za-z]+-[A-Z0-9]+-xtask)-")
                   // capture("^(?<family>v[0-9]+-rust-.+)-[0-9a-f]{8}-[0-9a-f]{8}$")
                   // {family: null}).family)})

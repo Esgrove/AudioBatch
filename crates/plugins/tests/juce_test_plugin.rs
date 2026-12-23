@@ -1,4 +1,4 @@
-//! Null tests of the `AudioBatch Test MS` VST3 that `test-plugin/` builds with JUCE, the plugin the C++ tests load too.
+//! Null tests of the `AudioBatch Test MS` VST3 that `cpp/test-plugin/` builds with JUCE, the plugin the C++ tests load too.
 //!
 //! Each test loads the real bundle, sets the gain, width, and latency parameters the way a host automates them,
 //! captures the plugin state, saves it in a chain preset, and loads the preset back.

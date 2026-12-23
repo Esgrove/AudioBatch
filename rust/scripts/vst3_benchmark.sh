@@ -72,15 +72,14 @@ run_vst3_benchmark() {
     ROOT="$REPO_ROOT"
     case "$BASH_PLATFORM" in
         windows)
-            PRESET=windows-release
-            BUILD_DIR="$ROOT/cpp/cmake-build-windows-release"
+            PRESET=app-windows-release
             ;;
         mac)
-            PRESET=macos-release
-            BUILD_DIR="$ROOT/cpp/cmake-build-mac-release"
+            PRESET=app-macos-release
             ;;
         *) print_error_and_exit "VST3 benchmarks require macOS or Windows." ;;
     esac
+    BUILD_DIR="$ROOT/build/app-release/audiobatch"
     if [ "$BUILD" = true ]; then
         (cd "$ROOT/cpp" && cmake --preset "$PRESET" -DBUILD_TESTING=ON && cmake --build --preset "$PRESET" --target AudioBatchTests)
         (cd "$DIR" && cargo build --release -p audiobatch-plugins --example vst3_benchmark)

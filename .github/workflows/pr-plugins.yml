@@ -9,9 +9,11 @@ on:
       - ".github/actions/setup-xtask/**"
       - "assets/**"
       - "common.sh"
-      - "cpp/cmake/CompilerCache.cmake"
-      - "cpp/cmake/DetectNativeCpu.cpp"
-      - "cpp/cmake/Optimizations.cmake"
+      - "cpp/CMakeLists.txt"
+      - "cpp/cmake/**"
+      - "cpp/image-control/**"
+      - "cpp/ms-control/**"
+      - "cpp/plugin-shared/**"
       - "cpp/JUCE"
       - "plugins/**"
       - "crates/xtask/**"
@@ -100,9 +102,9 @@ jobs:
         timeout-minutes: 10
         run: |
           tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
-          cmake --build cmake-build-debug --config Debug --target "${tools[@]}"
+          cmake --build ../build/plugins-debug --config Debug --target "${tools[@]}"
           for tool in "${tools[@]}"; do
-            executable=$(find cmake-build-debug -type f -name "$tool" -print -quit)
+            executable=$(find ../build/plugins-debug -type f -name "$tool" -print -quit)
             if [ -z "$executable" ]; then
               echo "::error::$tool was not built"
               exit 1
@@ -116,5 +118,5 @@ jobs:
         timeout-minutes: 5
         with:
           name: plugins-pr-${{ runner.os }}
-          path: plugins/cmake-build-debug/Testing/Temporary/LastTest.log
+          path: build/plugins-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore

@@ -34,7 +34,7 @@ Files that already exist are kept, so run with --force to write them again.
 Compare Recover Off/on below Width 1, then check Delta, Mono, and output peaks.
 Both signs of the adversarial pair and both hard-pan directions matter because recovery is not L/R-swap invariant.
 
-Usage: uv run --script plugins/image-control/test-signals/generate.py [--force] [--group listening] [--output PATH]
+Usage: uv run --script cpp/image-control/test-signals/generate.py [--force] [--group listening] [--output PATH]
 """
 
 from __future__ import annotations

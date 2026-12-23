@@ -17,7 +17,7 @@ Any malformed audio, metadata mismatch, or PCM mismatch fails the command.
 Install the current build first with `./install.sh --validate`,
 and generate the inputs once with `uv run fixtures/benchmark/generate.py`.
 
-Usage: uv run --script plugins/image-control/benchmarks/compare_formats.py [--cli PATH] [--runs N] [--jobs N]
+Usage: uv run --script cpp/image-control/benchmarks/compare_formats.py [--cli PATH] [--runs N] [--jobs N]
 """
 
 import argparse
@@ -34,10 +34,10 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-PLUGIN_DIRECTORY = Path(__file__).resolve().parents[2]
-REPOSITORY = PLUGIN_DIRECTORY.parent
-BUILD_DIRECTORY = PLUGIN_DIRECTORY / "cmake-build-benchmark"
-WRITER = BUILD_DIRECTORY / "ImageControlPresetWriter_artefacts" / "Release" / "ImageControlPresetWriter"
+REPOSITORY = Path(__file__).resolve().parents[3]
+CPP_DIRECTORY = REPOSITORY / "cpp"
+BUILD_DIRECTORY = REPOSITORY / "build" / "plugins-benchmark"
+WRITER = BUILD_DIRECTORY / "image-control/ImageControlPresetWriter_artefacts/Release/ImageControlPresetWriter"
 INPUT_DIRECTORY = REPOSITORY / "fixtures" / "benchmark" / "output"
 INPUTS = ["music_stereo_44100_24.wav", "music_stereo_48000_24.wav", "noise_stereo_44100_24.wav"]
 FORMATS = ["VST3", "AU"]
@@ -67,9 +67,10 @@ def build_preset_writer() -> None:
         [
             cmake,
             "-S",
-            str(PLUGIN_DIRECTORY),
+            str(CPP_DIRECTORY),
             "-B",
             str(BUILD_DIRECTORY),
+            "-DCPP_PROJECT=plugins",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DIMAGE_CONTROL_BUILD_TESTS=ON",
         ],

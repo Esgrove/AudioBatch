@@ -97,18 +97,19 @@ parse_arguments() {
     CLI_BINARY_NAME="audiobatch"
     GUI_APP_BUNDLE="AudioBatch.app"
     INSTALL_DIR="$HOME/.local/bin"
-    BUILD_DIR="$REPO/cmake-build-${BASH_PLATFORM}-release"
+    BUILD_DIR="$REPO_ROOT/build/app-release/audiobatch"
+    BINARY_DIR="$REPO_ROOT/build/bin"
 
     if [ "$BASH_PLATFORM" = "windows" ]; then
         CLI_BINARY_NAME="audiobatch.exe"
     fi
 }
 
-# Prints the path of the built CLI binary, preferring the project folder over the build directory.
+# Prints the path of the built CLI binary, preferring build/bin over the build directory.
 find_cli_binary() {
-    # Check repo root first, then build directory
-    if [ -f "$REPO/$CLI_BINARY_NAME" ]; then
-        echo "$REPO/$CLI_BINARY_NAME"
+    # Check build/bin first, then build directory
+    if [ -f "$BINARY_DIR/$CLI_BINARY_NAME" ]; then
+        echo "$BINARY_DIR/$CLI_BINARY_NAME"
     elif [ "$BASH_PLATFORM" = "windows" ]; then
         local build_path="$BUILD_DIR/AudioBatchCli_artefacts/Release/$CLI_BINARY_NAME"
         if [ -f "$build_path" ]; then
@@ -122,11 +123,11 @@ find_cli_binary() {
     fi
 }
 
-# Prints the path of the built macOS app bundle, preferring the project folder over the build directory.
+# Prints the path of the built macOS app bundle, preferring build/bin over the build directory.
 find_gui_app() {
-    # Check repo root first, then build directory
-    if [ -d "$REPO/$GUI_APP_BUNDLE" ]; then
-        echo "$REPO/$GUI_APP_BUNDLE"
+    # Check build/bin first, then build directory
+    if [ -d "$BINARY_DIR/$GUI_APP_BUNDLE" ]; then
+        echo "$BINARY_DIR/$GUI_APP_BUNDLE"
     else
         local build_path="$BUILD_DIR/AudioBatch_artefacts/Release/$GUI_APP_BUNDLE"
         if [ -d "$build_path" ]; then
@@ -135,11 +136,11 @@ find_gui_app() {
     fi
 }
 
-# Prints the path of the built Windows GUI executable, preferring the project folder over the build directory.
+# Prints the path of the built Windows GUI executable, preferring build/bin over the build directory.
 find_windows_gui_executable() {
-    # Check repo root first, then build directory.
-    if [ -f "$REPO/AudioBatchApp.exe" ]; then
-        echo "$REPO/AudioBatchApp.exe"
+    # Check build/bin first, then build directory.
+    if [ -f "$BINARY_DIR/AudioBatchApp.exe" ]; then
+        echo "$BINARY_DIR/AudioBatchApp.exe"
     else
         local build_path="$BUILD_DIR/AudioBatch_artefacts/Release/AudioBatch.exe"
         if [ -f "$build_path" ]; then

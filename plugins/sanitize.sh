@@ -15,10 +15,10 @@ including the built ImageControl VST3.
 Use --fuzz to build the libFuzzer harnesses of the state codecs of ImageControl and MS Control
 and of their shared theme preference file
 with Homebrew LLVM, ASan, and UBSan, replay their committed corpora, and fuzz each for a bounded time.
-Each configuration uses its own cmake-build-mac-asan/, cmake-build-mac-tsan/, cmake-build-mac-rtsan/,
-or cmake-build-mac-fuzz/ workspace.
-Fuzzing keeps new inputs in cmake-build-mac-fuzz/fuzz-corpus/
-and crashing inputs in cmake-build-mac-fuzz/fuzz-artifacts/, so the committed corpora are never modified.
+Each configuration uses its own build/plugins-asan/, build/plugins-tsan/, build/plugins-rtsan/,
+or build/plugins-fuzz/ workspace.
+Fuzzing keeps new inputs in build/plugins-fuzz/fuzz-corpus/
+and crashing inputs in build/plugins-fuzz/fuzz-artifacts/, so the committed corpora are never modified.
 No application target or installed plugin is built or modified.
 
 OPTIONS:
@@ -41,15 +41,15 @@ select_configuration() {
 # Validates the options before building anything.
 parse_arguments() {
     SANITIZERS="address,undefined"
-    PRESET="macos-asan"
+    PRESET="plugins-macos-asan"
     FUZZ_SECONDS=60
     SECONDS_GIVEN=false
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help) print_usage_and_exit 0 ;;
-            -t | --thread) select_configuration thread macos-tsan ;;
-            -R | --realtime) select_configuration realtime macos-rtsan ;;
-            -f | --fuzz) select_configuration fuzz macos-fuzz ;;
+            -t | --thread) select_configuration thread plugins-macos-tsan ;;
+            -R | --realtime) select_configuration realtime plugins-macos-rtsan ;;
+            -f | --fuzz) select_configuration fuzz plugins-macos-fuzz ;;
             -s | --seconds)
                 if [ $# -lt 2 ]; then
                     print_error_and_exit "Missing value for $1."
@@ -72,7 +72,7 @@ parse_arguments() {
 # Fuzzes each harness from its committed corpus, adding new inputs only to its uncommitted build-tree corpus.
 # libFuzzer writes new inputs to the first corpus directory only.
 fuzz_state_codecs() {
-    local build_directory="$REPO/cmake-build-mac-fuzz"
+    local build_directory="$REPO_ROOT/build/plugins-fuzz"
     local corpus_directory="$build_directory/fuzz-corpus"
     local artifact_directory="$build_directory/fuzz-artifacts"
     mkdir -p "$corpus_directory/SoundStateFuzzer" "$corpus_directory/MSControlStateFuzzer" \
@@ -80,20 +80,20 @@ fuzz_state_codecs() {
     FUZZ_REPLAY_OPTIONS=()
     FAILED_FUZZ_RUNS=()
     print_magenta "Fuzzing SoundStateFuzzer for $FUZZ_SECONDS seconds"
-    run_fuzz_command SoundStateFuzzer "$artifact_directory/fuzz.log" "$build_directory/SoundStateFuzzer" \
-        -dict="$REPO/image-control/tests/fuzz/SoundStateFuzzer.dict" -max_total_time="$FUZZ_SECONDS" \
+    run_fuzz_command SoundStateFuzzer "$artifact_directory/fuzz.log" "$build_directory/image-control/SoundStateFuzzer" \
+        -dict="$REPO_ROOT/cpp/image-control/tests/fuzz/SoundStateFuzzer.dict" -max_total_time="$FUZZ_SECONDS" \
         -artifact_prefix="$artifact_directory/" "$corpus_directory/SoundStateFuzzer" \
-        "$REPO/image-control/tests/fuzz/corpus/SoundStateFuzzer"
+        "$REPO_ROOT/cpp/image-control/tests/fuzz/corpus/SoundStateFuzzer"
     print_magenta "Fuzzing MSControlStateFuzzer for $FUZZ_SECONDS seconds"
     run_fuzz_command MSControlStateFuzzer "$artifact_directory/ms-control-fuzz.log" \
-        "$build_directory/MSControlStateFuzzer" -dict="$REPO/ms-control/tests/fuzz/MSControlStateFuzzer.dict" \
+        "$build_directory/image-control/MSControlStateFuzzer" -dict="$REPO_ROOT/cpp/ms-control/tests/fuzz/MSControlStateFuzzer.dict" \
         -max_total_time="$FUZZ_SECONDS" -artifact_prefix="$artifact_directory/ms-control-" \
-        "$corpus_directory/MSControlStateFuzzer" "$REPO/ms-control/tests/fuzz/corpus/MSControlStateFuzzer"
+        "$corpus_directory/MSControlStateFuzzer" "$REPO_ROOT/cpp/ms-control/tests/fuzz/corpus/MSControlStateFuzzer"
     print_magenta "Fuzzing ThemePreferenceFuzzer for $FUZZ_SECONDS seconds"
     run_fuzz_command ThemePreferenceFuzzer "$artifact_directory/theme-preference-fuzz.log" \
-        "$build_directory/ThemePreferenceFuzzer" -max_total_time="$FUZZ_SECONDS" \
+        "$build_directory/image-control/ThemePreferenceFuzzer" -max_total_time="$FUZZ_SECONDS" \
         -artifact_prefix="$artifact_directory/theme-preference-" \
-        "$corpus_directory/ThemePreferenceFuzzer" "$REPO/shared/tests/fuzz/corpus/ThemePreferenceFuzzer"
+        "$corpus_directory/ThemePreferenceFuzzer" "$REPO_ROOT/cpp/plugin-shared/tests/fuzz/corpus/ThemePreferenceFuzzer"
     finish_fuzz_runs
 }
 
@@ -118,7 +118,7 @@ sanitize_plugin() {
         require_command uv
     fi
 
-    cd "$REPO"
+    cd "$REPO_ROOT/cpp"
     cmake --preset "$PRESET"
     cmake --build --preset "$PRESET"
     ctest --preset "$PRESET"

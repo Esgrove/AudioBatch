@@ -8,13 +8,13 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Build the tests with sanitizers, then run them with ctest.
-On macOS, the macos-asan preset uses AddressSanitizer and UndefinedBehaviorSanitizer,
-and the macos-tsan preset uses ThreadSanitizer.
-The macos-rtsan preset checks focused preview callbacks with Homebrew LLVM RealtimeSanitizer.
-On Windows, the windows-asan preset uses the MSVC AddressSanitizer.
-The --clang option selects LLVM AddressSanitizer with the windows-clang-asan preset.
+On macOS, the app-macos-asan preset uses AddressSanitizer and UndefinedBehaviorSanitizer,
+and the app-macos-tsan preset uses ThreadSanitizer.
+The app-macos-rtsan preset checks focused preview callbacks with Homebrew LLVM RealtimeSanitizer.
+On Windows, the app-windows-asan preset uses the MSVC AddressSanitizer.
+The --clang option selects LLVM AddressSanitizer with the app-windows-clang-asan preset.
 All sanitizer builds use RelWithDebInfo for optimizations and debug symbols.
-Each preset uses its own build directory, such as cmake-build-mac-asan,
+Each preset uses its own build directory, such as build/app-asan,
 so the debug build directory is not affected.
 
 OPTIONS: All options are optional
@@ -83,16 +83,16 @@ select_sanitizer_build() {
                 print_error_and_exit "--clang is only supported on Windows."
             fi
             if [ "$REALTIME_SANITIZER" = true ]; then
-                PRESET="macos-rtsan"
-                BUILD_DIR="cmake-build-mac-rtsan"
+                PRESET="app-macos-rtsan"
+                BUILD_DIR="$REPO_ROOT/build/app-rtsan"
                 TEST_TARGET="AudioBatchRealtimeTests"
                 TEST_LABEL="realtime"
             elif [ "$THREAD_SANITIZER" = true ]; then
-                PRESET="macos-tsan"
-                BUILD_DIR="cmake-build-mac-tsan"
+                PRESET="app-macos-tsan"
+                BUILD_DIR="$REPO_ROOT/build/app-tsan"
             else
-                PRESET="macos-asan"
-                BUILD_DIR="cmake-build-mac-asan"
+                PRESET="app-macos-asan"
+                BUILD_DIR="$REPO_ROOT/build/app-asan"
             fi
             ;;
         windows)
@@ -102,11 +102,11 @@ select_sanitizer_build() {
             if [ "$THREAD_SANITIZER" = true ]; then
                 print_error_and_exit "ThreadSanitizer is not supported on Windows."
             fi
-            PRESET="windows-asan"
-            BUILD_DIR="cmake-build-windows-asan"
+            PRESET="app-windows-asan"
+            BUILD_DIR="$REPO_ROOT/build/app-asan"
             if [ "$USE_CLANG" = true ]; then
-                PRESET="windows-clang-asan"
-                BUILD_DIR="cmake-build-windows-clang-asan"
+                PRESET="app-windows-clang-asan"
+                BUILD_DIR="$REPO_ROOT/build/app-clang-asan"
                 load_msvc_environment
                 CLANG_RESOURCE_DIR=$(clang-cl /clang:--print-resource-dir | tr -d '\r')
                 PATH="$(cygpath -u "$CLANG_RESOURCE_DIR")/lib/windows:$PATH"

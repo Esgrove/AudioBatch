@@ -10,7 +10,7 @@ USAGE="Usage: $0 [OPTIONS]
 Build the cargo-fuzz targets, replay the committed corpus, and fuzz each target.
 The serato_tags, cli_arguments, and theme_preference targets also replay the corpus of the matching C++ harness,
 and image_control_documents and ms_control_documents the committed documents of the Rust plugins.
-Fuzzing passes each target's dictionary, from cpp/tests/fuzz/dictionaries/ for the shared layouts
+Fuzzing passes each target's dictionary, from cpp/audiobatch/tests/fuzz/dictionaries/ for the shared layouts
 and from fuzz/dictionaries/ for the others.
 New inputs go to fuzz/scratch/ or the --corpus directory, and crashing inputs go to fuzz/artifacts/.
 The committed corpus is never modified. Requires the nightly toolchain and cargo-fuzz.
@@ -190,10 +190,10 @@ set_corpus_directories() {
     CORPUS=("corpus/$1")
     case "$1" in
         serato_tags)
-            CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/SeratoTagFuzzer")
+            CORPUS+=("$REPO_ROOT/cpp/audiobatch/tests/fuzz/corpus/SeratoTagFuzzer")
             ;;
         cli_arguments)
-            CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/CliArgumentsFuzzer")
+            CORPUS+=("$REPO_ROOT/cpp/audiobatch/tests/fuzz/corpus/CliArgumentsFuzzer")
             ;;
         image_control_documents)
             CORPUS+=("$REPO_ROOT/crates/image-control/tests/documents")
@@ -202,7 +202,7 @@ set_corpus_directories() {
             CORPUS+=("$REPO_ROOT/crates/ms-control/tests/documents")
             ;;
         theme_preference)
-            CORPUS=("$REPO_ROOT/plugins/shared/tests/fuzz/corpus/ThemePreferenceFuzzer")
+            CORPUS=("$REPO_ROOT/cpp/plugin-shared/tests/fuzz/corpus/ThemePreferenceFuzzer")
             ;;
     esac
 }
@@ -212,8 +212,8 @@ set_corpus_directories() {
 set_dictionary() {
     local dictionary_file
     case "$1" in
-        serato_tags) dictionary_file="$REPO_ROOT/cpp/tests/fuzz/dictionaries/SeratoTagFuzzer.dict" ;;
-        cli_arguments) dictionary_file="$REPO_ROOT/cpp/tests/fuzz/dictionaries/CliArgumentsFuzzer.dict" ;;
+        serato_tags) dictionary_file="$REPO_ROOT/cpp/audiobatch/tests/fuzz/dictionaries/SeratoTagFuzzer.dict" ;;
+        cli_arguments) dictionary_file="$REPO_ROOT/cpp/audiobatch/tests/fuzz/dictionaries/CliArgumentsFuzzer.dict" ;;
         *) dictionary_file="dictionaries/$1.dict" ;;
     esac
     DICTIONARY=()

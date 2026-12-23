@@ -7,7 +7,7 @@
 /// Build metadata filled in by CMake.
 namespace audiobatch::version
 {
-constexpr auto APP_NAME {"@CMAKE_PROJECT_NAME@"};
+constexpr auto APP_NAME {"@PROJECT_NAME@"};
 constexpr auto BRANCH {"@GIT_BRANCH@"};
 constexpr auto BUILD_NAME {"@APP_BUILD_NAME@"};
 constexpr auto COMMIT {"@GIT_HASH@"};

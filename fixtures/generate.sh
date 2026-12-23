@@ -120,7 +120,7 @@ generate_processing_fixtures() {
         -f lavfi -i "aevalsrc=0.5*sin(2*PI*1000*t)|0.25*sin(2*PI*440*t):s=44100:d=1" \
         -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a pcm_s16le stereo_split_44100_16.wav
 
-    # The outputs the AudioBatch Test MS plugin in test-plugin/ must produce from the 16-bit tones,
+    # The outputs the AudioBatch Test MS plugin in cpp/test-plugin/ must produce from the 16-bit tones,
     # computed outside any plugin host.
     uv run --quiet --script plugin_expected.py
 

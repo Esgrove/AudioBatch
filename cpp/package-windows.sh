@@ -48,7 +48,7 @@ ENVIRONMENT:
 # Parses the shared Windows packaging options and selects the distribution build directory.
 parse_arguments() {
     parse_windows_package_arguments "$@"
-    BUILD_DIR="$REPO/cmake-build-windows-dist"
+    BUILD_DIR="$REPO_ROOT/build/app-dist"
 }
 
 # Initializes the JUCE submodule when it is missing.
@@ -77,6 +77,7 @@ build_dist_artifacts() {
         print_magenta "Configuring C++ AudioBatch dist build (x64, AVX2, static runtime)..."
         # The policy default applies the static runtime to the fetched dependencies too.
         cmake -S "$REPO" -B "$BUILD_DIR" -G Ninja \
+            -DCPP_PROJECT=app \
             -DCMAKE_C_COMPILER=cl \
             -DCMAKE_CXX_COMPILER=cl \
             -DCMAKE_BUILD_TYPE=Release \
@@ -103,8 +104,8 @@ package_cpp_windows() {
     fi
     require_windows_dist_cmake_cache "$BUILD_DIR"
 
-    local gui_source="$BUILD_DIR/AudioBatch_artefacts/Release/AudioBatch.exe"
-    local cli_source="$BUILD_DIR/AudioBatchCli_artefacts/Release/audiobatch.exe"
+    local gui_source="$BUILD_DIR/audiobatch/AudioBatch_artefacts/Release/AudioBatch.exe"
+    local cli_source="$BUILD_DIR/audiobatch/AudioBatchCli_artefacts/Release/audiobatch.exe"
     if [ ! -f "$gui_source" ]; then
         print_error_and_exit "Built GUI executable not found: $gui_source"
     fi
@@ -130,7 +131,7 @@ package_cpp_windows() {
     "$stage_dir/audiobatch.exe" completion bash > "$stage_dir/completions/audiobatch.bash"
 
     print_magenta "Compiling Windows installer for AudioBatch $version..."
-    compile_windows_installer "$REPO/installer/AudioBatch.iss" "$stage_dir" "$version" "$OUTPUT_DIR" "$SIGN_INSTALLER"
+    compile_windows_installer "$REPO_ROOT/installer/windows/AudioBatch.iss" "$stage_dir" "$version" "$OUTPUT_DIR" "$SIGN_INSTALLER"
     print_green "Created Windows installer: $OUTPUT_DIR/AudioBatch-${version}-x64-setup.exe"
 }
 

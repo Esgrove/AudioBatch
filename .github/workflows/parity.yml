@@ -14,6 +14,9 @@ on:
       - "common.sh"
       - "rustfmt.toml"
       - "cpp/**"
+      - "!cpp/image-control/**"
+      - "!cpp/ms-control/**"
+      - "!cpp/plugin-shared/**"
       - "fixtures/**"
       - "crates/**"
       - "rust/**"
@@ -128,22 +131,22 @@ jobs:
         timeout-minutes: 30
         working-directory: cpp
         run: |
-          cmake -S . -B cmake-build-mac-release -G Ninja \
+          cmake -S . -B ../build/app-release -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
-          cmake --build cmake-build-mac-release --target AudioBatchCli AudioBatchTests
+          cmake --build ../build/app-release --target AudioBatchCli AudioBatchTests
 
       - name: Verify bidirectional shared-cache reuse
         timeout-minutes: 20
         working-directory: rust
         env:
-          AUDIOBATCH_CPP_TESTS: ${{ github.workspace }}/cpp/cmake-build-mac-release/AudioBatchTests_artefacts/Release/AudioBatchTests
+          AUDIOBATCH_CPP_TESTS: ${{ github.workspace }}/build/app-release/audiobatch/AudioBatchTests_artefacts/Release/AudioBatchTests
         run: cargo test --release -p audiobatch-core --test shared_cache -- --nocapture
 
       - name: Compare CLIs
         timeout-minutes: 20
         working-directory: rust
         run: |
-          export AUDIOBATCH_CPP_CLI="$PWD/../cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch"
+          export AUDIOBATCH_CPP_CLI="$PWD/../build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch"
           ./scripts/parity.sh --release ../fixtures
           ./scripts/parity.sh --release ../fixtures/normalization
 
@@ -151,7 +154,7 @@ jobs:
         timeout-minutes: 20
         working-directory: rust
         run: |
-          export AUDIOBATCH_CPP_CLI="$PWD/../cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch"
+          export AUDIOBATCH_CPP_CLI="$PWD/../build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch"
           ./scripts/parity.sh --release --normalize --peak 0 ../fixtures/normalization
           ./scripts/parity.sh --release --normalize --peak -1 ../fixtures/normalization
           ./scripts/parity.sh --release --normalize --lufs -14 ../fixtures/normalization

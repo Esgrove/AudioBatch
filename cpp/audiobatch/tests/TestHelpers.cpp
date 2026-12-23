@@ -505,7 +505,7 @@ NullTestResult nullTestFiles(const juce::File& expected, const juce::File& actua
     return result;
 }
 
-/// Returns the AudioBatch Test MS VST3 bundle that CMake builds from test-plugin/ next to the tests.
+/// Returns the AudioBatch Test MS VST3 bundle that CMake builds from cpp/test-plugin/ next to the tests.
 juce::File testPluginBundle()
 {
     // Set by CMake to the bundle that the test plugin target builds for the configuration of the tests.

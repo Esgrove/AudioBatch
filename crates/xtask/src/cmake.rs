@@ -16,6 +16,8 @@ pub struct Workspace {
     source: PathBuf,
     /// Its build directory.
     pub directory: PathBuf,
+    /// The part of the build directory with the targets of the project, such as its `JUCE` artefacts.
+    pub outputs: PathBuf,
     /// `CMake` build type, such as `Debug`.
     pub build_type: String,
     /// Generator and compiler.
@@ -29,7 +31,11 @@ pub struct Workspace {
 impl Workspace {
     /// Selects the standard build directory of a project.
     pub fn new(project: &Project, cpp: CppProject, generator: Generator, build_type: &str) -> Self {
-        let mut definitions = vec![("CMAKE_BUILD_TYPE".to_owned(), build_type.to_owned())];
+        let selection = ("CPP_PROJECT".to_owned(), cpp.name().to_owned());
+        let mut definitions = vec![
+            ("CMAKE_BUILD_TYPE".to_owned(), build_type.to_owned()),
+            selection.clone(),
+        ];
         let mut initial_definitions = vec![("CMAKE_EXPORT_COMPILE_COMMANDS".to_owned(), "ON".to_owned())];
         let compilers = match (generator, project.platform) {
             (Generator::Ninja, Platform::Windows) => Some(("cl", "cl")),
@@ -43,16 +49,15 @@ impl Workspace {
         if let Some((c, cxx)) = compilers {
             initial_definitions.push(("CMAKE_C_COMPILER".to_owned(), c.to_owned()));
             initial_definitions.push(("CMAKE_CXX_COMPILER".to_owned(), cxx.to_owned()));
-            if cpp == CppProject::App && project.platform == Platform::MacOs {
-                initial_definitions.push(("CMAKE_OSX_SYSROOT".to_owned(), "macosx".to_owned()));
-            }
         } else {
             // The IDE generators hold every configuration, so the build type is only used when building.
-            definitions.clear();
+            definitions = vec![selection];
         }
+        let directory = project.cpp_build(cpp, generator, build_type);
         Self {
-            source: project.cpp_source(cpp),
-            directory: project.cpp_build(cpp, generator, build_type),
+            source: project.cpp_source(),
+            outputs: directory.join(cpp.directory()),
+            directory,
             build_type: build_type.to_owned(),
             generator,
             definitions,

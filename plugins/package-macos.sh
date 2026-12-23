@@ -178,7 +178,7 @@ parse_arguments() {
     fi
 
     require_mac_dist_cpu "$TARGET_CPU"
-    BUILD_DIR="$REPO/cmake-build-mac-dist"
+    BUILD_DIR="$REPO_ROOT/build/plugins-dist"
     export CCACHE_DIR="$BUILD_DIR/ccache"
 }
 

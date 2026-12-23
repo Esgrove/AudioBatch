@@ -1,20 +1,9 @@
 # AudioBatch
 # Akseli Lukkarila
 # 2023-2026
+# Built through ../CMakeLists.txt, which sets CPP_ROOT and REPOSITORY_ROOT.
 
 cmake_minimum_required(VERSION 4.2)
-
-# Select the same SDK for compiler detection and dependency discovery, including builds without a preset.
-# Keep explicit SDK choices, including SDKROOT from the environment.
-if(CMAKE_HOST_APPLE
-   AND NOT CMAKE_OSX_SYSROOT
-   AND "$ENV{SDKROOT}" STREQUAL ""
-)
-    set(CMAKE_OSX_SYSROOT macosx CACHE STRING "macOS SDK" FORCE)
-endif()
-if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
-endif()
 
 project(
     "AudioBatch"
@@ -37,26 +26,25 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 message(STATUS "CMake Version: ${CMAKE_VERSION}")
-message(STATUS "CMake source dir: ${CMAKE_SOURCE_DIR}")
 
 # Git hash
 execute_process(
     COMMAND git rev-parse --short HEAD
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE GIT_HASH
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 # Git branch
 execute_process(
     COMMAND git branch --show-current
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE GIT_BRANCH
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 # Latest version tag, such as v1.0.0, annotated or not
 execute_process(
     COMMAND git describe --tags --abbrev=0 --match "v[0-9]*"
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE GIT_TAG
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
 )
@@ -68,7 +56,7 @@ else()
 endif()
 execute_process(
     COMMAND git rev-list --count ${BUILD_NUMBER_RANGE}
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE BUILD_NUMBER
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
@@ -82,14 +70,14 @@ endif()
 # The paths come from git, so they also resolve in a worktree, where .git is a file.
 execute_process(
     COMMAND git symbolic-ref -q HEAD
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE GIT_HEAD_REF
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
 )
 foreach(git_path HEAD packed-refs refs/tags ${GIT_HEAD_REF})
     execute_process(
         COMMAND git rev-parse --path-format=absolute --git-path ${git_path}
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         OUTPUT_VARIABLE git_file
         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
     )
@@ -114,8 +102,8 @@ string(
     UTC
 )
 
-set(APP_BUILD_VERSION "${CMAKE_PROJECT_VERSION}.${BUILD_NUMBER}")
-set(APP_BUILD_NAME "${CMAKE_PROJECT_NAME}_${APP_BUILD_VERSION}_${GIT_HASH}_${TIMESTAMP}")
+set(APP_BUILD_VERSION "${PROJECT_VERSION}.${BUILD_NUMBER}")
+set(APP_BUILD_NAME "${PROJECT_NAME}_${APP_BUILD_VERSION}_${GIT_HASH}_${TIMESTAMP}")
 
 # Version text printed by --version: version, date, commit, and branch.
 # The branch is left out when it is empty, for example on a detached HEAD in CI.
@@ -133,8 +121,8 @@ set(AUDIOBATCH_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file("src/utils/version.h.in" "${AUDIOBATCH_GENERATED_DIR}/utils/version.h" @ONLY)
 
 # The icons, fonts and test fixtures live at the repository root, shared with the Rust port.
-cmake_path(SET AUDIOBATCH_ASSETS_DIR NORMALIZE "${CMAKE_SOURCE_DIR}/../assets")
-cmake_path(SET AUDIOBATCH_FIXTURES_DIR NORMALIZE "${CMAKE_SOURCE_DIR}/../fixtures")
+set(AUDIOBATCH_ASSETS_DIR "${REPOSITORY_ROOT}/assets")
+set(AUDIOBATCH_FIXTURES_DIR "${REPOSITORY_ROOT}/fixtures")
 
 if(WIN32)
     set(ICON_FILE "${AUDIOBATCH_ASSETS_DIR}/icon_win.png")
@@ -153,7 +141,7 @@ if(APPLE)
     set(ICON_COMPOSER_BUNDLE "${AUDIOBATCH_ASSETS_DIR}/icon_mac.icon")
 endif()
 
-include(cmake/CompilerCache.cmake)
+include("${CPP_ROOT}/cmake/CompilerCache.cmake")
 
 # Comma separated sanitizer list such as "address,undefined", empty to disable.
 # The flags are global so JUCE and the fetched dependencies are instrumented the same way as project code.
@@ -262,12 +250,12 @@ endif()
 # https://github.com/juce-framework/JUCE/commit/6b1b4cf7f6b1008db44411f2c8887d71a3348889
 set_property(GLOBAL PROPERTY USE_FOLDERS YES)
 
-include(cmake/Optimizations.cmake)
+include("${CPP_ROOT}/cmake/Optimizations.cmake")
 
 # Create a "/Modules" directory in the IDE with the JUCE Module code
 option(JUCE_ENABLE_MODULE_SOURCE_GROUPS "Show all module sources in IDE projects" ON)
 
-add_subdirectory(JUCE)
+add_subdirectory("${CPP_ROOT}/JUCE" JUCE)
 
 find_package(SQLite3 QUIET)
 
@@ -409,7 +397,7 @@ FetchContent_Declare(
     SOURCE_SUBDIR ebur128
     EXCLUDE_FROM_ALL
     PATCH_COMMAND ${CMAKE_COMMAND} -DEBUR128_SOURCE=<SOURCE_DIR>/ebur128/ebur128.c -P
-                  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchLibebur128.cmake
+                  ${CPP_ROOT}/cmake/PatchLibebur128.cmake
 )
 FetchContent_MakeAvailable(libebur128)
 
@@ -675,8 +663,8 @@ target_sources(AudioBatchCli PRIVATE ${AUDIOBATCH_CORE_SOURCES} ${AUDIOBATCH_CLI
 
 # Project includes are written relative to src, for example "analysis/AudioAnalysis.h".
 # The generated directory mirrors that layout for "utils/version.h".
-target_include_directories(AudioBatch PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
-target_include_directories(AudioBatchCli PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
+target_include_directories(AudioBatch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
+target_include_directories(AudioBatchCli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
 
 target_compile_definitions(
     AudioBatch
@@ -747,15 +735,15 @@ endif()
 if(NOT MSVC)
     # Suppress -Wswitch-enum in vendored JUCE audio formats source (has a default case but not all enum values).
     set_source_files_properties(
-        "${CMAKE_SOURCE_DIR}/JUCE/modules/juce_audio_formats/juce_audio_formats.mm"
+        "${CPP_ROOT}/JUCE/modules/juce_audio_formats/juce_audio_formats.mm"
         PROPERTIES COMPILE_OPTIONS "-Wno-switch-enum"
     )
 
     # Suppress -Wdeprecated-declarations in vendored JUCE audio processors source
     # (uses std::wstring_convert, deprecated in C++17 and flagged by macOS 26+ SDK).
     set_source_files_properties(
-        "${CMAKE_SOURCE_DIR}/JUCE/modules/juce_audio_processors/juce_audio_processors.mm"
-        "${CMAKE_SOURCE_DIR}/JUCE/modules/juce_audio_processors_headless/juce_audio_processors_headless.mm"
+        "${CPP_ROOT}/JUCE/modules/juce_audio_processors/juce_audio_processors.mm"
+        "${CPP_ROOT}/JUCE/modules/juce_audio_processors_headless/juce_audio_processors_headless.mm"
         PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations"
     )
 endif()
@@ -770,7 +758,7 @@ function(audiobatch_set_source_warnings)
         get_target_property(target_sources ${target} SOURCES)
         foreach(source IN LISTS target_sources)
             if(source MATCHES "^(src|tests)/.*\\.cpp$")
-                list(APPEND project_sources "${CMAKE_SOURCE_DIR}/${source}")
+                list(APPEND project_sources "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
             endif()
         endforeach()
     endforeach()
@@ -786,7 +774,7 @@ function(audiobatch_set_source_warnings)
             # JUCE headers are written to JUCE's own rules, so they are treated as external headers
             # and their warnings are not reported, even when promoted to errors below.
             /external:I
-            "${CMAKE_SOURCE_DIR}/JUCE/modules"
+            "${CPP_ROOT}/JUCE/modules"
             /external:W0
             # Implicit conversions that lose data, change sign or sign-extend.
             /we4242
@@ -846,7 +834,7 @@ function(audiobatch_set_source_warnings)
             # JUCE headers are written to JUCE's own rules, so they are treated as system headers.
             # Clang keeps the system classification when the same directory is also a normal include directory.
             ${system_include_flag}
-            "${CMAKE_SOURCE_DIR}/JUCE/modules"
+            "${CPP_ROOT}/JUCE/modules"
             # The JUCE recommended warning flags include -Wall and -Wpedantic but not -Wextra.
             -Wextra
             # Implicit float to double widening, which is easy to introduce in single precision audio code.
@@ -1039,7 +1027,7 @@ if(BUILD_TESTING)
             "tests/UtilsTests.cpp"
     )
 
-    target_include_directories(AudioBatchTests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
+    target_include_directories(AudioBatchTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
     target_link_libraries(AudioBatchTests PRIVATE Assets)
     target_compile_definitions(
         AudioBatchTests
@@ -1123,7 +1111,7 @@ if(BUILD_TESTING)
             "tests/IntegrationMain.cpp"
     )
     target_include_directories(
-        AudioBatchIntegrationTests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
+        AudioBatchIntegrationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
     )
     target_compile_definitions(
         AudioBatchIntegrationTests
@@ -1172,7 +1160,7 @@ if(BUILD_TESTING)
     add_test(
         NAME AudioBatchCliIntegration
         COMMAND
-            "${AUDIOBATCH_UV_EXECUTABLE}" run --script "${CMAKE_SOURCE_DIR}/../tests/cli_integration.py" --cli
+            "${AUDIOBATCH_UV_EXECUTABLE}" run --script "${REPOSITORY_ROOT}/tests/cli_integration.py" --cli
             $<TARGET_FILE:AudioBatchCli> --test-plugin "${AUDIOBATCH_TEST_PLUGIN_BUNDLE}" --artifacts
             "${CMAKE_BINARY_DIR}/integration-artifacts/cli"
     )
@@ -1191,7 +1179,7 @@ if(BUILD_TESTING)
                                             "tests/RealtimeTests.cpp"
         )
         target_include_directories(
-            AudioBatchRealtimeTests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
+            AudioBatchRealtimeTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
         )
         target_compile_definitions(
             AudioBatchRealtimeTests
@@ -1244,7 +1232,7 @@ if(BUILD_TESTING)
             add_test(
                 NAME AudioBatchRealtime.${name}
                 COMMAND
-                    "${AUDIOBATCH_UV_EXECUTABLE}" run --script "${CMAKE_SOURCE_DIR}/../tests/realtime_sanitizer.py"
+                    "${AUDIOBATCH_UV_EXECUTABLE}" run --script "${REPOSITORY_ROOT}/tests/realtime_sanitizer.py"
                     --executable $<TARGET_FILE:AudioBatchRealtimeTests> --case "${name}" --artifacts
                     "${CMAKE_BINARY_DIR}/realtime-artifacts/${name}" --timeout 30 --require-output
                     "Realtime runtime count: 1 at startup" ${runtime_proof} ${completion_proof} ${ARGN}
@@ -1385,7 +1373,7 @@ if(AUDIOBATCH_FUZZ)
         target_sources(
             ${fuzzer} PRIVATE ${AUDIOBATCH_CORE_SOURCES} ${AUDIOBATCH_CLI_SOURCES} "tests/fuzz/${fuzzer}.cpp"
         )
-        target_include_directories(${fuzzer} PRIVATE "${CMAKE_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
+        target_include_directories(${fuzzer} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
         target_compile_definitions(${fuzzer} PRIVATE ${AUDIOBATCH_CONSOLE_DEFINITIONS})
         target_compile_options(${fuzzer} PRIVATE -fsanitize=fuzzer)
         target_link_options(${fuzzer} PRIVATE -fsanitize=fuzzer)
@@ -1418,7 +1406,9 @@ if(AUDIOBATCH_FUZZ)
         )
         # cmake-format: on
 
-        add_test(NAME ${fuzzer}Corpus COMMAND ${fuzzer} -runs=0 "${CMAKE_SOURCE_DIR}/tests/fuzz/corpus/${fuzzer}")
+        add_test(
+            NAME ${fuzzer}Corpus COMMAND ${fuzzer} -runs=0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/${fuzzer}"
+        )
     endforeach()
 
     audiobatch_set_source_warnings(${AUDIOBATCH_FUZZERS})
@@ -1431,7 +1421,7 @@ foreach(target IN ITEMS AudioBatch AudioBatchCli AudioBatchTests AudioBatchInteg
     if(TARGET ${target})
         get_target_property(target_sources ${target} SOURCES)
         list(FILTER target_sources INCLUDE REGEX "^src/")
-        source_group(TREE "${CMAKE_SOURCE_DIR}" FILES ${target_sources})
+        source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${target_sources})
     endif()
 endforeach()
 
@@ -1499,5 +1489,5 @@ target_link_libraries(
 # cmake-format: on
 
 # Signing must be registered last, after JUCE's bundle resources and Icon Composer post-build steps.
-include(cmake/MacSigning.cmake)
+include("${CPP_ROOT}/cmake/MacSigning.cmake")
 audiobatch_sign_mac_app(AudioBatch)

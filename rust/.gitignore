@@ -1,6 +1,2 @@
 /target/
-
-# Binaries copied here by cargo xtask build
-/audiobatch-rs
-/AudioBatchRs
-/audiobatch-rs-licenses/
+__pycache__/

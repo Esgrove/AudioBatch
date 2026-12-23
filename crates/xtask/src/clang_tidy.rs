@@ -8,31 +8,29 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use cli_tools_xtask::{CommandSpec, run_capture};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::cmake::Workspace;
 use crate::files;
 use crate::options::{FileSelection, Options};
-use crate::paths::{
-    CLANG_FORMAT, CLANG_FORMAT_LINKS, CLANG_TIDY, CLANG_TIDY_TESTS, CppProject, Generator, Platform, slashed,
-};
+use crate::paths::{CLANG_TIDY, CLANG_TIDY_TESTS, CppProject, Generator, Platform, slashed};
 use crate::pool;
 use crate::session::Session;
 use crate::tools;
 
 /// Generated headers of the application, which are enough for linting without compiling anything.
 const APP_HEADERS: [&str; 5] = [
-    "AudioBatch_artefacts/JuceLibraryCode/JuceHeader.h",
-    "AudioBatchCli_artefacts/JuceLibraryCode/JuceHeader.h",
-    "AudioBatchTests_artefacts/JuceLibraryCode/JuceHeader.h",
-    "AudioBatchIntegrationTests_artefacts/JuceLibraryCode/JuceHeader.h",
-    "juce_binarydata_Assets/JuceLibraryCode/BinaryData.h",
+    "audiobatch/AudioBatch_artefacts/JuceLibraryCode/JuceHeader.h",
+    "audiobatch/AudioBatchCli_artefacts/JuceLibraryCode/JuceHeader.h",
+    "audiobatch/AudioBatchTests_artefacts/JuceLibraryCode/JuceHeader.h",
+    "audiobatch/AudioBatchIntegrationTests_artefacts/JuceLibraryCode/JuceHeader.h",
+    "audiobatch/juce_binarydata_Assets/JuceLibraryCode/BinaryData.h",
 ];
 
 /// Generated headers of the plugins.
 const PLUGIN_HEADERS: [&str; 2] = [
-    "juce_binarydata_PluginFonts/JuceLibraryCode/PluginFontsData.h",
-    "juce_binarydata_PluginShaders/JuceLibraryCode/PluginShadersData.h",
+    "image-control/juce_binarydata_PluginFonts/JuceLibraryCode/PluginFontsData.h",
+    "image-control/juce_binarydata_PluginShaders/JuceLibraryCode/PluginShadersData.h",
 ];
 
 /// One source with its compile database.
@@ -94,11 +92,7 @@ pub fn run(session: &Session<'_>, options: Options, databases: Databases) -> Res
         return session.note("No C++ sources to lint");
     }
 
-    let overlay = format_overlay(session)?;
-    let mut common = common_arguments(session.project.platform, options.lint.fix);
-    if let Some(overlay) = &overlay {
-        common.push(format!("--vfsoverlay={}", slashed(overlay)));
-    }
+    let common = common_arguments(session.project.platform, options.lint.fix);
     let clang_tidy = slashed(&tools::clang_tidy()?);
     let commands: Vec<CommandSpec> = sources
         .iter()
@@ -231,10 +225,10 @@ fn with_databases(
 
 /// Returns the `CMake` project that compiles a source, or nothing for the compiler checks of `CMake` itself.
 fn project_of(file: &str) -> Option<CppProject> {
-    match file.split('/').next() {
-        _ if file.contains("/cmake/") => None,
-        Some("cpp" | "test-plugin") => Some(CppProject::App),
-        Some("plugins") => Some(CppProject::Plugins),
+    match file.strip_prefix("cpp/")?.split('/').next()? {
+        // The tests of the application also compile the test plugin.
+        "audiobatch" | "test-plugin" => Some(CppProject::App),
+        "image-control" | "ms-control" | "plugin-shared" => Some(CppProject::Plugins),
         _ => None,
     }
 }
@@ -270,27 +264,6 @@ fn common_arguments(platform: Platform, fix: bool) -> Vec<String> {
         arguments.push("--fix".to_owned());
     }
     arguments
-}
-
-/// Writes a file system overlay for the style links that Git for Windows checked out as text files.
-/// clang-tidy reads them to format its replacements.
-fn format_overlay(session: &Session<'_>) -> Result<Option<tempfile::TempPath>> {
-    if !session.executes() || session.project.platform != Platform::Windows {
-        return Ok(None);
-    }
-    let root = &session.project.root;
-    let entries: Vec<Value> = CLANG_FORMAT_LINKS
-        .iter()
-        .map(|link| root.join(link))
-        .filter(|link| !link.is_symlink())
-        .map(|link| json!({"type": "file", "name": slashed(&link), "external-contents": slashed(&root.join(CLANG_FORMAT))}))
-        .collect();
-    if entries.is_empty() {
-        return Ok(None);
-    }
-    let mut file = tempfile::Builder::new().suffix(".json").tempfile()?;
-    serde_json::to_writer(&mut file, &json!({"version": 0, "roots": entries}))?;
-    Ok(Some(file.into_temp_path()))
 }
 
 /// Returns the sources of a compile database in a comparable form.
@@ -373,19 +346,37 @@ mod test_sources {
 
     #[test]
     fn a_changed_header_selects_its_source() {
-        let sources = strings(&["cpp/src/A.cpp", "cpp/src/B.cpp", "cpp/src/C.cpp"]);
-        let changed = strings(&["cpp/src/A.h", "cpp/src/C.cpp", "cpp/src/Only.h", "README.md"]);
-        assert_eq!(changed_sources(&sources, &changed), ["cpp/src/A.cpp", "cpp/src/C.cpp"]);
+        let sources = strings(&[
+            "cpp/audiobatch/src/A.cpp",
+            "cpp/audiobatch/src/B.cpp",
+            "cpp/audiobatch/src/C.cpp",
+        ]);
+        let changed = strings(&[
+            "cpp/audiobatch/src/A.h",
+            "cpp/audiobatch/src/C.cpp",
+            "cpp/audiobatch/src/Only.h",
+            "README.md",
+        ]);
+        assert_eq!(
+            changed_sources(&sources, &changed),
+            ["cpp/audiobatch/src/A.cpp", "cpp/audiobatch/src/C.cpp"]
+        );
     }
 
     #[test]
     fn sources_belong_to_the_project_that_compiles_them() {
-        assert_eq!(project_of("cpp/src/Main.cpp"), Some(CppProject::App));
-        assert_eq!(project_of("test-plugin/src/Processor.cpp"), Some(CppProject::App));
-        assert_eq!(project_of("plugins/shared/dsp/Filter.cpp"), Some(CppProject::Plugins));
+        assert_eq!(project_of("cpp/audiobatch/src/Main.cpp"), Some(CppProject::App));
+        assert_eq!(project_of("cpp/test-plugin/src/Processor.cpp"), Some(CppProject::App));
+        assert_eq!(
+            project_of("cpp/plugin-shared/dsp/Filter.cpp"),
+            Some(CppProject::Plugins)
+        );
         assert_eq!(project_of("cpp/cmake/DetectNativeCpu.cpp"), None);
-        assert_eq!(config_file("plugins/ms-control/tests/A.cpp"), "cpp/tests/.clang-tidy");
-        assert_eq!(config_file("plugins/shared/dsp/Filter.cpp"), "cpp/.clang-tidy");
+        assert_eq!(
+            config_file("cpp/ms-control/tests/A.cpp"),
+            "cpp/audiobatch/tests/.clang-tidy"
+        );
+        assert_eq!(config_file("cpp/plugin-shared/dsp/Filter.cpp"), "cpp/.clang-tidy");
     }
 }
 
@@ -396,23 +387,26 @@ mod test_diagnostics {
     #[test]
     fn paths_are_relative_to_the_repository() {
         let native = if cfg!(windows) {
-            "C:\\repo\\cpp\\src\\A.h"
+            "C:\\repo\\cpp\\audiobatch\\src\\A.h"
         } else {
-            "C:/repo/cpp/src/A.h"
+            "C:/repo/cpp/audiobatch/src/A.h"
         };
         assert_eq!(
             relative_output(&format!("{native}:1:2: warning: a\\b\n"), "C:/repo"),
-            "cpp/src/A.h:1:2: warning: a\\b\n"
+            "cpp/audiobatch/src/A.h:1:2: warning: a\\b\n"
         );
     }
 
     #[test]
     fn repeated_findings_count_once_and_notes_do_not_count() {
-        let output = "cpp/src/A.h:1:2: warning: unused [misc-unused]\n    1 | int a;\ncpp/src/A.h:1:2: note: here\n\
-                      cpp/src/A.h:1:2: warning: unused [misc-unused]\nerror: no such file\n";
+        let output = "cpp/audiobatch/src/A.h:1:2: warning: unused [misc-unused]\n    1 | int a;\ncpp/audiobatch/src/A.h:1:2: note: here\n\
+                      cpp/audiobatch/src/A.h:1:2: warning: unused [misc-unused]\nerror: no such file\n";
         assert_eq!(
             diagnostics(output).into_iter().collect::<Vec<_>>(),
-            ["cpp/src/A.h:1:2: warning: unused [misc-unused]", "error: no such file"]
+            [
+                "cpp/audiobatch/src/A.h:1:2: warning: unused [misc-unused]",
+                "error: no such file"
+            ]
         );
     }
 }

@@ -1,14 +1,10 @@
 # ImageControl and MS Control
 # ImageControl is a multiband mid/side stereo imaging effect, as a VST3 and, on macOS, an Audio Unit,
 # with a spatial spectrogram editor. IMAGE_CONTROL_AUV3 also builds an AUv3 on macOS.
-# MS Control, in ms-control/MSControl.cmake, is its zero-latency Mid/Side companion for single tracks.
-# Both compile the shared code in shared/ and build with the JUCE submodule of the AudioBatch C++ project.
+# MS Control, in ../ms-control/MSControl.cmake, is its zero-latency Mid/Side companion for single tracks.
+# Both compile the code in ../plugin-shared/. Built through ../CMakeLists.txt, which sets CPP_ROOT and REPOSITORY_ROOT.
 
 cmake_minimum_required(VERSION 4.2)
-
-if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
-endif()
 
 project(
     "ImageControl"
@@ -23,27 +19,26 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# ImageControl keeps its sources, tests, benchmarks, and Rust experiment in its own directory.
-set(IMAGE_CONTROL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/image-control")
-# Code that both plugins compile, included as shared/<path> from this directory.
-set(PLUGIN_SHARED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shared")
+set(IMAGE_CONTROL_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+# Code that both plugins compile, included as plugin-shared/<path>.
+set(PLUGIN_SHARED_DIR "${CPP_ROOT}/plugin-shared")
 
-option(IMAGE_CONTROL_BUILD_TESTS "Build the ImageControl unit tests and benchmark" ${PROJECT_IS_TOP_LEVEL})
+option(IMAGE_CONTROL_BUILD_TESTS "Build the ImageControl unit tests and benchmark" ON)
 option(IMAGE_CONTROL_HARDENING "Enable standard library hardening, as the AudioBatch build does" ON)
 option(
     IMAGE_CONTROL_AUV3 "Also build the AUv3 app extension in its Standalone container app (macOS, Xcode generator)" OFF
 )
 
 # The same compilation cache setup as AudioBatch, which must be set before any targets are added.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/CompilerCache.cmake")
+include("${CPP_ROOT}/cmake/CompilerCache.cmake")
 
 # Plugin-only sanitizer and coverage flags must be set before JUCE or any other targets are added.
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Verification.cmake")
+include("${CPP_ROOT}/cmake/Verification.cmake")
 
 # The same CPU targets and optimizations as AudioBatch:
 # Release link-time optimization, fused multiply-adds, the local CPU in local Release builds but never in CI,
 # and an AVX2 baseline on Windows. macOS builds for the host architecture, which is arm64 with NEON on Apple Silicon.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Optimizations.cmake")
+include("${CPP_ROOT}/cmake/Optimizations.cmake")
 
 # Visible-editor benchmark telemetry records the plugin's effective build, not the host executable's profile.
 add_compile_definitions(
@@ -95,7 +90,7 @@ endforeach()
 set(IMAGE_CONTROL_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file("${IMAGE_CONTROL_DIR}/src/BuildInfo.h.in" "${IMAGE_CONTROL_GENERATED_DIR}/BuildInfo.h" @ONLY)
 
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/JUCE" JUCE)
+add_subdirectory("${CPP_ROOT}/JUCE" JUCE)
 
 # VST3 everywhere, and an Audio Unit on macOS from the same code.
 set(IMAGE_CONTROL_DEFAULT_FORMATS VST3)
@@ -211,7 +206,7 @@ if(APPLE)
         )
         add_custom_target(
             ImageControl_VST3Sign ALL
-            COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/../common.sh" sign_mac_plugin_bundle
+            COMMAND /bin/bash "${REPOSITORY_ROOT}/common.sh" sign_mac_plugin_bundle
                     "$<TARGET_BUNDLE_DIR:ImageControl_VST3>"
             DEPENDS ImageControl_VST3
             VERBATIM
@@ -223,7 +218,7 @@ if(APPLE)
         )
         add_custom_target(
             ImageControl_AUSign ALL
-            COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/../common.sh" sign_mac_plugin_bundle
+            COMMAND /bin/bash "${REPOSITORY_ROOT}/common.sh" sign_mac_plugin_bundle
                     "$<TARGET_BUNDLE_DIR:ImageControl_AU>"
             DEPENDS ImageControl_AU
             VERBATIM
@@ -381,8 +376,7 @@ endif()
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_sources(${plugin_target} PRIVATE ${IMAGE_CONTROL_SOURCES})
     target_include_directories(
-        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
-                                "${IMAGE_CONTROL_GENERATED_DIR}"
+        ${plugin_target} PUBLIC "${IMAGE_CONTROL_DIR}/src" "${CPP_ROOT}" "${IMAGE_CONTROL_GENERATED_DIR}"
     )
 
     target_compile_definitions(
@@ -424,7 +418,7 @@ endforeach()
 # The plugin's own sources get strict warnings as errors, like the AudioBatch sources.
 # JUCE headers are written to JUCE's own rules, so they are treated as system or external headers.
 # The JUCE module sources keep JUCE's recommended warnings, promoted to errors in sanitizer builds.
-set(IMAGE_CONTROL_JUCE_MODULES "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/JUCE/modules")
+set(IMAGE_CONTROL_JUCE_MODULES "${CPP_ROOT}/JUCE/modules")
 if(MSVC)
     set(IMAGE_CONTROL_WARNINGS
         /W4
@@ -465,11 +459,8 @@ juce_add_binary_data(
     PluginFonts
     HEADER_NAME PluginFontsData.h
     NAMESPACE PluginFontsData
-    SOURCES
-        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/Roboto-Regular.ttf"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/Roboto-SemiBold.ttf"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/RobotoMono-Regular.ttf"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/RobotoMono-SemiBold.ttf"
+    SOURCES "${REPOSITORY_ROOT}/assets/Roboto-Regular.ttf" "${REPOSITORY_ROOT}/assets/Roboto-SemiBold.ttf"
+            "${REPOSITORY_ROOT}/assets/RobotoMono-Regular.ttf" "${REPOSITORY_ROOT}/assets/RobotoMono-SemiBold.ttf"
 )
 
 # The GLSL sources of the shared particle renderer, embedded in every target that compiles it.
@@ -502,10 +493,10 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
 endforeach()
 
 # The ImageControl_pluginval target validates the VST3, when configured with -DAUDIOBATCH_PLUGINVAL=ON.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Pluginval.cmake")
+include("${CPP_ROOT}/cmake/Pluginval.cmake")
 audiobatch_add_pluginval(ImageControl)
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/ms-control/MSControl.cmake")
+include("${CPP_ROOT}/ms-control/MSControl.cmake")
 
 if(IMAGE_CONTROL_BUILD_TESTS)
     include(CTest)
@@ -514,7 +505,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
 
     # {fmt} prints the console output of the benchmark, the preset writer, and the RTSan host.
     # The plugin and its format wrappers never link it, since plugin code does not print.
-    # The pin matches the AudioBatch application in ../cpp/CMakeLists.txt.
+    # The pin matches the AudioBatch application in ../audiobatch/CMakeLists.txt.
     # SYSTEM exempts its headers from the warnings-as-errors flags.
     include(FetchContent)
     FetchContent_Declare(
@@ -532,7 +523,6 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     FetchContent_MakeAvailable(fmt)
 
     # The independent parity host compiles its own JUCE modules. Production plugin targets never host plugins.
-    get_filename_component(IMAGE_CONTROL_PARITY_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
     juce_add_console_app(ImageControlParity PRODUCT_NAME "ImageControlParity")
     target_sources(
         ImageControlParity
@@ -549,7 +539,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             JUCE_USE_CURL=0
             JUCE_WEB_BROWSER=0
             JUCE_DISABLE_JUCE_VERSION_PRINTING=1
-            IMAGE_CONTROL_PARITY_REPOSITORY="${IMAGE_CONTROL_PARITY_REPOSITORY}"
+            IMAGE_CONTROL_PARITY_REPOSITORY="${REPOSITORY_ROOT}"
     )
     target_link_libraries(
         ImageControlParity
@@ -620,9 +610,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             add_test(
                 NAME ImageControlRealtime.${case_name}
                 COMMAND
-                    "${IMAGE_CONTROL_UV_EXECUTABLE}" run --script
-                    "${CMAKE_CURRENT_SOURCE_DIR}/../tests/realtime_sanitizer.py" --executable
-                    "$<TARGET_FILE:ImageControlRealtimeTests>" --case "${case_name}" --artifacts
+                    "${IMAGE_CONTROL_UV_EXECUTABLE}" run --script "${REPOSITORY_ROOT}/tests/realtime_sanitizer.py"
+                    --executable "$<TARGET_FILE:ImageControlRealtimeTests>" --case "${case_name}" --artifacts
                     "${CMAKE_CURRENT_BINARY_DIR}/realtime-artifacts" ${case_arguments}
             )
             set_tests_properties(ImageControlRealtime.${case_name} PROPERTIES LABELS "realtime" TIMEOUT 45)
@@ -907,9 +896,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
             "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     )
-    target_include_directories(
-        ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
+    target_include_directories(ImageControlRenderBenchmark PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CPP_ROOT}")
     target_compile_definitions(
         ImageControlRenderBenchmark
         PRIVATE
@@ -971,9 +958,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE "${IMAGE_CONTROL_DIR}/benchmarks/PresetWriter.cpp" "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
                 "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
     )
-    target_include_directories(
-        ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
+    target_include_directories(ImageControlPresetWriter PRIVATE "${IMAGE_CONTROL_DIR}/src" "${CPP_ROOT}")
     target_compile_definitions(
         ImageControlPresetWriter PRIVATE JUCE_PLUGINHOST_AU=1 JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     )

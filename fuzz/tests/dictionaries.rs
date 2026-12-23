@@ -11,7 +11,7 @@ use audiobatch_cli::args::CliArgs;
 use clap::CommandFactory as _;
 
 /// Directory of the dictionaries shared with the C++ harnesses, beside their shared corpus.
-const SHARED_DICTIONARIES: &str = "../cpp/tests/fuzz/dictionaries";
+const SHARED_DICTIONARIES: &str = "../cpp/audiobatch/tests/fuzz/dictionaries";
 
 /// Directory of the dictionaries of the Rust-only targets.
 const RUST_DICTIONARIES: &str = "dictionaries";

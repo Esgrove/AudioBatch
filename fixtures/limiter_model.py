@@ -17,7 +17,7 @@ applies the ceiling offset, and subtracts extra attenuation that grows with the 
     estimate = clipped + CEILING_OFFSET - scale * max(source + gain - clipped, 0) ** exponent
 
 Both applications use its fitted `scale` and `exponent` for integrated loudness between 0 and +6 dB of gain,
-as `LIMITER_LOSS_SCALE` and `LIMITER_LOSS_EXPONENT` in `cpp/src/analysis/AudioAnalysis.cpp`
+as `LIMITER_LOSS_SCALE` and `LIMITER_LOSS_EXPONENT` in `cpp/audiobatch/src/analysis/AudioAnalysis.cpp`
 and `crates/core/src/gain_loudness.rs`.
 Validation holds out complete tracks, never random gain points from the same track.
 Run through uv, optionally passing --output to save coefficients and validation data.

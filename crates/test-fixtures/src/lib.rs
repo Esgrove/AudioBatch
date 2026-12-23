@@ -6,7 +6,7 @@
 //! Separate fixtures exercise intersample peaks, split stereo channels, and Serato waveform colours.
 //! This is the only place that knows where the fixtures are,
 //! so moving them changes a single path.
-//! It also locates the test VST3 that `test-plugin/` builds, lists the outputs that plugin must produce,
+//! It also locates the test VST3 that `cpp/test-plugin/` builds, lists the outputs that plugin must produce,
 //! and holds the null test that compares a processed output against its expected file.
 
 mod identity;
@@ -155,7 +155,7 @@ pub const TONE_FIXTURES: [ToneFixture; 16] = [
     tone(AAC_FIXTURE, 2, 44_100, 16, true),
 ];
 
-/// One output the `AudioBatch Test MS` plugin in `test-plugin/` must produce, computed by `plugin_expected.py`.
+/// One output the `AudioBatch Test MS` plugin in `cpp/test-plugin/` must produce, computed by `plugin_expected.py`.
 ///
 /// Both applications compare their processed output against these files sample by sample,
 /// so they agree with each other through the shared files.
@@ -284,14 +284,14 @@ pub fn benchmark_file(name: &str) -> Option<PathBuf> {
 /// Returns the `AudioBatch Test MS` VST3 bundle that `cargo xtask build-test-plugin` builds,
 /// or `None` when it is missing.
 ///
-/// The `AUDIOBATCH_TEST_VST3` variable overrides the default location in `test-plugin/cmake-build-release`.
+/// The `AUDIOBATCH_TEST_VST3` variable overrides the default location in `build/test-plugin-release`.
 /// The bundle is built with `CMake` from the JUCE submodule, so a plain `cargo test` may not have it.
 #[must_use]
 pub fn test_plugin_bundle() -> Option<PathBuf> {
     let bundle = std::env::var_os(TEST_PLUGIN_VARIABLE).map_or_else(
         || {
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
+                .join("../../build/test-plugin-release/test-plugin/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
         },
         PathBuf::from,
     );

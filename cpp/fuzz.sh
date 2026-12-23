@@ -8,7 +8,7 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Build the macOS libFuzzer harnesses, replay the committed corpus, and fuzz each harness.
-Fuzzing passes each harness its dictionary from tests/fuzz/dictionaries/, shared with the Rust targets.
+Fuzzing passes each harness its dictionary from audiobatch/tests/fuzz/dictionaries/, shared with the Rust targets.
 New inputs go to fuzz-scratch/ or the --corpus directory, and crashing inputs go to fuzz-artifacts/.
 The committed corpus is never modified. Requires Homebrew LLVM and Ninja.
 A failing harness does not stop the others, and the run exits nonzero with the list of failed harnesses.
@@ -129,14 +129,14 @@ parse_arguments() {
     fi
 }
 
-# Configures and builds the harnesses with the macos-fuzz preset unless --no-build was given.
+# Configures and builds the harnesses with the app-macos-fuzz preset unless --no-build was given.
 build_harnesses() {
     cd "$REPO"
-    BUILD_DIR="$REPO/cmake-build-mac-fuzz"
+    BUILD_DIR="$REPO_ROOT/build/app-fuzz"
     if [ "$NO_BUILD" != true ]; then
         print_magenta "Building fuzz harnesses..."
-        cmake --preset macos-fuzz
-        cmake --build --preset macos-fuzz
+        cmake --preset app-macos-fuzz
+        cmake --build --preset app-macos-fuzz
     fi
 }
 
@@ -167,7 +167,7 @@ run_harnesses() {
 # and only those that add coverage are merged into the corpus directory.
 fuzz_harness() {
     local harness="$1"
-    local fuzzer="$BUILD_DIR/${harness}_artefacts/RelWithDebInfo/$harness"
+    local fuzzer="$BUILD_DIR/audiobatch/${harness}_artefacts/RelWithDebInfo/$harness"
     local corpus_directory="fuzz-scratch/$harness"
     if [ -n "$CORPUS_ROOT" ]; then
         corpus_directory="$CORPUS_ROOT/$harness"
@@ -175,15 +175,15 @@ fuzz_harness() {
     mkdir -p "$corpus_directory"
     # The dictionaries are shared with the Rust targets of the same input layout.
     local dictionary=()
-    if [ -f "tests/fuzz/dictionaries/$harness.dict" ]; then
-        dictionary=("-dict=tests/fuzz/dictionaries/$harness.dict")
+    if [ -f "audiobatch/tests/fuzz/dictionaries/$harness.dict" ]; then
+        dictionary=("-dict=audiobatch/tests/fuzz/dictionaries/$harness.dict")
     fi
     local output_directory="$corpus_directory"
-    local input_directories=("tests/fuzz/corpus/$harness")
+    local input_directories=("audiobatch/tests/fuzz/corpus/$harness")
     if [ "$MINIMIZE" = true ]; then
         mkdir -p fuzz-scratch
         output_directory=$(mktemp -d "fuzz-scratch/$harness-new.XXXXXX")
-        input_directories=("$corpus_directory" "tests/fuzz/corpus/$harness")
+        input_directories=("$corpus_directory" "audiobatch/tests/fuzz/corpus/$harness")
     fi
     print_magenta "Fuzzing $harness for $SECONDS_PER_HARNESS seconds with $JOBS job(s)..."
     run_fuzz_command "$harness" "fuzz-artifacts/logs/$harness-fuzz.log" "$fuzzer" \

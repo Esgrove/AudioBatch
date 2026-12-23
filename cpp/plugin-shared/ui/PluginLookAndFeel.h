@@ -1,5 +1,5 @@
 /// Declares PluginLookAndFeel, the look and feel of the ImageControl and MS Control editors,
-/// which draws with the colours of the active theme of shared/ui/Theme.h
+/// which draws with the colours of the active theme of plugin-shared/ui/Theme.h
 /// and the fonts they share with the AudioBatch application.
 
 #pragma once

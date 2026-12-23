@@ -120,11 +120,11 @@ cpp_cli_build_type() {
         directory="$parent"
     done
     case "$binary" in
-        */cmake-build-*-debug/*)
+        */build/app-*debug/*)
             echo debug
             return
             ;;
-        */cmake-build-*-release/*)
+        */build/app-*release/*)
             echo release
             return
             ;;
@@ -140,7 +140,6 @@ cpp_cli_build_type() {
 # Passing "release" forbids a debug or unclassified baseline, including an explicit override.
 find_cpp_cli() {
     local profile="${1:-any}"
-    local cpp_directory="$REPO_ROOT/cpp"
     local binary_name
     binary_name=$(executable_name audiobatch)
     if [ -n "${AUDIOBATCH_CPP_CLI:-}" ]; then
@@ -159,10 +158,10 @@ find_cpp_cli() {
     fi
     local candidate newest="" fallback=""
     for candidate in \
-        "$cpp_directory"/cmake-build-*/AudioBatchCli_artefacts/Release/"$binary_name" \
-        "$cpp_directory"/cmake-build-*/AudioBatchCli_artefacts/"$binary_name" \
-        "$cpp_directory/$binary_name" \
-        "$cpp_directory"/cmake-build-*/AudioBatchCli_artefacts/Debug/"$binary_name"; do
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/Release/"$binary_name" \
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/"$binary_name" \
+        "$REPO_ROOT/build/bin/$binary_name" \
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/Debug/"$binary_name"; do
         if [ ! -x "$candidate" ]; then
             continue
         fi

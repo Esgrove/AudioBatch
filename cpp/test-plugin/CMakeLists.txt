@@ -1,6 +1,6 @@
 # AudioBatch Test MS
 # A minimal JUCE VST3 effect hosted by the C++ and the Rust test suites.
-# Builds on its own with the JUCE submodule of the C++ project, or as a subdirectory of the C++ project.
+# Built through ../CMakeLists.txt on its own, or as a subdirectory of the application for the C++ tests.
 
 cmake_minimum_required(VERSION 4.2)
 
@@ -16,11 +16,8 @@ if(NOT COMMAND juce_add_plugin)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-    if(APPLE)
-        set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
-    endif()
-    include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/CompilerCache.cmake")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/JUCE" JUCE)
+    include("${CPP_ROOT}/cmake/CompilerCache.cmake")
+    add_subdirectory("${CPP_ROOT}/JUCE" JUCE)
 endif()
 
 # The plugin is never copied to a system plugin folder, so it only shows up where a test points to it.
@@ -85,7 +82,7 @@ endif()
 # The plugin's own source gets strict warnings as errors, like the application sources.
 # JUCE headers are written to JUCE's own rules, so they are treated as system or external headers.
 # The JUCE module sources keep JUCE's recommended warnings, promoted to errors in application sanitizer builds.
-set(AUDIOBATCH_TEST_PLUGIN_JUCE_MODULES "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/JUCE/modules")
+set(AUDIOBATCH_TEST_PLUGIN_JUCE_MODULES "${CPP_ROOT}/JUCE/modules")
 if(MSVC)
     set(AUDIOBATCH_TEST_PLUGIN_WARNINGS
         /W4
@@ -126,8 +123,8 @@ target_link_libraries(
 
 # The AudioBatchTestPlugin_pluginval target validates the VST3, when configured with -DAUDIOBATCH_PLUGINVAL=ON.
 # Only in the standalone build: as a subdirectory of the C++ project it would inherit that project's global flags.
-if(PROJECT_IS_TOP_LEVEL)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Pluginval.cmake")
+if(CPP_PROJECT STREQUAL "test-plugin")
+    include("${CPP_ROOT}/cmake/Pluginval.cmake")
     audiobatch_add_pluginval(AudioBatchTestPlugin)
 endif()
 
@@ -148,6 +145,6 @@ endif()
 set(AUDIOBATCH_TEST_PLUGIN_BUNDLE
     "$<TARGET_GENEX_EVAL:AudioBatchTestPlugin_VST3,$<TARGET_PROPERTY:AudioBatchTestPlugin_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
 )
-if(NOT PROJECT_IS_TOP_LEVEL)
+if(NOT CPP_PROJECT STREQUAL "test-plugin")
     set(AUDIOBATCH_TEST_PLUGIN_BUNDLE "${AUDIOBATCH_TEST_PLUGIN_BUNDLE}" PARENT_SCOPE)
 endif()

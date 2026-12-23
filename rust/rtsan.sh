@@ -175,7 +175,7 @@ run_contracts() {
     fi
 
     if [ "$NATIVE" = true ]; then
-        export AUDIOBATCH_TEST_VST3="${AUDIOBATCH_TEST_VST3:-$REPO_ROOT/test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3}"
+        export AUDIOBATCH_TEST_VST3="${AUDIOBATCH_TEST_VST3:-$REPO_ROOT/build/test-plugin-release/test-plugin/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3}"
         [ -d "$AUDIOBATCH_TEST_VST3" ] || print_error_and_exit "Build the native fixture with cargo xtask build-test-plugin, or supply its build-tree AUDIOBATCH_TEST_VST3"
         run_case "$PREVIEW" preview_native_loaded_runtime_identity \
             --require-output 'AUDIOBATCH_RTSAN_RUNTIME_LOADED phase=before-plugin count=1' \

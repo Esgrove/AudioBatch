@@ -12,7 +12,7 @@ No implementation-specific PCM is stored and the existing -72 dBFS output tolera
 Every normalization operates on temporary copies with isolated application storage and permanent temporary deletion.
 
 Run from the repository root with uv run --script scripts/test_aac_reconstruction.py
-    --cpp-cli cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch
+    --cpp-cli build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch
     --rust-cli target/release/audiobatch-rs [--input additional.m4a ...]
 """
 

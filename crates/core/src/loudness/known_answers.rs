@@ -5,7 +5,7 @@
 //! so the expected values are the published ones and are not derived from `ebur128` or from the C++ application.
 //! The cases cover the absolute gate, the relative gate, and a loudness step.
 //! Their segments are shorter than the originals, and the loudest part stays the longest so the gates select it.
-//! The C++ application runs the same cases in `cpp/tests/MeasurementTests.cpp`, so keep both tables in step.
+//! The C++ application runs the same cases in `cpp/audiobatch/tests/MeasurementTests.cpp`, so keep both tables in step.
 //! Readings must be within the 0.1 LU the EBU allows.
 //! The true peak case allows the +0.2 and -0.4 dB range of the EBU true peak tests.
 

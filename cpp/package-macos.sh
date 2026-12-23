@@ -118,7 +118,7 @@ parse_arguments() {
     fi
 
     require_mac_dist_cpu "$TARGET_CPU"
-    BUILD_DIR="$REPO/cmake-build-mac-dist"
+    BUILD_DIR="$REPO_ROOT/build/app-dist"
     export CCACHE_DIR="$BUILD_DIR/ccache"
 }
 
@@ -146,6 +146,7 @@ build_dist_artifacts() {
     else
         print_magenta "Configuring C++ AudioBatch dist build ($TARGET_CPU, arm64, macOS 15.0)..."
         cmake -S "$REPO" -B "$BUILD_DIR" -G Ninja \
+            -DCPP_PROJECT=app \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_BUILD_TYPE=Release \
@@ -232,8 +233,8 @@ package_cpp_macos() {
     fi
     require_mac_dist_cmake_cache "$BUILD_DIR"
 
-    local app_source="$BUILD_DIR/AudioBatch_artefacts/Release/AudioBatch.app"
-    local cli_source="$BUILD_DIR/AudioBatchCli_artefacts/Release/audiobatch"
+    local app_source="$BUILD_DIR/audiobatch/AudioBatch_artefacts/Release/AudioBatch.app"
+    local cli_source="$BUILD_DIR/audiobatch/AudioBatchCli_artefacts/Release/audiobatch"
     if [ ! -d "$app_source" ]; then
         print_error_and_exit "Built app bundle not found: $app_source"
     fi

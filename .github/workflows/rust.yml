@@ -19,15 +19,16 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/JUCE"
+      - "cpp/CMakeLists.txt"
       - "cpp/cmake/CompilerCache.cmake"
       - "cpp/cmake/Pluginval.cmake"
-      - "cpp/tests/fuzz/corpus/**"
+      - "cpp/audiobatch/tests/fuzz/corpus/**"
       - "fixtures/**"
       - "crates/**"
       - "fuzz/**"
       - "rust/**"
       - "scripts/**"
-      - "test-plugin/**"
+      - "cpp/test-plugin/**"
       - "tests/**"
       - "!**/*.md"
 
@@ -71,7 +72,7 @@ jobs:
       BINDGEN_EXTRA_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
       AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES: ${{ startsWith(matrix.os, 'windows-') && '1' || '0' }}
     steps:
-      # The Rust port does not use JUCE, but the test VST3 in test-plugin/ is built with it.
+      # The Rust port does not use JUCE, but the test VST3 in cpp/test-plugin/ is built with it.
       # The JUCE submodule is the only one, and checkout fetches it at depth 1.
       - name: Check out repository
         uses: actions/checkout@v7
@@ -109,9 +110,9 @@ jobs:
         uses: actions/cache/restore@v6
         timeout-minutes: 10
         with:
-          path: test-plugin/cmake-build-release
-          key: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
-          restore-keys: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-
+          path: build/test-plugin-release
+          key: ${{ runner.os }}-test-plugin-build-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/test-plugin/CMakeLists.txt', 'cpp/test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
+          restore-keys: ${{ runner.os }}-test-plugin-build-${{ steps.juce.outputs.commit }}-
 
       - name: Set up stable Rust toolchain
         if: ${{ !cancelled() }}
@@ -198,7 +199,7 @@ jobs:
         uses: actions/cache/save@v6
         timeout-minutes: 10
         with:
-          path: test-plugin/cmake-build-release
+          path: build/test-plugin-release
           key: ${{ steps.test-plugin-cache.outputs.cache-primary-key }}
 
       # Covers every feature, including the snapshot feature that is off in normal builds, and the fuzz targets.

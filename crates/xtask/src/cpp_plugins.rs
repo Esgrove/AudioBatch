@@ -64,7 +64,8 @@ pub fn validate(session: &Session<'_>, build_type: BuildType, options: TestOptio
     let build_type = build_type.cmake_name();
     let directory = session
         .project
-        .cpp_build(CppProject::Plugins, Generator::Ninja, build_type);
+        .cpp_build(CppProject::Plugins, Generator::Ninja, build_type)
+        .join(CppProject::Plugins.directory());
     for (_, target, name) in PRODUCTS {
         let bundle = bundle(&directory, build_type, target, "VST3", &format!("{name}.vst3"));
         validate_vst3(session, &bundle, options)?;
@@ -132,7 +133,7 @@ fn build_formats(
     {
         let bundle = |format: &str, extension: &str| {
             let file = format!("{name}.{extension}");
-            bundle(&workspace.directory, &workspace.build_type, target, format, &file)
+            bundle(&workspace.outputs, &workspace.build_type, target, format, &file)
         };
         bundles.push(bundle("VST3", "vst3"));
         if session.project.platform == Platform::MacOs {
@@ -160,7 +161,7 @@ fn build_auv3(session: &Session<'_>, build_type: &str, clean: bool) -> Result<()
     workspace.configure(session, clean)?;
     workspace.build(session, &["ImageControlAUv3_Standalone"])?;
     let app = bundle(
-        &workspace.directory,
+        &workspace.outputs,
         build_type,
         "ImageControlAUv3",
         "Standalone",
@@ -228,7 +229,7 @@ mod test_plans {
     #[test]
     fn tests_build_the_bundles_that_they_load() {
         let commands = plan(Platform::Windows, |session| test(session, BuildType::Debug).unwrap());
-        assert!(commands[0].contains("-B plugins/cmake-build-debug"));
+        assert!(commands[0].contains("-B build/plugins-debug"));
         assert!(commands[0].contains("-DIMAGE_CONTROL_BUILD_TESTS=ON"));
         assert!(commands[1].ends_with(
             "--target ImageControl_VST3 MSControl_VST3 ImageControlTests ImageControlParity MSControlTests"

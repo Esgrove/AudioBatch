@@ -8,9 +8,9 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [--lcov] [--open] [--verbose]
 
 Build and run the ImageControl and MS Control unit tests with Clang source coverage on macOS.
-Reports only plugins/image-control/src/, plugins/ms-control/src/, and plugins/shared/,
+Reports only cpp/image-control/src/, cpp/ms-control/src/, and cpp/plugin-shared/,
 excluding JUCE, tests, and generated sources.
-The isolated cmake-build-mac-coverage/ workspace builds no AudioBatch application.
+The isolated build/plugins-coverage/ workspace builds no AudioBatch application.
 --lcov also writes coverage/lcov.info, and --open generates and opens coverage/html/.
 
 OPTIONS:
@@ -44,10 +44,10 @@ prepare_coverage_build() {
     require_command xcrun
     LLVM_PROFDATA=$(xcrun --find llvm-profdata)
     LLVM_COV=$(xcrun --find llvm-cov)
-    BUILD_DIR="$REPO/cmake-build-mac-coverage"
+    BUILD_DIR="$REPO_ROOT/build/plugins-coverage"
     COVERAGE_DIR="$BUILD_DIR/coverage"
-    TEST_BINARY="$BUILD_DIR/ImageControlTests"
-    MS_CONTROL_TEST_BINARY="$BUILD_DIR/MSControlTests"
+    TEST_BINARY="$BUILD_DIR/image-control/ImageControlTests"
+    MS_CONTROL_TEST_BINARY="$BUILD_DIR/image-control/MSControlTests"
     PROFDATA="$COVERAGE_DIR/coverage.profdata"
 
     plugin_configure "$BUILD_DIR" Debug false ON -DIMAGE_CONTROL_COVERAGE=ON -DIMAGE_CONTROL_SANITIZE=
@@ -69,12 +69,12 @@ report_coverage() {
     # Pass an explicit source allowlist instead of relying on an exclusion regex that could admit application code.
     SOURCES=()
     while IFS= read -r -d '' source; do
-        if [ -f "$REPO/$source" ]; then
-            SOURCES+=("$REPO/$source")
+        if [ -f "$REPO_ROOT/$source" ]; then
+            SOURCES+=("$REPO_ROOT/$source")
         fi
-    done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -z -- \
-        'image-control/src/*.cpp' 'image-control/src/*.h' 'ms-control/src/*.cpp' 'ms-control/src/*.h' \
-        'shared/*.cpp' 'shared/*.h' ':(exclude)shared/tests/*')
+    done < <(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -z -- \
+        'cpp/image-control/src/*.cpp' 'cpp/image-control/src/*.h' 'cpp/ms-control/src/*.cpp' 'cpp/ms-control/src/*.h' \
+        'cpp/plugin-shared/*.cpp' 'cpp/plugin-shared/*.h' ':(exclude)cpp/plugin-shared/tests/*')
     if [ "${#SOURCES[@]}" -eq 0 ]; then
         print_error_and_exit "No plugin sources were found for the coverage report."
     fi

@@ -5,7 +5,7 @@
 
 # MS Control releases on its own version, independent of ImageControl's project version.
 set(MS_CONTROL_VERSION 1.0.0)
-set(MS_CONTROL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ms-control")
+set(MS_CONTROL_DIR "${CPP_ROOT}/ms-control")
 
 # A generated header as for ImageControl, in a directory of its own, so each plugin includes its own BuildInfo.h.
 set(MS_CONTROL_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/ms-control")
@@ -76,9 +76,7 @@ set(MS_CONTROL_SOURCES
 )
 
 target_sources(MSControl PRIVATE ${MS_CONTROL_SOURCES})
-target_include_directories(
-    MSControl PUBLIC "${MS_CONTROL_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" "${MS_CONTROL_GENERATED_DIR}"
-)
+target_include_directories(MSControl PUBLIC "${MS_CONTROL_DIR}/src" "${CPP_ROOT}" "${MS_CONTROL_GENERATED_DIR}")
 target_compile_definitions(
     MSControl
     PUBLIC
@@ -127,7 +125,7 @@ if(APPLE)
             )
             add_custom_target(
                 ${format_target}Sign ALL
-                COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/../common.sh" sign_mac_plugin_bundle
+                COMMAND /bin/bash "${REPOSITORY_ROOT}/common.sh" sign_mac_plugin_bundle
                         "$<TARGET_BUNDLE_DIR:${format_target}>"
                 DEPENDS ${format_target}
                 VERBATIM

@@ -65,16 +65,12 @@ pub fn run(context: &TaskContext, log_path: &Path) -> Result<TaskActionResult> {
 
 /// Returns where the C++ Release build of this platform puts its executables.
 pub fn release_artifacts(root: &Path) -> CppArtifacts {
-    artifacts_for(
-        root,
-        if cfg!(windows) { "windows" } else { "mac" },
-        std::env::consts::EXE_SUFFIX,
-    )
+    artifacts_for(root, std::env::consts::EXE_SUFFIX)
 }
 
-/// Returns the executable paths of the Release build directory of a platform, as `cargo xtask build` names them.
-fn artifacts_for(root: &Path, platform: &str, executable_suffix: &str) -> CppArtifacts {
-    let build = root.join("cpp").join(format!("cmake-build-{platform}-release"));
+/// Returns the executable paths of the Release build directory for the executable suffix of a platform.
+fn artifacts_for(root: &Path, executable_suffix: &str) -> CppArtifacts {
+    let build = root.join("build/app-release/audiobatch");
     CppArtifacts {
         cli: build
             .join("AudioBatchCli_artefacts/Release")
@@ -94,26 +90,26 @@ mod test_artifact_paths {
     #[test]
     fn macos_paths_follow_the_release_build_directory() {
         assert_eq!(
-            artifacts_for(Path::new("/repo"), "mac", ""),
+            artifacts_for(Path::new("/repo"), ""),
             CppArtifacts {
-                cli: "/repo/cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch".into(),
-                tests: "/repo/cpp/cmake-build-mac-release/AudioBatchTests_artefacts/Release/AudioBatchTests".into(),
+                cli: "/repo/build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch".into(),
+                tests: "/repo/build/app-release/audiobatch/AudioBatchTests_artefacts/Release/AudioBatchTests".into(),
             }
         );
     }
 
     #[test]
     fn windows_paths_have_the_executable_suffix() {
-        let artifacts = artifacts_for(Path::new("/repo"), "windows", ".exe");
+        let artifacts = artifacts_for(Path::new("/repo"), ".exe");
         assert!(
             artifacts
                 .cli
-                .ends_with("cmake-build-windows-release/AudioBatchCli_artefacts/Release/audiobatch.exe")
+                .ends_with("build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch.exe")
         );
         assert!(
             artifacts
                 .tests
-                .ends_with("cmake-build-windows-release/AudioBatchTests_artefacts/Release/AudioBatchTests.exe")
+                .ends_with("build/app-release/audiobatch/AudioBatchTests_artefacts/Release/AudioBatchTests.exe")
         );
     }
 }

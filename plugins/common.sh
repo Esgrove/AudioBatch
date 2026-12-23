@@ -80,12 +80,12 @@ plugin_read_product() {
 # Prints the built VST3 bundle of a plugin.
 # The arguments are the build directory, the build type, the CMake target, and the product name.
 plugin_vst3_bundle() {
-    echo "$1/$3_artefacts/$2/VST3/$4.vst3"
+    echo "$1/image-control/$3_artefacts/$2/VST3/$4.vst3"
 }
 
 # Prints the built Audio Unit bundle of a plugin, with the same arguments as plugin_vst3_bundle.
 plugin_au_bundle() {
-    echo "$1/$3_artefacts/$2/AU/$4.component"
+    echo "$1/image-control/$3_artefacts/$2/AU/$4.component"
 }
 
 # Prints the CMake build directory for a build type.
@@ -95,9 +95,9 @@ plugin_build_dir() {
     local build_type_lower
     build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
     if [ "$2" = false ] && [ "$BASH_PLATFORM" = windows ]; then
-        echo "$REPO/cmake-build-vs-$build_type_lower"
+        echo "$REPO_ROOT/build/plugins-vs-$build_type_lower"
     else
-        echo "$REPO/cmake-build-$build_type_lower"
+        echo "$REPO_ROOT/build/plugins-$build_type_lower"
     fi
 }
 
@@ -129,8 +129,8 @@ plugin_configure() {
         print_error_and_exit "$build_dir was configured for Visual Studio. Delete it, or build with --clean to replace it."
     fi
 
-    cmake -S "$REPO" -B "$build_dir" "${generator_args[@]}" \
-        -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    cmake -S "$REPO_ROOT/cpp" -B "$build_dir" "${generator_args[@]}" \
+        -DCPP_PROJECT=plugins -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DIMAGE_CONTROL_BUILD_TESTS="$build_tests" "$@"
 }
 
@@ -139,12 +139,12 @@ plugin_configure() {
 plugin_auv3_build_dir() {
     local build_type_lower
     build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-    echo "$REPO/cmake-build-xcode-$build_type_lower"
+    echo "$REPO_ROOT/build/plugins-xcode-$build_type_lower"
 }
 
 # Prints the built Standalone container app that embeds the AUv3 extension, for a build type.
 plugin_auv3_app() {
-    echo "$(plugin_auv3_build_dir "$1")/ImageControlAUv3_artefacts/$1/Standalone/ImageControl AUv3.app"
+    echo "$(plugin_auv3_build_dir "$1")/image-control/ImageControlAUv3_artefacts/$1/Standalone/ImageControl AUv3.app"
 }
 
 # Rejects malformed pluginval strictness levels before any build or install side effects.
@@ -179,12 +179,12 @@ plugin_run_tests() {
     ctest --test-dir "$1" --build-config "$2" --output-on-failure --no-tests=error --timeout 180
 }
 
-# Print the plugin version from plugins/CMakeLists.txt.
+# Print the plugin version from cpp/image-control/CMakeLists.txt.
 get_plugin_version() {
-    awk '/^project\(/,/\)/ { if ($1 == "VERSION") { print $2; exit } }' "$REPO/CMakeLists.txt"
+    awk '/^project\(/,/\)/ { if ($1 == "VERSION") { print $2; exit } }' "$REPO_ROOT/cpp/image-control/CMakeLists.txt"
 }
 
-# Print the MS Control version from plugins/ms-control/MSControl.cmake, which is independent of ImageControl's.
+# Print the MS Control version from cpp/ms-control/MSControl.cmake, which is independent of ImageControl's.
 get_ms_control_version() {
-    awk '$1 == "set(MS_CONTROL_VERSION" { sub(/\)$/, "", $2); print $2; exit }' "$REPO/ms-control/MSControl.cmake"
+    awk '$1 == "set(MS_CONTROL_VERSION" { sub(/\)$/, "", $2); print $2; exit }' "$REPO_ROOT/cpp/ms-control/MSControl.cmake"
 }

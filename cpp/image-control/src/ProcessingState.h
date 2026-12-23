@@ -1,6 +1,6 @@
 /// Declares ImageControl's SoundSchema and the sound state codecs that read and write it,
 /// and re-exports the shared sound snapshot vocabulary that ImageControl uses.
-/// The codecs forward to the shared implementations in shared/state/ProcessingState.h with ImageControl's schema.
+/// The codecs forward to the ones in plugin-shared/state/ProcessingState.h with ImageControl's schema.
 
 #pragma once
 

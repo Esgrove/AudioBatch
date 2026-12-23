@@ -2,7 +2,7 @@
 //!
 //! Only the repository's built `AudioBatch Test MS` VST3 is accepted.
 //! `test_fixtures::test_plugin_bundle` locates it, including an explicit `AUDIOBATCH_TEST_VST3` override.
-//! Canonical paths must stay under the repository's `test-plugin` directory, never an installed plugin folder.
+//! Canonical paths must stay under the repository's `build` directory, never an installed plugin folder.
 //! Gain is 0.5, width is 1.0, and latency is zero, the plugin's initial latency default.
 //! Parameter edits remain queued until the first measured process call, with no flush or reactivation prewarm.
 //!
@@ -305,8 +305,8 @@ fn repository_bundle() -> Result<PathBuf> {
 /// Restricts an already canonical bundle path to the repository's native test plugin source/build tree.
 fn require_repository_bundle(repository: &Path, bundle: &Path) -> Result<()> {
     ensure!(
-        bundle.starts_with(repository.join("test-plugin")),
-        "Native callback benchmark only accepts bundles in the repository's test-plugin build tree"
+        bundle.starts_with(repository.join("build")),
+        "Native callback benchmark only accepts bundles in the repository's build directory"
     );
     Ok(())
 }
@@ -314,7 +314,7 @@ fn require_repository_bundle(repository: &Path, bundle: &Path) -> Result<()> {
 #[test]
 fn accepts_test_plugin_build_tree() {
     let repository = Path::new("repository");
-    let bundle = repository.join("test-plugin/cmake-build-release/AudioBatch Test MS.vst3");
+    let bundle = repository.join("build/test-plugin-release/AudioBatch Test MS.vst3");
     assert!(require_repository_bundle(repository, &bundle).is_ok());
 }
 
@@ -328,6 +328,6 @@ fn rejects_external_bundle() {
 #[test]
 fn rejects_sibling_with_matching_name_prefix() {
     let repository = Path::new("repository");
-    let bundle = repository.join("test-plugin-external/AudioBatch Test MS.vst3");
+    let bundle = repository.join("build-external/AudioBatch Test MS.vst3");
     assert!(require_repository_bundle(repository, &bundle).is_err());
 }

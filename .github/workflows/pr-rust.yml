@@ -20,9 +20,10 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/JUCE"
+      - "cpp/CMakeLists.txt"
       - "cpp/cmake/CompilerCache.cmake"
       - "cpp/cmake/Pluginval.cmake"
-      - "cpp/tests/fuzz/corpus/**"
+      - "cpp/audiobatch/tests/fuzz/corpus/**"
       - "fixtures/**"
       - "crates/**"
       - "!crates/image-control/**"
@@ -35,7 +36,7 @@ on:
       - "fuzz/**"
       - "rust/**"
       - "scripts/**"
-      - "test-plugin/**"
+      - "cpp/test-plugin/**"
       - "tests/**"
       - "!**/*.md"
 
@@ -75,7 +76,7 @@ jobs:
       # which is older than the version that the newest MSVC standard library accepts by default.
       BINDGEN_EXTRA_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
     steps:
-      # The test VST3 in test-plugin/ builds with the JUCE submodule.
+      # The test VST3 in cpp/test-plugin/ builds with the JUCE submodule.
       - name: Check out repository
         uses: actions/checkout@v7
         timeout-minutes: 10
@@ -92,9 +93,9 @@ jobs:
         uses: actions/cache/restore@v6
         timeout-minutes: 5
         with:
-          path: test-plugin/cmake-build-release
-          key: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
-          restore-keys: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-
+          path: build/test-plugin-release
+          key: ${{ runner.os }}-test-plugin-build-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/test-plugin/CMakeLists.txt', 'cpp/test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
+          restore-keys: ${{ runner.os }}-test-plugin-build-${{ steps.juce.outputs.commit }}-
 
       - name: Set up stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable

@@ -115,7 +115,7 @@ package_rust_windows() {
     "$stage_dir/$CLI_BINARY_NAME.exe" completion bash > "$stage_dir/completions/$CLI_BINARY_NAME.bash"
 
     print_magenta "Compiling Windows installer for AudioBatchRs $version..."
-    compile_windows_installer "$REPO/installer/AudioBatchRs.iss" "$stage_dir" "$version" "$OUTPUT_DIR" "$SIGN_INSTALLER"
+    compile_windows_installer "$REPO_ROOT/installer/windows/AudioBatchRs.iss" "$stage_dir" "$version" "$OUTPUT_DIR" "$SIGN_INSTALLER"
     print_green "Created Windows installer: $OUTPUT_DIR/AudioBatchRs-${version}-x64-setup.exe"
 }
 

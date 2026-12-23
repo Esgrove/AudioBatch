@@ -38,7 +38,7 @@ AudioBatch can be rebuilt against a modified TagLib from its complete source at 
     append_roboto_font_notices "$output"
 }
 
-# Print the project version from cpp/CMakeLists.txt.
+# Print the project version from cpp/audiobatch/CMakeLists.txt.
 get_cpp_version() {
-    awk '/^project\(/,/\)/ { if ($1 == "VERSION") { print $2; exit } }' "$REPO/CMakeLists.txt"
+    awk '/^project\(/,/\)/ { if ($1 == "VERSION") { print $2; exit } }' "$REPO/audiobatch/CMakeLists.txt"
 }

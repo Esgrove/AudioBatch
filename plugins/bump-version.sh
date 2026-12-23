@@ -32,7 +32,7 @@ OPTIONS: All options are optional
         Bump only the ImageControl RS version in crates/image-control/Cargo.toml.
 
     -M | --ms-control
-        Bump only the MS Control version in ms-control/MSControl.cmake.
+        Bump only the MS Control version in cpp/ms-control/MSControl.cmake.
 
     -R | --ms-control-rs
         Bump only the MS Control RS version in crates/ms-control/Cargo.toml.
@@ -46,9 +46,9 @@ OPTIONS: All options are optional
         Leave unrelated staged files out of the commit.
 "
 
-CMAKE_FILE="$REPO/CMakeLists.txt"
+CMAKE_FILE="$REPO_ROOT/cpp/image-control/CMakeLists.txt"
 CARGO_FILE="$REPO_ROOT/crates/image-control/Cargo.toml"
-MS_CONTROL_FILE="$REPO/ms-control/MSControl.cmake"
+MS_CONTROL_FILE="$REPO_ROOT/cpp/ms-control/MSControl.cmake"
 MS_CONTROL_RS_FILE="$REPO_ROOT/crates/ms-control/Cargo.toml"
 RUST_PACKAGE="image-control-plugin-rs"
 MS_CONTROL_RS_PACKAGE="ms-control-plugin-rs"
@@ -175,7 +175,7 @@ commit_versions() {
     local version_files=() summary tags=() area="image-control"
     if [ "$BUMP_MS_CONTROL" = true ]; then
         area="ms-control"
-        version_files+=(plugins/ms-control/MSControl.cmake)
+        version_files+=(cpp/ms-control/MSControl.cmake)
         summary="version $MS_CONTROL_VERSION"
         tags+=("ms-control-v$MS_CONTROL_VERSION")
     fi
@@ -186,7 +186,7 @@ commit_versions() {
         tags+=("ms-control-rs-v$MS_CONTROL_RS_VERSION")
     fi
     if [ "$BUMP_CPP" = true ]; then
-        version_files+=(plugins/CMakeLists.txt)
+        version_files+=(cpp/image-control/CMakeLists.txt)
         summary="version $CPP_VERSION"
         tags+=("image-control-v$CPP_VERSION")
     fi

@@ -9,7 +9,7 @@ USAGE="Usage: $0 [OPTIONS]
 
 Build the tests with Clang source based code coverage, run them with ctest, and report the coverage of src/.
 Prints a per-file summary by default.
-The macos-coverage preset uses its own build directory, cmake-build-mac-coverage,
+The app-macos-coverage preset uses its own build directory, build/app-coverage,
 so the debug build directory is not affected.
 The JUCE sources, the tests, and the fetched dependencies are left out of the report.
 Only supported on macOS.
@@ -22,10 +22,10 @@ OPTIONS: All options are optional
         Remove the previous coverage data before running.
 
     -l | --lcov
-        Also write an LCOV report to cmake-build-mac-coverage/coverage/lcov.info for editors and coverage services.
+        Also write an LCOV report to build/app-coverage/coverage/lcov.info for editors and coverage services.
 
     -o | --open
-        Write the HTML report to cmake-build-mac-coverage/coverage/html and open it in the browser.
+        Write the HTML report to build/app-coverage/coverage/html and open it in the browser.
 
     -v | --verbose
         Display commands being executed.
@@ -72,15 +72,15 @@ prepare_coverage() {
     LLVM_PROFDATA=$(xcrun --find llvm-profdata)
     LLVM_COV=$(xcrun --find llvm-cov)
 
-    PRESET="macos-coverage"
-    BUILD_DIR="$REPO/cmake-build-mac-coverage"
+    PRESET="app-macos-coverage"
+    BUILD_DIR="$REPO_ROOT/build/app-coverage"
     COVERAGE_DIR="$BUILD_DIR/coverage"
-    TEST_BINARY="$BUILD_DIR/AudioBatchTests_artefacts/Debug/AudioBatchTests"
-    INTEGRATION_BINARY="$BUILD_DIR/AudioBatchIntegrationTests_artefacts/Debug/AudioBatchIntegrationTests"
-    CLI_BINARY="$BUILD_DIR/AudioBatchCli_artefacts/Debug/audiobatch"
+    TEST_BINARY="$BUILD_DIR/audiobatch/AudioBatchTests_artefacts/Debug/AudioBatchTests"
+    INTEGRATION_BINARY="$BUILD_DIR/audiobatch/AudioBatchIntegrationTests_artefacts/Debug/AudioBatchIntegrationTests"
+    CLI_BINARY="$BUILD_DIR/audiobatch/AudioBatchCli_artefacts/Debug/audiobatch"
     PROFDATA="$COVERAGE_DIR/coverage.profdata"
     # Keep only the project sources, so JUCE, the tests, the fetched dependencies, and the SDK headers do not count.
-    IGNORE_REGEX='/(JUCE|tests|cmake-build[^/]*|_deps)/|/Applications/Xcode|/Library/Developer'
+    IGNORE_REGEX='/(JUCE|tests|build|_deps)/|/Applications/Xcode|/Library/Developer'
 }
 
 # Clears stale profiles, builds all test tiers, and records their status for reporting.

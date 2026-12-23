@@ -10,11 +10,13 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/**"
+      - "!cpp/image-control/**"
+      - "!cpp/ms-control/**"
+      - "!cpp/plugin-shared/**"
       - "crates/xtask/**"
       - "xtask.toml"
       - "fixtures/**"
       - "!fixtures/normalization/**"
-      - "test-plugin/**"
       - "tests/**"
       - "!**/*.md"
 
@@ -63,8 +65,8 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          mkdir -p cmake-build-mac-rtsan/realtime-artifacts
-          brew install llvm ninja ccache 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/dependencies.log
+          mkdir -p ../build/app-rtsan/realtime-artifacts
+          brew install llvm ninja ccache 2>&1 | tee ../build/app-rtsan/realtime-artifacts/dependencies.log
 
       - name: Install ccache
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.checkout.outcome == 'success' }}
@@ -126,8 +128,8 @@ jobs:
         with:
           name: cpp-integration-${{ runner.os }}-Debug
           path: |
-            cpp/cmake-build-*-debug/integration-artifacts
-            cpp/cmake-build-*-debug/Testing/Temporary/LastTest.log
+            build/app-debug/integration-artifacts
+            build/app-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       # Release compiles out JUCE assertions and enables optimizer-only warnings and behaviour.
@@ -154,8 +156,8 @@ jobs:
         with:
           name: cpp-integration-${{ runner.os }}-Release
           path: |
-            cpp/cmake-build-*-release/integration-artifacts
-            cpp/cmake-build-*-release/Testing/Temporary/LastTest.log
+            build/app-release/integration-artifacts
+            build/app-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       # Save the ordinary builds before audits, whose instrumented objects would push them out of the cache.
@@ -179,9 +181,9 @@ jobs:
         with:
           name: cpp-coverage
           path: |
-            cpp/cmake-build-mac-coverage/coverage/lcov.info
-            cpp/cmake-build-mac-coverage/integration-artifacts
-            cpp/cmake-build-mac-coverage/Testing/Temporary/LastTest.log
+            build/app-coverage/coverage/lcov.info
+            build/app-coverage/integration-artifacts
+            build/app-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       # Refreshes the compile database and generated headers without compiling the applications.
@@ -194,7 +196,7 @@ jobs:
       - name: Release ordinary and coverage build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf cmake-build-mac-debug cmake-build-mac-release cmake-build-mac-coverage
+        run: rm -rf ../build/app-debug ../build/app-release ../build/app-coverage
 
       - name: Build and run macOS unit tests with ASan and UBSan
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -207,13 +209,13 @@ jobs:
         timeout-minutes: 5
         with:
           name: cpp-address-sanitizer
-          path: cpp/cmake-build-mac-asan/Testing/Temporary/LastTest.log
+          path: build/app-asan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf cmake-build-mac-asan
+        run: rm -rf ../build/app-asan
 
       # ThreadSanitizer uses its own workspace because it cannot be combined with AddressSanitizer.
       - name: Build and run macOS unit tests with TSan
@@ -227,18 +229,18 @@ jobs:
         timeout-minutes: 5
         with:
           name: cpp-thread-sanitizer
-          path: cpp/cmake-build-mac-tsan/Testing/Temporary/LastTest.log
+          path: build/app-tsan/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
       - name: Release thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf cmake-build-mac-tsan
+        run: rm -rf ../build/app-tsan
 
       - name: Release ordinary Windows build storage after caching
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 5
-        run: rm -rf cmake-build-windows-debug cmake-build-windows-release
+        run: rm -rf ../build/app-debug ../build/app-release
 
       - name: Build and run Windows unit tests with MSVC ASan
         if: ${{ !cancelled() && runner.os == 'Windows' }}
@@ -249,14 +251,14 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 2
         run: |
-          mkdir -p cmake-build-mac-rtsan/realtime-artifacts
+          mkdir -p ../build/app-rtsan/realtime-artifacts
           {
             uname -sm
             "$(brew --prefix llvm)/bin/clang++" --version
             cmake --version
             ninja --version
             uv --version
-          } 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/toolchain.log
+          } 2>&1 | tee ../build/app-rtsan/realtime-artifacts/toolchain.log
 
       # The isolated executable links RTSan at startup and never opens a physical audio device.
       # Expected baseline findings remain BLOCKED in result.json, not clean callback passes.
@@ -264,7 +266,7 @@ jobs:
         id: realtime
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 35
-        run: ./sanitize.sh --realtime 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/run.log
+        run: ./sanitize.sh --realtime 2>&1 | tee ../build/app-rtsan/realtime-artifacts/run.log
 
       - name: Upload realtime sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' && (steps.native-dependencies.outcome != 'skipped' || steps.realtime.outcome != 'skipped') }}
@@ -273,15 +275,15 @@ jobs:
         with:
           name: cpp-realtime-sanitizer
           path: |
-            cpp/cmake-build-mac-rtsan/realtime-artifacts
-            cpp/cmake-build-mac-rtsan/Testing/Temporary/LastTest.log
-            cpp/cmake-build-mac-rtsan/CMakeFiles/CMakeConfigureLog.yaml
+            build/app-rtsan/realtime-artifacts
+            build/app-rtsan/Testing/Temporary/LastTest.log
+            build/app-rtsan/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error
 
       - name: Release realtime sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf cmake-build-mac-rtsan
+        run: rm -rf ../build/app-rtsan
 
       # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
       - name: Build fuzz harnesses

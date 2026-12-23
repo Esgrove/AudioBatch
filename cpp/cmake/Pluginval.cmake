@@ -16,7 +16,7 @@
 # so that is cleared.
 #
 # Usage, after the plugin is added:
-#   include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/Pluginval.cmake")
+#   include("${CPP_ROOT}/cmake/Pluginval.cmake")
 #   audiobatch_add_pluginval(MyPlugin)    # for the MyPlugin_VST3 target
 
 include_guard(GLOBAL)

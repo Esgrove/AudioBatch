@@ -33,21 +33,19 @@
 *.exe
 *.out
 *.app
-/cpp/audiobatch
 
 # Repository-root Cargo artifacts
 /target/
 /dist/
 
+# CMake build directories, and the finished executables in build/bin/
+/build/
+
 # Build
 
 /assets/icon.afdesign
 /assets/sound.png
-/cpp/build
-/cpp/Builds
 /cpp/cmake-build*
-/test-plugin/build/
-/test-plugin/cmake-build*
 /plugins/cmake-build*
 # Dependencies shared by the plugin builds, such as pluginval
 /.ccache
@@ -59,7 +57,7 @@
 /cpp/screenshots/
 /cpp/fuzz-artifacts/
 /cpp/fuzz-scratch/
-/plugins/image-control/test-signals/output/
+/cpp/image-control/test-signals/output/
 
 # Allow checked-in workspace settings for shared CMake/IntelliSense config.
 !/.vscode/

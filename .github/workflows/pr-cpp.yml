@@ -10,11 +10,13 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/**"
+      - "!cpp/image-control/**"
+      - "!cpp/ms-control/**"
+      - "!cpp/plugin-shared/**"
       - "crates/xtask/**"
       - "xtask.toml"
       - "fixtures/**"
       - "!fixtures/normalization/**"
-      - "test-plugin/**"
       - "tests/**"
       - "!**/*.md"
 
@@ -106,6 +108,6 @@ jobs:
         with:
           name: cpp-pr-${{ runner.os }}
           path: |
-            cpp/cmake-build-*-debug/integration-artifacts
-            cpp/cmake-build-*-debug/Testing/Temporary/LastTest.log
+            build/app-debug/integration-artifacts
+            build/app-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore

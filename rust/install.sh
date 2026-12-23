@@ -145,7 +145,7 @@ install_application() {
 
     print_magenta "Installing binaries..."
     if [ "$INSTALL_CLI" = true ]; then
-        cargo install --force --locked --path crates/cli
+        cargo install --force --locked --path "$REPO_ROOT/crates/cli"
         require_command "$CLI_BINARY_NAME" "$CLI_BINARY_NAME not found. Is the Cargo install directory in path?"
         local cli_installed_path
         cli_installed_path=$(command -v "$CLI_BINARY_NAME")

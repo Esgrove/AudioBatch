@@ -12,19 +12,13 @@ pub const CMAKE_FORMAT: &str = "cpp/.cmake-format.yaml";
 pub const CLANG_TIDY: &str = "cpp/.clang-tidy";
 
 /// Checks of the C++ tests, which inherit the ones of the sources.
-pub const CLANG_TIDY_TESTS: &str = "cpp/tests/.clang-tidy";
-
-/// Links to the style file, which Git for Windows checks out as text files without symlink support.
-pub const CLANG_FORMAT_LINKS: [&str; 2] = ["plugins/.clang-format", "test-plugin/.clang-format"];
+pub const CLANG_TIDY_TESTS: &str = "cpp/audiobatch/tests/.clang-tidy";
 
 /// Manifest of the separate cargo-fuzz workspace.
 pub const FUZZ_MANIFEST: &str = "fuzz/Cargo.toml";
 
 /// This crate.
 pub const XTASK_CRATE: &str = "crates/xtask";
-
-/// The Rust application.
-pub const RUST: &str = "rust";
 
 /// Shell functions of the C++ application.
 pub const CPP_COMMON: &str = "common.sh";
@@ -102,40 +96,36 @@ impl Project {
         self.root.join("cpp/JUCE")
     }
 
-    /// Returns the source directory of a `CMake` project.
-    pub fn cpp_source(&self, project: CppProject) -> PathBuf {
-        self.root.join(match project {
-            CppProject::App => "cpp",
-            CppProject::Plugins => "plugins",
-            CppProject::TestPlugin => "test-plugin",
-        })
+    /// Returns the `CMake` source directory of every C++ project.
+    pub fn cpp_source(&self) -> PathBuf {
+        self.root.join("cpp")
+    }
+
+    /// Returns the directory for the finished executables and app bundles of both applications.
+    pub fn binaries(&self) -> PathBuf {
+        self.root.join("build/bin")
     }
 
     /// Returns the build directory of a `CMake` project for a generator and build type.
     pub fn cpp_build(&self, project: CppProject, generator: Generator, build_type: &str) -> PathBuf {
-        let platform = match (project, self.platform) {
-            (CppProject::App, Platform::Windows) => "windows-",
-            (CppProject::App, _) => "mac-",
-            (CppProject::Plugins | CppProject::TestPlugin, _) => "",
-        };
         let generator = match generator {
             Generator::Ninja => "",
             Generator::NinjaClang => "clang-",
             Generator::VisualStudio => "vs-",
             Generator::Xcode => "xcode-",
         };
-        let name = format!("cmake-build-{platform}{generator}{}", build_type.to_ascii_lowercase());
-        self.cpp_source(project).join(name)
+        self.instrumented_build(project, &format!("{generator}{}", build_type.to_ascii_lowercase()))
     }
 
-    /// Returns the build directory of a project for a sanitizer or the fuzzer, which only macOS has.
+    /// Returns the build directory of a project for a sanitizer or the fuzzer, such as `rtsan`.
     pub fn instrumented_build(&self, project: CppProject, name: &str) -> PathBuf {
-        self.cpp_source(project).join(format!("cmake-build-mac-{name}"))
+        self.root.join(format!("build/{}-{name}", project.name()))
     }
 
     /// Returns the bundle of the test plugin.
     pub fn test_plugin(&self) -> PathBuf {
         self.cpp_build(CppProject::TestPlugin, Generator::Ninja, "Release")
+            .join(CppProject::TestPlugin.directory())
             .join("AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
     }
 }
@@ -157,6 +147,27 @@ impl Platform {
         match self {
             Self::Windows => ".exe",
             Self::MacOs | Self::Other => "",
+        }
+    }
+}
+
+impl CppProject {
+    /// Returns the value of `CPP_PROJECT` that selects the project, which also starts the names of its build directories.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Plugins => "plugins",
+            Self::TestPlugin => "test-plugin",
+        }
+    }
+
+    /// Returns the directory in `cpp/` and in the build directory that holds the project.
+    /// `ImageControl` is the project that builds both plugins.
+    pub const fn directory(self) -> &'static str {
+        match self {
+            Self::App => "audiobatch",
+            Self::Plugins => "image-control",
+            Self::TestPlugin => "test-plugin",
         }
     }
 }
