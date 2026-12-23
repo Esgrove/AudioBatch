@@ -1025,11 +1025,12 @@ TEST(ImageControlEditorLifecycle, PositionProfileIsOptionalAndNeverStale)
     editorXml->removeAttribute(SHOW_POSITION_PROFILE_PROPERTY);
     state.setProperty(SHOW_POSITION_PROFILE_PROPERTY, true, nullptr);
     access.applySettings();
-    EXPECT_EQ(view->getPlotBounds(), without.withTrimmedRight(48.0F));
+    EXPECT_FALSE(view->getPositionProfileBounds().isEmpty());
+    EXPECT_EQ(view->getPlotBounds(), without);
     juce::AudioProcessor::copyXmlToBinary(*xml, saved);
     processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     access.applySettings();
-    EXPECT_EQ(view->getPlotBounds(), without);
+    EXPECT_TRUE(view->getPositionProfileBounds().isEmpty());
     EXPECT_FALSE(access.workerSettings().positionProfile);
 
     state.setProperty(SHOW_POSITION_PROFILE_PROPERTY, true, nullptr);

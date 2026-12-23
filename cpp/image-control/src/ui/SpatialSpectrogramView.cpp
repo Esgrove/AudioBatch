@@ -40,10 +40,12 @@ constexpr float PLOT_SIDE_INSET {16.0F};
 constexpr float MAXIMIZED_PLOT_INSET {2.0F};
 /// Inside-position pills leave their glyphs clear of the rounded plot edge.
 constexpr float POSITION_AXIS_LABEL_WIDTH {20.0F};
-/// Space between the plot and the drawn part of the position profile strip, in pixels.
-constexpr float POSITION_PROFILE_GAP {2.0F};
+/// Width of the position profile on the mel axis, in pixels.
+constexpr float MEL_POSITION_PROFILE_WIDTH {56.0F};
 /// Opacity of the fill under the position profile's curve.
-constexpr float POSITION_PROFILE_FILL_ALPHA {0.45F};
+constexpr float POSITION_PROFILE_FILL_ALPHA {0.3F};
+/// Opacity of the position profile's curve.
+constexpr float POSITION_PROFILE_LINE_ALPHA {0.8F};
 /// Thickness of the position profile's curve, in pixels.
 constexpr float POSITION_PROFILE_LINE_THICKNESS {1.0F};
 /// Height of the frequency labels at the bottom, in pixels.
@@ -193,7 +195,7 @@ juce::Colour bandColour(const std::size_t band, const Crossovers& crossovers)
     const double low = band == 0 ? static_cast<double>(MIN_FREQUENCY) : static_cast<double>(crossovers.at(band - 1));
     const double high
         = band == CROSSOVER_COUNT ? static_cast<double>(MAX_FREQUENCY) : static_cast<double>(crossovers.at(band));
-    const double share = frequencyToShare(std::sqrt(low * high), FrequencyScale::logarithmic);
+    const double share = frequencyColourShare(std::sqrt(low * high));
     const LinearColour colour = toSrgb(frequencyColour(static_cast<float>(share)));
     return juce::Colour::fromFloatRGBA(colour.red, colour.green, colour.blue, 1.0F);
 }
@@ -285,31 +287,45 @@ SpatialSpectrogramView::~SpatialSpectrogramView()
     endDrag();
 }
 
-/// Returns the shared renderer and interaction area, which the position profile strip narrows while it shows.
+/// Returns the shared renderer and interaction area, with gutters for the axis labels only in the standard layout.
 juce::Rectangle<float> SpatialSpectrogramView::getPlotBounds() const
 {
-    const auto area = plotAreaBounds();
-    return positionProfileShown ? area.withTrimmedRight(POSITION_PROFILE_WIDTH) : area;
+    if (maximized) {
+        return getLocalBounds().toFloat().reduced(MAXIMIZED_PLOT_INSET);
+    }
+    // Endpoint frequency labels are clamped to the view rather than requiring asymmetric plot gutters.
+    return getLocalBounds()
+        .toFloat()
+        .reduced(PLOT_SIDE_INSET, BOX_PADDING)
+        .withTrimmedBottom(FREQUENCY_GUTTER - BOX_PADDING)
+        .withTrimmedTop(LABEL_FONT_HEIGHT * 0.5F);
 }
 
-/// Returns the strip of the position profile beside the plot, with the plot's vertical axis,
-/// or nothing while the profile is off.
+/// Returns the area of the position profile over the left end of the plot, or nothing while the profile is off.
+/// On the logarithmic axis it covers the frequencies below the analyzed ones, which hold no particles.
+/// The mel axis has hardly any room there, so it covers a fixed width.
 juce::Rectangle<float> SpatialSpectrogramView::getPositionProfileBounds() const
 {
     if (!positionProfileShown) {
         return {};
     }
-    auto area = plotAreaBounds();
-    return area.removeFromRight(POSITION_PROFILE_WIDTH);
+    auto plot = getPlotBounds();
+    switch (scale) {
+        case FrequencyScale::logarithmic:
+            return plot.removeFromLeft(frequencyToX(static_cast<double>(MIN_FREQUENCY)) - plot.getX());
+        case FrequencyScale::mel:
+            return plot.removeFromLeft(MEL_POSITION_PROFILE_WIDTH);
+    }
+    return {};
 }
 
-/// Returns the outline of the position profile's filled curve, which starts from the side of the strip next to the plot
+/// Returns the outline of the position profile's filled curve, which starts from the left edge of the plot
 /// and reaches further where more energy sits, with full left at the top.
 /// Empty while the profile is off or holds nothing.
 juce::Path SpatialSpectrogramView::positionProfilePath() const
 {
     juce::Path path;
-    const auto area = getPositionProfileBounds().withTrimmedLeft(POSITION_PROFILE_GAP);
+    const auto area = getPositionProfileBounds();
     if (area.isEmpty() || std::ranges::max(positionProfileReach) <= 0.0F) {
         return path;
     }
@@ -322,21 +338,6 @@ juce::Path SpatialSpectrogramView::positionProfilePath() const
     path.lineTo(area.getX(), positionToY(-1.0));
     path.closeSubPath();
     return path;
-}
-
-/// Returns the plot and the position profile together,
-/// keeping outside-axis gutters only in the standard layout.
-juce::Rectangle<float> SpatialSpectrogramView::plotAreaBounds() const
-{
-    if (maximized) {
-        return getLocalBounds().toFloat().reduced(MAXIMIZED_PLOT_INSET);
-    }
-    // Endpoint frequency labels are clamped to the view rather than requiring asymmetric plot gutters.
-    return getLocalBounds()
-        .toFloat()
-        .reduced(PLOT_SIDE_INSET, BOX_PADDING)
-        .withTrimmedBottom(FREQUENCY_GUTTER - BOX_PADDING)
-        .withTrimmedTop(LABEL_FONT_HEIGHT * 0.5F);
 }
 
 /// Returns the band under the pointer, or the band being dragged, if any.
@@ -418,7 +419,7 @@ void SpatialSpectrogramView::setPositionCurve(const plugin_shared::StereoPositio
     positionCurveSet = true;
 }
 
-/// Takes the position profile to draw and repaints its strip when the drawn curve changes.
+/// Takes the position profile to draw and repaints its area when the drawn curve changes.
 /// A decaying profile keeps its shape, so it repaints nothing until it fades out.
 void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
 {
@@ -437,16 +438,13 @@ void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
     }
 }
 
-/// Shows or hides the position profile strip, balancing any drag before the plot's width changes.
+/// Shows or hides the position profile over the left end of the plot.
 void SpatialSpectrogramView::setPositionProfileShown(const bool shown)
 {
     if (positionProfileShown == shown) {
         return;
     }
-    endDrag();
-    wheelRemainder = 0.0F;
     positionProfileShown = shown;
-    updateCursor(juce::ModifierKeys::getCurrentModifiers());
     repaint();
 }
 
@@ -507,6 +505,7 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
         const juce::Graphics::ScopedSaveState clip(graphics);
         graphics.reduceClipRegion(plotOutline);
         paintGrid(graphics);
+        paintPositionProfile(graphics);
         const Crossovers crossovers = currentCrossovers();
         paintBands(graphics, crossovers);
         paintBandResponses(graphics, crossovers);
@@ -514,7 +513,6 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
         paintPositionCurve(graphics);
         paintRenderingStatus(graphics);
     }
-    paintPositionProfile(graphics);
     paintAxisLabels(graphics);
     paintFramesPerSecond(graphics);
 }
@@ -983,21 +981,17 @@ void SpatialSpectrogramView::paintRenderingStatus(juce::Graphics& graphics) cons
     graphics.drawText(text, getPlotBounds(), juce::Justification::centred);
 }
 
-/// Paints the position profile as a filled curve on a background as dark as the plot's in every theme.
+/// Paints the position profile as a translucent filled curve, so what lies under it stays visible.
 void SpatialSpectrogramView::paintPositionProfile(juce::Graphics& graphics) const
 {
     if (!positionProfileShown) {
         return;
     }
-    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.window));
-    graphics.fillRoundedRectangle(
-        getPositionProfileBounds().withTrimmedLeft(POSITION_PROFILE_GAP), SPECTROGRAM_PLOT_CORNER_RADIUS
-    );
     const auto path = positionProfilePath();
     const auto accent = juce::Colour(plugin_shared::PLOT_PALETTE.accent);
     graphics.setColour(accent.withAlpha(POSITION_PROFILE_FILL_ALPHA));
     graphics.fillPath(path);
-    graphics.setColour(accent);
+    graphics.setColour(accent.withAlpha(POSITION_PROFILE_LINE_ALPHA));
     graphics.strokePath(path, juce::PathStrokeType(POSITION_PROFILE_LINE_THICKNESS));
 }
 

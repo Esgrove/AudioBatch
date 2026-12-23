@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -533,41 +534,45 @@ TEST(SpectrogramView, PositionCurveOverlayShowsAfterAChangeAndFades)
     view.paintEntireComponent(graphics, false);
 }
 
-/// The position profile takes a strip from the right edge of the plot, sharing its vertical axis,
-/// and pointer gestures follow the narrower plot.
-TEST(SpectrogramView, PositionProfileNarrowsThePlotThatPointerEditsUse)
+/// The position profile lies over the left end of the plot, which keeps its full width,
+/// and pointer gestures work under it as without it.
+TEST(SpectrogramView, PositionProfileLiesOverTheLeftEndOfThePlot)
 {
     for (const bool maximized : {false, true}) {
-        SCOPED_TRACE(maximized);
-        ImageControlProcessor processor;
-        SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
-        view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
-        view.setMaximized(maximized);
-        const auto without = view.getPlotBounds();
-        EXPECT_TRUE(view.getPositionProfileBounds().isEmpty());
+        for (const auto scale : {FrequencyScale::logarithmic, FrequencyScale::mel}) {
+            const bool mel = scale == FrequencyScale::mel;
+            SCOPED_TRACE(juce::String(maximized ? "maximized" : "standard") + (mel ? " mel" : " logarithmic"));
+            ImageControlProcessor processor;
+            SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+            view.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+            view.setMaximized(maximized);
+            view.setFrequencyScale(scale);
+            const auto plot = view.getPlotBounds();
+            EXPECT_TRUE(view.getPositionProfileBounds().isEmpty());
 
-        view.setPositionProfileShown(true);
-        const auto plot = view.getPlotBounds();
-        const auto strip = view.getPositionProfileBounds();
-        EXPECT_EQ(plot, without.withTrimmedRight(48.0F));
-        EXPECT_EQ(strip, juce::Rectangle<float>(plot.getRight(), plot.getY(), 48.0F, plot.getHeight()));
+            view.setPositionProfileShown(true);
+            EXPECT_EQ(view.getPlotBounds(), plot);
+            const auto area = view.getPositionProfileBounds();
+            EXPECT_EQ(area.getTopLeft(), plot.getTopLeft());
+            EXPECT_FLOAT_EQ(area.getHeight(), plot.getHeight());
+            // The logarithmic axis leaves it the octave below 20 Hz.
+            const float expectedWidth
+                = mel ? 56.0F : plot.getWidth() * static_cast<float>(std::numbers::ln2 / std::log(2000.0));
+            EXPECT_NEAR(area.getWidth(), expectedWidth, 0.01F);
 
-        // The default 500 Hz crossover lies at this share of the narrowed plot, and drags to another frequency of it.
-        const auto xAt = [&plot](const double frequency) {
-            return plot.getX() + static_cast<float>(std::log(frequency / 20.0) / std::log(1000.0)) * plot.getWidth();
-        };
-        const float centreY = plot.getCentreY();
-        dragOnView(view, {xAt(500.0), centreY}, {xAt(900.0), centreY});
-        EXPECT_NEAR(parameterValue(processor, crossoverParameterId(1)), 900.0F, 1.0F);
+            const juce::Point<float> inside {area.getCentreX(), plot.getCentreY()};
+            view.mouseMove(mouseEvent(view, inside, inside, {}));
+            EXPECT_EQ(view.getHoveredBand(), std::optional<std::size_t> {0});
+            EXPECT_EQ(view.targetAt(inside).band, std::optional<std::size_t> {0});
 
-        // The strip is not part of the plot, so nothing there is under the pointer.
-        const juce::Point<float> inStrip {strip.getCentreX(), centreY};
-        view.mouseMove(mouseEvent(view, inStrip, inStrip, {}));
-        EXPECT_FALSE(view.getHoveredBand().has_value());
-        EXPECT_FALSE(view.targetAt(inStrip).band.has_value());
+            // The lowest crossover follows a drag to the left end, and stops at its own lowest frequency.
+            const juce::Point<float> crossover {xOf(view, DEFAULT_CROSSOVERS.front(), scale), plot.getCentreY()};
+            dragOnView(view, crossover, {plot.getX() + 1.0F, plot.getCentreY()});
+            EXPECT_NEAR(parameterValue(processor, crossoverParameterId(0)), MIN_FREQUENCY, 0.005F);
 
-        view.setPositionProfileShown(false);
-        EXPECT_EQ(view.getPlotBounds(), without);
+            view.setPositionProfileShown(false);
+            EXPECT_TRUE(view.getPositionProfileBounds().isEmpty());
+        }
     }
 }
 

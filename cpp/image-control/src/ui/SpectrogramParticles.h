@@ -34,6 +34,10 @@ constexpr float MIN_REFERENCE_DB {-80.0F};
 /// Quieter points draw nothing and do not move the auto-scale reference, so noise never shows.
 constexpr float MIN_DISPLAY_LEVEL {1.0e-9F};
 
+/// Lowest frequency of the horizontal axis, in Hz.
+/// It lies below the lowest analyzed frequency, which leaves room for the position profile at the left of the plot.
+constexpr double AXIS_MIN_FREQUENCY {10.0};
+
 /// How the particles are coloured.
 /// Frequency colours run from red in the bass through yellow, green, cyan, and blue to violet in the highs,
 /// and phase colours from blue for in-phase content to red for anti-phase content.
@@ -117,6 +121,7 @@ private:
 };
 
 [[nodiscard]] double frequencyToShare(double frequency, FrequencyScale scale);
+[[nodiscard]] double frequencyColourShare(double frequency);
 [[nodiscard]] double shareToFrequency(double share, FrequencyScale scale);
 [[nodiscard]] double frequencyToMel(double frequency);
 [[nodiscard]] double melToFrequency(double mel);

@@ -492,7 +492,7 @@ TEST(SpectrogramParticles, ParticleColoursEvenOutTheLuminanceOfTheFrequencyColou
     const auto colourAt = [](const float frequency) {
         // The builder looks colours up in a table of 1024 evenly spaced shares, rounding the share down.
         constexpr double lastStep = 1023.0;
-        const double share = frequencyToShare(static_cast<double>(frequency), FrequencyScale::logarithmic);
+        const double share = frequencyColourShare(static_cast<double>(frequency));
         return frequencyColour(static_cast<float>(std::floor(share * lastStep) / lastStep));
     };
     SpectrogramParticleBuilder builder;
@@ -532,11 +532,19 @@ TEST(SpectrogramParticles, ParticleColoursEvenOutTheLuminanceOfTheFrequencyColou
     EXPECT_GT(particleRatio, paletteRatio * 1.3F);
 }
 
+/// The colours span the analyzed frequencies from 20 Hz to 20 kHz, whatever the axis shows below them.
+TEST(SpectrogramParticles, FrequencyColoursStartAtTheLowestAnalyzedFrequency)
+{
+    EXPECT_DOUBLE_EQ(frequencyColourShare(AXIS_MIN_FREQUENCY), 0.0);
+    EXPECT_DOUBLE_EQ(frequencyColourShare(20.0), 0.0);
+    EXPECT_NEAR(frequencyColourShare(200.0), 1.0 / 3.0, 1.0e-9);
+    EXPECT_NEAR(frequencyColourShare(20'000.0), 1.0, 1.0e-9);
+}
+
 TEST(SpectrogramParticles, FrequencyColoursRunFromRedThroughGreenToBlueAndViolet)
 {
-    const auto colourAt = [](const double frequency) {
-        return frequencyColour(static_cast<float>(frequencyToShare(frequency, FrequencyScale::logarithmic)));
-    };
+    const auto colourAt
+        = [](const double frequency) { return frequencyColour(static_cast<float>(frequencyColourShare(frequency))); };
     const LinearColour bass = colourAt(40.0);
     EXPECT_GT(bass.red, bass.green);
     EXPECT_GT(bass.red, bass.blue);

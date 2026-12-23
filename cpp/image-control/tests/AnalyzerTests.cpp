@@ -711,10 +711,17 @@ TEST(Analyzer, ResolvesNeighbouringBassTones)
 TEST(Analyzer, AxisMappingsRoundTrip)
 {
     for (const auto scale : {FrequencyScale::logarithmic, FrequencyScale::mel}) {
-        EXPECT_NEAR(frequencyToShare(static_cast<double>(MIN_FREQUENCY), scale), 0.0, 1.0e-9);
+        EXPECT_NEAR(frequencyToShare(10.0, scale), 0.0, 1.0e-9);
         EXPECT_NEAR(frequencyToShare(static_cast<double>(MAX_FREQUENCY), scale), 1.0, 1.0e-9);
         EXPECT_NEAR(shareToFrequency(frequencyToShare(1234.0, scale), scale), 1234.0, 1.0e-6);
     }
+    // One of the eleven octaves from 10 Hz to 20 kHz lies below the analyzed frequencies.
+    EXPECT_NEAR(
+        frequencyToShare(static_cast<double>(MIN_FREQUENCY), FrequencyScale::logarithmic),
+        std::log(2.0) / std::log(2000.0),
+        1.0e-9
+    );
+    EXPECT_LT(frequencyToShare(static_cast<double>(MIN_FREQUENCY), FrequencyScale::mel), 0.01);
     EXPECT_NEAR(frequencyToMel(1000.0), 1000.0, 0.5);
     EXPECT_NEAR(melToFrequency(frequencyToMel(440.0)), 440.0, 1.0e-9);
     // The mel scale gives the bass less room than the logarithmic scale does, and the highs more.

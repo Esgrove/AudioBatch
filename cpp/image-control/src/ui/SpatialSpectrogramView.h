@@ -62,9 +62,6 @@ struct SpectrogramBandResponses {
 /// The view cuts it out of the box and the renderer rounds the picture to it.
 constexpr float SPECTROGRAM_PLOT_CORNER_RADIUS {plugin_shared::corner_radius::PLOT};
 
-/// Width of the position profile strip, in logical pixels, which the plot gives up while the strip shows.
-constexpr float POSITION_PROFILE_WIDTH {48.0F};
-
 /// What a mouse drag on the spectrogram changes, chosen when the button goes down.
 /// A drag on a crossover line moves that crossover, a drag on a band moves the band,
 /// and a vertical drag on a band changes its mid gain with Ctrl or Cmd held, and its side gain with Alt or Option.
@@ -171,7 +168,6 @@ private:
     [[nodiscard]] SpectrogramOverlayState currentOverlayState() const;
     [[nodiscard]] juce::Rectangle<float> framesPerSecondArea() const;
     [[nodiscard]] juce::Rectangle<float> frequencyAxisLabelBounds(double frequency) const;
-    [[nodiscard]] juce::Rectangle<float> plotAreaBounds() const;
     [[nodiscard]] juce::Rectangle<float> positionAxisLabelBounds(double position) const;
     [[nodiscard]] juce::Rectangle<float> positionCurveLabelBounds(float difference, bool leftChannel) const;
     [[nodiscard]] juce::Point<float> positionCurvePoint(float difference, bool leftChannel) const;

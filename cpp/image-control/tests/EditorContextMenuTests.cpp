@@ -664,7 +664,7 @@ TEST(EditorContextMenu, SpectrogramDisplayItemsStoreWhatSettingsStore)
     EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));
     access.refresh();
     EXPECT_TRUE(linesOf(menu()).contains("Position profile *"));
-    EXPECT_FLOAT_EQ(spectrogram.getPositionProfileBounds().getWidth(), 48.0F);
+    EXPECT_FALSE(spectrogram.getPositionProfileBounds().isEmpty());
     choose(menu(), "Reset appearance");
     EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));
     choose(menu(), "Stop analysis");

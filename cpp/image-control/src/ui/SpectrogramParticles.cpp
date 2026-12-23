@@ -85,21 +85,24 @@ constexpr double MEL_CORNER_FREQUENCY {700.0};
 /// Base of the logarithm in the HTK mel definition.
 constexpr double MEL_LOGARITHM_BASE {10.0};
 
-/// Cached natural logarithm of LOG_FREQUENCY_RATIO, initialized once at first axis query.
+/// Ratio of the highest to the lowest frequency of the axis.
+constexpr double AXIS_FREQUENCY_RATIO {static_cast<double>(MAX_FREQUENCY) / AXIS_MIN_FREQUENCY};
+
+/// Cached natural logarithm of AXIS_FREQUENCY_RATIO, initialized once at first axis query.
 double logFrequencySpan()
 {
-    static const double span = std::log(LOG_FREQUENCY_RATIO);
+    static const double span = std::log(AXIS_FREQUENCY_RATIO);
     return span;
 }
 
-/// Cached HTK mel value of MIN_FREQUENCY.
+/// Cached HTK mel value of AXIS_MIN_FREQUENCY.
 double minimumMel()
 {
-    static const double lowest = frequencyToMel(static_cast<double>(MIN_FREQUENCY));
+    static const double lowest = frequencyToMel(AXIS_MIN_FREQUENCY);
     return lowest;
 }
 
-/// Cached HTK mel span between MIN_FREQUENCY and MAX_FREQUENCY.
+/// Cached HTK mel span between AXIS_MIN_FREQUENCY and MAX_FREQUENCY.
 double melSpan()
 {
     static const double span = frequencyToMel(static_cast<double>(MAX_FREQUENCY)) - minimumMel();
@@ -145,12 +148,12 @@ bool validPoint(const plugin_shared::SpectralPoint& point)
 }
 }  // namespace
 
-/// Returns where a frequency lies on the frequency axis, from 0 at MIN_FREQUENCY to 1 at MAX_FREQUENCY.
+/// Returns where a frequency lies on the frequency axis, from 0 at AXIS_MIN_FREQUENCY to 1 at MAX_FREQUENCY.
 double frequencyToShare(const double frequency, const FrequencyScale scale)
 {
     switch (scale) {
         case FrequencyScale::logarithmic: {
-            return std::log(frequency / static_cast<double>(MIN_FREQUENCY)) / logFrequencySpan();
+            return std::log(frequency / AXIS_MIN_FREQUENCY) / logFrequencySpan();
         }
         case FrequencyScale::mel: {
             return (frequencyToMel(frequency) - minimumMel()) / melSpan();
@@ -164,13 +167,22 @@ double shareToFrequency(const double share, const FrequencyScale scale)
 {
     switch (scale) {
         case FrequencyScale::logarithmic: {
-            return static_cast<double>(MIN_FREQUENCY) * std::pow(LOG_FREQUENCY_RATIO, share);
+            return AXIS_MIN_FREQUENCY * std::pow(AXIS_FREQUENCY_RATIO, share);
         }
         case FrequencyScale::mel: {
             return melToFrequency(minimumMel() + share * melSpan());
         }
     }
     return 0.0;
+}
+
+/// Returns the place of a frequency in the frequency colours,
+/// from 0 at MIN_FREQUENCY and below to 1 at MAX_FREQUENCY on a logarithmic scale of its own,
+/// so the colours do not depend on the axis.
+double frequencyColourShare(const double frequency)
+{
+    static const double span = std::log(LOG_FREQUENCY_RATIO);
+    return std::clamp(std::log(frequency / static_cast<double>(MIN_FREQUENCY)) / span, 0.0, 1.0);
 }
 
 /// Returns the HTK mel value of a frequency, the same definition as AudioBatch's spectrogram.
@@ -409,8 +421,7 @@ void SpectrogramParticleBuilder::setPersistence(const double seconds) noexcept
 LinearColour SpectrogramParticleBuilder::pointColour(const plugin_shared::SpectralPoint& point) const
 {
     if (colours == SpectrogramColours::frequency) {
-        const double share
-            = std::clamp(frequencyToShare(static_cast<double>(point.frequency), FrequencyScale::logarithmic), 0.0, 1.0);
+        const double share = frequencyColourShare(static_cast<double>(point.frequency));
         return frequencyColours[static_cast<std::size_t>(share * static_cast<double>(FREQUENCY_COLOUR_STEPS - 1))];
     }
     return phaseColour(point.coherence);
