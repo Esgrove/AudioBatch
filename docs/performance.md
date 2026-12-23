@@ -483,7 +483,8 @@ The macOS results were measured on November 11, 2026,
 on an Apple M3 Max with a 40-core GPU and 64 GiB memory, running macOS 27.2.1.
 Visible-editor captures use the built-in 120 Hz display at a backing scale of two.
 These are short Release development observations, not regression thresholds or physical presentation measurements.
-The [Windows comparison](#direct3d-and-opengl-on-windows) has its own hardware and date.
+The comparisons of the graphics APIs [on Windows](#direct3d-and-opengl-on-windows)
+and [on macOS](#opengl-and-metal-on-macos) have their own hardware and date.
 
 ### Offscreen Production Renderer
 
@@ -562,6 +563,55 @@ With OpenGL its refreshes come more often than the display's and unevenly.
 Frame gaps are when a refresh first saw a new frame, not when the display showed it.
 The longest OpenGL gap was 104 ms at both sizes, and the longest one of Direct3D 14 ms.
 
+### OpenGL And Metal On macOS
+
+Measured on December 24, 2026, on an Apple M4 Pro with a 20-core GPU and 48 GiB memory, running macOS 27.3.
+Both backends of the C++ plugin ran on this machine in alternating order,
+so these results do not compare with the ones of the M3 Max above.
+The audio is the `music` signal of the benchmark programs unless noted:
+an eight-second loop with drums, a bass, changing chords, a moving lead, and a bar without drums and bass.
+Steady tones keep the particles in the same places and hide some of the differences.
+
+Offscreen, each frame completes before the next one starts,
+because frames of a larger batch overlap on the GPU, and their times then include waiting for each other.
+The particles come from the production analyzer, 851 to 4510 per frame, at scale two.
+The values are medians of 240 frames, in the middle one of three runs, and the CPU time is the mean per frame.
+
+| Target | Mode | GPU, OpenGL | GPU, Metal | CPU, OpenGL | CPU, Metal |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1280×720 | particles | 0.75 ms | 0.40 ms | 0.35 ms | 0.06 ms |
+| 1280×720 | solid | 0.69 ms | 0.44 ms | 0.40 ms | 0.07 ms |
+| 2560×1440 | particles | 1.01 ms | 0.58 ms | 0.36 ms | 0.08 ms |
+| 2560×1440 | solid | 1.05 ms | 0.74 ms | 0.42 ms | 0.08 ms |
+
+In batches of 32 frames with the fixed particle counts of the November capture,
+the completed throughput is 914 to 3389 frames/s with OpenGL and 1198 to 5301 with Metal,
+and Metal is faster in all eight cases.
+
+In the visible editor both backends hold the 120 Hz of the display, so energy tells them apart.
+The values are medians of the CPU energy that macOS counts for the whole host process,
+read with `proc_pid_rusage` over 7.5 seconds, including the audio processing and the analysis.
+The first case has four captures per backend, and the others have two.
+
+| Case | OpenGL | Metal |
+| --- | ---: | ---: |
+| 1000×764, particles | 379 mW | 143 mW |
+| 1000×764, solid | 374 mW | 113 mW |
+| 1000×764, particles, `moving-noise` signal | 387 mW | 111 mW |
+| 1728×1000, particles | 829 mW | 124 mW |
+
+Do not compare the backends by CPU percentage or cycles.
+Metal splits the work into short pieces that macOS runs mostly on the efficiency cores,
+while the OpenGL render thread stays on the performance cores.
+The editor therefore shows about 65 % of a core with Metal and 43 % with OpenGL,
+although Metal executes about a third fewer instructions and uses less energy.
+
+The p99 frame gaps are 9.2 to 9.3 ms with OpenGL and 9.4 ms with Metal, and the p95 gaps 8.5 to 8.7 and 9.3 ms.
+The settled memory footprint is the same, about 510 MB at the default size, including the host.
+Drawing the controls with JUCE's Metal renderer instead of Core Graphics makes no measurable difference in energy,
+frame gaps, or memory in this editor.
+The energy of the GPU in the visible editor was not measured.
+
 ### Render Reproduction
 
 Benchmarks run locally only. Finish all builds before timing,
@@ -597,6 +647,17 @@ from a Visual Studio developer prompt, and capture each `ImageControlRenderBench
 
 Pass only `--cpp` or only `--rust` to capture one implementation.
 The visible-editor host also accepts the C++ build-tree bundle through `--bundle`.
+Add `--signal music` for audio that changes as music does.
+Configure a second C++ build directory with `-DPLUGIN_PARTICLE_BACKEND=opengl` to compare the backends on macOS.
+For GPU times that do not overlap, run the C++ benchmark directly with one frame per batch:
+
+```shell
+cargo run --release -p image-control-plugin-rs --features render-benchmark --example audio_render_workload -- \
+  --signal music --output "$evidence/music.icrb"
+"$cpp" --input "$evidence/music.icrb" --report "$evidence/music-new.json" \
+  --width 2560 --height 1440 --scale 2 --frames 240 --warmup 32 --batch 1
+```
+
 Saved comparisons require matching workloads and report second-over-first ratios.
 They do not turn separate captures or different machines into paired experiments.
 
