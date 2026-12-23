@@ -121,12 +121,17 @@ public:
         });
     }
 
-    /// Flushes on editor destruction after GL detachment. No refresh, render, or audio callback writes files.
+    /// Flushes on editor destruction after the renderer is detached.
+    /// No refresh, render, or audio callback writes files.
     [[nodiscard]] bool flush() const
     {
         auto root = std::make_unique<juce::DynamicObject>();
         root->setProperty("schema_version", 1);
+#if PLUGIN_PARTICLES_METAL
+        root->setProperty("implementation", "cpp-juce-metal");
+#else
         root->setProperty("implementation", "cpp-juce-opengl");
+#endif
         root->setProperty("build_type", IMAGE_CONTROL_BUILD_RELEASE != 0 ? "Release" : "non-Release");
         root->setProperty("native_cpu_enabled", IMAGE_CONTROL_BUILD_NATIVE_CPU != 0);
         root->setProperty("counter_kind", "successful_spectrum_command_issue_not_gpu_completion_or_scanout");

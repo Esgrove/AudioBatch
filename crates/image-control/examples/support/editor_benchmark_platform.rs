@@ -5,7 +5,9 @@ use anyhow::Result;
 #[cfg(target_os = "macos")]
 use objc2::MainThreadMarker;
 #[cfg(target_os = "macos")]
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask, NSWindowOcclusionState};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSEventMask, NSFloatingWindowLevel, NSWindowOcclusionState,
+};
 #[cfg(target_os = "macos")]
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
 use serde_json::json;
@@ -113,6 +115,20 @@ pub fn native_observation(_ui: &UiThread, _editor: &EditorWindow) -> Result<serd
         "physical_scanout_observed": false,
         "display_name": screen.map(|screen| screen.localizedName().to_string())
     }))
+}
+
+/// Keeps this host's window above the windows of other applications,
+/// because macOS activates an application only when the one in front lets it, and never draws a covered window.
+#[cfg(target_os = "macos")]
+pub fn raise_window(_ui: &UiThread) {
+    let Some(marker) = MainThreadMarker::new() else { return };
+    let application = NSApplication::sharedApplication(marker);
+    for window in &application.windows() {
+        if window.title().to_string() == "ImageControl visible benchmark" {
+            window.setLevel(NSFloatingWindowLevel);
+            window.orderFrontRegardless();
+        }
+    }
 }
 
 /// Queries only the benchmark's owned Win32 window, without discovering other desktop windows.

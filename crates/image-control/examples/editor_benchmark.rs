@@ -393,6 +393,8 @@ fn set_report_environment(path: &std::path::Path, case: Case) {
 /// Keeps the native window shown, pumps real host events, and destroys the editor on its opening thread.
 fn observe_editor(ui: &UiThread, instance: &PluginInstance, options: &Options) -> Result<EditorObservation> {
     let editor = EditorWindow::open(ui, instance, "ImageControl visible benchmark", None, None)?;
+    #[cfg(target_os = "macos")]
+    platform::raise_window(ui);
     #[cfg(windows)]
     {
         let observation = editor.native_observation(ui)?;
