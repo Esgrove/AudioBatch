@@ -139,7 +139,7 @@ LinearColour peakColour(const std::span<const SpectralPoint> points, const Scope
     const auto particle = highest(spectralParticles(
         points, {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::positionHistogram, .colours = colours}
     ));
-    const auto weight = static_cast<float>(SCOPE_PARTICLE_WEIGHT_PER_SECOND * FRAME_SECONDS);
+    const auto weight = static_cast<float>(SCOPE_BIN_WEIGHT_PER_SECOND * FRAME_SECONDS);
     return {.red = particle.red / weight, .green = particle.green / weight, .blue = particle.blue / weight};
 }
 

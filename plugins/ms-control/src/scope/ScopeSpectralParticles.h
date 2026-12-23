@@ -15,6 +15,11 @@
 
 namespace esgrove::ms_control
 {
+/// Weight of the particle of one analyzed bin per second of audio, before the colour.
+/// Every bin above the bottom of the meter range draws one particle, thousands in each frame,
+/// so each weighs far less than the samples of one second together do in a sample display.
+constexpr double SCOPE_BIN_WEIGHT_PER_SECOND {1.25};
+
 /// How and where `appendSpectralParticles` draws the bins.
 struct ScopeSpectralDrawing final {
     /// The rectangle that receives the particles.

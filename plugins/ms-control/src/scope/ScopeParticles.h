@@ -16,10 +16,11 @@ namespace esgrove::ms_control
 {
 /// Largest number of particles that one call of `build` makes.
 constexpr std::size_t MAX_SCOPE_PARTICLES {16'384};
-/// Sum of the weights of the particles of one second of audio, before the colour.
+/// Sum of the weights of the particles of one second of audio in a sample display, before the colour.
 /// A particle's weight multiplies its colour, so it sets how bright a sample draws.
-/// Each analyzed bin of the frequency-domain displays weighs as much per second of audio on its own.
-constexpr double SCOPE_PARTICLE_WEIGHT_PER_SECOND {25.0};
+/// Pink noise spreads it over the whole plot, and speech gathers it on one line,
+/// so the value is a balance that shows both, chosen by eye with the solid layer levels of the renderer.
+constexpr double SCOPE_PARTICLE_WEIGHT_PER_SECOND {450.0};
 
 /// The part of the plot that one display draws in, as a rectangle in shares of the plot.
 struct ScopeViewport final {
