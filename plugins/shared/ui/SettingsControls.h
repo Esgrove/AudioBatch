@@ -63,6 +63,8 @@ void configureSettingsChoice(juce::ComboBox& control, const SettingsChoice& choi
 void configureSettingsChoice(RadioChoice& control, const SettingsChoice& choice, juce::ValueTree& editorState);
 void configureSettingsLabel(juce::Label& label, const juce::String& text, SettingsLabelStyle style);
 void identifySettingsControl(juce::Component& control, const juce::String& identifier, const juce::String& title);
+void revealSettingsControl(juce::Viewport& viewport, const juce::Component& control);
+void setSettingsRowActive(juce::Label& label, juce::Component& control, bool active);
 
 /// The callout that holds a plugin's settings panel below the button that opens it.
 /// It keeps that button available as a release-driven close action while the callout is modal.

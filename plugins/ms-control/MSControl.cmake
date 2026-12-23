@@ -54,6 +54,8 @@ set(MS_CONTROL_SOURCES
     "${MS_CONTROL_DIR}/src/scope/ScopeProjection.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeProjection.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeSettings.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeSettingsSection.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeSettingsSection.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeSpectralParticles.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeSpectralParticles.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeView.cpp"

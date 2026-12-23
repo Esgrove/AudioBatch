@@ -130,6 +130,18 @@ ScopeView::ScopeView(juce::ValueTree& state, plugin_shared::ContextMenuPresenter
     setSettings(scopeViewSettings(editorState));
 }
 
+/// Returns the button that cycles the colours, whose context menu lists them.
+juce::Button& ScopeView::getColoursButton() noexcept
+{
+    return coloursButton;
+}
+
+/// Returns the button that switches the rendering, whose context menu lists both.
+juce::Button& ScopeView::getRenderingButton() noexcept
+{
+    return renderingButton;
+}
+
 /// Returns the plot, which the editor feeds and may attach its OpenGL context to.
 ScopePlot& ScopeView::getPlot() noexcept
 {

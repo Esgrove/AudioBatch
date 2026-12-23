@@ -66,12 +66,14 @@ public:
     void addParameterChoice(const ProcessingChoice& choice, bool enabled = true);
     void addParameterToggle(const juce::String& parameterId, const juce::String& label);
     void addSeparator();
-    void addStateChoice(const SettingsChoice& choice);
+    void addStateChoice(const SettingsChoice& choice, bool enabled = true);
+    void addStateOptions(const SettingsChoice& choice);
     void addStateToggle(const SettingsToggle& toggle);
 
 private:
     template<std::invocable Action>
     [[nodiscard]] std::function<void()> guarded(Action action) const;
+    void addOptionsTo(juce::PopupMenu& target, const SettingsChoice& choice) const;
     void guardActions(juce::PopupMenu& items) const;
 
     /// The menu the items go into, which outlives the builder.

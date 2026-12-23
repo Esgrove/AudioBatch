@@ -1,5 +1,6 @@
 /// Tests the stereo scope of MS Control's editor:
 /// its settings and their fallbacks, the width it adds, its title row, its keyboard control, its grid,
+/// its options in Settings and in its context menu, its frame rate,
 /// the audio tap and the OpenGL context that exist only while they are needed,
 /// and the message without a usable renderer.
 
@@ -7,6 +8,7 @@
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "scope/ScopeAnalysis.h"
+#include "scope/ScopeChoices.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopePlot.h"
 #include "scope/ScopeSettings.h"
@@ -20,6 +22,7 @@
 #include "shared/ui/gl/ParticleRenderer.h"
 #include "shared/ui/HistorySeries.h"
 #include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/RadioChoice.h"
 #include "shared/ui/SettingsChoices.h"
 #include "tests/EditorTestSupport.h"
 
@@ -33,6 +36,8 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -123,6 +128,35 @@ void doubleClickQuadrant(ScopePlot& plot, const std::size_t quadrant)
 {
     clickQuadrant(plot, quadrant);
     plot.mouseDoubleClick(pressOn(plot, quadrant, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
+}
+
+/// Selects an option of a scope setting in Settings, as a click does.
+void selectInSettings(MSControlEditor& editor, const juce::String& property, const std::size_t index)
+{
+    if (auto* list = settingsControl<juce::ComboBox>(editor, property); list != nullptr) {
+        list->setSelectedId(static_cast<int>(index) + 1, juce::sendNotificationSync);
+        return;
+    }
+    auto* choice = settingsControl<plugin_shared::RadioChoice>(editor, property);
+    ASSERT_NE(choice, nullptr) << property;
+    choice->option(index).setToggleState(true, juce::sendNotificationSync);
+}
+
+/// Returns the selected option of a scope setting in Settings.
+std::size_t selectedInSettings(MSControlEditor& editor, const juce::String& property)
+{
+    if (const auto* list = settingsControl<juce::ComboBox>(editor, property); list != nullptr) {
+        return static_cast<std::size_t>(list->getSelectedId() - 1);
+    }
+    const auto* choice = settingsControl<plugin_shared::RadioChoice>(editor, property);
+    return choice != nullptr ? choice->selectedIndex() : 0;
+}
+
+/// Returns the measured frame rate of the open scope, or nothing without a measurement.
+std::optional<double> frameRate(const MSControlEditor& editor)
+{
+    const auto engine = editor.getScopeEngine();
+    return engine.has_value() ? engine->get().getFramesPerSecond() : std::nullopt;
 }
 
 /// Returns the number of history buckets of an analysis, or zero without a history.
@@ -569,9 +603,11 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
                     };
                     const auto labels = plot.getLabels(pane);
                     EXPECT_GE(labels.size(), 3U);
+                    EXPECT_TRUE(size.contains(plot.getFrameRateArea()));
                     for (std::size_t first = 0; first < labels.size(); ++first) {
                         const auto& label = labels.at(first);
                         EXPECT_TRUE(area.contains(label.bounds)) << label.text;
+                        EXPECT_FALSE(label.bounds.intersects(plot.getFrameRateArea())) << label.text;
                         EXPECT_LE(
                             juce::GlyphArrangement::getStringWidth(plugin_shared::monoFont(11.0F), label.text),
                             label.bounds.getWidth()
@@ -590,6 +626,183 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
         const auto label = plot.getLabels({.display = ScopeDisplay::midSideHistory}).back();
         EXPECT_EQ(label.text, juce::String(juce::roundToInt(span)) + " s");
     }
+}
+
+/// Every scope option writes the same value from Settings and from the context menu,
+/// each shows what the other selected, and none of them enters undo or the sound.
+TEST(ScopeOptions, SettingsAndTheMenuFollowEachOther)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    auto& state = processor.getEditorState();
+    // The default grid uses every option, so none is disabled.
+    state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    auto& plot = editor.getScopeView().getPlot();
+    const auto openMenu = [&] {
+        editor.getContextMenus().mouseDown(
+            pressOn(plot, 0, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier))
+        );
+        return menus.back();
+    };
+    const auto sound = processor.getSoundSnapshot();
+    const auto choices = scopeChoices();
+    for (const auto* choice :
+         {
+             &choices.rendering,
+             &choices.colours,
+             &choices.trace,
+             &choices.persistence,
+             &choices.gain,
+             &choices.historySpan,
+             &choices.layout,
+         })
+    {
+        SCOPED_TRACE(choice->title);
+        for (std::size_t index = 0; index < choice->options.size(); ++index) {
+            state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+            selectInSettings(editor, choice->property, index);
+            EXPECT_EQ(state.getProperty(choice->property), choice->options.at(index).value);
+            const auto path = choice->title + "/" + choice->options.at(index).label;
+            EXPECT_TRUE(plugin_shared::test::linesOf(openMenu()).contains(path + " *")) << path;
+
+            state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+            state.setProperty(
+                choice->property, choice->options.at((index + 1) % choice->options.size()).value, nullptr
+            );
+            // The single layout shows Lissajous, whose menu still offers the layout.
+            plugin_shared::test::choose(openMenu(), path);
+            EXPECT_EQ(state.getProperty(choice->property), choice->options.at(index).value);
+            EXPECT_EQ(selectedInSettings(editor, choice->property), index);
+        }
+    }
+    const auto toggles = scopeToggles();
+    for (const auto* toggle : {&toggles.paused, &toggles.frameRate}) {
+        SCOPED_TRACE(toggle->label);
+        auto* button = settingsControl<juce::ToggleButton>(editor, toggle->property);
+        ASSERT_NE(button, nullptr);
+        EXPECT_FALSE(button->getToggleState());
+        button->setToggleState(true, juce::sendNotificationSync);
+        EXPECT_TRUE(plugin_shared::settingsToggleState(*toggle, state));
+        const auto menu = openMenu();
+        EXPECT_TRUE(plugin_shared::test::linesOf(menu).contains(toggle->label + " *"));
+        plugin_shared::test::choose(menu, toggle->label);
+        EXPECT_FALSE(plugin_shared::settingsToggleState(*toggle, state));
+        EXPECT_FALSE(button->getToggleState());
+    }
+    EXPECT_FALSE(processor.getHistory().canUndo());
+    EXPECT_TRUE(plugin_shared::sameProcessingState(sound, processor.getSoundSnapshot()));
+}
+
+/// For each display and for the default grid, the options without an effect are dimmed in Settings,
+/// where they stay editable, and disabled in the context menu.
+TEST(ScopeOptions, UnusedOptionsAreDimmedAndDisabled)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    auto& state = processor.getEditorState();
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    const auto expectUsed = [&](const bool samples, const bool persistence, const bool history) {
+        editor.getContextMenus().mouseDown(
+            pressOn(editor.getScopeView().getPlot(), 0, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier))
+        );
+        const auto choices = scopeChoices();
+        for (const auto& [choice, used] :
+             std::array {
+                 std::pair {&choices.layout, true},
+                 std::pair {&choices.rendering, true},
+                 std::pair {&choices.colours, true},
+                 std::pair {&choices.trace, samples},
+                 std::pair {&choices.gain, samples},
+                 std::pair {&choices.persistence, persistence},
+                 std::pair {&choices.historySpan, history},
+             })
+        {
+            SCOPED_TRACE(choice->title);
+            const auto* control = settingsControl<juce::Component>(editor, choice->property);
+            ASSERT_NE(control, nullptr);
+            EXPECT_EQ(control->getAlpha() < 1.0F, !used);
+            EXPECT_TRUE(control->isEnabled());
+            for (const auto& line : plugin_shared::test::itemsOf(menus.back())) {
+                if (line.path.startsWith(choice->title + "/")) {
+                    EXPECT_EQ(line.enabled, used) << line.path;
+                }
+            }
+        }
+    };
+    for (const auto& [display, samples, persistence, history] :
+         {
+             std::tuple {"lissajous", true, true, false},
+             std::tuple {"polarSample", true, true, false},
+             std::tuple {"polarLevel", false, true, false},
+             std::tuple {"midSideHistory", false, false, true},
+             std::tuple {"positionHistogram", false, true, false},
+         })
+    {
+        SCOPED_TRACE(display);
+        state.setProperty(SCOPE_MODE_PROPERTY, display, nullptr);
+        expectUsed(samples, persistence, history);
+    }
+    // The grid counts and the single display behind it does not.
+    state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    expectUsed(true, true, true);
+    state.setProperty(SCOPE_GRID_MODES_PROPERTY, "polarLevel,polarLevel,polarLevel,polarLevel", nullptr);
+    expectUsed(false, true, false);
+}
+
+/// Hide closes the scope and restores the editor width. Pause keeps the card and stops the audio copy.
+TEST(ScopeOptions, HideClosesTheScopeAndPauseKeepsTheCard)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    const auto size = editor.getBounds();
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    setScopeShown(processor, true);
+    editor.updateScope(FRAME_SECONDS);
+    EXPECT_TRUE(processor.isScopeTapEnabled());
+    editor.getContextMenus().mouseDown(
+        pressOn(editor.getScopeView().getPlot(), 0, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier))
+    );
+    ASSERT_EQ(menus.size(), 1U);
+    plugin_shared::test::choose(menus.back(), "Pause scope");
+    EXPECT_FALSE(processor.isScopeTapEnabled());
+    EXPECT_TRUE(editor.getScopeView().isVisible());
+    EXPECT_TRUE(editor.getScopeEngine().has_value());
+    plugin_shared::test::choose(menus.back(), "Hide scope");
+    EXPECT_FALSE(editor.getScopeView().isVisible());
+    EXPECT_FALSE(editor.getScopeEngine().has_value());
+    EXPECT_EQ(editor.getWidth(), size.getWidth());
+    EXPECT_EQ(editor.getHeight(), size.getHeight());
+}
+
+/// The frame rate is the average over half a second of the refreshes that moved the picture.
+/// The Mid/Side history moves without the renderer, so its rate does not depend on a GPU.
+TEST(ScopeOptions, FrameRateAveragesTheRefreshes)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_MODE_PROPERTY, "midSideHistory", nullptr);
+    MSControlEditor editor(processor);
+    editor.addToDesktop(0);
+    editor.setVisible(true);
+    editor.updateScope(0.125);
+    EXPECT_FALSE(frameRate(editor).has_value());
+    for (int refresh = 0; refresh < 3; ++refresh) {
+        editor.updateScope(0.125);
+    }
+    EXPECT_DOUBLE_EQ(frameRate(editor).value_or(0.0), 8.0);
+    processor.getEditorState().setProperty(SCOPE_PAUSED_PROPERTY, true, nullptr);
+    editor.setVisible(false);
 }
 
 /// The audio copy runs only while the scope is open, not paused, showing, and stereo.

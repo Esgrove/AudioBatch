@@ -6,6 +6,7 @@
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/ui/gl/ParticleRenderer.h"
 
+#include <optional>
 #include <utility>
 
 namespace esgrove::ms_control
@@ -17,6 +18,8 @@ namespace
 constexpr plugin_shared::ParticleRendererStyle SCOPE_RENDERER_STYLE {
     .solidLayerLevels = {0.06F, 0.18F, 0.38F, 0.62F},
 };
+/// Time over which the frame rate is measured, in seconds.
+constexpr double FRAME_RATE_WINDOW_SECONDS {0.5};
 }  // namespace
 
 /// Attaches the context to a component, which must outlive the engine.
@@ -50,6 +53,12 @@ const ScopeAnalysis& ScopeEngine::getAnalysis() const noexcept
 plugin_shared::ParticleRenderer& ScopeEngine::getRenderer() noexcept
 {
     return renderer;
+}
+
+/// Returns the measured frame rate, or nothing until the first measurement is complete.
+std::optional<double> ScopeEngine::getFramesPerSecond() const noexcept
+{
+    return framesPerSecond;
 }
 
 /// Returns whether the context is attached to its component.
@@ -86,9 +95,11 @@ void ScopeEngine::draw(const ScopeFrame& frame)
     clearPicture = false;
     drawnMode = frame.mode;
     drawnPlot = frame.plotInSurface;
-    if (changed || (frame.running && drawsParticles && !renderer.isUnavailable())) {
+    const bool rendererMoves = drawsParticles && !renderer.isUnavailable();
+    if (changed || (frame.running && rendererMoves)) {
         context.triggerRepaint();
     }
+    measureFrameRate(frame.elapsedSeconds, frame.running && !rendererMoves);
 }
 
 /// Changes what to analyze. Other displays start from an empty picture.
@@ -99,5 +110,20 @@ void ScopeEngine::setSettings(ScopeAnalysisSettings settings)
     }
     drawnPanes = settings.panes;
     analysis.setSettings(std::move(settings));
+}
+
+/// Updates the frame rate twice a second from the frames the renderer drew.
+/// Each refresh counts as one frame when only the CPU moved the picture, as it does for the Mid/Side history.
+void ScopeEngine::measureFrameRate(const double elapsedSeconds, const bool cpuMovedPicture)
+{
+    const int rendered = renderer.renderedFrameCount();
+    measuredFrames += cpuMovedPicture ? 1 : rendered - renderedFrames;
+    renderedFrames = rendered;
+    measuredSeconds += elapsedSeconds;
+    if (measuredSeconds >= FRAME_RATE_WINDOW_SECONDS) {
+        framesPerSecond = measuredFrames / measuredSeconds;
+        measuredSeconds = 0.0;
+        measuredFrames = 0;
+    }
 }
 }  // namespace esgrove::ms_control

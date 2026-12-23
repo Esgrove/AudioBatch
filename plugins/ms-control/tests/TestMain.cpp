@@ -80,7 +80,7 @@ void setAudition(MSControlProcessor& processor, const bool active)
 }
 
 /// Writes the editor of a processor with its current band count, named with an ending for the theme, size, and scale:
-/// the editor itself, with its Settings open for two bands, which leave them the least room,
+/// the editor itself, with both ends of its Settings for two bands, which leave them the least room,
 /// and with its audition controls on for four bands.
 /// Returns whether all were written.
 bool writeEditorSnapshots(
@@ -98,6 +98,11 @@ bool writeEditorSnapshots(
     if (std::cmp_equal(bands, MIN_BANDS)) {
         editor.openSettings();
         written = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-settings-" + ending) && written;
+        if (const auto panel = editor.getSettingsPanel(); panel.has_value()) {
+            panel->get().setScrollPosition(panel->get().getNaturalHeight());
+            written
+                = plugin_shared::test::writeSnapshot(editor, directory, "ms-control-settings-end-" + ending) && written;
+        }
     }
     if (std::cmp_equal(bands, MAX_BANDS)) {
         setAudition(processor, true);

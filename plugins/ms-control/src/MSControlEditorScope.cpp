@@ -81,6 +81,7 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
         .sizeScale = CONTEXT_ON_PLOT ? 1.0F : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent)),
         .running = running,
     });
+    plot.setFramesPerSecond(scopeSettings.framesPerSecondShown ? scopeEngine->getFramesPerSecond() : std::nullopt);
     plot.setRendererUnavailable(scopeEngine->getRenderer().isUnavailable());
     plot.setHistory(
         msControlProcessor.getMainBusNumOutputChannels() == 1 ? std::nullopt : scopeEngine->getAnalysis().getHistory(),

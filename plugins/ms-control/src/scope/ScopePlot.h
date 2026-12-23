@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace esgrove::ms_control
@@ -35,6 +36,7 @@ class ScopePlot final : public juce::Component
 public:
     ScopePlot(std::function<void(std::size_t quadrant)> expansionToggled, std::function<void()> selectionChanged);
 
+    [[nodiscard]] juce::Rectangle<float> getFrameRateArea() const;
     [[nodiscard]] std::vector<ScopeLabel> getLabels(const ScopePane& pane) const;
     [[nodiscard]] std::vector<ScopePane> getPanes() const;
     [[nodiscard]] juce::String getStatusText() const;
@@ -42,6 +44,7 @@ public:
     [[nodiscard]] std::size_t quadrantAt(juce::Point<float> position) const noexcept;
     [[nodiscard]] bool usesRenderer() const;
 
+    void setFramesPerSecond(std::optional<double> rate);
     void setHistory(plugin_shared::OptionalRef<const ScopeHistory> newHistory, bool moving);
     void setMeterRange(plugin_shared::MeterRange range);
     void setRendererUnavailable(bool unavailable);
@@ -73,6 +76,8 @@ private:
     plugin_shared::MeterRange meterRange;
     /// The quadrant that the title row and the keys act on in the grid.
     std::size_t selectedQuadrant {0};
+    /// Rounded frame rate, or empty while it is not shown.
+    std::optional<int> framesPerSecond;
     /// Whether OpenGL cannot draw the particles.
     bool rendererUnavailable {false};
 };

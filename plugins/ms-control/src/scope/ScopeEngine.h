@@ -49,12 +49,15 @@ public:
 
     [[nodiscard]] const ScopeAnalysis& getAnalysis() const noexcept;
     [[nodiscard]] plugin_shared::ParticleRenderer& getRenderer() noexcept;
+    [[nodiscard]] std::optional<double> getFramesPerSecond() const noexcept;
     [[nodiscard]] bool isAttached() const;
 
     void draw(const ScopeFrame& frame);
     void setSettings(ScopeAnalysisSettings settings);
 
 private:
+    void measureFrameRate(double elapsedSeconds, bool cpuMovedPicture);
+
     /// Reads the scope queue.
     ScopeAnalysis analysis;
     /// The context of the plot. Declared before the renderer, which refers to it.
@@ -67,6 +70,14 @@ private:
     std::optional<plugin_shared::ParticleRenderMode> drawnMode;
     /// Plot of the previous frame.
     juce::Rectangle<float> drawnPlot;
+    /// Frame rate of the last complete measurement, empty before the first one.
+    std::optional<double> framesPerSecond;
+    /// Seconds of the current measurement.
+    double measuredSeconds {0.0};
+    /// Frames of the current measurement.
+    int measuredFrames {0};
+    /// Frames the renderer had drawn at the previous refresh.
+    int renderedFrames {0};
     /// Whether the next frame starts from an empty picture.
     bool clearPicture {true};
 };

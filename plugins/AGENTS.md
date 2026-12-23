@@ -143,7 +143,7 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   which `ScopeAnalysis.*` runs for the shown displays, all without components or OpenGL.
   `ScopeEngine.*` there owns the OpenGL context and the renderer while the scope is open,
   `ScopePlot.*` paints the guides, labels, and history, `ScopeView.*` is the card with its title row,
-  and `ScopeChoices.*` describes the scope settings.
+  `ScopeChoices.*` describes the scope settings, and `ScopeSettingsSection.*` is their section of Settings.
   `MSControlEditorLayout.cpp` lays the editor out in cards at the height of its band count,
   `MSControlEditorMenus.cpp` holds the context menu sections of its elements,
   `MSControlEditorScope.cpp` runs the stereo scope, `MSControlEditorWindows.cpp` opens Settings,

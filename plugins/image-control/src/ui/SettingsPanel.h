@@ -55,7 +55,6 @@ public:
 
 private:
     void layoutPreferences(int width);
-    void revealControl(juce::Component& control);
     void syncChoices();
 
     void globalFocusChanged(juce::Component* focusedComponent) override;

@@ -358,20 +358,7 @@ bool SettingsPanel::keyPressed(const juce::KeyPress& key)
 void SettingsPanel::globalFocusChanged(juce::Component* focusedComponent)
 {
     if (focusedComponent != nullptr && content.isParentOf(focusedComponent)) {
-        revealControl(*focusedComponent);
-    }
-}
-
-/// Scrolls the minimum distance needed to expose a descendant within the viewport.
-void SettingsPanel::revealControl(juce::Component& control)
-{
-    const auto bounds = content.getLocalArea(&control, control.getLocalBounds()).expanded(0, 4);
-    const int top = viewport.getViewPositionY();
-    const int height = viewport.getViewHeight();
-    if (bounds.getY() < top) {
-        viewport.setViewPosition(0, bounds.getY());
-    } else if (bounds.getBottom() > top + height) {
-        viewport.setViewPosition(0, bounds.getHeight() >= height ? bounds.getY() : bounds.getBottom() - height);
+        plugin_shared::revealSettingsControl(viewport, *focusedComponent);
     }
 }
 

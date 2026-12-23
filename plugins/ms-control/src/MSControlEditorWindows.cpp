@@ -10,6 +10,7 @@
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <memory>
 
 namespace esgrove::ms_control
@@ -62,29 +63,37 @@ plugin_shared::OverlayPlacement MSControlEditor::overlayPlacement() const
                                                        : plugin_shared::OverlayPlacement::child;
 }
 
-/// Opens the open Settings again in the current overlay placement.
+/// Opens the open Settings again in the current overlay placement, scrolled as they were.
 /// It runs after the event that asked for it, because that event can come from a control of the panel it replaces.
 void MSControlEditor::reopenSettings()
 {
     const juce::Component::SafePointer<MSControlEditor> safeThis(this);
     juce::MessageManager::callAsync([safeThis] {
         if (safeThis != nullptr && safeThis->settingsCallout != nullptr) {
+            const int position = safeThis->settingsPanel->getScrollPosition();
             safeThis->settingsCallout.reset();
             safeThis->settingsPanel.reset();
             safeThis->openSettings();
+            safeThis->settingsPanel->setScrollPosition(position);
         }
     });
 }
 
-/// Keeps the open Settings callout below the gear, inside the content.
+/// Keeps the open Settings callout below the gear, inside the content,
+/// at its natural height or at the height that is left there, where the panel scrolls.
 /// A desktop callout takes the same place on screen, and follows the editor when the host window moves.
 void MSControlEditor::updateSettingsBounds()
 {
-    if (settingsCallout == nullptr) {
+    if (settingsCallout == nullptr || settingsPanel == nullptr) {
         return;
     }
     const auto anchor = content.getLocalArea(&settingsButton, settingsButton.getLocalBounds());
     const auto available = content.getLocalBounds().withTrimmedTop(anchor.getBottom());
+    // The callout draws its border above and below the panel.
+    const int availableHeight = available.getHeight() - settingsCallout->getBorderSize() * 2;
+    settingsPanel->setSize(
+        settingsPanel->getWidth(), std::clamp(availableHeight, 1, settingsPanel->getNaturalHeight())
+    );
     if (!settingsCallout->isOnDesktop()) {
         settingsCallout->updatePosition(anchor, available);
         return;

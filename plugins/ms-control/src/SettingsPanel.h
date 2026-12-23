@@ -1,9 +1,10 @@
 /// Declares SettingsPanel, the content of MS Control's Settings callout:
-/// the processing choices that are set once rather than played, the interface settings both plugins share,
-/// and the build information.
+/// the processing choices that are set once rather than played, the stereo scope,
+/// the interface settings of both plugins, and the build information.
 
 #pragma once
 
+#include "scope/ScopeSettingsSection.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/ui/SettingsControls.h"
 
@@ -19,10 +20,12 @@ namespace esgrove::ms_control
 
 /// MS Control's settings.
 /// The Processing section holds the Pan law and the crossover Phase and Slope, which edit their parameters with undo.
+/// The Stereo scope section holds the options of the scope's context menu except its display.
 /// The Interface section holds the theme, the editor scale, and the meter range.
-/// The panel has a fixed size, its natural one.
+/// The panel scrolls when its owner gives it less than its natural height,
+/// and keeps the control with the keyboard focus in view.
 /// The APVTS, the processor-owned history, and the message-thread editor state outlive the panel.
-class SettingsPanel final : public juce::Component
+class SettingsPanel final : public juce::Component, private juce::FocusChangeListener
 {
 public:
     SettingsPanel(
@@ -31,14 +34,33 @@ public:
         juce::ValueTree& editorState
     );
 
+    ~SettingsPanel() override;
+
+    SettingsPanel(const SettingsPanel&) = delete;
+    SettingsPanel(SettingsPanel&&) = delete;
+    SettingsPanel& operator=(const SettingsPanel&) = delete;
+    SettingsPanel& operator=(SettingsPanel&&) = delete;
+
+    [[nodiscard]] int getNaturalHeight() const;
+    [[nodiscard]] int getScrollPosition() const;
+
     void setPanLawActive(bool active);
+    void setScrollPosition(int position);
     void setSlopeActive(bool active);
 
     void resized() override;
 
 private:
+    void globalFocusChanged(juce::Component* focusedComponent) override;
+
+    /// Holds the sections. It must outlive the viewport, which refers to it.
+    juce::Component content;
+    /// Scrolls the content.
+    juce::Viewport viewport;
     /// Pan law and the crossover Phase and Slope.
     plugin_shared::ProcessingSettings processingSettings;
+    /// Options of the stereo scope.
+    ScopeSettingsSection scopeSettings;
     /// Theme, editor scale, and meter range.
     plugin_shared::InterfaceSettings interfaceSettings;
     /// Version, build date, and commit at the bottom of the panel.

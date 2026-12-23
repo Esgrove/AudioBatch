@@ -9,12 +9,14 @@
 #include "shared/ParameterSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/ContextMenuSections.h"
+#include "shared/ui/SettingsChoices.h"
 #include "shared/ui/SettingsControls.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <cstddef>
 
 namespace esgrove::ms_control
 {
@@ -41,6 +43,29 @@ void MSControlEditor::addCrossoverChoices(plugin_shared::ContextMenuBuilder& bui
 {
     builder.addParameterChoice(settingsChoice(plugin_shared::PHASE_ID));
     builder.addParameterChoice(settingsChoice(plugin_shared::SLOPE_ID), isSlopeAudible());
+}
+
+/// Adds the settings of the scope, with the display of one quadrant in the grid.
+/// The options that no shown display uses are disabled.
+void MSControlEditor::addScopeItems(plugin_shared::ContextMenuBuilder& builder, const std::size_t quadrant)
+{
+    auto& state = msControlProcessor.getEditorState();
+    const auto choices = scopeChoices();
+    const auto toggles = scopeToggles();
+    const auto used = usedScopeOptions(scopeViewSettings(state));
+    builder.addStateChoice(choices.layout);
+    builder.addStateChoice(shownDisplayChoice(state, quadrant));
+    builder.addStateChoice(choices.rendering);
+    builder.addStateChoice(choices.colours);
+    builder.addStateChoice(choices.trace, used.trace);
+    builder.addStateChoice(choices.persistence, used.persistence);
+    builder.addStateChoice(choices.gain, used.gain);
+    builder.addStateChoice(choices.historySpan, used.historySpan);
+    builder.addStateToggle(toggles.paused);
+    builder.addStateToggle(toggles.frameRate);
+    builder.addAction("Hide scope", [&state, shown = toggles.shown] {
+        plugin_shared::applySettingsToggle(shown, state, false);
+    });
 }
 
 /// Registers the section of every element that has one. The other elements show the general section alone.
@@ -117,7 +142,16 @@ void MSControlEditor::configureContextMenus()
         const auto& plot = scopeView.getPlot();
         const auto press = builder.getPressPosition();
         const auto quadrant = press.has_value() ? plot.quadrantAt(*press) : plot.getSelectedQuadrant();
-        builder.addStateChoice(shownDisplayChoice(msControlProcessor.getEditorState(), quadrant));
+        addScopeItems(builder, quadrant);
+    });
+    contextMenus.addSection(scopeView, [this](plugin_shared::ContextMenuBuilder& builder) {
+        addScopeItems(builder, scopeView.getPlot().getSelectedQuadrant());
+    });
+    contextMenus.addSection(scopeView.getColoursButton(), [](plugin_shared::ContextMenuBuilder& builder) {
+        builder.addStateOptions(scopeChoices().colours);
+    });
+    contextMenus.addSection(scopeView.getRenderingButton(), [](plugin_shared::ContextMenuBuilder& builder) {
+        builder.addStateOptions(scopeChoices().rendering);
     });
 }
 }  // namespace esgrove::ms_control

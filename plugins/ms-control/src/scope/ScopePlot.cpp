@@ -54,6 +54,8 @@ constexpr float LABEL_OUTSIDE {10.0F};
 constexpr int LEVEL_GUIDE_DB {12};
 /// Smallest distance between two labelled level guides, in pixels.
 constexpr float MIN_LEVEL_LABEL_DISTANCE {24.0F};
+/// Width of the frame rate, which fits "240 FPS".
+constexpr float FRAME_RATE_WIDTH {52.0F};
 /// Opacity of the lines between the quadrants of the grid.
 constexpr float SEPARATOR_ALPHA {0.4F};
 /// Opacity of the outline of the selected quadrant.
@@ -179,6 +181,14 @@ ScopePlot::ScopePlot(
 {
     setComponentID("scope-plot");
     setAccessible(false);
+}
+
+/// Returns the place of the frame rate in the top right corner of the plot, below the row of the labels there.
+juce::Rectangle<float> ScopePlot::getFrameRateArea() const
+{
+    auto area = getLocalBounds().toFloat().reduced(LABEL_INSET);
+    area.removeFromTop(LABEL_HEIGHT);
+    return area.removeFromTop(LABEL_HEIGHT).removeFromRight(FRAME_RATE_WIDTH);
 }
 
 /// Returns the labels of a pane, which all lie inside it: the names of the channels, of Mid and Side,
@@ -333,6 +343,16 @@ void ScopePlot::setMeterRange(const plugin_shared::MeterRange range)
     }
 }
 
+/// Shows a frame rate, or none, and paints it again only when its text changes.
+void ScopePlot::setFramesPerSecond(const std::optional<double> rate)
+{
+    const auto rounded = rate.has_value() ? std::optional(juce::roundToInt(*rate)) : std::nullopt;
+    if (framesPerSecond != rounded) {
+        framesPerSecond = rounded;
+        repaint(getFrameRateArea().getSmallestIntegerContainer());
+    }
+}
+
 /// Tells the plot whether OpenGL can draw the particles.
 void ScopePlot::setRendererUnavailable(const bool unavailable)
 {
@@ -412,6 +432,13 @@ void ScopePlot::paint(juce::Graphics& graphics)
     }
     if (settings.layout == ScopeLayout::grid) {
         paintGrid(graphics);
+    }
+    if (framesPerSecond.has_value()) {
+        graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
+        graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text));
+        graphics.drawText(
+            juce::String(*framesPerSecond) + " FPS", getFrameRateArea(), juce::Justification::centredRight, false
+        );
     }
 }
 

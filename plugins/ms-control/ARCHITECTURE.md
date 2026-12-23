@@ -28,7 +28,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   and `src/MSControlEditorWindows.cpp` opens Settings and chooses where overlays go.
   `EditorSurface` holds every control as a direct child with a stable id and draws the cards behind them.
 - `src/SettingsPanel.*` is the content of the Settings callout:
-  the shared `ProcessingSettings` with the Pan law, Phase, and Slope, the shared `InterfaceSettings`,
+  the shared `ProcessingSettings` with the Pan law, Phase, and Slope, the `ScopeSettingsSection` of the stereo scope,
+  the shared `InterfaceSettings`,
   and the build information from the generated `BuildInfo.h`, which carries MS Control's own version.
   The shared `TooltipOverlay` shows every tooltip, including the preset library feedback, as a bubble in the content,
   because plugin wrappers create no JUCE tooltip window.
@@ -357,6 +358,14 @@ Every display refresh runs `MSControlEditor::updateScope` on the message thread:
    The plot repaints itself only for the moving history, which the CPU draws.
 
 A paused scope keeps its picture and requests no frames.
+The frame rate in the corner of the plot is an average over half a second of the frames the renderer drew,
+or of the display refreshes while only the CPU moves the picture.
+
+`ScopeChoices.*` describes every option once, for the title row, the context menu of the scope, and Settings.
+`usedScopeOptions` tells which options the shown displays use.
+The menu disables the others, and `ScopeSettingsSection` in Settings dims them and keeps them editable.
+All of them are editor settings, so none enters undo, A/B, or presets.
+
 A mono output dims the card and shows an empty plot.
 Without OpenGL 3.3 the plot says that the display is unavailable, while the history and every control keep working.
 
@@ -389,7 +398,8 @@ The editor state also holds the content height, which the editor writes and neve
 
 Settings open in the shared `SettingsCallout`, which scales and closes with the editor.
 It is a child of the content, or a desktop window while the scope is open on Windows.
-The panel always fits below the gear at its natural size, since the shortest content is taller than it.
+The panel takes its natural height, or the height below the gear when that is less, and then scrolls.
+It keeps the control with the keyboard focus in view.
 The Pan law, Phase, and Slope bind through `HistoryChoiceAttachment` there like the choices of the main editor,
 and the panel dims the Pan law for a mono output and Slope while it has no effect.
 

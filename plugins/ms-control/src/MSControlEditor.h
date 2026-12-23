@@ -189,6 +189,7 @@ private:
     void configureHeader();
     void configureMainControls();
     void configureMeters();
+    void addScopeItems(plugin_shared::ContextMenuBuilder& builder, std::size_t quadrant);
     void configureScope();
     void layoutBands(juce::Rectangle<int> card);
     void layoutContent();

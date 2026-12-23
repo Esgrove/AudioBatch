@@ -6,6 +6,8 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "scope/ScopePlot.h"
+#include "scope/ScopeView.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/tests/ContextMenuTestSupport.h"
 #include "shared/ui/ContextMenu.h"
@@ -210,6 +212,12 @@ juce::StringArray parameterButtonIds()
     return ids;
 }
 
+/// Opens the scope in a fixture, as its disclosure does.
+void openScope(MenuFixture& fixture)
+{
+    fixture.processor.getEditorState().setProperty(SHOW_STEREO_SCOPE_PROPERTY, true, nullptr);
+}
+
 /// Sets a mono output, which dims the Pan law in Settings.
 bool setMonoLayout(MSControlProcessor& processor)
 {
@@ -366,6 +374,58 @@ TEST(EditorMenus, PeakMetersAndScaleOfferTheHoldAndTheRange)
         EXPECT_FALSE(mid->heldPeakDecibels().has_value());
         EXPECT_FALSE(side->heldPeakDecibels().has_value());
     }
+}
+
+/// The scope offers its options in order on the plot, the title row, and the card,
+/// and disables those that the shown display does not use.
+TEST(EditorMenus, ScopeOffersItsOptions)
+{
+    MenuFixture fixture;
+    openScope(fixture);
+    auto& scope = fixture.editor.getScopeView();
+    juce::StringArray expected = submenuLines("Scope layout", {"Single", "Grid"}, 0);
+    expected.addArray(submenuLines(
+        "Scope display", {"Lissajous", "Polar sample", "Polar level", "Mid/Side history", "Position histogram"}, 0
+    ));
+    expected.addArray(submenuLines("Scope rendering", {"Particles", "Solid"}, 0));
+    expected.addArray(submenuLines("Scope colours", {"Level", "Frequency", "Phase"}, 0));
+    expected.addArray(submenuLines("Scope trace", {"Dots", "Connected"}, 1));
+    expected.addArray(submenuLines("Scope persistence", {"0.1 s", "0.3 s", "0.6 s", "1 s", "2 s"}, 1));
+    expected.addArray(submenuLines("Scope gain", {"Auto", "0 dB", "6 dB", "12 dB", "18 dB", "24 dB"}, 0));
+    expected.addArray(submenuLines("Scope history span", {"5 s", "10 s", "30 s", "60 s"}, 1, false));
+    expected.addArray({"Pause scope", "Show frame rate", "Hide scope"});
+    const auto& content = fixture.editor.getContent();
+    for (const auto point :
+         {
+             content.getLocalArea(&scope.getPlot(), scope.getPlot().getLocalBounds()).getCentre(),
+             content.getLocalArea(&scope, scope.findChildWithID("scope-display")->getBounds()).getCentre(),
+             scope.getBounds().getTopLeft().translated(BACKGROUND_INSET, BACKGROUND_INSET * 2),
+         })
+    {
+        SCOPED_TRACE(point.toString());
+        EXPECT_EQ(linesOf(menuAt(fixture, point)), withGeneralLines(expected));
+    }
+}
+
+/// The Colours and Rendering buttons of the scope list their own options, and a press for the menu does not cycle them.
+TEST(EditorMenus, ScopeButtonsListTheirChoices)
+{
+    MenuFixture fixture;
+    openScope(fixture);
+    auto& scope = fixture.editor.getScopeView();
+    const auto& state = fixture.processor.getEditorState();
+    const auto menuOfButton = [&fixture, &scope](const juce::Component& button) {
+        return menuAt(fixture, fixture.editor.getContent().getLocalArea(&scope, button.getBounds()).getCentre());
+    };
+    const auto colours = menuOfButton(scope.getColoursButton());
+    EXPECT_EQ(linesOf(colours), withGeneralLines({"Level *", "Frequency", "Phase"}));
+    EXPECT_EQ(state.getProperty(SCOPE_COLOURS_PROPERTY).toString(), "level");
+    choose(colours, "Phase");
+    EXPECT_EQ(state.getProperty(SCOPE_COLOURS_PROPERTY).toString(), "phase");
+    const auto rendering = menuOfButton(scope.getRenderingButton());
+    EXPECT_EQ(linesOf(rendering), withGeneralLines({"Particles *", "Solid"}));
+    choose(rendering, "Solid");
+    EXPECT_EQ(state.getProperty(SCOPE_RENDERING_PROPERTY).toString(), "solid");
 }
 
 /// A right click where no element has a section shows Theme, Editor scale, and Settings alone,

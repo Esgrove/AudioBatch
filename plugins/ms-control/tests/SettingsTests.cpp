@@ -1,7 +1,7 @@
 /// Tests MS Control's Settings through the real editor and panel:
-/// the callout below the gear, the Pan law and the crossover Phase and Slope with local undo,
-/// the choices dimmed while they have no effect, the Pan tooltip that names the law,
-/// the editor scale and theme choices, and the build information.
+/// the callout below the gear and its scrolling, the Stereo scope section, the Pan law
+/// and the crossover Phase and Slope with local undo, the choices dimmed while they have no effect,
+/// the Pan tooltip that names the law, the editor scale and theme choices, and the build information.
 /// Also tests the setting descriptors on MS Control's editor state.
 
 #include "BuildInfo.h"
@@ -11,6 +11,7 @@
 #include "SettingsPanel.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/tests/ThemeTestSupport.h"
+#include "shared/ui/EditorScale.h"
 #include "shared/ui/RadioChoice.h"
 #include "shared/ui/SettingsChoices.h"
 #include "shared/ui/SettingsControls.h"
@@ -27,9 +28,28 @@
 
 namespace esgrove::ms_control::test
 {
+namespace
+{
+/// Returns the component ids of the Stereo scope section, which are the editor state properties of its settings.
+juce::StringArray scopeSettingIds()
+{
+    return {
+        SHOW_STEREO_SCOPE_PROPERTY,
+        SCOPE_LAYOUT_PROPERTY,
+        SCOPE_RENDERING_PROPERTY,
+        SCOPE_COLOURS_PROPERTY,
+        SCOPE_TRACE_PROPERTY,
+        SCOPE_PERSISTENCE_PROPERTY,
+        SCOPE_GAIN_PROPERTY,
+        SCOPE_HISTORY_SECONDS_PROPERTY,
+        SCOPE_PAUSED_PROPERTY,
+        SHOW_SCOPE_FPS_PROPERTY,
+    };
+}
+}  // namespace
+
 /// The gear and Command comma open Settings in a callout that is a child of the content.
-/// The panel keeps its whole size below the gear inside the content, for every band count at the smallest width,
-/// so nothing in it is cut off or needs scrolling.
+/// The panel keeps its width below the gear inside the content, for every band count at the smallest width.
 TEST(Settings, OpenInACalloutBelowTheGearInsideTheEditor)
 {
     for (const int bands : {2, 3, 4}) {
@@ -59,13 +79,85 @@ TEST(Settings, OpenInACalloutBelowTheGearInsideTheEditor)
         EXPECT_EQ(panel.getWidth(), plugin_shared::SETTINGS_PANEL_WIDTH);
         const auto panelBounds = content.getLocalArea(&panel, panel.getLocalBounds());
         EXPECT_GE(panelBounds.getY(), gear->getBottom());
-        const auto* footer = findDescendant(panel, "buildInfo");
-        ASSERT_NE(footer, nullptr);
-        EXPECT_TRUE(panel.getLocalBounds().contains(footer->getBounds()));
         // The panel follows the gear when the editor resizes under it.
         editor.setSize(EDITOR_DEFAULT_WIDTH, editor.getHeight());
         EXPECT_TRUE(content.getLocalBounds().contains(callout->getBounds()));
     }
+}
+
+/// Every control of Settings can be scrolled into view inside the content,
+/// at the smallest editor for every band count and editor scale, and no control is cut off at the side.
+TEST(Settings, EveryControlIsReachableInTheSmallestEditor)
+{
+    for (const int bands : {2, 3, 4}) {
+        for (const int scale : EDITOR_SCALES) {
+            SCOPED_TRACE(juce::String(bands) + " bands at " + juce::String(scale) + "%");
+            MSControlProcessor processor;
+            setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
+            MSControlEditor editor(processor);
+            editor.setEditorScale(scale);
+            editor.setSize(plugin_shared::scaledEditorLength(EDITOR_MIN_WIDTH, scale), editor.getHeight());
+            auto* viewport = settingsControl<juce::Viewport>(editor, "settings-viewport");
+            ASSERT_NE(viewport, nullptr);
+            const auto& content = editor.getContent();
+            juce::StringArray ids {"theme", "buildInfo", EDITOR_SCALE_PROPERTY, PAN_LAW_ID, PHASE_ID, SLOPE_ID};
+            ids.addArray(scopeSettingIds());
+            for (const auto& controlId : ids) {
+                SCOPED_TRACE(controlId);
+                const auto* control = findDescendant(*viewport, controlId);
+                ASSERT_NE(control, nullptr);
+                plugin_shared::revealSettingsControl(*viewport, *control);
+                const auto shown = viewport->getLocalArea(control, control->getLocalBounds());
+                EXPECT_TRUE(viewport->getLocalBounds().withWidth(viewport->getViewWidth()).contains(shown));
+                EXPECT_TRUE(
+                    content.getLocalBounds().contains(content.getLocalArea(control, control->getLocalBounds()))
+                );
+            }
+        }
+    }
+}
+
+/// The Stereo scope section offers every scope option except the display, under its own accessible name,
+/// with the whole text of the options that stand side by side.
+TEST(Settings, ScopeSectionShowsEveryOption)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    for (const auto& controlId : scopeSettingIds()) {
+        SCOPED_TRACE(controlId);
+        const auto* control = settingsControl<juce::Component>(editor, controlId);
+        ASSERT_NE(control, nullptr);
+        EXPECT_TRUE(control->isVisible());
+        EXPECT_TRUE(control->getTitle().isNotEmpty());
+    }
+    EXPECT_EQ(settingsControl<juce::Component>(editor, SCOPE_MODE_PROPERTY), nullptr);
+    for (const auto* controlId :
+         {SCOPE_LAYOUT_PROPERTY, SCOPE_RENDERING_PROPERTY, SCOPE_COLOURS_PROPERTY, SCOPE_TRACE_PROPERTY})
+    {
+        const auto* choice = settingsControl<plugin_shared::RadioChoice>(editor, controlId);
+        ASSERT_NE(choice, nullptr);
+        for (std::size_t option = 0; option < choice->optionCount(); ++option) {
+            EXPECT_GE(choice->option(option).getWidth(), choice->naturalOptionWidth(option))
+                << choice->option(option).getButtonText();
+        }
+    }
+}
+
+/// Opening and closing the scope from Settings resizes the editor and keeps Settings open.
+TEST(Settings, ShowStereoScopeOpensAndClosesTheScope)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    const auto bounds = editor.getBounds();
+    auto* show = settingsControl<juce::ToggleButton>(editor, SHOW_STEREO_SCOPE_PROPERTY);
+    ASSERT_NE(show, nullptr);
+    show->setToggleState(true, juce::sendNotificationSync);
+    EXPECT_TRUE(editor.getScopeEngine().has_value());
+    EXPECT_GT(editor.getWidth(), bounds.getWidth());
+    show->setToggleState(false, juce::sendNotificationSync);
+    EXPECT_FALSE(editor.getScopeEngine().has_value());
+    EXPECT_EQ(editor.getBounds(), bounds);
+    EXPECT_TRUE(editor.getSettingsPanel().has_value());
 }
 
 /// Settings hold the Pan law and the crossover Phase and Slope under their accessible names,

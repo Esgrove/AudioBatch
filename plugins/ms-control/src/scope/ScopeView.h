@@ -60,7 +60,9 @@ public:
     ScopeView& operator=(const ScopeView&) = delete;
     ScopeView& operator=(ScopeView&&) = delete;
 
+    [[nodiscard]] juce::Button& getColoursButton() noexcept;
     [[nodiscard]] ScopePlot& getPlot() noexcept;
+    [[nodiscard]] juce::Button& getRenderingButton() noexcept;
     void setSettings(const ScopeViewSettings& settings);
 
     bool keyPressed(const juce::KeyPress& key) override;

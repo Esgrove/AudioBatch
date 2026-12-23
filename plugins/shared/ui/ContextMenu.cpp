@@ -138,6 +138,18 @@ void ContextMenuBuilder::addHostItems(const juce::String& parameterId)
     }
 }
 
+/// Adds one item for each option of an editor setting, ticking the current one.
+void ContextMenuBuilder::addOptionsTo(juce::PopupMenu& target, const SettingsChoice& choice) const
+{
+    auto& state = processor.getEditorState();
+    const auto selected = choice.selectedIndex(state);
+    for (std::size_t index = 0; index < choice.options.size(); ++index) {
+        target.addItem(choice.options.at(index).label, true, index == selected, guarded([choice, &state, index] {
+                           applySettingsChoice(choice, state, index);
+                       }));
+    }
+}
+
 /// Guards every action of a menu that the builder did not create, including those of its submenus.
 void ContextMenuBuilder::guardActions(juce::PopupMenu& items) const
 {
@@ -186,17 +198,18 @@ void ContextMenuBuilder::addSeparator()
 
 /// Adds a submenu with the options of an editor setting, ticking the current one.
 /// Editor settings are not sound, so they stay out of the undo history, as in Settings.
-void ContextMenuBuilder::addStateChoice(const SettingsChoice& choice)
+/// A disabled submenu cannot be opened, for a setting without an effect.
+void ContextMenuBuilder::addStateChoice(const SettingsChoice& choice, const bool enabled)
 {
-    auto& state = processor.getEditorState();
-    const auto selected = choice.selectedIndex(state);
     juce::PopupMenu options;
-    for (std::size_t index = 0; index < choice.options.size(); ++index) {
-        options.addItem(choice.options.at(index).label, true, index == selected, guarded([choice, &state, index] {
-                            applySettingsChoice(choice, state, index);
-                        }));
-    }
-    menu.addSubMenu(choice.title, options);
+    addOptionsTo(options, choice);
+    menu.addSubMenu(choice.title, options, enabled);
+}
+
+/// Adds the options of an editor setting to the menu itself, for an element that shows only that setting.
+void ContextMenuBuilder::addStateOptions(const SettingsChoice& choice)
+{
+    addOptionsTo(menu, choice);
 }
 
 /// Adds an item ticked while an editor setting is on. Choosing it sets the opposite, outside the undo history.

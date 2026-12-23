@@ -29,6 +29,8 @@ constexpr float LABEL_FONT_HEIGHT {14.0F};
 constexpr float SECTION_FONT_HEIGHT {18.0F};
 /// Opacity of a processing choice while another setting leaves it without effect.
 constexpr float INACTIVE_CHOICE_ALPHA {0.45F};
+/// Space kept above and below a control that is scrolled into view, in pixels.
+constexpr int REVEAL_MARGIN {4};
 /// Font height of the build information footer, in pixels.
 constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Room for the word between the two meter range choices, in pixels.
@@ -163,6 +165,31 @@ void identifySettingsControl(juce::Component& control, const juce::String& ident
     control.setName(title);
     control.setTitle(title);
     control.setHasFocusOutline(true);
+}
+
+/// Scrolls a settings panel the minimum distance that exposes a control inside its viewport's content.
+void revealSettingsControl(juce::Viewport& viewport, const juce::Component& control)
+{
+    const auto* content = viewport.getViewedComponent();
+    if (content == nullptr) {
+        return;
+    }
+    const auto bounds = content->getLocalArea(&control, control.getLocalBounds()).expanded(0, REVEAL_MARGIN);
+    const int top = viewport.getViewPositionY();
+    const int height = viewport.getViewHeight();
+    if (bounds.getY() < top) {
+        viewport.setViewPosition(0, bounds.getY());
+    } else if (bounds.getBottom() > top + height) {
+        viewport.setViewPosition(0, bounds.getHeight() >= height ? bounds.getY() : bounds.getBottom() - height);
+    }
+}
+
+/// Dims a choice and its caption while the setting has no effect. The choice stays editable.
+void setSettingsRowActive(juce::Label& label, juce::Component& control, const bool active)
+{
+    const float alpha = active ? 1.0F : INACTIVE_CHOICE_ALPHA;
+    label.setAlpha(alpha);
+    control.setAlpha(alpha);
 }
 
 /// Retains only safe component observers, while the editor owns both this callout and its content.
@@ -333,9 +360,7 @@ void ProcessingSettings::setChoiceActive(const juce::String& parameterId, const 
 {
     for (const auto& row : rows) {
         if (row->choice.getComponentID() == parameterId) {
-            const float alpha = active ? 1.0F : INACTIVE_CHOICE_ALPHA;
-            row->choice.setAlpha(alpha);
-            row->label.setAlpha(alpha);
+            setSettingsRowActive(row->label, row->choice, active);
         }
     }
 }
