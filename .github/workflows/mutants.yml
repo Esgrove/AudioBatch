@@ -63,7 +63,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
         with:
-          workspaces: ". -> rust/target"
           cache-bin: false
 
       # The checkout is disposable, so mutants are applied in place instead of in a copy of the repository.
@@ -86,7 +85,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          results=target/mutants/mutants.out
+          results=../target/mutants/mutants.out
           {
             echo "### Shard $SHARD"
             for outcome in caught missed timeout unviable; do
@@ -103,7 +102,7 @@ jobs:
         with:
           name: mutants-shard-${{ matrix.shard }}
           path: |
-            rust/target/mutants/mutants.out/missed.txt
-            rust/target/mutants/mutants.out/timeout.txt
-            rust/target/mutants/mutants.out/outcomes.json
+            target/mutants/mutants.out/missed.txt
+            target/mutants/mutants.out/timeout.txt
+            target/mutants/mutants.out/outcomes.json
           if-no-files-found: ignore

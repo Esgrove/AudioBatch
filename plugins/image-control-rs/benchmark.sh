@@ -44,7 +44,7 @@ OPTIONS:
     -w | --warmup <N>
         Hyperfine process warmups, 0..20. Default: 1.
     -A | --artifacts <directory>
-        Parent for a unique run directory. Default: target/benchmark/ beside this script.
+        Parent for a unique run directory. Default: target/benchmark/ in the repository.
 "
 # Parses the benchmark options before any build work.
 parse_arguments() {
@@ -58,7 +58,7 @@ parse_arguments() {
     FRAMES=96000
     RUNS=5
     WARMUP=1
-    ARTIFACTS="$SCRIPT_DIR/target/benchmark"
+    ARTIFACTS="$REPO_ROOT/target/benchmark"
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help)
@@ -146,7 +146,7 @@ prepare_tools() {
 # Validates the bundle path, builds the bundle and host unless disabled, and creates a new timestamped result directory.
 prepare_artifacts() {
     # Validate the selected path before any build, including repository and symlink-escape policy.
-    uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" validate-bundle "$REPO_ROOT" "$BUNDLE" \
+    uv run --quiet --script "$REPO_ROOT/crates/image-control/benchmarks/artifacts.py" validate-bundle "$REPO_ROOT" "$BUNDLE" \
         "$([ "$BUILD" = true ] && printf building || printf existing)"
     if [ "$BUILD" = true ]; then
         run_xtask build --scope plugins-rust --plugin image-control
@@ -166,9 +166,9 @@ prepare_artifacts() {
 run_preflight() {
     "$HOST" "${OPTIONS[@]}" > "$RESULT_DIR/preflight.json"
     "$HOST" "${OPTIONS[@]}" > "$RESULT_DIR/repeat.json"
-    uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" check \
+    uv run --quiet --script "$REPO_ROOT/crates/image-control/benchmarks/artifacts.py" check \
         "$RESULT_DIR/preflight.json" "$RESULT_DIR/repeat.json" "$FRAMES" "$CASE" "$SIGNAL"
-    uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" metadata \
+    uv run --quiet --script "$REPO_ROOT/crates/image-control/benchmarks/artifacts.py" metadata \
         "$REPO_ROOT" "$RESULT_DIR" "$HOST" "$BUNDLE" "$RUNS" "$WARMUP" "$BUILD" "$CUSTOM_BUNDLE"
 }
 
@@ -185,7 +185,7 @@ run_measurements() {
     hyperfine --shell "$BENCHMARK_SHELL" --warmup "$WARMUP" --runs "$RUNS" \
         --command-name "ImageControl RS $CASE $SIGNAL $SAMPLE_RATE/$BLOCK frames=$FRAMES" \
         --export-json "$RESULT_DIR/hyperfine.json" "$command"
-    uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" check \
+    uv run --quiet --script "$REPO_ROOT/crates/image-control/benchmarks/artifacts.py" check \
         "$RESULT_DIR/preflight.json" "$RESULT_DIR/last-run.json" "$FRAMES" "$CASE" "$SIGNAL"
     printf 'Complete process timings: %s/hyperfine.json\nWarmed callback diagnostics: %s/last-run.json\n' \
         "$RESULT_DIR" "$RESULT_DIR"

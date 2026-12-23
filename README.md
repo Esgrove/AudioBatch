@@ -9,7 +9,7 @@ Both applications provide a GUI with waveform and spectrogram previews, artwork,
 
 - [`cpp/`](cpp/README.md): the C++23 and JUCE application, `AudioBatch` and `audiobatch`.
   Hosts VST3 effects and, on macOS, Audio Units.
-- [`rust/`](rust/README.md): the Rust application, `AudioBatchRs` and `audiobatch-rs`, built on gpui-kit.
+- [`crates/`](crates/README.md): the Rust application, `AudioBatchRs` and `audiobatch-rs`, built on gpui-kit.
   Hosts VST3 and CLAP effects on both supported platforms.
 - [`plugins/`](plugins/image-control/README.md): ImageControl, an independent four-band stereo imaging effect,
   and [MS Control](plugins/ms-control/README.md), its zero-latency Mid/Side companion for single tracks.
@@ -111,10 +111,10 @@ Both CLIs handle Ctrl-C and exit with status 130.
 ## Development
 
 Run project build and test scripts from their directories.
-Rust Cargo commands also work at the repository root, sharing [workspace dependencies](Cargo.toml) and `rust/target`.
+Rust Cargo commands also work at the repository root, sharing [workspace dependencies](Cargo.toml) and `target`.
 For example, `cargo check -p audiobatch-cli` or `cargo test -p audiobatch-core`.
 `cargo xtask` runs the checks of all three projects in parallel from the root [`xtask.toml`](xtask.toml),
-and the [xtask runner](rust/crates/xtask/README.md) describes its groups and scopes:
+and the [xtask runner](crates/xtask/README.md) describes its groups and scopes:
 
 ```shell
 cargo xtask
@@ -124,4 +124,4 @@ cargo xtask all-checks
 
 Read [repository agent instructions](AGENTS.md) and the project's own instructions before making changes.
 Implementation details are in the [C++ architecture](cpp/ARCHITECTURE.md)
-and [Rust architecture](rust/ARCHITECTURE.md).
+and [Rust architecture](crates/ARCHITECTURE.md).

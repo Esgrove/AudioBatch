@@ -505,10 +505,7 @@ mod test_log_file {
                 r"C:\build\AudioBatch\rust\crates\core\src\log_file.rs",
                 r"core\src\log_file.rs",
             ),
-            (
-                "/build/AudioBatch/rust/crates/core/src/log_file.rs",
-                "core/src/log_file.rs",
-            ),
+            ("/build/AudioBatch/crates/core/src/log_file.rs", "core/src/log_file.rs"),
             ("crates/core/src/log_file.rs", "core/src/log_file.rs"),
             (
                 r"C:\build\framework\src\platform\window.rs",

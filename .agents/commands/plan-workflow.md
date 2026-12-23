@@ -31,7 +31,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   such as the shared `fixtures/`, `tests/cli_integration.py`, `tests/gui_controls.json`, and the parity workflow.
   Do not plan implementation-specific expected values or widened tolerances to make divergent results pass.
 - Read the agent instructions of every touched project before planning its changes:
-  root `AGENTS.md`, `cpp/AGENTS.md`, `rust/AGENTS.md`,
+  root `AGENTS.md`, `cpp/AGENTS.md`, `crates/AGENTS.md`,
   and `plugins/AGENTS.md`.
 
 ## Factory issues

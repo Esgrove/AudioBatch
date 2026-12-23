@@ -64,7 +64,7 @@ The Rust `test-fixtures` tests also check it, and reject missing expectations or
 Downloaded normalization files are checked against their existing Git LFS SHA-256 object IDs by the decoder diagnostic test.
 Their hashes are not duplicated in this manifest.
 
-The Rust in-memory signal corpus has a separate, shared manifest at `../rust/crates/core/tests/golden/input/signals.txt`,
+The Rust in-memory signal corpus has a separate, shared manifest at `../crates/core/tests/golden/input/signals.txt`,
 independent of the measurement snapshots.
 Its 88 cases cover every generated kind and sample rate, the channel-count corpus, and short block boundaries.
 The canonical PCM SHA-256 input is `AudioBatch PCM SHA-256 v1` followed by a NUL byte,
@@ -79,7 +79,7 @@ reports matching macOS identities for its tested revision and inventory.
 That report does not verify later fixture changes, so repeat identity checks on both platforms for a new capture.
 These hashes prove input identity, not measurement correctness.
 
-From `../rust/`, verify inputs and capture diagnostic reports without changing any expectations:
+From the repository root, verify inputs and capture diagnostic reports without changing any expectations:
 
 ```shell
 cargo test -p test-fixtures test_identity --lib -- --show-output
@@ -92,7 +92,7 @@ Identity checks list green matches and totals, or red mismatches with only the c
 Ordering, line-ending, and final-newline differences still fail the exact text comparison.
 Use `NO_COLOR=1` for plain text, or `CLICOLOR_FORCE=1` to enable colors in captured output.
 
-Diagnostic paths are relative to `rust/`, unless an absolute path is supplied.
+Diagnostic paths are relative to the repository root, unless an absolute path is supplied.
 Reports separate source bytes, stream properties, decoded PCM, coefficient and filter-state bits,
 per-frame and block energies, gate membership, pre-log energy, and loudness and history bits.
 The decoder report includes whether normalization audio was downloaded and records rejected files and decode notices.
@@ -119,7 +119,7 @@ when regenerating through Python scripts.
 Compare byte hashes and decoded PCM before deciding whether differences are metadata-only or changed audio.
 Do not regenerate fixtures or accept new input hashes merely to make measurement failures pass.
 
-After reviewing an intentional input change, capture only the affected manifest test from `../rust/`:
+After reviewing an intentional input change, capture only the affected manifest test from the repository root:
 
 ```shell
 UPDATE_INPUT_IDENTITIES=1 cargo test -p test-fixtures committed_fixture_bytes_have_shared_identities --lib
@@ -280,14 +280,14 @@ FabFilter Pro-L 2 preset with a -0.3 dB ceiling, at six input gains, with no aud
 The model starts from the hard-clipped loudness at 0 dBFS, applies the ceiling offset,
 and subtracts extra attenuation that grows with the hard-clip loudness loss.
 Its fitted scale and exponent are the `LIMITER_LOSS_*` constants in `../cpp/src/analysis/AudioAnalysis.cpp`
-and `../rust/crates/core/src/gain_loudness.rs`.
+and `../crates/core/src/gain_loudness.rs`.
 Print the coefficients and the leave-one-track-out errors from the repository root with:
 
 ```shell
 uv run --script fixtures/limiter_model.py
 ```
 
-To measure another preset or more tracks, run the Rust limiter probe from `../rust/`
+To measure another preset or more tracks, run the Rust limiter probe from the repository root
 and copy its `source_lufs`, `hard_clip_lufs`, and `limiter_lufs` columns into the script's `TRACKS`:
 
 ```shell
@@ -336,5 +336,5 @@ The fade is stored as 24 bit PCM, so it reaches digital silence rather than reta
 The in-memory signal tests cover actual subnormal samples.
 File benchmarks skip missing inputs with a message, while the in-memory benchmarks always run.
 
-Run the benchmarks from `../rust/` with `cargo bench -p audiobatch-core`.
+Run the benchmarks with `cargo bench -p audiobatch-core`.
 See [Analysis performance](../docs/performance.md) for the measurement procedure and results.

@@ -146,8 +146,8 @@ configure_toolchain() {
     esac
     RUNTIME=$("$CLANG" --print-file-name=libclang_rt.rtsan_osx_dynamic.dylib)
     [ -f "$RUNTIME" ] || print_error_and_exit "Missing native RTSan runtime"
-    export CARGO_TARGET_DIR="$SCRIPT_DIR/target/rtsan-own"
-    [ "$PLUGIN" = image-control ] || CARGO_TARGET_DIR="$SCRIPT_DIR/target/rtsan-$PLUGIN"
+    export CARGO_TARGET_DIR="$REPO_ROOT/target/rtsan-own"
+    [ "$PLUGIN" = image-control ] || CARGO_TARGET_DIR="$REPO_ROOT/target/rtsan-$PLUGIN"
     export CARGO_INCREMENTAL=0
     # Explicit target selection keeps instrumentation out of build scripts and proc macros.
     # Encoded flags preserve clang/runtime paths containing spaces as individual rustc arguments.
@@ -187,7 +187,7 @@ build_audio_unit() {
     version=$(cargo +"$TOOLCHAIN" metadata --locked --manifest-path "$REPO_ROOT/Cargo.toml" --no-deps --format-version 1 |
         jq -r '.packages[] | select(.name == "image-control-plugin-rs") | .version')
     native_flags="-fsanitize=realtime -g -fno-omit-frame-pointer"
-    cmake -S "$SCRIPT_DIR/au" -B "$directory" -G "Unix Makefiles" \
+    cmake -S "$REPO_ROOT/crates/plugin-framework/au" -B "$directory" -G "Unix Makefiles" \
         -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$ARCHITECTURE" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
         "-DCMAKE_C_COMPILER=$CLANG" "-DCMAKE_CXX_COMPILER=$clang_directory/clang++" \
         "-DCMAKE_OBJC_COMPILER=$CLANG" "-DCMAKE_OBJCXX_COMPILER=$clang_directory/clang++" \

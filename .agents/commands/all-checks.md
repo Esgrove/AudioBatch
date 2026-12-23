@@ -32,7 +32,7 @@ which a full run otherwise leaves out.
 
 `cargo xtask all-checks` runs the checks below in parallel from the root `xtask.toml`,
 with `--scope cpp`, `rust`, `plugins`, or `audiobatch` for a narrower scope,
-and logs each task under `rust/target/xtask-logs/`.
+and logs each task under `target/xtask-logs/`.
 Use it as the runner when it fits the request, and read its result recap and warnings.
 This checklist stays authoritative: run any check it lists that the task file lacks,
 and the fixes and reporting below apply the same way.
@@ -42,7 +42,8 @@ and the fixes and reporting below apply the same way.
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: the whole repository, including both applications, the plugins, and shared tooling.
-- `audiobatch`: both `cpp/` and `rust/`, plus their shared fixtures, test plugin, assets, tests, and tooling.
+- `audiobatch`: both `cpp/` and the application crates in `crates/`,
+  plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific work.
 - `cpp`: the C++ application and shared support that affects it.
 - `rust`: the Rust application and shared support that affects it, including the JUCE test plugin.
@@ -87,7 +88,7 @@ Add `--scope cpp`, `rust`, or `plugins` for a single project.
 The format tasks can skip optional tools such as shfmt and slb when absent.
 Record those omissions explicitly.
 From the repository root, run `slb` over the whole repository, including `.agents/`,
-and `rsorder rust plugins/image-control-rs plugins/ms-control-rs plugins/shared-rs` for the Rust item order
+and `rsorder crates fuzz` for the Rust item order
 and documentation warnings.
 In fix mode, run `rsorder --fix` and `slb --fix` with the same paths instead, which also list what they cannot fix.
 From the repository root, run `uv run --frozen ruff format --check`, `uv run --frozen ruff check`,
@@ -153,7 +154,7 @@ From the repository root:
 6. `cargo xtask test-rust-optimized`.
 7. `cargo xtask test-rust-cli`.
 8. `cargo xtask test-rust-doc` for documentation tests not run by nextest.
-9. On macOS, `cargo test --manifest-path rust/fuzz/Cargo.toml --test decoder_regressions`.
+9. On macOS, `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions`.
    Cargo also links the fuzz targets for it, which have no entry point for the MSVC linker.
 
 The test tasks build the JUCE test VST3 first, so the tests that load it cannot silently skip.
@@ -169,7 +170,7 @@ On macOS, also run from `rust/`:
 - `./fuzz.sh --no-build --fuzz --targets parsers --seconds 60` for required mutation coverage.
 - `./fuzz.sh --no-build --fuzz --targets decoder --seconds 60` as a separately reported diagnostic campaign.
   A finding in a third-party decoder does not turn a failed campaign into a clean result.
-- `./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party`.
+- `./rtsan.sh --skip-native --artifacts ../target/rtsan/artifacts/first-party`.
 - `./rtsan.sh --diagnostic` for native and ownership audits with their documented blockers.
 - `./coverage.sh --lcov`, without opening a browser.
 
@@ -183,7 +184,7 @@ Run this tier for `all` and `audiobatch` after both applications are built.
 For a single-implementation scope, run it when compatible counterpart binaries are available,
 without expanding code edits outside the requested scope. Otherwise report the missing coverage.
 
-From `rust/`, set `AUDIOBATCH_CPP_TESTS` to the absolute built C++ `AudioBatchTests` executable
+Set `AUDIOBATCH_CPP_TESTS` to the absolute built C++ `AudioBatchTests` executable
 and run `cargo test --release -p audiobatch-core --test shared_cache -- --nocapture`.
 Set `AUDIOBATCH_CPP_CLI` to the absolute built Release C++ CLI for parity commands.
 Resolve actual platform-specific artifact paths rather than assuming the macOS path on Windows.
@@ -197,7 +198,7 @@ Resolve actual platform-specific artifact paths rather than assuming the macOS p
 
 On macOS, also run the independent AAC reconstruction contracts.
 They require FFmpeg, FFprobe, and `afconvert`, with both Release CLIs available.
-From `rust/`, run `uv run --script scripts/test_aac_reconstruction.py` with both required CLI arguments:
+Run `uv run --script scripts/test_aac_reconstruction.py` with both required CLI arguments:
 `--cpp-cli <absolute-cpp-cli-path>` and `--rust-cli <absolute-rust-cli-path>`.
 Use the current binaries rather than stale packaged copies.
 This checks Core Audio reconstruction, edit-list alignment, and PNS-disabled controls beyond ordinary parity.

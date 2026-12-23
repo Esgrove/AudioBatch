@@ -11,8 +11,8 @@ Raw ADTS decoding verifies the 1024-frame edit-list origin independently of eith
 No implementation-specific PCM is stored and the existing -72 dBFS output tolerance is unchanged.
 Every normalization operates on temporary copies with isolated application storage and permanent temporary deletion.
 
-Run from rust/ with uv run --script scripts/test_aac_reconstruction.py
-    --cpp-cli ../cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch
+Run from the repository root with uv run --script scripts/test_aac_reconstruction.py
+    --cpp-cli cpp/cmake-build-mac-release/AudioBatchCli_artefacts/Release/audiobatch
     --rust-cli target/release/audiobatch-rs [--input additional.m4a ...]
 """
 
@@ -157,7 +157,7 @@ def check_reconstruction(directory: Path) -> list[Path]:
                 message = "The control no longer distinguishes native PNS, revisit the reconstruction evidence"
                 raise AssertionError(message)
     source = controls[0]
-    fixture = Path(__file__).resolve().parents[2] / "fixtures/sine_stereo_44100_aac.m4a"
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/sine_stereo_44100_aac.m4a"
     if source.read_bytes() != fixture.read_bytes():
         print("Encoder version differs from the committed fixture, using the committed bytes for the timeline check")
     print(f"Committed AAC sha256: {hashlib.sha256(fixture.read_bytes()).hexdigest()}")

@@ -87,7 +87,7 @@ fn the_plugin_manifest_states_the_version() {
     let manifest = "[package]\nname = \"a\"\nversion = \"0.2.0\"\n\n[dependencies]\nb = { version = \"9\" }\n";
     assert_eq!(package_version(manifest), Some("0.2.0"));
     assert_eq!(package_version("[package]\nversion.workspace = true\n"), None);
-    let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     for product in products(PluginSelection::All) {
         let context = BuildContext::new(&project, product, BuildType::Debug).expect("the plugin has a manifest");
         assert!(context.version.split('.').count() >= 3, "{}", context.version);

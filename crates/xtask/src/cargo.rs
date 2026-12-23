@@ -51,10 +51,14 @@ mod test_plugin_packages {
 
     #[test]
     fn every_crate_of_the_plugins_is_listed() {
-        let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
-        let manifests = files::matching(&project, &["plugins/*/Cargo.toml"]).expect("the plugins have crates");
+        let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        // The applications use the plugin host crate, whose name only looks like the ones of the shared plugin crates.
+        let patterns = ["image-control*", "ms-control*", "plugin-*"].map(|name| format!("crates/{name}/Cargo.toml"));
+        let patterns: Vec<_> = patterns.iter().map(String::as_str).collect();
+        let manifests = files::matching(&project, &patterns).expect("the plugins have crates");
         let mut packages: Vec<String> = manifests
             .iter()
+            .filter(|manifest| !manifest.contains("plugin-host-core"))
             .map(|manifest| {
                 let manifest = std::fs::read_to_string(project.root.join(manifest)).expect("a manifest is readable");
                 let name = manifest.lines().find_map(|line| line.strip_prefix("name = \""));

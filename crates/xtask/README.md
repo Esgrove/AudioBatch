@@ -1,7 +1,7 @@
 # audiobatch-xtask
 
 The repository task runner.
-It runs the tasks of the root [`xtask.toml`](../../../xtask.toml) in parallel with the
+It runs the tasks of the root [`xtask.toml`](../../xtask.toml) in parallel with the
 [cli-tools-xtask](https://github.com/Esgrove/cli-tools) library,
 and adds the builtins that the task file refers to.
 It is repository tooling, not part of either application.
@@ -31,12 +31,12 @@ cargo xtask bundle ms-control --release
 ```
 
 An installed generic `xtask` hands the run over to this crate through the `runner` setting of the task file.
-The log of every task goes to `rust/target/xtask-logs/`.
+The log of every task goes to `target/xtask-logs/`.
 
 `./build.sh` and `./install.sh` in the repository root install this crate as `audiobatch-xtask`.
 The binary carries a digest of its sources, and `audiobatch-xtask is-current` compares it with the checkout,
 so the scripts fall back to `cargo xtask` for an outdated one.
-CI restores the binary from the Actions cache with [`setup-xtask`](../../../.github/actions/setup-xtask/action.yml).
+CI restores the binary from the Actions cache with [`setup-xtask`](../../.github/actions/setup-xtask/action.yml).
 
 ## Builtins
 

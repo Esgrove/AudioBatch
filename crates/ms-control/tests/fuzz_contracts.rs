@@ -12,10 +12,10 @@ const STATES: [&[u8]; 1] = [include_bytes!("documents/state-v1.json")];
 const PRESETS: [&[u8]; 1] = [include_bytes!("documents/preset-v1.json")];
 /// Malformed documents of the fuzz corpus.
 const MALFORMED: [&[u8]; 4] = [
-    include_bytes!("../../../../../rust/fuzz/corpus/ms_control_documents/future-state"),
-    include_bytes!("../../../../../rust/fuzz/corpus/ms_control_documents/state-out-of-range"),
-    include_bytes!("../../../../../rust/fuzz/corpus/ms_control_documents/state-with-unknown-field"),
-    include_bytes!("../../../../../rust/fuzz/corpus/ms_control_documents/truncated-state"),
+    include_bytes!("../../../fuzz/corpus/ms_control_documents/future-state"),
+    include_bytes!("../../../fuzz/corpus/ms_control_documents/state-out-of-range"),
+    include_bytes!("../../../fuzz/corpus/ms_control_documents/state-with-unknown-field"),
+    include_bytes!("../../../fuzz/corpus/ms_control_documents/truncated-state"),
 ];
 
 /// One replaced span of a document.

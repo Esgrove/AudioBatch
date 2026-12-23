@@ -167,7 +167,7 @@ mod test_commands {
 
     /// Returns the commands that a formatter plans, up to their first file.
     fn planned(format: fn(&Session<'_>, bool) -> Result<()>, write: bool) -> Vec<String> {
-        let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+        let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
         let session = Session::recording(&project, 1);
         format(&session, write).expect("the commands can be planned");
         session.recorded()
@@ -179,7 +179,7 @@ mod test_commands {
             planned(rust, false),
             [
                 "cargo fmt --all --check",
-                "cargo fmt --manifest-path rust/fuzz/Cargo.toml --check"
+                "cargo fmt --manifest-path fuzz/Cargo.toml --check"
             ]
         );
         assert_eq!(
@@ -203,7 +203,7 @@ mod test_commands {
     fn formatting_writes_in_place() {
         assert_eq!(
             planned(rust, true),
-            ["cargo fmt --all", "cargo fmt --manifest-path rust/fuzz/Cargo.toml"]
+            ["cargo fmt --all", "cargo fmt --manifest-path fuzz/Cargo.toml"]
         );
         assert_eq!(
             planned(python, true),

@@ -403,6 +403,14 @@ and fuzz seeds, which are compared byte for byte.
 - No tracked file mentions `rust/crates`, `rust/fuzz`, `rust/target`, or the old `-rs` directories.
 - You delete the old `rust/target` after checking it, which frees about 6.5 GB.
 
+### Results
+
+The crates, the fuzz workspace, and the default `target` directory are in place,
+with 926 files moved as pure renames and both lockfiles unchanged.
+Steps 2 and 3 are one commit, because they change the same lines.
+The shell scripts stay in `rust/` and `plugins/` until phase 5 replaces them, so those directories disappear only then.
+The Rust tiers run the same tests as before the move, with 1364 unit tests, 68 GUI tests, and 33 CLI contracts.
+
 ## Phase 4: C++ layout
 
 1. Rename only: move the application, plugins, test plugin, and installers.
@@ -426,7 +434,6 @@ Keep this in its own commit, because it touches many files without changing beha
 - The Rust tests load the moved test plugin and do not skip.
 - Plugin ids, codes, bundle names, versions, and parameter tables match those of a build from before the move.
 - pluginval passes for both plugins, and the CLI parity checks give the same results as before.
-- `rust/` and `plugins/` no longer exist.
 
 ## Phase 5: Remaining scripts
 
@@ -449,6 +456,7 @@ Example commits: `xtask: replace the coverage scripts`, `xtask: package the Wind
 ### Done when
 
 - Unsigned installers built by the old and new commands contain the same files, versions, and AppIds.
+- `rust/` and `plugins/` no longer exist.
 - You have tested one install, upgrade, and uninstall of each product on Windows.
 - A signed and notarized macOS package has been checked on a Mac before the old macOS script is deleted.
 

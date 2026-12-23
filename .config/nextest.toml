@@ -3,7 +3,7 @@
 
 [store]
 # Reports stay beside the build artifacts in the cargo target directory of the workspace.
-dir = "rust/target/nextest"
+dir = "target/nextest"
 
 [profile.default]
 # A hung test fails by name after four periods instead of stalling the run.

@@ -295,7 +295,7 @@ fn repository_bundle() -> Result<PathBuf> {
         .canonicalize()
         .context("Native callback benchmark bundle could not be resolved")?;
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
+        .join("../..")
         .canonicalize()
         .context("Native callback benchmark repository could not be resolved")?;
     require_repository_bundle(&repository, &bundle)?;

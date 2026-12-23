@@ -13,24 +13,24 @@ The [repository-root Cargo workspace](../../Cargo.toml) and lockfile own the too
 ImageControl RS is divided into three packages of its own.
 It builds on three crates that it shares with MS Control RS:
 `plugin-shared-dsp`, `plugin-shared-framework`, and `plugin-shared-ui`.
-The [shared architecture](../shared-rs/ARCHITECTURE.md) describes them,
+The [shared architecture](../plugin-framework/ARCHITECTURE.md) describes them,
 including the instance runtime, the host adapters, the native editor bridge,
 the crossover filters, the analyzer, and the particle renderer.
 This document covers what ImageControl RS adds.
 
-- [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager,
+- [`image-control-dsp`](../image-control-dsp/src/lib.rs) owns the imager,
   its controls and monitoring, the realized band responses,
   particle projection, the position profile, and the analysis worker.
   It depends on neither VST3 nor a graphics or GUI framework.
-- [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the plugin's [description](crates/plugin/src/plugin.rs),
+- [`image-control-plugin-rs`](src/lib.rs) owns the plugin's [description](src/plugin.rs),
   the parameter table with its sound schema, the state document, the exported format symbols, and the Iced editor.
-- [`audiobatch-xtask`](../../rust/crates/xtask/src/bundle/mod.rs) packages VST3 and CLAP of both Rust plugins
+- [`audiobatch-xtask`](../xtask/src/bundle/mod.rs) packages VST3 and CLAP of both Rust plugins
   and orchestrates their macOS AU CMake builds.
   Packaging does not load the plugin or install it.
-- [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
+- [`au/CMakeLists.txt`](../plugin-framework/au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](../plugin-framework/au/src),
   and the isolated native contract hosts of ImageControl RS. MS Control RS builds its component from the same project.
   The component statically links the Rust library and reaches it only through the
-  [versioned callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs), with no separately installed-plugin dependency.
+  [versioned callback table](../plugin-framework/src/au_adapter/mod.rs), with no separately installed-plugin dependency.
 
 The production plugin does not import AudioBatch's application core, playback engine, GUI, or storage.
 The `vst3-host` package is development-only infrastructure for native host tests and examples.
@@ -40,10 +40,10 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 
 ### Parameters and instance
 
-The [instance runtime](../shared-rs/ARCHITECTURE.md#instance-and-admission) owns the parameters, the `SharedState`, the logical geometry,
+The [instance runtime](../plugin-framework/ARCHITECTURE.md#instance-and-admission) owns the parameters, the `SharedState`, the logical geometry,
 and the exclusively admitted `Imager` that every host adapter uses.
-The 36 parameter ids, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
-and the conversions of their kinds in [`parameter.rs`](../shared-rs/crates/framework/src/parameter.rs).
+The 36 parameter ids, defaults, and titles live in [`params.rs`](src/params.rs),
+and the conversions of their kinds in [`parameter.rs`](../plugin-framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
 Gain steps are 0.01 dB, Width steps are 0.01, and Recover/Pan steps are one percentage point.
@@ -55,17 +55,17 @@ Controller callbacks and host restores never borrow mutable DSP history.
 
 ### Background work
 
-Each prepared imager owns the [kernel design worker](../shared-rs/ARCHITECTURE.md#linear-phase-crossover-bank)
+Each prepared imager owns the [kernel design worker](../plugin-framework/ARCHITECTURE.md#linear-phase-crossover-bank)
 of its linear-phase bank.
-Each open editor owns one [analysis worker](crates/dsp/src/worker.rs), which the native close joins.
+Each open editor owns one [analysis worker](../image-control-dsp/src/worker.rs), which the native close joins.
 The analysis worker is the sole consumer of the instance's audio queue.
 Capture enablement and the exclusive consumer claim are separate controls.
 
 ### Editor window
 
-The [native editor lifetime](../shared-rs/ARCHITECTURE.md#native-editor-lifetime) is shared with MS Control RS.
+The [native editor lifetime](../plugin-framework/ARCHITECTURE.md#native-editor-lifetime) is shared with MS Control RS.
 The default editor is 1000 by 764 logical units, bounded by 760 by 600 and 4096 by 4096,
-and the [editor scale](../shared-rs/ARCHITECTURE.md#editor-size-and-scale) multiplies them.
+and the [editor scale](../plugin-framework/ARCHITECTURE.md#editor-size-and-scale) multiplies them.
 
 Native reentrant removal is exercised on macOS and by the Windows VST3 qualification driver.
 Windows CLAP advertises its custom GUI when the editor feature is enabled.
@@ -79,18 +79,21 @@ DSP and state remain independent of a native editor.
 
 ## Audio signal flow
 
-[`Imager`](crates/dsp/src/lib.rs) samples atomic targets at host-block boundaries and processes arbitrary block lengths.
+[`Imager`](../image-control-dsp/src/lib.rs) samples atomic targets at host-block boundaries
+and processes arbitrary block lengths.
 For stereo input, Mid is the channel sum multiplied by one half and Side is the difference multiplied by one half.
-[`MultibandImager`](crates/dsp/src/multiband.rs) splits them into four bands in one of two phase modes:
+[`MultibandImager`](../image-control-dsp/src/multiband.rs) splits them into four bands in one of two phase modes:
 
 - **Linear phase**, the default, adapts the frames to the 256-sample partitions of the shared
-  [linear-phase bank](../shared-rs/ARCHITECTURE.md#linear-phase-crossover-bank).
-- **Minimum phase** runs [`minimum_phase.rs`](crates/dsp/src/minimum_phase.rs) on every sample, which splits Mid, Side,
-  and the quadrature Side with the shared [Linkwitz-Riley crossovers](../shared-rs/ARCHITECTURE.md#minimum-phase-crossovers)
+  [linear-phase bank](../plugin-framework/ARCHITECTURE.md#linear-phase-crossover-bank).
+- **Minimum phase** runs [`minimum_phase.rs`](../image-control-dsp/src/minimum_phase.rs) on every sample,
+  which splits Mid, Side, and the quadrature Side with the shared
+  [Linkwitz-Riley crossovers](../plugin-framework/ARCHITECTURE.md#minimum-phase-crossovers)
   at the slope of the Slope parameter.
 
-Both modes give the bands in the same form, so [`mixer.rs`](crates/dsp/src/mixer.rs) mixes them with the same arithmetic.
-[`controls.rs`](crates/dsp/src/controls.rs) holds the validated controls and their ramps.
+Both modes give the bands in the same form,
+so [`mixer.rs`](../image-control-dsp/src/mixer.rs) mixes them with the same arithmetic.
+[`controls.rs`](../image-control-dsp/src/controls.rs) holds the validated controls and their ramps.
 
 Each band's processing order is source Mid/Side trims, Width and Recover, Solo contribution, then signal-transfer Pan.
 Recover contributes the quadrature-rotated Side multiplied by the source Side trim,
@@ -145,7 +148,7 @@ Optional monitoring must leave PCM bit-identical in both modes, including during
 ### Phase mode changes
 
 A change of Phase, or of Slope in minimum-phase mode,
-goes through the shared [phase switch](../shared-rs/ARCHITECTURE.md#minimum-phase-crossovers),
+goes through the shared [phase switch](../plugin-framework/ARCHITECTURE.md#minimum-phase-crossovers),
 which fades around the change and clears both paths' histories at it.
 The imager reports the latency of the requested mode, and [Latency reports](#latency-reports) describes how hosts learn it.
 While minimum phase plays, the idle linear-phase bank adopts finished kernels every 256 frames,
@@ -153,14 +156,14 @@ so a later switch starts with the newest crossovers.
 
 ### Realized band responses
 
-[`band_response.rs`](crates/dsp/src/band_response.rs) computes the magnitude of each band that the plot draws.
+[`band_response.rs`](../image-control-dsp/src/band_response.rs) computes the magnitude of each band that the plot draws.
 Linear-phase responses are the designed targets smoothed by the main lobe of the kernel window,
 and minimum-phase responses follow from the crossover filters.
 Only the editor and the tests use it.
 
 ## Correlation monitoring
 
-The shared [stereo moments](../shared-rs/ARCHITECTURE.md#ramps-moments-and-denormals)
+The shared [stereo moments](../plugin-framework/ARCHITECTURE.md#ramps-moments-and-denormals)
 give the correlation and the measured width of each band.
 A fifth meter sums the panned bands in the same pass and applies the full-band stage,
 before output gain, Delta, and Mono.
@@ -179,7 +182,7 @@ Measurement is optional and disabled offline, when its row is hidden, and on edi
 The editor expires stale readings using observed publication progress and a UI-side clock,
 with an allowance of at least 250 ms or two prepared maximum host blocks.
 There is no audio-thread clock call.
-The shared [correlation meter](../shared-rs/ARCHITECTURE.md#meters-and-histories)
+The shared [correlation meter](../plugin-framework/ARCHITECTURE.md#meters-and-histories)
 owns the transient trend, extrema, and range field.
 Numeric smoothing is optional and does not change measurement or audio.
 
@@ -187,19 +190,19 @@ Mid and Side peaks of the final output, after Mono, are measured only while an e
 The callback raises them into single-writer atomics, and the editor reads and clears them once per frame.
 The shared peak meters follow the C++ ballistics on the meter range of the project, by default from -48 to +6 dBFS.
 
-[`stereo_history.rs`](crates/plugin/src/stereo_history.rs) records the correlation and width of every band
-and the full band on the UI thread in the shared [history buckets](../shared-rs/ARCHITECTURE.md#meters-and-histories),
+[`stereo_history.rs`](src/stereo_history.rs) records the correlation and width of every band
+and the full band on the UI thread in the shared [history buckets](../plugin-framework/ARCHITECTURE.md#meters-and-histories),
 so a shorter span reselects retained data.
 Unavailable readings leave gaps, hiding every lane clears the history, and nothing is serialized.
-The lanes in [`history_lane.rs`](crates/plugin/src/history_lane.rs) plot the readings that Settings chooses over the chosen span, advancing once per native frame.
-[`full_band_panel.rs`](crates/plugin/src/full_band_panel.rs) lays out the open 260-pixel panel,
+The lanes in [`history_lane.rs`](src/history_lane.rs) plot the readings that Settings chooses over the chosen span, advancing once per native frame.
+[`full_band_panel.rs`](src/full_band_panel.rs) lays out the open 260-pixel panel,
 with the full-band sliders, peak meters, correlation meter, and history lane where the height fits them,
 and the 36-pixel rail that keeps the chevron and live vertical peak meters while it is closed.
 Opening the panel widens only a narrower window, and a host that refuses the resize keeps the rail.
 
 ## Analyzer transport and stream identity
 
-[`monitoring.rs`](crates/dsp/src/monitoring.rs) separates sound controls from analysis configuration,
+[`monitoring.rs`](../image-control-dsp/src/monitoring.rs) separates sound controls from analysis configuration,
 validated display preferences, availability, and lifecycle identities.
 The audio queue holds 32768 copyable stereo frames with source-generation tokens.
 A full queue drops display audio rather than blocking or changing output.
@@ -228,12 +231,12 @@ Analysis deliberately accepts only 8 through 768 kHz.
 An unsupported rate reports analysis unavailable rather than silently exiting its worker or restricting audio.
 The same worker recovers when the rate returns to its supported range.
 
-The worker runs the shared [analyzer](../shared-rs/ARCHITECTURE.md#spatial-analysis) with its six-tier layout.
+The worker runs the shared [analyzer](../plugin-framework/ARCHITECTURE.md#spatial-analysis) with its six-tier layout.
 The analysis windows affect visualization response only, not audio latency.
 
 ## Particle projection and GPU rendering
 
-[`particles.rs`](crates/dsp/src/particles.rs) projects observations without graphics dependencies.
+[`particles.rs`](../image-control-dsp/src/particles.rs) projects observations without graphics dependencies.
 Points below -90 dBFS, before the tilt, are dropped and do not move the reference, so noise never shows.
 Displayed level receives a 3 dB/octave tilt around 1 kHz and maps into a 36 dB range below an adaptive reference.
 The reference attacks immediately and releases at 12 dB per audio second, with a -80 dB floor.
@@ -250,31 +253,33 @@ The palette is brightened partially towards an even Rec. 709 luminance, by a gai
 so the red bass and blue highs keep their hues without looking much fainter.
 Validated midpoint/edge level-difference preferences configure the stereo-position curve.
 
-[`spectrogram.rs`](crates/plugin/src/spectrogram.rs) owns the analysis worker and its waiting particles,
-and implements the `ParticleSource` trait of the shared [particle renderer](../shared-rs/ARCHITECTURE.md#particle-renderer).
+[`spectrogram.rs`](src/spectrogram.rs) owns the analysis worker and its waiting particles,
+and implements the `ParticleSource` trait of the shared
+[particle renderer](../plugin-framework/ARCHITECTURE.md#particle-renderer).
 The surrounding Iced controls and plot overlays use the same GPU renderer.
 
 ### Position profile
 
-[`position_profile.rs`](crates/dsp/src/position_profile.rs)
+[`position_profile.rs`](../image-control-dsp/src/position_profile.rs)
 averages the analyzed energy over stereo position in 128 bins, with the Persistence setting as its time constant.
 Every tier averages its own frames, and the sum of the tiers is published after each worker pass.
 Points below -90 dBFS do not count, as in the particle projection.
 The profile covers a 36 dB range below its own peak and follows the generation of the stream.
 It is off by default, and nothing is averaged while it is off.
-[`position_profile.rs`](crates/plugin/src/position_profile.rs) of the plugin draws it in a strip beside the plot,
+[`position_profile.rs`](src/position_profile.rs) of the plugin draws it in a strip beside the plot,
 which fades out when audio stops arriving, and rebuilds its curve only when the shape changes.
 
 ## State and editor preferences
 
-[`state.rs`](crates/plugin/src/state.rs) validates and serializes one detached JSON document,
-which the [host adapters transport](../shared-rs/ARCHITECTURE.md#sounds-state-and-presets).
+[`state.rs`](src/state.rs) validates and serializes one detached JSON document,
+which the [host adapters transport](../plugin-framework/ARCHITECTURE.md#sounds-state-and-presets).
 It holds these fields, and unknown fields are rejected:
 
 - The version and the normalized sound parameters.
 - The analysis tap, Pre or Post.
-- [`DisplayPreferences`](crates/dsp/src/monitoring.rs) of the spectrogram, correlation smoothing, history, and frame rate.
-- [`LayoutPreferences`](crates/plugin/src/editor_preferences.rs),
+- [`DisplayPreferences`](../image-control-dsp/src/monitoring.rs) of the spectrogram,
+  correlation smoothing, history, and frame rate.
+- [`LayoutPreferences`](src/editor_preferences.rs),
   which hold the band links, the shown panels and strips,
   compact bands, the band height, the hidden, stopped, or maximized spectrogram, and the meter range.
 - The logical window size and the editor scale.
@@ -308,23 +313,23 @@ The theme is not part of a project. Every editor shares it through the shared pr
 
 ## Editor
 
-[`editor.rs`](crates/plugin/src/editor.rs) holds the Iced program and implements `EditorProgram`.
+[`editor.rs`](src/editor.rs) holds the Iced program and implements `EditorProgram`.
 Its parts are split by topic:
 
-- [`editor_commands.rs`](crates/plugin/src/editor_commands.rs) carries out the messages of the editor,
-  and [`editor_rules.rs`](crates/plugin/src/editor_rules.rs) holds the linked trims and the crossover order,
+- [`editor_commands.rs`](src/editor_commands.rs) carries out the messages of the editor,
+  and [`editor_rules.rs`](src/editor_rules.rs) holds the linked trims and the crossover order,
   which uses the same ordering helper as audio processing.
-- [`editor_view.rs`](crates/plugin/src/editor_view.rs), [`editor_controls.rs`](crates/plugin/src/editor_controls.rs),
-  and [`full_band_panel.rs`](crates/plugin/src/full_band_panel.rs) compose the controls,
-  at the positions of [`layout.rs`](crates/plugin/src/layout.rs).
-- [`editor_choices.rs`](crates/plugin/src/editor_choices.rs) describes every setting once, for Settings and the menus.
-- [`editor_menus.rs`](crates/plugin/src/editor_menus.rs) builds the context menus.
-- [`editor_refresh.rs`](crates/plugin/src/editor_refresh.rs) observes external changes at most 60 times per second
+- [`editor_view.rs`](src/editor_view.rs), [`editor_controls.rs`](src/editor_controls.rs),
+  and [`full_band_panel.rs`](src/full_band_panel.rs) compose the controls,
+  at the positions of [`layout.rs`](src/layout.rs).
+- [`editor_choices.rs`](src/editor_choices.rs) describes every setting once, for Settings and the menus.
+- [`editor_menus.rs`](src/editor_menus.rs) builds the context menus.
+- [`editor_refresh.rs`](src/editor_refresh.rs) observes external changes at most 60 times per second
   and emits only changed values, active preset or gesture work, and diagnostics.
 - The `plot_*.rs` files own the plot's geometry, input, guides, and band responses.
 
 Local history, exact value entry, A/B, presets, themes,
-and the keys follow the shared [editor parts](../shared-rs/ARCHITECTURE.md#editor-parts).
+and the keys follow the shared [editor parts](../plugin-framework/ARCHITECTURE.md#editor-parts).
 
 ### Layout
 
@@ -339,13 +344,13 @@ while one is open.
 
 ### Plot
 
-[`plot_layout.rs`](crates/plugin/src/plot_layout.rs) places the spectrogram, its guides, the pointer mapping,
+[`plot_layout.rs`](src/plot_layout.rs) places the spectrogram, its guides, the pointer mapping,
 and the position profile, which takes 48 units at the right.
 Maximizing the plot uses a two-unit panel inset with inside-axis labels,
 without changing control visibility or window dimensions.
-[`plot_overlay.rs`](crates/plugin/src/plot_overlay.rs) draws antialiased vector guides and the under-curve fills.
+[`plot_overlay.rs`](src/plot_overlay.rs) draws antialiased vector guides and the under-curve fills.
 The curves are the [realized band responses](#realized-band-responses) of the current phase mode, slope, and crossovers.
-[`plot_responses.rs`](crates/plugin/src/plot_responses.rs) caches them by those settings,
+[`plot_responses.rs`](src/plot_responses.rs) caches them by those settings,
 with tessellation retained for hover choices.
 Plot interaction supports individual crossovers, proportional whole-band movement, modifier gain drags and wheel edits,
 with linked source trims and fine adjustment.
@@ -366,7 +371,7 @@ These input contracts do not establish native accessibility qualification.
 
 ### Context menus
 
-The shared [context menus](../shared-rs/ARCHITECTURE.md#context-menus) open on sliders,
+The shared [context menus](../plugin-framework/ARCHITECTURE.md#context-menus) open on sliders,
 buttons, the spectrogram, the correlation meters,
 the history lanes, the full-band panel, the peak meters, the toolbar, and the editor's background.
 Every row sends the message of the control that it stands for.
@@ -418,8 +423,8 @@ and one bounded DSP case, not full native FIR or GPU execution.
 including cold automation, reset, concurrent state restore, and two-editor lifecycle with live monitoring.
 On macOS, the lifecycle case also clicks the Pre and Post header buttons through AppKit,
 except under `CI`, where the desktop session makes fixed-position synthetic clicks unreliable.
-`./rtsan.sh --plugin ms-control` checks the marked [callback tests](../ms-control-rs/crates/plugin/tests/realtime.rs)
-of MS Control RS instead, which run in process.
+`./rtsan.sh --plugin ms-control` checks the marked [callback tests](../ms-control/tests/realtime.rs) of MS Control RS
+instead, which run in process.
 The license audit checks the resolved dependency graph of both plugins with cargo-deny.
 Build-tree pluginval and clap-validator checks validate the exact packaged VST3 and CLAP.
 Windows package and parity checks do not establish broad native GUI or playback qualification.
@@ -439,9 +444,9 @@ The [evaluation](docs/rust-evaluation.md) summarizes the current stack, platform
 
 ### Saved format contracts
 
-The `fuzzing` feature exports the shared [fuzz contracts](../shared-rs/ARCHITECTURE.md#fuzz-contracts) for this plugin's state and presets.
-[`fuzz_contracts.rs`](crates/plugin/tests/fuzz_contracts.rs) runs them on every platform
-over the committed documents of each version in [`tests/documents`](crates/plugin/tests/documents),
+The `fuzzing` feature exports the shared [fuzz contracts](../plugin-framework/ARCHITECTURE.md#fuzz-contracts) for this plugin's state and presets.
+[`fuzz_contracts.rs`](tests/fuzz_contracts.rs) runs them on every platform
+over the committed documents of each version in [`tests/documents`](tests/documents),
 the malformed seeds of the fuzz corpus, and mutations of both.
 The `image_control_documents` target of [`rust/fuzz.sh`](../../rust/fuzz.sh) fuzzes the same contracts with libFuzzer.
 
@@ -454,22 +459,22 @@ It needs a GPU, and `EDITOR_SNAPSHOTS` names a directory outside the repository,
 EDITOR_SNAPSHOTS=<directory> cargo test -p image-control-plugin-rs --lib editor::snapshots -- --ignored
 ```
 
-Add a scene to [`editor_snapshots.rs`](crates/plugin/src/editor_snapshots.rs) when a new layout needs a picture.
+Add a scene to [`editor_snapshots.rs`](src/editor_snapshots.rs) when a new layout needs a picture.
 
 ### Latency reports
 
-The shared [latency reports](../shared-rs/ARCHITECTURE.md#latency-reports) and
-[host parameter menus](../shared-rs/ARCHITECTURE.md#host-parameter-menus) apply unchanged.
+The shared [latency reports](../plugin-framework/ARCHITECTURE.md#latency-reports) and
+[host parameter menus](../plugin-framework/ARCHITECTURE.md#host-parameter-menus) apply unchanged.
 A preparation returns the linear-phase lengths, which apply while the Phase parameter is Linear.
 Minimum phase has neither a latency nor a tail, so a change of Phase makes every format report its latency again.
 
 ### Native AU component
 
-The macOS AU of both Rust plugins is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),
+The macOS AU of both Rust plugins is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](../plugin-framework/au/src/ImageControlAU.mm),
 built on Apple's [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) 1.4.0.
 The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
 Parameters, state, processing, and the editor stay in Rust
-behind the [callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs).
+behind the [callback table](../plugin-framework/src/au_adapter/mod.rs).
 The table's first words carry a magic number, a version, and its size, and the component checks them before creating an instance.
 `IMAGE_CONTROL_AU_PRODUCT` selects the plugin, with its identity, table function, and state key.
 The AU identity `aufx / Egir / Esgr` is distinct from C++ `aufx / Egic / Esgr`,
@@ -493,8 +498,9 @@ and the bundle exports only its factory.
   Editor gestures and values reach the host through `AUEventListenerNotify` and `AUParameterSet` on the main thread.
   A grip resize sets the container's frame, which hosts follow.
 
-[`au/tests/audit_upstream.py`](au/tests/audit_upstream.py) checks the pinned SDK paths that these overrides rely on.
-[`au/tests/AUHost.mm`](au/tests/AUHost.mm) loads the exact build-tree component of ImageControl RS
+[`au/tests/audit_upstream.py`](../plugin-framework/au/tests/audit_upstream.py)
+checks the pinned SDK paths that these overrides rely on.
+[`au/tests/AUHost.mm`](../plugin-framework/au/tests/AUHost.mm) loads the exact build-tree component of ImageControl RS
 and checks metadata, neutral output,
 state before initialization, rejected states, offline determinism, contention, slice limits, scheduled bursts,
 and editor lifetime.

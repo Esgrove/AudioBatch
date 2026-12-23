@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// Returns an error for a relative path, a path or build root that cannot be canonicalized,
 /// and an artifact outside both the repository and the explicit build root.
 pub fn checked_artifact(path: &Path) -> io::Result<PathBuf> {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = std::env::var_os("CARGO_TARGET_DIR").filter(|value| !value.is_empty());
     checked_artifact_in(path, &repository, target.as_deref().map(Path::new))
 }

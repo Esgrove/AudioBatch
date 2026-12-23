@@ -1,6 +1,6 @@
 # AudioBatchRs
 
-The Rust version of AudioBatch, developed next to the C++ application in `../cpp`.
+The Rust version of AudioBatch, developed next to the C++ application in `cpp/`.
 It analyzes audio files for sample peak, true peak, and integrated loudness (EBU R128),
 caches the results in SQLite, and lists them in a CLI and a GUI with a waveform overview and playback.
 Both also normalize files to a sample peak or loudness target, written as AIFF with their tags carried over.
@@ -71,7 +71,7 @@ Analysis and normalization support multichannel audio, while playback and plugin
 - `crates/cli`: the `audiobatch-rs` command line tool
 - `crates/gui`: the AudioBatchRs app, built on gpui-kit
 - `crates/build-info`: compile-time version and build metadata for the CLI and GUI
-- `crates/test-fixtures`: locates the shared test fixtures in `../fixtures`
+- `crates/test-fixtures`: locates the shared test fixtures in `fixtures`
 - `serato-tags`: the Serato GEOB tag parsers of the `cli-tools-serato` crate, pinned by git revision from
   [cli-tools](https://github.com/Esgrove/cli-tools)
 
@@ -88,19 +88,19 @@ and November 1, 2026 Windows measurements, benchmark settings, and validation li
 
 ## Build
 
-Run the commands from this directory.
+Run the commands from the repository root.
 The required Rust toolchain is declared by `rust-version` in the [root workspace](../Cargo.toml).
-Cargo commands work from the repository root or this directory, with artifacts under `rust/target`.
-Shared dependencies live in the root manifest, while ImageControl-only dependencies stay in its crate manifests.
-Its own VST3/Iced adapter lives in `plugins/image-control-rs/crates/plugin`, independently of this application's GPUI GUI.
+Cargo writes its artifacts to `target/`.
+Shared dependencies live in the root manifest, while plugin-only dependencies stay in the crate manifests of the plugins.
+Its own VST3/Iced adapter lives in `crates/image-control`, independently of this application's GPUI GUI.
 
 ```shell
 cargo xtask build --scope rust
-./install.sh
+./rust/install.sh
 ```
 
 The build command builds the release binaries by default
-and copies `audiobatch-rs` and `AudioBatchRs` into this directory.
+and copies `audiobatch-rs` and `AudioBatchRs` into `rust/`.
 Add `--debug` or `-D` to build and copy the debug binaries instead.
 On macOS, the GUI is packaged as `AudioBatchRs.app` with the bundle id `com.esgrove.audiobatch-rs`.
 `install.sh` installs the CLI with `cargo install` into the Cargo bin directory,
@@ -113,7 +113,7 @@ but leave Cargo artifacts untouched because the option only cleans the C++ CMake
 
 K-weighting coefficient calculations, the filter recurrence,
 and true-peak interpolation coefficient calculation include adaptations from ebur128 0.1.11.
-Its complete copyright and MIT license notice is in [`crates/core/licenses/ebur128.txt`](crates/core/licenses/ebur128.txt).
+Its complete copyright and MIT license notice is in [`crates/core/licenses/ebur128.txt`](core/licenses/ebur128.txt).
 With [cargo-about](https://github.com/EmbarkStudios/cargo-about) and jq installed,
 `THIRD-PARTY-NOTICES.txt` adds the licenses of every compiled crate, the bundled SQLite, and the Roboto fonts.
 `package-macos.sh` requires both tools, installed as described in [Required Tools](#required-tools).
@@ -139,7 +139,7 @@ On Windows, `crates/gui/build.rs` embeds `icon_win.ico` and the version informat
 The `.ico` file is generated from `icon_win.png` with ImageMagick:
 
 ```shell
-magick ../assets/icon_win.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 ../assets/icon_win.ico
+magick assets/icon_win.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 assets/icon_win.ico
 ```
 
 The root [`.cargo/config.toml`](../.cargo/config.toml) compiles for the native CPU,
@@ -163,21 +163,21 @@ An invalid identity fails the build.
 The signature uses the hardened runtime,
 and the shared [`macos.entitlements`](../assets/macos.entitlements) relaxes library validation
 and unsigned executable memory so third-party plugins load in-process.
-Pass `--notarize` to `install.sh` or `./package-macos.sh` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
+Pass `--notarize` to `install.sh` or `./rust/package-macos.sh` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
 `INSTALLER_SIGN_IDENTITY`, and `APPLE_NOTARY_PROFILE` configured to notarize and staple with Apple's notary service.
 Local `install.sh --notarize` covers the GUI bundle only and rejects `--cli-only`.
 Distributed CLIs are signed before packaging and covered by notarization of the final `.pkg`.
-`./package-macos.sh` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
-installer in `../dist/macos/AudioBatchRs-<version>.pkg` with customizable Application
+`./rust/package-macos.sh` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
+installer in `dist/macos/AudioBatchRs-<version>.pkg` with customizable Application
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 
 ```shell
-codesign --verify --deep --strict --verbose=2 AudioBatchRs.app
+codesign --verify --deep --strict --verbose=2 rust/AudioBatchRs.app
 ```
 
 ### Windows installer
 
-`./package-windows.sh` builds `../dist/windows/AudioBatchRs-<version>-x64-setup.exe` with Inno Setup 7.
+`./rust/package-windows.sh` builds `dist/windows/AudioBatchRs-<version>-x64-setup.exe` with Inno Setup 7.
 It builds the `dist` profile for `x86_64-pc-windows-msvc` with `target-cpu=x86-64-v3` and `+crt-static`,
 and fails if either binary still imports the Visual C++ runtime DLLs.
 The installer offers Application and Command-Line Tool components.
@@ -186,7 +186,7 @@ For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatchRs` instea
 and puts the CLI in `%USERPROFILE%\.local\bin`, where `install.sh` puts it, when PATH already lists that folder.
 An optional task installs the PowerShell and Git Bash completions,
 and the uninstaller keeps the settings and the shared analysis database.
-See `./package-windows.sh --help` for the options and the signing variables.
+See `./rust/package-windows.sh --help` for the options and the signing variables.
 
 ## Shell Completions
 
@@ -198,7 +198,7 @@ See `./package-windows.sh --help` for the options and the signing variables.
 
 ```shell
 # Install the completions for the shells of this platform
-./completions.sh
+./rust/completions.sh
 
 # Print the completion script to stdout
 audiobatch-rs completion zsh
@@ -342,7 +342,7 @@ Drag selected rows out to other applications, such as Finder, Explorer, or a DAW
 
 ### Spectrogram benchmarks
 
-Run `cargo bench -p audiobatch-core --bench spectrogram` from this directory.
+Run `cargo bench -p audiobatch-core --bench spectrogram`.
 The Criterion suite separates FFT setup, streaming pushes, finalization, bounded long-file merging,
 serialization, selected-cache access, and combined artifact-only backfill.
 Use `-- --save-baseline <name>` and `-- --baseline <name>` for repeatable local comparisons.
@@ -491,7 +491,7 @@ and `AUDIOBATCH_GUI_SNAPSHOT_ACTIONS` lists actions to dispatch first.
 ```shell
 cargo build --release -p audiobatch-gui --features snapshot
 AUDIOBATCH_GUI_SNAPSHOT=target/gui.png AUDIOBATCH_GUI_SNAPSHOT_ACTIONS=audiobatch::ToggleLoudnessGraph \
-    ./target/release/AudioBatchRs --autoplay ../fixtures
+    ./target/release/AudioBatchRs --autoplay fixtures
 ```
 
 ## Test
@@ -531,23 +531,24 @@ For these platform cases this writes only differing overrides, preserves the sha
 and removes an override when its output becomes identical to the shared snapshot.
 Both debug and release tests must pass without `UPDATE_GOLDEN`.
 
-The plugin tests also load `AudioBatch Test MS`, the JUCE VST3 in `../test-plugin/` that the C++ tests use,
-and check its output against the expected files in `../fixtures/plugin_expected/`.
+The plugin tests also load `AudioBatch Test MS`, the JUCE VST3 in `test-plugin/` that the C++ tests use,
+and check its output against the expected files in `fixtures/plugin_expected/`.
 Build it once with CMake and the JUCE submodule:
 
 ```shell
-git submodule update --init ../cpp/JUCE
+git submodule update --init cpp/JUCE
 cargo xtask build-test-plugin
 ```
 
-The tests find the bundle in `../test-plugin/cmake-build-release`, or at the path in `AUDIOBATCH_TEST_VST3`.
+The tests find the bundle in `test-plugin/cmake-build-release`, or at the path in `AUDIOBATCH_TEST_VST3`.
 Without it they are skipped, except when the `CI` variable is set, where they fail.
 Normalization golden corpus tests skip missing Git LFS audio locally,
 unless `AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES=1` requires the complete corpus.
 Cross-language cache checks need `AUDIOBATCH_CPP_TESTS` to name the built C++ test executable, otherwise they skip.
 See [Testing](AGENTS.md#testing) for the prerequisite and coverage details.
 
-`scripts/parity.sh` runs both CLIs on the same files, compares their JSON measurements, and reports their wall times.
+`rust/scripts/parity.sh` runs both CLIs on the same files,
+compares their JSON measurements, and reports their wall times.
 Build a C++ release CLI first, then pass `--release` for meaningful timing comparisons.
 With `--normalize`, each CLI works on its own temporary copies and permanently deletes replaced copies with `--delete`.
 Original fixtures remain untouched.
@@ -556,20 +557,20 @@ Lossless samples must match exactly in peak mode and within one PCM step in loud
 Lossy output samples use a -72 dBFS difference tolerance for decoder differences.
 The Python helpers run through [uv](https://docs.astral.sh/uv/), which installs their packages.
 
-`../fixtures/normalization` is the collection made for this,
+`fixtures/normalization` is the collection made for this,
 with every supported format, sample rate, and bit depth, a wide range of tags, and edge cases.
 It is stored with Git LFS, so run `git lfs install` and `git lfs pull` first.
 
 ```shell
-./scripts/parity.sh --release ../fixtures
-./scripts/parity.sh --release --normalize ../fixtures/normalization
-./scripts/parity.sh --release --normalize --lufs -14 ../fixtures/normalization
+./rust/scripts/parity.sh --release fixtures
+./rust/scripts/parity.sh --release --normalize fixtures/normalization
+./rust/scripts/parity.sh --release --normalize --lufs -14 fixtures/normalization
 ```
 
 For repeated timing comparisons with isolated inputs, warmups, and JSON and Markdown exports:
 
 ```shell
-./scripts/cli_benchmark.sh --corpus ../fixtures/normalization
+./rust/scripts/cli_benchmark.sh --corpus fixtures/normalization
 ```
 
 See [Analysis performance](../docs/performance.md) for measured results and benchmark settings.
@@ -577,8 +578,8 @@ See [Analysis performance](../docs/performance.md) for measured results and benc
 For offline VST3 processing without decoding or file writes in the timed region:
 
 ```shell
-./scripts/vst3_benchmark.sh
-./scripts/vst3_benchmark.sh --iterations 10 --repeat 20 --no-build
+./rust/scripts/vst3_benchmark.sh
+./rust/scripts/vst3_benchmark.sh --iterations 10 --repeat 20 --no-build
 ```
 
 The runner builds the Release C++ test executable and the Rust `vst3_benchmark` example,
@@ -604,19 +605,19 @@ It also builds and runs the executable CLI contracts with the same instrumentati
 
 ```shell
 # Print the coverage summary
-./coverage.sh
+./rust/coverage.sh
 
 # Also write the HTML report and open it in the browser
-./coverage.sh --open
+./rust/coverage.sh --open
 
 # Also write an LCOV report for editors and coverage services
-./coverage.sh --lcov
+./rust/coverage.sh --lcov
 
 # Remove the previous coverage data first
-./coverage.sh --clean
+./rust/coverage.sh --clean
 
 # Write LCOV, HTML, and the summary again without rebuilding or running tests
-./coverage.sh --report-only
+./rust/coverage.sh --report-only
 ```
 
 The HTML report is generated in `target/llvm-cov/html/` and the LCOV report in `target/llvm-cov/lcov.info`.
@@ -643,8 +644,8 @@ It does not exercise the native Core Audio AAC bridge, which needs native valida
 
 ```shell
 # Install the nightly toolchain with Miri, then run the tests under it
-./miri.sh --install
-./miri.sh
+./rust/miri.sh --install
+./rust/miri.sh
 ```
 
 Tests that need native bundles, the file system, SQLite, or audio devices, or that take minutes under Miri,
@@ -655,13 +656,15 @@ The Miri step in CI runs the same script on the shared macOS verification runner
 
 ## RealtimeSanitizer
 
-`./rtsan.sh` checks hardware-free playback and preview processing on macOS with nightly Rust and matching Homebrew LLVM.
+`./rust/rtsan.sh` checks hardware-free playback
+and preview processing on macOS with nightly Rust and matching Homebrew LLVM.
 It uses native compiler annotations, a startup-linked runtime,
 and isolated `target/rtsan/` build and diagnostic storage.
 The ordinary stable toolchain and Windows builds do not enable this instrumentation.
-`./rtsan.sh --skip-native` requires clean first-party audio data callbacks, including admission and guard destruction.
+`./rust/rtsan.sh --skip-native` requires clean first-party audio data callbacks,
+including admission and guard destruction.
 It includes deterministic in-process CLAP cold automation, reset, and retirement, not arbitrary CLAP plugin validation.
-Use `./rtsan.sh --diagnostic` to verify native-plugin and owned stream-error disposal blockers alongside clean cases.
+Use `./rust/rtsan.sh --diagnostic` to verify native-plugin and owned stream-error disposal blockers alongside clean cases.
 Native callback captures are pinned until backend disposal, and renderer resources retire on the owning thread.
 A `BLOCKED` result is not a clean real-time callback.
 Unexpected findings, missing bundles, and detector failures fail the run.
@@ -695,7 +698,7 @@ in its own workspace because the targets build only on nightly.
 The library crates expose the private readers that some targets need in a hidden `fuzz_support` module,
 which only the `fuzzing` feature of the fuzz crate builds.
 The seeds of each target are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
-or in `../cpp/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
+or in `cpp/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
 `fuzz.sh` takes the options of `cpp/fuzz.sh` plus `--targets all|parsers|decoder`,
 where `parsers` is every target except `decode_audio`.
 New inputs go to `fuzz/scratch/` and crashing inputs to `fuzz/artifacts/`, so the committed corpus never changes.
@@ -705,14 +708,14 @@ and a reduced ASan quarantine keeps the sanitizer's own memory under that limit.
 
 ```shell
 # Build the targets, replay the corpus, and fuzz each target for 60 seconds
-./fuzz.sh
+./rust/fuzz.sh
 
 # Only replay the corpus, or fuzz only the targets other than the decoder
-./fuzz.sh --replay
-./fuzz.sh --fuzz --targets parsers --seconds 300
+./rust/fuzz.sh --replay
+./rust/fuzz.sh --fuzz --targets parsers --seconds 300
 
 # Fuzz with four jobs per target into a persistent corpus, merging only the inputs that add coverage
-./fuzz.sh --fuzz --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
+./rust/fuzz.sh --fuzz --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 ```
 
 Add an input that found a bug to the corpus of its target, so the replay keeps checking it.
@@ -744,11 +747,11 @@ Such equivalent mutants are excluded in the configuration with the reason beside
 
 ```shell
 # List the selected mutants, or only those in code changed since main
-./mutants.sh --list
-./mutants.sh --list --in-diff main
+./rust/mutants.sh --list
+./rust/mutants.sh --list --in-diff main
 
 # Test the mutants of one package with four copies of the repository
-./mutants.sh --package audiobatch-core --jobs 4
+./rust/mutants.sh --package audiobatch-core --jobs 4
 ```
 
 Each property test runs 16 cases per mutant unless `--proptest-cases` says otherwise.

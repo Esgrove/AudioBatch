@@ -8,7 +8,7 @@ Fit the gain-adjusted limiter loudness model from full-file release-render measu
 The 24 observations come from four music files rendered through one saved FabFilter Pro-L 2 preset, named L2,
 with a -0.3 dB output ceiling, at six input gains from 0 to +6 dB.
 They are numerical measurements only, with no audio or proprietary plugin state.
-`rust/crates/plugins/examples/limiter_probe.rs` produced them,
+`crates/plugins/examples/limiter_probe.rs` produced them,
 and its `source_lufs`, `hard_clip_lufs`, and `limiter_lufs` CSV columns fill `TRACKS`.
 
 The content-aware model starts from the hard-clipped loudness at 0 dBFS,
@@ -18,7 +18,7 @@ applies the ceiling offset, and subtracts extra attenuation that grows with the 
 
 Both applications use its fitted `scale` and `exponent` for integrated loudness between 0 and +6 dB of gain,
 as `LIMITER_LOSS_SCALE` and `LIMITER_LOSS_EXPONENT` in `cpp/src/analysis/AudioAnalysis.cpp`
-and `rust/crates/core/src/gain_loudness.rs`.
+and `crates/core/src/gain_loudness.rs`.
 Validation holds out complete tracks, never random gain points from the same track.
 Run through uv, optionally passing --output to save coefficients and validation data.
 The fit is a preset-specific research model, not a universal limiter contract.

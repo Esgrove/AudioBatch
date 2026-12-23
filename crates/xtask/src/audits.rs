@@ -49,8 +49,8 @@ pub fn plugins(session: &Session<'_>, _options: Options) -> Result<()> {
         session.run(
             &CommandSpec::new("cargo", &session.project.root)
                 .args(["deny", "--manifest-path"])
-                .arg(format!("plugins/{plugin}-rs/crates/plugin/Cargo.toml"))
-                .args(["--config", "plugins/image-control-rs/deny.toml", "check", "licenses"]),
+                .arg(format!("crates/{plugin}/Cargo.toml"))
+                .args(["--config", "crates/image-control/deny.toml", "check", "licenses"]),
         )?;
     }
     Ok(())

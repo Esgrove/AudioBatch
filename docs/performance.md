@@ -276,7 +276,7 @@ and must not be reported as cache or application process memory.
 
 ### Shared-Cache Reproduction
 
-Run from `rust/` and use the executable path printed by the build, its hash can change.
+Run from the repository root and use the executable path printed by the build, its hash can change.
 Build the C++ test helper separately before the interoperability command.
 All cache databases and copied inputs are temporary, neither application's user cache is opened.
 Avoid overlapping validation jobs when collecting comparable timing results.
@@ -290,7 +290,7 @@ bench=./target/release/deps/misc-9423a221e819b0f6
 env -u AUDIOBATCH_CPP_TESTS /usr/bin/time -l "$bench" --bench cache/shared \
   --sample-size 10 --measurement-time 0.5 --warm-up-time 0.5 --noplot
 # Runs the real Rust-to-C++ reader before the Rust benchmarks.
-AUDIOBATCH_CPP_TESTS="$PWD/../cpp/cmake-build-mac-debug/AudioBatchTests_artefacts/Debug/AudioBatchTests" \
+AUDIOBATCH_CPP_TESTS="$PWD/cpp/cmake-build-mac-debug/AudioBatchTests_artefacts/Debug/AudioBatchTests" \
   "$bench" --bench cache/shared --sample-size 10 --measurement-time 0.5 --warm-up-time 0.5 --noplot
 ```
 
@@ -314,10 +314,10 @@ On Windows, use `windows-release` instead of `macos-release` and run shell scrip
 Download the normalization collection with Git LFS before measuring it.
 Optionally generate the larger corpus from the repository root with `uv run fixtures/benchmark/generate.py`,
 which requires ffmpeg and uv.
-Then run from `rust/`:
+Then run:
 
 ```shell
-./scripts/cli_benchmark.sh --corpus ../fixtures/normalization --jobs 14 --runs 3 --warmup 1
+./rust/scripts/cli_benchmark.sh --corpus fixtures/normalization --jobs 14 --runs 3 --warmup 1
 ```
 
 Use the measured machine's worker count, such as 32 for the historical Windows comparison.
@@ -327,17 +327,17 @@ The runner builds the Rust Release CLI unless `--no-build` is supplied.
 and an unrecognized custom build path also requires `AUDIOBATCH_CPP_BUILD_TYPE=Release`.
 Fresh temporary input copies and correctness checks are outside timing.
 Raw hyperfine JSON, combined statistics, Markdown, CLI logs,
-and machine/build metadata remain in a unique `rust/target/cli-benchmark/` run directory.
+and machine/build metadata remain in a unique `target/cli-benchmark/` run directory.
 HOME, CFFIXED_USER_HOME, and XDG configuration directories are isolated only on a best-effort basis.
 Native platform APIs may still use real user storage, which the runner never removes.
 Do not treat these environment overrides as guaranteed application-storage isolation.
 
 ### In-Memory VST3 Comparison
 
-With CMake, Cargo, uv, the C++ toolchain, and the JUCE submodule available, run from `rust/`:
+With CMake, Cargo, uv, the C++ toolchain, and the JUCE submodule available, run from the repository root:
 
 ```shell
-./scripts/vst3_benchmark.sh --iterations 30 --repeat 100
+./rust/scripts/vst3_benchmark.sh --iterations 30 --repeat 100
 ```
 
 This builds the Release C++ test executable and Rust example and uses the same real test-plugin bundle in both hosts.
@@ -345,7 +345,7 @@ This builds the Release C++ test executable and Rust example and uses the same r
 Specify both options explicitly to match the historical workload rather than relying on script defaults.
 Use `--no-build` only with existing Release executables and bundle.
 `--cpp` and `--bundle` override their paths.
-The runner retains reports, comparisons, and planar sample exports in `rust/target/vst3-benchmark/`.
+The runner retains reports, comparisons, and planar sample exports in `target/vst3-benchmark/`.
 It checks independent float arithmetic and final 16-bit PCM outside timing, failing on missing bundles or differences.
 
 ### Playback Callback Comparison
@@ -379,9 +379,9 @@ RTSan is a separate safety gate, not performance evidence or a guarantee for arb
 
 The first-party callback-admission comparison on Apple Silicon used frozen mutex baseline executables
 and alternating Release candidate runs, with the JUCE revision unchanged.
-Reports remain in `cpp/cmake-build-mac-release/callback-evidence/` and `rust/target/callback-evidence/`.
+Reports remain in `cpp/cmake-build-mac-release/callback-evidence/` and `target/callback-evidence/`.
 The baseline binaries and initial captures remain in `cpp/cmake-build-mac-callback-baseline/`
-and `rust/target/callback-baseline/`.
+and `target/callback-baseline/`.
 All paired audio-work, frame-count, silence, and checksum checks matched.
 Thirteen C++ latency/paced comparisons were inconclusive, with no detected timing regression.
 Three initially flagged Rust workloads were repeated with 32 pairs and were inconclusive on repetition.
@@ -407,7 +407,7 @@ Native Windows execution and performance remain unverified by the macOS metadata
 
 Generate file inputs first as above, otherwise the file cases skip missing audio.
 In-memory cases still run.
-From `rust/`, run the component suites or save and compare a named baseline:
+Run the component suites or save and compare a named baseline:
 
 ```shell
 cargo bench -p audiobatch-core
@@ -416,16 +416,16 @@ cargo bench -p audiobatch-core --bench analysis -- --baseline before
 ```
 
 The `analysis`, `decode`, `normalize`, `waveform`, `spectrogram`, and `misc`
-targets retain Criterion results under `rust/target/criterion/`.
+targets retain Criterion results under `target/criterion/`.
 Use the shared-cache procedure above for its optional C++ helper and process-only memory measurement.
-Install samply with `cargo install --locked samply`, then capture from `rust/`:
+Install samply with `cargo install --locked samply`, then capture from the repository root:
 
 ```shell
 cargo build --profile profiling --bin audiobatch-rs
-samply record --save-only -o target/profile.json.gz -- ./target/profiling/audiobatch-rs --refresh --jobs 1 ../fixtures/benchmark/output/music_stereo_44100_16.wav
+samply record --save-only -o target/profile.json.gz -- ./target/profiling/audiobatch-rs --refresh --jobs 1 fixtures/benchmark/output/music_stereo_44100_16.wav
 ```
 
-The compressed profile is `rust/target/profile.json.gz`.
+The compressed profile is `target/profile.json.gz`.
 For C++, point samply at the already-built Release CLI instead.
 Sampling is separate from benchmark timing and requires the platform's profiling permissions.
 
@@ -535,14 +535,14 @@ cargo build --release -p image-control-plugin-rs --features render-benchmark \
   --lib --example render_benchmark --example editor_benchmark
 cargo xtask bundle image-control --release --no-build --format vst3
 cpp="$PWD/plugins/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
-rust="$PWD/rust/target/release/examples/render_benchmark"
+rust="$PWD/target/release/examples/render_benchmark"
 evidence="$PWD/plugins/image-control-rs/target"
 uv run --script plugins/image-control/benchmarks/render_benchmark.py \
   --cpp "$cpp" --rust "$rust" --no-build --artifacts "$evidence/render-new" \
   --runs 3 --frames 240 --warmup 32 --size 1280x720 --size 2560x1440 \
   --scale 1 --mode particles --mode solid --particles 4096 --particles 16384
-rust/target/release/examples/editor_benchmark \
-  --bundle "$PWD/rust/target/bundled/ImageControl RS.vst3" \
+target/release/examples/editor_benchmark \
+  --bundle "$PWD/target/bundled/ImageControl RS.vst3" \
   --seconds 6 --warmup 2 --width 1000 --height 764 --case default \
   --report "$evidence/editor-rust-new.json"
 uv run --script plugins/image-control/benchmarks/render_compare.py \

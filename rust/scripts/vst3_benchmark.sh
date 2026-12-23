@@ -87,7 +87,7 @@ run_vst3_benchmark() {
     fi
     CPP=${CPP:-"$BUILD_DIR/AudioBatchTests_artefacts/Release/$(executable_name AudioBatchTests)"}
     BUNDLE=${BUNDLE:-"$BUILD_DIR/test-plugin/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3"}
-    RUST="$DIR/target/release/examples/$(executable_name vst3_benchmark)"
+    RUST="$REPO_ROOT/target/release/examples/$(executable_name vst3_benchmark)"
     if [ ! -x "$CPP" ] || [ ! -x "$RUST" ] || [ ! -d "$BUNDLE" ]; then
         print_error_and_exit "Missing C++/Rust benchmark executable or real test-plugin bundle."
     fi
@@ -109,8 +109,8 @@ native_path() {
 
 # Runs each benchmark case with both hosts in alternating order and writes the reports into a new directory.
 run_benchmarks() {
-    mkdir -p "$DIR/target/vst3-benchmark"
-    RESULTS=$(mktemp -d "$DIR/target/vst3-benchmark/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+    mkdir -p "$REPO_ROOT/target/vst3-benchmark"
+    RESULTS=$(mktemp -d "$REPO_ROOT/target/vst3-benchmark/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
     printf 'VST3 benchmark reports: %s\n' "$RESULTS"
     CASES=(
         "stereo_split_44100_16.wav host 1 0"

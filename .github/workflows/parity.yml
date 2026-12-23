@@ -15,7 +15,9 @@ on:
       - "rustfmt.toml"
       - "cpp/**"
       - "fixtures/**"
+      - "crates/**"
       - "rust/**"
+      - "scripts/**"
       - "!**/*.md"
 
 # Only the newest revision of a branch needs runner time.
@@ -106,7 +108,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
         with:
-          workspaces: ". -> rust/target"
           # The Rust workflow owns this cache.
           shared-key: rust-suite
           save-if: false

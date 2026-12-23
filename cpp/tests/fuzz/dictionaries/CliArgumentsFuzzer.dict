@@ -1,6 +1,6 @@
 # libFuzzer dictionary for the command line parsers, shared by CliArgumentsFuzzer and the Rust cli_arguments target.
 # Each input line is one argument, so most tokens end with a line break.
-# rust/fuzz/tests/dictionaries.rs requires every long option and subcommand of the CLI to be listed here.
+# fuzz/tests/dictionaries.rs requires every long option and subcommand of the CLI to be listed here.
 
 # Subcommands.
 process="process\x0a"

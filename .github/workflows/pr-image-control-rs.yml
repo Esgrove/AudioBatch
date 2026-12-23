@@ -14,12 +14,17 @@ on:
       - "rustfmt.toml"
       - "common.sh"
       - "plugins/common.sh"
+      - "crates/image-control/**"
+      - "crates/image-control-dsp/**"
+      - "crates/ms-control/**"
+      - "crates/ms-control-dsp/**"
+      - "crates/plugin-dsp/**"
+      - "crates/plugin-framework/**"
+      - "crates/plugin-ui/**"
       - "plugins/image-control-rs/**"
-      - "plugins/ms-control-rs/**"
-      - "plugins/shared-rs/**"
-      - "rust/crates/plugin-host-core/**"
-      - "rust/crates/vst3-host/**"
-      - "rust/crates/xtask/**"
+      - "crates/plugin-host-core/**"
+      - "crates/vst3-host/**"
+      - "crates/xtask/**"
       - "xtask.toml"
       - "!**/*.md"
 
@@ -74,7 +79,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
         with:
-          workspaces: ". -> rust/target"
           shared-key: plugins-suite
           save-if: false
 

@@ -92,7 +92,7 @@ fn chain(kind: Option<Kind>) -> ChainFixture {
                     let path =
                         PathBuf::from(std::env::var_os("AUDIOBATCH_TEST_VST3").expect("explicit build-tree plugin"));
                     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../..")
+                        .join("../..")
                         .canonicalize()
                         .expect("repository");
                     let path = path.canonicalize().expect("built native bundle");

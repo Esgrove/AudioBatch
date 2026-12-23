@@ -424,7 +424,9 @@ fn bench_backfill(criterion: &mut Criterion) {
     group.sampling_mode(SamplingMode::Flat);
     for name in BACKFILL_FILES {
         let Some(path) = test_fixtures::benchmark_file(name) else {
-            eprintln!("Skipping {name}, generate it with uv run ../fixtures/benchmark/generate.py from rust/");
+            eprintln!(
+                "Skipping {name}, generate it with uv run fixtures/benchmark/generate.py from the repository root"
+            );
             continue;
         };
         let mut record = analyze_file(&path, &|| false, &mut |_| {});

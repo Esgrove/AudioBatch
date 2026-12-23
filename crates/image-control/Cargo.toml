@@ -1,7 +1,7 @@
 [package]
 name = "image-control-plugin-rs"
 version = "1.0.0"
-workspace = "../../../.."
+workspace = "../.."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
@@ -43,7 +43,7 @@ arc-swap = "1.9.5"
 iced_baseview = { workspace = true, optional = true }
 iced_program = { workspace = true, optional = true }
 iced_widget = { workspace = true, optional = true }
-image-control-dsp = { path = "../dsp" }
+image-control-dsp = { path = "../image-control-dsp" }
 plugin-shared-framework.workspace = true
 plugin-shared-ui = { workspace = true, optional = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }

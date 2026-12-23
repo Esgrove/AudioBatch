@@ -82,7 +82,7 @@ run_snapshot() {
     fi
 
     (cd "$RUST_DIR" && cargo build --quiet --release --bin audiobatch-rs)
-    RUST_CLI="$RUST_DIR/target/release/audiobatch-rs"
+    RUST_CLI="$REPO_ROOT/target/release/audiobatch-rs"
 
     # Keep trap state global so it survives the workflow returning.
     WORK_DIR=$(mktemp -d)
@@ -155,7 +155,7 @@ compare_snapshot() {
     : > "$WORK_DIR/lossy.txt"
     for mode in peak lufs; do
         echo "$mode outputs:"
-        uv run --quiet --script "$RUST_DIR/scripts/compare_outputs.py" "$SNAPSHOT_DIR/$mode" "$WORK_DIR/current/$mode" \
+        uv run --quiet --script "$REPO_ROOT/scripts/compare_outputs.py" "$SNAPSHOT_DIR/$mode" "$WORK_DIR/current/$mode" \
             --lossy "$WORK_DIR/lossy.txt" || STATUS=1
     done
     exit "$STATUS"

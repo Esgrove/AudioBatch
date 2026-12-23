@@ -15,7 +15,7 @@ Replaced temporary originals are permanently deleted with --delete, never sent t
 The auto corpus combines fixtures/normalization with fixtures/benchmark/output when generated audio exists.
 Measured runs alternate C++ and Rust, with warmup only before each command's first measured run.
 Known invalid, silent, or excessive-gain fixtures are excluded, and each source gets its own folder to avoid conflicts.
-JSON, Markdown, CLI logs, and machine/build metadata go to a unique run directory under rust/target/cli-benchmark.
+JSON, Markdown, CLI logs, and machine/build metadata go to a unique run directory under target/cli-benchmark.
 Timing is informational, but any CLI failure or correctness difference fails the script.
 Requires hyperfine and uv, and cargo unless --no-build is given.
 
@@ -102,20 +102,20 @@ run_cli_benchmark() {
         require_command cargo "Cargo is required to build the release Rust CLI."
         (cd "$RUST_DIR" && cargo build --quiet --release --bin audiobatch-rs)
     fi
-    RUST_CLI="$RUST_DIR/target/release/$(executable_name audiobatch-rs)"
+    RUST_CLI="$REPO_ROOT/target/release/$(executable_name audiobatch-rs)"
     if [ ! -x "$RUST_CLI" ]; then
         print_error_and_exit "Release Rust CLI not found at $RUST_CLI. Build it with cargo build --release --bin audiobatch-rs."
     fi
 
-    mkdir -p "$RUST_DIR/target/cli-benchmark"
-    RESULT_DIR=$(mktemp -d "$RUST_DIR/target/cli-benchmark/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+    mkdir -p "$REPO_ROOT/target/cli-benchmark"
+    RESULT_DIR=$(mktemp -d "$REPO_ROOT/target/cli-benchmark/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
     RESULT_DIR=$(cd "$RESULT_DIR" && pwd -P)
     echo "Benchmark results and failure logs: $RESULT_DIR"
     # Keep trap state global so it survives the workflow returning.
     WORK_DIR=$(mktemp -d)
     WORK_DIR=$(cd "$WORK_DIR" && pwd -P)
     trap 'rm -rf "${WORK_DIR:?}"' EXIT
-    HELPER="$RUST_DIR/scripts/cli_benchmark.py"
+    HELPER="$REPO_ROOT/scripts/cli_benchmark.py"
     uv run --quiet --script "$HELPER" init "$WORK_DIR" "$RESULT_DIR" \
         --cpp "$CPP_CLI" --rust "$RUST_CLI" --jobs "$JOBS" --runs "$RUNS" --warmup "$WARMUP" --corpus "$CORPUS"
 

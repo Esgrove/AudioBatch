@@ -17,7 +17,7 @@ use vst3_host::{ClassId, Module, PluginInstance, ProcessMode, ProcessorHandle, U
 
 #[path = "support/artifacts.rs"]
 mod artifacts;
-#[path = "../../../benchmarks/workload.rs"]
+#[path = "../benchmarks/workload.rs"]
 mod workload;
 
 use workload::{Scenario, SignalKind};

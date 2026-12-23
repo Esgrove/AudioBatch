@@ -394,7 +394,7 @@ Once constructed, pushing blocks and finishing the measurements are infallible.
 `loudness/k_weighting.rs` derives the shelving and high-pass coefficients for the sample rate,
 and combines them into a fourth order filter with `f64` state in fixed storage for 64 channels.
 Its coefficient formulas and recurrence are derived from ebur128.
-The shared upstream notice is in [`crates/core/licenses/ebur128.txt`](crates/core/licenses/ebur128.txt).
+The shared upstream notice is in [`crates/core/licenses/ebur128.txt`](core/licenses/ebur128.txt).
 It uses ebur128's default channel map, including its four- and five-channel layouts,
 with LFE and unused channels excluded from loudness.
 A mono file has twice its filtered energy, so it reads the same loudness as the same content in stereo.

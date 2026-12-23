@@ -13,7 +13,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 /// The multi-size Windows icon, generated from `assets/icon_win.png`, relative to the crate directory.
-const WINDOWS_ICON: &str = "../../../assets/icon_win.ico";
+const WINDOWS_ICON: &str = "../../assets/icon_win.ico";
 
 /// Records the build metadata, and embeds the Windows resources, rerunning when the icon changes.
 #[cfg_attr(

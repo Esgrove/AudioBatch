@@ -223,14 +223,14 @@ impl ToneFixture {
 /// Returns the absolute path of the fixtures directory.
 #[must_use]
 pub fn fixtures_directory() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
 
 /// Returns the absolute path of `tests/gui_controls.json`,
 /// the main-window controls that both GUIs expose with the same id, role, and label.
 #[must_use]
 pub fn gui_controls_manifest() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/gui_controls.json")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gui_controls.json")
 }
 
 /// Returns the absolute path of the fixture with the given file name.
@@ -291,7 +291,7 @@ pub fn test_plugin_bundle() -> Option<PathBuf> {
     let bundle = std::env::var_os(TEST_PLUGIN_VARIABLE).map_or_else(
         || {
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
+                .join("../../test-plugin/cmake-build-release/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
         },
         PathBuf::from,
     );

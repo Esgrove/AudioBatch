@@ -10,7 +10,7 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/**"
-      - "rust/crates/xtask/**"
+      - "crates/xtask/**"
       - "xtask.toml"
       - "fixtures/**"
       - "!fixtures/normalization/**"

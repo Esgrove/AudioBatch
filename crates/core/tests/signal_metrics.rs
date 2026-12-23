@@ -7,7 +7,7 @@ use serde_json::Value;
 
 /// Loads the same independently generated expectations consumed by the C++ tests.
 fn expectations() -> Value {
-    serde_json::from_str(include_str!("../../../../fixtures/metrics_expected.json")).expect("shared expectations")
+    serde_json::from_str(include_str!("../../../fixtures/metrics_expected.json")).expect("shared expectations")
 }
 
 /// Compares every new statistic with the independent batch `NumPy` calculation.

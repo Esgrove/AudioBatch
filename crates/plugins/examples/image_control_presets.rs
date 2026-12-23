@@ -39,7 +39,7 @@ fn arguments() -> Result<Option<Options>> {
     let bundle = bundle.context("--bundle is required")?;
     ensure!(bundle.is_absolute(), "--bundle must be absolute");
     let bundle = bundle.canonicalize().context("selected bundle must exist")?;
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize()?;
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
     ensure!(bundle.starts_with(repository), "select a repository build artifact");
     let artifacts = artifacts.context("--artifacts is required")?;
     ensure!(

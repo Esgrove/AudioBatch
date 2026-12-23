@@ -1,10 +1,12 @@
 # AGENTS.md
 
-This file governs everything under `rust/`, the Rust version of AudioBatch.
+This file governs the crates of the Rust version of AudioBatch, `../fuzz/`, and the scripts in `../rust/`.
+The crates `image-control*`, `ms-control*`, and `plugin-dsp`, `plugin-framework`, and `plugin-ui` belong to the plugins,
+and follow [`../plugins/AGENTS.md`](../plugins/AGENTS.md).
 `../cpp/AGENTS.md` describes the C++ application in `../cpp/`, the other, equal implementation of AudioBatch.
 Its build, format, lint, and CMake instructions do not apply here.
 Its prose style, naming, and documentation rules do.
-When the two files disagree about code under `rust/`, this file wins.
+When the two files disagree about this code, this file wins.
 
 ## Working Next To The C++ Project
 
@@ -18,11 +20,11 @@ When the two files disagree about code under `rust/`, this file wins.
   are the closest counterparts of `crates/core` and `crates/cli`, and `../cpp/src/plugins/`
   and `../cpp/src/gui/LiveChain*.cpp` of `crates/plugins` and the GUI's `plugins/`.
 - The tests read the shared fixtures in place from the root `fixtures` directory through the `test-fixtures` crate.
-  Do not copy fixtures into `rust/`.
+  Do not copy fixtures into the crates.
 - The GUI embeds the Roboto fonts from the root `assets` directory, the same files the C++ application bundles,
   and uses the same app icons from there.
-  Do not copy them into `rust/` either.
-- Stage with explicit paths, for example `git add rust`.
+  Do not copy them into the crates either.
+- Stage with explicit paths, for example `git add crates`.
   Avoid `git add -A`, `git add .`, and `git commit -a`, so unrelated work in progress stays out of Rust commits.
 
 **NEVER run destructive git commands**, including `git checkout -- <file>`, `git restore`, `git reset --hard`,
@@ -72,8 +74,8 @@ Shared package metadata, dependency versions, and lints are defined once there,
 and the main workspace crates inherit them with `.workspace = true`.
 AudioBatch dependency versions remain in its `[workspace.dependencies]` table.
 ImageControl reuses shared entries but declares plugin-only dependencies in its own crate manifests.
-The application and primary ImageControl crates share the root lockfile and `rust/target` artifact directory.
-ImageControl's own VST3/Iced adapter lives in `plugins/image-control-rs/crates/plugin` and uses no GPUI patches.
+The application and plugin crates share the root lockfile and `target` artifact directory.
+ImageControl's own VST3/Iced adapter lives in `crates/image-control` and uses no GPUI patches.
 The excluded `fuzz/` workspace declares its own dependencies.
 Write ordinary versions as full `major.minor.patch` versions, so compatible updates are picked up.
 Possible breaking changes are not a reason to add an exact pin.
@@ -348,7 +350,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Keep both applications on the same SDK version, and upgrade them together.
   The bindings are pre-generated, so building needs no SDK or extra toolchain.
   `clack-host`, `clack-plugin`, and `clack-extensions` use coordinated exact `=0.2.0` pins in the root workspace,
-  patched to one revision of the `Esgrove/clack` fork there and in `rust/fuzz/Cargo.toml`.
+  patched to one revision of the `Esgrove/clack` fork there and in `fuzz/Cargo.toml`.
   Upgrade the host, deterministic test plugin, and ImageControl's Clack adapter together.
 - **Format and state.** `HostInstance`, `HostProcessor`, and `HostState` dispatch VST3 and CLAP in safe code.
   ABI pointers remain inside the host crates.
@@ -425,7 +427,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
 
 ## Build And Test Commands
 
-Run the application scripts from `rust/`. Cargo commands also work from the repository root.
+Run the application scripts from `../rust/`. Cargo commands also work from the repository root.
 Use explicit application packages for scoped Cargo work, because root `--workspace` includes primary ImageControl crates.
 After making code changes, always run:
 
@@ -565,7 +567,7 @@ Dependencies are compiled with optimizations even in debug builds, because decod
 The root `.cargo/config.toml` compiles for the native CPU, and CI clears that tuning with an empty `RUSTFLAGS`.
 The production meter still requires AVX2 on x86 or NEON on Apple Silicon.
 Clearing native tuning does not provide an older-CPU compatibility mode.
-The shell scripts in `rust/` source `common.sh`, which names the CLI and GUI binaries and the macOS app bundle,
+The shell scripts in `../rust/` source `common.sh`, which names the CLI and GUI binaries and the macOS app bundle,
 and sources `../common.sh` for the platform detection and print helpers shared with `../cpp/`.
 Keep its binary names in step with the `[[bin]]` names in the crate manifests.
 
@@ -668,7 +670,7 @@ Target about 120 characters per line, but prefer a clean sentence break over a s
 Avoid dashes and semicolons in prose. Use commas and periods to separate ideas.
 Quote literal user input values, for example "y" and "n".
 Do not wrap prose by splitting a sentence at an arbitrary point in the middle.
-Run `slb --fix` in `rust/` to reformat the prose and list what it cannot fix, or `slb` to only check it.
+Run `slb --fix` in `crates/` to reformat the prose and list what it cannot fix, or `slb` to only check it.
 
 Comments, docstrings, and documentation describe the current behaviour and why it is so.
 They contain no development history and no notes about porting,

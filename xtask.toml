@@ -1,11 +1,11 @@
 # Repository tasks for the xtask runner, run with `cargo xtask` or an installed generic `xtask`.
-# The audiobatch-xtask crate in rust/crates/xtask implements the builtins, which build, test, lint, and format,
+# The audiobatch-xtask crate in crates/xtask implements the builtins, which build, test, lint, and format,
 # and its build, test, lint, and format subcommands start the groups of this file with further options.
 # The other tasks call project scripts.
 # .agents/commands/all-checks.md is the authoritative checklist that the all-checks group follows.
 
 [settings]
-log_dir = "rust/target/xtask-logs"
+log_dir = "target/xtask-logs"
 default_group = "check"
 runner = ["cargo", "run", "--quiet", "--profile", "xtask", "--package", "audiobatch-xtask", "--"]
 
@@ -463,7 +463,7 @@ require_commands = [
 notes = ["Incompatible upgrades stay with /update-deps and /update-gpui-kit, because of the coordinated pins"]
 commands = [
   { argv = ["cargo", "update"] },
-  { argv = ["cargo", "update", "--manifest-path", "rust/fuzz/Cargo.toml"] },
+  { argv = ["cargo", "update", "--manifest-path", "fuzz/Cargo.toml"] },
   { argv = ["uv", "lock", "--upgrade"] },
 ]
 
@@ -596,7 +596,7 @@ priority = 5
 scopes = ["rust"]
 deps = ["build-rust-tests"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-notes = ["Rust integration diagnostics: rust/target/integration-artifacts"]
+notes = ["Rust integration diagnostics: target/integration-artifacts"]
 builtin = "test-rust-cli"
 
 [tasks.test-rust-gui]
@@ -848,7 +848,7 @@ scopes = ["rust"]
 platforms = ["macos"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
-notes = ["Rust fuzz findings: rust/fuzz/artifacts"]
+notes = ["Rust fuzz findings: fuzz/artifacts"]
 commands = [
   { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "rust" },
   { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "rust" },
@@ -862,7 +862,7 @@ platforms = ["macos"]
 deps = ["rust-fuzz-replay"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
-notes = ["Rust fuzz findings: rust/fuzz/artifacts"]
+notes = ["Rust fuzz findings: fuzz/artifacts"]
 commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "parsers", "--seconds", "60"], cwd = "rust" }]
 
 [tasks.rust-fuzz-decoder]
@@ -874,7 +874,7 @@ deps = ["rust-fuzz-replay"]
 after = ["rust-fuzz-parsers"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
-notes = ["Findings in third-party decoders make this a diagnostic, see the rust/README.md fuzzing section"]
+notes = ["Findings in third-party decoders make this a diagnostic, see the crates/README.md fuzzing section"]
 commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "decoder", "--seconds", "60"], cwd = "rust" }]
 
 [tasks.rust-rtsan]
@@ -884,8 +884,8 @@ scopes = ["rust"]
 platforms = ["macos"]
 locks = ["rust-rtsan-target"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-notes = ["Rust RealtimeSanitizer reports: rust/target/rtsan/artifacts/first-party"]
-commands = [{ argv = ["bash", "rtsan.sh", "--skip-native", "--artifacts", "target/rtsan/artifacts/first-party"], cwd = "rust" }]
+notes = ["Rust RealtimeSanitizer reports: target/rtsan/artifacts/first-party"]
+commands = [{ argv = ["bash", "rtsan.sh", "--skip-native", "--artifacts", "../target/rtsan/artifacts/first-party"], cwd = "rust" }]
 
 [tasks.rust-rtsan-diagnostic]
 label = "Rust RealtimeSanitizer known blockers"
@@ -905,7 +905,7 @@ scopes = ["rust"]
 deps = ["build-test-plugin"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo-llvm-cov", hint = "Install it with: cargo install --locked cargo-llvm-cov" }]
-notes = ["Rust LCOV report: rust/target/llvm-cov"]
+notes = ["Rust LCOV report: target/llvm-cov"]
 commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "rust" }]
 
 [tasks.rust-mutants]
@@ -913,7 +913,7 @@ label = "Rust mutation testing"
 priority = 8
 scopes = ["rust"]
 require_commands = [{ name = "cargo-mutants", hint = "Install it with: cargo install --locked cargo-mutants" }]
-notes = ["Mutation results: rust/target/mutants/mutants.out"]
+notes = ["Mutation results: target/mutants/mutants.out"]
 commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
 
 # C++ application

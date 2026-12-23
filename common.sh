@@ -149,7 +149,7 @@ install_xtask() {
         return
     fi
     print_magenta "Installing audiobatch-xtask..."
-    if ! (cd "$REPO_ROOT" && cargo install --quiet --locked --force --profile xtask --path rust/crates/xtask); then
+    if ! (cd "$REPO_ROOT" && cargo install --quiet --locked --force --profile xtask --path crates/xtask); then
         print_yellow "Installing audiobatch-xtask failed, using cargo xtask instead."
     fi
 }

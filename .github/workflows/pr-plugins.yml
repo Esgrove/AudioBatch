@@ -14,12 +14,10 @@ on:
       - "cpp/cmake/Optimizations.cmake"
       - "cpp/JUCE"
       - "plugins/**"
-      - "rust/crates/xtask/**"
+      - "crates/xtask/**"
       - "xtask.toml"
       # pr-image-control-rs.yml checks the separate Rust implementations.
       - "!plugins/image-control-rs/**"
-      - "!plugins/ms-control-rs/**"
-      - "!plugins/shared-rs/**"
       - "!**/*.md"
 
 # Superseded runs of the same pull request release their runners.

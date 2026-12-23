@@ -60,13 +60,13 @@ pub const BOLD: Font = Font {
     ..TEXT
 };
 /// Font file of [`TEXT`].
-pub const ROBOTO: &[u8] = include_bytes!("../../../../../assets/Roboto-Regular.ttf");
+pub const ROBOTO: &[u8] = include_bytes!("../../../assets/Roboto-Regular.ttf");
 /// Font file of [`SEMIBOLD`].
-pub const ROBOTO_SEMIBOLD: &[u8] = include_bytes!("../../../../../assets/Roboto-SemiBold.ttf");
+pub const ROBOTO_SEMIBOLD: &[u8] = include_bytes!("../../../assets/Roboto-SemiBold.ttf");
 /// Font file of [`BOLD`].
-pub const ROBOTO_BOLD: &[u8] = include_bytes!("../../../../../assets/Roboto-Bold.ttf");
+pub const ROBOTO_BOLD: &[u8] = include_bytes!("../../../assets/Roboto-Bold.ttf");
 /// Font file of [`MONO`].
-pub const ROBOTO_MONO: &[u8] = include_bytes!("../../../../../assets/RobotoMono-Regular.ttf");
+pub const ROBOTO_MONO: &[u8] = include_bytes!("../../../assets/RobotoMono-Regular.ttf");
 
 /// Size of the plugin title. Every size here is in Iced em units, not JUCE ascent-plus-descent heights.
 pub const TITLE_SIZE: f32 = 16.0;

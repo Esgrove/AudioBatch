@@ -35,30 +35,32 @@ Read the architecture section of the area you change before changing DSP, state,
 
 ## Rust implementations
 
-`image-control-rs/` and `ms-control-rs/` contain independent Rust
-versions of the plugins in the repository-root Cargo workspace.
+`../crates/image-control/` and `../crates/ms-control/` contain independent
+Rust versions of the plugins in the repository-root Cargo workspace.
 They export VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
-`shared-rs/` holds what both use, described in [`shared-rs/ARCHITECTURE.md`](shared-rs/ARCHITECTURE.md):
-`shared-rs/crates/dsp` the crossover filters, ramps, and spatial analysis,
-`shared-rs/crates/framework` the parameters, state, presets, and VST3, CLAP, and AU adapters,
-and `shared-rs/crates/ui` the native window bridge, controls, menus, themes, and particle renderer.
+The `plugin-*` crates hold what both use, described in
+[`plugin-framework/ARCHITECTURE.md`](../crates/plugin-framework/ARCHITECTURE.md):
+`../crates/plugin-dsp` the crossover filters, ramps, and spatial analysis,
+`../crates/plugin-framework` the parameters, state, presets, and VST3, CLAP, and AU adapters,
+and `../crates/plugin-ui` the native window bridge, controls, menus, themes, and particle renderer.
 These crates know neither plugin. A difference comes in through `PluginDescription` and the static tables.
-`image-control-rs/crates/dsp` owns the imager and its display analysis,
-`image-control-rs/crates/plugin` its identity, parameters, state, and editor,
-and `image-control-rs/crates/xtask` the bundler of both plugins.
-`image-control-rs/au/` owns the native AU build of both plugins and the isolated qualification host of ImageControl RS.
-The AU component calls Rust through the versioned table in `shared-rs/crates/framework/src/au_adapter/mod.rs`,
+`../crates/image-control-dsp` owns the imager and its display analysis,
+`../crates/image-control` its identity, parameters, state, and editor,
+and `../crates/xtask` the bundler of both plugins.
+`../crates/plugin-framework/au/` owns the native AU build of both plugins
+and the isolated qualification host of ImageControl RS.
+The AU component calls Rust through the versioned table in `../crates/plugin-framework/src/au_adapter/mod.rs`,
 with distinct `aufx / Egir / Esgr` and `aufx / Emsr / Esgr` identities, never C++ `Egic` or `Egms`.
-Keep that table and `image-control-rs/au/include/ImageControlAUTable.h` in lockstep,
+Keep that table and `../crates/plugin-framework/au/include/ImageControlAUTable.h` in lockstep,
 and bump its version on any layout change.
 Do not generalize VST3 or CLAP realtime evidence to the AU.
-`ms-control-rs/crates/dsp` owns the strip and the scope analysis of MS Control RS,
-and `ms-control-rs/crates/plugin` its identity, parameters, bus layouts, state, and editor.
-`ms-control-rs/crates/plugin/tests/contracts/table.rs` pins its parameter table in the host order of the C++ plugin,
-and `ms-control-rs/crates/plugin/tests/documents/` its saved formats,
-as `image-control-rs/crates/plugin/tests/documents/` does for ImageControl RS.
+`../crates/ms-control-dsp` owns the strip and the scope analysis of MS Control RS,
+and `../crates/ms-control` its identity, parameters, bus layouts, state, and editor.
+`../crates/ms-control/tests/contracts/table.rs` pins its parameter table in the host order of the C++ plugin,
+and `../crates/ms-control/tests/documents/` its saved formats,
+as `../crates/image-control/tests/documents/` does for ImageControl RS.
 Add a document there when a saved format changes, and keep the older ones.
-Each plugin's `fuzz_contracts.rs` runs the contracts of the `../rust/fuzz/` targets over them on every platform.
+Each plugin's `fuzz_contracts.rs` runs the contracts of the `../fuzz/` targets over them on every platform.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.
@@ -67,7 +69,7 @@ and the shared crates.
 The scripts in `image-control-rs/` install them and run their parity, realtime, and benchmark checks.
 `--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin,
 and selects the plugin that `parity.sh` and `rtsan.sh` check.
-A change in `shared-rs/` affects both plugins, so test both.
+A change in the `plugin-*` crates affects both plugins, so test both.
 To look at an editor design by eye,
 run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,
 such as `cargo test -p ms-control-plugin-rs --lib editor::snapshots -- --ignored`.
@@ -83,7 +85,7 @@ Preserve external interfaces and serialized formats when improving internal retu
 Treat Rust state/class identities separately from the C++ persistence contracts.
 Cross-implementation state migration is not implied.
 The evaluation and remaining platform/lifecycle gates are documented in
-[`image-control-rs/docs/rust-evaluation.md`](image-control-rs/docs/rust-evaluation.md).
+[`rust-evaluation.md`](../crates/image-control/docs/rust-evaluation.md).
 The C++-specific organization, JUCE, and OpenGL instructions below apply to the C++ implementation.
 
 ## Layout
@@ -579,8 +581,8 @@ It requires both installed formats, so it is not a routine check.
 ## Formatting
 
 - After changing any C++ source or header, run `clang-format -i --style=file` on each changed file.
-- After changing Rust code under `image-control-rs/`, `ms-control-rs/`, or `shared-rs/`, run `rsorder --fix` on it,
-  which moves its items into the order that `../rust/AGENTS.md` describes.
+- After changing Rust code of the plugins under `../crates/`, run `rsorder --fix` on it,
+  which moves its items into the order that `../crates/AGENTS.md` describes.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
 - `cargo xtask format --scope plugins` formats the plugins' C++ sources and headers, CMake files, shell scripts,
@@ -634,11 +636,11 @@ Example:
   Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
 - `bump-version.sh` bumps the C++ version in `CMakeLists.txt`
-  and the Rust version in `image-control-rs/crates/plugin/Cargo.toml`,
+  and the Rust version in `../crates/image-control/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
   `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
   `--ms-control` bumps only the MS Control version in `ms-control/MSControl.cmake`,
-  and `--ms-control-rs` only the MS Control RS version in `ms-control-rs/crates/plugin/Cargo.toml`.
+  and `--ms-control-rs` only the MS Control RS version in `../crates/ms-control/Cargo.toml`.
   Both release independently.
 - `package-macos.sh` and `package-windows.sh` build one installer per plugin, each with its own version,
   or only one with `--plugin image-control` or `--plugin ms-control`.

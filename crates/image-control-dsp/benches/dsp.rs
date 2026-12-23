@@ -10,9 +10,9 @@ use std::time::Instant;
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use image_control_dsp::{Imager, Parameters, SpatialAnalyzer};
 
-#[path = "../../../benchmarks/require_build.rs"]
+#[path = "../../image-control/benchmarks/require_build.rs"]
 mod require_build;
-#[path = "../../../benchmarks/workload.rs"]
+#[path = "../../image-control/benchmarks/workload.rs"]
 mod workload;
 
 use workload::{Scenario, SignalKind};

@@ -21,10 +21,10 @@ const PRESETS: [&[u8]; 3] = [
 ];
 /// Malformed documents of the fuzz corpus.
 const MALFORMED: [&[u8]; 4] = [
-    include_bytes!("../../../../../rust/fuzz/corpus/image_control_documents/future-state"),
-    include_bytes!("../../../../../rust/fuzz/corpus/image_control_documents/state-out-of-range"),
-    include_bytes!("../../../../../rust/fuzz/corpus/image_control_documents/state-with-unknown-field"),
-    include_bytes!("../../../../../rust/fuzz/corpus/image_control_documents/truncated-state"),
+    include_bytes!("../../../fuzz/corpus/image_control_documents/future-state"),
+    include_bytes!("../../../fuzz/corpus/image_control_documents/state-out-of-range"),
+    include_bytes!("../../../fuzz/corpus/image_control_documents/state-with-unknown-field"),
+    include_bytes!("../../../fuzz/corpus/image_control_documents/truncated-state"),
 ];
 
 /// One replaced span of a document.

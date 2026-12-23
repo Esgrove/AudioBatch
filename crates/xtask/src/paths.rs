@@ -18,10 +18,10 @@ pub const CLANG_TIDY_TESTS: &str = "cpp/tests/.clang-tidy";
 pub const CLANG_FORMAT_LINKS: [&str; 2] = ["plugins/.clang-format", "test-plugin/.clang-format"];
 
 /// Manifest of the separate cargo-fuzz workspace.
-pub const FUZZ_MANIFEST: &str = "rust/fuzz/Cargo.toml";
+pub const FUZZ_MANIFEST: &str = "fuzz/Cargo.toml";
 
 /// This crate.
-pub const XTASK_CRATE: &str = "rust/crates/xtask";
+pub const XTASK_CRATE: &str = "crates/xtask";
 
 /// The Rust application.
 pub const RUST: &str = "rust";
@@ -89,7 +89,7 @@ impl Project {
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .filter(|value| !value.is_empty())
             .and_then(|value| std::path::absolute(value).ok())
-            .unwrap_or_else(|| root.join("rust/target"));
+            .unwrap_or_else(|| root.join("target"));
         Self {
             root,
             platform: Platform::native(),

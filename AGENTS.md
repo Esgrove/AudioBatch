@@ -5,9 +5,10 @@ This repository holds two versions of it side by side, each with its own agent i
 
 - `cpp/`: the C++23 and JUCE application.
   Read [`cpp/AGENTS.md`](cpp/AGENTS.md) before changing anything under `cpp/`.
-- `rust/`: the Rust application. Read [`rust/AGENTS.md`](rust/AGENTS.md) before changing anything under `rust/`.
+- `crates/`: the Rust application, with its fuzz targets in `fuzz/` and its scripts in `rust/`.
+  Read [`crates/AGENTS.md`](crates/AGENTS.md) before changing them. The crates of the Rust plugins are there too.
 
-Each version also has an `ARCHITECTURE.md`, [`cpp/ARCHITECTURE.md`](cpp/ARCHITECTURE.md) and [`rust/ARCHITECTURE.md`](rust/ARCHITECTURE.md),
+Each version also has an `ARCHITECTURE.md`, [`cpp/ARCHITECTURE.md`](cpp/ARCHITECTURE.md) and [`crates/ARCHITECTURE.md`](crates/ARCHITECTURE.md),
 which explains how its parts work together.
 The ImageControl and MS Control plugins in `plugins/` are a separate C++ project with its own instructions.
 Read [`plugins/AGENTS.md`](plugins/AGENTS.md) before changing anything under it.
@@ -136,7 +137,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   `cpp/common.sh`, `rust/common.sh`, and `plugins/common.sh` source it
   and add their project specific parts.
 - `cargo xtask` builds, tests, formats, and lints all projects from the repository root,
-  through `rust/crates/xtask` and the tasks in `xtask.toml`.
+  through `crates/xtask` and the tasks in `xtask.toml`.
   `cargo xtask build`, `test`, `format`, and `lint` take `--scope cpp`, `rust`, `audiobatch`, or `plugins`,
   or `plugins-cpp` and `plugins-rust` for one implementation of the plugins, and document their options in `--help`.
   They replace the per-project scripts of the same names.
@@ -176,7 +177,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   The optional `--sign` mode signs through signtool and ISCC's sign tool.
   The Windows helpers live in the root `common.sh`, which requires ISCC version 7,
   because an Inno Setup 6 ISCC can come first on PATH.
-- `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `rust/crates/xtask`.
+- `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `crates/xtask`.
   Each task runs a builtin of that crate or an existing project script,
   with its scope, platforms, locks, and prerequisites.
   Plain `cargo xtask` runs the `check` group.
@@ -187,7 +188,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   Add a task there when a new check script or tier is added, and keep the all-checks group in step with its checklist.
 - `bump-version.sh` bumps the versions of the C++ application, the Rust workspace, and the test plugin together,
   a patch by default, or `--major` or `--minor`.
-  It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
+  It refreshes the root `Cargo.lock` and the application packages pinned in `fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
   ImageControl, MS Control, and the Rust plugins each have a version of their own, which `plugins/bump-version.sh` bumps.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
@@ -224,8 +225,9 @@ Develop on either macOS or Windows, and require only the checks that the current
   `cargo xtask build --scope plugins-cpp` builds both with the JUCE submodule in `cpp/JUCE`,
   and `cargo xtask test --scope plugins-cpp` runs their GoogleTest unit tests.
   `plugins/install.sh` builds both and installs them into the plugin folders.
-  `plugins/image-control-rs/` and `plugins/ms-control-rs/` contain their own-wrapper VST3, CLAP,
-  and Audio Unit versions in Rust with Iced and wgpu, and `plugins/shared-rs/` the crates that both use,
+  `crates/image-control/` and `crates/ms-control/` contain their own-wrapper VST3, CLAP,
+  and Audio Unit versions in Rust with Iced and wgpu,
+  and the `plugin-dsp`, `plugin-framework`, and `plugin-ui` crates what both use,
   all in the root Cargo workspace.
   `cargo xtask build --scope plugins-rust` builds both, as `ImageControl RS` and `MS Control RS`,
   without replacing the C++ plugins.
@@ -256,9 +258,9 @@ Develop on either macOS or Windows, and require only the checks that the current
   Its `output/` directory is ignored by git, and the benchmarks skip files that are absent.
   Run it through uv before measuring decoding or file analysis throughput.
 - `cpp/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cpp/fuzz.sh`.
-  The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `rust/fuzz/` share their input layouts,
+  The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `fuzz/` share their input layouts,
   `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
-  and `rust/fuzz.sh` replays that corpus in place next to its own seeds in `rust/fuzz/corpus/`.
+  and `rust/fuzz.sh` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
   Change a harness input layout in both projects together.
   The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
   `rust/miri.sh` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
@@ -295,7 +297,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   and assert application results, never screenshots or pixels.
   The C++ tier drives a transparent desktop window through `cpp/tests/GuiDriver.*`,
   and the Rust tier uses gpui-kit's test window helpers.
-- `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `rust/scripts/`,
+- `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `scripts/`,
   and `plugins/`, and pins them in `uv.lock`.
   Python scripts generate fixtures, compare or drive the real applications and plugins, and run local benchmarks.
   Do not add Python tests of the shell scripts, Python tooling, or CI configuration.
@@ -399,7 +401,7 @@ These allowances do not extend to parsed metadata.
 True peak must agree between the applications within a relative difference of 1e-6, about 0.00001 dB.
 libebur128 in the C++ application interpolates in single precision with differently contracted multiply-adds,
 so the two can differ by one single-precision step.
-`rust/crates/core/tests/shared_cache.rs` checks the bound against the C++ test executable.
+`crates/core/tests/shared_cache.rs` checks the bound against the C++ test executable.
 The two applications are equal, and neither implementation is a reference for the other.
 The file format and independently verified expectations decide what is correct.
 When the applications differ, fix the worse side, and never make one worse merely to match the other.
@@ -466,7 +468,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
 
 - Always run the automatic fixers on the changed files after making code or prose changes,
   before checking the guidelines by hand.
-  Run `rsorder --fix` on changed Rust code, which moves items into the order `rust/AGENTS.md` describes,
+  Run `rsorder --fix` on changed Rust code, which moves items into the order `crates/AGENTS.md` describes,
   then `slb --fix`, which reflows comments, docstrings, and Markdown with semantic line breaks
   and lists the violations it cannot fix.
   Fix those and the `rsorder` warnings, such as missing docstrings and `# Errors` sections, by hand.
@@ -475,8 +477,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   and the Rust plugins.
   Shared dependencies and Rust lints belong there. Plugin-only dependencies stay in the crate manifests of the plugins.
   Cargo commands work from the root. Scope application or plugin work with explicit packages rather than `--workspace`.
-  The Rust plugin crates live in the `crates/` directories of `plugins/image-control-rs/`, `plugins/ms-control-rs/`,
-  and `plugins/shared-rs/`.
+  Every crate lives in `crates/`, one level deep.
 - Run each project's own scripts, such as its sanitizer and coverage scripts, from its directory.
   Building, testing, formatting, and linting go through `cargo xtask`, which works from any directory.
 - First-party scripts provide both short and long forms for optional arguments whenever possible.
@@ -491,7 +492,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   before builds, installations, required-tool checks, or other side effects.
   Use `REPO_ROOT` from root `common.sh` for repository-level paths.
   Do not reconstruct the root through project `..` paths.
-- Stage with explicit paths, such as `git add cpp`, `git add rust`, or `git add plugins`.
+- Stage with explicit paths, such as `git add cpp`, `git add crates`, or `git add plugins`.
 - Keep README updates concise and targeted, preserving existing structure and useful content.
   Do not fully rewrite or broadly condense an existing README unless explicitly requested.
   Focus additions on purpose, key capabilities, essential setup and commands, and important caveats.

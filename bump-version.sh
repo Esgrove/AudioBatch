@@ -12,7 +12,7 @@ The Cargo.toml workspace version is authoritative, and the CMake project version
 ImageControl keeps its independent versions.
 Default to a patch bump, and reset lower version components for a major or minor bump.
 Run cargo update --workspace from the repository root to refresh the workspace packages in Cargo.lock,
-and refresh the application packages in rust/fuzz/Cargo.lock, without upgrading external dependencies.
+and refresh the application packages in fuzz/Cargo.lock, without upgrading external dependencies.
 
 OPTIONS: All options are optional
     -h | --help
@@ -30,7 +30,7 @@ OPTIONS: All options are optional
         Leave unrelated staged files out of the commit.
 "
 
-# Application packages that the separate fuzz workspace pins in rust/fuzz/Cargo.lock.
+# Application packages that the separate fuzz workspace pins in fuzz/Cargo.lock.
 FUZZ_LOCKED_PACKAGES=(audiobatch-cli audiobatch-core audiobatch-plugins build-info clap-host plugin-host-core vst3-host)
 
 # Handle version selection and help before checking tools or editing files.
@@ -118,7 +118,7 @@ PERL
 # Commit only the coordinated version files, leaving unrelated staged work alone.
 commit_version() {
     local version
-    local version_files=(cpp/CMakeLists.txt Cargo.toml Cargo.lock rust/fuzz/Cargo.lock test-plugin/CMakeLists.txt)
+    local version_files=(cpp/CMakeLists.txt Cargo.toml Cargo.lock fuzz/Cargo.lock test-plugin/CMakeLists.txt)
     version=$(perl -ne 'print $1 if /^version = "([0-9]+\.[0-9]+\.[0-9]+)"/' "$REPO_ROOT/Cargo.toml")
     git add -- "${version_files[@]}"
     git commit --only -m "Version $version" -- "${version_files[@]}"
@@ -139,8 +139,8 @@ update_versions() {
         print_error_and_exit "Versions were changed, but Cargo.lock could not be refreshed. Run cargo update --workspace in the repository root."
     fi
     # The fuzz crates form a separate workspace with their own lockfile that pins the application packages.
-    if ! cargo update --manifest-path rust/fuzz/Cargo.toml "${FUZZ_LOCKED_PACKAGES[@]/#/-p=}"; then
-        print_error_and_exit "Versions were changed, but rust/fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path rust/fuzz/Cargo.toml -p audiobatch-cli -p audiobatch-core -p audiobatch-plugins -p build-info -p clap-host -p plugin-host-core -p vst3-host in the repository root."
+    if ! cargo update --manifest-path fuzz/Cargo.toml "${FUZZ_LOCKED_PACKAGES[@]/#/-p=}"; then
+        print_error_and_exit "Versions were changed, but fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path fuzz/Cargo.toml -p audiobatch-cli -p audiobatch-core -p audiobatch-plugins -p build-info -p clap-host -p plugin-host-core -p vst3-host in the repository root."
     fi
     print_green "Project versions and Rust lockfiles updated."
     if [ "$CREATE_COMMIT" = true ]; then

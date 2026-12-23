@@ -8,7 +8,7 @@ The Rust implementation has functional DSP, a native Iced/wgpu editor, independe
 and bounded packaged-plugin verification on both platforms. It is not yet qualified as a complete replacement.
 The open platform, editor, renderer, and lifecycle gates are listed below.
 
-[MS Control RS](../../ms-control-rs/README.md) uses the same stack through shared crates.
+[MS Control RS](../../ms-control/README.md) uses the same stack through shared crates.
 The gates of the editor bridge, the renderer, and the formats below apply to it too.
 Its Audio Unit has no direct native host checks, only the strict AU validation of the installed component.
 
@@ -16,16 +16,16 @@ Its Audio Unit has no direct native host checks, only the strict AU validation o
 
 The implementation has three crates of its own, three that it shares with MS Control RS, and one macOS AU build:
 
-- [`image-control-dsp`](../crates/dsp/src/lib.rs) implements the imager, correlation, particle projection,
+- [`image-control-dsp`](../../image-control-dsp/src/lib.rs) implements the imager, correlation, particle projection,
   the position profile, and the analysis worker.
-- [`image-control-plugin-rs`](../crates/plugin/src/lib.rs) owns the parameters, the state document,
-  and the Iced editor.
-- The [shared crates](../../shared-rs/README.md) hold the crossover filters and spatial analysis,
+- [`image-control-plugin-rs`](../src/lib.rs) owns the parameters, the state document, and the Iced editor.
+- The [shared crates](../../plugin-framework/README.md) hold the crossover filters and spatial analysis,
   the instance runtime with its VST3, CLAP, and AU adapters, the native window bridge, and the wgpu renderer.
-- [`audiobatch-xtask`](../../../rust/crates/xtask/src/bundle/mod.rs)
+- [`audiobatch-xtask`](../../xtask/src/bundle/mod.rs)
   packages the VST3 and CLAP bundles of both Rust plugins
   and invokes the AU build on macOS.
-- [`au/`](../au/CMakeLists.txt) builds the native AudioUnitSDK AUv2 component and its isolated native hosts.
+- [`au/`](../../plugin-framework/au/CMakeLists.txt)
+  builds the native AudioUnitSDK AUv2 component and its isolated native hosts.
 
 The packages use the [repository Cargo workspace](../../../Cargo.toml) and root lockfile.
 The plugin does not import AudioBatch application services or its GPUI application GUI.
@@ -239,11 +239,11 @@ Project behavior and verification:
 
 - [Rust architecture](../ARCHITECTURE.md)
 - [Rust user guide](../README.md)
-- [Plugin agent instructions](../../AGENTS.md)
+- [Plugin agent instructions](../../../plugins/AGENTS.md)
 - [ImageControl CI workflow](../../../.github/workflows/plugins.yml)
 - [Root Cargo workspace and dependency versions](../../../Cargo.toml)
-- [AU component build](../au/CMakeLists.txt)
-- [Packaged parity runner](../parity.sh)
+- [AU component build](../../plugin-framework/au/CMakeLists.txt)
+- [Packaged parity runner](../../../plugins/image-control-rs/parity.sh)
 
 Core upstream projects and licenses:
 

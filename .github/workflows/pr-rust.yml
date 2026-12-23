@@ -24,7 +24,17 @@ on:
       - "cpp/cmake/Pluginval.cmake"
       - "cpp/tests/fuzz/corpus/**"
       - "fixtures/**"
+      - "crates/**"
+      - "!crates/image-control/**"
+      - "!crates/image-control-dsp/**"
+      - "!crates/ms-control/**"
+      - "!crates/ms-control-dsp/**"
+      - "!crates/plugin-dsp/**"
+      - "!crates/plugin-framework/**"
+      - "!crates/plugin-ui/**"
+      - "fuzz/**"
       - "rust/**"
+      - "scripts/**"
       - "test-plugin/**"
       - "tests/**"
       - "!**/*.md"
@@ -103,7 +113,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
         with:
-          workspaces: ". -> rust/target"
           shared-key: rust-suite
           save-if: false
           cache-bin: false
@@ -153,5 +162,5 @@ jobs:
         timeout-minutes: 5
         with:
           name: rust-pr-${{ runner.os }}
-          path: rust/target/integration-artifacts
+          path: target/integration-artifacts
           if-no-files-found: ignore

@@ -20,7 +20,7 @@ Do not infer a narrower scope from an open file, current directory, or recent co
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no selector: both applications, the plugins, and all first-party shared support and configuration.
-- `audiobatch`: both applications in `cpp/` and `rust/`, including shared fixtures, test plugin, assets,
+- `audiobatch`: both applications in `cpp/` and `crates/`, including shared fixtures, test plugin, assets,
   root scripts, executable contracts, and relevant CI. Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
 - `rust`: the Rust application and shared code, configuration, tests, and workflows that affect it.
@@ -46,7 +46,7 @@ Do not interpolate arbitrary command arguments into shell commands.
 
 1. Read root `AGENTS.md` and `README.md`, and record `git status --short`.
 2. For `cpp`, read `cpp/AGENTS.md`, `cpp/ARCHITECTURE.md`, and applicable `.agents/rules/` files.
-3. For `rust`, read `rust/AGENTS.md` and `rust/ARCHITECTURE.md`.
+3. For `rust`, read `crates/AGENTS.md` and `crates/ARCHITECTURE.md`.
    Read the C++ instructions where Rust explicitly inherits prose, naming, and documentation conventions.
 4. For the plugins, read `plugins/AGENTS.md`, the `README.md`
    and `ARCHITECTURE.md` of `plugins/image-control/` and `plugins/ms-control/`,

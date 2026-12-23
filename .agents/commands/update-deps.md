@@ -18,10 +18,9 @@ A named dependency without a version selects its latest release.
 The dependencies live in these manifests and lockfiles:
 
 - Rust: `[workspace.dependencies]` in the root `Cargo.toml` and the root `Cargo.lock`,
-  shared by `rust/crates/*` and the `crates/*` of `plugins/image-control-rs/`, `plugins/ms-control-rs/`,
-  and `plugins/shared-rs/`.
+  shared by `crates/*`.
   Plugin-only dependencies stay in their own crate manifests.
-  The nightly fuzz crate in `rust/fuzz/` is excluded from the workspace and has its own `rust/fuzz/Cargo.lock`.
+  The nightly fuzz crate in `fuzz/` is excluded from the workspace and has its own `fuzz/Cargo.lock`.
 - Python: `pyproject.toml` and `uv.lock` for the repository scripts and tooling.
   Standalone `uv run --script` files declare their own inline dependencies.
 
@@ -53,7 +52,7 @@ Do not add Linux code paths or features, even where release notes describe Linux
    It skips exact pins on its own.
    It requires `cargo-edit` (`cargo install --locked cargo-edit`).
 3. Run `cargo update` to refresh `Cargo.lock`.
-4. If `rust/fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path rust/fuzz/Cargo.toml`.
+4. If `fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path fuzz/Cargo.toml`.
    `bump-version.sh` owns the application package entries in that lockfile, so do not edit those.
 5. For Python, run `uv lock --upgrade` (or `uv lock --upgrade-package <name>`), then `uv sync`.
 
@@ -63,7 +62,7 @@ list every dependency that changed version, and flag any major bump for review.
 ## Adapt the code
 
 1. Build everything the update touches with `cargo check --workspace --all-targets --all-features`,
-   and `cargo check --manifest-path rust/fuzz/Cargo.toml` when the fuzz lockfile changed.
+   and `cargo check --manifest-path fuzz/Cargo.toml` when the fuzz lockfile changed.
    Fix each compile error at its cause, following the migration advice in the release notes.
 2. Search the code for every API that the notes list as changed, removed, or renamed,
    because not every break is a compile error.
@@ -76,7 +75,7 @@ list every dependency that changed version, and flag any major bump for review.
    Respect behavioral parity with the C++ application:
    do not change user-visible behavior or measured results in only the Rust application without asking,
    and report any such change the update forces.
-4. Keep `AGENTS.md`, `rust/AGENTS.md`, `rust/ARCHITECTURE.md`, and the READMEs accurate
+4. Keep `AGENTS.md`, `crates/AGENTS.md`, `crates/ARCHITECTURE.md`, and the READMEs accurate
    if the update changes what they state.
    Write them as current state, not as a changelog.
 

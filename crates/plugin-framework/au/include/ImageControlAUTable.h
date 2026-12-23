@@ -1,6 +1,6 @@
 /// ImageControlAUTable mirrors the versioned C callback table
 /// that the Rust plugin exports for the native AUv2 component.
-/// The layout must match `shared-rs/crates/framework/src/au_adapter/mod.rs`,
+/// The layout must match `crates/plugin-framework/src/au_adapter/mod.rs`,
 /// and the static assertions below fail the build when it drifts.
 
 #pragma once

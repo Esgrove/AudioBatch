@@ -1,4 +1,4 @@
-//! Entry points for the cargo-fuzz targets in `rust/fuzz` that reach the private readers of this crate.
+//! Entry points for the cargo-fuzz targets in `fuzz` that reach the private readers of this crate.
 //!
 //! The module only exists with the `fuzzing` feature and is hidden from the documentation,
 //! so the readers keep their narrow visibility in every other build.

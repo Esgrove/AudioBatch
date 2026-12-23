@@ -368,7 +368,7 @@ fn bench_spectrogram_cache(criterion: &mut Criterion) {
         sources.push((long_name, path));
     } else {
         eprintln!(
-            "Skipping spectral cache {long_name}, generate it with uv run ../fixtures/benchmark/generate.py from rust/"
+            "Skipping spectral cache {long_name}, generate it with uv run fixtures/benchmark/generate.py from the repository root"
         );
     }
 

@@ -217,7 +217,7 @@ mod test_plans {
         let project = Project {
             root: PathBuf::from("/repo"),
             platform,
-            target: PathBuf::from("/repo/rust/target"),
+            target: PathBuf::from("/repo/target"),
         };
         let session = Session::recording(&project, 4);
         task(&session);
@@ -261,7 +261,7 @@ mod test_plans {
 
     #[test]
     fn plugin_tests_run_the_native_editor_host_on_the_package_of_the_build_type() {
-        let project = Project::native(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+        let project = Project::native(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
         let session = Session::recording(&project, 4);
         test_plugins(&session, BuildType::Debug).unwrap();
         let commands = session.recorded();

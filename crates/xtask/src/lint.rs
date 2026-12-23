@@ -102,7 +102,7 @@ mod test_commands {
             planned(Scope::All, false),
             [
                 "CARGO_BUILD_JOBS=4 cargo clippy --workspace --all-features --all-targets -- -D warnings",
-                "CARGO_BUILD_JOBS=4 cargo clippy --manifest-path rust/fuzz/Cargo.toml --all-targets -- -D warnings",
+                "CARGO_BUILD_JOBS=4 cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings",
             ]
         );
     }

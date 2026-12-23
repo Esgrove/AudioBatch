@@ -1,19 +1,19 @@
 # Shared crates architecture
 
 Three library crates hold the code that the Rust audio plugins share.
-[ImageControl RS](../image-control-rs/ARCHITECTURE.md) and MS Control RS, in `plugins/ms-control-rs/`, build on them.
+[ImageControl RS](../image-control/ARCHITECTURE.md) and MS Control RS, in `crates/ms-control/`, build on them.
 The shared code is written once for both plugins,
 and everything that differs comes from the plugin through static descriptions and traits.
 
 ## Crates and boundaries
 
-- [`plugin-shared-dsp`](crates/dsp/src/lib.rs) processes and analyzes audio.
+- [`plugin-shared-dsp`](../plugin-dsp/src/lib.rs) processes and analyzes audio.
   It knows no plugin parameters, state, plugin format, or GUI framework.
-- [`plugin-shared-framework`](crates/framework/src/lib.rs) holds parameters, saved sounds, A/B and local history,
+- [`plugin-shared-framework`](src/lib.rs) holds parameters, saved sounds, A/B and local history,
   presets, the plugin instance, and the VST3, CLAP, and Audio Unit adapters.
   It depends on no GUI framework and on no particular processor.
   From the signal processing crate it uses only the denormal guard.
-- [`plugin-shared-ui`](crates/ui/src/lib.rs) embeds an Iced program in the host's window
+- [`plugin-shared-ui`](../plugin-ui/src/lib.rs) embeds an Iced program in the host's window
   and holds the controls, menus, meters, themes, and the particle renderer.
   It builds on the framework crate, and nothing in it runs on the audio thread.
 
@@ -32,40 +32,40 @@ The crates never import AudioBatch's application core, playback engine, GUI, or 
 A plugin consists of a parameter table, a processor, a state document, and an editor program.
 It connects them to the shared code in four places:
 
-1. A static [`SoundSchema`](crates/framework/src/schema.rs) lists the
-   [`ParameterSpec`](crates/framework/src/parameter.rs) of every parameter, where the position is the stable id.
+1. A static [`SoundSchema`](src/schema.rs) lists the [`ParameterSpec`](src/parameter.rs) of every parameter,
+   where the position is the stable id.
    It also names the audition parameters that never enter a sound, the number of sound values of each version,
    and the identity of the preset library.
-2. A marker type implements [`PluginDescription`](crates/framework/src/description.rs).
-   It gives the [`PluginIdentity`](crates/framework/src/description.rs), the bus layouts, the editor sizes,
+2. A marker type implements [`PluginDescription`](src/description.rs).
+   It gives the [`PluginIdentity`](src/description.rs), the bus layouts, the editor sizes,
    and the bypass parameter.
    Its functions create the instance's parts, prepare and run the processor, and save and restore the state document.
-3. The same type implements [`EditorProgram`](crates/ui/src/bridge/mod.rs)
+3. The same type implements [`EditorProgram`](../plugin-ui/src/bridge/mod.rs)
    and names `plugin_shared_ui::Editor<Self>` as its editor.
    `create_program` receives a `ProgramContext` with the parameters, the shared monitoring, the geometry,
    the host binding, and the list of work to run when the window closes.
 4. The library exports the format symbols: the VST3 factory of `vst3_adapter`, and the `export_clap!`
    and `export_audio_unit!` macros.
 
-[`crates/plugin/src/plugin.rs`](../image-control-rs/crates/plugin/src/plugin.rs) of ImageControl RS is a complete example,
-and [`test_plugin.rs`](crates/framework/src/test_plugin.rs) a small one that the adapter tests use.
+[`crates/plugin/src/plugin.rs`](../image-control/src/plugin.rs) of ImageControl RS is a complete example,
+and [`test_plugin.rs`](src/test_plugin.rs) a small one that the adapter tests use.
 
 Ids, names, class ids, and the sound lengths of released versions are persistence contracts.
 A new parameter is appended, and a new sound version appends its length to the schema.
-[`NormalizedValues`](crates/framework/src/values.rs) holds at most 64 parameters without allocating.
+[`NormalizedValues`](src/values.rs) holds at most 64 parameters without allocating.
 
 ## Ownership and execution
 
 ### Instance and admission
 
-[`Instance`](crates/framework/src/runtime.rs) owns the parameters, the plugin's shared monitoring state,
+[`Instance`](src/runtime.rs) owns the parameters, the plugin's shared monitoring state,
 the editor geometry, the exclusively admitted processor, and the reported latency and tail.
 Every host adapter works on one instance and shares its preparation and block core.
 Stopped preparation publishes the saved targets and allocates processing state before callbacks begin.
-[`ParameterStore`](crates/framework/src/store.rs) keeps every parameter in its own atomic,
+[`ParameterStore`](src/store.rs) keeps every parameter in its own atomic,
 and the audio owner publishes the values to the processor at the start of a block.
 
-[`AudioState`](crates/framework/src/audio.rs) owns `AtomicRefCell<SyncWrapper<Processor>>`.
+[`AudioState`](src/audio.rs) owns `AtomicRefCell<SyncWrapper<Processor>>`.
 The external crates' safe APIs admit exclusive access through one CAS in `try_borrow_mut`,
 without a custom `UnsafeCell` or `unsafe Sync` implementation.
 An overlapping lifecycle or processing call is rejected rather than waiting.
@@ -74,7 +74,7 @@ so hosts never play stale or unwritten buffers.
 The block core and the VST3 state callbacks contain Rust panics instead of unwinding into the host.
 A panicking block outputs silence and poisons the instance, which outputs silence until the next successful preparation.
 The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
-The block core and kernel design hold a [`DenormalGuard`](crates/dsp/src/denormal.rs),
+The block core and kernel design hold a [`DenormalGuard`](../plugin-dsp/src/denormal.rs),
 which flushes subnormal values to zero through FPCR on Apple Silicon and MXCSR on x86-64.
 Offline and background kernel designs therefore use the same floating-point mode.
 Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
@@ -91,10 +91,10 @@ performs GPU work, signals the GUI, logs, or destroys retired kernels.
 - **Host interface thread:** creates and closes editors, runs Iced updates and draws, and calls the host's handlers.
 - **Kernel design worker:** one per linear-phase bank, which designs crossover kernels.
 - **Analysis worker:** owned by the plugin's open editor, and the only consumer of its sample queue.
-- **Iced executor:** one cancellable [executor](crates/ui/src/executor.rs) per open editor.
+- **Iced executor:** one cancellable [executor](../plugin-ui/src/executor.rs) per open editor.
   There is no process-global executor.
 - **Preset worker:** one operation at a time, admitted and joined through
-  [`EditorShutdown`](crates/framework/src/binding.rs) with detached request and completion values.
+  [`EditorShutdown`](src/binding.rs) with detached request and completion values.
 
 An editor registers its analysis worker through `CloseActions`, and preset work through its host binding.
 Native close joins all of them independently of the Iced program state,
@@ -102,7 +102,7 @@ so removal works even while an Iced update still borrows that state.
 
 ### Native editor lifetime
 
-[`bridge/mod.rs`](crates/ui/src/bridge/mod.rs) attaches a baseview child to the host-owned `NSView` or `HWND`.
+[`bridge/mod.rs`](../plugin-ui/src/bridge/mod.rs) attaches a baseview child to the host-owned `NSView` or `HWND`.
 It does not create an unrelated standalone application window or replace the host's event loop.
 Ordinary parameter gestures call the retained host handler only on the UI thread,
 with handler locks released before invoking host code, including COM reference-count methods.
@@ -110,7 +110,7 @@ Handler slots retain an `Arc` around the COM reference, so cloning under the loc
 UI-only `IComponentHandler2::setDirty` notifications cover persistent non-sound choices and accepted size changes
 without inventing sound-parameter gestures.
 
-[`vst3_adapter/view_deferred.rs`](crates/framework/src/vst3_adapter/view_deferred.rs)
+[`vst3_adapter/view_deferred.rs`](src/vst3_adapter/view_deferred.rs)
 coalesces host geometry changes.
 Cancellable native UI work applies them outside active Iced update borrows.
 Native child ownership remains valid through reentrant operations.
@@ -134,7 +134,7 @@ Complete upstream widget-cache reclamation and arbitrary module unloading remain
 
 ### Editor size and scale
 
-[`EditorGeometry`](crates/framework/src/geometry.rs) keeps the content size that the host last accepted,
+[`EditorGeometry`](src/geometry.rs) keeps the content size that the host last accepted,
 in logical units at a scale of 100 percent, and the editor scale of the instance.
 The scale is 100, 125, 150, or 200 percent and multiplies the native window on top of the display scale,
 so changing it asks the host for another window and keeps the saved content size.
@@ -155,7 +155,7 @@ so its `WM_PAINT` handler renders at the display refresh rate on the UI thread.
 Baseview stops that worker before it destroys the child.
 
 Controls follow the host through polling instead.
-[`refresh.rs`](crates/ui/src/refresh.rs) looks for changes at most 60 times per second
+[`refresh.rs`](../plugin-ui/src/refresh.rs) looks for changes at most 60 times per second
 and sends a message only when the observed state changed or the editor waits for work of its own.
 The same poll rereads the shared theme about once per second.
 
@@ -163,18 +163,18 @@ The same poll rereads the shared theme about once per second.
 
 ### Linear-phase crossover bank
 
-[`crossover.rs`](crates/dsp/src/crossover.rs) orders crossovers with at least one-third-octave spacing.
+[`crossover.rs`](../plugin-dsp/src/crossover.rs) orders crossovers with at least one-third-octave spacing.
 It designs frequency-sampled, Blackman-Harris-windowed lowpasses with a transition of one octave,
 and antisymmetric quadrature kernels with the same delay.
-[`linear_bank.rs`](crates/dsp/src/linear_bank.rs) owns the shared input history
+[`linear_bank.rs`](../plugin-dsp/src/linear_bank.rs) owns the shared input history
 and computes only the outputs that a partition of 256 samples needs.
 A plugin forms its bands as differences of the lowpasses, which sum to the delayed input.
-[`convolver.rs`](crates/dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
+[`convolver.rs`](../plugin-dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
 
 The half-length is 4096 samples through 48 kHz and doubles above that rate with sample-rate doublings.
 The latency is the half-length plus one partition, and the tail is the half-length.
 
-A [kernel design worker](crates/dsp/src/kernel_worker.rs) designs replacements while the host plays.
+A [kernel design worker](../plugin-dsp/src/kernel_worker.rs) designs replacements while the host plays.
 It parks until the processing thread unparks it with a crossover request, a retirement, or a freed ready slot,
 and returns complete ordinary and quadrature kernel sets. `Thread::unpark` neither allocates nor locks.
 A 250 ms park timeout only bounds a missed wake-up.
@@ -187,35 +187,35 @@ Stopped destruction joins the worker.
 
 ### Minimum-phase crossovers
 
-[`linkwitz_riley.rs`](crates/dsp/src/linkwitz_riley.rs)
+[`linkwitz_riley.rs`](../plugin-dsp/src/linkwitz_riley.rs)
 splits a signal with Linkwitz-Riley crossovers of 24 or 48 dB per octave.
 Every band below a crossover also passes the allpass of that crossover,
 so the bands of any split sum to one allpass cascade with a flat magnitude.
 The state variable filters stay stable while their coefficients glide.
-[`quadrature_allpass.rs`](crates/dsp/src/quadrature_allpass.rs)
+[`quadrature_allpass.rs`](../plugin-dsp/src/quadrature_allpass.rs)
 is a pair of parallel IIR paths whose outputs differ in phase by 90 degrees within one degree,
 from 20 Hz to 20 kHz or 0.45 of the sample rate.
 Side recovery uses it where the linear-phase bank uses its quadrature kernels.
 Both work per sample in double precision, without latency, allocation, or locks.
 
-[`phase_switch.rs`](crates/dsp/src/phase_switch.rs) changes the phase mode and the slope.
+[`phase_switch.rs`](../plugin-dsp/src/phase_switch.rs) changes the phase mode and the slope.
 The two paths are not time-aligned, so the output fades out over 10 ms, the plugin switches its path while it is silent,
 and the input of the new path fades in over the same time.
 The slope is unused in linear-phase mode, so a change there needs no fade.
 
 ### Ramps, moments, and denormals
 
-[`ramp.rs`](crates/dsp/src/ramp.rs) glides controls linearly over 20 ms, from an offset within the block.
-[`moments.rs`](crates/dsp/src/moments.rs) maintains double-precision exponentially weighted means,
+[`ramp.rs`](../plugin-dsp/src/ramp.rs) glides controls linearly over 20 ms, from an offset within the block.
+[`moments.rs`](../plugin-dsp/src/moments.rs) maintains double-precision exponentially weighted means,
 second moments, and cross moments of any number of stereo signals with a 150 ms time constant.
 They give the centered correlation and the measured width, the Side to Mid RMS ratio.
 Insufficient power gives an unavailable NaN reading, not zero, and Side alone an infinite width.
 
 ### Spatial analysis
 
-[`sample_queue.rs`](crates/dsp/src/sample_queue.rs) carries 32768 stereo frames from the callback to one worker.
+[`sample_queue.rs`](../plugin-dsp/src/sample_queue.rs) carries 32768 stereo frames from the callback to one worker.
 Each frame carries the generation of its stream, and a full queue drops frames instead of blocking.
-[`analyzer.rs`](crates/dsp/src/analyzer.rs) owns independent tier plans and scratch,
+[`analyzer.rs`](../plugin-dsp/src/analyzer.rs) owns independent tier plans and scratch,
 a common stereo history ring, and an audio-frame clock.
 Named `TierLayout` records define base-rate window lengths, hop lengths, and reported frequency ranges.
 The multi-resolution layout has six tiers through 48 kHz:
@@ -236,8 +236,9 @@ Analysis starts at each tier's first hop using zero-filled preceding history.
 Input spans stop at exact shared deadlines, making observations independent of host block and worker chunk sizes.
 Non-finite channel samples become silence independently without restarting the clock.
 
-The shared [analysis response timing](../image-control/ARCHITECTURE.md#analysis-response-timing)
-and [per-tier timing table](../image-control/ARCHITECTURE.md#multi-resolution-spatial-analysis) also apply to this analyzer.
+The shared [analysis response timing](../../plugins/image-control/ARCHITECTURE.md#analysis-response-timing)
+and [per-tier timing table](../../plugins/image-control/ARCHITECTURE.md#multi-resolution-spatial-analysis)
+also apply to this analyzer.
 At 48 kHz the lowest tier updates every 42.7 ms but spans 682.7 ms of Hann-weighted history,
 with approximately 341.3 ms of window-center lag.
 Bass therefore builds more slowly despite frames starting after the first hop, not after a full window.
@@ -262,13 +263,13 @@ Analysis accepts rates from 8 through 768 kHz.
 ## Sounds, state, and presets
 
 A sound is every parameter except the audition ones, in id order.
-[`SoundSchema`](crates/framework/src/schema.rs)
+[`SoundSchema`](src/schema.rs)
 completes a sound of an older version with the defaults of the parameters that later versions added,
 and rejects unknown versions, lengths that no version had, and values outside zero through one.
 Each plugin owns its JSON state document and validates all of it before it publishes any part.
 A rejected document changes nothing.
 The adapters transport at most 16 KiB of it.
-[`vst3_adapter/state.rs`](crates/framework/src/vst3_adapter/state.rs) adds a four-byte little-endian length,
+[`vst3_adapter/state.rs`](src/vst3_adapter/state.rs) adds a four-byte little-endian length,
 CLAP streams carry the same bytes, and the Audio Unit stores them under one key of its class-info dictionary.
 
 A restore is atomic per block: a sequence counter marks a block's parameter read that overlapped a restore,
@@ -276,13 +277,13 @@ and that block keeps its previous targets, so the next block applies the whole r
 Restores advance a generation that open editors observe,
 so pending drafts, gestures, and preset results of the earlier project never overwrite the recalled sound.
 
-[`editing.rs`](crates/framework/src/editing.rs) owns bounded chronological local history
+[`editing.rs`](src/editing.rs) owns bounded chronological local history
 and the A/B comparison behind a short non-audio mutex.
 Host automation never enters history or takes that mutex.
 History is never saved, while the comparison and the origins of its presets are part of the state document.
 An origin stores the identity, name, and recalled sound of a preset, and gives no permission to change its file.
 
-[`presets.rs`](crates/framework/src/presets.rs)
+[`presets.rs`](src/presets.rs)
 stores one JSON file per preset under `esgrove/<plugin folder>/Presets` in the user's application data,
 shared by every format of a plugin and separate from the library of its C++ version.
 A file names its plugin, so the library rejects the presets of other plugins.
@@ -298,32 +299,32 @@ Project origins grant no mutation permission.
 Reconnect explicitly accepts a current library revision without recalling sound or replacing the project's baseline.
 No preset files are read during host state restore.
 
-[`theme_preference.rs`](crates/ui/src/theme_preference.rs)
+[`theme_preference.rs`](../plugin-ui/src/theme_preference.rs)
 reads and writes `esgrove/PluginPreferences.txt` in the same place,
 one `theme=` line that the C++ and Rust versions of both plugins share.
 A choice applies to every editor of the process at once and reaches other processes with their next poll.
 A missing, malformed, or oversized file selects the dark theme.
 When the file cannot be written, the chosen theme stays for the process.
-[`theme_file.rs`](crates/framework/src/theme_file.rs) owns the text format, without a GUI dependency.
+[`theme_file.rs`](src/theme_file.rs) owns the text format, without a GUI dependency.
 
 ## Host adapters
 
 The VST3 adapter implements its interfaces on one COM object, and the CLAP adapter uses Clack.
 Both take the offset of each parameter's last event in a block, so its ramp starts at that sample.
-The [Audio Unit table](crates/framework/src/au_adapter/mod.rs) is a versioned C interface
+The [Audio Unit table](src/au_adapter/mod.rs) is a versioned C interface
 that a native AudioUnitSDK component calls.
 Its first words carry a magic number, a version, and its size, and every entry point contains Rust panics.
 The C++ header of a component mirrors the layout, so a change of it needs a new version on both sides.
 
 ### Latency reports
 
-[`vst3_adapter/notifications.rs`](crates/framework/src/vst3_adapter/notifications.rs)
+[`vst3_adapter/notifications.rs`](src/vst3_adapter/notifications.rs)
 coalesces VST3 latency changes and reports them through `restartComponent(kLatencyChanged)`.
 Delivery retains pending work without a handler, releases all plugin locks and processing admission
 before calling the host, and bounds reentrant follow-up delivery.
 
 The latency depends on the last preparation and on the current parameters.
-[`timing.rs`](crates/framework/src/timing.rs)
+[`timing.rs`](src/timing.rs)
 derives it on every query through `PluginDescription::current_processing`,
 so no stored report can become stale.
 A preparation returns its longest lengths, and a plugin whose parameters shorten them reports the shorter ones there,
@@ -343,9 +344,9 @@ only sets an atomic flag there and is delivered on the main thread. None of this
 
 ### Host parameter menus
 
-[`EditorBinding`](crates/framework/src/binding.rs) offers an editor the host's own menu items for a parameter,
+[`EditorBinding`](src/binding.rs) offers an editor the host's own menu items for a parameter,
 such as its automation and controller commands.
-`host_menu` lists them as plain [`HostMenuItem`](crates/framework/src/host_menu.rs) rows with labels,
+`host_menu` lists them as plain [`HostMenuItem`](src/host_menu.rs) rows with labels,
 check marks, disabled rows, headings, separators, and submenus,
 so the editor draws them in its own menu and needs no popup of the host.
 `invoke_host_menu` performs one of them, and `dismiss_host_menu` releases the menu without a choice.
@@ -360,7 +361,7 @@ An action belongs to the menu that listed it and does nothing after that menu en
 
 ### Sound editing and settings
 
-[`sound_editor`](crates/ui/src/sound_editor/mod.rs) turns the messages of the controls into balanced host gestures.
+[`sound_editor`](../plugin-ui/src/sound_editor/mod.rs) turns the messages of the controls into balanced host gestures.
 It also owns exact value entry, Undo and Redo, the A/B comparison, and the preset callout.
 It holds no copy of a parameter value, so host automation and recalls stay authoritative.
 The plugin supplies `EditRules`, such as the spacing of crossovers or a linked trim that follows another.
@@ -368,20 +369,20 @@ Drafts remain local during typing. Enter and focus loss commit valid text as one
 The editor checks the restore generation and the binding again after every host callback,
 because each one can restore a project or close the editor.
 
-[`setting.rs`](crates/ui/src/setting.rs) describes a setting as a `SettingChoice` or `SettingToggle`,
+[`setting.rs`](../plugin-ui/src/setting.rs) describes a setting as a `SettingChoice` or `SettingToggle`,
 where every option carries the message that selects it.
 Settings and the context menus show the same descriptors, so an option does the same in both.
-[`interface.rs`](crates/ui/src/interface.rs) describes the ones that every plugin offers:
+[`interface.rs`](../plugin-ui/src/interface.rs) describes the ones that every plugin offers:
 the theme, the editor scale, and both ends of the peak meter range.
 
 ### Context menus
 
-A [`MenuArea`](crates/ui/src/menu/area.rs) around an element asks for its menu on a right click,
+A [`MenuArea`](../plugin-ui/src/menu/area.rs) around an element asks for its menu on a right click,
 a Ctrl-click on macOS, or Shift+F10 and the Windows menu key while the focus is inside the area.
 A focused text field keeps those keys.
-The editor answers with a [`ContextMenu`](crates/ui/src/menu/mod.rs) of its rows,
-which the [overlay](crates/ui/src/menu/overlay.rs) draws above the whole editor.
-[`sections.rs`](crates/ui/src/menu/sections.rs) holds the rows that several elements share.
+The editor answers with a [`ContextMenu`](../plugin-ui/src/menu/mod.rs) of its rows,
+which the [overlay](../plugin-ui/src/menu/overlay.rs) draws above the whole editor.
+[`sections.rs`](../plugin-ui/src/menu/sections.rs) holds the rows that several elements share.
 A slider offers its reset and "Edit value", a button its reset, the peak meters their held peak and range,
 and every menu ends with the theme, the editor scale, and the way to Settings.
 Items of the host follow the parameter's own rows.
@@ -389,14 +390,14 @@ Items of the host follow the parameter's own rows.
 ### Keys
 
 `EditorProgram::claims_key` decides which key presses the editor keeps,
-from a [`ShortcutState`](crates/ui/src/keys.rs) that the program publishes after each update.
+from a [`ShortcutState`](../plugin-ui/src/keys.rs) that the program publishes after each update.
 Keys that a widget captures also stay in the editor.
 The window reports every other key as ignored, so baseview passes it to the host.
 An open context menu takes only the keys that it uses.
 
 ### Themes
 
-[`theme.rs`](crates/ui/src/theme.rs) holds the `DARK` and `LIGHT` palettes, the widget styles,
+[`theme.rs`](../plugin-ui/src/theme.rs) holds the `DARK` and `LIGHT` palettes, the widget styles,
 and the embedded Roboto faces.
 Every style resolves its colors from the Iced theme it is drawn with, so an editor changes theme at once.
 Particle plots use the `PLOT` palette and stay dark in every theme, because particles add light to a dark plot.
@@ -404,25 +405,25 @@ Labels beside a plot follow the theme.
 
 ### Meters and histories
 
-The [meters](crates/ui/src/meters/mod.rs) sample atomic publications on native frames without editor messages.
+The [meters](../plugin-ui/src/meters/mod.rs) sample atomic publications on native frames without editor messages.
 The correlation meter adds a display-only trend, recent extrema, and a fading range field.
 It expires a reading that the audio thread has not refreshed, after at least 250 ms.
 The peak bar rises instantly and falls at 24 dB per second, the marker holds for one second
 and then falls at 12 dB per second, and the held-peak readout lasts until it is reset.
-[`MeterRange`](crates/framework/src/meter_range.rs) sets the ends of the peak meters in 6 dB steps,
+[`MeterRange`](src/meter_range.rs) sets the ends of the peak meters in 6 dB steps,
 from -60 to -24 dBFS at the bottom and from -24 to +12 dBFS at the top, at least 12 dB apart.
-[`history.rs`](crates/ui/src/history.rs)
+[`history.rs`](../plugin-ui/src/history.rs)
 keeps any fixed number of readings in 50 ms buckets of minimum, maximum, and last values,
 bounded to the longest selectable span of 60 seconds.
 
 ### Particle renderer
 
-The [renderer](crates/ui/src/particles/mod.rs) owns the Iced shader widget and one GPU history per source.
-A plugin implements [`ParticleSource`](crates/ui/src/particles/source.rs) for whatever produces its particles.
+The [renderer](../plugin-ui/src/particles/mod.rs) owns the Iced shader widget and one GPU history per source.
+A plugin implements [`ParticleSource`](../plugin-ui/src/particles/source.rs) for whatever produces its particles.
 A source supplies its identity, stream generation, immutable configuration, look, and particles,
 and receives a hook on every native redraw and after every encoded frame.
 Its `ParticleStyle` sets the solid layer levels, corner radius, and plot background as pipeline constants.
-[`particles.wgsl`](crates/ui/src/particles/particles.wgsl) implements the rendering passes:
+[`particles.wgsl`](../plugin-ui/src/particles/particles.wgsl) implements the rendering passes:
 
 1. Clear accumulation and bloom when the stream generation changes or the configuration is incompatible,
    including empty batches.
@@ -461,18 +462,18 @@ The plugins test the same code again through their own hosts and packaged bundle
 
 ### Fuzz contracts
 
-[`fuzzing.rs`](crates/framework/src/fuzzing.rs) states what holds for any input.
+[`fuzzing.rs`](src/fuzzing.rs) states what holds for any input.
 A rejected state changes nothing,
 and an accepted one saves to a document that another instance restores and saves to the same bytes.
 An accepted preset encodes to a document that reads the same, and a written theme reads back in front of any other text.
 The targets `image_control_documents`, `ms_control_documents`, and `theme_preference` in
-[`rust/fuzz`](../../rust/fuzz/Cargo.toml) call them.
+[`fuzz`](../../fuzz/Cargo.toml) call them.
 The last one replays the seed corpus of the C++ `ThemePreferenceFuzzer`.
 A plugin runs the same contracts on its committed documents and on mutations of them in an ordinary test,
 because cargo-fuzz does not run on Windows.
 
 ### Editor pictures
 
-[`snapshot.rs`](crates/ui/src/snapshot.rs) draws a view offscreen on the GPU and returns its pixels.
+[`snapshot.rs`](../plugin-ui/src/snapshot.rs) draws a view offscreen on the GPU and returns its pixels.
 A plugin uses it in an ignored test that writes pictures of its layouts, for looking at a design by eye.
 The pictures are a tool, and tests never compare them.

@@ -50,7 +50,7 @@ export CLI_BINARY_NAME GUI_BINARY_NAME GUI_APP_BUNDLE GUI_BUNDLE_ID CLI_BUNDLE_I
 copy_third_party_licenses() {
     local destination="$1"
     mkdir -p "$destination"
-    cp "$REPO/crates/core/licenses/ebur128.txt" "$destination/ebur128.txt"
+    cp "$REPO_ROOT/crates/core/licenses/ebur128.txt" "$destination/ebur128.txt"
     if ! has_rust_notice_tools; then
         print_yellow "cargo-about or jq not found, so $destination has only the ebur128 notice."
         print_yellow "Install cargo-about with: cargo install --locked cargo-about --features cli"
@@ -68,9 +68,9 @@ write_rust_third_party_notices() {
     local output="$1"
     print_magenta "Generating third-party notices..."
     start_third_party_notices "$output" "AudioBatchRs"
-    append_rust_crate_notices "$output" "$REPO/crates/gui/Cargo.toml" "$REPO/crates/cli/Cargo.toml"
+    append_rust_crate_notices "$output" "$REPO_ROOT/crates/gui/Cargo.toml" "$REPO_ROOT/crates/cli/Cargo.toml"
     append_third_party_notice "$output" "ebur128 (MIT), adapted K-weighting and true peak code" \
-        "$REPO/crates/core/licenses/ebur128.txt"
+        "$REPO_ROOT/crates/core/licenses/ebur128.txt"
     # rusqlite's bundled feature compiles the SQLite amalgamation into the binaries.
     append_third_party_statement "$output" "SQLite (public domain)" \
         "SQLite is in the public domain. See https://sqlite.org/copyright.html."

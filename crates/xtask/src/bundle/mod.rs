@@ -110,9 +110,7 @@ impl BuildContext {
     ///
     /// Returns an error when the package version cannot be read or the architecture is unsupported.
     pub fn new(project: &Project, product: Product, build_type: BuildType) -> Result<Self> {
-        let manifest = project
-            .root
-            .join(format!("plugins/{}-rs/crates/plugin/Cargo.toml", product.audio_unit));
+        let manifest = project.root.join(format!("crates/{}/Cargo.toml", product.audio_unit));
         let text =
             std::fs::read_to_string(&manifest).with_context(|| format!("Failed to read {}", manifest.display()))?;
         let version = package_version(&text).with_context(|| format!("No version in {}", manifest.display()))?;
@@ -145,7 +143,7 @@ impl BuildContext {
 
     /// Selects the `CMake` source of `ImageControl RS` without depending on the invoking directory.
     fn au_source(&self) -> PathBuf {
-        self.workspace.join("plugins/image-control-rs/au")
+        self.workspace.join("crates/plugin-framework/au")
     }
 
     /// Separates the native AU configurations of every plugin and profile,

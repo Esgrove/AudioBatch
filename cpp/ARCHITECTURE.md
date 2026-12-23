@@ -603,8 +603,8 @@ and they live in JUCE because the code they change is private to JUCE's hosting 
 
 ## Differences from the Rust version
 
-The Rust version in [`../rust`](../rust/README.md) follows the same behaviour where the two are compared,
-and the root README lists the user facing differences under
+The Rust version in [`../rust`](../crates/README.md) follows the same behaviour
+where the two are compared, and the root README lists the user facing differences under
 [Formats And Compatibility](../README.md#formats-and-compatibility).
 The deliberate differences are these:
 

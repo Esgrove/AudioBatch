@@ -27,8 +27,7 @@ from pathlib import Path
 import compare_levels as levels
 import compare_outputs as outputs
 
-RUST_DIRECTORY = Path(__file__).resolve().parents[1]
-ROOT_DIRECTORY = RUST_DIRECTORY.parent
+ROOT_DIRECTORY = Path(__file__).resolve().parents[1]
 MARKER_NAME = ".audiobatch-cli-benchmark.json"
 TARGETS = {"analyze": {}, "peak": {"peak": 0.0}, "lufs": {"lufs": -14.0}}
 
@@ -259,7 +258,7 @@ def compare(work: Path, results: Path, mode: str, jobs: int) -> None:
         "run",
         "--quiet",
         "--script",
-        str(RUST_DIRECTORY / "scripts/compare_levels.py"),
+        str(ROOT_DIRECTORY / "scripts/compare_levels.py"),
         str(result_path(results, mode, jobs, "cpp")),
         str(result_path(results, mode, jobs, "rust")),
         "--expectations",
@@ -279,7 +278,7 @@ def compare(work: Path, results: Path, mode: str, jobs: int) -> None:
                 "run",
                 "--quiet",
                 "--script",
-                str(RUST_DIRECTORY / "scripts/compare_outputs.py"),
+                str(ROOT_DIRECTORY / "scripts/compare_outputs.py"),
                 str(work / "cpp/input"),
                 str(work / "rust/input"),
                 "--mode",

@@ -49,7 +49,7 @@ rust_plugin_read_product() {
 # Exporting an absolute path keeps nested Cargo commands and installer subprocesses on the same artifact root.
 # This does not create directories or authorize an implicit installed-plugin search.
 image_control_resolve_target_directory() {
-    local directory="${CARGO_TARGET_DIR:-$REPO_ROOT/rust/target}"
+    local directory="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
     case "$directory" in
         [a-zA-Z]:[\\/]*)
             require_command cygpath
@@ -72,7 +72,7 @@ image_control_resolve_target_directory() {
 write_rust_plugin_third_party_notices() {
     local output="$1" key="$2" name="$3" au_build="${4:-}"
     start_third_party_notices "$output" "$name"
-    append_rust_crate_notices "$output" "$REPO/$key-rs/crates/plugin/Cargo.toml"
+    append_rust_crate_notices "$output" "$REPO_ROOT/crates/$key/Cargo.toml"
     if [ -n "$au_build" ]; then
         local license
         license=$(find "$au_build/_deps/image_control_audio_unit_sdk-src" -maxdepth 1 -name 'LICENSE*' | head -n 1)
@@ -170,7 +170,7 @@ image_control_validate_audio_unit() {
             directory="$CARGO_TARGET_DIR/image-control-au/$architecture/release"
         fi
         [ -f "$directory/CMakeCache.txt" ] || print_error_and_exit "Audio Unit build tree is missing: $directory. Build it with: cargo xtask build --scope plugins-rust"
-        cmake -S "$REPO/image-control-rs/au" -B "$directory" -DIMAGE_CONTROL_AU_BUILD_TESTS=ON
+        cmake -S "$REPO_ROOT/crates/plugin-framework/au" -B "$directory" -DIMAGE_CONTROL_AU_BUILD_TESTS=ON
         cmake --build "$directory" --target ImageControlRSAUHost
         host="$directory/ImageControlRSAUHost"
     fi
@@ -178,7 +178,7 @@ image_control_validate_audio_unit() {
     IMAGE_CONTROL_AU_BUNDLE="$bundle" "$host" --bundle "$bundle"
     if [ -n "${directory:-}" ]; then
         require_command uv
-        uv run --script "$SCRIPT_DIR/au/tests/audit_upstream.py" \
+        uv run --script "$REPO_ROOT/crates/plugin-framework/au/tests/audit_upstream.py" \
             --source "$directory/_deps/image_control_audio_unit_sdk-src"
     fi
 }

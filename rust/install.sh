@@ -110,7 +110,7 @@ install_windows_gui_app() {
 
     print_magenta "Installing Windows GUI app..."
     mkdir -p "$app_install_dir" "$start_menu_dir"
-    cp -f "./target/release/$GUI_BINARY_NAME.exe" "$APP_DESTINATION"
+    cp -f "$REPO_ROOT/target/release/$GUI_BINARY_NAME.exe" "$APP_DESTINATION"
     copy_third_party_licenses "$app_install_dir/licenses"
 
     # PowerShell expands its own environment variables, not the calling shell.
@@ -163,13 +163,13 @@ install_application() {
             if [ "$NOTARIZE" = true ]; then
                 local staged_dir
                 staged_dir=$(mktemp -d "${TMPDIR:-/tmp}/audiobatch-rs-app.XXXXXXXX")
-                create_mac_app_bundle ./target/release/"$GUI_BINARY_NAME" "$staged_dir/$GUI_APP_BUNDLE"
+                create_mac_app_bundle "$REPO_ROOT"/target/release/"$GUI_BINARY_NAME" "$staged_dir/$GUI_APP_BUNDLE"
                 notarize_mac_artifact "$staged_dir/$GUI_APP_BUNDLE" --staple
                 rm -rf "${APP_DESTINATION:?}"
                 mv -f "$staged_dir/$GUI_APP_BUNDLE" "$APP_DESTINATION"
                 rm -rf "$staged_dir"
             else
-                create_mac_app_bundle ./target/release/"$GUI_BINARY_NAME" "$APP_DESTINATION"
+                create_mac_app_bundle "$REPO_ROOT"/target/release/"$GUI_BINARY_NAME" "$APP_DESTINATION"
             fi
         elif [ "$BASH_PLATFORM" = "windows" ]; then
             install_windows_gui_app

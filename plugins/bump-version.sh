@@ -12,7 +12,7 @@ Each plugin and implementation keeps its own version, and each one is bumped fro
 Bump both ImageControl versions by default, or only one with --cpp or --rust.
 MS Control and MS Control RS release independently, so only --ms-control and --ms-control-rs bump them, one at a time.
 Default to a patch bump, and reset lower version components for a major or minor bump.
-Refresh the bumped Rust package in the root Cargo.lock and in rust/fuzz/Cargo.lock after a Rust bump,
+Refresh the bumped Rust package in the root Cargo.lock and in fuzz/Cargo.lock after a Rust bump,
 without upgrading external dependencies.
 
 OPTIONS: All options are optional
@@ -29,13 +29,13 @@ OPTIONS: All options are optional
         Bump only the C++ version in CMakeLists.txt.
 
     -r | --rust
-        Bump only the ImageControl RS version in image-control-rs/crates/plugin/Cargo.toml.
+        Bump only the ImageControl RS version in crates/image-control/Cargo.toml.
 
     -M | --ms-control
         Bump only the MS Control version in ms-control/MSControl.cmake.
 
     -R | --ms-control-rs
-        Bump only the MS Control RS version in ms-control-rs/crates/plugin/Cargo.toml.
+        Bump only the MS Control RS version in crates/ms-control/Cargo.toml.
 
     -c | --commit
         Stage the changed version files and commit them with an \"image-control: version X.X.X\" message,
@@ -47,9 +47,9 @@ OPTIONS: All options are optional
 "
 
 CMAKE_FILE="$REPO/CMakeLists.txt"
-CARGO_FILE="$REPO/image-control-rs/crates/plugin/Cargo.toml"
+CARGO_FILE="$REPO_ROOT/crates/image-control/Cargo.toml"
 MS_CONTROL_FILE="$REPO/ms-control/MSControl.cmake"
-MS_CONTROL_RS_FILE="$REPO/ms-control-rs/crates/plugin/Cargo.toml"
+MS_CONTROL_RS_FILE="$REPO_ROOT/crates/ms-control/Cargo.toml"
 RUST_PACKAGE="image-control-plugin-rs"
 MS_CONTROL_RS_PACKAGE="ms-control-plugin-rs"
 
@@ -181,7 +181,7 @@ commit_versions() {
     fi
     if [ "$BUMP_MS_CONTROL_RS" = true ]; then
         area="ms-control-rs"
-        version_files+=(plugins/ms-control-rs/crates/plugin/Cargo.toml Cargo.lock rust/fuzz/Cargo.lock)
+        version_files+=(crates/ms-control/Cargo.toml Cargo.lock fuzz/Cargo.lock)
         summary="version $MS_CONTROL_RS_VERSION"
         tags+=("ms-control-rs-v$MS_CONTROL_RS_VERSION")
     fi
@@ -191,7 +191,7 @@ commit_versions() {
         tags+=("image-control-v$CPP_VERSION")
     fi
     if [ "$BUMP_RUST" = true ]; then
-        version_files+=(plugins/image-control-rs/crates/plugin/Cargo.toml Cargo.lock rust/fuzz/Cargo.lock)
+        version_files+=(crates/image-control/Cargo.toml Cargo.lock fuzz/Cargo.lock)
         if [ "$BUMP_CPP" = true ]; then
             summary="$summary, Rust version $RUST_VERSION"
         else
@@ -215,8 +215,8 @@ refresh_lockfile() {
     if ! cargo update --package "$package"; then
         print_error_and_exit "The Rust version was changed, but Cargo.lock could not be refreshed. Run cargo update --package $package in the repository root."
     fi
-    if ! cargo update --manifest-path rust/fuzz/Cargo.toml --package "$package"; then
-        print_error_and_exit "The Rust version was changed, but rust/fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path rust/fuzz/Cargo.toml --package $package in the repository root."
+    if ! cargo update --manifest-path fuzz/Cargo.toml --package "$package"; then
+        print_error_and_exit "The Rust version was changed, but fuzz/Cargo.lock could not be refreshed. Run cargo update --manifest-path fuzz/Cargo.toml --package $package in the repository root."
     fi
 }
 

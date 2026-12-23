@@ -4,13 +4,13 @@
 # benchmarks, and examples stay out, because their tests observe side effects that mutants cannot reach in a run.
 
 examine_globs = [
-  "rust/crates/core/src/format.rs",
-  "rust/crates/core/src/loudness/gating.rs",
-  "rust/crates/core/src/normalize.rs",
-  "rust/crates/core/src/overload.rs",
-  "rust/crates/core/src/sorting.rs",
-  "rust/crates/core/src/spectrogram.rs",
-  "rust/crates/core/src/waveform.rs",
+  "crates/core/src/format.rs",
+  "crates/core/src/loudness/gating.rs",
+  "crates/core/src/normalize.rs",
+  "crates/core/src/overload.rs",
+  "crates/core/src/sorting.rs",
+  "crates/core/src/spectrogram.rs",
+  "crates/core/src/waveform.rs",
 ]
 
 exclude_re = [

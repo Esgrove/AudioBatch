@@ -44,7 +44,7 @@ OPTIONS:
     -L | --validation-level <5-10>
         Set pluginval strictness and enable installed validation.
 
-Built formats are under repository-root rust/target/bundled/, or bundled-debug/ with --debug, unless CARGO_TARGET_DIR is supplied.
+Built formats are under repository-root target/bundled/, or bundled-debug/ with --debug, unless CARGO_TARGET_DIR is supplied.
 The installed plugins are named ImageControl RS and MS Control RS, separate from the C++ plugins.
 macOS installation restarts the Audio Unit registry. Local builds are ad-hoc signed, not Developer ID notarized.
 "

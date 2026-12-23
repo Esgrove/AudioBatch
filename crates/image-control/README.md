@@ -79,8 +79,8 @@ The detached codec uses `Snapshot`, `AnalysisTap`, and `DisplayPreferences` dire
 
 ## Build and test
 
-Run `cargo xtask` from any directory of the repository, and the scripts from this one.
-Both cover [MS Control RS](../ms-control-rs/README.md) together with this plugin.
+Run `cargo xtask` from any directory of the repository, and the scripts from `plugins/image-control-rs/`.
+Both cover [MS Control RS](../ms-control/README.md) together with this plugin.
 `--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one of them.
 Use the Rust toolchain declared by the [root workspace](../../Cargo.toml), a native platform build toolchain,
 and a GPU supported by wgpu's Metal or Direct3D backend.
@@ -115,8 +115,8 @@ cargo xtask deny-plugins-rust
 ./rtsan.sh --plugin ms-control
 ```
 
-The default artifacts are `rust/target/bundled/ImageControl RS.vst3`, `ImageControl RS.clap`,
-and on macOS `ImageControl RS.component`, relative to the repository root, not this directory's ignored `target/`.
+The default artifacts are `target/bundled/ImageControl RS.vst3`, `ImageControl RS.clap`,
+and on macOS `ImageControl RS.component`, relative to the repository root.
 The formats of MS Control RS are next to them.
 The Windows CLAP artifact is a single file. The macOS CLAP and AU artifacts are bundles.
 With cargo-about and jq installed, the build adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
@@ -227,4 +227,4 @@ Use it for manual layout and spectrum comparison without audio hardware.
 The [current-status evaluation](docs/rust-evaluation.md) summarizes the selected stack and remaining gates.
 [Follow-up work](docs/follow-up-work.md) describes planned changes,
 including Windows keyboard qualification and AUv3.
-[Plugin agent instructions](../AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.
+[Plugin agent instructions](../../plugins/AGENTS.md) and [repository instructions](../../AGENTS.md) govern development.

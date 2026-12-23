@@ -17,7 +17,7 @@ use vst3_host::{EditorWindow, Module, PluginInstance, PluginState, ProcessMode, 
 #[path = "support/editor_benchmark_platform.rs"]
 mod platform;
 
-#[path = "../../../benchmarks/workload.rs"]
+#[path = "../benchmarks/workload.rs"]
 #[expect(
     dead_code,
     reason = "editor workloads share audio generation, not saved DSP scenarios"

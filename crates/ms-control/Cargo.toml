@@ -2,7 +2,7 @@
 name = "ms-control-plugin-rs"
 description = "MS Control RS, a Mid/Side control for single tracks, as VST3, CLAP, and Audio Unit"
 version = "1.0.0"
-workspace = "../../../.."
+workspace = "../.."
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true
@@ -32,7 +32,7 @@ arc-swap = "1.9.5"
 iced_baseview = { workspace = true, optional = true }
 iced_program = { workspace = true, optional = true }
 iced_widget = { workspace = true, optional = true }
-ms-control-dsp = { path = "../dsp" }
+ms-control-dsp = { path = "../ms-control-dsp" }
 plugin-shared-dsp = { workspace = true, optional = true }
 plugin-shared-framework.workspace = true
 plugin-shared-ui = { workspace = true, optional = true }

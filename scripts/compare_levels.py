@@ -43,7 +43,7 @@ FRAME_FIELDS = ["lengthInSamples", "frameCount", "frames"]
 def fixture_properties(path: Path) -> dict[str, str]:
     """Returns committed properties only for a recognized fixture collection and file name."""
     if path.parent.name == "spectrogram_expected":
-        manifest = GOLDENS.parents[4] / "fixtures/spectrogram_expected/expected.json"
+        manifest = GOLDENS.parents[3] / "fixtures/spectrogram_expected/expected.json"
         fixture = json.loads(manifest.read_text(encoding="utf-8"))["files"].get(path.name)
         if fixture and fixture["sample_count"] < fixture["sample_rate"] * INTEGRATED_WINDOW_SECONDS:
             # Integrated loudness requires a complete 400 ms window, independent of either implementation.

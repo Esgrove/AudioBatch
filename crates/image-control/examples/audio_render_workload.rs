@@ -8,7 +8,7 @@ use image_control_dsp::{ColorMode, DisplaySettings, FrequencyScale, ParticleBuil
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-#[path = "../../../benchmarks/workload.rs"]
+#[path = "../benchmarks/workload.rs"]
 #[expect(
     dead_code,
     reason = "GPU workload export shares audio generation, not saved DSP scenarios"

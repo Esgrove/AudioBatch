@@ -164,7 +164,7 @@ run_parity() {
         CARGO_PROFILE=(--release)
     fi
     (cd "$RUST_DIR" && cargo build --quiet "${CARGO_PROFILE[@]}" --bin audiobatch-rs)
-    RUST_CLI="$RUST_DIR/target/$PROFILE/$(executable_name audiobatch-rs)"
+    RUST_CLI="$REPO_ROOT/target/$PROFILE/$(executable_name audiobatch-rs)"
 
     # Keep trap state global so it survives the workflow returning.
     WORK_DIR=$(mktemp -d)
@@ -196,7 +196,7 @@ run_parity() {
         done
         # The lossy sources tell compare_outputs.py which outputs may differ by the tolerance,
         # and are listed now, since normalizing deletes the replaced sources.
-        uv run --quiet --script "$RUST_DIR/scripts/compare_outputs.py" --list-lossy "$CPP_BASE" > "$WORK_DIR/lossy.txt"
+        uv run --quiet --script "$REPO_ROOT/scripts/compare_outputs.py" --list-lossy "$CPP_BASE" > "$WORK_DIR/lossy.txt"
         CPP_PATHS=("$CPP_BASE")
         RUST_PATHS=("$RUST_BASE")
         RECURSE=(--recurse)
@@ -207,12 +207,12 @@ run_parity() {
     if [ ${#NORMALIZE[@]} -gt 0 ]; then
         EXPECT_OPTIONS=(--base "$CPP_BASE" "${TARGET[@]}")
     fi
-    uv run --quiet --script "$RUST_DIR/scripts/compare_levels.py" \
+    uv run --quiet --script "$REPO_ROOT/scripts/compare_levels.py" \
         --write-expectations "$WORK_DIR/expectations.json" "${RECURSE[@]}" "${EXPECT_OPTIONS[@]}" \
         --inputs "${CPP_PATHS[@]}"
     if [ ${#NORMALIZE[@]} -gt 0 ]; then
         for implementation in cpp rust; do
-            uv run --quiet --script "$RUST_DIR/scripts/compare_outputs.py" \
+            uv run --quiet --script "$REPO_ROOT/scripts/compare_outputs.py" \
                 --snapshot "$WORK_DIR/$implementation" --expectations "$WORK_DIR/expectations.json" \
                 > "$WORK_DIR/$implementation-before.json"
         done
@@ -263,7 +263,7 @@ compare_results() {
             while IFS= read -r line; do printf '%s\n' "$line" >&2; done < "$WORK_DIR/$implementation.log"
         fi
     done
-    uv run --quiet --script "$RUST_DIR/scripts/compare_levels.py" "$WORK_DIR/cpp.json" "$WORK_DIR/rust.json" \
+    uv run --quiet --script "$REPO_ROOT/scripts/compare_levels.py" "$WORK_DIR/cpp.json" "$WORK_DIR/rust.json" \
         --tolerance "$TOLERANCE" --expectations "$WORK_DIR/expectations.json" "${COMPARE_OPTIONS[@]}" || STATUS=1
 
     if [ ${#NORMALIZE[@]} -gt 0 ]; then
@@ -271,7 +271,7 @@ compare_results() {
         if [ "${TARGET[0]}" = --lufs ]; then
             MODE=lufs
         fi
-        uv run --quiet --script "$RUST_DIR/scripts/compare_outputs.py" "$CPP_BASE" "$RUST_BASE" --mode "$MODE" \
+        uv run --quiet --script "$REPO_ROOT/scripts/compare_outputs.py" "$CPP_BASE" "$RUST_BASE" --mode "$MODE" \
             --lossy "$WORK_DIR/lossy.txt" --snapshots "$WORK_DIR/cpp-before.json" "$WORK_DIR/rust-before.json" || STATUS=1
     fi
     exit "$STATUS"

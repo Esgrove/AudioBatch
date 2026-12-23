@@ -164,10 +164,10 @@ run_fuzzing() {
     require_command rustup "rustup not found in path, it provides the nightly toolchain that cargo-fuzz needs"
     require_command cargo-fuzz "cargo-fuzz not found in path, install it with: cargo install --locked cargo-fuzz"
 
-    cd "$REPO/fuzz"
+    cd "$REPO_ROOT/fuzz"
 
     # The root target-dir setting is shared by the application and ImageControl, not the fuzz workspace.
-    export CARGO_TARGET_DIR="$REPO/fuzz/target"
+    export CARGO_TARGET_DIR="$REPO_ROOT/fuzz/target"
 
     # The native CPU flags of .cargo/config.toml would make the targets depend on the build machine.
     export RUSTFLAGS=""
@@ -196,10 +196,10 @@ set_corpus_directories() {
             CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/CliArgumentsFuzzer")
             ;;
         image_control_documents)
-            CORPUS+=("$REPO_ROOT/plugins/image-control-rs/crates/plugin/tests/documents")
+            CORPUS+=("$REPO_ROOT/crates/image-control/tests/documents")
             ;;
         ms_control_documents)
-            CORPUS+=("$REPO_ROOT/plugins/ms-control-rs/crates/plugin/tests/documents")
+            CORPUS+=("$REPO_ROOT/crates/ms-control/tests/documents")
             ;;
         theme_preference)
             CORPUS=("$REPO_ROOT/plugins/shared/tests/fuzz/corpus/ThemePreferenceFuzzer")
@@ -227,10 +227,10 @@ build_targets() {
     if [ "$NO_BUILD" != true ]; then
         print_magenta "Building $TARGET_GROUP fuzz targets..."
         if [ "$TARGET_GROUP" = all ]; then
-            cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz" --target "$HOST"
+            cargo +nightly fuzz build --fuzz-dir "$REPO_ROOT/fuzz" --target "$HOST"
         else
             for target in "${TARGETS[@]}"; do
-                cargo +nightly fuzz build --fuzz-dir "$REPO/fuzz" --target "$HOST" "$target"
+                cargo +nightly fuzz build --fuzz-dir "$REPO_ROOT/fuzz" --target "$HOST" "$target"
             done
         fi
     fi

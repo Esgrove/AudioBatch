@@ -1,6 +1,5 @@
 [build]
 # Keep the established application artifact paths while sharing one workspace from the repository root.
-target-dir = "rust/target"
 rustflags = ["-C", "target-cpu=native"]
 
 # Runs the repository tasks of the root xtask.toml.

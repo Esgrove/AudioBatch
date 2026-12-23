@@ -15,7 +15,7 @@ alwaysApply: false
 
 Comments in code and files that a change touches, and the documentation related to them, may be reformatted.
 Follow the semantic line break rules in `cpp/AGENTS.md`, or in `plugins/AGENTS.md` for the plugin.
-The Rust port has the same rules in `rust/AGENTS.md`.
+The Rust port has the same rules in `crates/AGENTS.md`.
 Leave comments in files the change does not touch as they are, unless asked to reformat them.
 
 - Avoid dashes and semicolons in prose. Use commas and periods to separate ideas.

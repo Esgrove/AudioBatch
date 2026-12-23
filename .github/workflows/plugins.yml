@@ -26,9 +26,16 @@ on:
       - "cpp/tests/.clang-tidy"
       - "plugins/**"
       - "pyproject.toml"
-      - "rust/crates/plugin-host-core/**"
-      - "rust/crates/vst3-host/**"
-      - "rust/crates/xtask/**"
+      - "crates/image-control/**"
+      - "crates/image-control-dsp/**"
+      - "crates/ms-control/**"
+      - "crates/ms-control-dsp/**"
+      - "crates/plugin-dsp/**"
+      - "crates/plugin-framework/**"
+      - "crates/plugin-ui/**"
+      - "crates/plugin-host-core/**"
+      - "crates/vst3-host/**"
+      - "crates/xtask/**"
       - "xtask.toml"
       - "tests/realtime_sanitizer.py"
       - "uv.lock"
@@ -125,7 +132,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
         with:
-          workspaces: ". -> rust/target"
           # The pull request workflow restores this cache.
           shared-key: plugins-suite
 
@@ -358,7 +364,7 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled-debug/ImageControl RS.clap"
+            "$(git rev-parse --show-toplevel)/target/bundled-debug/ImageControl RS.clap"
 
       - name: Upload Debug Rust format bundles
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
@@ -367,8 +373,8 @@ jobs:
         with:
           name: ImageControl-RS-${{ runner.os }}-Debug
           path: |
-            rust/target/bundled-debug/ImageControl RS.*
-            rust/target/bundled-debug/MS Control RS.*
+            target/bundled-debug/ImageControl RS.*
+            target/bundled-debug/MS Control RS.*
           if-no-files-found: error
 
       - name: Build and test Release Rust VST3, CLAP, and macOS AU
@@ -389,7 +395,7 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --release --example clap_host -- --case clap-state-interaction --bundle \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
+            "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.clap"
 
       - name: Check Release Rust VST3 editor reentry
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
@@ -397,7 +403,7 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example editor_reentry -- --bundle \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.vst3"
+            "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.vst3"
 
       # Invoke the exact pinned build directly. Do not accept an unrelated validator found on PATH.
       - name: Gate Release Rust VST3s with pinned pluginval strictness 10
@@ -408,7 +414,7 @@ jobs:
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           for product in "ImageControl RS" "MS Control RS"; do
             "$IMAGE_CONTROL_PLUGINVAL" validate --strictness-level 10 \
-              "$(git rev-parse --show-toplevel)/rust/target/bundled/$product.vst3"
+              "$(git rev-parse --show-toplevel)/target/bundled/$product.vst3"
           done
 
       - name: Qualify native Rust CLAP editor
@@ -417,7 +423,7 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_editor -- --bundle \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
+            "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.clap"
 
       - name: Qualify native Rust AU editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
@@ -426,8 +432,8 @@ jobs:
         run: |
           repository="$(git rev-parse --show-toplevel)"
           architecture="$(uname -m)"
-          "$repository/rust/target/image-control-au/$architecture/release/ImageControlRSAUHost" --editor --bundle \
-            "$repository/rust/target/bundled/ImageControl RS.component"
+          "$repository/target/image-control-au/$architecture/release/ImageControlRSAUHost" --editor --bundle \
+            "$repository/target/bundled/ImageControl RS.component"
 
       - name: Install and validate the Rust Audio Units
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
@@ -444,8 +450,8 @@ jobs:
         with:
           name: ImageControl-RS-${{ runner.os }}-Release
           path: |
-            rust/target/bundled/ImageControl RS.*
-            rust/target/bundled/MS Control RS.*
+            target/bundled/ImageControl RS.*
+            target/bundled/MS Control RS.*
           if-no-files-found: error
 
       - name: Compare both packaged implementations of each plugin
@@ -472,7 +478,7 @@ jobs:
         timeout-minutes: 5
         with:
           name: image-control-parity-${{ runner.os }}
-          path: rust/target/image-control-parity
+          path: target/image-control-parity
           if-no-files-found: ignore
 
       # Independent audit phases remain required and run after earlier failures, unless the run is cancelled.
@@ -666,8 +672,8 @@ jobs:
         with:
           name: image-control-rust-realtime
           path: |
-            plugins/image-control-rs/target/rtsan-own/artifacts
-            plugins/image-control-rs/target/rtsan-ms-control/artifacts
+            target/rtsan-own/artifacts
+            target/rtsan-ms-control/artifacts
           if-no-files-found: error
 
       - name: Install Rust license audit tool

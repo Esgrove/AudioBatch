@@ -39,7 +39,7 @@ def checked_bundle(root: Path, bundle: Path, mode: str) -> None:
     root = root.resolve(strict=True)
     resolved = bundle.resolve()
     target = os.environ.get("CARGO_TARGET_DIR")
-    directory = Path(target).resolve() if target else root / "rust/target"
+    directory = Path(target).resolve() if target else root / "target"
     if resolved.suffix != ".vst3" or not (
         resolved.is_relative_to(root) or (target and resolved.is_relative_to(directory))
     ):
@@ -160,15 +160,15 @@ def metadata(options: argparse.Namespace) -> None:
                 "Cargo.toml",
                 "Cargo.lock",
                 ".cargo/config.toml",
-                "plugins/image-control-rs/crates/dsp/Cargo.toml",
-                "plugins/image-control-rs/crates/plugin/Cargo.toml",
-                "plugins/image-control-rs/benchmarks/workload.rs",
-                "plugins/image-control-rs/benchmarks/artifacts.py",
+                "crates/image-control-dsp/Cargo.toml",
+                "crates/image-control/Cargo.toml",
+                "crates/image-control/benchmarks/workload.rs",
+                "crates/image-control/benchmarks/artifacts.py",
                 "plugins/image-control-rs/benchmark.sh",
                 "plugins/image-control-rs/common.sh",
-                "plugins/image-control-rs/crates/plugin/examples/support/artifacts.rs",
-                "plugins/image-control-rs/crates/dsp/benches/dsp.rs",
-                "plugins/image-control-rs/crates/plugin/examples/processing_benchmark.rs",
+                "crates/image-control/examples/support/artifacts.rs",
+                "crates/image-control-dsp/benches/dsp.rs",
+                "crates/image-control/examples/processing_benchmark.rs",
             )
             if (root / relative).is_file()
         ],
@@ -180,7 +180,16 @@ def metadata(options: argparse.Namespace) -> None:
                 ["hyperfine", "--version"],
                 ["git", "rev-parse", "HEAD"],
                 ["git", "status", "--short"],
-                ["git", "diff", "--", "plugins/image-control-rs", "Cargo.toml", "Cargo.lock", ".cargo/config.toml"],
+                [
+                    "git",
+                    "diff",
+                    "--",
+                    "crates",
+                    "plugins/image-control-rs",
+                    "Cargo.toml",
+                    "Cargo.lock",
+                    ".cargo/config.toml",
+                ],
             )
         ],
     }

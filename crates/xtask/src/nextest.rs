@@ -155,7 +155,7 @@ pub fn run(session: &Session<'_>, command: &CommandSpec, tier: &str) -> Result<(
         return session.run(command);
     }
     let result = session.run(&command.clone().env("NEXTEST_PROFILE", "ci"));
-    let report = session.project.root.join("rust/target/nextest/ci/junit.xml");
+    let report = session.project.root.join("target/nextest/ci/junit.xml");
     if session.executes() && report.is_file() {
         let directory = session.project.target.join(ARTIFACTS);
         std::fs::create_dir_all(&directory)?;
@@ -207,7 +207,7 @@ mod test_plans {
         let project = Project {
             root: PathBuf::from("/repo"),
             platform,
-            target: PathBuf::from("/repo/rust/target"),
+            target: PathBuf::from("/repo/target"),
         };
         let session = Session::recording(&project, 4);
         task(&session);
@@ -230,7 +230,7 @@ mod test_plans {
     fn the_unit_run_starts_no_build() {
         let commands = plan(Platform::Windows, |session| unit(session, Options::default()).unwrap());
         assert_eq!(commands.len(), 1);
-        assert!(commands[0].contains("cargo nextest run --binaries-metadata rust/target/nextest-binaries.json"));
+        assert!(commands[0].contains("cargo nextest run --binaries-metadata target/nextest-binaries.json"));
         assert!(!commands[0].contains("--workspace"));
     }
 

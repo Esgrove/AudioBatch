@@ -162,7 +162,7 @@ print_summary() {
 run_mutants() {
     require_command cargo-mutants "cargo-mutants not found in path, install it with cargo install --locked cargo-mutants"
     require_command cargo-nextest "cargo-nextest not found in path, install it with cargo install --locked cargo-nextest"
-    OUTPUT_DIRECTORY="$REPO/target/mutants"
+    OUTPUT_DIRECTORY="$REPO_ROOT/target/mutants"
     add_diff_argument
     cd "$REPO_ROOT"
     if [ "$LIST" = true ]; then

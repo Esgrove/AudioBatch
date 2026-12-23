@@ -1,30 +1,30 @@
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "plugins/image-control-rs/crates/*", "plugins/ms-control-rs/crates/*", "plugins/shared-rs/crates/*"]
+members = ["crates/*"]
 # The application and plugin crates, without the xtask task runner, which is repository tooling.
 default-members = [
-  "rust/crates/build-info",
-  "rust/crates/clap-host",
-  "rust/crates/cli",
-  "rust/crates/core",
-  "rust/crates/gui",
-  "rust/crates/playback",
-  "rust/crates/plugin-host-core",
-  "rust/crates/plugins",
-  "rust/crates/test-clap-plugin",
-  "rust/crates/test-fixtures",
-  "rust/crates/test-plugin",
-  "rust/crates/vst3-host",
-  "plugins/image-control-rs/crates/dsp",
-  "plugins/image-control-rs/crates/plugin",
-  "plugins/ms-control-rs/crates/dsp",
-  "plugins/ms-control-rs/crates/plugin",
-  "plugins/shared-rs/crates/dsp",
-  "plugins/shared-rs/crates/framework",
-  "plugins/shared-rs/crates/ui",
+  "crates/build-info",
+  "crates/clap-host",
+  "crates/cli",
+  "crates/core",
+  "crates/gui",
+  "crates/image-control",
+  "crates/image-control-dsp",
+  "crates/ms-control",
+  "crates/ms-control-dsp",
+  "crates/playback",
+  "crates/plugin-dsp",
+  "crates/plugin-framework",
+  "crates/plugin-host-core",
+  "crates/plugin-ui",
+  "crates/plugins",
+  "crates/test-clap-plugin",
+  "crates/test-fixtures",
+  "crates/test-plugin",
+  "crates/vst3-host",
 ]
 # Nightly fuzz targets keep their own dependency graph and toolchain.
-exclude = ["rust/fuzz"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "2.1.3"
@@ -35,22 +35,22 @@ repository = "https://github.com/Esgrove/AudioBatch"
 rust-version = "1.100"
 
 [workspace.dependencies]
-audiobatch-core = { path = "rust/crates/core" }
-audiobatch-playback = { path = "rust/crates/playback" }
-audiobatch-plugins = { path = "rust/crates/plugins" }
-audiobatch-test-plugin = { path = "rust/crates/test-plugin" }
-audiobatch-test-clap-plugin = { path = "rust/crates/test-clap-plugin" }
-build-info = { path = "rust/crates/build-info" }
-clap-host = { path = "rust/crates/clap-host" }
-plugin-host-core = { path = "rust/crates/plugin-host-core" }
+audiobatch-core = { path = "crates/core" }
+audiobatch-playback = { path = "crates/playback" }
+audiobatch-plugins = { path = "crates/plugins" }
+audiobatch-test-plugin = { path = "crates/test-plugin" }
+audiobatch-test-clap-plugin = { path = "crates/test-clap-plugin" }
+build-info = { path = "crates/build-info" }
+clap-host = { path = "crates/clap-host" }
+plugin-host-core = { path = "crates/plugin-host-core" }
 # The Serato tag parsers are shared with track-rename in cli-tools, pinned to a reviewed commit.
 # The C++ parser follows the same bounds and frame selection rules, so a new pin needs the matching C++ change.
 serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
-plugin-shared-dsp = { path = "plugins/shared-rs/crates/dsp" }
-plugin-shared-framework = { path = "plugins/shared-rs/crates/framework" }
-plugin-shared-ui = { path = "plugins/shared-rs/crates/ui" }
-test-fixtures = { path = "rust/crates/test-fixtures" }
-vst3-host = { path = "rust/crates/vst3-host" }
+plugin-shared-dsp = { path = "crates/plugin-dsp" }
+plugin-shared-framework = { path = "crates/plugin-framework" }
+plugin-shared-ui = { path = "crates/plugin-ui" }
+test-fixtures = { path = "crates/test-fixtures" }
+vst3-host = { path = "crates/vst3-host" }
 
 anyhow = "1.0.105"
 async-channel = "2.5.0"
@@ -133,14 +133,14 @@ iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "d
 lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
 # The Esgrove/clack fork keeps the pointer provenance of CLAP events and streams under strict Stacked Borrows,
 # and fixes the channel lists of multi-port host buffers.
-# Keep the revision equal to the one in rust/fuzz/Cargo.toml.
+# Keep the revision equal to the one in fuzz/Cargo.toml.
 clack-common = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 # The Esgrove/Symphonia fork is the upstream main branch, whose decoder fixes are not released yet,
 # with overflow checks for malformed WAV formats and CAF fields.
-# Keep the revision equal to the one in rust/fuzz/Cargo.toml.
+# Keep the revision equal to the one in fuzz/Cargo.toml.
 symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "88d4a0e6febf29503ed85531b04aeec5af964cda" }
 symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "88d4a0e6febf29503ed85531b04aeec5af964cda" }
 

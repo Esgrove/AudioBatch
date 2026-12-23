@@ -1,7 +1,7 @@
 [package]
 name = "plugin-shared-framework"
 description = "Parameters, saved sounds, presets, and host adapters shared by the Rust audio plugins"
-workspace = "../../../.."
+workspace = "../.."
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true

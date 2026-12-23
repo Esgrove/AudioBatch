@@ -1,7 +1,7 @@
 [package]
 name = "plugin-shared-ui"
 description = "Iced window bridge, theme, and widgets shared by the editors of the Rust audio plugins"
-workspace = "../../../.."
+workspace = "../.."
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true

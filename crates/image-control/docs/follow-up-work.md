@@ -28,7 +28,8 @@ Send the baseview and iced_baseview changes upstream, and move the pins once ups
 
 ## Audio Unit checks of MS Control RS
 
-The [native AU hosts](../au/tests/AUHost.mm) expect the parameters and the latency of ImageControl RS.
+The [native AU hosts](../../plugin-framework/au/tests/AUHost.mm)
+expect the parameters and the latency of ImageControl RS.
 MS Control RS builds its component from the same project, and only strict auval of the installed component checks it.
 Give the qualification and realtime hosts the parameter ids, bus layouts,
 and latencies of the selected `IMAGE_CONTROL_AU_PRODUCT`,
@@ -50,7 +51,7 @@ Do not copy its source files, whose license would need its own notices in the bu
 Points worth reading before a Rust AUv3:
 
 - The Rust plugin builds as a universal `.framework` that Swift reaches through a bridging header.
-  It can reuse the versioned AU callback table in [`au.rs`](../../shared-rs/crates/framework/src/au_adapter/mod.rs),
+  It can reuse the versioned AU callback table in [`au.rs`](../../plugin-framework/src/au_adapter/mod.rs),
   which the AUv2 component already calls.
 - The factory class needs `@objc(AudioUnitFactory)`,
   or optimized Swift builds strip it and the extension fails with XPC error 4097.

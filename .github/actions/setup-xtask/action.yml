@@ -12,7 +12,7 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: .deps/xtask
-        key: ${{ runner.os }}-${{ runner.arch }}-xtask-${{ hashFiles('rust/crates/xtask/Cargo.toml', 'rust/crates/xtask/build.rs', 'rust/crates/xtask/src/**') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-xtask-${{ hashFiles('crates/xtask/Cargo.toml', 'crates/xtask/build.rs', 'crates/xtask/src/**') }}
 
     # The repository configuration targets the CPU of the machine, but runners with other CPUs share this binary.
     # RUSTFLAGS replaces the configured flags, and the separate target directory leaves the cached one alone.

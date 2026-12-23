@@ -20,7 +20,7 @@ updates:
 
   # The fuzz crate is a separate workspace with its own lockfile.
   - package-ecosystem: "cargo"
-    directory: "/rust/fuzz"
+    directory: "/fuzz"
     schedule:
       interval: "weekly"
     commit-message:

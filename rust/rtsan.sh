@@ -27,7 +27,7 @@ Environment:
 
 # Parses the options before any build work.
 parse_arguments() {
-    ARTIFACTS="$DIR/target/rtsan/artifacts"
+    ARTIFACTS="$REPO_ROOT/target/rtsan/artifacts"
     DIAGNOSTIC=false
     NATIVE=true
     while [ $# -gt 0 ]; do
@@ -90,7 +90,7 @@ run_realtime_checks() {
     # Explicit --target prevents sanitizer flags from reaching build scripts and proc macros.
     # Rust passes -nodefaultlibs, so explicitly link the single matching native startup runtime.
     # It also intercepts native calls made by uninstrumented VST3 bundles.
-    export CARGO_TARGET_DIR="$DIR/target/rtsan"
+    export CARGO_TARGET_DIR="$REPO_ROOT/target/rtsan"
     export CARGO_INCREMENTAL=0
     RUSTFLAGS="--cfg audiobatch_rtsan -Zsanitizer=realtime -Zexternal-clangrt -Cdebuginfo=2 -Cforce-frame-pointers=yes -Clinker=$CLANG -Clink-arg=$RUNTIME -Clink-arg=-Wl,-rpath,$(dirname "$RUNTIME")"
     export RUSTFLAGS

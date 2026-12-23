@@ -18,7 +18,8 @@ Default to the whole repository, applying safe fixes. `check-only` reports witho
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: all first-party code and configuration in the repository.
-- `audiobatch`: `cpp/` and `rust/` plus their shared fixtures, test plugin, assets, tests, and tooling.
+- `audiobatch`: `cpp/` and the application crates in `crates/`,
+  plus their shared fixtures, test plugin, assets, tests, and tooling.
   Exclude ImageControl-specific code.
 - `cpp`: the C++ application and shared support relevant to it.
 - `rust`: the Rust application and shared support relevant to it.
@@ -142,7 +143,7 @@ After edits, the required project validation still applies. A lightweight review
   but remember that header-driven lint only adds the neighboring source with the same stem.
   Build all affected consumers, including both GUI and CLI for shared C++ code,
   and run relevant tests after declaration, header, or organization changes.
-- For Rust code edits, follow `rust/AGENTS.md`'s clippy, format, and test-tier requirements.
+- For Rust code edits, follow `crates/AGENTS.md`'s clippy, format, and test-tier requirements.
   In check-only mode use `cargo xtask lint` and `cargo xtask format --check` instead of autofixes.
   Formatting or comment-only edits need not trigger unrelated sanitizer, fuzz, coverage, or benchmark campaigns.
 - Check changed Python with `uv run --frozen ruff format --check <paths>`,

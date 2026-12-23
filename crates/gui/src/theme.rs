@@ -101,10 +101,10 @@ const THEME_RADIUS: usize = 4;
 const THEME_RADIUS_LG: usize = 6;
 
 /// Roboto Regular, from the repository's shared assets.
-const ROBOTO: &[u8] = include_bytes!("../../../../assets/Roboto-Regular.ttf");
+const ROBOTO: &[u8] = include_bytes!("../../../assets/Roboto-Regular.ttf");
 
 /// Roboto Mono Regular, from the repository's shared assets.
-const ROBOTO_MONO: &[u8] = include_bytes!("../../../../assets/RobotoMono-Regular.ttf");
+const ROBOTO_MONO: &[u8] = include_bytes!("../../../assets/RobotoMono-Regular.ttf");
 
 /// A palette color, written once as a `#RRGGBB` or `#RRGGBBAA` literal.
 ///

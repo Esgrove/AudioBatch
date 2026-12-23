@@ -98,7 +98,7 @@ fn packaged_plugins_match_independent_signal_contracts() {
         "partial parity configuration: all three artifacts are required"
     );
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
+        .join("../..")
         .canonicalize()
         .expect("repository");
     let paths: Vec<_> = values
@@ -113,8 +113,8 @@ fn packaged_plugins_match_independent_signal_contracts() {
             "counterparts must be explicit packaged VST3 directories"
         );
     }
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| repository.join("rust/target"), |path| repository.join(path));
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| repository.join("target"), |path| repository.join(path));
     let directory = target.join("image-control-parity");
     std::fs::create_dir_all(&directory).expect("parity artifact directory");
     let report = directory.join(format!("plugin-parity-{}.json", std::process::id()));

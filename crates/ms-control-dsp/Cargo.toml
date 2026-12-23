@@ -1,7 +1,7 @@
 [package]
 name = "ms-control-dsp"
 description = "Framework-independent Mid/Side strip and stereo scope analysis for MS Control RS"
-workspace = "../../../.."
+workspace = "../.."
 edition.workspace = true
 authors.workspace = true
 license-file.workspace = true

@@ -117,7 +117,7 @@ parse_arguments() {
         print_error_and_exit "--clean cannot be combined with --reuse or --no-build."
     fi
     require_mac_dist_cpu "$TARGET_CPU"
-    DIST_TARGET_ROOT="${CARGO_TARGET_DIR:-$REPO/target}"
+    DIST_TARGET_ROOT="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
     case "$DIST_TARGET_ROOT" in
         /*) ;;
         *) DIST_TARGET_ROOT="$PWD/$DIST_TARGET_ROOT" ;;

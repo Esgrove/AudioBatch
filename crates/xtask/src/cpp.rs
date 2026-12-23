@@ -170,7 +170,7 @@ mod test_plans {
         let project = Project {
             root: PathBuf::from("/repo"),
             platform,
-            target: PathBuf::from("/repo/rust/target"),
+            target: PathBuf::from("/repo/target"),
         };
         let session = Session::recording(&project, 4);
         task(&session);

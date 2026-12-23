@@ -143,7 +143,7 @@ mod test_task_file {
 
     /// Returns the repository's task file.
     fn task_file_path() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../xtask.toml")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask.toml")
     }
 
     /// Returns the tasks that the runner would run for the arguments, with the repository's task file.

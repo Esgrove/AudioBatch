@@ -40,7 +40,7 @@ Do not add Linux code paths or features, even where the release notes describe L
    Here `-i` is `--incompatible`, which also takes semver-breaking releases.
    It skips exact pins on its own.
 4. Run `cargo update` to refresh `Cargo.lock`.
-5. If `rust/fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path rust/fuzz/Cargo.toml`.
+5. If `fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path fuzz/Cargo.toml`.
    `bump-version.sh` owns the application package entries in that lockfile, so do not edit those.
 6. Summarize the `cargo upgrade -i` and `cargo update` results for the user:
    list every crate that changed version, and flag any major bump for review.
@@ -49,7 +49,7 @@ Do not add Linux code paths or features, even where the release notes describe L
 
 1. Build everything that the update touches with `cargo check --workspace --all-targets --all-features`.
    Fix each compile error at its cause, following the migration advice in the release notes.
-2. Search `rust/crates/gui` for every API that the notes list as changed, removed, or renamed,
+2. Search `crates/gui` for every API that the notes list as changed, removed, or renamed,
    because not every break is a compile error.
    Behavior changes in input handling, focus, popovers, tables, scrollbars, text rendering,
    and accessibility can alter how the GUI or its tests behave.
@@ -59,7 +59,7 @@ Do not add Linux code paths or features, even where the release notes describe L
    List larger or debatable improvements for the user instead of doing them.
    Respect behavioral parity with the C++ application: do not change user-visible behavior in only the Rust GUI
    without asking, and report any such change the update forces.
-4. Keep `rust/AGENTS.md`, `rust/ARCHITECTURE.md`, and the READMEs accurate if the update changes what they state,
+4. Keep `crates/AGENTS.md`, `crates/ARCHITECTURE.md`, and the READMEs accurate if the update changes what they state,
    such as the pin names, a gpui test helper, or a component the GUI relies on.
    Write them as current state, not as a changelog.
 

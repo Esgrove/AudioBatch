@@ -78,10 +78,10 @@ run_coverage() {
     require_command cargo "Cargo not found in path. Maybe install rustup?"
     require_command cargo-llvm-cov "cargo-llvm-cov not found. Install it with: cargo install --locked cargo-llvm-cov"
 
-    cd "$REPO"
+    cd "$REPO_ROOT"
 
     # Use one directory for test mappings, the executable build, subprocess profiles, and all reports.
-    export CARGO_LLVM_COV_TARGET_DIR="$REPO/target/llvm-cov-target"
+    export CARGO_LLVM_COV_TARGET_DIR="$REPO_ROOT/target/llvm-cov-target"
 
     if [ "$REPORT_ONLY" = true ]; then
         mkdir -p target/llvm-cov
@@ -142,12 +142,12 @@ report_coverage() {
     if [ "$LCOV" = true ]; then
         mkdir -p target/llvm-cov
         cargo llvm-cov report "${APPLICATION_PACKAGE_ARGS[@]}" --lcov --output-path target/llvm-cov/lcov.info
-        print_green "LCOV report: $REPO/target/llvm-cov/lcov.info"
+        print_green "LCOV report: $REPO_ROOT/target/llvm-cov/lcov.info"
     fi
 
     if [ "$OPEN" = true ]; then
         cargo llvm-cov report "${APPLICATION_PACKAGE_ARGS[@]}" --html --output-dir target/llvm-cov --open
-        print_green "HTML report: $REPO/target/llvm-cov/html/index.html"
+        print_green "HTML report: $REPO_ROOT/target/llvm-cov/html/index.html"
     fi
 
     if [ "$TEST_STATUS" -ne 0 ]; then
