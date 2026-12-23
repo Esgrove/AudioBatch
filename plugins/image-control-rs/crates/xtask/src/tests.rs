@@ -7,13 +7,14 @@ use std::time::{Duration, SystemTime};
 
 use crate::arguments::{FormatSelection, Options};
 use crate::{
-    Architecture, BuildContext, PLUGIN_NAME, Platform, PluginFormat, Profile, absolute_target_directory,
+    Architecture, BuildContext, IMAGE_CONTROL, MS_CONTROL, Platform, PluginFormat, Profile, absolute_target_directory,
     build_commands, context_from_metadata, package,
 };
 
 /// Creates a representative native context without changing environment variables or production storage.
 fn context(directory: &Path, platform: Platform, profile: Profile) -> BuildContext {
     BuildContext {
+        product: &IMAGE_CONTROL,
         workspace: directory.join("workspace with spaces"),
         target: directory.join("artifacts with spaces"),
         version: "0.1.0".into(),
@@ -96,6 +97,7 @@ fn defaults_select_debug_and_all_formats() {
     assert_eq!(
         parse(&[]).expect("default options"),
         Some(Options {
+            product: &IMAGE_CONTROL,
             profile: Profile::Debug,
             no_build: false,
             formats: FormatSelection::All
@@ -151,21 +153,32 @@ fn invalid_arguments_are_rejected() {
 #[test]
 fn format_selection_is_platform_specific() {
     assert_eq!(
-        FormatSelection::All.select(Platform::MacOs).expect("macOS formats"),
+        FormatSelection::All
+            .select(&IMAGE_CONTROL, Platform::MacOs)
+            .expect("macOS formats"),
         vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]
     );
     assert_eq!(
-        FormatSelection::All.select(Platform::Windows).expect("Windows formats"),
+        FormatSelection::All
+            .select(&IMAGE_CONTROL, Platform::Windows)
+            .expect("Windows formats"),
         vec![PluginFormat::Vst3, PluginFormat::Clap]
     );
     assert!(
         FormatSelection::One(PluginFormat::AudioUnit)
-            .select(Platform::Windows)
+            .select(&IMAGE_CONTROL, Platform::Windows)
             .is_err()
     );
     for name in ["vst3", "clap", "au"] {
         let options = parse(&["-f", name]).expect("format argument").expect("options");
-        assert_eq!(options.formats.select(Platform::MacOs).expect("one format").len(), 1);
+        assert_eq!(
+            options
+                .formats
+                .select(&IMAGE_CONTROL, Platform::MacOs)
+                .expect("one format")
+                .len(),
+            1
+        );
     }
 }
 
@@ -178,16 +191,89 @@ fn metadata_selects_the_plugin_package_and_absolute_paths() {
         "target_directory": directory.path().join("custom artifacts"),
         "packages": [
             {"name": "unrelated", "version": "99.0.0"},
+            {"name": "ms-control-plugin-rs", "version": "0.2.0"},
             {"name": "image-control-plugin-rs", "version": "0.1.0"}
         ]
     });
-    let context = context_from_metadata(&metadata, Platform::MacOs, Architecture::Arm64, Profile::Release)
-        .expect("workspace context");
+    let context = context_from_metadata(
+        &metadata,
+        &IMAGE_CONTROL,
+        Platform::MacOs,
+        Architecture::Arm64,
+        Profile::Release,
+    )
+    .expect("workspace context");
     assert_eq!(context.target, directory.path().join("custom artifacts"));
     assert_eq!(context.version, "0.1.0");
+    let ms_control = context_from_metadata(
+        &metadata,
+        &MS_CONTROL,
+        Platform::MacOs,
+        Architecture::Arm64,
+        Profile::Release,
+    )
+    .expect("workspace context");
+    assert_eq!(ms_control.version, "0.2.0");
     let mut relative = metadata;
     relative["target_directory"] = "relative artifacts".into();
-    assert!(context_from_metadata(&relative, Platform::MacOs, Architecture::Arm64, Profile::Debug).is_err());
+    assert!(
+        context_from_metadata(
+            &relative,
+            &IMAGE_CONTROL,
+            Platform::MacOs,
+            Architecture::Arm64,
+            Profile::Debug
+        )
+        .is_err()
+    );
+}
+
+/// The second plugin builds its own package, keeps its own names, and has no Audio Unit on any platform.
+#[test]
+fn ms_control_has_its_own_identity_without_an_audio_unit() {
+    let arguments = ["bundle", "ms-control-plugin-rs"].map(str::to_owned);
+    let options = Options::parse(&arguments).expect("arguments").expect("options");
+    assert_eq!(options.product, &MS_CONTROL);
+    for platform in [Platform::MacOs, Platform::Windows] {
+        assert_eq!(
+            options.formats.select(&MS_CONTROL, platform).expect("formats"),
+            vec![PluginFormat::Vst3, PluginFormat::Clap]
+        );
+        assert!(
+            FormatSelection::One(PluginFormat::AudioUnit)
+                .select(&MS_CONTROL, platform)
+                .is_err()
+        );
+    }
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let context = BuildContext {
+        product: &MS_CONTROL,
+        ..context(directory.path(), Platform::MacOs, Profile::Debug)
+    };
+    let formats = [PluginFormat::Vst3, PluginFormat::Clap];
+    let commands = build_commands(&context, options, &formats);
+    assert_eq!(commands.len(), 1);
+    assert!(args(commands.first().expect("Cargo build")).contains(&"ms-control-plugin-rs".into()));
+    assert_eq!(
+        context.dynamic_library(),
+        context.target.join("debug/libms_control_plugin_rs.dylib")
+    );
+    write_artifact(&context.dynamic_library(), b"library");
+    for (format, bundle_name, identifier) in [
+        (PluginFormat::Vst3, "MS Control RS.vst3", "com.esgrove.mscontrol-rs"),
+        (
+            PluginFormat::Clap,
+            "MS Control RS.clap",
+            "com.esgrove.mscontrol-rs.clap",
+        ),
+    ] {
+        let bundle = package::package(&context, format).expect("package");
+        assert_eq!(bundle, context.target.join("bundled").join(bundle_name));
+        assert!(bundle.join("Contents/MacOS/MS Control RS").is_file());
+        let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).expect("Info.plist");
+        assert!(plist.contains(&format!("<key>CFBundleIdentifier</key><string>{identifier}</string>")));
+        assert!(plist.contains("<key>CFBundleName</key><string>MS Control RS</string>"));
+    }
 }
 
 /// Both macOS dynamic formats retain their conventional bundle layout and separate public paths.
@@ -202,7 +288,7 @@ fn macos_bundle_paths_are_exact() {
             context
                 .target
                 .join("bundled")
-                .join(format!("{PLUGIN_NAME}.{}", format.extension()))
+                .join(format!("ImageControl RS.{}", format.extension()))
         );
         assert_eq!(
             context.executable(&bundle, format).expect("macOS executable"),
@@ -253,7 +339,10 @@ fn no_build_never_plans_compilation_commands() {
         let options = parse(&["--release", "-N", "-f", selection])
             .expect("arguments")
             .expect("options");
-        let formats = options.formats.select(context.platform).expect("formats");
+        let formats = options
+            .formats
+            .select(&IMAGE_CONTROL, context.platform)
+            .expect("formats");
         assert!(build_commands(&context, options, &formats).is_empty());
     }
 }
@@ -265,7 +354,10 @@ fn au_commands_match_the_rust_build_and_sibling_cmake_contract() {
     for (profile, flag) in [(Profile::Debug, "--debug"), (Profile::Release, "--release")] {
         let context = context(directory.path(), Platform::MacOs, profile);
         let options = parse(&[flag]).expect("arguments").expect("options");
-        let formats = options.formats.select(context.platform).expect("formats");
+        let formats = options
+            .formats
+            .select(&IMAGE_CONTROL, context.platform)
+            .expect("formats");
         let commands = build_commands(&context, options, &formats);
         let mut commands = commands.iter();
         let cargo = commands.next().expect("Cargo build");
@@ -322,7 +414,11 @@ fn dynamic_only_builds_do_not_plan_cmake() {
         for format in ["vst3", "clap"] {
             let context = context(directory.path(), platform, Profile::Debug);
             let options = parse(&["-f", format]).expect("arguments").expect("options");
-            let commands = build_commands(&context, options, &options.formats.select(platform).expect("formats"));
+            let commands = build_commands(
+                &context,
+                options,
+                &options.formats.select(&IMAGE_CONTROL, platform).expect("formats"),
+            );
             assert_eq!(commands.len(), 1);
             assert_eq!(commands.first().expect("Cargo build").get_program(), "cargo");
         }

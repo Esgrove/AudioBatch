@@ -1,4 +1,4 @@
-//! Packages the native VST3, CLAP, and Audio Unit without loading or installing any plugin.
+//! Packages the native VST3, CLAP, and Audio Unit of the Rust plugins without loading or installing any of them.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -13,19 +13,48 @@ use arguments::Options;
 #[cfg(test)]
 mod tests;
 
-/// Distinct product identity, independent of the C++ plugin.
-const PLUGIN_NAME: &str = "ImageControl RS";
-/// Stable Rust plugin package selected by the bundler.
-const PLUGIN_PACKAGE: &str = "image-control-plugin-rs";
-/// macOS identity of the own-wrapper VST3.
-const BUNDLE_ID: &str = "com.esgrove.imagecontrol-rs-own";
+/// `ImageControl RS`, the only plugin with a native Audio Unit component.
+const IMAGE_CONTROL: Product = Product {
+    package: "image-control-plugin-rs",
+    library: "image_control_plugin_rs",
+    name: "ImageControl RS",
+    bundle_id: "com.esgrove.imagecontrol-rs-own",
+    has_audio_unit: true,
+};
+/// MS Control RS.
+const MS_CONTROL: Product = Product {
+    package: "ms-control-plugin-rs",
+    library: "ms_control_plugin_rs",
+    name: "MS Control RS",
+    bundle_id: "com.esgrove.mscontrol-rs",
+    has_audio_unit: false,
+};
+/// Every plugin that the bundler packages.
+const PRODUCTS: [&Product; 2] = [&IMAGE_CONTROL, &MS_CONTROL];
 /// Matching minimum deployment target for the Rust archive and the native AU wrapper.
 const MINIMUM_MACOS_VERSION: &str = "15.0";
-/// The sibling `CMake` project exposes one native, single-configuration AU target.
+/// The `CMake` project of `ImageControl RS` exposes one native, single-configuration AU target.
 const AU_TARGET: &str = "ImageControlRSAUFinalize";
+
+/// Identity of one plugin, independent of the C++ plugins.
+#[derive(Debug, PartialEq, Eq)]
+struct Product {
+    /// Cargo package, which also selects the plugin on the command line.
+    package: &'static str,
+    /// Name of the compiled library without its platform prefix and extension.
+    library: &'static str,
+    /// Name of the bundles and their executables.
+    name: &'static str,
+    /// macOS identity of the VST3.
+    bundle_id: &'static str,
+    /// Whether the plugin has a native Audio Unit component to build.
+    has_audio_unit: bool,
+}
 
 /// Authoritative workspace paths and native configuration for one bundling operation.
 struct BuildContext {
+    /// Plugin to package.
+    product: &'static Product,
     /// Workspace root returned by Cargo metadata.
     workspace: PathBuf,
     /// Invocation-resolved Cargo artifact root, shared by all formats.
@@ -70,7 +99,7 @@ enum PluginFormat {
 }
 
 impl BuildContext {
-    /// Selects the sibling `CMake` source without depending on the invoking directory.
+    /// Selects the `CMake` source of `ImageControl RS` without depending on the invoking directory.
     fn au_source(&self) -> PathBuf {
         self.workspace.join("plugins/image-control-rs/au")
     }
@@ -85,14 +114,14 @@ impl BuildContext {
 
     /// Uses the sibling `CMake` project's stable, explicitly documented bundle output.
     fn au_bundle(&self) -> PathBuf {
-        self.au_build().join(format!("{PLUGIN_NAME}.component"))
+        self.au_build().join(format!("{}.component", self.product.name))
     }
 
     /// Locates only the requested profile's Cargo cdylib, never a previously bundled copy.
     fn dynamic_library(&self) -> PathBuf {
         let filename = match self.platform {
-            Platform::MacOs => "libimage_control_plugin_rs.dylib",
-            Platform::Windows => "image_control_plugin_rs.dll",
+            Platform::MacOs => format!("lib{}.dylib", self.product.library),
+            Platform::Windows => format!("{}.dll", self.product.library),
         };
         self.target.join(self.profile.cargo_name()).join(filename)
     }
@@ -101,20 +130,20 @@ impl BuildContext {
     fn static_library(&self) -> PathBuf {
         self.target
             .join(self.profile.cargo_name())
-            .join("libimage_control_plugin_rs.a")
+            .join(format!("lib{}.a", self.product.library))
     }
 
     /// Keeps all public format artifacts under the same Cargo target root.
     fn bundle(&self, format: PluginFormat) -> PathBuf {
         self.target
             .join("bundled")
-            .join(format!("{PLUGIN_NAME}.{}", format.extension()))
+            .join(format!("{}.{}", self.product.name, format.extension()))
     }
 
     /// Selects the ABI-prescribed executable path without loading any platform or GUI dependency.
     fn executable(&self, bundle: &Path, format: PluginFormat) -> Result<PathBuf, Box<dyn Error>> {
         match (self.platform, format) {
-            (Platform::MacOs, _) => Ok(bundle.join("Contents/MacOS").join(PLUGIN_NAME)),
+            (Platform::MacOs, _) => Ok(bundle.join("Contents/MacOS").join(self.product.name)),
             (Platform::Windows, PluginFormat::Clap) => Ok(bundle.to_path_buf()),
             (Platform::Windows, PluginFormat::Vst3) => {
                 let architecture = match self.architecture {
@@ -124,7 +153,7 @@ impl BuildContext {
                 Ok(bundle
                     .join("Contents")
                     .join(architecture)
-                    .join(format!("{PLUGIN_NAME}.vst3")))
+                    .join(format!("{}.vst3", self.product.name)))
             }
             (Platform::Windows, PluginFormat::AudioUnit) => Err("Audio Unit packaging requires macOS".into()),
         }
@@ -139,7 +168,7 @@ impl Platform {
         } else if cfg!(windows) {
             Ok(Self::Windows)
         } else {
-            Err("ImageControl RS packaging supports macOS and Windows".into())
+            Err("Packaging the Rust plugins supports macOS and Windows".into())
         }
     }
 }
@@ -152,7 +181,7 @@ impl Architecture {
         } else if cfg!(target_arch = "x86_64") {
             Ok(Self::X86_64)
         } else {
-            Err("ImageControl RS packaging requires arm64 or x86_64".into())
+            Err("Packaging the Rust plugins requires arm64 or x86_64".into())
         }
     }
 
@@ -203,7 +232,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let platform = Platform::native()?;
     let architecture = Architecture::native()?;
-    let formats = options.formats.select(platform)?;
+    let formats = options.formats.select(options.product, platform)?;
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(4)
@@ -213,7 +242,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .filter(|value| !value.is_empty())
         .map(|value| absolute_target_directory(Path::new(&value), &invocation_directory));
     let metadata = workspace_metadata(workspace, target_override.as_deref())?;
-    let context = context_from_metadata(&metadata, platform, architecture, options.profile)?;
+    let context = context_from_metadata(&metadata, options.product, platform, architecture, options.profile)?;
     for mut command in build_commands(&context, options, &formats) {
         if command.get_program() == "cmake" {
             package::require_file(&context.static_library(), "matching-profile Rust static library")?;
@@ -233,6 +262,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Extracts paths and package identity from Cargo rather than guessing the workspace artifact root.
 fn context_from_metadata(
     metadata: &serde_json::Value,
+    product: &'static Product,
     platform: Platform,
     architecture: Architecture,
     profile: Profile,
@@ -251,7 +281,7 @@ fn context_from_metadata(
         .and_then(|packages| {
             packages
                 .iter()
-                .find(|package| package.get("name").and_then(serde_json::Value::as_str) == Some(PLUGIN_PACKAGE))
+                .find(|package| package.get("name").and_then(serde_json::Value::as_str) == Some(product.package))
         })
         .and_then(|package| package.get("version"))
         .and_then(serde_json::Value::as_str)
@@ -260,6 +290,7 @@ fn context_from_metadata(
         return Err("Cargo metadata must provide absolute workspace and target paths".into());
     }
     Ok(BuildContext {
+        product,
         workspace: workspace.into(),
         target: target.into(),
         version: version.into(),
@@ -278,7 +309,7 @@ fn build_commands(context: &BuildContext, options: Options, formats: &[PluginFor
     cargo
         .current_dir(&context.workspace)
         .env("CARGO_TARGET_DIR", &context.target)
-        .args(["build", "-p", PLUGIN_PACKAGE, "--lib"]);
+        .args(["build", "-p", context.product.package, "--lib"]);
     if context.profile == Profile::Release {
         cargo.arg("--release");
     }

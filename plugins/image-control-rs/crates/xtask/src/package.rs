@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use crate::{BUNDLE_ID, BuildContext, MINIMUM_MACOS_VERSION, PLUGIN_NAME, Platform, PluginFormat};
+use crate::{BuildContext, MINIMUM_MACOS_VERSION, Platform, PluginFormat, Product};
 
 /// Checks every requested source before replacing any public package, including no-build invocations.
 ///
@@ -55,9 +55,7 @@ pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path
     let destination = context.bundle(format);
     let parent = destination.parent().ok_or("bundle directory missing")?;
     std::fs::create_dir_all(parent)?;
-    let staging = tempfile::Builder::new()
-        .prefix(".image-control-package-")
-        .tempdir_in(parent)?;
+    let staging = tempfile::Builder::new().prefix(".plugin-package-").tempdir_in(parent)?;
     let staged = staging
         .path()
         .join(destination.file_name().ok_or("bundle filename missing")?);
@@ -70,7 +68,7 @@ pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path
         if context.platform == Platform::MacOs {
             std::fs::write(
                 staged.join("Contents/Info.plist"),
-                info_plist(format, &context.version)?,
+                info_plist(context.product, format, &context.version)?,
             )?;
         }
     }
@@ -158,20 +156,21 @@ fn copy_bundle(source: &Path, destination: &Path) -> Result<(), Box<dyn Error>> 
 }
 
 /// Emits VST3 and CLAP bundle metadata. The AU component's `CMake` build writes its own, so packaging never opens it.
-fn info_plist(format: PluginFormat, version: &str) -> Result<String, Box<dyn Error>> {
+fn info_plist(product: &Product, format: PluginFormat, version: &str) -> Result<String, Box<dyn Error>> {
     let identifier = match format {
-        PluginFormat::Vst3 => BUNDLE_ID.to_owned(),
-        PluginFormat::Clap => format!("{BUNDLE_ID}.clap"),
+        PluginFormat::Vst3 => product.bundle_id.to_owned(),
+        PluginFormat::Clap => format!("{}.clap", product.bundle_id),
         PluginFormat::AudioUnit => return Err("AU metadata must come from its native component build".into()),
     };
+    let name = product.name;
     let version = xml_text(version);
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\"><dict>\n\
-         <key>CFBundleExecutable</key><string>{PLUGIN_NAME}</string>\n\
+         <key>CFBundleExecutable</key><string>{name}</string>\n\
          <key>CFBundleIdentifier</key><string>{identifier}</string>\n\
-         <key>CFBundleName</key><string>{PLUGIN_NAME}</string>\n\
+         <key>CFBundleName</key><string>{name}</string>\n\
          <key>CFBundlePackageType</key><string>BNDL</string>\n\
          <key>CFBundleVersion</key><string>{version}</string>\n\
          <key>CFBundleShortVersionString</key><string>{version}</string>\n\
