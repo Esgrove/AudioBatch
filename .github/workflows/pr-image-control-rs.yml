@@ -78,7 +78,7 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() }}
         timeout-minutes: 20
-        run: ./lint.sh --check
+        run: cargo xtask lint-rust --scope plugins
 
       # Includes the direct Audio Unit host contracts on macOS, without installing anything.
       - name: Build and test Debug

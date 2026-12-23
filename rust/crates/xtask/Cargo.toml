@@ -14,8 +14,7 @@ anyhow.workspace = true
 clap.workspace = true
 # The task runner library still changes its interface, so it is pinned to a reviewed commit.
 cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
-
-[dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -868,6 +868,7 @@ dependencies = [
  "anyhow",
  "clap",
  "cli-tools-xtask",
+ "serde_json",
  "tempfile",
 ]
 

@@ -79,7 +79,7 @@ repos:
       - id: cargo-clippy
         name: Rust Lint
         description: Run cargo clippy on the Rust workspace, denying all warnings.
-        entry: cargo clippy --workspace --all-targets -- -Dwarnings
+        entry: cargo clippy --workspace --all-targets --all-features -- -Dwarnings
         language: system
         files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/config\.toml$|^clippy\.toml$'
         exclude: ^rust/fuzz/

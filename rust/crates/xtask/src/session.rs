@@ -6,12 +6,15 @@ use std::sync::Mutex;
 use anyhow::Result;
 use cli_tools_xtask::{CommandSpec, TaskContext};
 
-use crate::paths::Project;
+use crate::msvc;
+use crate::paths::{Platform, Project};
 
 /// The commands of one task in one repository checkout.
 pub struct Session<'a> {
     /// The repository checkout.
     pub project: &'a Project,
+    /// Number of parallel jobs that the tools of this task may start.
+    pub jobs: usize,
     /// Where the commands go.
     sink: Sink<'a>,
 }
@@ -27,18 +30,20 @@ enum Sink<'a> {
 
 impl<'a> Session<'a> {
     /// Creates the session of a scheduled task.
-    pub const fn new(project: &'a Project, context: &'a TaskContext, log: &'a Path) -> Self {
+    pub const fn new(project: &'a Project, jobs: usize, context: &'a TaskContext, log: &'a Path) -> Self {
         Self {
             project,
+            jobs,
             sink: Sink::Task { context, log },
         }
     }
 
     /// Creates a session that only records its commands.
     #[cfg(test)]
-    pub const fn recording(project: &'a Project) -> Self {
+    pub const fn recording(project: &'a Project, jobs: usize) -> Self {
         Self {
             project,
+            jobs,
             sink: Sink::Record(Mutex::new(Vec::new())),
         }
     }
@@ -83,6 +88,14 @@ impl<'a> Session<'a> {
                 Ok(())
             }
         }
+    }
+
+    /// Runs a command that needs the MSVC compiler environment on Windows.
+    pub fn run_native(&self, command: CommandSpec) -> Result<()> {
+        if self.executes() && self.project.platform == Platform::Windows {
+            return self.run(&msvc::with_environment(command)?);
+        }
+        self.run(&command)
     }
 
     /// Writes a line to the task log and its live output.

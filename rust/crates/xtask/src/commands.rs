@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 
-use crate::options::Options;
+use crate::options::{FileSelection, LintOptions, Options, Scope};
 use crate::runner;
 
 /// Leaves everything that is not a direct subcommand to the task runner, including its own help.
@@ -63,14 +63,41 @@ pub struct FormatArguments {
     runner: RunnerArguments,
 }
 
+/// Arguments of the lint subcommand.
+#[derive(Args, Clone, Debug)]
+pub struct LintArguments {
+    /// Apply the fixes that Clippy and clang-tidy offer, also in a dirty working tree
+    #[arg(long)]
+    fix: bool,
+    /// Lint only the C++ sources changed since the last commit, including new ones and the ones of changed headers
+    #[arg(short = 'C', long, conflicts_with = "staged")]
+    changed: bool,
+    /// Lint only the C++ sources with staged changes, or with a header that has them
+    #[arg(short, long)]
+    staged: bool,
+    /// Options of the task runner.
+    #[command(flatten)]
+    runner: RunnerArguments,
+}
+
 /// The direct subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Format every source file, or check the formatting
     Format(FormatArguments),
+    /// Lint the Rust, C++, shell, and Python sources and the workflows, without fixing anything by default
+    Lint(LintArguments),
 }
 
 impl RunnerArguments {
+    /// Returns the default choices for the selected projects.
+    fn options(&self) -> Options {
+        Options {
+            scope: Scope::from_arguments(self.arguments(&[])),
+            ..Options::default()
+        }
+    }
+
     /// Returns the command line of the task runner for these options and the tasks or groups.
     fn arguments(&self, tasks: &[&str]) -> Vec<OsString> {
         let mut arguments = vec![env!("CARGO_BIN_NAME").to_owned()];
@@ -110,8 +137,24 @@ impl Command {
             Self::Format(arguments) => {
                 let options = Options {
                     write_format: !arguments.check,
+                    ..arguments.runner.options()
                 };
                 runner(options).run_with_args(&arguments.runner.arguments(&["format"]))
+            }
+            Self::Lint(arguments) => {
+                let files = match (arguments.changed, arguments.staged) {
+                    (true, _) => FileSelection::Changed,
+                    (_, true) => FileSelection::Staged,
+                    _ => FileSelection::All,
+                };
+                let options = Options {
+                    lint: LintOptions {
+                        fix: arguments.fix,
+                        files,
+                    },
+                    ..arguments.runner.options()
+                };
+                runner(options).run_with_args(&arguments.runner.arguments(&["lint"]))
             }
         }
     }

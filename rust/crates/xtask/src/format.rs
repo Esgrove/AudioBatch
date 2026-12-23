@@ -8,14 +8,9 @@ use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::CommandSpec;
 
 use crate::files::{self, FILES_PER_COMMAND};
+use crate::paths::{CLANG_FORMAT, CMAKE_FORMAT, FUZZ_MANIFEST};
 use crate::session::Session;
 use crate::tools;
-
-/// The one style file of all C++ projects. The projects link to it, but Git for Windows can check links out as text.
-const CLANG_FORMAT_STYLE: &str = "--style=file:cpp/.clang-format";
-
-/// Settings of cmake-format, which the projects link to as well.
-const CMAKE_FORMAT_CONFIG: &str = "cpp/.cmake-format.yaml";
 
 /// Formats the C and C++ family sources and the shaders with clang-format.
 ///
@@ -24,13 +19,10 @@ const CMAKE_FORMAT_CONFIG: &str = "cpp/.cmake-format.yaml";
 /// Returns an error when a file is not formatted or clang-format fails.
 pub fn cpp(session: &Session<'_>, write: bool) -> Result<()> {
     let files = files::matching(session.project, &["*.cpp", "*.h", "*.mm", "*.vert", "*.frag", "*.glsl"])?;
+    // The projects link to the style file, but Git for Windows can check links out as text files.
+    let style = format!("--style=file:{CLANG_FORMAT}");
     let mode: &[&str] = if write { &["-i"] } else { &["--dry-run", "--Werror"] };
-    run_on_files(
-        session,
-        &["clang-format"],
-        &[mode, &[CLANG_FORMAT_STYLE]].concat(),
-        &files,
-    )
+    run_on_files(session, &["clang-format"], &[mode, &[&style]].concat(), &files)
 }
 
 /// Formats the build files with cmake-format.
@@ -42,7 +34,7 @@ pub fn cmake(session: &Session<'_>, write: bool) -> Result<()> {
     let files = files::matching(session.project, &["CMakeLists.txt", "*/CMakeLists.txt", "*.cmake"])?;
     let mode = if write { "--in-place" } else { "--check" };
     // The option takes a list, so another option has to follow it before the files.
-    let options = ["--config-files", CMAKE_FORMAT_CONFIG, mode];
+    let options = ["--config-files", CMAKE_FORMAT, mode];
     run_on_files(session, &tools::cmake_format()?, &options, &files)
 }
 
@@ -57,7 +49,7 @@ pub fn rust(session: &Session<'_>, write: bool) -> Result<()> {
     session.run(&cargo().arg("--all").args(mode.iter().copied()))?;
     session.run(
         &cargo()
-            .args(["--manifest-path", "rust/fuzz/Cargo.toml"])
+            .args(["--manifest-path", FUZZ_MANIFEST])
             .args(mode.iter().copied()),
     )
 }
@@ -176,7 +168,7 @@ mod test_commands {
     /// Returns the commands that a formatter plans, up to their first file.
     fn planned(format: fn(&Session<'_>, bool) -> Result<()>, write: bool) -> Vec<String> {
         let project = Project::native(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
-        let session = Session::recording(&project);
+        let session = Session::recording(&project, 1);
         format(&session, write).expect("the commands can be planned");
         session.recorded()
     }

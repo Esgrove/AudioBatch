@@ -1,7 +1,9 @@
 //! Finds the external tools that the tasks run.
 
-use anyhow::Result;
-use cli_tools_xtask::{command_exists, require_command};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+use cli_tools_xtask::{CommandSpec, command_exists, find_command, require_command, run_capture};
 
 /// Returns the program and leading arguments of cmake-format, fetched through uvx when it is not installed.
 ///
@@ -27,4 +29,24 @@ pub fn cmake_format() -> Result<Vec<&'static str>> {
         "pyyaml",
         "cmake-format",
     ])
+}
+
+/// Returns clang-tidy from `PATH`, or from the Homebrew LLVM that macOS does not link.
+///
+/// # Errors
+///
+/// Returns an error when clang-tidy is not installed.
+pub fn clang_tidy() -> Result<PathBuf> {
+    if let Some(found) = find_command("clang-tidy") {
+        return Ok(found);
+    }
+    if cfg!(target_os = "macos")
+        && let Ok(output) = run_capture(&CommandSpec::new("brew", ".").args(["--prefix", "llvm"]))
+    {
+        let candidate = Path::new(output.stdout.trim()).join("bin/clang-tidy");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    bail!("clang-tidy not found. Install LLVM, with brew install llvm on macOS, or add its bin directory to PATH")
 }

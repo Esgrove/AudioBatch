@@ -199,27 +199,16 @@ jobs:
           path: test-plugin/cmake-build-release
           key: ${{ steps.test-plugin-cache.outputs.cache-primary-key }}
 
+      # Covers every feature, including the snapshot feature that is off in normal builds, and the fuzz targets.
       - name: Lint
         if: ${{ !cancelled() }}
         timeout-minutes: 25
-        run: ./lint.sh --check --application-only
+        run: cargo xtask lint-rust --scope rust
 
       - name: Audit application dependencies
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 10
         run: ./test.sh --audit
-
-      # The fuzz crate is its own workspace, and its targets build on stable outside cargo-fuzz.
-      - name: Lint fuzz targets
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 10
-        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
-
-      # The snapshot feature is off in normal builds, so it needs its own compile check.
-      - name: Build GUI with the snapshot feature
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 15
-        run: cargo build -p audiobatch-gui --features snapshot
 
       # Includes shared fixture checksums, generated input identities, and exact platform goldens.
       # Nextest builds the test targets, avoiding a separate all-targets build.

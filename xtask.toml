@@ -54,6 +54,16 @@ tasks = [
   "format-prose",
 ]
 
+[groups.lint]
+help = "Lints of every source file, which the lint subcommand can also fix"
+tasks = [
+  "lint-rust",
+  "lint-cpp",
+  "lint-shell",
+  "lint-python",
+  "lint-workflows",
+]
+
 [groups.check]
 help = "Format and lint checks, Rust unit tests, the C++ Debug unit tier, and the plugin tests"
 tasks = [
@@ -64,13 +74,14 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
-  "shared-python",
-  "rust-lint",
+  "lint-rust",
+  "lint-cpp",
+  "lint-shell",
+  "lint-python",
+  "lint-workflows",
   "rust-unit",
-  "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "plugins-lint",
   "plugins-debug",
 ]
 
@@ -104,7 +115,9 @@ tasks = [
   "cpp-asan",
   "cpp-tsan",
   "cpp-rtsan",
+  "lint-cpp-realtime",
   "cpp-fuzz-replay",
+  "lint-cpp-fuzz",
   "cpp-fuzz",
 ]
 
@@ -148,10 +161,12 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
-  "shared-python",
-  "shared-actionlint",
+  "lint-rust",
+  "lint-cpp",
+  "lint-shell",
+  "lint-python",
+  "lint-workflows",
   "shared-expectations",
-  "rust-lint",
   "rust-package",
   "rust-snapshot-build",
   "rust-unit",
@@ -168,7 +183,6 @@ tasks = [
   "rust-rtsan",
   "rust-rtsan-diagnostic",
   "rust-coverage",
-  "cpp-lint",
   "cpp-debug-package",
   "cpp-debug-build",
   "cpp-debug-unit",
@@ -180,7 +194,9 @@ tasks = [
   "cpp-asan",
   "cpp-tsan",
   "cpp-rtsan",
+  "lint-cpp-realtime",
   "cpp-fuzz-replay",
+  "lint-cpp-fuzz",
   "cpp-fuzz",
   "cpp-coverage",
   "cross-shared-cache",
@@ -191,12 +207,10 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
-  "plugins-lint",
   "plugins-debug",
   "plugins-release",
   "plugins-sanitizers",
   "plugins-coverage",
-  "image-control-rust-lint",
   "image-control-rust-test",
 ]
 
@@ -219,13 +233,14 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
-  "shared-python",
-  "rust-lint",
+  "lint-rust",
+  "lint-cpp",
+  "lint-shell",
+  "lint-python",
+  "lint-workflows",
   "rust-unit",
-  "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "plugins-lint",
   "plugins-debug",
 ]
 
@@ -281,21 +296,65 @@ after = ["format-cpp", "format-cmake", "format-rust", "format-shell", "format-py
 skip_if_missing = { name = "slb", hint = "Install it with: cargo install --git https://github.com/Esgrove/cli-tools" }
 builtin = "format-prose"
 
-# Shared tooling
+# Lints
 
-[tasks.shared-python]
+[tasks.lint-rust]
+label = "Rust lints"
+priority = 2
+scopes = ["rust", "plugins"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "lint-rust"
+
+# Prepares the Debug builds, whose compile databases and generated headers it needs.
+[tasks.lint-cpp]
+label = "C++ clang-tidy"
+priority = 2
+scopes = ["cpp", "plugins"]
+locks = ["cpp-debug", "plugins-debug"]
+require_commands = [{ name = "cmake", hint = "Install it from https://cmake.org" }]
+builtin = "lint-cpp"
+
+[tasks.lint-cpp-realtime]
+label = "C++ clang-tidy of the RealtimeSanitizer build"
+priority = 7
+scopes = ["cpp"]
+platforms = ["macos"]
+deps = ["cpp-rtsan"]
+locks = ["cpp-rtsan"]
+builtin = "lint-cpp-realtime"
+
+[tasks.lint-cpp-fuzz]
+label = "C++ clang-tidy of the fuzz harnesses"
+priority = 7
+scopes = ["cpp"]
+platforms = ["macos"]
+deps = ["cpp-fuzz-replay"]
+locks = ["cpp-fuzz"]
+builtin = "lint-cpp-fuzz"
+
+[tasks.lint-shell]
+label = "Shell script lints"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins"]
+skip_if_missing = { name = "shellcheck", hint = "Install it from https://www.shellcheck.net" }
+builtin = "lint-shell"
+
+[tasks.lint-python]
 label = "Python types"
 priority = 1
-scopes = ["shared"]
+scopes = ["shared", "cpp", "rust", "plugins"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
 command = ["uv", "run", "--frozen", "ty", "check"]
 
-[tasks.shared-actionlint]
+[tasks.lint-workflows]
 label = "GitHub workflow lints"
 priority = 1
 scopes = ["shared"]
-skip_if_missing = { name = "actionlint", hint = "Install it with: brew install actionlint" }
+skip_if_missing = { name = "actionlint", hint = "Install it from https://github.com/rhysd/actionlint" }
 command = ["actionlint"]
+
+# Shared tooling
 
 # The checks compare exact bytes, and NumPy and SciPy round differently on Windows.
 [tasks.shared-expectations]
@@ -364,14 +423,6 @@ scopes = ["audiobatch"]
 builtin = "cpp-artifacts"
 
 # Rust application
-
-[tasks.rust-lint]
-label = "Rust lints"
-priority = 2
-scopes = ["rust"]
-locks = ["cargo-target"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-command = ["bash", "lint.sh", "rust", "--check"]
 
 [tasks.rust-package]
 label = "Rust Debug and Release packages"
@@ -554,14 +605,6 @@ commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
 
 # C++ application
 
-[tasks.cpp-lint]
-label = "C++ clang-tidy"
-priority = 2
-scopes = ["cpp"]
-locks = ["cpp-debug"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "lint.sh", "--prepare", "--build-type", "Debug", "--check"], cwd = "cpp" }]
-
 [tasks.cpp-debug-package]
 label = "C++ Debug packages"
 priority = 3
@@ -657,20 +700,17 @@ require_commands = [{ name = "cmake", hint = "Install it with: brew install cmak
 commands = [{ argv = ["bash", "sanitize.sh", "--thread"], cwd = "cpp" }]
 
 [tasks.cpp-rtsan]
-label = "C++ RealtimeSanitizer and its lints"
+label = "C++ RealtimeSanitizer"
 priority = 6
 scopes = ["cpp"]
 platforms = ["macos"]
 locks = ["cpp-rtsan"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["C++ RealtimeSanitizer reports: cpp/cmake-build-mac-rtsan/realtime-artifacts"]
-commands = [
-  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "cpp" },
-  { argv = ["bash", "lint.sh", "--check", "--build-dir", "cmake-build-mac-rtsan"], cwd = "cpp" },
-]
+commands = [{ argv = ["bash", "sanitize.sh", "--realtime"], cwd = "cpp" }]
 
 [tasks.cpp-fuzz-replay]
-label = "C++ fuzz harness build, lints, and corpus replay"
+label = "C++ fuzz harness build and corpus replay"
 priority = 6
 scopes = ["cpp"]
 platforms = ["macos"]
@@ -679,7 +719,6 @@ require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew in
 notes = ["C++ fuzz findings: cpp/fuzz-artifacts"]
 commands = [
   { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "cpp" },
-  { argv = ["bash", "lint.sh", "--check", "--fuzz"], cwd = "cpp" },
   { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "cpp" },
 ]
 
@@ -828,15 +867,6 @@ commands = [
 
 # Plugins
 
-[tasks.plugins-lint]
-label = "Plugins lints"
-priority = 2
-scopes = ["plugins"]
-after = ["plugins-debug", "plugins-sanitizers"]
-locks = ["plugins-debug", "cargo-target"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-command = ["bash", "lint.sh", "plugins", "--check"]
-
 [tasks.plugins-debug]
 label = "Plugins Debug build and tests"
 priority = 3
@@ -884,16 +914,6 @@ locks = ["plugins-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
-
-[tasks.image-control-rust-lint]
-label = "Rust plugins lints"
-priority = 2
-scopes = ["plugins"]
-locks = ["cargo-target"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [
-  { argv = ["bash", "lint.sh", "--check"], cwd = "plugins/image-control-rs" },
-]
 
 [tasks.image-control-rust-test]
 label = "Rust plugins tests"

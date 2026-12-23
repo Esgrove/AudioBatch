@@ -14,20 +14,34 @@ pub const FILES_PER_COMMAND: usize = 150;
 ///
 /// Returns an error when git fails or finds nothing, because a pattern without files checks nothing.
 pub fn matching(project: &Project, patterns: &[&str]) -> Result<Vec<String>> {
-    let command = CommandSpec::new("git", &project.root)
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"])
-        .args(patterns.iter().copied());
-    let output = run_capture(&command)?;
-    ensure!(output.success, "git ls-files failed: {}", output.stderr.trim());
-    let mut files: Vec<String> = output
-        .stdout
-        .split_terminator('\0')
-        // A deleted file stays listed until the deletion is staged.
-        .filter(|file| project.root.join(file).is_file())
-        .map(str::to_owned)
-        .collect();
+    let options = ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
+    let mut files = git(project, &[&options, patterns].concat())?;
+    // A deleted file stays listed until the deletion is staged.
+    files.retain(|file| project.root.join(file).is_file());
     files.sort_unstable();
     files.dedup();
     ensure!(!files.is_empty(), "No files match {}", patterns.join(" "));
     Ok(files)
+}
+
+/// Returns the files changed since the last commit with the new ones, or only the ones with staged changes.
+///
+/// # Errors
+///
+/// Returns an error when git fails.
+pub fn changed(project: &Project, staged: bool) -> Result<Vec<String>> {
+    let diff = ["diff", "-z", "--name-only", "--diff-filter=ACMR"];
+    if staged {
+        return git(project, &[&diff[..], &["--cached"]].concat());
+    }
+    let mut files = git(project, &[&diff[..], &["HEAD"]].concat())?;
+    files.extend(git(project, &["ls-files", "-z", "--others", "--exclude-standard"])?);
+    Ok(files)
+}
+
+/// Runs a git command that lists files, separated by null characters.
+fn git(project: &Project, arguments: &[&str]) -> Result<Vec<String>> {
+    let output = run_capture(&CommandSpec::new("git", &project.root).args(arguments.iter().copied()))?;
+    ensure!(output.success, "git failed to list the files: {}", output.stderr.trim());
+    Ok(output.stdout.split_terminator('\0').map(str::to_owned).collect())
 }

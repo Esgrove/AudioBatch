@@ -5,13 +5,19 @@
 //! Only an installed generic `xtask` follows that setting to get here.
 //! `cargo xtask` runs it through the alias in `.cargo/config.toml`.
 
+mod cargo;
+mod clang_tidy;
+mod cmake;
 mod commands;
 mod cpp_artifacts;
 mod files;
 mod format;
+mod lint;
+mod msvc;
 mod normalization_corpus;
 mod options;
 mod paths;
+mod pool;
 mod session;
 mod test_plugin;
 mod tools;
@@ -23,13 +29,14 @@ use anyhow::Result;
 use clap::Parser as _;
 use cli_tools_xtask::{ColorStyle, Runner, TaskActionResult, TaskContext, init_colors};
 
+use crate::clang_tidy::Databases;
 use crate::commands::{Cli, is_general_help};
-use crate::options::Options;
+use crate::options::{Options, Scope};
 use crate::paths::Project;
 use crate::session::Session;
 
 /// The builtins of `xtask.toml` that only run commands, by the name the task file refers to them by.
-const TASKS: [(&str, Task); 7] = [
+const TASKS: [(&str, Task); 12] = [
     ("format-cpp", |session, options| {
         format::cpp(session, options.write_format)
     }),
@@ -51,23 +58,48 @@ const TASKS: [(&str, Task); 7] = [
     ("format-prose", |session, options| {
         format::prose(session, options.write_format)
     }),
+    ("lint-rust", lint::rust),
+    ("lint-shell", lint::shell),
+    ("lint-cpp", |session, options| {
+        clang_tidy::run(session, options, Databases::Debug)
+    }),
+    ("lint-cpp-realtime", |session, options| {
+        clang_tidy::run(session, options, Databases::Realtime)
+    }),
+    ("lint-cpp-fuzz", |session, options| {
+        clang_tidy::run(session, options, Databases::Fuzz)
+    }),
 ];
 
 /// A task that runs its commands through a session.
-type Task = fn(&Session<'_>, &Options) -> Result<()>;
+type Task = fn(&Session<'_>, Options) -> Result<()>;
 
 /// Runs the tasks the command line selects and returns the run result as the exit status.
 fn main() -> ExitCode {
     init_colors();
+    // Starts a compiler or CMake in the Visual Studio environment that the parent process loaded.
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().is_some_and(|argument| argument == msvc::SUBCOMMAND) {
+        return report(msvc::run(&arguments.skip(1).collect::<Vec<_>>()));
+    }
     let command = match Cli::try_parse() {
         Ok(cli) => cli.command,
         Err(error) if is_general_help(&error) => None,
         Err(error) => error.exit(),
     };
     let Some(command) = command else {
-        return runner(Options::default()).run();
+        let options = Options {
+            scope: Scope::from_arguments(std::env::args_os().skip(1)),
+            ..Options::default()
+        };
+        return runner(options).run();
     };
-    command.run().unwrap_or_else(|error| {
+    report(command.run())
+}
+
+/// Returns the exit code of a result, printing its error.
+fn report(result: Result<ExitCode>) -> ExitCode {
+    result.unwrap_or_else(|error| {
         eprintln!("{} {error:#}", ColorStyle::stderr().red_bold("Error:"));
         ExitCode::FAILURE
     })
@@ -75,6 +107,9 @@ fn main() -> ExitCode {
 
 /// Builds the task runner with every project builtin that `xtask.toml` refers to.
 fn runner(options: Options) -> Runner {
+    // Several tasks compile at the same time, but rarely more than two at once with full use of their jobs.
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let jobs = cores.div_ceil(2);
     let mut runner = Runner::new()
         .builtin(normalization_corpus::BUILTIN_NAME, normalization_corpus::run)
         .builtin(cpp_artifacts::BUILTIN_NAME, cpp_artifacts::run)
@@ -82,7 +117,7 @@ fn runner(options: Options) -> Runner {
     for (name, task) in TASKS {
         runner = runner.builtin(name, move |context: &TaskContext, log: &Path| {
             let project = Project::native(context.repo_root.clone());
-            task(&Session::new(&project, context, log), &options)?;
+            task(&Session::new(&project, jobs, context, log), options)?;
             Ok(if context.dry_run {
                 TaskActionResult::DryRun
             } else {

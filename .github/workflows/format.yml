@@ -61,4 +61,4 @@ jobs:
           shellcheck --version
           actionlint --version
           cargo xtask format --check
-          cargo xtask shared-actionlint
+          cargo xtask lint-workflows
