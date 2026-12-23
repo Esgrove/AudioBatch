@@ -103,7 +103,9 @@ constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
 /// A/B, presets, and undo. A missing or unknown value selects the default of ScopeViewSettings.
 constexpr auto SHOW_STEREO_SCOPE_PROPERTY {"showStereoScope"};
 constexpr auto SCOPE_PAUSED_PROPERTY {"scopePaused"};
+constexpr auto SCOPE_LAYOUT_PROPERTY {"scopeLayout"};
 constexpr auto SCOPE_MODE_PROPERTY {"scopeMode"};
+constexpr auto SCOPE_GRID_MODES_PROPERTY {"scopeGridModes"};
 constexpr auto SCOPE_RENDERING_PROPERTY {"scopeRendering"};
 constexpr auto SCOPE_COLOURS_PROPERTY {"scopeColours"};
 constexpr auto SCOPE_TRACE_PROPERTY {"scopeTrace"};
@@ -115,7 +117,9 @@ constexpr auto SHOW_SCOPE_FPS_PROPERTY {"showScopeFps"};
 constexpr std::array SCOPE_PROPERTIES {
     SHOW_STEREO_SCOPE_PROPERTY,
     SCOPE_PAUSED_PROPERTY,
+    SCOPE_LAYOUT_PROPERTY,
     SCOPE_MODE_PROPERTY,
+    SCOPE_GRID_MODES_PROPERTY,
     SCOPE_RENDERING_PROPERTY,
     SCOPE_COLOURS_PROPERTY,
     SCOPE_TRACE_PROPERTY,
@@ -125,6 +129,8 @@ constexpr std::array SCOPE_PROPERTIES {
     SHOW_SCOPE_FPS_PROPERTY,
 };
 
+/// Saved names of the scope layouts, in the order of ScopeLayout.
+constexpr std::array<const char*, 2> SCOPE_LAYOUT_NAMES {"single", "grid"};
 /// Saved names of the scope displays, in the order of ScopeDisplay.
 constexpr std::array<const char*, 5> SCOPE_DISPLAY_NAMES {
     "lissajous",
@@ -132,6 +138,15 @@ constexpr std::array<const char*, 5> SCOPE_DISPLAY_NAMES {
     "polarLevel",
     "midSideHistory",
     "positionHistogram",
+};
+/// Number of displays in the grid layout of the scope: top left, top right, bottom left, and bottom right.
+constexpr std::size_t SCOPE_QUADRANT_COUNT {4};
+/// Displays of the scope's grid in a new instance.
+constexpr std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT> DEFAULT_SCOPE_GRID_DISPLAYS {
+    ScopeDisplay::lissajous,
+    ScopeDisplay::polarLevel,
+    ScopeDisplay::positionHistogram,
+    ScopeDisplay::midSideHistory,
 };
 /// Saved names of the scope renderings, in the order of ScopeRendering.
 constexpr std::array<const char*, 2> SCOPE_RENDERING_NAMES {"particles", "solid"};
@@ -148,7 +163,11 @@ constexpr double DEFAULT_SCOPE_PERSISTENCE_SECONDS {0.3};
 
 /// The stereo scope settings of an editor state, with the defaults of a new instance.
 struct ScopeViewSettings final {
-    /// What the plot shows.
+    /// What the quadrants of the grid layout show.
+    std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT> gridDisplays {DEFAULT_SCOPE_GRID_DISPLAYS};
+    /// Whether the plot shows one display or the grid.
+    ScopeLayout layout {ScopeLayout::single};
+    /// What the plot shows in the single layout.
     ScopeDisplay display {ScopeDisplay::lissajous};
     /// How the picture is drawn.
     ScopeRendering rendering {ScopeRendering::particles};
@@ -176,6 +195,7 @@ struct ScopeViewSettings final {
 
 [[nodiscard]] ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState);
 void storeScopeDefaults(juce::ValueTree& editorState);
+void storeScopeGridDisplay(juce::ValueTree& editorState, std::size_t quadrant, ScopeDisplay display);
 
 [[nodiscard]] std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSSOVER_COUNT>& requested);
 

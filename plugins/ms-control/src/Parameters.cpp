@@ -3,6 +3,7 @@
 
 #include "Parameters.h"
 
+#include "scope/ScopeSettings.h"
 #include "shared/dsp/LinkwitzRileySplitter.h"
 #include "shared/ParameterSupport.h"
 #include "shared/state/SoundSchema.h"
@@ -18,6 +19,9 @@ namespace esgrove::ms_control
 {
 namespace
 {
+/// Separates the saved display names of the scope's grid.
+constexpr auto GRID_NAME_SEPARATOR {","};
+
 /// Version that MS Control writes its sound states with.
 /// Version 1 sounds lack Phase and Slope, which restore to Minimum and 24 dB/oct, the processing they were made with.
 /// Sounds before version 3 lack the third crossover and the fourth band and count their bands from one,
@@ -46,6 +50,19 @@ bool switchSetting(const juce::ValueTree& editorState, const char* property)
     return text == "1" || text == "true";
 }
 
+/// Returns the choice with a saved name, or the fallback for an unknown name.
+/// The names are in the order of the choices.
+template<typename Choice, std::size_t Count>
+Choice namedChoice(const juce::String& text, const std::array<const char*, Count>& names, const Choice fallback)
+{
+    for (std::size_t index = 0; index < Count; ++index) {
+        if (text == names.at(index)) {
+            return static_cast<Choice>(index);
+        }
+    }
+    return fallback;
+}
+
 /// Reads an enum of an editor state by its saved name. An unknown name selects the fallback.
 template<typename Choice, std::size_t Count>
 Choice namedSetting(
@@ -55,13 +72,7 @@ Choice namedSetting(
     const Choice fallback
 )
 {
-    const auto text = editorState.getProperty(property).toString();
-    for (std::size_t index = 0; index < Count; ++index) {
-        if (text == names.at(index)) {
-            return static_cast<Choice>(index);
-        }
-    }
-    return fallback;
+    return namedChoice(editorState.getProperty(property).toString(), names, fallback);
 }
 
 /// Reads a number of an editor state that must be one of the choices. Any other value selects the fallback.
@@ -208,6 +219,31 @@ plugin_shared::SoundSchema makeSoundSchema()
         },
     };
 }
+
+/// Reads the displays of the scope's grid from their comma-separated names.
+/// Each missing or unknown name gives that quadrant its default, and names after the last quadrant are ignored.
+std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT> gridDisplaysSetting(const juce::ValueTree& editorState)
+{
+    const auto names = juce::StringArray::fromTokens(
+        editorState.getProperty(SCOPE_GRID_MODES_PROPERTY).toString(), GRID_NAME_SEPARATOR, {}
+    );
+    auto displays = DEFAULT_SCOPE_GRID_DISPLAYS;
+    for (std::size_t quadrant = 0; quadrant < displays.size(); ++quadrant) {
+        auto& display = displays.at(quadrant);
+        display = namedChoice(names[static_cast<int>(quadrant)], SCOPE_DISPLAY_NAMES, display);
+    }
+    return displays;
+}
+
+/// Returns the comma-separated names that save the displays of the scope's grid.
+juce::String gridDisplaysText(const std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT>& displays)
+{
+    juce::StringArray names;
+    for (const auto display : displays) {
+        names.add(SCOPE_DISPLAY_NAMES.at(static_cast<std::size_t>(display)));
+    }
+    return names.joinIntoString(GRID_NAME_SEPARATOR);
+}
 }  // namespace
 
 /// Returns MS Control's sound identity, built on first use and valid for the whole program.
@@ -333,6 +369,8 @@ ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState)
 {
     const ScopeViewSettings defaults;
     return {
+        .gridDisplays = gridDisplaysSetting(editorState),
+        .layout = namedSetting(editorState, SCOPE_LAYOUT_PROPERTY, SCOPE_LAYOUT_NAMES, defaults.layout),
         .display = namedSetting(editorState, SCOPE_MODE_PROPERTY, SCOPE_DISPLAY_NAMES, defaults.display),
         .rendering = namedSetting(editorState, SCOPE_RENDERING_PROPERTY, SCOPE_RENDERING_NAMES, defaults.rendering),
         .colours = namedSetting(editorState, SCOPE_COLOURS_PROPERTY, SCOPE_COLOUR_NAMES, defaults.colours),
@@ -357,6 +395,8 @@ void storeScopeDefaults(juce::ValueTree& editorState)
     const auto nameOf = [](const auto& names, const auto choice) { return names.at(static_cast<std::size_t>(choice)); };
     editorState.setProperty(SHOW_STEREO_SCOPE_PROPERTY, defaults.shown, nullptr);
     editorState.setProperty(SCOPE_PAUSED_PROPERTY, defaults.paused, nullptr);
+    editorState.setProperty(SCOPE_LAYOUT_PROPERTY, nameOf(SCOPE_LAYOUT_NAMES, defaults.layout), nullptr);
+    editorState.setProperty(SCOPE_GRID_MODES_PROPERTY, gridDisplaysText(defaults.gridDisplays), nullptr);
     editorState.setProperty(SCOPE_MODE_PROPERTY, nameOf(SCOPE_DISPLAY_NAMES, defaults.display), nullptr);
     editorState.setProperty(SCOPE_RENDERING_PROPERTY, nameOf(SCOPE_RENDERING_NAMES, defaults.rendering), nullptr);
     editorState.setProperty(SCOPE_COLOURS_PROPERTY, nameOf(SCOPE_COLOUR_NAMES, defaults.colours), nullptr);
@@ -365,5 +405,13 @@ void storeScopeDefaults(juce::ValueTree& editorState)
     editorState.setProperty(SCOPE_GAIN_PROPERTY, nameOf(SCOPE_GAIN_NAMES, defaults.gain), nullptr);
     editorState.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, defaults.historySeconds, nullptr);
     editorState.setProperty(SHOW_SCOPE_FPS_PROPERTY, defaults.framesPerSecondShown, nullptr);
+}
+
+/// Changes the display of one quadrant of the scope's grid and keeps the others.
+void storeScopeGridDisplay(juce::ValueTree& editorState, const std::size_t quadrant, const ScopeDisplay display)
+{
+    auto displays = gridDisplaysSetting(editorState);
+    displays.at(quadrant) = display;
+    editorState.setProperty(SCOPE_GRID_MODES_PROPERTY, gridDisplaysText(displays), nullptr);
 }
 }  // namespace esgrove::ms_control

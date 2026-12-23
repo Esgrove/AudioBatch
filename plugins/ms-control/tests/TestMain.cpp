@@ -135,7 +135,7 @@ void fillScope(MSControlProcessor& processor, MSControlEditor& editor)
     editor.updateMeters(0.0);
 }
 
-/// Writes the editor of a processor with the scope open on every display,
+/// Writes the editor of a processor with the scope open on every display and on the grid,
 /// and with the Mid/Side history also as Solid layers coloured by phase. Returns whether all were written.
 bool writeScopeSnapshots(
     MSControlProcessor& processor,
@@ -161,6 +161,10 @@ bool writeScopeSnapshots(
         fillScope(processor, editor);
         write(display);
     }
+    state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    fillScope(processor, editor);
+    write("grid");
+    state.setProperty(SCOPE_LAYOUT_PROPERTY, "single", nullptr);
     state.setProperty(SCOPE_MODE_PROPERTY, "midSideHistory", nullptr);
     state.setProperty(SCOPE_RENDERING_PROPERTY, "solid", nullptr);
     state.setProperty(SCOPE_COLOURS_PROPERTY, "phase", nullptr);

@@ -10,21 +10,36 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace esgrove::ms_control
 {
+/// One text over the plot.
+struct ScopeLabel final {
+    /// The text.
+    juce::String text;
+    /// The box the text is centred in, in pixels of the plot.
+    juce::Rectangle<float> bounds;
+};
+
 /// Paints the guide lines and labels of the shown displays, the Mid/Side history, and the status text.
 /// The particle renderer draws below it, so the plot leaves its background unpainted while the renderer draws it.
 /// On Windows the OpenGL context is attached to this component,
 /// so its native window covers the plot and nothing else of the card.
+/// In the grid a press selects a quadrant, which the title row and the keys of the scope then act on.
+/// The selection starts at the top left and is never saved.
 class ScopePlot final : public juce::Component
 {
 public:
-    ScopePlot();
+    ScopePlot(std::function<void(std::size_t quadrant)> expansionToggled, std::function<void()> selectionChanged);
 
+    [[nodiscard]] std::vector<ScopeLabel> getLabels(const ScopePane& pane) const;
     [[nodiscard]] std::vector<ScopePane> getPanes() const;
     [[nodiscard]] juce::String getStatusText() const;
+    [[nodiscard]] std::size_t getSelectedQuadrant() const noexcept;
+    [[nodiscard]] std::size_t quadrantAt(juce::Point<float> position) const noexcept;
     [[nodiscard]] bool usesRenderer() const;
 
     void setHistory(plugin_shared::OptionalRef<const ScopeHistory> newHistory, bool moving);
@@ -32,22 +47,32 @@ public:
     void setRendererUnavailable(bool unavailable);
     void setSettings(const ScopeViewSettings& newSettings);
 
+    void mouseDoubleClick(const juce::MouseEvent& event) override;
+    void mouseDown(const juce::MouseEvent& event) override;
     void paint(juce::Graphics& graphics) override;
 
 private:
+    [[nodiscard]] juce::Rectangle<float> paneArea(const ScopePane& pane) const;
+    [[nodiscard]] std::vector<int> guideLevels() const;
+    void paintGrid(juce::Graphics& graphics) const;
     void paintHistory(juce::Graphics& graphics, juce::Rectangle<float> area) const;
     void paintLaneTrace(juce::Graphics& graphics, juce::Rectangle<float> lane, std::size_t reading) const;
-    void paintLevelRings(juce::Graphics& graphics, juce::Point<float> origin, float radius) const;
     void paintLissajousGuides(juce::Graphics& graphics, const ScopePane& pane) const;
     void paintPolarGuides(juce::Graphics& graphics, const ScopePane& pane) const;
     void paintPositionGuides(juce::Graphics& graphics, juce::Rectangle<float> area) const;
 
+    /// Called with the quadrant under a double click, in either layout.
+    const std::function<void(std::size_t quadrant)> onExpansionToggled;
+    /// Called after a press selected another quadrant.
+    const std::function<void()> onSelectionChanged;
     /// The history of the engine that is open, which the editor hands over again on every refresh.
     plugin_shared::OptionalRef<const ScopeHistory> history;
     /// The scope settings.
     ScopeViewSettings settings;
     /// The levels at the ends of the level displays.
     plugin_shared::MeterRange meterRange;
+    /// The quadrant that the title row and the keys act on in the grid.
+    std::size_t selectedQuadrant {0};
     /// Whether OpenGL cannot draw the particles.
     bool rendererUnavailable {false};
 };

@@ -1,5 +1,5 @@
 /// Tests the stereo scope of MS Control's editor:
-/// its settings and their fallbacks, the width it adds, its title row, its keyboard control,
+/// its settings and their fallbacks, the width it adds, its title row, its keyboard control, its grid,
 /// the audio tap and the OpenGL context that exist only while they are needed,
 /// and the message without a usable renderer.
 
@@ -7,13 +7,20 @@
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "scope/ScopeAnalysis.h"
+#include "scope/ScopeParticles.h"
+#include "scope/ScopePlot.h"
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeView.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/state/ProcessingState.h"
+#include "shared/tests/ContextMenuTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/EditorScale.h"
+#include "shared/ui/gl/Particle.h"
 #include "shared/ui/gl/ParticleRenderer.h"
+#include "shared/ui/HistorySeries.h"
+#include "shared/ui/PluginLookAndFeel.h"
+#include "shared/ui/SettingsChoices.h"
 #include "tests/EditorTestSupport.h"
 
 #include <gtest/gtest.h>
@@ -21,6 +28,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -68,6 +76,53 @@ void setScopeShown(MSControlProcessor& processor, const bool shown)
 juce::String shownDisplay(MSControlProcessor& processor)
 {
     return processor.getEditorState().getProperty(SCOPE_MODE_PROPERTY).toString();
+}
+
+/// Returns the saved displays of the grid.
+juce::String gridDisplays(MSControlProcessor& processor)
+{
+    return processor.getEditorState().getProperty(SCOPE_GRID_MODES_PROPERTY).toString();
+}
+
+/// Returns a press of the plot at the middle of a quadrant of the grid.
+juce::MouseEvent pressOn(ScopePlot& plot, const std::size_t quadrant, const juce::ModifierKeys modifiers)
+{
+    const auto size = plot.getLocalBounds().toFloat();
+    const juce::Point<float> position {
+        size.getWidth() * (quadrant % 2 == 0 ? 0.25F : 0.75F),
+        size.getHeight() * (quadrant < 2 ? 0.25F : 0.75F),
+    };
+    const auto now = juce::Time::getCurrentTime();
+    return {
+        juce::Desktop::getInstance().getMainMouseSource(),
+        position,
+        modifiers,
+        1.0F,
+        0.0F,
+        0.0F,
+        0.0F,
+        0.0F,
+        &plot,
+        &plot,
+        now,
+        position,
+        now,
+        1,
+        false,
+    };
+}
+
+/// Presses a quadrant with the left button.
+void clickQuadrant(ScopePlot& plot, const std::size_t quadrant)
+{
+    plot.mouseDown(pressOn(plot, quadrant, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
+}
+
+/// Double-clicks a quadrant with the left button, as JUCE delivers it after the press.
+void doubleClickQuadrant(ScopePlot& plot, const std::size_t quadrant)
+{
+    clickQuadrant(plot, quadrant);
+    plot.mouseDoubleClick(pressOn(plot, quadrant, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
 }
 
 /// Returns the number of history buckets of an analysis, or zero without a history.
@@ -119,6 +174,8 @@ TEST(ScopeEditor, SettingsFallBackToTheirDefaults)
         EXPECT_FALSE(settings.shown);
         EXPECT_FALSE(settings.paused);
         EXPECT_FALSE(settings.framesPerSecondShown);
+        EXPECT_EQ(settings.layout, ScopeLayout::single);
+        EXPECT_EQ(settings.gridDisplays, DEFAULT_SCOPE_GRID_DISPLAYS);
         EXPECT_EQ(settings.display, ScopeDisplay::lissajous);
         EXPECT_EQ(settings.rendering, ScopeRendering::particles);
         EXPECT_EQ(settings.colours, ScopeColours::level);
@@ -277,6 +334,7 @@ TEST(ScopeEditor, ControlsHaveIdsAndNames)
              std::pair {"scope-previous", "Previous display"},
              std::pair {"scope-display", "Display: Lissajous"},
              std::pair {"scope-next", "Next display"},
+             std::pair {"scope-grid", "Grid layout"},
              std::pair {"scope-colours", "Colours: Level"},
              std::pair {"scope-rendering", "Rendering: Particles"},
          })
@@ -344,6 +402,194 @@ TEST(ScopeEditor, NameOpensTheListOfDisplays)
     EXPECT_FALSE(items.at(4).isTicked);
     items.at(4).action();
     EXPECT_EQ(shownDisplay(processor), "positionHistogram");
+}
+
+/// Each invalid, missing, or extra name of the saved grid falls back in its own quadrant only.
+TEST(ScopeGrid, InvalidDisplaysFallBackPerQuadrant)
+{
+    using enum ScopeDisplay;
+    const auto displaysOf = [](const juce::var& saved) {
+        juce::ValueTree state("EditorState");
+        state.setProperty(SCOPE_GRID_MODES_PROPERTY, saved, nullptr);
+        return scopeViewSettings(state).gridDisplays;
+    };
+    using Displays = std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT>;
+    EXPECT_EQ(
+        displaysOf("polarSample,polarSample,lissajous,polarLevel"),
+        (Displays {polarSample, polarSample, lissajous, polarLevel})
+    );
+    EXPECT_EQ(
+        displaysOf("polarSample,nonsense,,polarLevel"),
+        (Displays {polarSample, polarLevel, positionHistogram, polarLevel})
+    );
+    EXPECT_EQ(displaysOf("midSideHistory"), (Displays {midSideHistory, polarLevel, positionHistogram, midSideHistory}));
+    EXPECT_EQ(
+        displaysOf("lissajous,lissajous,lissajous,lissajous,polarLevel"),
+        (Displays {lissajous, lissajous, lissajous, lissajous})
+    );
+    for (const auto& corrupt : {juce::var(), juce::var(""), juce::var(3.5), juce::var(",,,"), juce::var("Lissajous")}) {
+        EXPECT_EQ(displaysOf(corrupt), DEFAULT_SCOPE_GRID_DISPLAYS);
+    }
+}
+
+/// The toggle switches the layout and keeps both saved selections and the size of the editor.
+TEST(ScopeGrid, ToggleKeepsTheDisplaysAndTheEditorSize)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_MODE_PROPERTY, "polarSample", nullptr);
+    MSControlEditor editor(processor);
+    const auto size = editor.getBounds();
+    const auto grid = gridDisplays(processor);
+    auto* toggle = scopeControl<juce::Button>(editor, "scope-grid");
+    ASSERT_NE(toggle, nullptr);
+    EXPECT_FALSE(toggle->getToggleState());
+    EXPECT_EQ(editor.getScopeView().getPlot().getPanes().size(), 1U);
+    toggle->onClick();
+    EXPECT_TRUE(toggle->getToggleState());
+    EXPECT_EQ(editor.getScopeView().getPlot().getPanes().size(), SCOPE_QUADRANT_COUNT);
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-display")->getTitle(), "Display: Lissajous");
+    toggle->onClick();
+    EXPECT_EQ(scopeViewSettings(processor.getEditorState()).layout, ScopeLayout::single);
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-display")->getTitle(), "Display: Polar sample");
+    EXPECT_EQ(shownDisplay(processor), "polarSample");
+    EXPECT_EQ(gridDisplays(processor), grid);
+    EXPECT_EQ(editor.getBounds(), size);
+}
+
+/// The arrows, the keys, and the list of the name change only the quadrant that was clicked last,
+/// which is the top left one in a new editor.
+TEST(ScopeGrid, ControlsActOnTheSelectedQuadrant)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    auto& scope = editor.getScopeView();
+    EXPECT_EQ(scope.getPlot().getSelectedQuadrant(), 0U);
+    scopeControl<juce::Button>(editor, "scope-next")->onClick();
+    EXPECT_EQ(gridDisplays(processor), "polarSample,polarLevel,positionHistogram,midSideHistory");
+
+    clickQuadrant(scope.getPlot(), 3);
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-display")->getTitle(), "Display: Mid/Side history");
+    EXPECT_TRUE(scope.keyPressed(juce::KeyPress(juce::KeyPress::leftKey)));
+    EXPECT_EQ(gridDisplays(processor), "polarSample,polarLevel,positionHistogram,polarLevel");
+
+    clickQuadrant(scope.getPlot(), 1);
+    scopeControl<juce::Button>(editor, "scope-display")->onClick();
+    ASSERT_EQ(menus.size(), 1U);
+    plugin_shared::test::choose(menus.back(), "Lissajous");
+    EXPECT_EQ(gridDisplays(processor), "polarSample,lissajous,positionHistogram,polarLevel");
+    EXPECT_EQ(shownDisplay(processor), "lissajous");
+    EXPECT_EQ(scopeControl<juce::Button>(editor, "scope-display")->getTitle(), "Display: Lissajous");
+
+    MSControlEditor second(processor);
+    EXPECT_EQ(second.getScopeView().getPlot().getSelectedQuadrant(), 0U);
+}
+
+/// A right click lists the displays of the quadrant under the pointer, and a choice changes only that quadrant.
+TEST(ScopeGrid, RightClickChangesTheClickedQuadrant)
+{
+    std::vector<juce::PopupMenu> menus;
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor, [&menus](juce::PopupMenu menu, const juce::PopupMenu::Options&) {
+        menus.push_back(std::move(menu));
+    });
+    auto& plot = editor.getScopeView().getPlot();
+    for (const auto modifiers : plugin_shared::test::popupPresses()) {
+        storeScopeDefaults(processor.getEditorState());
+        setScopeShown(processor, true);
+        processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+        const auto press = pressOn(plot, 2, modifiers);
+        plot.mouseDown(press);
+        editor.getContextMenus().mouseDown(press);
+        ASSERT_FALSE(menus.empty());
+        EXPECT_TRUE(plugin_shared::test::linesOf(menus.back()).contains("Scope display/Position histogram *"));
+        plugin_shared::test::choose(menus.back(), "Scope display/Polar sample");
+        EXPECT_EQ(gridDisplays(processor), "lissajous,polarLevel,polarSample,midSideHistory");
+        EXPECT_EQ(shownDisplay(processor), "lissajous");
+    }
+}
+
+/// A double click shows the quadrant under the pointer alone, and a second one restores the same grid.
+TEST(ScopeGrid, DoubleClickExpandsAndRestores)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor);
+    auto& plot = editor.getScopeView().getPlot();
+    const auto grid = gridDisplays(processor);
+    for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+        doubleClickQuadrant(plot, quadrant);
+        const auto expanded = scopeViewSettings(processor.getEditorState());
+        EXPECT_EQ(expanded.layout, ScopeLayout::single);
+        EXPECT_EQ(expanded.display, DEFAULT_SCOPE_GRID_DISPLAYS.at(quadrant));
+        // Another part of the plot than the quadrant's, since the single display covers all of it.
+        doubleClickQuadrant(plot, (quadrant + 1) % SCOPE_QUADRANT_COUNT);
+        EXPECT_EQ(scopeViewSettings(processor.getEditorState()).layout, ScopeLayout::grid);
+        EXPECT_EQ(gridDisplays(processor), grid);
+    }
+}
+
+/// The labels of every display lie inside its quadrant without touching each other, and their texts fit their boxes,
+/// at two bands, where a quadrant is smallest, and for every meter range and history span.
+TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    auto& state = processor.getEditorState();
+    state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor);
+    const auto& plot = editor.getScopeView().getPlot();
+    const auto choices = plugin_shared::interfaceChoices();
+    for (const auto* display : SCOPE_DISPLAY_NAMES) {
+        juce::StringArray names;
+        for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+            names.add(display);
+        }
+        state.setProperty(SCOPE_GRID_MODES_PROPERTY, names.joinIntoString(","), nullptr);
+        for (std::size_t bottom = 0; bottom < choices.meterBottom.options.size(); ++bottom) {
+            for (std::size_t top = 0; top < choices.meterTop.options.size(); ++top) {
+                SCOPED_TRACE(juce::String(display) + " " + juce::String(bottom) + " " + juce::String(top));
+                plugin_shared::applySettingsChoice(choices.meterBottom, state, bottom);
+                plugin_shared::applySettingsChoice(choices.meterTop, state, top);
+                for (const auto& pane : plot.getPanes()) {
+                    const auto size = plot.getLocalBounds().toFloat();
+                    const juce::Rectangle<float> area {
+                        pane.viewport.x * size.getWidth(),
+                        pane.viewport.y * size.getHeight(),
+                        pane.viewport.width * size.getWidth(),
+                        pane.viewport.height * size.getHeight(),
+                    };
+                    const auto labels = plot.getLabels(pane);
+                    EXPECT_GE(labels.size(), 3U);
+                    for (std::size_t first = 0; first < labels.size(); ++first) {
+                        const auto& label = labels.at(first);
+                        EXPECT_TRUE(area.contains(label.bounds)) << label.text;
+                        EXPECT_LE(
+                            juce::GlyphArrangement::getStringWidth(plugin_shared::monoFont(11.0F), label.text),
+                            label.bounds.getWidth()
+                        ) << label.text;
+                        for (std::size_t second = first + 1; second < labels.size(); ++second) {
+                            EXPECT_FALSE(label.bounds.intersects(labels.at(second).bounds))
+                                << label.text << " overlaps " << labels.at(second).text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (const double span : plugin_shared::HISTORY_SPAN_CHOICES) {
+        state.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, span, nullptr);
+        const auto label = plot.getLabels({.display = ScopeDisplay::midSideHistory}).back();
+        EXPECT_EQ(label.text, juce::String(juce::roundToInt(span)) + " s");
+    }
 }
 
 /// The audio copy runs only while the scope is open, not paused, showing, and stereo.
@@ -453,6 +699,76 @@ TEST(ScopeEditor, UnavailableRendererShowsAMessageAndKeepsTheControls)
     scopeControl<juce::Button>(editor, "scope-previous")->onClick();
     EXPECT_EQ(shownDisplay(processor), "midSideHistory");
     EXPECT_TRUE(plot.getStatusText().isEmpty());
+}
+
+/// For random audio, no particle of any display leaves the quadrant it is drawn in.
+TEST(ScopeAnalysis, ParticlesStayInTheirQuadrants)
+{
+    MSControlProcessor processor;
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+    processor.setScopeTapEnabled(true);
+    ScopeAnalysis analysis(processor.getScopeFifo());
+    juce::Random random(44);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buffer(2, BLOCK_FRAMES);
+    for (const auto display :
+         {
+             ScopeDisplay::lissajous,
+             ScopeDisplay::polarSample,
+             ScopeDisplay::polarLevel,
+             ScopeDisplay::positionHistogram,
+         })
+    {
+        for (const auto gain : {ScopeGainChoice::automatic, ScopeGainChoice::decibels24}) {
+            for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+                const ScopeViewport viewport {
+                    .x = quadrant % 2 == 0 ? 0.0F : 0.5F,
+                    .y = quadrant < 2 ? 0.0F : 0.5F,
+                    .width = 0.5F,
+                    .height = 0.5F,
+                    .plotAspect = 1.1F,
+                };
+                analysis.setSettings({.panes = {{.display = display, .viewport = viewport}}, .gain = gain});
+                for (int block = 0; block < 32; ++block) {
+                    const float level = random.nextFloat() * 2.0F;
+                    for (int frame = 0; frame < BLOCK_FRAMES; ++frame) {
+                        buffer.setSample(0, frame, (random.nextFloat() * 2.0F - 1.0F) * level);
+                        buffer.setSample(1, frame, (random.nextFloat() * 2.0F - 1.0F) * level);
+                    }
+                    processor.processBlock(buffer, midi);
+                }
+                const auto particles = analysis.update();
+                EXPECT_FALSE(particles.empty());
+                EXPECT_TRUE(std::ranges::all_of(particles, [&viewport](const plugin_shared::Particle& particle) {
+                    return particle.x >= viewport.x && particle.x <= viewport.x + viewport.width
+                        && particle.y >= viewport.y && particle.y <= viewport.y + viewport.height;
+                }));
+            }
+        }
+    }
+}
+
+/// The four quadrants share one refresh: each particle display draws in its own quadrant, and the history fills.
+TEST(ScopeAnalysis, GridRunsEveryPaneInOneRefresh)
+{
+    MSControlProcessor processor;
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor);
+    processor.setScopeTapEnabled(true);
+    ScopeAnalysis analysis(processor.getScopeFifo());
+    analysis.setSettings({.panes = editor.getScopeView().getPlot().getPanes()});
+    processSine(processor, 32);
+    std::array<int, SCOPE_QUADRANT_COUNT> counts {};
+    for (const auto& particle : analysis.update()) {
+        ++counts.at((particle.x > 0.5F ? 1U : 0U) + (particle.y > 0.5F ? 2U : 0U));
+    }
+    EXPECT_GT(counts.at(0), 0);
+    EXPECT_GT(counts.at(1), 0);
+    EXPECT_GT(counts.at(2), 0);
+    EXPECT_EQ(counts.at(3), 0);
+    EXPECT_GT(historyBuckets(analysis), 0U);
 }
 
 /// The analysis draws particles for the particle displays and fills the history only while it is shown,

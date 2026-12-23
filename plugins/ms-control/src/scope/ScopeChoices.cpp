@@ -3,6 +3,7 @@
 #include "scope/ScopeChoices.h"
 
 #include "Parameters.h"
+#include "scope/ScopeSettings.h"
 #include "shared/ui/SettingsChoices.h"
 
 #include <array>
@@ -34,6 +35,17 @@ std::vector<plugin_shared::SettingsOption> namedOptions(
 ScopeChoices scopeChoices()
 {
     return {
+        .layout = {
+            .property = SCOPE_LAYOUT_PROPERTY,
+            .caption = "Layout",
+            .title = "Scope layout",
+            .tooltip = "Shows one display or four at once",
+            .options = namedOptions({"Single", "Grid"}, SCOPE_LAYOUT_NAMES),
+            .selectedIndex = [](const juce::ValueTree& state) {
+                return static_cast<std::size_t>(scopeViewSettings(state).layout);
+            },
+            .store = {},
+        },
         .display = {
             .property = SCOPE_MODE_PROPERTY,
             .caption = "Display",
@@ -71,6 +83,27 @@ ScopeChoices scopeChoices()
             .store = {},
         },
     };
+}
+
+/// Returns the display setting that applies in the current layout:
+/// that of one quadrant in the grid, and the single display otherwise.
+plugin_shared::SettingsChoice shownDisplayChoice(const juce::ValueTree& editorState, const std::size_t quadrant)
+{
+    auto choice = scopeChoices().display;
+    if (scopeViewSettings(editorState).layout == ScopeLayout::single) {
+        return choice;
+    }
+    choice.selectedIndex = [quadrant](const juce::ValueTree& state) {
+        return static_cast<std::size_t>(scopeViewSettings(state).gridDisplays.at(quadrant));
+    };
+    choice.store = [quadrant](juce::ValueTree& state, const juce::var& value) {
+        for (std::size_t index = 0; index < SCOPE_DISPLAY_NAMES.size(); ++index) {
+            if (value.toString() == SCOPE_DISPLAY_NAMES.at(index)) {
+                storeScopeGridDisplay(state, quadrant, static_cast<ScopeDisplay>(index));
+            }
+        }
+    };
+    return choice;
 }
 
 /// Selects the option a number of steps after the selected one, wrapping at both ends.

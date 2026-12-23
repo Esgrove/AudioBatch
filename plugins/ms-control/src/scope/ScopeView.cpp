@@ -5,6 +5,7 @@
 #include "Parameters.h"
 #include "scope/ScopeChoices.h"
 #include "scope/ScopePlot.h"
+#include "scope/ScopeSettings.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/SettingsChoices.h"
@@ -32,6 +33,12 @@ constexpr int CONTROL_GAP {4};
 /// Size of the arrow of a step button.
 constexpr float ARROW_WIDTH {5.0F};
 constexpr float ARROW_HEIGHT {10.0F};
+/// Width of the grid button.
+constexpr int GRID_WIDTH {24};
+/// Size of the icon of the grid button.
+constexpr float GRID_ICON_SIZE {12.0F};
+/// Gap between the quadrants of the grid icon.
+constexpr float GRID_ICON_GAP {2.0F};
 /// Stroke width of the arrow of a step button.
 constexpr float ARROW_STROKE_WIDTH {1.5F};
 
@@ -72,6 +79,22 @@ void ScopeStepButton::paintButton(juce::Graphics& graphics, const bool highlight
     );
 }
 
+/// Creates a toggle, whose owner sets its state from the settings.
+ScopeGridButton::ScopeGridButton() : Button("Grid layout") {}
+
+/// Draws four small squares, in the accent colour while the grid is on.
+void ScopeGridButton::paintButton(juce::Graphics& graphics, const bool highlighted, const bool down)
+{
+    const auto& palette = plugin_shared::activePalette();
+    const auto idle = highlighted || down ? palette.textStrong : palette.textSecondary;
+    graphics.setColour(juce::Colour(getToggleState() ? palette.accent : idle));
+    const auto icon = getLocalBounds().toFloat().withSizeKeepingCentre(GRID_ICON_SIZE, GRID_ICON_SIZE);
+    const float side = (GRID_ICON_SIZE - GRID_ICON_GAP) * 0.5F;
+    for (const auto& corner : {icon.getTopLeft(), icon.getTopRight(), icon.getBottomLeft(), icon.getBottomRight()}) {
+        graphics.fillRect(juce::Rectangle<float>(side, side).withCentre(corner).constrainedWithin(icon));
+    }
+}
+
 /// Creates the controls. The state belongs to the editor, which outlives the view,
 /// and the presenter shows the list of displays.
 ScopeView::ScopeView(juce::ValueTree& state, plugin_shared::ContextMenuPresenter menuPresenter) :
@@ -93,6 +116,10 @@ ScopeView::ScopeView(juce::ValueTree& state, plugin_shared::ContextMenuPresenter
     nextButton.setTitle("Next display");
     nextButton.setTooltip("Next display (Right)");
     nextButton.onClick = [this] { stepDisplay(1); };
+    identify(gridButton, "scope-grid", *this);
+    gridButton.setTitle("Grid layout");
+    gridButton.setTooltip(choices.layout.tooltip);
+    gridButton.onClick = [this] { cycleSettingsChoice(choices.layout, editorState, 1); };
     identify(coloursButton, "scope-colours", *this);
     coloursButton.setTooltip(choices.colours.tooltip);
     coloursButton.onClick = [this] { cycleSettingsChoice(choices.colours, editorState, 1); };
@@ -115,10 +142,11 @@ void ScopeView::setSettings(const ScopeViewSettings& settings)
     const auto label = [](const plugin_shared::SettingsChoice& choice, const auto selected) {
         return choice.options.at(static_cast<std::size_t>(selected)).label;
     };
-    showChoice(displayButton, choices.display.caption, label(choices.display, settings.display));
+    gridButton.setToggleState(settings.layout == ScopeLayout::grid, juce::dontSendNotification);
     showChoice(coloursButton, choices.colours.caption, label(choices.colours, settings.colours));
     showChoice(renderingButton, choices.rendering.caption, label(choices.rendering, settings.rendering));
     plot.setSettings(settings);
+    showSelectedDisplay();
 }
 
 /// Steps through the displays with Left and Right.
@@ -159,30 +187,56 @@ void ScopeView::resized()
     title.removeFromRight(CONTROL_GAP);
     coloursButton.setBounds(title.removeFromRight(CYCLE_WIDTH));
     title.removeFromRight(CONTROL_GAP);
+    gridButton.setBounds(title.removeFromRight(GRID_WIDTH));
+    title.removeFromRight(CONTROL_GAP);
     nextButton.setBounds(title.removeFromRight(STEP_WIDTH));
     displayButton.setBounds(title);
 }
 
 /// Opens the list of displays below the name, with the current one ticked.
+/// The choice acts on the quadrant that was selected when the list opened.
 /// A choice after the view is gone does nothing.
 void ScopeView::showDisplayList()
 {
     juce::PopupMenu menu;
-    const auto selected = choices.display.selectedIndex(editorState);
-    for (std::size_t index = 0; index < choices.display.options.size(); ++index) {
+    menu.setLookAndFeel(&getLookAndFeel());
+    const auto choice = shownDisplayChoice(editorState, plot.getSelectedQuadrant());
+    const auto selected = choice.selectedIndex(editorState);
+    for (std::size_t index = 0; index < choice.options.size(); ++index) {
         const juce::Component::SafePointer<ScopeView> safeThis(this);
-        menu.addItem(choices.display.options.at(index).label, true, index == selected, [safeThis, index] {
+        menu.addItem(choice.options.at(index).label, true, index == selected, [safeThis, choice, index] {
             if (safeThis != nullptr) {
-                plugin_shared::applySettingsChoice(safeThis->choices.display, safeThis->editorState, index);
+                plugin_shared::applySettingsChoice(choice, safeThis->editorState, index);
             }
         });
     }
     presenter(std::move(menu), juce::PopupMenu::Options().withTargetComponent(displayButton));
 }
 
+/// Shows the name of the single display, or of the one in the selected quadrant.
+void ScopeView::showSelectedDisplay()
+{
+    const auto choice = shownDisplayChoice(editorState, plot.getSelectedQuadrant());
+    showChoice(displayButton, choice.caption, choice.options.at(choice.selectedIndex(editorState)).label);
+}
+
 /// Selects the display a number of steps after the current one, wrapping at both ends.
 void ScopeView::stepDisplay(const int step)
 {
-    cycleSettingsChoice(choices.display, editorState, step);
+    cycleSettingsChoice(shownDisplayChoice(editorState, plot.getSelectedQuadrant()), editorState, step);
+}
+
+/// Shows the display of a quadrant alone, or returns to the grid, whose displays stay as they are.
+void ScopeView::toggleExpanded(const std::size_t quadrant)
+{
+    const auto settings = scopeViewSettings(editorState);
+    const bool expand = settings.layout == ScopeLayout::grid;
+    if (expand) {
+        plugin_shared::applySettingsChoice(
+            choices.display, editorState, static_cast<std::size_t>(settings.gridDisplays.at(quadrant))
+        );
+    }
+    const auto next = expand ? ScopeLayout::single : ScopeLayout::grid;
+    plugin_shared::applySettingsChoice(choices.layout, editorState, static_cast<std::size_t>(next));
 }
 }  // namespace esgrove::ms_control

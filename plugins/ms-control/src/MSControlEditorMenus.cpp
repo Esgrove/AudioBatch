@@ -4,6 +4,7 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "scope/ScopeChoices.h"
 #include "SettingsPanel.h"
 #include "shared/ParameterSupport.h"
 #include "shared/ui/ContextMenu.h"
@@ -111,5 +112,12 @@ void MSControlEditor::configureContextMenus()
     // The scale lies below the meters without covering them, so it can take the presses on itself.
     meterScale.setInterceptsMouseClicks(true, false);
     contextMenus.addSection(meterScale, meterSection);
+
+    contextMenus.addSection(scopeView.getPlot(), [this](plugin_shared::ContextMenuBuilder& builder) {
+        const auto& plot = scopeView.getPlot();
+        const auto press = builder.getPressPosition();
+        const auto quadrant = press.has_value() ? plot.quadrantAt(*press) : plot.getSelectedQuadrant();
+        builder.addStateChoice(shownDisplayChoice(msControlProcessor.getEditorState(), quadrant));
+    });
 }
 }  // namespace esgrove::ms_control

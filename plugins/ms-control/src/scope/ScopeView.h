@@ -9,6 +9,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace esgrove::ms_control
@@ -30,7 +31,20 @@ private:
     const ScopeStep step;
 };
 
-/// The scope card: the display name between its two arrows, buttons that cycle Colours and Rendering, and the plot.
+/// A small button with the four quadrants of the grid layout, lit while the grid is on.
+class ScopeGridButton final : public juce::Button
+{
+public:
+    ScopeGridButton();
+
+protected:
+    void paintButton(juce::Graphics& graphics, bool highlighted, bool down) override;
+};
+
+/// The scope card: the display name between its two arrows, the grid toggle,
+/// buttons that cycle Colours and Rendering, and the plot.
+/// In the grid the name, the arrows, and the keys act on the quadrant that was pressed last.
+/// A double click on a quadrant shows its display alone, and a double click there returns to the grid.
 /// The title row stays outside the plot, because on Windows the native OpenGL window covers its siblings.
 /// The controls write the editor state, whose owner then hands the new settings back.
 /// Left and Right step through the displays while the scope or one of its controls has the keyboard focus.
@@ -55,7 +69,9 @@ public:
 
 private:
     void showDisplayList();
+    void showSelectedDisplay();
     void stepDisplay(int step);
+    void toggleExpanded(std::size_t quadrant);
 
     /// The processor's editor settings, which the editor keeps for longer than the view.
     juce::ValueTree& editorState;
@@ -70,11 +86,16 @@ private:
     juce::TextButton displayButton;
     /// Selects the next display.
     ScopeStepButton nextButton {ScopeStep::next};
+    /// Switches between one display and the grid.
+    ScopeGridButton gridButton;
     /// Shows the colours and selects the next ones.
     juce::TextButton coloursButton;
     /// Shows the rendering and selects the other one.
     juce::TextButton renderingButton;
     /// The picture.
-    ScopePlot plot;
+    ScopePlot plot {
+        [this](const std::size_t quadrant) { toggleExpanded(quadrant); },
+        [this] { showSelectedDisplay(); },
+    };
 };
 }  // namespace esgrove::ms_control

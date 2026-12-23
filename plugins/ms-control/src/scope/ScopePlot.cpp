@@ -1,7 +1,9 @@
-/// Implements ScopePlot: the guides of each display, the Mid/Side history lanes, and the status text.
+/// Implements ScopePlot: the panes of each layout, the guides and labels of each display, the Mid/Side history lanes,
+/// the status text, and the selection of a quadrant.
 
 #include "scope/ScopePlot.h"
 
+#include "Parameters.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeHistory.h"
@@ -16,10 +18,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
+#include <functional>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace esgrove::ms_control
@@ -37,10 +40,12 @@ constexpr float LABEL_FONT_HEIGHT {11.0F};
 /// Height of the status text.
 constexpr float STATUS_FONT_HEIGHT {14.0F};
 /// Size of the box a label is centred in.
-constexpr float LABEL_WIDTH {32.0F};
+constexpr float LABEL_WIDTH {36.0F};
 constexpr float LABEL_HEIGHT {14.0F};
 /// Distance of a label from the edge of the plot or from the guide it names.
 constexpr float LABEL_INSET {4.0F};
+/// Distance from a guide line to the centre of the label beside it.
+constexpr float LABEL_BESIDE {14.0F};
 /// Distance from a level guide to the centre of the label below it.
 constexpr float LABEL_BELOW {8.0F};
 /// Distance from a point of a half disc to the centre of the label outside it, along each axis.
@@ -49,6 +54,18 @@ constexpr float LABEL_OUTSIDE {10.0F};
 constexpr int LEVEL_GUIDE_DB {12};
 /// Smallest distance between two labelled level guides, in pixels.
 constexpr float MIN_LEVEL_LABEL_DISTANCE {24.0F};
+/// Opacity of the lines between the quadrants of the grid.
+constexpr float SEPARATOR_ALPHA {0.4F};
+/// Opacity of the outline of the selected quadrant.
+constexpr float SELECTION_ALPHA {0.35F};
+/// Distance of the selection outline from the edges of its quadrant.
+constexpr float SELECTION_INSET {2.0F};
+/// Stroke width of the selection outline.
+constexpr float SELECTION_THICKNESS {1.0F};
+/// Most lines of the status text.
+constexpr int STATUS_LINES {3};
+/// Number of quadrants in a row of the grid.
+constexpr std::size_t GRID_COLUMNS {2};
 /// Gap between the two lanes of the history.
 constexpr float LANE_GAP {2.0F};
 /// Stroke width of the history traces.
@@ -71,30 +88,58 @@ juce::Colour screenColour(const plugin_shared::LinearColour& colour)
     return juce::Colour::fromFloatRGBA(encoded.red, encoded.green, encoded.blue, 1.0F);
 }
 
-/// Returns the rectangle of a pane in the pixels of a plot.
-juce::Rectangle<float> paneArea(const ScopeViewport& viewport, const juce::Rectangle<float> plot)
+/// The two lanes of the Mid/Side history in its pane.
+struct HistoryLanes final {
+    /// The upper lane.
+    juce::Rectangle<float> mid;
+    /// The lower lane.
+    juce::Rectangle<float> side;
+};
+
+/// Splits a pane into the lanes of the history.
+HistoryLanes historyLanes(juce::Rectangle<float> area)
+{
+    const auto mid = area.removeFromTop((area.getHeight() - LANE_GAP) * 0.5F);
+    return {.mid = mid, .side = area.withTrimmedTop(LANE_GAP)};
+}
+
+/// Returns a label centred on a point, moved inside an area it would leave.
+ScopeLabel labelAt(const juce::String& text, const juce::Point<float> centre, const juce::Rectangle<float> area)
 {
     return {
-        plot.getX() + viewport.x * plot.getWidth(),
-        plot.getY() + viewport.y * plot.getHeight(),
-        viewport.width * plot.getWidth(),
-        viewport.height * plot.getHeight(),
+        .text = text,
+        .bounds = juce::Rectangle<float>(LABEL_WIDTH, LABEL_HEIGHT)
+                      .withCentre(centre)
+                      .constrainedWithin(area.reduced(LABEL_INSET)),
     };
 }
 
-/// Draws a label centred on a point, moved inside an area it would leave.
-void drawLabel(
-    juce::Graphics& graphics,
-    const juce::String& text,
-    const juce::Point<float> centre,
-    const juce::Rectangle<float> area
-)
+/// Returns the distance in dB between the labelled guide levels,
+/// the smallest multiple of LEVEL_GUIDE_DB with room for a label at a scale of pixels per dB.
+int labelledLevelStep(const float pixelsPerDecibel)
 {
-    const auto box = juce::Rectangle<float>(LABEL_WIDTH, LABEL_HEIGHT)
-                         .withCentre(centre)
-                         .constrainedWithin(area.reduced(LABEL_INSET));
-    graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, LABEL_ALPHA));
-    graphics.drawText(text, box, juce::Justification::centred, false);
+    int step = LEVEL_GUIDE_DB;
+    while (static_cast<float>(step) * pixelsPerDecibel < MIN_LEVEL_LABEL_DISTANCE) {
+        step += LEVEL_GUIDE_DB;
+    }
+    return step;
+}
+
+/// Returns a half circle over an origin, from its left end to its right end.
+juce::Path halfCircle(const juce::Point<float> origin, const float radius)
+{
+    juce::Path arc;
+    arc.addCentredArc(
+        origin.x,
+        origin.y,
+        radius,
+        radius,
+        0.0F,
+        -juce::MathConstants<float>::halfPi,
+        juce::MathConstants<float>::halfPi,
+        true
+    );
+    return arc;
 }
 
 /// Returns the colour of one stretch of the history: by the level of its lane,
@@ -124,19 +169,130 @@ juce::Colour historyColour(
 }
 }  // namespace
 
-/// Creates an empty plot, which leaves presses to the scope around it.
-ScopePlot::ScopePlot()
+/// Creates an empty plot with the actions of its double clicks and of a changed selection.
+ScopePlot::ScopePlot(
+    std::function<void(std::size_t quadrant)> expansionToggled,
+    std::function<void()> selectionChanged
+) :
+    onExpansionToggled(std::move(expansionToggled)),
+    onSelectionChanged(std::move(selectionChanged))
 {
     setComponentID("scope-plot");
     setAccessible(false);
 }
 
-/// Returns the shown displays with their place in the plot at its current size.
+/// Returns the labels of a pane, which all lie inside it: the names of the channels, of Mid and Side,
+/// and of the ends of the axes, and the guide levels where there is room for them.
+std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
+{
+    const auto area = paneArea(pane);
+    const auto fit = fitScopeDisplay(pane.viewport, pane.display);
+    const auto radius = static_cast<float>(fit.radius * getHeight());
+    const juce::Point<float> origin {
+        fit.originX * static_cast<float>(getWidth()),
+        fit.originY * static_cast<float>(getHeight()),
+    };
+    const auto decibelSpan = static_cast<float>(meterRange.maxDb - meterRange.minDb);
+    std::vector<ScopeLabel> labels;
+    switch (pane.display) {
+        case ScopeDisplay::lissajous: {
+            // The labels stand beside their lines.
+            const auto square = juce::Rectangle<float>(radius * 2.0F, radius * 2.0F).withCentre(origin);
+            labels.push_back(labelAt("L", square.getTopLeft().translated(LABEL_BESIDE * 2.0F, 0.0F), square));
+            labels.push_back(labelAt("R", square.getTopRight().translated(LABEL_BESIDE * -2.0F, 0.0F), square));
+            labels.push_back(labelAt("M", {origin.x + LABEL_BESIDE, square.getY()}, square));
+            labels.push_back(labelAt("S", {square.getRight(), origin.y - LABEL_BESIDE}, square));
+            break;
+        }
+        case ScopeDisplay::polarSample:
+        case ScopeDisplay::polarLevel: {
+            // The labels stand outside the half disc at the end of their lines.
+            const float diagonal = radius / std::numbers::sqrt2_v<float> + LABEL_OUTSIDE;
+            const float side = radius - LABEL_OUTSIDE;
+            labels.push_back(labelAt("L", origin.translated(-diagonal, -diagonal), area));
+            labels.push_back(labelAt("M", origin.translated(0.0F, -radius - LABEL_OUTSIDE), area));
+            labels.push_back(labelAt("R", origin.translated(diagonal, -diagonal), area));
+            labels.push_back(labelAt("S", origin.translated(-side, LABEL_OUTSIDE), area));
+            labels.push_back(labelAt("S", origin.translated(side, LABEL_OUTSIDE), area));
+            if (pane.display == ScopeDisplay::polarLevel) {
+                const int step = labelledLevelStep(radius / decibelSpan);
+                for (const int decibels : guideLevels()) {
+                    const float ring
+                        = radius * plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
+                    // The innermost rings leave no room above the origin.
+                    if (decibels % step == 0 && ring >= LABEL_HEIGHT) {
+                        const auto centre = origin.translated(LABEL_BESIDE, LABEL_BELOW - ring);
+                        labels.push_back(labelAt(juce::String(decibels), centre, area));
+                    }
+                }
+            }
+            break;
+        }
+        case ScopeDisplay::midSideHistory: {
+            const auto [mid, side] = historyLanes(area);
+            const auto span = juce::String(juce::roundToInt(settings.historySeconds)) + " s";
+            labels.push_back(labelAt("Mid", mid.getBottomLeft(), mid));
+            labels.push_back(labelAt("Side", side.getBottomLeft(), side));
+            labels.push_back(labelAt(span, side.getBottomRight(), side));
+            break;
+        }
+        case ScopeDisplay::positionHistogram: {
+            const int step = labelledLevelStep(area.getHeight() / decibelSpan);
+            for (const int decibels : guideLevels()) {
+                const float proportion = plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
+                const float y = area.getBottom() - proportion * area.getHeight();
+                // The names of the axis stand in the bottom row.
+                if (decibels % step == 0 && y < area.getBottom() - LABEL_HEIGHT * 2.0F - LABEL_INSET) {
+                    labels.push_back(labelAt(juce::String(decibels), {area.getX(), y + LABEL_BELOW}, area));
+                }
+            }
+            labels.push_back(labelAt("L", area.getBottomLeft(), area));
+            labels.push_back(labelAt("C", {area.getCentreX(), area.getBottom()}, area));
+            labels.push_back(labelAt("R", area.getBottomRight(), area));
+            break;
+        }
+    }
+    return labels;
+}
+
+/// Returns the shown displays with their place in the plot at its current size:
+/// one over the whole plot, or the quadrants of the grid from the top left to the bottom right.
 std::vector<ScopePane> ScopePlot::getPanes() const
 {
     const float aspect
         = getLocalBounds().isEmpty() ? 1.0F : static_cast<float>(getWidth()) / static_cast<float>(getHeight());
-    return {{.display = settings.display, .viewport = {.plotAspect = aspect}}};
+    if (settings.layout == ScopeLayout::single) {
+        return {{.display = settings.display, .viewport = {.plotAspect = aspect}}};
+    }
+    std::vector<ScopePane> panes;
+    panes.reserve(SCOPE_QUADRANT_COUNT);
+    for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+        panes.push_back({
+            .display = settings.gridDisplays.at(quadrant),
+            .viewport = {
+                .x = quadrant % GRID_COLUMNS == 0 ? 0.0F : 0.5F,
+                .y = quadrant < GRID_COLUMNS ? 0.0F : 0.5F,
+                .width = 0.5F,
+                .height = 0.5F,
+                .plotAspect = aspect,
+            },
+        });
+    }
+    return panes;
+}
+
+/// Returns the quadrant that the title row and the keys act on in the grid.
+std::size_t ScopePlot::getSelectedQuadrant() const noexcept
+{
+    return selectedQuadrant;
+}
+
+/// Returns the quadrant of the grid under a position of the plot.
+std::size_t ScopePlot::quadrantAt(const juce::Point<float> position) const noexcept
+{
+    const bool right = position.x >= static_cast<float>(getWidth()) * 0.5F;
+    const bool below = position.y >= static_cast<float>(getHeight()) * 0.5F;
+    return (right ? 1 : 0) + (below ? GRID_COLUMNS : 0);
 }
 
 /// Returns why the plot shows no picture, or an empty string.
@@ -155,12 +311,16 @@ bool ScopePlot::usesRenderer() const
     });
 }
 
-/// Takes the history of the current refresh, and paints it again while it moves.
+/// Takes the history of the current refresh, and paints its panes again while it moves.
 void ScopePlot::setHistory(const plugin_shared::OptionalRef<const ScopeHistory> newHistory, const bool moving)
 {
     history = newHistory;
-    if (moving && std::ranges::contains(getPanes(), ScopeDisplay::midSideHistory, &ScopePane::display)) {
-        repaint();
+    if (moving) {
+        for (const auto& pane : getPanes()) {
+            if (pane.display == ScopeDisplay::midSideHistory) {
+                repaint(paneArea(pane).getSmallestIntegerContainer());
+            }
+        }
     }
 }
 
@@ -189,7 +349,26 @@ void ScopePlot::setSettings(const ScopeViewSettings& newSettings)
     repaint();
 }
 
-/// Paints the guides of each display, the history, and the status text.
+/// Asks to expand the quadrant under a double click, or to return to the grid.
+void ScopePlot::mouseDoubleClick(const juce::MouseEvent& event)
+{
+    if (!event.mods.isPopupMenu()) {
+        onExpansionToggled(quadrantAt(event.position));
+    }
+}
+
+/// Selects the quadrant under any press in the grid, so its context menu acts on it too.
+void ScopePlot::mouseDown(const juce::MouseEvent& event)
+{
+    const auto quadrant = quadrantAt(event.position);
+    if (settings.layout == ScopeLayout::grid && quadrant != selectedQuadrant) {
+        selectedQuadrant = quadrant;
+        repaint();
+        onSelectionChanged();
+    }
+}
+
+/// Paints the guides and labels of each display, the history, the lines of the grid, and the status text.
 /// Without the renderer it also paints the background, with the card around the rounded corners.
 void ScopePlot::paint(juce::Graphics& graphics)
 {
@@ -203,9 +382,8 @@ void ScopePlot::paint(juce::Graphics& graphics)
     outline.addRoundedRectangle(plot, plugin_shared::corner_radius::PLOT);
     const juce::Graphics::ScopedSaveState saved(graphics);
     graphics.reduceClipRegion(outline);
-    graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
+    const auto status = getStatusText();
     for (const auto& pane : getPanes()) {
-        const auto area = paneArea(pane.viewport, plot);
         switch (pane.display) {
             case ScopeDisplay::lissajous:
                 paintLissajousGuides(graphics, pane);
@@ -215,28 +393,68 @@ void ScopePlot::paint(juce::Graphics& graphics)
                 paintPolarGuides(graphics, pane);
                 break;
             case ScopeDisplay::midSideHistory:
-                paintHistory(graphics, area);
+                paintHistory(graphics, paneArea(pane));
                 break;
             case ScopeDisplay::positionHistogram:
-                paintPositionGuides(graphics, area);
+                paintPositionGuides(graphics, paneArea(pane));
                 break;
         }
+        graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
+        graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, LABEL_ALPHA));
+        for (const auto& [text, bounds] : getLabels(pane)) {
+            graphics.drawText(text, bounds, juce::Justification::centred, false);
+        }
+        if (status.isNotEmpty() && pane.display != ScopeDisplay::midSideHistory) {
+            graphics.setFont(plugin_shared::textFont(STATUS_FONT_HEIGHT));
+            graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, STATUS_ALPHA));
+            graphics.drawFittedText(status, paneArea(pane).toNearestInt(), juce::Justification::centred, STATUS_LINES);
+        }
     }
-    if (const auto status = getStatusText(); status.isNotEmpty()) {
-        graphics.setFont(plugin_shared::textFont(STATUS_FONT_HEIGHT));
-        graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, STATUS_ALPHA));
-        graphics.drawFittedText(status, getLocalBounds(), juce::Justification::centred, 2);
+    if (settings.layout == ScopeLayout::grid) {
+        paintGrid(graphics);
     }
+}
+
+/// Returns the levels of the guide lines, the multiples of LEVEL_GUIDE_DB inside the meter range.
+std::vector<int> ScopePlot::guideLevels() const
+{
+    std::vector<int> levels;
+    for (int decibels = meterRange.minDb + 1; decibels < meterRange.maxDb; ++decibels) {
+        if (decibels % LEVEL_GUIDE_DB == 0) {
+            levels.push_back(decibels);
+        }
+    }
+    return levels;
+}
+
+/// Returns the rectangle of a pane in pixels.
+juce::Rectangle<float> ScopePlot::paneArea(const ScopePane& pane) const
+{
+    const auto width = static_cast<float>(getWidth());
+    const auto height = static_cast<float>(getHeight());
+    const auto& viewport = pane.viewport;
+    return {viewport.x * width, viewport.y * height, viewport.width * width, viewport.height * height};
+}
+
+/// Paints the lines between the quadrants and a quiet outline around the selected one.
+void ScopePlot::paintGrid(juce::Graphics& graphics) const
+{
+    const auto plot = getLocalBounds().toFloat();
+    graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, SEPARATOR_ALPHA));
+    graphics.fillRect(plot.getCentreX() - 0.5F, 0.0F, 1.0F, plot.getHeight());
+    graphics.fillRect(0.0F, plot.getCentreY() - 0.5F, plot.getWidth(), 1.0F);
+    const auto selected = paneArea(getPanes().at(selectedQuadrant));
+    graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.textStrong, SELECTION_ALPHA));
+    graphics.drawRoundedRectangle(
+        selected.reduced(SELECTION_INSET), plugin_shared::corner_radius::PLOT, SELECTION_THICKNESS
+    );
 }
 
 /// Paints the Mid lane above the Side lane, with the newest reading at the right edge.
 void ScopePlot::paintHistory(juce::Graphics& graphics, const juce::Rectangle<float> area) const
 {
-    auto lanes = area;
-    const auto midLane = lanes.removeFromTop((area.getHeight() - LANE_GAP) * 0.5F);
-    const auto sideLane = lanes.withTrimmedTop(LANE_GAP);
+    const auto [midLane, sideLane] = historyLanes(area);
     constexpr std::array readings {MID_PEAK_READING, SIDE_PEAK_READING};
-    constexpr std::array names {"Mid", "Side"};
     const std::array laneAreas {midLane, sideLane};
     graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, GUIDE_ALPHA));
     graphics.fillRect(area.getX(), midLane.getBottom() + LANE_GAP * 0.5F - 0.5F, area.getWidth(), 1.0F);
@@ -251,11 +469,7 @@ void ScopePlot::paintHistory(juce::Graphics& graphics, const juce::Rectangle<flo
             );
         }
         paintLaneTrace(graphics, laneArea, readings.at(lane));
-        drawLabel(graphics, names.at(lane), laneArea.getTopLeft(), laneArea);
     }
-    drawLabel(
-        graphics, juce::String(juce::roundToInt(settings.historySeconds)) + " s", sideLane.getBottomRight(), sideLane
-    );
 }
 
 /// Paints the level of one lane over the history span: a trace through the peaks over their range,
@@ -312,38 +526,7 @@ void ScopePlot::paintLaneTrace(
     }
 }
 
-/// Paints a half circle for every guide level inside the range, with its level where there is room for the label.
-void ScopePlot::paintLevelRings(juce::Graphics& graphics, const juce::Point<float> origin, const float radius) const
-{
-    const float guideDistance
-        = radius * static_cast<float>(LEVEL_GUIDE_DB) / static_cast<float>(meterRange.maxDb - meterRange.minDb);
-    const int labelStep = guideDistance >= MIN_LEVEL_LABEL_DISTANCE ? LEVEL_GUIDE_DB : LEVEL_GUIDE_DB * 2;
-    const int first = juce::roundToInt(std::ceil(static_cast<float>(meterRange.minDb + 1) / LEVEL_GUIDE_DB));
-    for (int decibels = first * LEVEL_GUIDE_DB; decibels < meterRange.maxDb; decibels += LEVEL_GUIDE_DB) {
-        const float ring = radius * plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
-        juce::Path arc;
-        arc.addCentredArc(
-            origin.x,
-            origin.y,
-            ring,
-            ring,
-            0.0F,
-            -juce::MathConstants<float>::halfPi,
-            juce::MathConstants<float>::halfPi,
-            true
-        );
-        graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, GUIDE_ALPHA));
-        graphics.strokePath(arc, juce::PathStrokeType(1.0F));
-        if (decibels % labelStep == 0) {
-            const auto label = juce::Rectangle<float>(LABEL_WIDTH, LABEL_HEIGHT)
-                                   .withPosition(origin.x + LABEL_INSET, origin.y - ring);
-            graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, LABEL_ALPHA));
-            graphics.drawText(juce::String(decibels), label, juce::Justification::centredLeft, false);
-        }
-    }
-}
-
-/// Paints the Mid and Side axes and the diagonals of the two channels, with their names.
+/// Paints the Mid and Side axes and the diagonals of the two channels.
 void ScopePlot::paintLissajousGuides(juce::Graphics& graphics, const ScopePane& pane) const
 {
     const auto plot = getLocalBounds().toFloat();
@@ -356,12 +539,6 @@ void ScopePlot::paintLissajousGuides(juce::Graphics& graphics, const ScopePane& 
     graphics.drawLine({square.getTopRight(), square.getBottomLeft()}, 1.0F);
     graphics.drawLine({{origin.x, square.getY()}, {origin.x, square.getBottom()}}, 1.0F);
     graphics.drawLine({{square.getX(), origin.y}, {square.getRight(), origin.y}}, 1.0F);
-    // The labels stand beside their lines.
-    const float beside = LABEL_HEIGHT;
-    drawLabel(graphics, "L", square.getTopLeft().translated(beside * 2.0F, 0.0F), square);
-    drawLabel(graphics, "R", square.getTopRight().translated(-beside * 2.0F, 0.0F), square);
-    drawLabel(graphics, "M", {origin.x + beside, square.getY()}, square);
-    drawLabel(graphics, "S", {square.getRight(), origin.y - beside}, square);
 }
 
 /// Paints the half disc of a polar display with the lines of the two channels and Mid,
@@ -369,21 +546,10 @@ void ScopePlot::paintLissajousGuides(juce::Graphics& graphics, const ScopePane& 
 void ScopePlot::paintPolarGuides(juce::Graphics& graphics, const ScopePane& pane) const
 {
     const auto plot = getLocalBounds().toFloat();
-    const auto area = paneArea(pane.viewport, plot);
     const auto fit = fitScopeDisplay(pane.viewport, pane.display);
     const auto radius = static_cast<float>(fit.radius) * plot.getHeight();
     const juce::Point<float> origin {fit.originX * plot.getWidth(), fit.originY * plot.getHeight()};
-    juce::Path disc;
-    disc.addCentredArc(
-        origin.x,
-        origin.y,
-        radius,
-        radius,
-        0.0F,
-        -juce::MathConstants<float>::halfPi,
-        juce::MathConstants<float>::halfPi,
-        true
-    );
+    auto disc = halfCircle(origin, radius);
     disc.closeSubPath();
     graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, GUIDE_ALPHA));
     graphics.strokePath(disc, juce::PathStrokeType(1.0F));
@@ -397,18 +563,14 @@ void ScopePlot::paintPolarGuides(juce::Graphics& graphics, const ScopePane& pane
         graphics.drawLine({origin, end}, 1.0F);
     }
     if (pane.display == ScopeDisplay::polarLevel) {
-        paintLevelRings(graphics, origin, radius);
+        for (const int decibels : guideLevels()) {
+            const float share = plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
+            graphics.strokePath(halfCircle(origin, radius * share), juce::PathStrokeType(1.0F));
+        }
     }
-    // The labels stand outside the half disc at the end of their lines.
-    drawLabel(graphics, "L", {origin.x - diagonal - LABEL_OUTSIDE, origin.y - diagonal - LABEL_OUTSIDE}, area);
-    drawLabel(graphics, "M", {origin.x, origin.y - radius - LABEL_OUTSIDE}, area);
-    drawLabel(graphics, "R", {origin.x + diagonal + LABEL_OUTSIDE, origin.y - diagonal - LABEL_OUTSIDE}, area);
-    drawLabel(graphics, "S", {origin.x - radius + LABEL_OUTSIDE, origin.y + LABEL_OUTSIDE}, area);
-    drawLabel(graphics, "S", {origin.x + radius - LABEL_OUTSIDE, origin.y + LABEL_OUTSIDE}, area);
 }
 
-/// Paints the centre and quarter lines of the position axis with the names of its ends,
-/// and the guide levels of the height.
+/// Paints the centre and quarter lines of the position axis and the guide levels of the height.
 void ScopePlot::paintPositionGuides(juce::Graphics& graphics, const juce::Rectangle<float> area) const
 {
     constexpr std::array lines {0.25F, 0.5F, 0.75F};
@@ -416,22 +578,9 @@ void ScopePlot::paintPositionGuides(juce::Graphics& graphics, const juce::Rectan
     for (const float share : lines) {
         graphics.fillRect(area.getX() + share * area.getWidth(), area.getY(), 1.0F, area.getHeight());
     }
-    const float guideDistance = area.getHeight() * static_cast<float>(LEVEL_GUIDE_DB)
-        / static_cast<float>(meterRange.maxDb - meterRange.minDb);
-    const int labelStep = guideDistance >= MIN_LEVEL_LABEL_DISTANCE ? LEVEL_GUIDE_DB : LEVEL_GUIDE_DB * 2;
-    const int first = juce::roundToInt(std::ceil(static_cast<float>(meterRange.minDb + 1) / LEVEL_GUIDE_DB));
-    for (int decibels = first * LEVEL_GUIDE_DB; decibels < meterRange.maxDb; decibels += LEVEL_GUIDE_DB) {
+    for (const int decibels : guideLevels()) {
         const float proportion = plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
-        const float y = area.getBottom() - proportion * area.getHeight();
-        graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, GUIDE_ALPHA));
-        graphics.fillRect(area.getX(), y, area.getWidth(), 1.0F);
-        // The names of the axis stand in the bottom row.
-        if (decibels % labelStep == 0 && y < area.getBottom() - LABEL_HEIGHT * 2.0F) {
-            drawLabel(graphics, juce::String(decibels), {area.getX(), y + LABEL_BELOW}, area);
-        }
+        graphics.fillRect(area.getX(), area.getBottom() - proportion * area.getHeight(), area.getWidth(), 1.0F);
     }
-    drawLabel(graphics, "L", area.getBottomLeft(), area);
-    drawLabel(graphics, "C", {area.getCentreX(), area.getBottom()}, area);
-    drawLabel(graphics, "R", area.getBottomRight(), area);
 }
 }  // namespace esgrove::ms_control

@@ -329,7 +329,14 @@ The scope is closed by default. A handle in the right margin opens a square card
 The card adds its side and one gap to the editor width and to the resize limits,
 while the saved `editorWidth` stays the width of the controls, so closing it restores the exact width.
 Its side is the height from the top of the main cards to the bottom of the Meters card, 358, 386, or 414 logical pixels.
-The plot shows one display: Lissajous, Polar sample, Polar level, Mid/Side history, or Position histogram.
+The plot shows one display, Lissajous, Polar sample, Polar level, Mid/Side history, or Position histogram,
+or four of them in a two by two grid.
+The grid stays one plot for the renderer: `ScopePlot::getPanes` gives each display its quadrant as a `ScopeViewport`,
+the particles of every display are built inside its viewport, and the plot paints the separators and the labels.
+Colours, rendering, persistence, and gain therefore apply to all quadrants.
+The title row and the Left and Right keys act on the quadrant pressed last, which the plot remembers and never saves.
+A double click copies the display of a quadrant to `scopeMode` and switches to the single layout,
+and `scopeGridModes` stays as it is, so another double click restores the same grid.
 
 Opening the scope creates a `ScopeEngine`, and closing it or the editor destroys it,
 which detaches the OpenGL context and stops its render thread before the component it is attached to goes away.
@@ -343,7 +350,8 @@ Every display refresh runs `MSControlEditor::updateScope` on the message thread:
    A `ComponentMovementWatcher` also turns it off when the editor or an ancestor hides without another refresh.
 2. `ScopeAnalysis` reads the queued frames of the current epoch in blocks, at most one full queue.
    A new epoch or sample rate restarts every calculation.
-   Only what the display needs runs: the gain and the sample particles, the single tier `SpatialAnalyzer`,
+   Only what the shown displays need runs, once for all of them:
+   the gain and the sample particles, the single tier `SpatialAnalyzer`,
    or the history, which needs the analyzer only for its frequency colours.
 3. The particles and the elapsed time go to the renderer, and the context is asked for one frame.
    The plot repaints itself only for the moving history, which the CPU draws.
