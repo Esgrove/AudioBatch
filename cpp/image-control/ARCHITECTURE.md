@@ -719,8 +719,12 @@ The resulting relative display is not an absolute output-level meter.
 ### Position profile
 
 The `showPositionProfile` editor setting, false by default,
-adds a strip `POSITION_PROFILE_WIDTH` wide at the right edge of the plot, with the plot's vertical axis.
-The plot, its pointer geometry, and the renderer's plot bounds narrow by that width.
+draws the profile over the left end of the plot, with the plot's vertical axis.
+The frequency axis starts at `AXIS_MIN_FREQUENCY`, 10 Hz, an octave below the lowest analyzed frequency.
+On the logarithmic axis the profile covers that octave, which holds no particles.
+The mel axis has hardly any room there, so the profile covers a fixed 56 pixels.
+The plot and its pointer geometry stay as they are.
+The frequency colours span the analyzed frequencies, whatever the axis shows below them.
 While the setting is off, the worker averages nothing.
 
 [`PositionProfileAccumulator`](src/ui/PositionProfile.h) adds the level of each analyzed point to one of 128 position bins,
@@ -734,8 +738,8 @@ The profile empties on every clear request, source boundary, and sample rate cha
 and the editor shows none while analysis is disabled.
 When no audio has arrived for 250 ms, such as after the host stops processing,
 the worker fades it in real time with the same time constant.
-`SpatialSpectrogramView` paints it on the CPU as a filled curve, in decibels below its peak over 36 dB.
-The strip is part of that view, so the native OpenGL window on Windows does not cover it.
+`SpatialSpectrogramView` paints it on the CPU as a translucent filled curve, in decibels below its peak over 36 dB.
+The curve is part of that view, so the native OpenGL window on Windows does not cover it.
 
 ### Message-thread refresh and overlays
 

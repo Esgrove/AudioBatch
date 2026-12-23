@@ -77,7 +77,9 @@ so sounds, presets, A/B, and undo leave them alone.
 every parameter, both comparison slots with the origins of their presets, the editor size and scale,
 and the choices of [`editor_preferences.rs`](src/editor_preferences.rs).
 It rejects unknown fields and values outside their ranges, and a rejected document changes nothing.
-`crates/plugin/tests/documents/` pins the saved formats.
+[`tests/documents/`](tests/documents/) pins the saved formats.
+Older documents also hold the width of the controls, which is read and dropped,
+and a height below the smallest one, which grows to it.
 
 ## Editor
 
@@ -85,7 +87,10 @@ It rejects unknown fields and values outside their ranges, and a rejected docume
 on top of the shared [editor parts](../plugin-framework/ARCHITECTURE.md#editor-parts).
 
 - [`layout.rs`](src/editor/layout.rs) places every card and control without any widget.
-  The number of bands decides the height, and an open scope adds a square card as tall as the other cards to the width.
+  The cards share the whole window, from 740 by 512 to 2040 by 1200 units, and four bands fit the smallest height.
+  An open scope stands beside the cards or below them, where its shorter side is longer.
+  In a window too small for both, it takes the place of every card but Meters.
+  The toolbar stands in the header from a width of 1030 units.
 - [`view.rs`](src/editor/view.rs), [`cards.rs`](src/editor/cards.rs),
   and [`settings.rs`](src/editor/settings.rs) build the widgets.
 - [`choices.rs`](src/editor/choices.rs) and
@@ -94,10 +99,10 @@ on top of the shared [editor parts](../plugin-framework/ARCHITECTURE.md#editor-p
 - [`menus.rs`](src/editor/menus.rs) lists the rows of the context menu of each element.
 - [`effects.rs`](src/editor/effects.rs) knows which controls have an effect in a layout.
   The others are dimmed and keep working.
-- [`window.rs`](src/editor/window.rs) keeps the window at the size of its layout.
-  It sets the size limits of the layout and asks the host for the exact size.
-  A host that declines the width of the scope closes the scope again.
 
+The size of the window belongs to the user and the host.
+Neither the band count nor the scope changes it.
+Only a restored project and a change of the editor scale ask the host for another size.
 A crossover shows the frequency that the processor applies, which its neighbors can move.
 The meters take one set of readings for each frame, whichever meter draws first.
 Closing the window switches off the metering and the scope queue.
@@ -116,8 +121,9 @@ Resuming starts a new stream, so audio from before the pause never shows.
 [`ScopePicture`](src/editor/scope/picture.rs) hands the particles to the shared
 [particle renderer](../plugin-framework/ARCHITECTURE.md#particle-renderer).
 At most as many particles wait as one frame can draw, and newer ones replace the oldest.
-[`plot.rs`](src/editor/scope/plot.rs) draws the guides, the labels, and the Mid/Side history over them.
-The history needs no particles, so a plot that shows it alone has no particle passes.
+[`plot.rs`](src/editor/scope/plot.rs) draws the guides, the labels, the Mid/Side history,
+and the position histogram over them.
+The history and the histogram need no particles, so a plot that shows only them has no particle passes.
 
 ## Verification
 

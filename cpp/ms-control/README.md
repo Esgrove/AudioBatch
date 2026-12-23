@@ -89,7 +89,8 @@ such as during a state restore on a worker thread.
 ## Editing and presets
 
 The header holds Settings, Undo and Redo, the Listen buttons, Mono, Delta, and Bypass,
-above the A/B selector with its copy action and the preset menu.
+and the A/B selector with its copy action and the preset menu.
+The selector and the preset menu stand between them in a wide window, and in a row of their own in a narrower one.
 Listen plays the Stereo output, or its Mid or Side alone on both channels.
 Delta and Mono are separate switches that combine with it:
 Delta with Listen Mid plays what the processing changes in Mid, and Mono folds whatever plays, also while bypassed.
@@ -97,7 +98,9 @@ Cards group the controls below them: Input with Swap and the polarity switches, 
 Image with Width and Recover, Output with Pan and the output gain,
 Bands with the band count and one row per band with its Solo button and trims, and Meters with the output readings.
 Soloing every band plays the same as soloing none.
-The editor is as tall as its band count needs, so only its width resizes.
+The window resizes freely from 740 by 512 to 2040 by 1200 pixels at a scale of 100%,
+and neither the band count nor the stereo scope changes its size.
+Extra width goes to the sliders and the peak meters, and extra height mostly to the band rows.
 The peak meters take most of the Meters card, and all the width beyond the largest size of the correlation meter.
 The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
@@ -114,7 +117,7 @@ Its Processing section holds the Pan law and the crossover Phase and Slope, whic
 Its Stereo scope section holds the options of the scope.
 Its Interface section chooses the theme, which every editor of both plugins shares,
 the editor scale, and the range of the peak meters, from a bottom of -60 to -24 dBFS to a top of -24 to +12 dBFS.
-The host project saves the scale, the meter range, and the scope options with the editor width,
+The host project saves the scale, the meter range, and the scope options with the size of the window,
 outside the sound settings.
 
 A/B, presets, and undo recall every sound setting,
@@ -134,7 +137,9 @@ Projects save their sound independently of these files.
 
 The scope shows the stereo image of the final output, after Listen, Output, and Bypass.
 It is off by default. The handle at the right edge of the editor, or Show stereo scope in Settings,
-opens it beside the controls and closes it again.
+opens and closes it inside the window, which keeps its size.
+It stands beside the controls in a wide window and below them in a high one.
+In a window too small for both it takes the place of the controls, and the header and the meters stay.
 While it is closed it copies no audio, analyzes nothing, and uses no OpenGL, so it costs nothing.
 
 | Display | What it shows |
@@ -143,14 +148,16 @@ While it is closed it copies no audio, analyzes nothing, and uses no OpenGL, so 
 | Polar sample | The same samples folded into a half disc |
 | Polar level | The level of each frequency by its direction |
 | Mid/Side history | The recent levels of Mid and Side |
-| Position histogram | The level of each frequency by its position from left to right |
+| Position histogram | The level at each position from left to right, averaged over the persistence, as a filled line |
 
 The Single layout shows one display, and the Grid layout four at once.
 The arrows, the name between them, and the Left and Right keys choose the display.
 In the grid they change the quadrant clicked last, and a double click shows one quadrant alone and returns to the grid.
 Settings and the scope's context menu offer its rendering, colours, trace, persistence, gain, history span,
 pause, and frame rate, and dim or disable the options that the shown displays do not use.
-The scope needs OpenGL 3.3 for every display but the history, and a stereo output.
+Persistence is a slider from 0.05 to 3 seconds in Settings, and a few of its values in the context menu.
+Level colours run from dark blue for quiet samples through cyan, green, and yellow to amber, with red near full scale.
+The scope needs a stereo output, and OpenGL 3.3 for every display but the history and the histogram.
 
 ## Build and install
 

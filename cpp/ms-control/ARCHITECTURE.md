@@ -21,7 +21,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   It derives from `plugin_shared::EditableProcessor`,
   which owns the parameter tree, the editor settings, A/B, the preset provenance, local undo, and host state.
 - `src/MSControlEditor.*` composes the header, the toolbar, the cards of controls, the band rows, and the meters,
-  drawn by the CPU with JUCE graphics, and the optional stereo scope beside them.
+  drawn by the CPU with JUCE graphics, and the optional stereo scope.
   `src/MSControlEditorLayout.cpp` lays them out,
   `src/MSControlEditorMenus.cpp` registers their context menu sections with the shared router,
   `src/MSControlEditorScope.cpp` opens, closes, and runs the scope,
@@ -47,12 +47,13 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ScopeParticles.*` turns samples into the shared renderer's particles of the sample displays,
   inside a viewport of the plot, with weights that follow audio time.
   One block draws a limited number of particles, so only a block above the limit draws a subset of its samples.
-  `ScopeSpectralParticles.*` turns one frame of the shared `SpatialAnalyzer` into the particles of Polar level
-  and Position histogram, which keep no state between frames, so several viewports can share one analysis.
+  `ScopeSpectralParticles.*` turns one frame of the shared `SpatialAnalyzer` into the particles of Polar level,
+  which keep no state between frames, so several viewports can share one analysis.
+  `ScopeHistogram.*` averages the power of the same frames at 129 stereo positions for Position histogram.
   The history's spectral centre frequency comes from the same frames.
   `ScopeAnalysis.*` reads the scope queue and runs only the calculations that the shown displays need.
   `ScopeEngine.*` owns that analysis with the OpenGL context and the particle renderer,
-  `ScopePlot.*` paints the guides, the labels, and the history over the particles,
+  `ScopePlot.*` paints the guides, the labels, the history, and the histogram over the particles,
   `ScopeView.*` is the card with its title row, and `ScopeChoices.*` describes the settings it offers.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
@@ -326,7 +327,7 @@ Mono output has no Side, so it is not queued.
 
 ## Stereo scope
 
-The scope is closed by default. A handle in the right margin opens a square card beside the controls.
+The scope is closed by default. A handle in the right margin opens its card inside the window.
 The audio thread pushes the output into the queue of the [tap](#meters),
 the message thread analyzes it and builds the particles once per display refresh,
 and the render thread of the OpenGL context draws them through `ParticleRenderer`.
@@ -334,11 +335,16 @@ The scope needs no worker thread, because one refresh usually analyzes at most a
 The queue, the `SpatialAnalyzer`, the renderer with its colours, the `HistorySeries`, and the disclosure handle
 are the shared parts that ImageControl's spectrogram and history lanes use too.
 
-The card adds its side and one gap to the editor width and to the resize limits,
-while the saved `editorWidth` stays the width of the controls, so closing it restores the exact width.
-Its side is the height from the top of the main cards to the bottom of the Meters card, 358, 386, or 414 logical pixels.
+Opening the scope never resizes the window, because some hosts handle such a request badly.
+`MSControlEditorLayout.cpp` places its card beside the cards of controls, where it shares the spare width up to a square,
+or below them with the full width and all the height they do not need.
+Where both fit, the card goes where its shorter side is longer.
+Where neither fits, it takes the place of every card but Meters.
+The look of the particles is the scope's own, with little glow and no halo,
+because it draws far more particles into each place than a spectrogram.
+Their weight follows the size of the pane and the persistence, so the grid is as bright as a single display.
 The plot shows one display, Lissajous, Polar sample, Polar level, Mid/Side history, or Position histogram,
-or four of them in a two by two grid.
+or four of them in a grid of two rows, or of one row in a plot more than twice as wide as high.
 The grid stays one plot for the renderer: `ScopePlot::getPanes` gives each display its quadrant as a `ScopeViewport`,
 the particles of every display are built inside its viewport, and the plot paints the separators and the labels.
 Colours, rendering, persistence, and gain therefore apply to all quadrants.
@@ -359,10 +365,10 @@ Every display refresh runs `MSControlEditor::updateScope` on the message thread:
 2. `ScopeAnalysis` reads the queued frames of the current epoch in blocks, at most one full queue.
    A new epoch or sample rate restarts every calculation.
    Only what the shown displays need runs, once for all of them:
-   the gain and the sample particles, the single tier `SpatialAnalyzer`,
+   the gain and the sample particles, the single tier `SpatialAnalyzer`, the histogram on its frames,
    or the history, which needs the analyzer only for its frequency colours.
 3. The particles and the elapsed time go to the renderer, and the context is asked for one frame.
-   The plot repaints itself only for the moving history, which the CPU draws.
+   The plot repaints itself only for the moving history and the histogram, which the CPU draws.
 
 A paused scope keeps its picture and requests no frames.
 The frame rate in the corner of the plot is an average over half a second of the frames the renderer drew,
@@ -374,7 +380,8 @@ The menu disables the others, and `ScopeSettingsSection` in Settings dims them a
 All of them are editor settings, so none enters undo, A/B, or presets.
 
 A mono output dims the card and shows an empty plot.
-Without OpenGL 3.3 the plot says that the display is unavailable, while the history and every control keep working.
+Without OpenGL 3.3 the plot says that the display is unavailable,
+while the history, the histogram, and every control keep working.
 
 ## Saved state and editing
 
@@ -397,11 +404,15 @@ Presets live in the `esgrove/MSControl/Presets` library folder, separate from Im
 
 The editor scale multiplies one content component that holds every control in logical pixels,
 independently of the host's display scaling, and the window size limits follow it.
-The content is 740 to 1600 logical pixels wide, and `editorContentHeight` gives its height for the band count,
-so the resize limits fix the height and a band count change resizes the editor.
+The content takes any size from 740 by 512 to 2040 by 1200 logical pixels, and starts at 1080 by 512.
+The smallest height fits four bands, so a band count change only shares the height of the Bands card among other rows.
+The main cards and the Meters card take a small, limited part of the extra height,
+and the correlation meter keeps its height, so its axis labels stay at its line.
 The scale and the scope settings are editor settings, outside sound snapshots, A/B, presets, and undo.
 `scopeViewSettings` reads the scope settings, and a missing or invalid one reads as its default.
-The editor state also holds the content height, which the editor writes and never reads.
+The editor state holds the content size as `windowWidth` and `windowHeight`.
+An older state holds `editorWidth`, the width of the controls without an open scope, and a height of its band count.
+It opens at the whole width that its window had, at the smallest height.
 
 Settings open in the shared `SettingsCallout`, which scales and closes with the editor.
 It is a child of the content, or a desktop window while the scope is open on Windows.

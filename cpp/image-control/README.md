@@ -201,11 +201,11 @@ so faint sub-bass or air remains distinguishable from silence.
 Pre shows the input and Post the processed output, including the difference signal when Delta is active.
 
 `Show position profile` in Settings, or `Position profile` in the spectrogram's menu,
-adds a narrow strip at the right edge of the plot.
+draws a curve over the left end of the plot, where the frequency axis runs from 10 Hz to the lowest analyzed 20 Hz.
 It shows how the signal's energy spreads between left and right, at the same heights as the plot,
 as a curve in decibels below its peak over a 36 dB range.
 `Persistence` sets how long it averages.
-The strip starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
+The profile starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
 
 The analyzer and rendering run separately from audio processing.
 The display needs OpenGL 3.3.

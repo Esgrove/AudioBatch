@@ -35,7 +35,7 @@ The C++ plugin remains the supported implementation.
 - Pre/Post analysis, persistence and contrast, correlation trends and fading range fields,
   hide/stop analysis controls, frame-rate diagnostics, and shortcut help with the C++ tooltips.
 - Dark and light themes that follow the shared preference of every ImageControl and MS Control editor,
-  an editor scale of 100 to 200%, a selectable meter range, and an optional position profile beside the plot.
+  an editor scale of 100 to 200%, a selectable meter range, and an optional position profile over the left end of the plot.
 - Context menus on the controls, bands, plot, meters, and background,
   with the host's own parameter items in VST3 and CLAP.
 - Per-band and full-band history lanes of correlation, measured Side to Mid width, or both,

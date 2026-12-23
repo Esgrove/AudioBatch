@@ -266,7 +266,7 @@ Every tier averages its own frames, and the sum of the tiers is published after 
 Points below -90 dBFS do not count, as in the particle projection.
 The profile covers a 36 dB range below its own peak and follows the generation of the stream.
 It is off by default, and nothing is averaged while it is off.
-[`position_profile.rs`](src/position_profile.rs) of the plugin draws it in a strip beside the plot,
+[`position_profile.rs`](src/position_profile.rs) of the plugin draws it as a translucent curve over the left end of the plot,
 which fades out when audio stops arriving, and rebuilds its curve only when the shape changes.
 
 ## State and editor preferences
@@ -345,7 +345,9 @@ while one is open.
 ### Plot
 
 [`plot_layout.rs`](src/plot_layout.rs) places the spectrogram, its guides, the pointer mapping,
-and the position profile, which takes 48 units at the right.
+and the position profile over the left end of the plot.
+The frequency axis starts at 10 Hz, an octave below the lowest analyzed frequency.
+On the logarithmic axis the profile covers that octave, and on the mel axis, which has hardly any room there, 56 units.
 Maximizing the plot uses a two-unit panel inset with inside-axis labels,
 without changing control visibility or window dimensions.
 [`plot_overlay.rs`](src/plot_overlay.rs) draws antialiased vector guides and the under-curve fills.
