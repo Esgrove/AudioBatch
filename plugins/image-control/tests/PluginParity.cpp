@@ -1,6 +1,8 @@
 /// ImageControlParity hosts the two explicit build-tree VST3 bundles without editors or audio hardware.
 /// Independent delayed-input and analytical expectations complement absolute full-scale null residual limits.
 /// Neither implementation supplies expected PCM. DSP mismatches and unsupported common-domain values fail.
+/// A baseline run instead compares two builds of the Rust plugin and requires bit-identical output,
+/// which shows that a refactoring changed nothing.
 /// Recover is compared across the shared 0..200% domain, including its upper endpoint and automation ramps.
 
 #include "tests/PluginParityScenarios.h"
@@ -46,10 +48,16 @@ constexpr std::uint32_t NOISE_SEED {0x243f6a88U};
 
 /// Command-line paths are explicit. No installed plugin search or application storage is used.
 struct Options {
-    juce::File cpp;
+    /// The C++ bundle, or the earlier Rust build in a baseline run.
+    juce::File reference;
+    /// The Rust bundle under test.
     juce::File rust;
+    /// Optional JSON report path.
     juce::File report;
+    /// Runs one sample rate with two block patterns.
     bool quick {false};
+    /// Whether both bundles are Rust builds, which must then produce identical bits.
+    bool baseline {false};
 };
 /// Statistics retain absolute error for silence and near-zero Delta, where ratios are undefined.
 struct Metrics {
@@ -152,7 +160,12 @@ Options parseOptions(const std::span<char*> arguments)
         const juce::String path(arguments[++index]);
         require(juce::File::isAbsolutePath(path), "Plugin and report paths must be absolute");
         if (argument == "--cpp" || argument == "-C" || argument == "-c") {
-            result.cpp = juce::File(path);
+            require(result.reference == juce::File {}, "Give either --cpp or --baseline once");
+            result.reference = juce::File(path);
+        } else if (argument == "--baseline" || argument == "-b") {
+            require(result.reference == juce::File {}, "Give either --cpp or --baseline once");
+            result.reference = juce::File(path);
+            result.baseline = true;
         } else if (argument == "--rust" || argument == "-r") {
             result.rust = juce::File(path);
         } else if (argument == "--report" || argument == "-o") {
@@ -161,9 +174,9 @@ Options parseOptions(const std::span<char*> arguments)
             require(false, fmt::format("Unknown option {}", argument));
         }
     }
-    result.cpp = checkedBundle(result.cpp);
+    result.reference = checkedBundle(result.reference);
     result.rust = checkedBundle(result.rust);
-    require(result.cpp != result.rust, "The two plugin bundle paths must differ");
+    require(result.reference != result.rust, "The two plugin bundle paths must differ");
     return result;
 }
 
@@ -723,18 +736,18 @@ juce::var runCase(
     }
     details.setProperty("block_frames", blockPattern);
     try {
-        const auto cpp = load(formats, options.cpp, false, rate);
+        const auto reference = load(formats, options.reference, options.baseline, rate);
         const auto rust = load(formats, options.rust, true, rate);
-        const auto cppParameters = mapParameters(*cpp, specs, false);
+        const auto referenceParameters = mapParameters(*reference, specs, options.baseline);
         const auto rustParameters = mapParameters(*rust, specs, true);
         constexpr int inputFrames = 20'483;
         const auto input = makeInput(channels, inputFrames, rate, scenario.signal);
-        const auto first = render(*cpp, cppParameters, specs, scenario, input, rate, blocks);
+        const auto first = render(*reference, referenceParameters, specs, scenario, input, rate, blocks);
         const auto second = render(*rust, rustParameters, specs, scenario, input, rate, blocks);
         const auto residual = compare(first.audio, second.audio);
         const bool independent = checkIndependent(details, input, first, second, scenario, rate);
-        const bool passed = passes(residual) && first.errors.isEmpty() && second.errors.isEmpty() && independent
-            && drainPasses(measureDrain(first.audio)) && drainPasses(measureDrain(second.audio));
+        const bool passed = passes(residual, options.baseline) && first.errors.isEmpty() && second.errors.isEmpty()
+            && independent && drainPasses(measureDrain(first.audio)) && drainPasses(measureDrain(second.audio));
         details.setProperty("input_frames", inputFrames);
         details.setProperty("rendered_frames", first.audio.getNumSamples());
         details.setProperty("independent_drain_start_frame", inputFrames + 2 * halfLength(rate) + PARTITION_FRAMES);
@@ -818,9 +831,10 @@ int run(const Options& options)
     }));
     const auto report = object({
         {"schema_version", 1},
-        {"cpp_bundle", options.cpp.getFullPathName()},
+        {"cpp_bundle", options.reference.getFullPathName()},
         {"rust_bundle", options.rust.getFullPathName()},
         {"quick", options.quick},
+        {"baseline", options.baseline},
         {"max_residual_fs_limit", MAX_RESIDUAL_FS},
         {"rms_residual_fs_limit", RMS_RESIDUAL_FS},
         {"drain_max_fs_limit", DRAIN_MAX_FS},
@@ -840,10 +854,11 @@ int run(const Options& options)
         require(options.report.replaceWithText(juce::JSON::toString(report)), "Cannot write parity report");
     }
     fmt::print(
-        "ImageControl parity: {} cases, {} failed. Absolute limits: max 1e-5 FS (-100 dBFS), RMS 1e-6 FS (-120 "
-        "dBFS).\n",
+        "ImageControl parity: {} cases, {} failed. {}\n",
         results.size(),
-        failed
+        failed,
+        options.baseline ? "Both builds must produce identical bits."
+                         : "Absolute limits: max 1e-5 FS (-100 dBFS), RMS 1e-6 FS (-120 dBFS)."
     );
     return failed == 0 ? 0 : 1;
 }
@@ -860,6 +875,7 @@ int main(const int argc, char* argv[])
             fmt::print(
                 "Usage: ImageControlParity -C <absolute C++ .vst3> -r <absolute Rust .vst3> [options]\n"
                 "  -C, --cpp PATH    Explicit build-tree C++ bundle (-c is a compatibility alias)\n"
+                "  -b, --baseline PATH  Earlier Rust bundle instead of --cpp, requiring bit-identical output\n"
                 "  -r, --rust PATH   Explicit build-tree Rust bundle\n"
                 "  -o, --report PATH Write per-case JSON diagnostics to this absolute path\n"
                 "  -q, --quick       Use 48 kHz with fixed and irregular blocks (all extended scenarios)\n"

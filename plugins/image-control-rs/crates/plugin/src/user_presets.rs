@@ -944,6 +944,41 @@ mod tests {
         assert_eq!(rewritten["version"], PRESET_VERSION);
     }
 
+    /// Committed preset files load from the library with their identity and exact sound.
+    /// The version-2 file also fixes the bytes that a save writes.
+    #[test]
+    fn literal_preset_documents_keep_loading() {
+        for (bytes, version) in [
+            (
+                &include_bytes!("../tests/documents/preset-v1.json")[..],
+                LEGACY_PRESET_VERSION,
+            ),
+            (&include_bytes!("../tests/documents/preset-v2.json")[..], PRESET_VERSION),
+        ] {
+            let (_temporary, library) = isolated();
+            fs::create_dir_all(&library.directory).expect("library");
+            let document: serde_json::Value = serde_json::from_slice(bytes).expect("document JSON");
+            assert_eq!(document["version"], version);
+            let identity = document["id"].as_str().expect("identity");
+            fs::write(library.directory.join(format!("{identity}.json")), bytes).expect("preset file");
+            let [preset] = <[UserPreset; 1]>::try_from(library.list().expect("list")).expect("one preset");
+            assert_eq!(preset.id, identity);
+            assert_eq!(preset.name, "Pinned");
+            assert_eq!(preset.revision, document["revision"]);
+            let mut expected: Vec<f64> =
+                serde_json::from_value(document["sound"]["values"].clone()).expect("sound values");
+            if version == LEGACY_PRESET_VERSION {
+                expected.extend([5.0 / 6.0, 5.0 / 6.0, 0.5]);
+            }
+            assert_eq!(preset.sound.values[..], expected[..]);
+            let current: PresetDocument = serde_json::from_slice(bytes).expect("preset document");
+            let encoded = String::from_utf8(encode(&current).expect("encode")).expect("UTF-8");
+            if version == PRESET_VERSION {
+                assert_eq!(encoded, String::from_utf8_lossy(bytes).replace("\r\n", "\n"));
+            }
+        }
+    }
+
     #[test]
     fn listing_reports_corruption_and_identity_filename_mismatches() {
         let (_temporary, library) = isolated();

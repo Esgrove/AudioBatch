@@ -471,6 +471,56 @@ mod tests {
         );
     }
 
+    /// The committed version-2 document fixes every persisted field and the exact bytes of a save.
+    #[test]
+    fn the_literal_version_two_document_saves_byte_for_byte() {
+        let document = include_bytes!("../tests/documents/state-v2.json");
+        let instance = Instance::new();
+        restore_bytes(document, &instance.parameters, &instance.shared, &instance.geometry).expect("version-2 state");
+        // The committed file is indented, and none of its strings contain whitespace.
+        let compact: Vec<u8> = document
+            .iter()
+            .copied()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .collect();
+        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        assert_eq!(String::from_utf8(saved), String::from_utf8(compact));
+    }
+
+    /// The committed version-1 document loads with every value it holds and defaults for the later fields.
+    #[test]
+    fn the_literal_version_one_document_gains_only_later_defaults() {
+        let instance = Instance::new();
+        restore_bytes(
+            include_bytes!("../tests/documents/state-v1.json"),
+            &instance.parameters,
+            &instance.shared,
+            &instance.geometry,
+        )
+        .expect("version-1 state");
+        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        let saved: serde_json::Value = serde_json::from_slice(&saved).expect("saved JSON");
+        let mut expected: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../tests/documents/state-v1.json")).expect("document JSON");
+        let neutral = 5.0 / 6.0;
+        expected["version"] = serde_json::json!(2);
+        expected["parameters"]["full_band"] = serde_json::json!({"mid": neutral, "side": neutral, "width": 0.5});
+        expected["display"]["history_seconds"] = serde_json::json!(10.0);
+        expected["display"]["history_traces"] = serde_json::json!("Both");
+        for pointer in [
+            "/comparison/slots/0/values",
+            "/comparison/slots/1/values",
+            "/comparison/origins/0/baseline/values",
+            "/comparison/origins/0/effective/values",
+        ] {
+            let values = expected.pointer_mut(pointer).and_then(serde_json::Value::as_array_mut);
+            values
+                .expect("sound values")
+                .extend([neutral, neutral, 0.5].map(serde_json::Value::from));
+        }
+        assert_eq!(saved, expected);
+    }
+
     /// Normalized sound values, including both endpoints.
     fn normalized() -> impl proptest::strategy::Strategy<Value = f64> {
         proptest::prop_oneof![
