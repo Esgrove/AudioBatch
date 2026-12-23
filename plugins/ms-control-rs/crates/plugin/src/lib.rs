@@ -11,6 +11,8 @@
 mod editor;
 pub mod editor_preferences;
 mod exports;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 pub mod params;
 mod plugin;
 mod state;

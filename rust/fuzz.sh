@@ -9,7 +9,7 @@ USAGE="Usage: $0 [OPTIONS]
 
 Build the cargo-fuzz targets, replay the committed corpus, and fuzz each target.
 The serato_tags, cli_arguments, and theme_preference targets also replay the corpus of the matching C++ harness,
-and image_control_documents the committed documents of ImageControl RS.
+and image_control_documents and ms_control_documents the committed documents of the Rust plugins.
 Fuzzing passes each target's dictionary, from cpp/tests/fuzz/dictionaries/ for the shared layouts
 and from fuzz/dictionaries/ for the others.
 New inputs go to fuzz/scratch/ or the --corpus directory, and crashing inputs go to fuzz/artifacts/.
@@ -135,7 +135,7 @@ parse_arguments() {
     # Every target except the decoder, whose CI step is non-blocking because third-party code can hold new findings.
     PARSER_TARGETS=(
         serato_tags cli_arguments cache_blobs geob_frames plugin_data scan_protocol module_info aiff_writer
-        image_control_documents theme_preference
+        image_control_documents ms_control_documents theme_preference
     )
     case "$TARGET_GROUP" in
         all) TARGETS=("${PARSER_TARGETS[@]}" decode_audio) ;;
@@ -197,6 +197,9 @@ set_corpus_directories() {
             ;;
         image_control_documents)
             CORPUS+=("$REPO_ROOT/plugins/image-control-rs/crates/plugin/tests/documents")
+            ;;
+        ms_control_documents)
+            CORPUS+=("$REPO_ROOT/plugins/ms-control-rs/crates/plugin/tests/documents")
             ;;
         theme_preference)
             CORPUS=("$REPO_ROOT/plugins/shared/tests/fuzz/corpus/ThemePreferenceFuzzer")

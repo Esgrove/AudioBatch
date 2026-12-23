@@ -18,8 +18,14 @@ default = ["editor", "vst3", "clap", "au"]
 # Exports the native AUv2 component's callback table on macOS.
 au = ["plugin-shared-framework/au"]
 clap = ["plugin-shared-framework/clap"]
+# Contracts of the saved formats for the fuzz targets.
+fuzzing = ["plugin-shared-framework/fuzzing"]
 editor = ["plugin-shared-framework/editor", "dep:iced_baseview", "dep:iced_program", "dep:iced_widget", "dep:plugin-shared-dsp", "dep:plugin-shared-ui"]
 vst3 = []
+
+[[test]]
+name = "fuzz_contracts"
+required-features = ["fuzzing"]
 
 [dependencies]
 arc-swap = "1.9.5"

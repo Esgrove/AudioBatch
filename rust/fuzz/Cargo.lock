@@ -159,6 +159,7 @@ dependencies = [
  "cli-tools-serato",
  "image-control-plugin-rs",
  "libfuzzer-sys",
+ "ms-control-plugin-rs",
  "plugin-shared-framework",
  "tempfile",
  "vst3-host",
@@ -942,6 +943,28 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "ms-control-dsp"
+version = "0.0.0"
+dependencies = [
+ "plugin-shared-dsp",
+ "rtrb",
+ "serde",
+]
+
+[[package]]
+name = "ms-control-plugin-rs"
+version = "1.0.0"
+dependencies = [
+ "arc-swap",
+ "build-info",
+ "ms-control-dsp",
+ "plugin-shared-framework",
+ "serde",
+ "serde_json",
+ "vst3",
 ]
 
 [[package]]
