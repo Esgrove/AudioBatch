@@ -5,14 +5,18 @@ use iced::{Alignment, Element, Length, Size};
 use iced_baseview as iced;
 use image_control_dsp::AnalysisTap;
 
-use super::chrome::{Chrome, Symbol};
+use plugin_shared_ui::controls::{
+    Chrome, NumericField, Symbol, at, compact_text_width, control, control_button, format_compact_value,
+    format_frequency, format_value, hint, modal_background, numeric_input, preset_panel, processing_toolbar,
+    shortcut_modifier,
+};
+use plugin_shared_ui::sound_editor::ControlMessage;
+
 use super::controls::{
-    CORRELATION_HINT, HISTORY_HINT, analysis_status_text, at, compact_text_width, control, control_button,
-    correlation_meter, format_compact_value, format_frequency, format_value, hint, parameter_hint, parameter_input,
-    processing_toolbar, settings, shortcut_modifier,
+    CORRELATION_HINT, HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
 };
 use super::full_band_panel::{PanelLayout, PeakMeterWidget, PeakScale, PeakSignal, RailLayout};
-use super::{EditorState, Message, history_lane, layout, numeric_input, plot_message, plot_overlay, theme};
+use super::{EditorState, Message, history_lane, layout, plot_message, plot_overlay, theme};
 use crate::params::{
     BYPASS_PARAMETER, DELTA_PARAMETER, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER,
     GAIN_PARAMETER, MONO_PARAMETER, band_parameter_id, parameter_spec,
@@ -43,15 +47,22 @@ impl EditorState {
                 self.parameters
                     .with_editing(|editing, snapshot| editing.comparison(snapshot))
                     .active,
-                self.preset_label(),
+                self.sound.preset_label(),
             )
+            .map(Message::Control)
         } else {
             Space::new().into()
         };
         content = content.push(at(toolbar, toolbar_bounds));
         if !self.compact_bands && !self.spectrogram_hidden {
             content = content.push(at(
-                Chrome::new(Symbol::Divider, sections.divider.size(), Some(Message::Ignore), false),
+                Chrome::handle(
+                    Symbol::Divider,
+                    sections.divider.size(),
+                    Message::DividerStart,
+                    Message::Control(ControlMessage::EndGesture),
+                )
+                .on_nudge(Message::DividerNudge),
                 sections.divider,
             ));
         }
@@ -237,7 +248,7 @@ impl EditorState {
                 .maximized(self.maximize_spectrogram)
                 .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
-                .enabled(!self.settings_shown && !self.presets.shown)
+                .enabled(!self.sound.modal_shown())
                 .position_curve(
                     f64::from(self.shared.display_preferences().pan_midpoint_db),
                     f64::from(self.shared.display_preferences().pan_edge_db)
@@ -379,21 +390,15 @@ impl EditorState {
             band_action,
         ));
         let grip = layout::rect(size.width - 18.0, size.height - 18.0, 18.0, 18.0);
-        content.push(at(
-            Chrome::new(Symbol::Resize, grip.size(), Some(Message::Ignore), false),
-            grip,
-        ))
+        content.push(at(resize_grip(grip.size()), grip))
     }
 
     /// Blocks underlying controls while retaining the release-driven Settings opener as the one exception.
     fn with_settings<'a>(&'a self, content: Element<'a, Message>, size: Size) -> Element<'a, Message> {
-        let mut content = stack![super::controls::interaction::modal_background(
-            content,
-            self.settings_shown || self.presets.shown
-        )]
-        .width(Length::Fill)
-        .height(Length::Fill);
-        if self.settings_shown {
+        let mut content = stack![modal_background(content, self.sound.modal_shown())]
+            .width(Length::Fill)
+            .height(Length::Fill);
+        if self.sound.settings_shown {
             let header = layout::Header::new(size.width);
             let callout = layout::rect(
                 (header.settings.center_x() - 195.0).max(8.0),
@@ -431,13 +436,13 @@ impl EditorState {
                 header.settings,
             ));
         }
-        if self.presets.shown {
+        if self.sound.presets.shown {
             content = content.push(
                 mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill))
-                    .on_press(Message::CancelPreset),
+                    .on_press(Message::Control(ControlMessage::CancelPreset)),
             );
             content = content.push(at(
-                super::controls::preset_panel(&self.presets),
+                preset_panel(&self.sound.presets).map(Message::Control),
                 layout::rect(
                     (size.width - 430.0).max(0.0) * 0.5,
                     84.0,
@@ -485,7 +490,7 @@ impl EditorState {
             (
                 Symbol::Undo,
                 bounds.undo,
-                can_undo.then_some(Message::Undo),
+                can_undo.then_some(Message::Control(ControlMessage::Undo)),
                 "undo",
                 if can_undo {
                     "Undo the last processing edit"
@@ -497,7 +502,7 @@ impl EditorState {
             (
                 Symbol::Redo,
                 bounds.redo,
-                can_redo.then_some(Message::Redo),
+                can_redo.then_some(Message::Control(ControlMessage::Redo)),
                 "redo",
                 if can_redo {
                     "Redo the last undone processing edit"
@@ -748,7 +753,7 @@ impl EditorState {
                 Chrome::new(
                     Symbol::Headphones,
                     Size::new(layout::BAND_SOLO_SIZE, layout::BAND_SOLO_SIZE),
-                    Some(Message::Toggle(solo)),
+                    Some(Message::Control(ControlMessage::Toggle(solo))),
                     self.parameters.get(solo).is_some_and(|value| value >= 0.5),
                 )
                 .id(format!("band-{band}-solo")),
@@ -758,7 +763,7 @@ impl EditorState {
             .push(Space::new().width(layout::BAND_HEADING_GAP))
             .push(hint(
                 container(
-                    checkbox(self.linked.get(band).copied().unwrap_or(false))
+                    checkbox(self.sound.rules.linked.get(band).copied().unwrap_or(false))
                         .label("Link")
                         .text_size(theme::BAND_LINK_SIZE)
                         .size(theme::CHECKBOX_SIZE)
@@ -809,11 +814,11 @@ impl EditorState {
             let spec = parameter_spec(id).expect("compact band field");
             let value = self.parameters.get(id).unwrap_or(spec.default_normalized);
             let label = format_compact_value(spec, value, suffix);
-            let draft = self.numeric_draft.as_ref().filter(|draft| draft.id == id);
+            let draft = self.sound.draft_of(id);
             let field: Element<'_, Message> = draft.map_or_else(
                 || {
                     container(stack![
-                        parameter_input(id, value).style(theme::compact_slider).on_numeric(id),
+                        Element::from(parameter_input(id, value).style(theme::compact_slider)).map(Message::Control),
                         mouse_area(
                             container(
                                 text(label)
@@ -823,22 +828,22 @@ impl EditorState {
                             )
                             .center(Length::Fill)
                         )
-                        .on_double_click(Message::NumericFocus(id)),
+                        .on_double_click(Message::Control(ControlMessage::NumericFocus(id))),
                     ])
                     .width(width)
                     .height(24.0)
                     .into()
                 },
                 |draft| {
-                    numeric_input::input(
+                    numeric_input(NumericField {
                         id,
-                        &draft.text,
-                        width,
-                        24.0,
-                        draft.invalid,
-                        true,
-                        self.settings_shown || self.presets.shown,
-                    )
+                        text: &draft.text,
+                        size: Size::new(width, 24.0),
+                        invalid: draft.invalid,
+                        active: true,
+                        blocked: self.sound.modal_shown(),
+                    })
+                    .map(Message::Control)
                 },
             );
             values = values.push(field);
@@ -861,7 +866,7 @@ impl EditorState {
         let value_height = if id == GAIN_PARAMETER { 20.0 } else { 22.0 };
         let spec = parameter_spec(id).expect("visible control has registry metadata");
         let value = self.parameters.get(id).unwrap_or(spec.default_normalized);
-        let input = container(parameter_input(id, value).height(height))
+        let input = container(Element::from(parameter_input(id, value).height(height)).map(Message::Control))
             .padding([0.0, 6.0])
             .width(Length::Fill);
         let slider: Element<'_, Message> = match parameter_hint(id) {
@@ -872,16 +877,16 @@ impl EditorState {
             .push(slider)
             .push({
                 let formatted = format_value(spec, value);
-                let draft = self.numeric_draft.as_ref().filter(|draft| draft.id == id);
-                numeric_input::input(
+                let draft = self.sound.draft_of(id);
+                numeric_input(NumericField {
                     id,
-                    draft.map_or(formatted.as_str(), |draft| draft.text.as_str()),
-                    value_width,
-                    value_height,
-                    draft.is_some_and(|draft| draft.invalid),
-                    draft.is_some(),
-                    self.settings_shown || self.presets.shown,
-                )
+                    text: draft.map_or(formatted.as_str(), |draft| draft.text.as_str()),
+                    size: Size::new(value_width, value_height),
+                    invalid: draft.is_some_and(|draft| draft.invalid),
+                    active: draft.is_some(),
+                    blocked: self.sound.modal_shown(),
+                })
+                .map(Message::Control)
             })
             .height(height)
             .align_y(Alignment::Center)
@@ -893,11 +898,21 @@ impl EditorState {
         control(
             label,
             width,
-            Some(Message::Toggle(id)),
+            Some(Message::Control(ControlMessage::Toggle(id))),
             self.parameters.get(id).is_some_and(|value| value >= 0.5),
             accent,
         )
     }
+}
+
+/// Builds the grip that resizes the window through the host.
+pub(super) fn resize_grip(size: Size) -> Chrome<Message> {
+    Chrome::handle(
+        Symbol::Resize,
+        size,
+        Message::ResizeStart,
+        Message::Control(ControlMessage::EndGesture),
+    )
 }
 
 /// Centres a row disclosure over the band controls, which stop short of the full-band panel or rail.
@@ -906,7 +921,7 @@ fn centred_action(bands: iced::Rectangle, y: f32, size: Size) -> iced::Rectangle
 }
 
 /// Names custom vector actions without changing their retained focus or pointer behavior.
-fn chrome_action(chrome: Chrome, action: impl Into<String>) -> Element<'static, Message> {
+fn chrome_action(chrome: Chrome<Message>, action: impl Into<String>) -> Element<'static, Message> {
     hint(chrome, action, tooltip::Position::Bottom)
 }
 
@@ -970,7 +985,10 @@ mod responsive_tests {
             binding.clone(),
         );
         state.toolbar_shown = false;
-        let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
+        let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+            GAIN_PARAMETER,
+            "6 dB".into(),
+        )));
         let mut tree = Tree::new(state.header(1000.0).as_widget());
         assert_eq!(focus_native_inputs(&mut tree), 1);
         for width in [1600.0, 760.0, 4096.0, 1000.0] {
@@ -979,7 +997,7 @@ mod responsive_tests {
             assert!(!state.toolbar_shown);
         }
         let _ = state.update(Message::Resize);
-        assert_eq!(state.numeric_draft.as_ref().expect("retained draft").text, "6 dB");
+        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "6 dB");
         assert_eq!(binding.edits.get(), 0);
     }
 
@@ -1000,7 +1018,7 @@ mod responsive_tests {
             binding.clone(),
         );
         let id = band_parameter_id(0, 0).expect("band Mid");
-        let _ = state.update(Message::NumericDraft(id, "6 dB".into()));
+        let _ = state.update(Message::Control(ControlMessage::NumericDraft(id, "6 dB".into())));
         let ranges = state.band_frequency_ranges();
         let sections = state.sections(Size::new(1000.0, 764.0));
         let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
@@ -1073,7 +1091,7 @@ mod responsive_tests {
         );
         assert_eq!(focused_native_inputs(&tree), 5);
         let _ = state.update(Message::Refresh);
-        assert_eq!(state.numeric_draft.as_ref().expect("retained draft").text, "6 dB");
+        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "6 dB");
         assert_eq!(binding.edits.get(), 0);
     }
 
@@ -1086,7 +1104,7 @@ mod responsive_tests {
             binding.clone(),
         );
         let id = band_parameter_id(0, 0).expect("band Mid");
-        let _ = state.update(Message::NumericDraft(id, "6 dB".into()));
+        let _ = state.update(Message::Control(ControlMessage::NumericDraft(id, "6 dB".into())));
         // The narrow strip shows short names, and the wide one full names beside the open entry.
         let mut tree = Tree::new(state.compact_band(0, 180.0).as_widget());
         assert_eq!(focus_native_inputs(&mut tree), 1);
@@ -1095,7 +1113,10 @@ mod responsive_tests {
             assert_eq!(focused_native_inputs(&tree), 1, "compact band width {width}");
         }
 
-        let _ = state.update(Message::NumericDraft(FULL_BAND_MID_PARAMETER, "3 dB".into()));
+        let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+            FULL_BAND_MID_PARAMETER,
+            "3 dB".into(),
+        )));
         let edits = binding.edits.get();
         state.full_band_open = true;
         let mut tree = Tree::new(state.full_band_panel(Size::new(260.0, 700.0)).as_widget());
@@ -1107,7 +1128,7 @@ mod responsive_tests {
             assert_eq!(focused_native_inputs(&tree), fields, "panel height {height}");
         }
         let _ = state.update(Message::Resize);
-        assert_eq!(state.numeric_draft.as_ref().expect("retained draft").text, "3 dB");
+        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "3 dB");
         assert_eq!(binding.edits.get(), edits);
     }
 }

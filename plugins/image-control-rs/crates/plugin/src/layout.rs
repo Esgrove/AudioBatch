@@ -1,15 +1,17 @@
 //! Logical-pixel editor geometry with measured band headings and responsive processing-header allocation.
 
 use iced_baseview::{Point, Rectangle, Size};
+use plugin_shared_ui::controls::PRESET_FIELD_MAX_WIDTH;
 
 use crate::plugin::EDITOR_SIZES;
+
+pub use plugin_shared_ui::controls::TOOLBAR_HEIGHT;
 
 pub const DEFAULT_SIZE: (f32, f32) = (EDITOR_SIZES.default.width as f32, EDITOR_SIZES.default.height as f32);
 pub const MIN_SIZE: (f32, f32) = (EDITOR_SIZES.minimum.width as f32, EDITOR_SIZES.minimum.height as f32);
 pub const MAX_SIZE: (f32, f32) = (EDITOR_SIZES.maximum.width as f32, EDITOR_SIZES.maximum.height as f32);
 pub const GAP: f32 = 8.0;
 pub const HEADER_HEIGHT: f32 = 28.0;
-pub const TOOLBAR_HEIGHT: f32 = 32.0;
 pub const CORRELATION_HEIGHT: f32 = 48.0;
 /// Height of the correlation and width history lanes with their readout headers and margins.
 pub const HISTORY_HEIGHT: f32 = 72.0;
@@ -33,7 +35,6 @@ pub const BAND_INSET: f32 = 10.0;
 pub const BAND_HEADER_HEIGHT: f32 = 20.0;
 pub const BAND_SOLO_SIZE: f32 = 24.0;
 pub const BAND_HEADING_GAP: f32 = 6.0;
-pub const PRESET_FIELD_MAX_WIDTH: f32 = 320.0;
 pub const PRESET_FIELD_MIN_WIDTH: f32 = 120.0;
 /// A/B, Copy, Presets, and their deliberate inter-group spacing.
 pub const PROCESSING_TOOLBAR_FIXED_WIDTH: f32 = 232.0;
@@ -589,11 +590,5 @@ mod tests {
         .map(str::to_owned);
         assert!(BandHeadings::new(required, &short).inline);
         assert!(!BandHeadings::new(required, &changed).inline);
-    }
-
-    #[test]
-    fn plot_shader_masks_its_corners_in_logical_units() {
-        assert!(include_str!("spectrogram.wgsl").contains("const CORNER_RADIUS_PIXELS: f32 = 6.0;"));
-        assert!(include_str!("spectrogram.wgsl").contains("CORNER_RADIUS_PIXELS * parameters.display_scale"));
     }
 }

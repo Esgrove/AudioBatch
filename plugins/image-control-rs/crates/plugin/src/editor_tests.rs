@@ -6,13 +6,13 @@ use iced::widget::Space;
 use iced::{Rectangle, Theme};
 use image_control_dsp::{AnalysisStatus, CorrelationSnapshot};
 
-use super::chrome::{Chrome, Symbol};
+use plugin_shared_ui::controls::{Chrome, Symbol, control_input};
 // The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
-#[cfg(debug_assertions)]
-use super::controls::radio_choice;
-use super::controls::{analysis_status_text, build_info_text, control_input, parameter_hint, parameter_input};
+use super::controls::{analysis_status_text, build_info_text, parameter_hint, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
+#[cfg(debug_assertions)]
+use plugin_shared_ui::controls::radio_choice;
 
 /// Shortcut state with every claim enabled, for checking which key combinations the editor claims.
 const CLAIMING: ShortcutState = ShortcutState {
@@ -120,17 +120,17 @@ impl iced::advanced::Renderer for EventRenderer {
 fn local_history_replays_only_touched_values_and_survives_editor_replacement() {
     let (mut state, binding) = editor();
     let original = state.parameters.get(GAIN_PARAMETER);
-    let _ = state.update(Message::Change(GAIN_PARAMETER, 0.25));
-    let _ = state.update(Message::EndGesture);
+    let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.25)));
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
     state.parameters.set(MONO_PARAMETER, 1.0);
     let parameters = Arc::clone(&state.parameters);
     let shared = Arc::clone(&state.shared);
     drop(state);
     let mut reopened = EditorState::for_host_test(parameters, shared, binding);
-    let _ = reopened.update(Message::Undo);
+    let _ = reopened.update(Message::Control(ControlMessage::Undo));
     assert_eq!(reopened.parameters.get(GAIN_PARAMETER), original);
     assert_eq!(reopened.parameters.get(MONO_PARAMETER), Some(1.0));
-    let _ = reopened.update(Message::Redo);
+    let _ = reopened.update(Message::Control(ControlMessage::Redo));
     assert_eq!(reopened.parameters.get(GAIN_PARAMETER), Some(0.25));
 }
 
@@ -142,12 +142,12 @@ fn comparisons_are_sound_only_and_metadata_copy_is_undoable() {
     state.parameters.set(BYPASS_PARAMETER, 1.0);
     state.parameters.set(DELTA_PARAMETER, 1.0);
     state.parameters.set(9, 1.0);
-    let _ = state.update(Message::Compare(1));
+    let _ = state.update(Message::Control(ControlMessage::Compare(1)));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(crate::params::NEUTRAL_GAIN));
     for id in [BYPASS_PARAMETER, DELTA_PARAMETER, 9] {
         assert_eq!(state.parameters.get(id), Some(1.0));
     }
-    let _ = state.update(Message::Undo);
+    let _ = state.update(Message::Control(ControlMessage::Undo));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
     assert_eq!(
         state
@@ -156,12 +156,12 @@ fn comparisons_are_sound_only_and_metadata_copy_is_undoable() {
             .active,
         0
     );
-    let _ = state.update(Message::CopyComparison);
+    let _ = state.update(Message::Control(ControlMessage::CopyComparison));
     let comparison = state
         .parameters
         .with_editing(|editing, snapshot| editing.comparison(snapshot));
     assert_eq!(comparison.slots[0], comparison.slots[1]);
-    let _ = state.update(Message::Undo);
+    let _ = state.update(Message::Control(ControlMessage::Undo));
     let comparison = state
         .parameters
         .with_editing(|editing, snapshot| editing.comparison(snapshot));
@@ -176,14 +176,14 @@ fn repeated_history_replay_preserves_exact_accepted_grid_representation() {
     legacy.gain = 0.123_456_789;
     assert!(state.parameters.restore(legacy));
     let _ = state.update(Message::Refresh);
-    let _ = state.update(Message::Change(GAIN_PARAMETER, 0.75));
-    let _ = state.update(Message::EndGesture);
-    let _ = state.update(Message::Undo);
+    let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.75)));
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
+    let _ = state.update(Message::Control(ControlMessage::Undo));
     let accepted = state.parameters.get(GAIN_PARAMETER).expect("accepted legacy undo");
     for _ in 0..8 {
-        let _ = state.update(Message::Redo);
+        let _ = state.update(Message::Control(ControlMessage::Redo));
         assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.75));
-        let _ = state.update(Message::Undo);
+        let _ = state.update(Message::Control(ControlMessage::Undo));
         assert_eq!(
             state.parameters.get(GAIN_PARAMETER).expect("undo").to_bits(),
             accepted.to_bits()
@@ -194,43 +194,12 @@ fn repeated_history_replay_preserves_exact_accepted_grid_representation() {
 /// Exercises the ordinary editor update path without opening the editor-owned analyzer consumer.
 fn editor() -> (EditorState, Rc<RecordingBinding>) {
     let binding = Rc::new(RecordingBinding::default());
-    let shared = image_control_dsp::Imager::new().shared();
-    let state = EditorState {
-        restore_generation: 0,
-        parameters: Arc::new(Parameters::default()),
-        shared: Arc::clone(&shared),
-        settings_shown: false,
-        binding: binding.clone(),
-        spectrogram: Err(std::io::Error::other("headless interaction test")),
-        window_size: None,
-        notifier: None,
-        gesture: None,
-        numeric_draft: None,
-        presets: presets::PresetEditor::default(),
-        linked: [false; 4],
-        toolbar_shown: true,
-        correlation_shown: true,
-        history_shown: false,
-        full_band_open: false,
-        history: Rc::new(RefCell::new(history_lane::HistoryFeed::new(Arc::clone(&shared)))),
-        peaks: Rc::new(RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(&shared)))),
-        input_held: false,
-        input_cancelled: false,
-        band_height: layout::BAND_HEIGHT,
-        divider_drag: None,
-        resize_drag: None,
-        compact_bands: false,
-        spectrogram_hidden: false,
-        analysis_stopped: false,
-        maximize_spectrogram: false,
-        shortcuts_shown: false,
-        plot_band: None,
-        plot_gesture: None,
-        refresh_rate: 0.0,
-        frame_rate_started: Instant::now(),
-        measured_frames: 0,
-        editor_render_telemetry: None,
-    };
+    let mut state = EditorState::for_host_test(
+        Arc::new(Parameters::default()),
+        image_control_dsp::Imager::new().shared(),
+        binding.clone(),
+    );
+    state.sound.rules.linked = [false; 4];
     (state, binding)
 }
 
@@ -240,16 +209,22 @@ fn rejected_transport_keeps_slider_numeric_and_toggle_sound_unchanged() {
     for (id, messages) in [
         (
             GAIN_PARAMETER,
-            vec![Message::Change(GAIN_PARAMETER, 0.25), Message::EndGesture],
+            vec![
+                Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.25)),
+                Message::Control(ControlMessage::EndGesture),
+            ],
         ),
         (
             GAIN_PARAMETER,
             vec![
-                Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()),
-                Message::NumericCommit(GAIN_PARAMETER),
+                Message::Control(ControlMessage::NumericDraft(GAIN_PARAMETER, "6 dB".into())),
+                Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)),
             ],
         ),
-        (MONO_PARAMETER, vec![Message::Toggle(MONO_PARAMETER)]),
+        (
+            MONO_PARAMETER,
+            vec![Message::Control(ControlMessage::Toggle(MONO_PARAMETER))],
+        ),
     ] {
         let binding = Rc::new(RejectingBinding::default());
         let parameters = Arc::new(Parameters::new());
@@ -266,7 +241,7 @@ fn rejected_transport_keeps_slider_numeric_and_toggle_sound_unchanged() {
         assert_eq!(binding.attempts.borrow().len(), 1);
         assert_eq!(binding.attempts.borrow().first().map(|(id, _)| *id), Some(id));
         assert_eq!(*binding.recorded.events.borrow(), [(id, None, true), (id, None, false)]);
-        assert!(state.gesture.is_none());
+        assert!(!state.sound.is_editing());
     }
 }
 
@@ -284,7 +259,7 @@ fn rejected_transport_keeps_linked_sound_unchanged_and_drop_balances_gestures() 
         binding.clone(),
     );
     let _ = state.update(Message::Link(0, true));
-    let _ = state.update(Message::Change(mid, 0.75));
+    let _ = state.update(Message::Control(ControlMessage::Change(mid, 0.75)));
     assert_eq!(serde_json::to_vec(&parameters.snapshot()).expect("sound"), before);
     assert_eq!(
         binding.attempts.borrow().iter().map(|(id, _)| *id).collect::<Vec<_>>(),
@@ -306,15 +281,21 @@ fn rejected_transport_keeps_linked_sound_unchanged_and_drop_balances_gestures() 
 #[test]
 fn unchanged_notifications_and_reverted_typing_preserve_newer_automation() {
     let (mut state, binding) = editor();
-    let _ = state.update(Message::NumericFocus(GAIN_PARAMETER));
-    let initial = state.numeric_draft.as_ref().expect("draft").text.clone();
+    let _ = state.update(Message::Control(ControlMessage::NumericFocus(GAIN_PARAMETER)));
+    let initial = state.sound.numeric_draft().expect("draft").text.clone();
     assert!(state.parameters.set(GAIN_PARAMETER, 0.25));
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, initial.clone()));
-    let _ = state.update(Message::NumericCommit(GAIN_PARAMETER));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        initial.clone(),
+    )));
+    let _ = state.update(Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, initial));
-    let _ = state.update(Message::NumericBlur(GAIN_PARAMETER));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(GAIN_PARAMETER, initial)));
+    let _ = state.update(Message::Control(ControlMessage::NumericBlur(GAIN_PARAMETER)));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
     assert!(binding.events.borrow().is_empty());
 }
@@ -324,10 +305,13 @@ fn settings_excludes_background_numeric_edits_and_traversal() {
     let (mut state, binding) = editor();
     let _ = state.update(Message::Settings);
     let _ = state.update(Message::FocusNext(false));
-    let _ = state.update(Message::NumericFocus(GAIN_PARAMETER));
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
-    let _ = state.update(Message::NumericCommit(GAIN_PARAMETER));
-    assert!(state.numeric_draft.is_none());
+    let _ = state.update(Message::Control(ControlMessage::NumericFocus(GAIN_PARAMETER)));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
+    let _ = state.update(Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)));
+    assert!(state.sound.numeric_draft().is_none());
     assert!(binding.events.borrow().is_empty());
 }
 
@@ -335,19 +319,19 @@ fn settings_excludes_background_numeric_edits_and_traversal() {
 #[test]
 fn presets_allow_modal_traversal_and_reject_background_numeric_entry() {
     let (mut state, binding) = editor();
-    state.presets.shown = true;
+    state.sound.presets.shown = true;
     assert_eq!(state.update(Message::FocusNext(false)).units(), 1);
     assert_eq!(state.update(Message::FocusNext(true)).units(), 1);
-    state.settings_shown = true;
+    state.sound.settings_shown = true;
     assert_eq!(state.update(Message::FocusNext(false)).units(), 1);
     for message in [
-        Message::NumericFocus(GAIN_PARAMETER),
-        Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()),
-        Message::NumericCommit(GAIN_PARAMETER),
+        Message::Control(ControlMessage::NumericFocus(GAIN_PARAMETER)),
+        Message::Control(ControlMessage::NumericDraft(GAIN_PARAMETER, "6 dB".into())),
+        Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)),
     ] {
         let _ = state.update(message);
     }
-    assert!(state.numeric_draft.is_none());
+    assert!(state.sound.numeric_draft().is_none());
     assert!(binding.events.borrow().is_empty());
 }
 
@@ -356,31 +340,34 @@ fn presets_allow_modal_traversal_and_reject_background_numeric_entry() {
 fn sound_shortcuts_leave_modal_dialogs_and_text_drafts_unchanged() {
     for context in 0..3 {
         let (mut state, binding) = editor();
-        let _ = state.update(Message::Change(GAIN_PARAMETER, 0.25));
-        let _ = state.update(Message::EndGesture);
+        let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.25)));
+        let _ = state.update(Message::Control(ControlMessage::EndGesture));
         state.plot_band = Some(0);
         match context {
-            0 => state.settings_shown = true,
-            1 => state.presets.shown = true,
+            0 => state.sound.settings_shown = true,
+            1 => state.sound.presets.shown = true,
             _ => {
-                let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
+                let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+                    GAIN_PARAMETER,
+                    "6 dB".into(),
+                )));
             }
         }
         let before = serde_json::to_vec(&state.parameters.snapshot()).expect("sound");
         let callback_count = binding.events.borrow().len();
         for command in [
-            Message::Undo,
-            Message::Redo,
+            Message::Control(ControlMessage::Undo),
+            Message::Control(ControlMessage::Redo),
             Message::SoloHovered,
-            Message::Toggle(BYPASS_PARAMETER),
-            Message::Toggle(DELTA_PARAMETER),
+            Message::Control(ControlMessage::Toggle(BYPASS_PARAMETER)),
+            Message::Control(ControlMessage::Toggle(DELTA_PARAMETER)),
         ] {
             let _ = state.update(Message::Shortcut(Box::new(command)));
         }
         assert_eq!(serde_json::to_vec(&state.parameters.snapshot()).expect("sound"), before);
         assert_eq!(binding.events.borrow().len(), callback_count);
         if context == 2 {
-            assert_eq!(state.numeric_draft.as_ref().expect("draft").text, "6 dB");
+            assert_eq!(state.sound.numeric_draft().expect("draft").text, "6 dB");
         }
     }
 }
@@ -389,11 +376,14 @@ fn sound_shortcuts_leave_modal_dialogs_and_text_drafts_unchanged() {
 #[test]
 fn direct_sound_actions_commit_drafts_without_global_shortcut_suppression() {
     let (mut state, binding) = editor();
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
-    let _ = state.update(Message::Toggle(MONO_PARAMETER));
-    assert!(state.numeric_draft.is_none());
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
+    let _ = state.update(Message::Control(ControlMessage::Toggle(MONO_PARAMETER)));
+    assert!(state.sound.numeric_draft().is_none());
     assert!(state.parameters.get(MONO_PARAMETER).expect("Mono") >= 0.5);
-    assert!((state.plain(GAIN_PARAMETER) - 6.0).abs() < 0.000_001);
+    assert!((state.sound.plain(GAIN_PARAMETER) - 6.0).abs() < 0.000_001);
     assert_eq!(
         binding
             .events
@@ -410,14 +400,17 @@ fn reentrant_removal_during_begin_rejects_parameter_publication() {
     let (mut state, binding) = editor();
     binding.close_on_begin.set(true);
     let before = state.parameters.snapshot();
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
-    let _ = state.update(Message::NumericCommit(GAIN_PARAMETER));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
+    let _ = state.update(Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)));
     assert_eq!(
         serde_json::to_vec(&state.parameters.snapshot()).expect("state"),
         serde_json::to_vec(&before).expect("state")
     );
     assert!(binding.events.borrow().iter().all(|(_, value, _)| value.is_none()));
-    assert!(state.gesture.is_none());
+    assert!(!state.sound.is_editing());
 }
 
 #[test]
@@ -426,16 +419,16 @@ fn numeric_drafts_commit_once_and_link_at_commit_time() {
     let mid = band_parameter_id(0, 0).expect("Mid");
     let side = band_parameter_id(0, 1).expect("Side");
     let _ = state.update(Message::Link(0, true));
-    let _ = state.update(Message::NumericFocus(mid));
-    let _ = state.update(Message::NumericDraft(mid, "-6 dB".into()));
+    let _ = state.update(Message::Control(ControlMessage::NumericFocus(mid)));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(mid, "-6 dB".into())));
     let _ = state.update(Message::Refresh);
     assert!(binding.events.borrow().is_empty());
-    let _ = state.update(Message::NumericCommit(mid));
-    assert!((state.plain(mid) + 6.0).abs() < 0.000_001);
-    assert!((state.plain(side) + 6.0).abs() < 0.000_001);
-    assert!(state.gesture.is_none());
+    let _ = state.update(Message::Control(ControlMessage::NumericCommit(mid)));
+    assert!((state.sound.plain(mid) + 6.0).abs() < 0.000_001);
+    assert!((state.sound.plain(side) + 6.0).abs() < 0.000_001);
+    assert!(!state.sound.is_editing());
     let count = binding.events.borrow().len();
-    let _ = state.update(Message::NumericBlur(mid));
+    let _ = state.update(Message::Control(ControlMessage::NumericBlur(mid)));
     assert_eq!(binding.events.borrow().len(), count);
     let events = binding.events.borrow();
     assert_eq!(events.first(), Some(&(mid, None, true)));
@@ -447,21 +440,27 @@ fn numeric_drafts_commit_once_and_link_at_commit_time() {
 fn invalid_cancelled_and_clean_drafts_never_overwrite_automation() {
     let (mut state, binding) = editor();
     for draft in ["NaN", "inf", "1e999 dB", "garbage", ""] {
-        let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, draft.into()));
-        let _ = state.update(Message::NumericCommit(GAIN_PARAMETER));
-        assert!(state.numeric_draft.as_ref().expect("invalid draft").invalid);
-        let _ = state.update(Message::NumericBlur(GAIN_PARAMETER));
-        assert!(state.numeric_draft.is_none());
+        let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+            GAIN_PARAMETER,
+            draft.into(),
+        )));
+        let _ = state.update(Message::Control(ControlMessage::NumericCommit(GAIN_PARAMETER)));
+        assert!(state.sound.numeric_draft().expect("invalid draft").invalid);
+        let _ = state.update(Message::Control(ControlMessage::NumericBlur(GAIN_PARAMETER)));
+        assert!(state.sound.numeric_draft().is_none());
     }
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
     assert!(state.parameters.set(GAIN_PARAMETER, 0.25));
     let _ = state.update(Message::Refresh);
-    assert_eq!(state.numeric_draft.as_ref().expect("draft").text, "6 dB");
-    let _ = state.update(Message::NumericCancel(GAIN_PARAMETER));
+    assert_eq!(state.sound.numeric_draft().expect("draft").text, "6 dB");
+    let _ = state.update(Message::Control(ControlMessage::NumericCancel(GAIN_PARAMETER)));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
-    let _ = state.update(Message::NumericFocus(GAIN_PARAMETER));
+    let _ = state.update(Message::Control(ControlMessage::NumericFocus(GAIN_PARAMETER)));
     assert!(state.parameters.set(GAIN_PARAMETER, 0.75));
-    let _ = state.update(Message::NumericBlur(GAIN_PARAMETER));
+    let _ = state.update(Message::Control(ControlMessage::NumericBlur(GAIN_PARAMETER)));
     assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.75));
     assert!(binding.events.borrow().is_empty());
 }
@@ -479,10 +478,15 @@ fn numeric_special_values_and_interrupted_teardown_remain_local_until_commit() {
         (4, "50L", 0.25),
     ] {
         let id = band_parameter_id(0, field).expect("band field");
-        let spec = parameter_spec(id).expect("metadata");
-        assert_eq!(parse_numeric(spec, text), Some(expected));
+        let (mut entry, _) = editor();
+        let _ = entry.update(Message::Control(ControlMessage::NumericDraft(id, text.into())));
+        let _ = entry.update(Message::Control(ControlMessage::NumericCommit(id)));
+        assert_eq!(entry.parameters.get(id), Some(expected), "{text}");
     }
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
     drop(state);
     assert!(binding.events.borrow().is_empty());
 }
@@ -493,10 +497,10 @@ fn linked_gesture_captures_participants_until_release_even_when_link_changes() {
     let mid = band_parameter_id(0, 0).expect("Mid");
     let side = band_parameter_id(0, 1).expect("Side");
     let _ = state.update(Message::Link(0, true));
-    let _ = state.update(Message::Change(mid, 0.75));
+    let _ = state.update(Message::Control(ControlMessage::Change(mid, 0.75)));
     let _ = state.update(Message::Link(0, false));
-    let _ = state.update(Message::Change(mid, 0.5));
-    let _ = state.update(Message::EndGesture);
+    let _ = state.update(Message::Control(ControlMessage::Change(mid, 0.5)));
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
     let events = binding.events.borrow();
     let starts: Vec<_> = events
         .iter()
@@ -510,24 +514,8 @@ fn linked_gesture_captures_participants_until_release_even_when_link_changes() {
         .collect();
     assert_eq!(starts, [mid, side]);
     assert_eq!(ends, [side, mid]);
-    assert!((state.plain(mid) - state.plain(side)).abs() < 0.000_001);
-    assert!((state.plain(band_parameter_id(0, 2).expect("Width")) - 1.0).abs() < f64::EPSILON);
-}
-
-#[test]
-fn pointer_pause_never_splits_a_held_gesture_and_drop_closes_it() {
-    let (mut state, binding) = editor();
-    let _ = state.update(Message::Hold);
-    let _ = state.update(Message::Change(GAIN_PARAMETER, 0.7));
-    state.gesture.as_mut().expect("gesture").last_change = Instant::now()
-        .checked_sub(GESTURE_IDLE * 2)
-        .expect("recent test instant");
-    let _ = state.update(Message::Refresh);
-    assert!(state.gesture.is_some());
-    drop(state);
-    let events = binding.events.borrow();
-    assert_eq!(events.iter().filter(|(_, value, _)| value.is_none()).count(), 2);
-    assert_eq!(events.last(), Some(&(GAIN_PARAMETER, None, false)));
+    assert!((state.sound.plain(mid) - state.sound.plain(side)).abs() < 0.000_001);
+    assert!((state.sound.plain(band_parameter_id(0, 2).expect("Width")) - 1.0).abs() < f64::EPSILON);
 }
 
 #[test]
@@ -541,10 +529,10 @@ fn keyboard_release_closes_real_edit_and_toggle_is_balanced() {
         location: iced::keyboard::Location::Standard,
         modifiers: iced::keyboard::Modifiers::default(),
     });
-    let _ = state.update(Message::Change(GAIN_PARAMETER, 0.8));
+    let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.8)));
     let _ = state.update(release_message(&event).expect("key release"));
-    assert!(state.gesture.is_none());
-    let _ = state.update(Message::Toggle(MONO_PARAMETER));
+    assert!(!state.sound.is_editing());
+    let _ = state.update(Message::Control(ControlMessage::Toggle(MONO_PARAMETER)));
     assert_eq!(binding.events.borrow().last(), Some(&(MONO_PARAMETER, None, false)));
     assert!(state.parameters.get(MONO_PARAMETER).expect("Mono") >= 0.5);
 }
@@ -573,11 +561,11 @@ fn automated_unordered_crossover_presentation_uses_the_same_ordering_as_audio() 
 fn marker_cannot_cross_its_neighbors_or_change_another_parameter() {
     let (mut state, binding) = editor();
     let id = CROSSOVER_PARAMETERS[1];
-    let _ = state.update(Message::Change(id, 1.0));
-    assert!((state.plain(id) - 5000.0 / f64::from(1.259_921_1_f32)).abs() < 0.001);
-    assert!((state.plain(CROSSOVER_PARAMETERS[0]) - 100.0).abs() < 0.001);
-    assert!((state.plain(CROSSOVER_PARAMETERS[2]) - 5000.0).abs() < 0.001);
-    let _ = state.update(Message::EndGesture);
+    let _ = state.update(Message::Control(ControlMessage::Change(id, 1.0)));
+    assert!((state.sound.plain(id) - 5000.0 / f64::from(1.259_921_1_f32)).abs() < 0.001);
+    assert!((state.sound.plain(CROSSOVER_PARAMETERS[0]) - 100.0).abs() < 0.001);
+    assert!((state.sound.plain(CROSSOVER_PARAMETERS[2]) - 5000.0).abs() < 0.001);
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
     assert!(binding.events.borrow().iter().all(|(changed, _, _)| *changed == id));
 }
 
@@ -587,7 +575,7 @@ fn divider_changes_layout_only_and_release_stops_dragging() {
     let _ = state.update(Message::DividerStart(Point::new(500.0, 300.0)));
     let _ = state.update(Message::Pointer(Point::new(500.0, 280.0)));
     assert!((state.band_height - 324.0).abs() < f32::EPSILON);
-    let _ = state.update(Message::EndGesture);
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
     let _ = state.update(Message::Pointer(Point::new(500.0, 200.0)));
     assert!((state.band_height - 324.0).abs() < f32::EPSILON);
     assert!(binding.events.borrow().is_empty());
@@ -597,24 +585,22 @@ fn divider_changes_layout_only_and_release_stops_dragging() {
 fn invalid_changes_and_automated_readback_do_not_create_host_gestures() {
     let (mut state, binding) = editor();
     for value in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
-        let _ = state.update(Message::Change(GAIN_PARAMETER, value));
+        let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, value)));
     }
     assert!(state.parameters.set(GAIN_PARAMETER, 0.1));
     let _ = state.update(Message::Refresh);
     assert!(binding.events.borrow().is_empty());
-    assert!((state.plain(GAIN_PARAMETER) + 20.4).abs() < 0.000_001);
+    assert!((state.sound.plain(GAIN_PARAMETER) + 20.4).abs() < 0.000_001);
 }
 
 /// Routes actual events through retained production chrome, then the same raw-event subscription mapping.
 fn drive_chrome(
     state: &mut EditorState,
-    symbol: Symbol,
-    message: Message,
+    chrome: Chrome<Message>,
     bounds: Rectangle,
     events: &[(iced::Event, iced::mouse::Cursor)],
 ) {
-    let mut element: iced::core::Element<'_, Message, Theme, EventRenderer> =
-        Chrome::new(symbol, bounds.size(), Some(message), false).into();
+    let mut element: iced::core::Element<'_, Message, Theme, EventRenderer> = chrome.into();
     let mut tree = iced::advanced::widget::Tree::new(&element);
     let node = iced::advanced::layout::Node::new(bounds.size()).move_to(bounds.position());
     for (event, cursor) in events {
@@ -646,8 +632,7 @@ fn real_resize_grip_captures_motion_outside_bounds_and_host_resize_notifications
     let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left));
     drive_chrome(
         &mut state,
-        Symbol::Resize,
-        Message::Ignore,
+        view::resize_grip(bounds.size()),
         bounds,
         &[
             (press, iced::mouse::Cursor::Available(Point::new(992.0, 754.0))),
@@ -677,8 +662,12 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
     let cursor = iced::mouse::Cursor::Available(Point::new(500.0, 452.0));
     drive_chrome(
         &mut state,
-        Symbol::Disclosure(false),
-        Message::CompactBands,
+        Chrome::new(
+            Symbol::Disclosure(false),
+            bounds.size(),
+            Some(Message::CompactBands),
+            false,
+        ),
         bounds,
         &[
             (
@@ -707,7 +696,8 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
 #[test]
 fn production_slider_routes_real_pointer_and_key_events_to_balanced_edits() {
     let (mut state, binding) = editor();
-    let element: iced::core::Element<'_, Message, Theme, EventRenderer> = parameter_input(GAIN_PARAMETER, 0.5).into();
+    let element: iced::core::Element<'_, Message, Theme, EventRenderer> =
+        iced::core::Element::from(parameter_input(GAIN_PARAMETER, 0.5)).map(Message::Control);
     let mut tree_widget = iced::advanced::widget::Tree::new(&element);
     let node = iced::advanced::layout::Node::new(iced::Size::new(200.0, 26.0));
     let bounds = iced::Rectangle::with_size(iced::Size::new(200.0, 26.0));
@@ -755,7 +745,7 @@ fn production_slider_routes_real_pointer_and_key_events_to_balanced_edits() {
             let _ = state.update(message);
         }
     }
-    assert!(state.gesture.is_none());
+    assert!(!state.sound.is_editing());
     let callbacks = binding.events.borrow();
     assert_eq!(
         callbacks
@@ -819,7 +809,7 @@ fn real_preference_buttons_select_shared_state_without_sound_gestures() {
     }
     assert_eq!(state.shared.analysis_tap(), AnalysisTap::Pre);
     assert_eq!(state.shared.display_preferences().color_mode, ColourMode::Phase);
-    assert!(state.settings_shown);
+    assert!(state.sound.settings_shown);
     assert!(binding.events.borrow().is_empty());
     assert_eq!(serde_json::to_vec(&state.parameters.snapshot()).expect("sound"), before);
     assert!(
@@ -963,21 +953,23 @@ fn maximized_plot_persists_without_changing_sound_or_analysis() {
 #[test]
 fn maximize_resolves_numeric_drafts_and_balances_linked_and_band_gestures() {
     let (mut state, binding) = editor();
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6 dB".into()));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6 dB".into(),
+    )));
     let _ = state.update(Message::MaximizeSpectrogram);
-    assert!(state.numeric_draft.is_none());
-    assert!(state.gesture.is_none());
-    assert!((state.plain(GAIN_PARAMETER) - 6.0).abs() < 0.000_001);
+    assert!(state.sound.numeric_draft().is_none());
+    assert!(!state.sound.is_editing());
+    assert!((state.sound.plain(GAIN_PARAMETER) - 6.0).abs() < 0.000_001);
     for event in [
         plot_overlay::PlotEvent::BeginGain(0, true),
         plot_overlay::PlotEvent::BeginBand(1),
     ] {
         let _ = state.update(Message::Link(0, true));
         let _ = state.update(Message::Plot(event));
-        assert!(state.plot_gesture.is_some());
+        assert!(state.sound.is_editing());
         let _ = state.update(Message::MaximizeSpectrogram);
-        assert!(state.gesture.is_none());
-        assert!(state.plot_gesture.is_none());
+        assert!(!state.sound.is_editing());
         let callbacks = binding.events.borrow();
         for id in [GAIN_PARAMETER, 1, 2, 4, 5] {
             assert_eq!(
@@ -999,7 +991,7 @@ fn maximize_resolves_numeric_drafts_and_balances_linked_and_band_gestures() {
 fn maximize_does_not_overwrite_reentrant_restore_or_continue_after_close() {
     for restore in [true, false] {
         let (mut state, binding) = editor();
-        let _ = state.update(Message::Begin(GAIN_PARAMETER));
+        let _ = state.update(Message::Control(ControlMessage::Begin(GAIN_PARAMETER)));
         let dirty_notifications = binding.dirty_notifications.get();
         if restore {
             let parameters = Arc::clone(&state.parameters);
@@ -1014,7 +1006,7 @@ fn maximize_does_not_overwrite_reentrant_restore_or_continue_after_close() {
         assert!(!state.maximize_spectrogram);
         assert!(!state.parameters.layout.preferences().maximize_spectrogram);
         assert_eq!(binding.dirty_notifications.get(), dirty_notifications);
-        assert!(state.gesture.is_none());
+        assert!(!state.sound.is_editing());
     }
 }
 
@@ -1141,7 +1133,7 @@ fn value_readouts_follow_independent_parameter_domains() {
         (8, 0.25, "50L"),
     ] {
         assert_eq!(
-            format_value(parameter_spec(id).expect("parameter"), normalized),
+            plugin_shared_ui::controls::format_value(parameter_spec(id).expect("parameter"), normalized),
             expected
         );
     }
@@ -1153,14 +1145,19 @@ fn raw_pointer_and_focus_loss_events_close_gestures() {
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
         iced::Event::Window(iced::window::Event::Unfocused),
     ] {
-        assert!(matches!(release_message(&event), Some(Message::EndGesture)));
+        assert!(matches!(
+            release_message(&event),
+            Some(Message::Control(ControlMessage::EndGesture))
+        ));
     }
     assert!(release_message(&iced::Event::Mouse(iced::mouse::Event::CursorLeft)).is_none());
 }
 
 #[test]
 fn marker_messages_use_registry_conversions_not_screen_units() {
-    let Message::Change(id, normalized) = plot_message(plot_overlay::PlotEvent::Change(1, 2000.0)) else {
+    let Message::Control(ControlMessage::Change(id, normalized)) =
+        plot_message(plot_overlay::PlotEvent::Change(1, 2000.0))
+    else {
         panic!("change message")
     };
     assert_eq!(id, CROSSOVER_PARAMETERS[1]);
@@ -1264,7 +1261,10 @@ fn shortcut_state_tracks_dialogs_drafts_and_hover() {
     assert!(shown.modal_shown && shown.sound_shortcuts_enabled);
     let _ = state.update(Message::CloseSettings);
     assert!(!state.shortcut_state().modal_shown);
-    let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6".into()));
+    let _ = state.update(Message::Control(ControlMessage::NumericDraft(
+        GAIN_PARAMETER,
+        "6".into(),
+    )));
     assert!(!state.shortcut_state().sound_shortcuts_enabled);
 }
 
@@ -1469,19 +1469,19 @@ fn full_band_sliders_edit_in_undo_steps_and_collapsing_ends_their_drag() {
     let _ = state.update(Message::FullBandPanel);
     let width = crate::params::FULL_BAND_WIDTH_PARAMETER;
     let before = state.parameters.get(width).expect("full-band width");
-    let _ = state.update(Message::Change(width, 0.75));
-    let _ = state.update(Message::Change(width, 0.8));
-    let _ = state.update(Message::EndGesture);
+    let _ = state.update(Message::Control(ControlMessage::Change(width, 0.75)));
+    let _ = state.update(Message::Control(ControlMessage::Change(width, 0.8)));
+    let _ = state.update(Message::Control(ControlMessage::EndGesture));
     assert_eq!(state.parameters.get(width), Some(0.8));
-    let _ = state.update(Message::Undo);
+    let _ = state.update(Message::Control(ControlMessage::Undo));
     assert_eq!(state.parameters.get(width).map(f64::to_bits), Some(before.to_bits()));
-    let _ = state.update(Message::Redo);
+    let _ = state.update(Message::Control(ControlMessage::Redo));
     assert_eq!(state.parameters.get(width), Some(0.8));
     let mid = crate::params::FULL_BAND_MID_PARAMETER;
-    let _ = state.update(Message::Change(mid, 0.25));
-    assert!(state.gesture.is_some());
+    let _ = state.update(Message::Control(ControlMessage::Change(mid, 0.25)));
+    assert!(state.sound.is_editing());
     let _ = state.update(Message::FullBandPanel);
-    assert!(state.gesture.is_none());
+    assert!(!state.sound.is_editing());
     assert_eq!(binding.events.borrow().last(), Some(&(mid, None, false)));
 }
 
@@ -1535,8 +1535,12 @@ fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
     let cursor = iced::mouse::Cursor::Available(chevron.center());
     drive_chrome(
         &mut state,
-        Symbol::SideChevron(false),
-        Message::FullBandPanel,
+        Chrome::new(
+            Symbol::SideChevron(false),
+            chevron.size(),
+            Some(Message::FullBandPanel),
+            false,
+        ),
         chevron,
         &[
             (

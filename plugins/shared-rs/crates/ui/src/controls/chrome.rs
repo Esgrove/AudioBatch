@@ -1,4 +1,4 @@
-//! Font-independent C++ header symbols, contextual section disclosures, divider, and captured resize grip.
+//! Vector icons, hover-revealed section disclosures, and drag handles that need no icon font.
 
 use std::time::Instant;
 
@@ -9,7 +9,7 @@ use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke, path};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
-use super::{Message, theme};
+use crate::theme;
 
 /// Section disclosures share the native editor's centered artwork, proximity, and finite fade durations.
 const DISCLOSURE_SIZE: Size = Size::new(36.0, 8.0);
@@ -19,13 +19,30 @@ const DISCLOSURE_PRESSED_ALPHA: f32 = 0.3;
 const DISCLOSURE_FADE_IN_SECONDS: f32 = 0.14;
 const DISCLOSURE_FADE_OUT_SECONDS: f32 = 0.1;
 
-/// One production widget supports both click-driven icons and raw-motion drag acquisition.
-pub(super) struct Chrome {
+/// Vector control for a click-driven icon, a hover-revealed disclosure, or a drag handle.
+pub struct Chrome<Message> {
+    /// Drawn glyph, which also decides the pointer shape.
     symbol: Symbol,
+    /// Logical size of the hit target.
     size: Size,
+    /// Message of a click, absent while the action is unavailable.
     message: Option<Message>,
+    /// Whether the control shows its selected state.
     active: bool,
+    /// Stable focus target.
     id: Id,
+    /// Messages of a pointer drag, which replace the click.
+    drag: Option<Drag<Message>>,
+    /// Message of an arrow key, which moves the handle by the given distance.
+    nudge: Option<fn(f32) -> Message>,
+}
+
+/// Messages of a drag that the editor continues from its raw pointer events.
+struct Drag<Message> {
+    /// Starts the drag at the pressed position.
+    start: fn(Point) -> Message,
+    /// Ends the drag after a release over the handle.
+    end: Message,
 }
 
 /// Retained display-only fade advances on Iced redraws without timers or application messages.
@@ -48,7 +65,7 @@ struct Interaction {
 
 /// Vector glyphs use the same small paths and logical targets as the C++ editor.
 #[derive(Clone, Copy)]
-pub(super) enum Symbol {
+pub enum Symbol {
     /// Gear of the Settings button.
     Settings,
     /// Curved arrow of the Undo button.
@@ -69,31 +86,55 @@ pub(super) enum Symbol {
     Resize,
 }
 
-impl Chrome {
-    /// Creates a chrome control for one glyph, with the glyph's default stable focus id.
-    pub(super) fn new(symbol: Symbol, size: Size, message: Option<Message>, active: bool) -> Self {
+impl<Message> Chrome<Message> {
+    /// Creates a control for one glyph, with the glyph's default stable focus id.
+    /// A control without a message is drawn as unavailable.
+    pub fn new(symbol: Symbol, size: Size, message: Option<Message>, active: bool) -> Self {
         Self {
             symbol,
             size,
             message,
             active,
             id: symbol.default_id().into(),
+            drag: None,
+            nudge: None,
         }
     }
 
-    /// Gives repeated disclosures and per-band Solo controls independent stable focus targets.
-    pub(super) fn id(mut self, id: impl Into<Id>) -> Self {
+    /// Creates a drag handle, whose movement the editor reads from its raw pointer events.
+    pub fn handle(symbol: Symbol, size: Size, start: fn(Point) -> Message, end: Message) -> Self {
+        Self {
+            drag: Some(Drag { start, end }),
+            ..Self::new(symbol, size, None, false)
+        }
+    }
+
+    /// Gives repeated controls independent stable focus targets.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
         self.id = id.into();
         self
     }
 
-    /// Only actionable controls participate in native traversal. Host resize remains pointer-owned.
+    /// Lets the focused handle move with the arrow keys, by 8 logical pixels or by 1 with Shift.
+    #[must_use]
+    pub fn on_nudge(mut self, message: fn(f32) -> Message) -> Self {
+        self.nudge = Some(message);
+        self
+    }
+
+    /// Reports whether the control accepts input.
+    const fn enabled(&self) -> bool {
+        self.message.is_some() || self.drag.is_some()
+    }
+
+    /// Reports whether keyboard traversal reaches the control. A handle without arrow keys belongs to the pointer.
     const fn focusable(&self) -> bool {
-        self.message.is_some() && !matches!(self.symbol, Symbol::Resize)
+        self.message.is_some() || self.nudge.is_some()
     }
 }
 
-impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
+impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome<Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Interaction>()
     }
@@ -102,7 +143,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
     }
     /// Disabled actions cannot retain a keyboard target or revive an unfinished pointer activation.
     fn diff(&self, tree: &mut tree::Tree) {
-        if self.message.is_none() {
+        if !self.enabled() {
             *tree.state.downcast_mut::<Interaction>() = Interaction::default();
         }
     }
@@ -134,7 +175,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
         shell: &mut Shell<'_, Message>,
         _: &Rectangle,
     ) {
-        if self.message.is_none() {
+        if !self.enabled() {
             return;
         }
         let state = tree.state.downcast_mut::<Interaction>();
@@ -144,20 +185,16 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
                 state.focused = self.focusable();
                 state.keyboard_focus = false;
                 shell.request_redraw();
-                if let Some(position) = cursor.position() {
-                    match self.symbol {
-                        Symbol::Resize => shell.publish(Message::ResizeStart(position)),
-                        Symbol::Divider => shell.publish(Message::DividerStart(position)),
-                        _ => {}
-                    }
+                if let (Some(drag), Some(position)) = (&self.drag, cursor.position()) {
+                    shell.publish((drag.start)(position));
                 }
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed => {
                 state.pressed = false;
                 shell.request_redraw();
-                if matches!(self.symbol, Symbol::Resize | Symbol::Divider) {
-                    shell.publish(Message::EndGesture);
+                if let Some(drag) = &self.drag {
+                    shell.publish(drag.end.clone());
                 } else if cursor.is_over(layout.bounds())
                     && let Some(message) = self.message.clone()
                 {
@@ -176,7 +213,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
                 && !modifiers
                     .intersects(keyboard::Modifiers::CTRL | keyboard::Modifiers::ALT | keyboard::Modifiers::LOGO) =>
             {
-                if matches!(self.symbol, Symbol::Divider) && !state.pressed {
+                if let Some(nudge) = self.nudge.filter(|_| !state.pressed) {
                     let step = if modifiers.shift() { 1.0 } else { 8.0 };
                     let delta = match key {
                         keyboard::Key::Named(keyboard::key::Named::ArrowUp) => Some(-step),
@@ -184,10 +221,10 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
                         _ => None,
                     };
                     if let Some(delta) = delta {
-                        shell.publish(Message::DividerNudge(delta));
+                        shell.publish(nudge(delta));
                         shell.capture_event();
                     }
-                } else if !matches!(self.symbol, Symbol::Resize | Symbol::Divider)
+                } else if self.drag.is_none()
                     && matches!(
                         key,
                         keyboard::Key::Named(keyboard::key::Named::Space | keyboard::key::Named::Enter)
@@ -238,9 +275,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        if self.message.is_some()
-            && (tree.state.downcast_ref::<Interaction>().pressed || cursor.is_over(layout.bounds()))
-        {
+        if self.enabled() && (tree.state.downcast_ref::<Interaction>().pressed || cursor.is_over(layout.bounds())) {
             match self.symbol {
                 Symbol::Resize => mouse::Interaction::ResizingDiagonallyDown,
                 Symbol::Divider => mouse::Interaction::ResizingVertically,
@@ -268,7 +303,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
             quad(
                 renderer,
                 bounds.shrink(1.0),
-                history_background(self.message.is_some(), hovered, state.pressed),
+                history_background(self.enabled(), hovered, state.pressed),
                 3.0,
             );
         }
@@ -286,7 +321,7 @@ impl<Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome {
                 Color::TRANSPARENT,
             );
         }
-        let color = if self.message.is_none() {
+        let color = if !self.enabled() {
             theme::GREY_MIDDLE_LIGHT.scale_alpha(0.3)
         } else if self.active && matches!(self.symbol, Symbol::Headphones) {
             theme::YELLOW
@@ -384,8 +419,10 @@ impl Symbol {
     }
 }
 
-impl<'a, Renderer: geometry::Renderer + 'a> From<Chrome> for Element<'a, Message, Theme, Renderer> {
-    fn from(chrome: Chrome) -> Self {
+impl<'a, Message: Clone + 'a, Renderer: geometry::Renderer + 'a> From<Chrome<Message>>
+    for Element<'a, Message, Theme, Renderer>
+{
+    fn from(chrome: Chrome<Message>) -> Self {
         Self::new(chrome)
     }
 }

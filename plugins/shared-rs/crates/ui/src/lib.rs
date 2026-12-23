@@ -9,8 +9,12 @@
 #![recursion_limit = "256"]
 
 mod bridge;
+pub mod controls;
 pub mod executor;
 mod keys;
+pub mod sound_editor;
+#[cfg(test)]
+mod test_schema;
 pub mod theme;
 
 pub use bridge::{Editor, EditorError, EditorProgram, ProgramContext};

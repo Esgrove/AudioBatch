@@ -6,14 +6,32 @@ use iced::widget::text_input::{self, TextInput};
 use iced::{Element, Event, Font, Length, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
-use super::{Message, theme};
+use crate::sound_editor::ControlMessage;
+use crate::theme;
+
+/// Shown text and state of one value entry.
+#[derive(Clone, Copy, Debug)]
+pub struct NumericField<'a> {
+    /// Stable id of the parameter that the entry edits.
+    pub id: u32,
+    /// Formatted value, or the text of an open entry.
+    pub text: &'a str,
+    /// Logical size of the field.
+    pub size: Size,
+    /// Whether the last commit rejected the text.
+    pub invalid: bool,
+    /// Whether the entry is open, so a rebuild releases the focus of a finished one.
+    pub active: bool,
+    /// Whether a dialog covers the field, which blocks its input and focus.
+    pub blocked: bool,
+}
 
 /// A single native child retains text editing state while the wrapper observes its focus transitions.
 struct NumericInput<'a, Renderer: text::Renderer> {
     id: u32,
     active: bool,
     blocked: bool,
-    child: TextInput<'a, Message, Theme, Renderer>,
+    child: TextInput<'a, ControlMessage, Theme, Renderer>,
 }
 
 /// Last published focus survives view rebuilding and detects changes made by native focus operations.
@@ -31,8 +49,8 @@ impl<Renderer: text::Renderer<Font = Font>> NumericInput<'_, Renderer> {
             blocked: false,
             child: TextInput::new("", value)
                 .id(format!("numeric-{id}"))
-                .on_input(move |value| Message::NumericDraft(id, value))
-                .on_submit(Message::NumericCommit(id))
+                .on_input(move |value| ControlMessage::NumericDraft(id, value))
+                .on_submit(ControlMessage::NumericCommit(id))
                 .font(theme::MONO)
                 .size(theme::VALUE_SIZE)
                 .line_height(theme::LINE_HEIGHT)
@@ -46,7 +64,7 @@ impl<Renderer: text::Renderer<Font = Font>> NumericInput<'_, Renderer> {
 
 impl<Renderer: text::Renderer> NumericInput<'_, Renderer> {
     /// Publishes operation-driven focus changes before any native input message can reach the editor.
-    fn synchronize_focus(&self, tree: &mut tree::Tree, shell: &mut Shell<'_, Message>) {
+    fn synchronize_focus(&self, tree: &mut tree::Tree, shell: &mut Shell<'_, ControlMessage>) {
         let focused = child_tree(tree)
             .state
             .downcast_ref::<text_input::State<Renderer::Paragraph>>()
@@ -55,16 +73,16 @@ impl<Renderer: text::Renderer> NumericInput<'_, Renderer> {
         if interaction.focused != focused {
             interaction.focused = focused;
             shell.publish(if focused {
-                Message::NumericFocus(self.id)
+                ControlMessage::NumericFocus(self.id)
             } else {
-                Message::NumericBlur(self.id)
+                ControlMessage::NumericBlur(self.id)
             });
             shell.request_redraw();
         }
     }
 }
 
-impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput<'_, Renderer> {
+impl<Renderer: text::Renderer> Widget<ControlMessage, Theme, Renderer> for NumericInput<'_, Renderer> {
     /// Keeps wrapper bookkeeping distinct from the native child's unchanged state tag.
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Interaction>()
@@ -77,12 +95,14 @@ impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput
 
     /// Gives the native input its own ordinary retained tree.
     fn children(&self) -> Vec<tree::Tree> {
-        vec![tree::Tree::new(&self.child as &dyn Widget<Message, Theme, Renderer>)]
+        vec![tree::Tree::new(
+            &self.child as &dyn Widget<ControlMessage, Theme, Renderer>,
+        )]
     }
 
     /// Preserves native editing state for the current draft and releases superseded input focus.
     fn diff(&self, tree: &mut tree::Tree) {
-        tree.diff_children(&[&self.child as &dyn Widget<Message, Theme, Renderer>]);
+        tree.diff_children(&[&self.child as &dyn Widget<ControlMessage, Theme, Renderer>]);
         // An operation can focus a field before an event reports NumericFocus to the editor.
         // Preserve that pending focus through rebuilds, but never revive an acknowledged, finished draft.
         if !self.active && tree.state.downcast_ref::<Interaction>().focused {
@@ -132,7 +152,7 @@ impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput
         cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
+        shell: &mut Shell<'_, ControlMessage>,
         viewport: &Rectangle,
     ) {
         if self.blocked {
@@ -178,7 +198,7 @@ impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput
                 })
             ) {
                 tree.state.downcast_mut::<Interaction>().focused = false;
-                shell.publish(Message::NumericCancel(self.id));
+                shell.publish(ControlMessage::NumericCancel(self.id));
                 shell.request_redraw();
             } else {
                 self.synchronize_focus(tree, shell);
@@ -230,26 +250,24 @@ impl<Renderer: text::Renderer> Widget<Message, Theme, Renderer> for NumericInput
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<iced::advanced::overlay::Element<'a, Message, Theme, Renderer>> {
+    ) -> Option<iced::advanced::overlay::Element<'a, ControlMessage, Theme, Renderer>> {
         self.child
             .overlay(child_tree(tree), layout, renderer, viewport, translation)
     }
 }
 
-/// Builds an owned native text input whose messages address the authoritative editor parameter.
-/// `active` identifies the editor's current draft, so rebuilding releases focus from superseded edits.
-/// All allocation and event processing belong to the editor thread, never the audio callback.
-pub(super) fn input<'a>(
-    id: u32,
-    value: &str,
-    width: f32,
-    height: f32,
-    invalid: bool,
-    active: bool,
-    blocked: bool,
-) -> Element<'a, Message> {
-    let mut input = NumericInput::<iced::Renderer>::new(id, value, width, height, invalid, active);
-    input.blocked = blocked;
+/// Builds a native text input for one parameter's exact value.
+#[must_use]
+pub fn numeric_input<'a>(field: NumericField<'_>) -> Element<'a, ControlMessage> {
+    let mut input = NumericInput::<iced::Renderer>::new(
+        field.id,
+        field.text,
+        field.size.width,
+        field.size.height,
+        field.invalid,
+        field.active,
+    );
+    input.blocked = field.blocked;
     Element::new(input)
 }
 
@@ -267,54 +285,11 @@ fn child_tree_ref(tree: &tree::Tree) -> &tree::Tree {
 
 #[cfg(test)]
 mod tests {
+    use iced::Point;
     use iced::advanced::widget::operation;
-    use iced::{Color, Pixels, Point};
 
     use super::*;
-
-    /// Exercises the production native text input with its real text shaping, but without a GPU or window.
-    struct EventRenderer;
-
-    impl iced::advanced::Renderer for EventRenderer {
-        fn start_layer(&mut self, _: Rectangle) {}
-        fn end_layer(&mut self) {}
-        fn start_transformation(&mut self, _: iced::Transformation) {}
-        fn end_transformation(&mut self) {}
-        fn fill_quad(&mut self, _: renderer::Quad, _: impl Into<iced::Background>) {}
-        fn reset(&mut self, _: Rectangle) {}
-        fn allocate_image(
-            &mut self,
-            _: &iced::core::image::Handle,
-            callback: impl FnOnce(Result<iced::core::image::Allocation, iced::core::image::Error>) + Send + 'static,
-        ) {
-            callback(Err(iced::core::image::Error::Unsupported));
-        }
-    }
-
-    impl text::Renderer for EventRenderer {
-        type Font = Font;
-        type Paragraph = <iced::Renderer as text::Renderer>::Paragraph;
-        type Editor = <iced::Renderer as text::Renderer>::Editor;
-
-        const ICON_FONT: Font = <iced::Renderer as text::Renderer>::ICON_FONT;
-        const CHECKMARK_ICON: char = <iced::Renderer as text::Renderer>::CHECKMARK_ICON;
-        const ARROW_DOWN_ICON: char = <iced::Renderer as text::Renderer>::ARROW_DOWN_ICON;
-        const SCROLL_UP_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_UP_ICON;
-        const SCROLL_DOWN_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_DOWN_ICON;
-        const SCROLL_LEFT_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_LEFT_ICON;
-        const SCROLL_RIGHT_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_RIGHT_ICON;
-        const ICED_LOGO: char = <iced::Renderer as text::Renderer>::ICED_LOGO;
-
-        fn default_font(&self) -> Font {
-            theme::MONO
-        }
-        fn default_size(&self) -> Pixels {
-            theme::VALUE_SIZE.into()
-        }
-        fn fill_paragraph(&mut self, _: &Self::Paragraph, _: Point, _: Color, _: Rectangle) {}
-        fn fill_editor(&mut self, _: &Self::Editor, _: Point, _: Color, _: Rectangle) {}
-        fn fill_text(&mut self, _: text::Text, _: Point, _: Color, _: Rectangle) {}
-    }
+    use crate::controls::test_support::EventRenderer;
 
     /// A deterministic clipboard retains the same native copy/cut/paste paths as the embedded editor.
     #[derive(Default)]
@@ -331,7 +306,7 @@ mod tests {
 
     /// Editor messages and native capture from one event sent directly to the numeric input.
     struct InputOutcome {
-        messages: Vec<Message>,
+        messages: Vec<ControlMessage>,
         captured: bool,
     }
 
@@ -351,7 +326,7 @@ mod tests {
                 .expect("test font system")
                 .load_font(std::borrow::Cow::Borrowed(theme::ROBOTO_MONO));
             let mut input = NumericInput::new(7, value, 80.0, 22.0, false, false);
-            let mut tree = tree::Tree::new(&input as &dyn Widget<Message, Theme, EventRenderer>);
+            let mut tree = tree::Tree::new(&input as &dyn Widget<ControlMessage, Theme, EventRenderer>);
             let node = Widget::layout(
                 &mut input,
                 &mut tree,
@@ -385,12 +360,12 @@ mod tests {
         }
 
         /// Sends keyboard and window events without inventing a pointer position.
-        fn event(&mut self, event: &Event) -> Vec<Message> {
+        fn event(&mut self, event: &Event) -> Vec<ControlMessage> {
             self.send(event, mouse::Cursor::Unavailable).messages
         }
 
         /// Sends native press/release events so focus and caret hit testing follow the production path.
-        fn click(&mut self, x: f32) -> Vec<Message> {
+        fn click(&mut self, x: f32) -> Vec<ControlMessage> {
             let cursor = mouse::Cursor::Available(Point::new(x, 11.0));
             let messages = self
                 .send(&Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), cursor)
@@ -416,19 +391,19 @@ mod tests {
 
     /// Editor messages and native dispatch statuses from one event sent through the retained stack.
     struct StackOutcome {
-        messages: Vec<Message>,
+        messages: Vec<ControlMessage>,
         statuses: Vec<iced::event::Status>,
     }
 
     /// Real absolute stack layers reproduce the editor's early return when an upper control captures an event.
     struct StackDriver {
-        interface: Option<iced::runtime::UserInterface<'static, Message, Theme, EventRenderer>>,
+        interface: Option<iced::runtime::UserInterface<'static, ControlMessage, Theme, EventRenderer>>,
         clipboard: ClipboardText,
     }
 
     impl StackDriver {
         /// Places two native inputs and a native button on distinct absolute stack layers.
-        fn view(active: Option<u32>) -> iced::core::Element<'static, Message, Theme, EventRenderer> {
+        fn view(active: Option<u32>) -> iced::core::Element<'static, ControlMessage, Theme, EventRenderer> {
             let mut stack = iced::widget::Stack::new().width(280.0).height(22.0);
             for (id, x) in [(7, 0.0), (8, 100.0)] {
                 let input = iced::core::Element::new(NumericInput::<EventRenderer>::new(
@@ -448,7 +423,7 @@ mod tests {
                             .width(80.0)
                             .height(22.0)
                             .padding(0)
-                            .on_press(Message::Toolbar),
+                            .on_press(ControlMessage::Presets),
                     )
                     .x(200.0),
                 )
@@ -493,7 +468,7 @@ mod tests {
         }
 
         /// Drives native button press and release while retaining the exact stack capture behavior.
-        fn click(&mut self, x: f32) -> Vec<Message> {
+        fn click(&mut self, x: f32) -> Vec<ControlMessage> {
             let cursor = mouse::Cursor::Available(Point::new(x, 11.0));
             let mut messages = self
                 .send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), cursor)
@@ -568,20 +543,23 @@ mod tests {
     fn pointer_focus_native_caret_draft_and_submit_preserve_order_and_target_height() {
         let mut driver = Driver::new("12");
         assert_eq!(driver.node.size(), Size::new(80.0, 22.0));
-        assert!(matches!(driver.click(4.0).as_slice(), [Message::NumericFocus(7)]));
+        assert!(matches!(
+            driver.click(4.0).as_slice(),
+            [ControlMessage::NumericFocus(7)]
+        ));
         assert!(driver.focused());
         let messages = driver.event(&key(
             keyboard::Key::Character("3".into()),
             keyboard::key::Code::Digit3,
             Some("3"),
         ));
-        assert!(matches!(messages.as_slice(), [Message::NumericDraft(7, value)] if value == "312"));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericDraft(7, value)] if value == "312"));
         let InputOutcome { messages, captured } = driver.send(
             &named(keyboard::key::Named::Enter, keyboard::key::Code::Enter),
             mouse::Cursor::Unavailable,
         );
         assert!(captured);
-        assert!(matches!(messages.as_slice(), [Message::NumericCommit(7)]));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericCommit(7)]));
         assert!(driver.focused());
     }
 
@@ -609,12 +587,12 @@ mod tests {
             keyboard::key::Code::KeyV,
             None,
         ));
-        assert!(matches!(messages.as_slice(), [Message::NumericDraft(7, value)] if value == "-6.5"));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericDraft(7, value)] if value == "-6.5"));
 
         driver.input = NumericInput::new(7, "-6.5", 80.0, 22.0, false, true);
         driver
             .tree
-            .diff(&driver.input as &dyn Widget<Message, Theme, EventRenderer>);
+            .diff(&driver.input as &dyn Widget<ControlMessage, Theme, EventRenderer>);
         let _ = driver.event(&Event::Keyboard(keyboard::Event::ModifiersChanged(
             keyboard::Modifiers::NONE,
         )));
@@ -624,7 +602,7 @@ mod tests {
             keyboard::key::Code::Digit2,
             Some("2"),
         ));
-        assert!(matches!(messages.as_slice(), [Message::NumericDraft(7, value)] if value == "-6.25"));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericDraft(7, value)] if value == "-6.25"));
     }
 
     #[test]
@@ -636,7 +614,7 @@ mod tests {
             mouse::Cursor::Unavailable,
         );
         assert!(captured);
-        assert!(matches!(messages.as_slice(), [Message::NumericCancel(7)]));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericCancel(7)]));
         assert!(!driver.focused());
         assert!(driver.event(&Event::Window(iced::window::Event::Unfocused)).is_empty());
         assert!(
@@ -660,7 +638,7 @@ mod tests {
             } else {
                 driver.click(120.0)
             };
-            assert!(matches!(messages.as_slice(), [Message::NumericBlur(7)]));
+            assert!(matches!(messages.as_slice(), [ControlMessage::NumericBlur(7)]));
             assert!(!driver.focused());
             assert!(driver.event(&Event::Window(iced::window::Event::Unfocused)).is_empty());
             assert!(driver.event(&Event::Window(iced::window::Event::Focused)).is_empty());
@@ -671,12 +649,18 @@ mod tests {
     #[test]
     fn inactive_rebuild_clears_ghost_focus_after_upper_stack_input_captures_click() {
         let mut driver = StackDriver::new();
-        assert!(matches!(driver.click(4.0).as_slice(), [Message::NumericFocus(7)]));
+        assert!(matches!(
+            driver.click(4.0).as_slice(),
+            [ControlMessage::NumericFocus(7)]
+        ));
         driver.rebuild(Some(7));
         assert!(driver.focused(7));
         assert!(!driver.focused(8));
 
-        assert!(matches!(driver.click(104.0).as_slice(), [Message::NumericFocus(8)]));
+        assert!(matches!(
+            driver.click(104.0).as_slice(),
+            [ControlMessage::NumericFocus(8)]
+        ));
         // The upper input captured the event before the lower input could observe the outside click.
         assert!(driver.focused(7));
         assert!(driver.focused(8));
@@ -692,13 +676,13 @@ mod tests {
             ),
             mouse::Cursor::Unavailable,
         );
-        assert!(matches!(messages.as_slice(), [Message::NumericDraft(8, value)] if value == "312"));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericDraft(8, value)] if value == "312"));
         driver.rebuild(Some(8));
         let StackOutcome { messages, .. } = driver.send(
             named(keyboard::key::Named::Escape, keyboard::key::Code::Escape),
             mouse::Cursor::Unavailable,
         );
-        assert!(matches!(messages.as_slice(), [Message::NumericCancel(8)]));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericCancel(8)]));
         driver.rebuild(None);
         let StackOutcome { messages, .. } = driver.send(
             key(
@@ -716,7 +700,7 @@ mod tests {
         let mut driver = StackDriver::new();
         let _ = driver.click(4.0);
         driver.rebuild(Some(7));
-        assert!(matches!(driver.click(240.0).as_slice(), [Message::Toolbar]));
+        assert!(matches!(driver.click(240.0).as_slice(), [ControlMessage::Presets]));
         assert!(driver.focused(7));
         driver.rebuild(None);
         assert!(!driver.focused(7));
@@ -762,7 +746,7 @@ mod tests {
             mouse::Cursor::Unavailable,
         );
         assert!(
-            matches!(messages.as_slice(), [Message::NumericFocus(8), Message::NumericDraft(8, value)] if value == "123")
+            matches!(messages.as_slice(), [ControlMessage::NumericFocus(8), ControlMessage::NumericDraft(8, value)] if value == "123")
         );
         driver.rebuild(Some(8));
         driver.operate(Box::new(operation::focusable::focus_previous::<()>()));
@@ -773,7 +757,7 @@ mod tests {
         );
         assert!(matches!(
             messages.as_slice(),
-            [Message::NumericBlur(8), Message::NumericFocus(7)]
+            [ControlMessage::NumericBlur(8), ControlMessage::NumericFocus(7)]
         ));
         driver.rebuild(Some(7));
         assert!(driver.focused(7));
@@ -790,7 +774,7 @@ mod tests {
             Some("3"),
         ));
         assert!(
-            matches!(messages.as_slice(), [Message::NumericFocus(7), Message::NumericDraft(7, value)] if value == "123")
+            matches!(messages.as_slice(), [ControlMessage::NumericFocus(7), ControlMessage::NumericDraft(7, value)] if value == "123")
         );
 
         let InputOutcome { messages, captured } = driver.send(
@@ -810,6 +794,6 @@ mod tests {
         let messages = driver.event(&Event::Window(iced::window::Event::RedrawRequested(
             iced::core::time::Instant::now(),
         )));
-        assert!(matches!(messages.as_slice(), [Message::NumericBlur(7)]));
+        assert!(matches!(messages.as_slice(), [ControlMessage::NumericBlur(7)]));
     }
 }

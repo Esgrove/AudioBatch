@@ -549,11 +549,9 @@ mod tests {
     fn modal_meter(shared: &Arc<SharedState>, blocked: bool) -> Element<'static, (), Theme, EventRenderer> {
         let background: Element<'static, (), Theme, EventRenderer> =
             CorrelationMeter::new(Arc::clone(shared), 0).into();
-        let mut content = stack![crate::editor::controls::interaction::modal_background(
-            background, blocked
-        )]
-        .width(240.0)
-        .height(100.0);
+        let mut content = stack![plugin_shared_ui::controls::modal_background(background, blocked)]
+            .width(240.0)
+            .height(100.0);
         if blocked {
             content = content
                 .push(mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill)).on_press(()))

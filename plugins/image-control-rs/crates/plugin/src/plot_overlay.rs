@@ -228,7 +228,7 @@ impl<Message> PlotOverlay<Message> {
             let Some(frequency) = self.crossovers.get(index).copied() else {
                 continue;
             };
-            let label = super::format_frequency(frequency);
+            let label = plugin_shared_ui::controls::format_frequency(frequency);
             if let Some(pill) = crossover_label_bounds(
                 frequency_x(frequency, bounds, self.scale),
                 bounds,

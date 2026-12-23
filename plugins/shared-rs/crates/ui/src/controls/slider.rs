@@ -6,7 +6,10 @@ use iced::widget::slider::{self, Slider};
 use iced::{Element, Event, Length, Pixels, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
-/// Wraps the production native slider, releasing its private drag state when the embedded window loses focus.
+use crate::theme;
+
+/// Native slider that releases its drag when the embedded window loses focus.
+///
 /// Native layout, pointer hit testing, keyboard increments, wheel steps, drawing, and operations remain authoritative.
 pub struct FocusSafeSlider<'a, Value, Message> {
     child: Slider<'a, Value, Message>,
@@ -43,6 +46,7 @@ struct SliderDispatch {
 
 impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a, Value, Message> {
     /// Adopts a fully configured native slider without introducing another value or gesture model.
+    #[must_use]
     pub const fn new(child: Slider<'a, Value, Message>) -> Self {
         Self {
             child,
@@ -53,12 +57,14 @@ impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a
     }
 
     /// Exposes an ordinary native-operation focus target without replacing the slider's input state.
+    #[must_use]
     pub fn id(mut self, id: impl Into<Id>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Gives native drag releases and synthesized default resets the same gesture completion message.
+    #[must_use]
     pub fn on_release(mut self, message: Message) -> Self {
         self.child = self.child.on_release(message.clone());
         self.on_release = Some(message);
@@ -66,25 +72,23 @@ impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a
     }
 
     /// Keeps the compact and expanded production builders' native height customization available.
+    #[must_use]
     pub fn height(mut self, height: impl Into<Pixels>) -> Self {
         self.child = self.child.height(height);
         self
     }
 
-    /// Keeps the compact production builder's native slider styling available.
-    pub fn style(mut self, style: impl Fn(&Theme, slider::Status) -> slider::Style + 'a) -> Self {
-        self.child = self.child.style(style);
+    /// Publishes a message that opens the exact value entry on a right click, Enter, or Space.
+    #[must_use]
+    pub fn on_numeric(mut self, message: Message) -> Self {
+        self.on_numeric = Some(message);
         self
     }
-}
 
-impl<Value: Copy + From<u8> + PartialOrd> FocusSafeSlider<'_, Value, crate::editor::Message> {
-    /// Lets compact controls request the parent's ordinary numeric overlay using its stable parameter id.
-    pub fn on_numeric(mut self, id: u32) -> Self {
-        self.on_numeric = Some(crate::editor::Message::NumericFocus(id));
-        if self.id.is_none() {
-            self.id = Some(format!("parameter-slider-{id}").into());
-        }
+    /// Keeps the compact production builder's native slider styling available.
+    #[must_use]
+    pub fn style(mut self, style: impl Fn(&Theme, slider::Status) -> slider::Style + 'a) -> Self {
+        self.child = self.child.style(style);
         self
     }
 }
@@ -251,7 +255,7 @@ where
                 renderer::Quad {
                     bounds: layout.bounds().shrink(1.0),
                     border: iced::Border {
-                        color: crate::editor::theme::GREY_MIDDLE_LIGHT.scale_alpha(0.55),
+                        color: theme::GREY_MIDDLE_LIGHT.scale_alpha(0.55),
                         width: 1.0,
                         radius: 3.0.into(),
                     },
@@ -493,8 +497,8 @@ where
     }
 }
 
-/// Keeps background layout and drawing while excluding every event,
-/// focus operation, and overlay during a modal callout.
+/// Keeps the background laid out and drawn, but without input or focus, under a modal callout.
+///
 /// The callout, outside-click shield, and Settings opener belong above this element in the editor's stack.
 pub fn modal_background<'a, Message: 'a, Renderer: iced::advanced::Renderer + 'a>(
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
@@ -522,167 +526,39 @@ fn child_tree_ref(tree: &tree::Tree) -> &tree::Tree {
 
 #[cfg(test)]
 mod tests {
-    use iced::advanced::text;
     use iced::advanced::widget::operation;
     use iced::widget::{Column, Space, Stack, container, mouse_area, pin, slider, text_input};
-    use iced::{Color, Font, Point, touch};
+    use iced::{Point, touch};
 
     use super::*;
-    use crate::editor::chrome::{Chrome, Symbol};
-    use crate::editor::controls::parameter_input;
-    use crate::editor::{Message, theme};
-    use crate::params::GAIN_PARAMETER;
+    use crate::controls::test_support::{Driver, EventRenderer};
+    use crate::controls::{Chrome, Symbol, parameter_slider};
+    use crate::sound_editor::ControlMessage;
+    use crate::test_schema::{GAIN, SCHEMA};
 
-    /// Runs real native widget layout and event dispatch without a GPU, native window, or pixel assertions.
-    struct EventRenderer;
-
-    impl iced_widget::graphics::geometry::Renderer for EventRenderer {
-        type Geometry = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Geometry;
-        type Frame = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Frame;
-
-        fn new_frame(&self, bounds: Rectangle) -> Self::Frame {
-            iced_widget::renderer::wgpu::geometry::Frame::new(bounds)
-        }
-
-        fn draw_geometry(&mut self, _: Self::Geometry) {}
+    /// Messages of an editor whose controls sit behind and in front of a modal dialog.
+    #[derive(Clone, Debug)]
+    enum Message {
+        Control(ControlMessage),
+        BandControls,
+        CloseSettings,
+        Contrast(f32),
+        Correlation,
+        DividerNudge(f32),
+        Drag,
+        Ignore,
+        Settings,
     }
 
-    impl iced::advanced::Renderer for EventRenderer {
-        /// Keeps layer setup inert because event tests never rasterize a widget.
-        fn start_layer(&mut self, _: Rectangle) {}
-        /// Keeps layer teardown inert because event tests never rasterize a widget.
-        fn end_layer(&mut self) {}
-        /// Retains the event-only renderer contract without applying drawing transforms.
-        fn start_transformation(&mut self, _: iced::Transformation) {}
-        /// Completes an event-only transform without allocating drawing resources.
-        fn end_transformation(&mut self) {}
-        /// Discards drawing commands because assertions inspect native events rather than pixels.
-        fn fill_quad(&mut self, _: renderer::Quad, _: impl Into<iced::Background>) {}
-        /// Requires no frame state between native event batches.
-        fn reset(&mut self, _: Rectangle) {}
-        /// Rejects image allocation explicitly because no test needs graphics resources.
-        fn allocate_image(
-            &mut self,
-            _: &iced::core::image::Handle,
-            callback: impl FnOnce(Result<iced::core::image::Allocation, iced::core::image::Error>) + Send + 'static,
-        ) {
-            callback(Err(iced::core::image::Error::Unsupported));
-        }
-    }
-
-    impl text::Renderer for EventRenderer {
-        type Font = Font;
-        type Paragraph = <iced::Renderer as text::Renderer>::Paragraph;
-        type Editor = <iced::Renderer as text::Renderer>::Editor;
-
-        const ICON_FONT: Font = <iced::Renderer as text::Renderer>::ICON_FONT;
-        const CHECKMARK_ICON: char = <iced::Renderer as text::Renderer>::CHECKMARK_ICON;
-        const ARROW_DOWN_ICON: char = <iced::Renderer as text::Renderer>::ARROW_DOWN_ICON;
-        const SCROLL_UP_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_UP_ICON;
-        const SCROLL_DOWN_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_DOWN_ICON;
-        const SCROLL_LEFT_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_LEFT_ICON;
-        const SCROLL_RIGHT_ICON: char = <iced::Renderer as text::Renderer>::SCROLL_RIGHT_ICON;
-        const ICED_LOGO: char = <iced::Renderer as text::Renderer>::ICED_LOGO;
-
-        /// Uses the same numeric face as the editor's native fields.
-        fn default_font(&self) -> Font {
-            theme::MONO
-        }
-        /// Uses the editor's production numeric text size for real native layout.
-        fn default_size(&self) -> Pixels {
-            theme::VALUE_SIZE.into()
-        }
-        /// Keeps shaping available while discarding rasterization.
-        fn fill_paragraph(&mut self, _: &Self::Paragraph, _: Point, _: Color, _: Rectangle) {}
-        /// Discards editable-text rasterization while retaining native focus and editing state.
-        fn fill_editor(&mut self, _: &Self::Editor, _: Point, _: Color, _: Rectangle) {}
-        /// Discards immediate text drawing because no test inspects pixels.
-        fn fill_text(&mut self, _: text::Text, _: Point, _: Color, _: Rectangle) {}
-    }
-
-    /// Retains the native widget tree across real event batches and modal view rebuilds.
-    struct Driver {
-        interface: Option<iced::runtime::UserInterface<'static, Message, Theme, EventRenderer>>,
-    }
-
-    impl Driver {
-        /// Builds a production widget using the same retained runtime dispatch as the embedded editor.
-        fn new(content: Element<'static, Message, Theme, EventRenderer>) -> Self {
-            Self {
-                interface: Some(iced::runtime::UserInterface::build(
-                    content,
-                    Size::new(400.0, 160.0),
-                    iced::runtime::user_interface::Cache::new(),
-                    &mut EventRenderer,
-                )),
-            }
-        }
-
-        /// Reuses the real native cache so modal activation cannot hide a tree replacement bug.
-        fn rebuild(&mut self, content: Element<'static, Message, Theme, EventRenderer>) {
-            let cache = self
-                .interface
-                .take()
-                .expect("retained interaction interface")
-                .into_cache();
-            self.interface = Some(iced::runtime::UserInterface::build(
-                content,
-                Size::new(400.0, 160.0),
-                cache,
-                &mut EventRenderer,
-            ));
-        }
-
-        /// Dispatches one real event through the complete retained widget assembly.
-        fn send(&mut self, event: Event, cursor: mouse::Cursor) -> Vec<Message> {
-            let mut messages = Vec::new();
-            self.interface.as_mut().expect("retained interaction interface").update(
-                &[event],
-                cursor,
-                &mut EventRenderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut messages,
-            );
-            messages
-        }
-
-        /// Sends both native pointer phases rather than manufacturing button or focus messages.
-        fn click(&mut self, position: Point) -> Vec<Message> {
-            let cursor = mouse::Cursor::Available(position);
-            let mut messages = self.send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), cursor);
-            messages.extend(self.send(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)), cursor));
-            messages
-        }
-
-        /// Runs every native operation phase, including traversal's counting and chained focusing phases.
-        fn operate(&mut self, mut operation: Box<dyn Operation>) {
-            loop {
-                self.interface
-                    .as_mut()
-                    .expect("retained interaction interface")
-                    .operate(&EventRenderer, operation.as_mut());
-                match operation.finish() {
-                    operation::Outcome::Chain(next) => operation = next,
-                    operation::Outcome::None | operation::Outcome::Some(()) => break,
-                }
-            }
-        }
-
-        /// Queries real native focus by id without depending on private tree shape or a separate focus model.
-        fn focused(&mut self, id: &str) -> bool {
-            let mut operation = operation::focusable::is_focused(id.to_owned().into());
-            self.interface
-                .as_mut()
-                .expect("retained interaction interface")
-                .operate(&EventRenderer, &mut operation::black_box(&mut operation));
-            matches!(operation.finish(), operation::Outcome::Some(true))
-        }
+    /// Builds the production slider of the output gain.
+    fn gain_slider(value: f64) -> FocusSafeSlider<'static, f64, ControlMessage> {
+        parameter_slider(SCHEMA.parameter(GAIN).expect("gain"), value, 26.0)
     }
 
     /// Builds the same stack layering as the production callout with native controls in front and behind its barrier.
     fn modal_view(blocked: bool) -> Element<'static, Message, Theme, EventRenderer> {
         let background = Column::new()
-            .push(parameter_input(GAIN_PARAMETER, 0.5).height(26.0))
+            .push(iced::core::Element::<'_, _, Theme, EventRenderer>::from(gain_slider(0.5)).map(Message::Control))
             .push(
                 text_input("", "12")
                     .id("background-input")
@@ -748,10 +624,10 @@ mod tests {
     }
 
     /// Reuses the production parameter widget while testing its adapter's explicit completion and focus builders.
-    fn configured_slider(value: f64) -> FocusSafeSlider<'static, f64, Message> {
-        parameter_input(GAIN_PARAMETER, value)
+    fn configured_slider(value: f64) -> FocusSafeSlider<'static, f64, ControlMessage> {
+        gain_slider(value)
             .id("test-parameter-slider")
-            .on_release(Message::EndGesture)
+            .on_release(ControlMessage::EndGesture)
             .height(26.0)
     }
 
@@ -764,7 +640,7 @@ mod tests {
         });
         assert!(matches!(
             driver.send(wheel.clone(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.501).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.501).abs() < f64::EPSILON
         ));
         let _ = driver.send(
             Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
@@ -772,12 +648,12 @@ mod tests {
         );
         assert!(matches!(
             driver.send(wheel, cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.5011).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.5011).abs() < f64::EPSILON
         ));
         // A normal click after wheel adaptation must position the rail, not take native command-click reset.
         assert!(matches!(
             driver.click(Point::new(300.0, 13.0)).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value), Message::EndGesture] if (*value - 0.75).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value), ControlMessage::EndGesture] if (*value - 0.75).abs() < f64::EPSILON
         ));
     }
 
@@ -787,15 +663,13 @@ mod tests {
         let position = Point::new(300.0, 13.0);
         assert!(matches!(
             driver.click(position).as_slice(),
-            [Message::Change(GAIN_PARAMETER, _), Message::EndGesture]
+            [ControlMessage::Change(GAIN, _), ControlMessage::EndGesture]
         ));
-        let expected = crate::params::parameter_spec(GAIN_PARAMETER)
-            .expect("output registry metadata")
-            .default_normalized;
+        let expected = SCHEMA.parameter(GAIN).expect("gain").default_normalized;
         let messages = driver.click(position);
         assert!(matches!(
             messages.as_slice(),
-            [Message::Change(GAIN_PARAMETER, value), Message::EndGesture] if (*value - expected).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value), ControlMessage::EndGesture] if (*value - expected).abs() < f64::EPSILON
         ));
         assert!(
             driver
@@ -819,7 +693,7 @@ mod tests {
 
     #[test]
     fn command_reset_interruption_closes_once_and_slider_focus_routes_arrows_and_numeric_requests() {
-        let mut driver = Driver::new(configured_slider(0.5).on_numeric(GAIN_PARAMETER).into());
+        let mut driver = Driver::new(configured_slider(0.5).into());
         let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
         let _ = driver.send(
             Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::COMMAND)),
@@ -829,7 +703,7 @@ mod tests {
             driver
                 .send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), cursor)
                 .as_slice(),
-            [Message::Change(GAIN_PARAMETER, _)]
+            [ControlMessage::Change(GAIN, _)]
         ));
         assert!(matches!(
             driver
@@ -838,7 +712,7 @@ mod tests {
                     mouse::Cursor::Unavailable
                 )
                 .as_slice(),
-            [Message::EndGesture]
+            [ControlMessage::EndGesture]
         ));
         assert!(
             driver
@@ -850,7 +724,7 @@ mod tests {
         assert!(driver.focused("test-parameter-slider"));
         assert!(matches!(
             driver.send(arrow_up(), mouse::Cursor::Unavailable).as_slice(),
-            [Message::Change(GAIN_PARAMETER, _)]
+            [ControlMessage::Change(GAIN, _)]
         ));
         for event in [
             key(
@@ -866,14 +740,14 @@ mod tests {
         ] {
             assert!(matches!(
                 driver.send(event, mouse::Cursor::Unavailable).as_slice(),
-                [Message::NumericFocus(GAIN_PARAMETER)]
+                [ControlMessage::NumericFocus(GAIN)]
             ));
         }
         assert!(matches!(
             driver
                 .send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)), cursor)
                 .as_slice(),
-            [Message::NumericFocus(GAIN_PARAMETER)]
+            [ControlMessage::NumericFocus(GAIN)]
         ));
     }
 
@@ -887,11 +761,11 @@ mod tests {
                 false,
             ))
             .push(Chrome::new(Symbol::Undo, Size::new(24.0, 24.0), None, false))
-            .push(Chrome::new(
+            .push(Chrome::handle(
                 Symbol::Resize,
                 Size::new(24.0, 24.0),
-                Some(Message::Ignore),
-                false,
+                |_| Message::Drag,
+                Message::Ignore,
             ))
             .push(
                 Chrome::new(
@@ -906,12 +780,12 @@ mod tests {
                 Chrome::new(
                     Symbol::Disclosure(true),
                     Size::new(72.0, 20.0),
-                    Some(Message::CompactBands),
+                    Some(Message::BandControls),
                     false,
                 )
                 .id("band-controls-disclosure"),
             );
-        let mut driver = Driver::new(view.into());
+        let mut driver: Driver<Message> = Driver::new(view.into());
         driver.operate(Box::new(operation::focusable::focus_next::<()>()));
         assert!(driver.focused("settings"));
         let enter = key(
@@ -951,8 +825,16 @@ mod tests {
 
     #[test]
     fn focused_divider_uses_screen_space_steps_and_preserves_host_modifier_shortcuts() {
-        let mut driver =
-            Driver::new(Chrome::new(Symbol::Divider, Size::new(200.0, 10.0), Some(Message::Ignore), false).into());
+        let mut driver = Driver::new(
+            Chrome::handle(
+                Symbol::Divider,
+                Size::new(200.0, 10.0),
+                |_| Message::Drag,
+                Message::Ignore,
+            )
+            .on_nudge(Message::DividerNudge)
+            .into(),
+        );
         assert!(driver.send(arrow_up(), mouse::Cursor::Unavailable).is_empty());
         driver.operate(Box::new(operation::focusable::focus("split-divider".into())));
         for (named, code, expected) in [
@@ -995,7 +877,7 @@ mod tests {
     fn production_slider_deactivation_releases_mouse_and_touch_drags_before_any_following_motion() {
         for compact in [false, true] {
             for touch_drag in [false, true] {
-                let mut slider = parameter_input(GAIN_PARAMETER, 0.5);
+                let mut slider = gain_slider(0.5);
                 if compact {
                     slider = slider.style(theme::compact_slider).height(14.0);
                 }
@@ -1010,12 +892,12 @@ mod tests {
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 };
                 let messages = driver.send(press, mouse::Cursor::Available(position));
-                assert!(matches!(messages.as_slice(), [Message::Change(GAIN_PARAMETER, _)]));
+                assert!(matches!(messages.as_slice(), [ControlMessage::Change(GAIN, _)]));
                 let messages = driver.send(
                     Event::Window(iced::window::Event::Unfocused),
                     mouse::Cursor::Unavailable,
                 );
-                assert!(matches!(messages.as_slice(), [Message::EndGesture]));
+                assert!(matches!(messages.as_slice(), [ControlMessage::EndGesture]));
                 assert!(
                     driver
                         .send(
@@ -1025,7 +907,7 @@ mod tests {
                         .is_empty()
                 );
                 // The production slider survives an ordinary view rebuild with its released native state.
-                driver.rebuild(parameter_input(GAIN_PARAMETER, 0.75).into());
+                driver.rebuild(gain_slider(0.75).into());
                 assert!(
                     driver
                         .send(Event::Window(iced::window::Event::Focused), mouse::Cursor::Unavailable)
@@ -1044,7 +926,7 @@ mod tests {
                 }
                 assert!(matches!(
                     driver.click(position).as_slice(),
-                    [Message::Change(GAIN_PARAMETER, _), Message::EndGesture]
+                    [ControlMessage::Change(GAIN, _), ControlMessage::EndGesture]
                 ));
             }
         }
@@ -1052,11 +934,11 @@ mod tests {
 
     #[test]
     fn production_slider_preserves_native_keyboard_wheel_and_modifier_reset_after_deactivation() {
-        let mut driver = Driver::new(parameter_input(GAIN_PARAMETER, 0.5).height(26.0).into());
+        let mut driver = Driver::new(gain_slider(0.5).height(26.0).into());
         let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
         assert!(matches!(
             driver.send(arrow_up(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.501).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.501).abs() < f64::EPSILON
         ));
         let modifiers = keyboard::Modifiers::CTRL | keyboard::Modifiers::SHIFT;
         let _ = driver.send(Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)), cursor);
@@ -1065,7 +947,7 @@ mod tests {
         });
         assert!(matches!(
             driver.send(wheel.clone(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.5011).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.5011).abs() < f64::EPSILON
         ));
         assert!(
             driver
@@ -1077,11 +959,11 @@ mod tests {
         );
         assert!(matches!(
             driver.send(wheel, cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.502).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.502).abs() < f64::EPSILON
         ));
         assert!(matches!(
             driver.send(arrow_up(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, value)] if (*value - 0.503).abs() < f64::EPSILON
+            [ControlMessage::Change(GAIN, value)] if (*value - 0.503).abs() < f64::EPSILON
         ));
     }
 
@@ -1091,7 +973,7 @@ mod tests {
         let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
         assert!(matches!(
             driver.send(arrow_up(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, _)]
+            [Message::Control(ControlMessage::Change(GAIN, _))]
         ));
         let modifiers = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL));
         let _ = driver.send(modifiers.clone(), cursor);
@@ -1100,7 +982,7 @@ mod tests {
         });
         assert!(matches!(
             driver.send(wheel.clone(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, _)]
+            [Message::Control(ControlMessage::Change(GAIN, _))]
         ));
         driver.rebuild(modal_view(true));
         assert!(
@@ -1140,7 +1022,7 @@ mod tests {
                 !driver
                     .send(event, cursor)
                     .iter()
-                    .any(|message| matches!(message, Message::Change(..)))
+                    .any(|message| matches!(message, Message::Control(ControlMessage::Change(..))))
             );
         }
         assert!(matches!(
@@ -1155,7 +1037,7 @@ mod tests {
             driver
                 .send(arrow_up(), mouse::Cursor::Available(Point::new(260.0, 53.0)))
                 .as_slice(),
-            [Message::Contrast(_)]
+            [Message::Contrast(value)] if (*value - 0.5).abs() > 0.0
         ));
         let _ = driver.send(
             Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::NONE)),
@@ -1168,7 +1050,7 @@ mod tests {
         driver.rebuild(modal_view(false));
         assert!(matches!(
             driver.send(arrow_up(), cursor).as_slice(),
-            [Message::Change(GAIN_PARAMETER, _)]
+            [Message::Control(ControlMessage::Change(GAIN, _))]
         ));
     }
 

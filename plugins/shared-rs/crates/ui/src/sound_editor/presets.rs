@@ -1,14 +1,10 @@
-//! Retained preset callout and detached worker completions, independent of the audio callback.
+//! Preset callout state and its file worker, independent of the audio callback.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 
-use plugin_shared_framework::SoundSnapshot;
-use plugin_shared_framework::{PresetLibrary, UserPreset};
-
-#[cfg(test)]
-#[path = "preset_editor_tests.rs"]
-mod tests;
+use plugin_shared_framework::{EditorBinding, EditorShutdown, PresetLibrary, SoundSchema, SoundSnapshot, UserPreset};
 
 /// One filesystem completion carries the editor and sound selection identities checked before applying it.
 pub(super) struct Completion {
@@ -33,33 +29,54 @@ pub(super) struct Request {
     pub(super) identity: Option<String>,
 }
 
-/// UI-owned transient library bindings never enter saved projects.
-#[derive(Default)]
-pub(super) struct PresetEditor {
-    pub(super) shown: bool,
-    pub(super) name: String,
-    pub(super) path: String,
-    pub(super) entries: Vec<UserPreset>,
+/// State of the preset callout and its file worker, which never enters saved projects.
+pub struct PresetEditor {
+    /// Schema that names the library and validates its sounds.
+    schema: &'static SoundSchema,
+    /// Whether the callout is open.
+    pub shown: bool,
+    /// Name for the next save or rename.
+    pub name: String,
+    /// Path for the next import or export.
+    pub path: String,
+    /// Presets of the latest listing.
+    pub entries: Vec<UserPreset>,
+    /// Library preset selected in each comparison slot.
     pub(super) bound: [Option<UserPreset>; 2],
-    pub(super) error: Option<String>,
-    pub(super) confirmation: Option<Action>,
-    binding: Option<std::rc::Rc<dyn crate::params::EditorBinding>>,
+    /// Explanation of the latest failure.
+    pub error: Option<String>,
+    /// File operation that waits for a confirmation.
+    pub confirmation: Option<Action>,
+    /// Host adapter whose close boundary ends the file work.
+    binding: Rc<dyn EditorBinding>,
+    /// Identity of the current project and selection, which completions must still match.
     pub(super) epoch: u64,
-    receiver: Option<Receiver<Completion>>,
-    worker: crate::params::EditorShutdown,
+    /// Completion channel of the running operation.
+    pub(super) receiver: Option<Receiver<Completion>>,
+    /// Ownership of the worker thread, shared with the binding.
+    pub(super) worker: EditorShutdown,
 }
 
-/// Explicit local actions never run from a host state callback or audio processing.
+/// Preset file operations of the callout. None runs from a host state callback or audio processing.
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
+    /// Lists the library.
     Refresh,
+    /// Reads the selected preset again and recalls it.
     Load,
+    /// Stores the sound in the selected preset.
     Save,
+    /// Stores the sound in a new preset.
     SaveAs,
+    /// Renames the selected preset.
     Rename,
+    /// Deletes the selected preset.
     Delete,
+    /// Copies a preset file into the library.
     Import,
+    /// Copies the selected preset to a file.
     Export,
+    /// Finds the slot's preset in the library again after a project recall.
     Reconnect,
 }
 
@@ -83,16 +100,28 @@ impl Drop for PresetEditor {
 }
 
 impl PresetEditor {
-    /// Attaches independent worker retirement to the native view's close boundary.
-    pub(super) fn with_binding(binding: std::rc::Rc<dyn crate::params::EditorBinding>) -> Self {
-        let mut editor = Self::default();
-        binding.register_shutdown(editor.shutdown());
-        editor.binding = Some(binding);
+    /// Starts closed and idle, and registers the worker with the binding's close boundary.
+    pub(super) fn new(schema: &'static SoundSchema, binding: Rc<dyn EditorBinding>) -> Self {
+        let editor = Self {
+            schema,
+            shown: false,
+            name: String::new(),
+            path: String::new(),
+            entries: Vec::new(),
+            bound: [None, None],
+            error: None,
+            confirmation: None,
+            binding,
+            epoch: 0,
+            receiver: None,
+            worker: EditorShutdown::default(),
+        };
+        editor.binding.register_shutdown(editor.shutdown());
         editor
     }
 
     /// Gives native removal independent join ownership even if Iced retains or is polling the program state.
-    pub(super) fn shutdown(&self) -> crate::params::EditorShutdown {
+    pub(super) fn shutdown(&self) -> EditorShutdown {
         self.worker.clone()
     }
 
@@ -104,7 +133,8 @@ impl PresetEditor {
     }
 
     /// Reports one in-flight operation without blocking the editor's event loop.
-    pub(super) const fn busy(&self) -> bool {
+    #[must_use]
+    pub const fn busy(&self) -> bool {
         self.receiver.is_some()
     }
 
@@ -127,7 +157,7 @@ impl PresetEditor {
 
     /// Runs filesystem work with detached values. Completion publication is checked by the editor owner.
     pub(super) fn start(&mut self, action: Action, request: Request) {
-        if self.busy() || self.worker.is_closed() || self.binding.as_ref().is_some_and(|binding| !binding.is_open()) {
+        if self.busy() || self.worker.is_closed() || !self.binding.is_open() {
             return;
         }
         let Request {
@@ -138,6 +168,7 @@ impl PresetEditor {
             identity,
         } = request;
         let epoch = self.epoch;
+        let schema = self.schema;
         let name = self.name.clone();
         let path = PathBuf::from(&self.path);
         let selection = self.bound.get(slot).cloned().flatten();
@@ -145,8 +176,8 @@ impl PresetEditor {
         let worker = self.worker.spawn(move || {
             let result = (|| -> Result<Outcome, String> {
                 let library = PresetLibrary::new(
-                    &crate::params::SOUND_SCHEMA,
-                    PresetLibrary::default_path(&crate::params::SOUND_SCHEMA).map_err(|error| error.to_string())?,
+                    schema,
+                    PresetLibrary::default_path(schema).map_err(|error| error.to_string())?,
                 );
                 let selected = || {
                     selection
