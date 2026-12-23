@@ -30,7 +30,10 @@ constexpr int PLUGIN_SCAN_THREAD_COUNT {1};
 
 /// Registers the plugin formats, installs the out-of-process scanner,
 /// and restores the known-plugins list from its file.
-PluginLibrary::PluginLibrary(juce::ApplicationProperties& applicationProperties) : appProperties(applicationProperties)
+/// Libraries with the same scan lock name do not scan at the same time.
+PluginLibrary::PluginLibrary(juce::ApplicationProperties& applicationProperties, const juce::String& scanLockName) :
+    pluginScanLock(scanLockName),
+    appProperties(applicationProperties)
 {
     addPluginFormats(formatManager);
     knownPluginList.addChangeListener(this);

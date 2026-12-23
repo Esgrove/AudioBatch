@@ -72,13 +72,11 @@ public:
     CallbackAccess(CallbackAccess&&) = delete;
     CallbackAccess& operator=(CallbackAccess&&) = delete;
 
-#ifdef AUDIOBATCH_TESTING
     /// Observes admission closure for deterministic tests. Never grants access to protected data.
     [[nodiscard]] bool isControlPendingForTesting() const noexcept
     {
         return (state.load(std::memory_order_acquire) & CLOSED) != 0;
     }
-#endif
 
 private:
     friend class CallbackAccessGuard;

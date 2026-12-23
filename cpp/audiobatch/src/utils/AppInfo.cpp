@@ -228,6 +228,12 @@ juce::String aboutMessage(const juce::String& appName)
     );
 }
 
+/// Returns the version with the build number, which counts the commits.
+juce::String versionNumber()
+{
+    return version::VERSION_NUMBER;
+}
+
 /// Returns the line printed by the --version flag of both executables:
 /// the application name, the build version string from CMake, and the JUCE version.
 juce::String versionLine(const juce::String& appName)

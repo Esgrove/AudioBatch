@@ -3,6 +3,7 @@
 
 #include "GuiDriver.h"
 
+#include "MessagePump.h"
 #include "utils/StringFormat.h"
 #include <fmt/base.h>
 
@@ -260,7 +261,7 @@ bool GuiDriver::dispatchUntil(const std::function<bool()>& complete, const std::
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!complete() && std::chrono::steady_clock::now() < deadline) {
-        juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
+        dispatchMessagesFor(std::chrono::milliseconds(5));
     }
     return complete();
 }

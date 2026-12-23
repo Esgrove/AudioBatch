@@ -17,6 +17,7 @@
 #include "gui/GuiLayout.h"
 #include "gui/MainWindow.h"
 #include "GuiDriver.h"
+#include "MessagePump.h"
 #include "normalization/AudioNormalization.h"
 #include "plugins/PluginScanner.h"
 #include "utils/AppInfo.h"
@@ -104,7 +105,7 @@ bool dispatchUntil(const std::function<bool()>& complete)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!complete() && std::chrono::steady_clock::now() < deadline) {
-        juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
+        tests::dispatchMessagesFor(std::chrono::milliseconds(5));
     }
     return complete();
 }

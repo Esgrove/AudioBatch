@@ -453,8 +453,98 @@ juce_add_console_app(
     VERSION ${APP_BUILD_VERSION}
 )
 
-juce_generate_juce_header(AudioBatch)
-juce_generate_juce_header(AudioBatchCli)
+# The one JUCE configuration of every executable.
+# Different definitions would give the same JUCE classes different layouts in the library and in its users,
+# which breaks the one-definition rule without a compiler error, so no target adds its own.
+set(AUDIOBATCH_JUCE_DEFINITIONS
+    DONT_SET_USING_JUCE_NAMESPACE=1
+    JUCE_ASIO=1
+    JUCE_DIRECTSOUND=0
+    # Debug builds would otherwise print the JUCE version on startup,
+    # which pollutes the --version output.
+    JUCE_DISABLE_JUCE_VERSION_PRINTING=1
+    JUCE_PLUGINHOST_AU=1
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_USE_CURL=0
+    JUCE_USE_FLAC=1
+    JUCE_USE_LAME_AUDIO_FORMAT=1
+    JUCE_USE_MP3AUDIOFORMAT=1
+    JUCE_USE_OGGVORBIS=1
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_WASAPI=0
+    JUCE_WEB_BROWSER=0
+    JUCE_WIN_PER_MONITOR_DPI_AWARE=1
+)
+
+set(AUDIOBATCH_JUCE_MODULES
+    juce_audio_basics
+    juce_audio_devices
+    juce_audio_formats
+    juce_audio_processors
+    juce_audio_utils
+    juce_core
+    juce_data_structures
+    juce_dsp
+    juce_events
+    juce_graphics
+    juce_gui_basics
+    juce_gui_extra
+)
+
+# Replaces the header that JUCE generates for each target.
+# That one contains the version with the commit count, so every commit would recompile every source.
+list(
+    TRANSFORM
+    AUDIOBATCH_JUCE_MODULES
+    REPLACE
+    "(.+)"
+    "#include <\\1/\\1.h>"
+    OUTPUT_VARIABLE
+    juce_includes
+)
+list(JOIN juce_includes "\n" juce_includes)
+file(
+    CONFIGURE
+    OUTPUT
+    "${AUDIOBATCH_GENERATED_DIR}/JuceHeader.h"
+    CONTENT
+    "#pragma once\n\n${juce_includes}\n"
+    @ONLY
+)
+
+# JUCE modules are interface libraries that compile again in every target that links them.
+# This library compiles them once and passes on everything except their sources.
+# Targets link it instead of the modules, which audiobatch_check_shared_juce verifies.
+list(
+    TRANSFORM
+    AUDIOBATCH_JUCE_MODULES
+    PREPEND
+    "juce::"
+    OUTPUT_VARIABLE
+    juce_module_targets
+)
+add_library(AudioBatchJuce STATIC)
+target_compile_definitions(
+    AudioBatchJuce
+    PUBLIC ${AUDIOBATCH_JUCE_DEFINITIONS}
+    INTERFACE $<TARGET_PROPERTY:AudioBatchJuce,COMPILE_DEFINITIONS>
+)
+target_include_directories(
+    AudioBatchJuce INTERFACE "${AUDIOBATCH_GENERATED_DIR}" $<TARGET_PROPERTY:AudioBatchJuce,INCLUDE_DIRECTORIES>
+)
+target_link_libraries(
+    AudioBatchJuce
+    PRIVATE ${juce_module_targets}
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
+)
+if(APPLE)
+    # The Audio Unit hosting code needs these frameworks.
+    target_link_libraries(
+        AudioBatchJuce PUBLIC "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>" "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
+    )
+endif()
+set_target_properties(AudioBatchJuce PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
 
 # Sources shared by the GUI, the CLI and the tests.
 # Paths stay relative to the source directory,
@@ -557,7 +647,7 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/plugins/PluginRunChains.h"
 )
 
-# CLI front end sources, also linked into the tests.
+# CLI front end sources, also used by the tests and the fuzzers.
 # cmake-format: off
 set(AUDIOBATCH_CLI_SOURCES
     "src/cli/AudioAnalysisCli.cpp"
@@ -631,6 +721,8 @@ set(AUDIOBATCH_GUI_SOURCES
     "src/gui/LiveChainWindows.cpp"
     "src/gui/LiveSlot.cpp"
     "src/gui/LiveSlot.h"
+    "src/gui/MainWindow.cpp"
+    "src/gui/MainWindow.h"
     "src/gui/PreviewArtifactDecoder.cpp"
     "src/gui/PreviewArtifactDecoder.h"
     "src/gui/PreviewController.cpp"
@@ -649,62 +741,36 @@ set(AUDIOBATCH_GUI_SOURCES
     "src/serato/SeratoWaveformColouring.h"
 )
 
-target_sources(
-    AudioBatch
-    PRIVATE
-        ${AUDIOBATCH_CORE_SOURCES}
-        ${AUDIOBATCH_GUI_SOURCES}
-        "src/gui/Main.cpp"
-        "src/gui/MainWindow.cpp"
-        "src/gui/MainWindow.h"
-)
-
-target_sources(AudioBatchCli PRIVATE ${AUDIOBATCH_CORE_SOURCES} ${AUDIOBATCH_CLI_SOURCES} "src/cli/CliMain.cpp")
-
 # Project includes are written relative to src, for example "analysis/AudioAnalysis.h".
 # The generated directory mirrors that layout for "utils/version.h".
-target_include_directories(AudioBatch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
-target_include_directories(AudioBatchCli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
+add_library(AudioBatchCore STATIC ${AUDIOBATCH_CORE_SOURCES})
+target_include_directories(AudioBatchCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(
+    AudioBatchCore
+    PUBLIC
+        AudioBatchJuce
+        ${AUDIOBATCH_SQLITE_TARGET}
+        ebur128
+        fmt::fmt
+        tag
+)
+set_target_properties(AudioBatchCore PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
 
-target_compile_definitions(
-    AudioBatch
-    PRIVATE
-        DONT_SET_USING_JUCE_NAMESPACE=1
-        JUCE_ASIO=1
-        JUCE_DIRECTSOUND=0
-        # Debug builds would otherwise print the JUCE version on startup,
-        # which pollutes the --version output.
-        JUCE_DISABLE_JUCE_VERSION_PRINTING=1
-        JUCE_USE_LAME_AUDIO_FORMAT=1
-        JUCE_USE_MP3AUDIOFORMAT=1
-        JUCE_PLUGINHOST_VST3=1
-        JUCE_PLUGINHOST_AU=1
-        JUCE_STRICT_REFCOUNTEDPOINTER=1
-        JUCE_USE_CURL=0
-        JUCE_USE_FLAC=1
-        JUCE_USE_OGGVORBIS=1
-        JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-        JUCE_WASAPI=0
-        JUCE_WEB_BROWSER=0
-        JUCE_WIN_PER_MONITOR_DPI_AWARE=1
+add_library(AudioBatchCliFrontEnd STATIC ${AUDIOBATCH_CLI_SOURCES})
+target_link_libraries(AudioBatchCliFrontEnd PUBLIC AudioBatchCore)
+set_target_properties(AudioBatchCliFrontEnd PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
+
+juce_add_binary_data(
+    Assets
+    NAMESPACE BinaryData
+    SOURCES "${AUDIOBATCH_ASSETS_DIR}/RobotoMono-Regular.ttf" "${AUDIOBATCH_ASSETS_DIR}/Roboto-Regular.ttf"
 )
 
-# Compile definitions shared by the console executables, the CLI and the tests.
-set(AUDIOBATCH_CONSOLE_DEFINITIONS
-    DONT_SET_USING_JUCE_NAMESPACE=1
-    JUCE_DISABLE_JUCE_VERSION_PRINTING=1
-    JUCE_PLUGINHOST_AU=1
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_USE_CURL=0
-    JUCE_USE_FLAC=1
-    JUCE_USE_LAME_AUDIO_FORMAT=1
-    JUCE_USE_MP3AUDIOFORMAT=1
-    JUCE_USE_OGGVORBIS=1
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-    JUCE_WEB_BROWSER=0
-)
+target_sources(AudioBatch PRIVATE ${AUDIOBATCH_GUI_SOURCES} "src/gui/Main.cpp")
+target_link_libraries(AudioBatch PRIVATE Assets AudioBatchCore)
 
-target_compile_definitions(AudioBatchCli PRIVATE ${AUDIOBATCH_CONSOLE_DEFINITIONS})
+target_sources(AudioBatchCli PRIVATE "src/cli/CliMain.cpp")
+target_link_libraries(AudioBatchCli PRIVATE AudioBatchCliFrontEnd)
 
 set_target_properties(
     AudioBatch
@@ -903,6 +969,13 @@ if(BUILD_TESTING)
         set_property(TARGET rapidcheck PROPERTY MSVC_RUNTIME_CHECKS "")
     endif()
 
+    # The GUI with its test hooks, which only the test executables link.
+    # They get the definition from here, because it changes the declarations in the headers too.
+    add_library(AudioBatchTestedGui STATIC ${AUDIOBATCH_GUI_SOURCES})
+    target_compile_definitions(AudioBatchTestedGui PUBLIC AUDIOBATCH_TESTING=1)
+    target_link_libraries(AudioBatchTestedGui PUBLIC Assets AudioBatchCore)
+    set_target_properties(AudioBatchTestedGui PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
+
     # The VST3 test plugin shared with the Rust tests, which sets AUDIOBATCH_TEST_PLUGIN_BUNDLE to its bundle path.
     add_subdirectory(../test-plugin test-plugin)
 
@@ -911,66 +984,10 @@ if(BUILD_TESTING)
         PRODUCT_NAME "AudioBatchTests"
         VERSION ${APP_BUILD_VERSION}
     )
-    juce_generate_juce_header(AudioBatchTests)
 
     target_sources(
         AudioBatchTests
         PRIVATE
-            ${AUDIOBATCH_CORE_SOURCES}
-            ${AUDIOBATCH_CLI_SOURCES}
-            "src/gui/ArtworkLoader.cpp"
-            "src/gui/ArtworkLoader.h"
-            "src/gui/AudioPreviewPlayer.cpp"
-            "src/gui/AudioPreviewPlayer.h"
-            "src/gui/AudioBatchComponentState.h"
-            "src/gui/BackgroundWorkController.cpp"
-            "src/gui/BackgroundWorkController.h"
-            "src/gui/components/AudioInfoPanel.cpp"
-            "src/gui/components/AudioInfoPanel.h"
-            "src/gui/components/AudioSettingsComponent.cpp"
-            "src/gui/components/AudioSettingsComponent.h"
-            "src/gui/components/PluginChainEditor.cpp"
-            "src/gui/components/PluginChainEditor.h"
-            "src/gui/components/PluginChainSlotRow.cpp"
-            "src/gui/components/PluginChainSlotRow.h"
-            "src/gui/SecondarySortTableHeader.cpp"
-            "src/gui/SecondarySortTableHeader.h"
-            "src/gui/components/CustomLookAndFeel.cpp"
-            "src/gui/components/CustomLookAndFeel.h"
-            "src/gui/components/StatusBar.cpp"
-            "src/gui/components/StatusBar.h"
-            "src/gui/components/ThumbnailComponent.cpp"
-            "src/gui/components/ThumbnailComponentSpectrogram.cpp"
-            "src/gui/components/ThumbnailComponentOverloads.cpp"
-            "src/gui/components/PreviewPlotGeometry.h"
-            "src/gui/components/ThumbnailComponent.h"
-            "src/gui/FileActivity.cpp"
-            "src/gui/FileActivity.h"
-            "src/gui/FileActivityTracker.cpp"
-            "src/gui/FileActivityTracker.h"
-            "src/gui/LiveChain.cpp"
-            "src/gui/LiveChain.h"
-            "src/gui/LiveChainPreview.cpp"
-            "src/gui/LiveChainPresets.cpp"
-            "src/gui/LiveChainWindows.cpp"
-            "src/gui/LiveSlot.cpp"
-            "src/gui/LiveSlot.h"
-            "src/gui/PreviewArtifactDecoder.cpp"
-            "src/gui/PreviewArtifactDecoder.h"
-            "src/gui/PreviewController.cpp"
-            "src/gui/PreviewController.h"
-            "src/gui/PreviewEnrichmentScheduler.cpp"
-            "src/gui/PreviewEnrichmentScheduler.h"
-            "src/gui/ResultsModel.cpp"
-            "src/gui/ResultsModel.h"
-            "src/gui/ResultsSorting.cpp"
-            "src/gui/ResultsSorting.h"
-            "src/plugins/PluginPreviewSource.cpp"
-            "src/plugins/PluginPreviewSource.h"
-            "src/serato/SeratoPreviewLoader.cpp"
-            "src/serato/SeratoPreviewLoader.h"
-            "src/serato/SeratoWaveformColouring.cpp"
-            "src/serato/SeratoWaveformColouring.h"
             "tests/AnalysisCoordinatorTests.cpp"
             "tests/AnalysisPreviewTests.cpp"
             "tests/AnalysisTests.cpp"
@@ -1027,14 +1044,10 @@ if(BUILD_TESTING)
             "tests/UtilsTests.cpp"
     )
 
-    target_include_directories(AudioBatchTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
-    target_link_libraries(AudioBatchTests PRIVATE Assets)
+    target_link_libraries(AudioBatchTests PRIVATE AudioBatchCliFrontEnd AudioBatchTestedGui GTest::gtest rapidcheck)
     target_compile_definitions(
-        AudioBatchTests
-        PRIVATE
-            ${AUDIOBATCH_CONSOLE_DEFINITIONS} AUDIOBATCH_TESTING=1
-            AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
-            AUDIOBATCH_TEST_VST3_PATH="${AUDIOBATCH_TEST_PLUGIN_BUNDLE}"
+        AudioBatchTests PRIVATE AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
+                                AUDIOBATCH_TEST_VST3_PATH="${AUDIOBATCH_TEST_PLUGIN_BUNDLE}"
     )
     if(WIN32)
         # windows.h defines min and max macros that break std::min and std::max in the tests.
@@ -1043,36 +1056,6 @@ if(BUILD_TESTING)
     endif()
     add_dependencies(AudioBatchTests AudioBatchTestPlugin_VST3)
     set_target_properties(AudioBatchTests PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
-
-    if(APPLE)
-        target_link_libraries(
-            AudioBatchTests PRIVATE "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>" "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
-        )
-    endif()
-
-    # cmake-format: off
-    target_link_libraries(
-        AudioBatchTests
-        PRIVATE
-            GTest::gtest
-            rapidcheck
-            ${AUDIOBATCH_SQLITE_TARGET}
-            ebur128
-            fmt::fmt
-            tag
-            juce::juce_audio_basics
-            juce::juce_audio_formats
-            juce::juce_audio_processors
-            juce::juce_dsp
-            juce::juce_audio_utils
-            juce::juce_core
-            juce::juce_data_structures
-            juce::juce_events
-        PUBLIC
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags
-    )
-    # cmake-format: on
 
     # Added before the discovery step below, so the runtime is in place when discovery runs the executable.
     if(AUDIOBATCH_ASAN_RUNTIME)
@@ -1101,46 +1084,20 @@ if(BUILD_TESTING)
         PRODUCT_NAME "AudioBatchIntegrationTests"
         VERSION ${APP_BUILD_VERSION}
     )
-    juce_generate_juce_header(AudioBatchIntegrationTests)
     target_sources(
         AudioBatchIntegrationTests
         PRIVATE
-            ${AUDIOBATCH_CORE_SOURCES}
-            ${AUDIOBATCH_GUI_SOURCES}
-            "src/gui/MainWindow.cpp"
             "tests/GuiDriver.cpp"
             "tests/IntegrationMain.cpp"
-    )
-    target_include_directories(
-        AudioBatchIntegrationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
+            "tests/MessagePump.h"
+            $<$<PLATFORM_ID:Darwin>:tests/MessagePump.mm>
+            $<$<PLATFORM_ID:Windows>:tests/MessagePump.cpp>
     )
     target_compile_definitions(
-        AudioBatchIntegrationTests
-        PRIVATE ${AUDIOBATCH_CONSOLE_DEFINITIONS} AUDIOBATCH_TESTING=1 JUCE_MODAL_LOOPS_PERMITTED=1
-                AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
+        AudioBatchIntegrationTests PRIVATE AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
     )
+    target_link_libraries(AudioBatchIntegrationTests PRIVATE AudioBatchTestedGui GTest::gtest)
     set_target_properties(AudioBatchIntegrationTests PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
-    target_link_libraries(
-        AudioBatchIntegrationTests
-        PRIVATE
-            Assets
-            GTest::gtest
-            ${AUDIOBATCH_SQLITE_TARGET}
-            ebur128
-            fmt::fmt
-            tag
-            juce::juce_audio_utils
-            juce::juce_audio_processors
-            juce::juce_dsp
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags
-    )
-    if(APPLE)
-        target_link_libraries(
-            AudioBatchIntegrationTests PRIVATE "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>"
-                                               "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
-        )
-    endif()
     if(AUDIOBATCH_ASAN_RUNTIME)
         add_custom_command(
             TARGET AudioBatchIntegrationTests
@@ -1166,45 +1123,19 @@ if(BUILD_TESTING)
             "${CMAKE_BINARY_DIR}/integration-artifacts/cli"
     )
     set_tests_properties(AudioBatchCliIntegration PROPERTIES LABELS integration TIMEOUT 240)
-    audiobatch_set_source_warnings(AudioBatchTests AudioBatchIntegrationTests)
+    audiobatch_set_source_warnings(AudioBatchTestedGui AudioBatchTests AudioBatchIntegrationTests)
 
     if(AUDIOBATCH_SANITIZE STREQUAL "realtime")
-        # Reuse the production preview dependencies, not the unit runner or its unrelated suites.
-        get_target_property(realtime_sources AudioBatchTests SOURCES)
-        list(FILTER realtime_sources INCLUDE REGEX "^src/")
-        list(FILTER realtime_sources EXCLUDE REGEX "^src/cli/")
+        # Links the preview code of the tests, not the unit runner or its unrelated suites.
         juce_add_console_app(AudioBatchRealtimeTests PRODUCT_NAME "AudioBatchRealtimeTests")
-        juce_generate_juce_header(AudioBatchRealtimeTests)
         target_sources(
-            AudioBatchRealtimeTests PRIVATE ${realtime_sources} "tests/TestHelpers.cpp" "tests/TestPlugin.cpp"
-                                            "tests/RealtimeTests.cpp"
-        )
-        target_include_directories(
-            AudioBatchRealtimeTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}"
+            AudioBatchRealtimeTests PRIVATE "tests/TestHelpers.cpp" "tests/TestPlugin.cpp" "tests/RealtimeTests.cpp"
         )
         target_compile_definitions(
-            AudioBatchRealtimeTests
-            PRIVATE
-                ${AUDIOBATCH_CONSOLE_DEFINITIONS} AUDIOBATCH_TESTING=1
-                AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
-                AUDIOBATCH_TEST_VST3_PATH="${AUDIOBATCH_TEST_PLUGIN_BUNDLE}"
+            AudioBatchRealtimeTests PRIVATE AUDIOBATCH_TEST_FIXTURES_DIR="${AUDIOBATCH_FIXTURES_DIR}"
+                                            AUDIOBATCH_TEST_VST3_PATH="${AUDIOBATCH_TEST_PLUGIN_BUNDLE}"
         )
-        target_link_libraries(
-            AudioBatchRealtimeTests
-            PRIVATE
-                Assets
-                ${AUDIOBATCH_SQLITE_TARGET}
-                ebur128
-                fmt::fmt
-                tag
-                juce::juce_audio_utils
-                juce::juce_audio_processors
-                juce::juce_dsp
-                juce::juce_recommended_config_flags
-                juce::juce_recommended_warning_flags
-                "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>"
-                "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
-        )
+        target_link_libraries(AudioBatchRealtimeTests PRIVATE AudioBatchTestedGui)
         add_dependencies(AudioBatchRealtimeTests AudioBatchTestPlugin_VST3)
         set_target_properties(AudioBatchRealtimeTests PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
         audiobatch_set_source_warnings(AudioBatchRealtimeTests)
@@ -1368,44 +1299,18 @@ if(AUDIOBATCH_FUZZ)
     enable_testing()
     set(AUDIOBATCH_FUZZERS SeratoTagFuzzer CliArgumentsFuzzer)
 
+    # The libraries need the coverage instrumentation that guides the fuzzer, but not its main function.
+    foreach(library IN ITEMS AudioBatchJuce AudioBatchCore AudioBatchCliFrontEnd)
+        target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link)
+    endforeach()
+
     foreach(fuzzer IN LISTS AUDIOBATCH_FUZZERS)
         juce_add_console_app(${fuzzer} PRODUCT_NAME ${fuzzer})
-        juce_generate_juce_header(${fuzzer})
-        target_sources(
-            ${fuzzer} PRIVATE ${AUDIOBATCH_CORE_SOURCES} ${AUDIOBATCH_CLI_SOURCES} "tests/fuzz/${fuzzer}.cpp"
-        )
-        target_include_directories(${fuzzer} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${AUDIOBATCH_GENERATED_DIR}")
-        target_compile_definitions(${fuzzer} PRIVATE ${AUDIOBATCH_CONSOLE_DEFINITIONS})
+        target_sources(${fuzzer} PRIVATE "tests/fuzz/${fuzzer}.cpp")
         target_compile_options(${fuzzer} PRIVATE -fsanitize=fuzzer)
         target_link_options(${fuzzer} PRIVATE -fsanitize=fuzzer)
+        target_link_libraries(${fuzzer} PRIVATE AudioBatchCliFrontEnd)
         set_target_properties(${fuzzer} PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
-
-        if(APPLE)
-            target_link_libraries(
-                ${fuzzer} PRIVATE "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>" "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
-            )
-        endif()
-
-        # cmake-format: off
-        target_link_libraries(
-            ${fuzzer}
-            PRIVATE
-                ${AUDIOBATCH_SQLITE_TARGET}
-                ebur128
-                fmt::fmt
-                tag
-                juce::juce_audio_basics
-                juce::juce_audio_formats
-                juce::juce_audio_processors
-                juce::juce_dsp
-                juce::juce_core
-                juce::juce_data_structures
-                juce::juce_events
-            PUBLIC
-                juce::juce_recommended_config_flags
-                juce::juce_recommended_warning_flags
-        )
-        # cmake-format: on
 
         add_test(
             NAME ${fuzzer}Corpus COMMAND ${fuzzer} -runs=0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/${fuzzer}"
@@ -1415,10 +1320,18 @@ if(AUDIOBATCH_FUZZ)
     audiobatch_set_source_warnings(${AUDIOBATCH_FUZZERS})
 endif()
 
-audiobatch_set_source_warnings(AudioBatch AudioBatchCli)
+audiobatch_set_source_warnings(AudioBatchCore AudioBatchCliFrontEnd AudioBatch AudioBatchCli)
 
 # Mirror the src subdirectories as folders in the Visual Studio and Xcode projects.
-foreach(target IN ITEMS AudioBatch AudioBatchCli AudioBatchTests AudioBatchIntegrationTests)
+foreach(
+    target IN
+    ITEMS
+        AudioBatchCore
+        AudioBatchCliFrontEnd
+        AudioBatchTestedGui
+        AudioBatch
+        AudioBatchCli
+)
     if(TARGET ${target})
         get_target_property(target_sources ${target} SOURCES)
         list(FILTER target_sources INCLUDE REGEX "^src/")
@@ -1426,68 +1339,30 @@ foreach(target IN ITEMS AudioBatch AudioBatchCli AudioBatchTests AudioBatchInteg
     endif()
 endforeach()
 
-juce_add_binary_data(
-    Assets
-    NAMESPACE BinaryData
-    SOURCES "${AUDIOBATCH_ASSETS_DIR}/RobotoMono-Regular.ttf" "${AUDIOBATCH_ASSETS_DIR}/Roboto-Regular.ttf"
-)
-
-# The Audio Unit hosting code needs these frameworks for the plugin listing.
-# The GUI gets CoreAudioKit through juce_audio_utils instead.
-if(APPLE)
-    target_link_libraries(
-        AudioBatchCli PRIVATE "$<LINK_LIBRARY:FRAMEWORK,AudioUnit>" "$<LINK_LIBRARY:FRAMEWORK,CoreAudioKit>"
+# Stops the configuration when a target compiles JUCE modules itself or changes the shared JUCE configuration.
+function(audiobatch_check_shared_juce)
+    get_property(
+        targets
+        DIRECTORY
+        PROPERTY BUILDSYSTEM_TARGETS
     )
-endif()
+    list(REMOVE_ITEM targets AudioBatchJuce)
+    foreach(target IN LISTS targets)
+        get_target_property(libraries ${target} LINK_LIBRARIES)
+        get_target_property(definitions ${target} COMPILE_DEFINITIONS)
+        list(FILTER libraries INCLUDE REGEX "^juce::")
+        list(FILTER definitions INCLUDE REGEX "^JUCE_")
+        list(REMOVE_ITEM definitions JUCE_STANDALONE_APPLICATION=1)
+        if(libraries OR definitions)
+            message(
+                FATAL_ERROR "${target} must use the JUCE configuration of AudioBatchJuce, "
+                            "without its own modules or definitions: ${libraries} ${definitions}"
+            )
+        endif()
+    endforeach()
+endfunction()
 
-# Keep one library per line, which cmake-format would otherwise join.
-# cmake-format: off
-target_link_libraries(
-    AudioBatch
-    PRIVATE
-        Assets
-        ${AUDIOBATCH_SQLITE_TARGET}
-        ebur128
-        fmt::fmt
-        tag
-        juce::juce_audio_basics
-        juce::juce_audio_devices
-        juce::juce_audio_formats
-        juce::juce_audio_processors
-        juce::juce_audio_utils
-        juce::juce_core
-        juce::juce_data_structures
-        juce::juce_dsp
-        juce::juce_events
-        juce::juce_graphics
-        juce::juce_gui_basics
-        juce::juce_gui_extra
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-)
-# cmake-format: on
-
-# cmake-format: off
-target_link_libraries(
-    AudioBatchCli
-    PRIVATE
-        ${AUDIOBATCH_SQLITE_TARGET}
-        ebur128
-        fmt::fmt
-        tag
-        juce::juce_audio_basics
-        juce::juce_audio_formats
-        juce::juce_audio_processors
-        juce::juce_dsp
-        juce::juce_core
-        juce::juce_data_structures
-        juce::juce_events
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-)
-# cmake-format: on
+audiobatch_check_shared_juce()
 
 # Signing must be registered last, after JUCE's bundle resources and Icon Composer post-build steps.
 include("${CPP_ROOT}/cmake/MacSigning.cmake")

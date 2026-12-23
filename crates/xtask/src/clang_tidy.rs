@@ -19,13 +19,8 @@ use crate::session::Session;
 use crate::tools;
 
 /// Generated headers of the application, which are enough for linting without compiling anything.
-const APP_HEADERS: [&str; 5] = [
-    "audiobatch/AudioBatch_artefacts/JuceLibraryCode/JuceHeader.h",
-    "audiobatch/AudioBatchCli_artefacts/JuceLibraryCode/JuceHeader.h",
-    "audiobatch/AudioBatchTests_artefacts/JuceLibraryCode/JuceHeader.h",
-    "audiobatch/AudioBatchIntegrationTests_artefacts/JuceLibraryCode/JuceHeader.h",
-    "audiobatch/juce_binarydata_Assets/JuceLibraryCode/BinaryData.h",
-];
+/// The configuration step writes the other ones.
+const APP_HEADERS: [&str; 1] = ["audiobatch/juce_binarydata_Assets/JuceLibraryCode/BinaryData.h"];
 
 /// Generated headers of the plugins.
 const PLUGIN_HEADERS: [&str; 2] = [

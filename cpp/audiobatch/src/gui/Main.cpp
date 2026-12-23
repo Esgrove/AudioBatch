@@ -26,16 +26,16 @@ public:
     /// All real startup work happens in initialise, so the constructor has nothing to do.
     AudioBatchApplication() = default;
 
-    /// Reports the application name from the generated project info.
+    /// Reports the name that the window titles and the menus use.
     const juce::String getApplicationName() override
     {
-        return ProjectInfo::projectName;
+        return utils::APPLICATION_NAME;
     }
 
-    /// Reports the application version from the generated project info.
+    /// Reports the version with the build number.
     const juce::String getApplicationVersion() override
     {
-        return ProjectInfo::versionString;
+        return utils::versionNumber();
     }
 
     /// Restricts the app to a single running instance.

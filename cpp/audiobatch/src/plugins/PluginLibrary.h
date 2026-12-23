@@ -55,7 +55,10 @@ struct ProcessingRunSetup {
 class PluginLibrary : private juce::ChangeListener
 {
 public:
-    explicit PluginLibrary(juce::ApplicationProperties& applicationProperties);
+    explicit PluginLibrary(
+        juce::ApplicationProperties& applicationProperties,
+        const juce::String& scanLockName = PLUGIN_SCAN_LOCK_NAME
+    );
 
     ~PluginLibrary() override;
 

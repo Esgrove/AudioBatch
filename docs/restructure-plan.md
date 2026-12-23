@@ -525,6 +525,33 @@ and 600 of the plugins' 2029. The test variant and the plugin macros make the re
 - All unit tests, CLI contracts, and parity checks pass, and processed audio stays identical.
 - The `docs/performance.md` benchmarks show no runtime regression, since link-time optimization now crosses libraries.
 
+### Results
+
+Clean Release build of the C++ application, CLI, unit tests, and GUI tests on Windows with 32 logical cores,
+without ccache:
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Compile and link work | 4709 s | 2742 s |
+| Wall time | 238 s | 212 s |
+| Build directory | 7758 MB | 6138 MB |
+| Files that the CLI recompiles after a new commit | 52 | 3 |
+
+- The wall time falls less than the work, because link-time optimization of four large executables dominates it here.
+  Machines with fewer cores, such as the CI runners, gain more.
+- JUCE wrote the version with the commit count into the header that almost every source includes.
+  Every commit therefore recompiled everything and missed ccache, in CI too.
+  One generated header without a version replaces it.
+- The core has no test hooks any more, so it compiles once for all executables.
+  The GUI compiles twice, once as shipped and once with the hooks that its tests need.
+- The GUI tests dispatch native messages themselves instead of permitting modal loops in JUCE,
+  so they test the same JUCE build that ships. The macOS part of that needs its first CI run.
+- The configuration fails when a target links JUCE modules itself or adds JUCE definitions.
+- The plugins keep compiling their own JUCE modules.
+  `juce_gui_basics` and the processor modules read the name and formats of each plugin.
+  Sharing the others would save 4 to 10 percent of the plugins' compile work,
+  which does not justify keeping their host, plugin, and sanitizer configurations identical.
+
 ## Final verification
 
 1. Run `/audit-docs` over the changed documentation and fix the drift it finds.

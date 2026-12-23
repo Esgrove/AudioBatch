@@ -10,6 +10,9 @@
 
 namespace audiobatch::utils
 {
+/// Name of the application in its window titles and menus.
+constexpr auto APPLICATION_NAME {"AudioBatch"};
+
 [[nodiscard]] juce::File defaultAnalysisDatabaseFile();
 [[nodiscard]] juce::File defaultAnalysisDatabaseFile(const std::optional<juce::File>& dataRoot);
 juce::PropertiesFile::Options createApplicationSettingsOptions();
@@ -21,6 +24,7 @@ juce::String aboutMessage(const juce::String& appName);
     const juce::String& name,
     const std::optional<juce::File>& dataRoot
 );
+[[nodiscard]] juce::String versionNumber();
 juce::String versionLine(const juce::String& appName);
 juce::StringArray getPathArguments(const juce::String& commandLine);
 juce::StringArray systemInfo();

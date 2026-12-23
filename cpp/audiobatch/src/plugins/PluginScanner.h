@@ -28,7 +28,7 @@ constexpr auto PLUGIN_SCAN_LOCK_NAME {"AudioBatchPluginScan"};
 class PluginScanLock
 {
 public:
-    explicit PluginScanLock(const juce::String& lockName = PLUGIN_SCAN_LOCK_NAME);
+    explicit PluginScanLock(const juce::String& lockName);
 
     ~PluginScanLock();
 

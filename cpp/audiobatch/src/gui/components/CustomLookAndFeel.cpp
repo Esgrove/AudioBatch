@@ -5,6 +5,7 @@
 
 #include "gui/components/CustomLookAndFeel.h"
 
+#include "BinaryData.h"
 #include "gui/GuiLayout.h"
 
 #include <cmath>

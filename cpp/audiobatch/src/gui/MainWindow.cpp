@@ -241,7 +241,7 @@ void MainWindow::closeButtonPressed()
 juce::StringArray MainWindow::getMenuBarNames()
 {
 #if JUCE_MAC
-    return {juce::String(ProjectInfo::projectName), "File", "Plugins", "Options", "Help"};
+    return {juce::String(utils::APPLICATION_NAME), "File", "Plugins", "Options", "Help"};
 #else
     return {"File", "Plugins", "Options", "Help"};
 #endif
@@ -564,7 +564,7 @@ void MainWindow::getCommandInfo(const juce::CommandID commandID, juce::Applicati
             break;
         case CommandId::about:
             result.setInfo(
-                utils::format("About {}", juce::String(ProjectInfo::projectName)),
+                utils::format("About {}", juce::String(utils::APPLICATION_NAME)),
                 "Shows application information",
                 "Help",
                 0
@@ -720,7 +720,7 @@ bool MainWindow::perform(const InvocationInfo& info)
             getAudioBatch().togglePreviewSection();
             return true;
         case CommandId::about: {
-            const auto appName = juce::String(ProjectInfo::projectName);
+            const auto appName = juce::String(utils::APPLICATION_NAME);
             juce::AlertWindow::showAsync(
                 juce::MessageBoxOptions::makeOptionsOk(
                     juce::MessageBoxIconType::InfoIcon,

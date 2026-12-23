@@ -109,6 +109,7 @@ AudioBatchComponentConfig::AudioBatchComponentConfig()
     }
     cacheDatabaseFile = root.getChildFile("AudioBatch/analysis.db");
     settingsOptions = utils::createApplicationSettingsOptions(root);
+    pluginScanLockName += "-tests";
     disposeFile = utils::deleteFile;
     allowAudioHardware = false;
 #endif
@@ -310,7 +311,7 @@ AudioBatchComponent::AudioBatchComponent(AudioBatchComponentConfig config) :
     pluginAppProperties.setStorageParameters(
         configuration.settingsOptions ? *configuration.settingsOptions : utils::createApplicationSettingsOptions()
     );
-    pluginLibrary = std::make_unique<PluginLibrary>(pluginAppProperties);
+    pluginLibrary = std::make_unique<PluginLibrary>(pluginAppProperties, configuration.pluginScanLockName);
     liveChain = std::make_unique<LiveChain>(
         *pluginLibrary, pluginAppProperties, previewPlayer.getRenderingAccess(), previewPlayer.getDeviceManager()
     );
@@ -723,7 +724,7 @@ void AudioBatchComponent::updateProgressIndicators()
     /// Converts a fraction to the whole percent shown in the title.
     constexpr float percentPerUnit = 100.0f;
 
-    juce::String title = ProjectInfo::projectName;
+    juce::String title = utils::APPLICATION_NAME;
 
     if (fraction.has_value()) {
         title = utils::format("{} - {} {}%", title, activityName, static_cast<int>(*fraction * percentPerUnit));

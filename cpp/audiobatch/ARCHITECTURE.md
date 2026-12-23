@@ -39,20 +39,29 @@ flowchart TD
     analysis --> utils
 ```
 
-`CMakeLists.txt` decides which files each target builds, independently of the directories:
+`CMakeLists.txt` decides which files each target builds, independently of the directories.
+The executables link static libraries, so shared code compiles once per configuration:
 
-- `AUDIOBATCH_CORE_SOURCES` is the shared core: `analysis`, `metadata`, `normalization`, most of `utils`,
+- `AudioBatchJuce` compiles the JUCE modules with the one JUCE configuration of the project.
+  JUCE modules otherwise compile again in every target that links them.
+  It also provides the generated `JuceHeader.h`, which includes the modules and contains no version,
+  so a new commit does not recompile every source.
+- `AudioBatchCore` is the shared core: `analysis`, `metadata`, `normalization`, most of `utils`,
   plugin scanning and offline processing, including native presets and run chains,
   and the Serato tag parsing, overview, and tag cache.
+- `AudioBatchCliFrontEnd` is `cli` and `utils/ConsoleProgress`, for the CLI, the unit tests, and the fuzzers.
+- `AudioBatchTestedGui` is the GUI with the test hooks that `AUDIOBATCH_TESTING` enables, for the test executables.
+  The hooks change class declarations, so the shipped GUI compiles its sources separately.
 - `AudioBatch` is the GUI app, `AudioBatch.app` or `AudioBatchApp.exe`, made with `juce_add_gui_app`.
   The Windows build target produces `AudioBatch.exe`, which `cargo xtask build` copies as `AudioBatchApp.exe`.
   It adds `gui`, `gui/components`, `PluginPreviewSource`, `SeratoPreviewLoader`, and `SeratoWaveformColouring`,
-  and links the JUCE device, GUI, and DSP modules and the embedded fonts.
+  and links the core and the embedded fonts.
 - `AudioBatchCli` is the console app, made with `juce_add_console_app` with the output name `audiobatch`.
-  It adds `AUDIOBATCH_CLI_SOURCES`, which are `cli` and `utils/ConsoleProgress`, and the entry point `CliMain.cpp`.
-  It links `juce_audio_processors`, because it relaunches itself as the plugin scan worker for `list --rescan`.
-- `AudioBatchTests` links the core, the CLI sources, and the GUI files that have no window of their own,
-  such as `BackgroundWorkController`, `AudioPreviewPlayer`, `LiveChain`, and the plugin processing.
+  It adds the entry point `CliMain.cpp` to the CLI front end,
+  and relaunches itself as the plugin scan worker for `list --rescan`.
+- `AudioBatchTests` links the CLI front end and the tested GUI,
+  and covers the GUI files that have no window of their own,
+  such as `BackgroundWorkController`, `AudioPreviewPlayer`, and `LiveChain`.
 
 Both apps link SQLite, libebur128, TagLib, and {fmt}.
 The CLI runs the analysis through `AnalysisCoordinator::analyzeBlocking`,

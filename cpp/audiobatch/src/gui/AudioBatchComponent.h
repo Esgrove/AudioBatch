@@ -24,6 +24,7 @@
 #include "gui/ResultsSorting.h"
 #include "plugins/PluginLibrary.h"
 #include "plugins/PluginProcessing.h"
+#include "plugins/PluginScanner.h"
 
 #include <JuceHeader.h>
 
@@ -57,6 +58,8 @@ struct AudioBatchComponentConfig {
     std::optional<juce::File> cacheDatabaseFile;
     /// Explicit settings options, also locating plugin lists and chain presets.
     std::optional<juce::PropertiesFile::Options> settingsOptions;
+    /// Name of the lock that keeps plugin scans of different processes apart.
+    juce::String pluginScanLockName {PLUGIN_SCAN_LOCK_NAME};
     /// Replaces trash disposal for every file-writing operation when supplied.
     utils::FileDisposer disposeFile;
     /// Disables device opens and the hardware settings panel when false.
