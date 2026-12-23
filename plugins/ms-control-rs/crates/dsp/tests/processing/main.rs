@@ -4,6 +4,7 @@ mod audition;
 mod bands;
 mod lifecycle;
 mod linear;
+mod monitoring;
 mod phase;
 mod recovery;
 mod reference;

@@ -7,6 +7,7 @@ use plugin_shared_dsp::{CrossoverError, PhaseMode, PhaseSelection, PhaseSwitch};
 use crate::controls::{DEFAULT_SAMPLE_RATE, StripControls};
 use crate::linear_phase::LinearPhaseStrip;
 use crate::minimum_phase::MinimumPhaseStrip;
+use crate::monitoring::OutputMonitor;
 use crate::parameters::{StripOffsets, StripParameters};
 use crate::shared::SharedState;
 
@@ -41,6 +42,8 @@ pub struct StripProcessor {
     linear_phase: Option<LinearPhaseStrip>,
     /// Fade between the phase modes and slopes.
     phase: PhaseSwitch,
+    /// Meters and scope queue of the final output.
+    monitor: OutputMonitor,
     /// Whether the host renders offline.
     offline: bool,
     /// Channels of the main input and output.
@@ -77,8 +80,10 @@ impl StripProcessor {
     #[must_use]
     pub fn new() -> Self {
         let requested = StripParameters::default();
+        let (monitoring, monitor) = OutputMonitor::new(DEFAULT_SAMPLE_RATE);
         Self {
-            shared: Arc::new(SharedState::new()),
+            shared: Arc::new(SharedState::new(monitoring)),
+            monitor,
             requested,
             pending: None,
             controls: StripControls::new(),
@@ -113,6 +118,8 @@ impl StripProcessor {
         self.controls.set_sample_rate(sample_rate);
         self.minimum_phase = MinimumPhaseStrip::new(sample_rate);
         self.phase = PhaseSwitch::new(sample_rate, self.phase.active());
+        self.monitor.prepare(sample_rate);
+        self.shared.monitoring().set_sample_rate(sample_rate);
         self.layout = layout;
         self.release();
         self.reset();
@@ -166,6 +173,7 @@ impl StripProcessor {
     /// Each changed parameter starts to glide at its offset within the block,
     /// which gives the same output as a block that starts there.
     pub fn begin_block(&mut self, offsets: &StripOffsets) {
+        self.monitor.begin_block(self.shared.monitoring());
         let parameters = self.shared.parameters();
         self.requested.take_due(&parameters, offsets, 0);
         self.apply_requested();
@@ -204,6 +212,7 @@ impl StripProcessor {
             self.switch_path();
         }
         let [output] = segment;
+        self.monitor.record(output, self.layout != StripLayout::Mono);
         output
     }
 

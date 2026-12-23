@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use plugin_shared_dsp::{CrossoverSlope, PhaseMode, order_crossovers};
 
 use crate::PreparedProcessing;
+use crate::monitoring::{Monitoring, OutputMeters, ScopeStream};
 use crate::parameters::{
     BandParameters, CROSSOVER_COUNT, CROSSOVER_MAX_HERTZ, CROSSOVER_MIN_HERTZ, DEFAULT_CROSSOVERS, GAIN_MAX_DECIBELS,
     GAIN_OFF_DECIBELS, Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
@@ -58,6 +59,8 @@ pub struct SharedState {
     linear_latency: AtomicU32,
     /// Tail in samples of the linear-phase mode at the prepared rate, or zero while it is not prepared.
     linear_tail: AtomicU32,
+    /// Output meters and scope queue.
+    monitoring: Monitoring,
 }
 
 /// Atomic trims of one band.
@@ -74,8 +77,8 @@ struct BandState {
 }
 
 impl SharedState {
-    /// Starts with neutral parameters.
-    pub(crate) fn new() -> Self {
+    /// Starts with neutral parameters and the shared side of the monitoring.
+    pub(crate) fn new(monitoring: Monitoring) -> Self {
         let neutral = StripParameters::default();
         Self {
             mid_decibels: atomic(neutral.mid_decibels),
@@ -99,6 +102,7 @@ impl SharedState {
             bypass: AtomicBool::new(neutral.bypass),
             linear_latency: AtomicU32::new(0),
             linear_tail: AtomicU32::new(0),
+            monitoring,
         }
     }
 
@@ -208,6 +212,46 @@ impl SharedState {
     #[must_use]
     pub fn applied_crossovers(&self) -> [f32; CROSSOVER_COUNT] {
         order_crossovers(self.crossovers.each_ref().map(load)).unwrap_or(DEFAULT_CROSSOVERS)
+    }
+
+    /// Switches the output meters on while an editor shows them. Either change starts without readings.
+    pub fn set_metering_enabled(&self, enabled: bool) {
+        self.monitoring.set_metering(enabled);
+    }
+
+    /// Returns the output readings up to the start of the most recent block, and starts the next peak interval at zero.
+    pub fn take_output_meters(&self) -> OutputMeters {
+        self.monitoring.take_meters()
+    }
+
+    /// Queues the final stereo output while a scope is open and running.
+    /// Opening starts a new stream with the next block, so a reopened scope shows no earlier audio.
+    pub fn set_scope_enabled(&self, enabled: bool) {
+        self.monitoring.set_capture(enabled);
+    }
+
+    /// Returns the stream that the audio thread queues or would queue for the scope.
+    #[must_use]
+    pub fn scope_stream(&self) -> ScopeStream {
+        self.monitoring.stream()
+    }
+
+    /// Takes up to a number of queued frames, replaces the contents of `frames` with those of a stream,
+    /// and returns how many it took, which is less than the limit once the queue is empty.
+    ///
+    /// Readers exclude each other with a lock that the audio thread never takes.
+    pub fn read_scope_frames(&self, stream: ScopeStream, limit: usize, frames: &mut Vec<[f32; 2]>) -> usize {
+        self.monitoring.read_frames(stream, limit, frames)
+    }
+
+    /// Discards the meter readings and the queued scope audio, such as when the host stops or seeks.
+    pub fn invalidate_monitoring(&self) {
+        self.monitoring.invalidate();
+    }
+
+    /// Returns the monitoring for the processing thread.
+    pub(crate) const fn monitoring(&self) -> &Monitoring {
+        &self.monitoring
     }
 
     /// Publishes the latency and tail of the linear-phase mode.

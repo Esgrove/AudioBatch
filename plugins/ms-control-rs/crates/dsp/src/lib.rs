@@ -12,11 +12,13 @@
 mod controls;
 mod linear_phase;
 mod minimum_phase;
+mod monitoring;
 mod parameters;
 mod processor;
 mod shared;
 mod stages;
 
+pub use monitoring::{OutputMeters, ScopeStream};
 pub use parameters::{
     BandOffsets, BandParameters, CROSSOVER_COUNT, CROSSOVER_MAX_HERTZ, CROSSOVER_MIN_HERTZ, DEFAULT_CROSSOVERS,
     GAIN_MAX_DECIBELS, GAIN_OFF_DECIBELS, Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS,
