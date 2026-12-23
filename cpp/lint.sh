@@ -223,10 +223,12 @@ in_compile_database() {
     if [ "$BASH_PLATFORM" != "windows" ] || ! command -v cygpath > /dev/null 2>&1; then
         return 1
     fi
-    local mixed
-    mixed=$(cygpath -m "$1")
-    local escaped="${mixed//\//\\\\}"
-    grep -Fiq "\"file\": \"$mixed\"" "$database" || grep -Fiq "\"file\": \"$escaped\"" "$database"
+    # Windows paths ignore case. The grep 3.0 of Git for Windows can abort with -i, so compare lowercase text.
+    local forward
+    forward=$(cygpath -m "$1" | tr '[:upper:]' '[:lower:]')
+    local backward="${forward//\//\\\\}"
+    grep -Fq -e "\"file\": \"$forward\"" -e "\"file\": \"$backward\"" \
+        <(tr '[:upper:]' '[:lower:]' < "$database")
 }
 
 # Returns success when the compile database is older than the CMake files that generate it.
