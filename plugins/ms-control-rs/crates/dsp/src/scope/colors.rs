@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use plugin_shared_dsp::{CrossoverSlope, LinkwitzRileySplitter, SplitCoefficients};
+use serde::{Deserialize, Serialize};
 
 use super::exponential_weight;
 use super::moments::ChannelMoments;
@@ -105,7 +106,7 @@ struct PaletteStop {
 }
 
 /// The signal property that colors the particles.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeColors {
     /// From blue for quiet to green for loud content, with an alert color near full scale.
     #[default]

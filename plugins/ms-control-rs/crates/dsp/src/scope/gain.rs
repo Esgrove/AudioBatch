@@ -2,6 +2,8 @@
 
 use std::f64::consts::SQRT_2;
 
+use serde::{Deserialize, Serialize};
+
 use super::projection::ScopePoint;
 use super::{SCOPE_PLOT_RADIUS, exponential_weight};
 use crate::parameters::gain_from_decibels;
@@ -39,7 +41,7 @@ pub struct ScopeGain {
 }
 
 /// The gain of the sample displays, which either follows the signal level or is fixed.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeGainChoice {
     /// Brings the signal level to 90% of the plot radius.
     #[default]

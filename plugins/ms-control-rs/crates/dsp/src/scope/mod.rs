@@ -13,6 +13,8 @@ mod particles;
 mod projection;
 mod spectral_particles;
 
+use serde::{Deserialize, Serialize};
+
 pub use analysis::{ScopeAnalysis, ScopePane, ScopeSettings};
 pub use colors::{
     ColoredSample, DEFAULT_ALERT_COLOR, SCOPE_BAND_COUNT, ScopeColoring, ScopeColors, frequency_color, level_color,
@@ -38,7 +40,7 @@ pub use spectral_particles::{
 ///
 /// Lissajous, Polar sample, and the Mid/Side history follow the samples over time.
 /// Polar level and the Position histogram show the analyzed frequency bins.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeDisplay {
     /// The samples in the plane of both channels, with Mid upwards.
     #[default]

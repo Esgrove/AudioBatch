@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 plugin-shared-dsp.workspace = true
 rtrb.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

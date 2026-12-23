@@ -118,10 +118,12 @@ fn latency_and_tail_follow_the_mode_and_the_rate() {
         assert_eq!(processor.prepare(sample_rate, StripLayout::Stereo).unwrap(), linear);
         shared.set_parameters(&StripParameters::default());
         assert_eq!(shared.prepared_processing(), PreparedProcessing::default());
+        assert_eq!(shared.linear_processing(), linear);
         shared.set_parameters(&neutral(2));
         assert_eq!(shared.prepared_processing(), linear);
         processor.release();
         assert_eq!(shared.prepared_processing(), PreparedProcessing::default());
+        assert_eq!(shared.linear_processing(), PreparedProcessing::default());
     }
 }
 

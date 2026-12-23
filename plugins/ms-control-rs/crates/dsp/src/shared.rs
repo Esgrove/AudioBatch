@@ -192,6 +192,16 @@ impl SharedState {
         }
     }
 
+    /// Returns the latency and tail of the linear-phase mode at the prepared sample rate, whichever mode is published,
+    /// or zeros while the processor is not prepared.
+    #[must_use]
+    pub fn linear_processing(&self) -> PreparedProcessing {
+        PreparedProcessing {
+            latency_samples: self.linear_latency.load(Ordering::Relaxed),
+            tail_samples: self.linear_tail.load(Ordering::Relaxed),
+        }
+    }
+
     /// Returns the latency and tail of the published phase mode at the prepared sample rate.
     ///
     /// They change as soon as the mode is published, ahead of the audio that fades to it,
@@ -199,10 +209,7 @@ impl SharedState {
     #[must_use]
     pub fn prepared_processing(&self) -> PreparedProcessing {
         match self.phase_mode() {
-            PhaseMode::Linear => PreparedProcessing {
-                latency_samples: self.linear_latency.load(Ordering::Relaxed),
-                tail_samples: self.linear_tail.load(Ordering::Relaxed),
-            },
+            PhaseMode::Linear => self.linear_processing(),
             PhaseMode::Minimum => PreparedProcessing::default(),
         }
     }

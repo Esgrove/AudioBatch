@@ -5699,6 +5699,7 @@ dependencies = [
  "plugin-shared-dsp",
  "proptest",
  "rtrb",
+ "serde",
 ]
 
 [[package]]

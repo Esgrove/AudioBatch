@@ -1,5 +1,7 @@
 //! Particles of the Lissajous and Polar sample displays, as dots or as a connected trace.
 
+use serde::{Deserialize, Serialize};
+
 use super::ScopeDisplay;
 use super::colors::{ColoredSample, SCOPE_BAND_COUNT, ScopeColoring, ScopeColors};
 use super::projection::{SCOPE_PLOT_RADIUS, ScopeViewport, fit_scope_display, project_lissajous, project_polar_sample};
@@ -66,7 +68,7 @@ struct TraceSegment {
 }
 
 /// Whether the sample displays draw separate dots or connect successive samples.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeTrace {
     /// One dot for each sample.
     Dots,
