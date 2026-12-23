@@ -4,10 +4,14 @@
 //! so a view only decides how the options look and never what they do.
 
 use std::borrow::Cow;
+use std::ops::RangeInclusive;
 
 use plugin_shared_framework::ParameterSpec;
 
 use crate::sound_editor::ControlMessage;
+
+/// Shortest and longest persistence of a display in seconds.
+pub const PERSISTENCE_SECONDS: RangeInclusive<f32> = 0.05..=3.0;
 
 /// One option of a setting.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -141,6 +145,37 @@ impl<Message> SettingToggle<Message> {
         self.label = label;
         self
     }
+}
+
+/// Describes a few values of a setting that takes any hundredth in its range.
+/// No option is selected for a value between them.
+#[must_use]
+pub fn hundredths_choice<Message>(
+    caption: &'static str,
+    values: [(&'static str, u16); 6],
+    current: f32,
+    message: fn(f32) -> Message,
+) -> SettingChoice<Message> {
+    let current = (current * 100.0).round() as u16;
+    SettingChoice::new(caption, values, &current, |value| message(f32::from(value) / 100.0))
+}
+
+/// Describes a few of the persistence times that Settings offers as a slider.
+#[must_use]
+pub fn persistence_choice<Message>(seconds: f32, message: fn(f32) -> Message) -> SettingChoice<Message> {
+    hundredths_choice(
+        "Persistence",
+        [
+            ("0.1 s", 10),
+            ("0.3 s", 30),
+            ("0.6 s", 60),
+            ("1 s", 100),
+            ("2 s", 200),
+            ("3 s", 300),
+        ],
+        seconds,
+        message,
+    )
 }
 
 /// Describes the choice of a sound parameter, whose options each write one undoable edit.

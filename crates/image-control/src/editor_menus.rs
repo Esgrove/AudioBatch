@@ -10,12 +10,10 @@ use plugin_shared_ui::menu::{
     ContextMenu, MenuArea, MenuEvent, MenuItem, MenuOpening, general_items, meter_items, parameter_button_items,
     parameter_slider_items,
 };
-use plugin_shared_ui::setting::SettingToggle;
+use plugin_shared_ui::setting::{SettingToggle, persistence_choice};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
-use super::choices::{
-    analysis_choice, contrast_choice, display_choices, display_toggles, editor_choices, persistence_choice,
-};
+use super::choices::{analysis_choice, contrast_choice, display_choices, display_toggles, editor_choices};
 use super::plot_overlay::{PlotEvent, target_at};
 use super::{EditorState, Message, layout};
 use crate::params::{BAND_CONTROL_COUNT, CROSSOVER_PARAMETERS, SOLO_FIELD, band_parameter_id, parameter_spec};
@@ -162,7 +160,7 @@ impl EditorState {
                 choices.colour.title("Colours"),
                 choices.frequency_scale,
                 choices.rendering,
-                persistence_choice(display),
+                persistence_choice(display.persistence_seconds, Message::Persistence),
                 contrast_choice(display),
             ]
             .map(MenuItem::choice),

@@ -9,7 +9,7 @@ use iced_baseview as iced;
 use image_control_dsp::{AnalysisStatus, DisplayPreferences, SharedState};
 use plugin_shared_ui::controls::{
     FocusSafeSlider, SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, control, drop_down_row, hint,
-    parameter_slider, radio_rows, setting_slider, settings_check, settings_heading,
+    parameter_slider, persistence_slider, radio_rows, setting_slider, settings_check, settings_heading,
 };
 use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
@@ -167,15 +167,11 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(settings_check(toggles.full_band_history))
         .push(section_gap())
         .push(settings_heading("Display behavior"))
-        .push(setting_slider(SettingSlider {
-            caption: "Persistence",
-            hint: "Particle fade time, correlation trend smoothing, and recent correlation range duration, in seconds.",
-            value: display.persistence_seconds,
-            range: 0.05..=3.0,
-            step: 0.01,
-            text: format!("{:.2} s", display.persistence_seconds),
-            message: Message::Persistence,
-        }))
+        .push(persistence_slider(
+            "Particle fade time, correlation trend smoothing, and recent correlation range duration, in seconds.",
+            display.persistence_seconds,
+            Message::Persistence,
+        ))
         .push(settings_check(toggles.maximize_spectrogram))
         .push(settings_check(toggles.position_profile))
         .push(settings_check(toggles.hide_spectrogram))

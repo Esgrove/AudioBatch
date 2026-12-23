@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Length, Theme};
 use iced_baseview as iced;
 
 use super::{FocusSafeSlider, hint};
-use crate::setting::{SettingChoice, SettingToggle};
+use crate::setting::{PERSISTENCE_SECONDS, SettingChoice, SettingToggle};
 use crate::theme::{self, ColorRole};
 
 /// Gap between two radio options of a settings choice, as in the C++ `RadioChoice`.
@@ -202,6 +202,24 @@ pub fn setting_slider<Message: Clone + 'static>(setting: SettingSlider<Message>)
         .push(caption)
         .push(explained(setting.hint, row.into()))
         .into()
+}
+
+/// Shows the slider of a display's persistence in hundredths of a second.
+#[must_use]
+pub fn persistence_slider<Message: Clone + 'static>(
+    hint: &'static str,
+    seconds: f32,
+    message: fn(f32) -> Message,
+) -> Element<'static, Message> {
+    setting_slider(SettingSlider {
+        caption: "Persistence",
+        hint,
+        value: seconds,
+        range: PERSISTENCE_SECONDS,
+        step: 0.01,
+        text: format!("{seconds:.2} s"),
+        message,
+    })
 }
 
 /// Shows a toggle as a checkbox with its explanation in a tooltip.
