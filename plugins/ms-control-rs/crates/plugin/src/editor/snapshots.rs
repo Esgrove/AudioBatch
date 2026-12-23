@@ -5,6 +5,7 @@
 
 use std::f32::consts::TAU;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use iced::Size;
 use iced_baseview as iced;
@@ -26,6 +27,10 @@ use crate::params::{
 const SAMPLE_RATE: f64 = 48_000.0;
 /// Samples of the played signal for each picture.
 const FRAME_SAMPLES: usize = 800;
+/// Time of the played signal for each picture.
+const FRAME_TIME: Duration = Duration::from_micros(16_667);
+/// Pictures' worth of signal that only the history of the scope shows.
+const HISTORY_FRAMES: u32 = 500;
 /// Pictures that are drawn before the one that is written.
 const WARM_UP_FRAMES: usize = 45;
 
@@ -90,6 +95,22 @@ const SCENES: &[Scene] = &[
         prepare: |editor| {
             editor.change(ScopeChange::Shown(true));
             editor.change(ScopeChange::Display(ScopeDisplay::PositionHistogram));
+            editor.change(ScopeChange::Colors(ScopeColors::Frequency));
+        },
+    },
+    Scene {
+        name: "scope-history",
+        prepare: |editor| {
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Display(ScopeDisplay::MidSideHistory));
+        },
+    },
+    Scene {
+        name: "scope-history-solid",
+        prepare: |editor| {
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Display(ScopeDisplay::MidSideHistory));
+            editor.change(ScopeChange::Rendering(ScopeRendering::Solid));
             editor.change(ScopeChange::Colors(ScopeColors::Frequency));
         },
     },
@@ -183,6 +204,14 @@ fn write_editor_snapshots() {
             let mut draw = |editor: &Fixture| renderer.draw(editor.state.view(), &theme.iced_theme(), size, 1.0, &[]);
             // The scope collects light over several frames, and starts its queue with the first one.
             let mut signal = Signal::default();
+            // The history of the scope shows several seconds, which need no pictures.
+            if let Some(feed) = editor.state.scope.feed.clone() {
+                let start = Instant::now();
+                for frame in 0..HISTORY_FRAMES {
+                    signal.play(&mut editor);
+                    feed.borrow_mut().advance(start + FRAME_TIME * frame);
+                }
+            }
             for _ in 0..WARM_UP_FRAMES {
                 signal.play(&mut editor);
                 let _ = draw(&editor);

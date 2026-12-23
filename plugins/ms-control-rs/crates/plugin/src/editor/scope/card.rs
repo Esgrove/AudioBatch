@@ -4,11 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use iced::widget::{Space, Stack, container, tooltip};
-use iced::{Element, Length, Rectangle, Size};
+use iced::{Border, Element, Length, Rectangle, Size, Theme};
 use iced_baseview as iced;
 use plugin_shared_ui::controls::{Chrome, Dimmed, Direction, Symbol, at, control, hint};
-use plugin_shared_ui::particles::particle_view;
-use plugin_shared_ui::theme::{self, ColorRole};
+use plugin_shared_ui::particles::{ParticleStyle, particle_view};
+use plugin_shared_ui::theme::ColorRole;
 
 use super::super::cards::panel;
 use super::super::layout::rectangle;
@@ -21,7 +21,7 @@ use super::geometry::panes;
 use super::options::{ScopeChange, ScopeChoices, colors_name, display_name, rendering_name, shown_display, stepped};
 use super::plot::ScopePlot;
 use super::step_area::{StepArea, StepMessages};
-use crate::editor_preferences::ScopeLayout;
+use crate::editor_preferences::{ScopeLayout, ScopeRendering};
 
 impl EditorState {
     /// Builds the handle in the right margin that opens and closes the scope.
@@ -103,17 +103,16 @@ impl EditorState {
                 layout.rendering,
             ))
             .push(at(
-                scope_plot(
-                    ScopePlot {
-                        feed: Rc::clone(feed),
-                        panes: panes(&preferences, layout.plot.size()),
-                        range: self.preferences().meter_range,
-                        history_seconds: preferences.history_seconds,
-                        shows_frame_rate: preferences.show_fps,
-                        selected: is_grid.then_some(quadrant),
-                    },
+                scope_plot(ScopePlot {
+                    feed: Rc::clone(feed),
+                    panes: panes(&preferences, layout.plot.size()),
+                    range: self.preferences().meter_range,
+                    history_seconds: preferences.history_seconds,
+                    is_solid: preferences.rendering == ScopeRendering::Solid,
                     has_image,
-                ),
+                    shows_frame_rate: preferences.show_fps,
+                    selected: is_grid.then_some(quadrant),
+                }),
                 layout.plot,
             ));
         let steps = StepMessages {
@@ -125,20 +124,32 @@ impl EditorState {
 }
 
 /// Builds the plot: the picture, or a plain background where no particles are drawn, and everything over it.
-fn scope_plot(plot: ScopePlot, has_image: bool) -> Element<'static, Message> {
+fn scope_plot(plot: ScopePlot) -> Element<'static, Message> {
     let picture = {
         let feed = plot.feed.borrow();
-        (has_image && feed.draws_particles()).then(|| feed.picture().clone())
+        (plot.has_image && feed.draws_particles()).then(|| feed.picture().clone())
     };
     let background: Element<'static, Message> = picture.map_or_else(
         || {
             container(Space::new())
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(theme::plot)
+                .style(|_: &Theme| plain_picture())
                 .into()
         },
         |picture| particle_view(picture).into(),
     );
     Stack::new().push(background).push(plot).into()
+}
+
+/// Returns the look of a plot without particles, which is that of an empty picture.
+fn plain_picture() -> container::Style {
+    let ParticleStyle {
+        background,
+        corner_radius,
+        ..
+    } = ParticleStyle::DEFAULT;
+    container::Style::default()
+        .background(background)
+        .border(Border::default().rounded(corner_radius))
 }

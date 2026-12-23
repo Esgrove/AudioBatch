@@ -10,7 +10,7 @@ use iced::advanced::widget::tree;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse::Click, mouse::click, renderer, text};
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
-use ms_control_dsp::scope::ScopePane;
+use ms_control_dsp::scope::{ScopeDisplay, ScopePane};
 use plugin_shared_framework::MeterRange;
 use plugin_shared_ui::drawing::{LineStyle, draw_line, fill};
 use plugin_shared_ui::theme::{ANNOTATION_SIZE, CONTROL_RADIUS, MONO, PLOT};
@@ -21,6 +21,7 @@ use super::card_layout::{quadrant_area, quadrant_at};
 use super::feed::ScopeFeed;
 use super::geometry::{PaneGeometry, frame_rate_area};
 use super::guides::{draw_guides, draw_labels};
+use super::history_lanes::{HistoryLook, draw_history};
 
 /// Opacity of the lines between the quadrants of the grid, which blend in linear light like the guides.
 const SEPARATOR_ALPHA: f32 = 0.16;
@@ -39,6 +40,10 @@ pub struct ScopePlot {
     pub range: MeterRange,
     /// Seconds that the history shows.
     pub history_seconds: f64,
+    /// Whether the lanes of the history are filled.
+    pub is_solid: bool,
+    /// Whether the output has a history to show. A mono output has none.
+    pub has_image: bool,
     /// Whether the plot shows the frame rate.
     pub shows_frame_rate: bool,
     /// Selected quadrant of the grid, or nothing for a single display.
@@ -53,6 +58,23 @@ struct PlotState {
 }
 
 impl ScopePlot {
+    /// Draws the history of the open scope, which is empty before the first audio.
+    fn draw_history(&self, renderer: &mut impl geometry::Renderer, area: Rectangle) {
+        let feed = self.feed.borrow();
+        let analysis = feed.analysis();
+        if let Some(history) = analysis.history() {
+            let settings = analysis.settings();
+            let look = HistoryLook {
+                span_seconds: self.history_seconds,
+                range: self.range,
+                colors: settings.colors,
+                alert_color: settings.alert_color,
+                is_solid: self.is_solid,
+            };
+            draw_history(renderer, history, area, &look);
+        }
+    }
+
     /// Draws the lines between the quadrants and a quiet outline around the selected one.
     fn draw_grid(renderer: &mut impl iced::advanced::Renderer, plot: Rectangle, selected: usize) {
         let color = PLOT.text.scale_alpha(SEPARATOR_ALPHA);
@@ -164,24 +186,32 @@ where
         let Some(clip) = plot.intersection(viewport) else {
             return;
         };
-        for pane in &self.panes {
-            let pane = PaneGeometry::new(pane, plot);
-            draw_guides(renderer, &pane, plot, self.range);
-            draw_labels(renderer, &pane, self.range, self.history_seconds, &clip);
+        let panes: Vec<_> = self.panes.iter().map(|pane| PaneGeometry::new(pane, plot)).collect();
+        for pane in &panes {
+            draw_guides(renderer, pane, plot, self.range);
+            if pane.display == ScopeDisplay::MidSideHistory && self.has_image {
+                self.draw_history(renderer, pane.area);
+            }
         }
-        if let Some(selected) = self.selected {
-            Self::draw_grid(renderer, plot, selected);
-        }
-        let rate = self.feed.borrow().frames_per_second();
-        if let Some(rate) = rate.filter(|_| self.shows_frame_rate) {
-            let style = LineStyle {
-                font: MONO,
-                size: ANNOTATION_SIZE,
-                color: PLOT.text,
-                alignment: text::Alignment::Right,
-            };
-            draw_line(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), style, &clip);
-        }
+        // The lanes of the history have layers of their own, which the labels have to cover.
+        renderer.with_layer(clip, |renderer| {
+            for pane in &panes {
+                draw_labels(renderer, pane, self.range, self.history_seconds, &clip);
+            }
+            if let Some(selected) = self.selected {
+                Self::draw_grid(renderer, plot, selected);
+            }
+            let rate = self.feed.borrow().frames_per_second();
+            if let Some(rate) = rate.filter(|_| self.shows_frame_rate) {
+                let style = LineStyle {
+                    font: MONO,
+                    size: ANNOTATION_SIZE,
+                    color: PLOT.text,
+                    alignment: text::Alignment::Right,
+                };
+                draw_line(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), style, &clip);
+            }
+        });
     }
 }
 
@@ -217,6 +247,8 @@ mod tests {
             panes: Vec::new(),
             range: MeterRange::default(),
             history_seconds: 10.0,
+            is_solid: false,
+            has_image: true,
             shows_frame_rate: false,
             selected,
         }

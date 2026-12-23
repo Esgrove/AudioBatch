@@ -5,6 +5,7 @@ mod card_layout;
 mod feed;
 mod geometry;
 mod guides;
+mod history_lanes;
 pub mod options;
 mod picture;
 mod plot;
