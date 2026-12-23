@@ -396,7 +396,8 @@ builtin = "lint-rust"
 label = "C++ clang-tidy"
 priority = 2
 scopes = ["cpp", "plugins-cpp"]
-locks = ["cpp-debug", "plugins-debug"]
+# Clang-tidy and the sanitizer suites take turns, because an overloaded machine breaks the timing of the tests.
+locks = ["cpp-debug", "plugins-debug", "cpp-heavy"]
 require_commands = [{ name = "cmake", hint = "Install it from https://cmake.org" }]
 builtin = "lint-cpp"
 
@@ -979,7 +980,7 @@ builtin = "rust-mutants"
 label = "C++ AddressSanitizer and UndefinedBehaviorSanitizer"
 priority = 6
 scopes = ["cpp"]
-locks = ["cpp-asan"]
+locks = ["cpp-asan", "cpp-heavy"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 builtin = "cpp-asan"
 
@@ -988,7 +989,7 @@ label = "C++ AddressSanitizer with clang-cl"
 priority = 6
 scopes = ["cpp"]
 platforms = ["windows"]
-locks = ["cpp-clang-asan"]
+locks = ["cpp-clang-asan", "cpp-heavy"]
 require_commands = [{ name = "clang-cl", hint = "Install it with: winget install LLVM.LLVM" }]
 builtin = "cpp-clang-asan"
 
