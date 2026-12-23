@@ -70,8 +70,10 @@ constexpr float SELECTION_INSET {2.0F};
 constexpr float SELECTION_THICKNESS {1.0F};
 /// Most lines of the status text.
 constexpr int STATUS_LINES {3};
-/// Number of quadrants in a row of the grid.
+/// Number of displays in a row of the grid.
 constexpr std::size_t GRID_COLUMNS {2};
+/// Ratio of width to height above which the grid is one row, because its displays are then larger than in two rows.
+constexpr float ONE_ROW_ASPECT {2.0F};
 /// Gap between the two lanes of the history.
 constexpr float LANE_GAP {2.0F};
 /// Stroke width of the history traces.
@@ -245,6 +247,7 @@ juce::Rectangle<float> ScopePlot::getFrameRateArea() const
 
 /// Returns the labels of a pane, which all lie inside it: the names of the channels, of Mid and Side,
 /// and of the ends of the axes, and the guide levels where there is room for them.
+/// A label in the place of the shown frame rate is left out.
 std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
 {
     const auto area = paneArea(pane);
@@ -304,7 +307,8 @@ std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
                 const float proportion = plugin_shared::peakMeterProportion(static_cast<float>(decibels), meterRange);
                 const float y = area.getBottom() - proportion * area.getHeight();
                 // The names of the axis stand in the bottom row.
-                if (decibels % step == 0 && y < area.getBottom() - LABEL_HEIGHT * 2.0F - LABEL_INSET) {
+                const float labelBottom = y + LABEL_BELOW + LABEL_HEIGHT * 0.5F;
+                if (decibels % step == 0 && labelBottom <= area.getBottom() - LABEL_HEIGHT - LABEL_INSET) {
                     labels.push_back(labelAt(juce::String(decibels), {area.getX(), y + LABEL_BELOW}, area));
                 }
             }
@@ -314,11 +318,17 @@ std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
             break;
         }
     }
+    if (framesPerSecond.has_value()) {
+        std::erase_if(labels, [rate = getFrameRateArea()](const ScopeLabel& label) {
+            return label.bounds.intersects(rate);
+        });
+    }
     return labels;
 }
 
 /// Returns the shown displays with their place in the plot at its current size:
 /// one over the whole plot, or the quadrants of the grid from the top left to the bottom right.
+/// A wide, low plot has them in one row.
 std::vector<ScopePane> ScopePlot::getPanes() const
 {
     const float aspect
@@ -331,14 +341,18 @@ std::vector<ScopePane> ScopePlot::getPanes() const
     }
     std::vector<ScopePane> panes;
     panes.reserve(SCOPE_QUADRANT_COUNT);
+    const std::size_t columns = gridColumns();
+    const float paneWidth = 1.0F / static_cast<float>(columns);
+    const float paneHeight = static_cast<float>(columns) / static_cast<float>(SCOPE_QUADRANT_COUNT);
     for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+        const std::size_t row = quadrant / columns;
         panes.push_back({
             .display = settings.gridDisplays.at(quadrant),
             .viewport = {
-                .x = quadrant % GRID_COLUMNS == 0 ? 0.0F : 0.5F,
-                .y = quadrant < GRID_COLUMNS ? 0.0F : 0.5F,
-                .width = 0.5F,
-                .height = 0.5F,
+                .x = static_cast<float>(quadrant % columns) * paneWidth,
+                .y = static_cast<float>(row) * paneHeight,
+                .width = paneWidth,
+                .height = paneHeight,
                 .plotAspect = aspect,
                 .plotHeight = height,
             },
@@ -356,9 +370,14 @@ std::size_t ScopePlot::getSelectedQuadrant() const noexcept
 /// Returns the quadrant of the grid under a position of the plot.
 std::size_t ScopePlot::quadrantAt(const juce::Point<float> position) const noexcept
 {
-    const bool right = position.x >= static_cast<float>(getWidth()) * 0.5F;
-    const bool below = position.y >= static_cast<float>(getHeight()) * 0.5F;
-    return (right ? 1 : 0) + (below ? GRID_COLUMNS : 0);
+    const std::size_t columns = gridColumns();
+    const auto cell = [](const float offset, const int length, const std::size_t cells) {
+        const float share = offset / static_cast<float>(std::max(length, 1));
+        const auto last = static_cast<int>(cells) - 1;
+        return static_cast<std::size_t>(std::clamp(static_cast<int>(share * static_cast<float>(cells)), 0, last));
+    };
+    return cell(position.x, getWidth(), columns)
+        + cell(position.y, getHeight(), SCOPE_QUADRANT_COUNT / columns) * columns;
 }
 
 /// Returns why the plot shows no picture, or an empty string.
@@ -403,8 +422,10 @@ void ScopePlot::setFramesPerSecond(const std::optional<double> rate)
 {
     const auto rounded = rate.has_value() ? std::optional(juce::roundToInt(*rate)) : std::nullopt;
     if (framesPerSecond != rounded) {
+        // Showing or hiding the rate also changes the labels.
+        const bool labelsChange = framesPerSecond.has_value() != rounded.has_value();
         framesPerSecond = rounded;
-        repaint(getFrameRateArea().getSmallestIntegerContainer());
+        repaint(labelsChange ? getLocalBounds() : getFrameRateArea().getSmallestIntegerContainer());
     }
 }
 
@@ -511,6 +532,13 @@ std::vector<int> ScopePlot::guideLevels() const
     return levels;
 }
 
+/// Returns the number of displays in a row of the grid at the current size.
+std::size_t ScopePlot::gridColumns() const noexcept
+{
+    const bool oneRow = static_cast<float>(getWidth()) > static_cast<float>(getHeight()) * ONE_ROW_ASPECT;
+    return oneRow ? SCOPE_QUADRANT_COUNT : GRID_COLUMNS;
+}
+
 /// Returns the rectangle of a pane in pixels.
 juce::Rectangle<float> ScopePlot::paneArea(const ScopePane& pane) const
 {
@@ -523,10 +551,16 @@ juce::Rectangle<float> ScopePlot::paneArea(const ScopePane& pane) const
 /// Paints the lines between the quadrants and a quiet outline around the selected one.
 void ScopePlot::paintGrid(juce::Graphics& graphics) const
 {
-    const auto plot = getLocalBounds().toFloat();
     graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, SEPARATOR_ALPHA));
-    graphics.fillRect(plot.getCentreX() - 0.5F, 0.0F, 1.0F, plot.getHeight());
-    graphics.fillRect(0.0F, plot.getCentreY() - 0.5F, plot.getWidth(), 1.0F);
+    for (const auto& pane : getPanes()) {
+        const auto area = paneArea(pane);
+        if (pane.viewport.x > 0.0F) {
+            graphics.fillRect(area.getX() - 0.5F, area.getY(), 1.0F, area.getHeight());
+        }
+        if (pane.viewport.y > 0.0F) {
+            graphics.fillRect(area.getX(), area.getY() - 0.5F, area.getWidth(), 1.0F);
+        }
+    }
     const auto selected = paneArea(getPanes().at(selectedQuadrant));
     graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.textStrong, SELECTION_ALPHA));
     graphics.drawRoundedRectangle(

@@ -144,7 +144,7 @@ TEST(Settings, ScopeSectionShowsEveryOption)
     }
 }
 
-/// Opening and closing the scope from Settings resizes the editor and keeps Settings open.
+/// Opening and closing the scope from Settings keeps the size of the editor and keeps Settings open.
 TEST(Settings, ShowStereoScopeOpensAndClosesTheScope)
 {
     MSControlProcessor processor;
@@ -154,7 +154,7 @@ TEST(Settings, ShowStereoScopeOpensAndClosesTheScope)
     ASSERT_NE(show, nullptr);
     show->setToggleState(true, juce::sendNotificationSync);
     EXPECT_TRUE(editor.getScopeEngine().has_value());
-    EXPECT_GT(editor.getWidth(), bounds.getWidth());
+    EXPECT_EQ(editor.getBounds(), bounds);
     show->setToggleState(false, juce::sendNotificationSync);
     EXPECT_FALSE(editor.getScopeEngine().has_value());
     EXPECT_EQ(editor.getBounds(), bounds);

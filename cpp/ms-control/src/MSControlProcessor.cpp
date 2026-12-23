@@ -40,8 +40,7 @@ juce::ValueTree defaultEditorState()
 {
     juce::ValueTree defaults(plugin_shared::EDITOR_STATE_TAG);
     defaults.setProperty(EDITOR_SCALE_PROPERTY, DEFAULT_EDITOR_SCALE, nullptr);
-    defaults.setProperty(EDITOR_WIDTH_PROPERTY, EDITOR_DEFAULT_WIDTH, nullptr);
-    defaults.setProperty(EDITOR_HEIGHT_PROPERTY, editorContentHeight(static_cast<int>(MIN_BANDS)), nullptr);
+    storeWindowSize(defaults, WindowSize {});
     plugin_shared::storeMeterRange(defaults, plugin_shared::MeterRange {});
     storeScopeDefaults(defaults);
     return defaults;
@@ -263,6 +262,12 @@ void MSControlProcessor::reset()
 int MSControlProcessor::latencySamplesFor(const plugin_shared::PhaseMode mode) const
 {
     return mode == plugin_shared::PhaseMode::linear ? linearStrip.getLatencySamples() : 0;
+}
+
+/// Turns the size that older versions save into the window size.
+void MSControlProcessor::migrateRestoredEditorSettings(juce::ValueTree& settings)
+{
+    migrateWindowSize(settings);
 }
 
 /// The single program is always current.

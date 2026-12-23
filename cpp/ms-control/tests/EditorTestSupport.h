@@ -1,11 +1,12 @@
 /// Declares the helpers the MS Control editor test suites share:
 /// finding controls by their component id in the content and in Settings,
-/// reading and setting parameters as a host would, and the check of a tidy layout.
+/// reading and setting parameters as a host would, opening the scope, and the check of a tidy layout.
 
 #pragma once
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
+#include "Parameters.h"
 
 #include <gtest/gtest.h>
 
@@ -62,6 +63,12 @@ inline void setPlainValue(MSControlProcessor& processor, const juce::String& par
 {
     auto* parameter = processor.getParameters().getParameter(parameterId);
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+}
+
+/// Opens or closes the scope as its disclosure does.
+inline void setScopeShown(MSControlProcessor& processor, const bool shown)
+{
+    processor.getEditorState().setProperty(SHOW_STEREO_SCOPE_PROPERTY, shown, nullptr);
 }
 
 /// Expects every visible content child to lie within the content and no two of them to overlap,

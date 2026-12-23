@@ -797,8 +797,7 @@ void MSControlEditor::toggleDelta()
     toggleParameter(parameter, msControlProcessor.getHistory());
 }
 
-/// Shows one band row per band and the crossovers between them when the band count changes,
-/// and resizes the editor to the content height of that band count.
+/// Shows one band row per band and the crossovers between them when the band count changes.
 void MSControlEditor::updateBands()
 {
     const int count = parameterBandCount();
@@ -806,7 +805,7 @@ void MSControlEditor::updateBands()
         return;
     }
     bandRowsShown = count;
-    applyEditorState();
+    layoutContent();
 }
 
 /// Updates the crossover sliders' text when the applied frequencies change,
@@ -947,14 +946,16 @@ void MSControlEditor::updatePanTooltip()
     );
 }
 
-/// Applies an editor scale, width, meter range, or scope setting from a control, Settings, a host restore,
+/// Applies an editor scale, size, meter range, or scope setting from a control, Settings, a host restore,
 /// or another editor of the same instance.
 void MSControlEditor::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
 {
     if (applyingEditorState || tree != editorState) {
         return;
     }
-    if (property == juce::Identifier(EDITOR_SCALE_PROPERTY) || property == juce::Identifier(EDITOR_WIDTH_PROPERTY)) {
+    if (property == juce::Identifier(EDITOR_SCALE_PROPERTY) || property == juce::Identifier(WINDOW_WIDTH_PROPERTY)
+        || property == juce::Identifier(WINDOW_HEIGHT_PROPERTY))
+    {
         applyEditorState();
     } else if (
         property == juce::Identifier(plugin_shared::METER_MAX_DB_PROPERTY)

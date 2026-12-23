@@ -150,36 +150,36 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
     EXPECT_NE(editor.getContent().findChildWithID("processing-toolbar"), nullptr);
 }
 
-/// The content height follows the band count, and only the width resizes.
-/// The layout keeps every visible control inside the content
-/// without overlaps at the minimum, default, and maximum widths, for every band count.
-TEST(Editor, LayoutFitsAtItsWidthLimitsForEveryBandCount)
+/// The band count never changes the size of the window or its limits,
+/// and the layout keeps every visible control inside the content
+/// without overlaps from the smallest to the largest size, for every band count.
+TEST(Editor, LayoutFitsEverySizeForEveryBandCount)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    int previousHeight = 0;
-    for (const int bands : {2, 3, 4}) {
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
-        editor.refresh();
-        const int height = editorContentHeight(bands);
-        EXPECT_GT(height, previousHeight);
-        previousHeight = height;
-        EXPECT_EQ(editor.getHeight(), height);
-        const auto* constrainer = editor.getConstrainer();
-        ASSERT_NE(constrainer, nullptr);
-        EXPECT_EQ(constrainer->getMinimumHeight(), height);
-        EXPECT_EQ(constrainer->getMaximumHeight(), height);
+    for (const int contentHeight : {EDITOR_MIN_HEIGHT, 700, EDITOR_MAX_HEIGHT}) {
         for (const int contentWidth : {EDITOR_MIN_WIDTH, EDITOR_DEFAULT_WIDTH, EDITOR_MAX_WIDTH}) {
-            editor.setSize(contentWidth, height);
-            SCOPED_TRACE(juce::String(contentWidth) + " wide, " + juce::String(bands) + " bands");
-            expectTidyLayout(editor);
+            editor.setSize(contentWidth, contentHeight);
+            for (const int bands : {2, 3, 4}) {
+                SCOPED_TRACE(
+                    juce::String(contentWidth) + "x" + juce::String(contentHeight) + ", " + juce::String(bands)
+                    + " bands"
+                );
+                setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
+                editor.refresh();
+                EXPECT_EQ(editor.shownBandCount(), bands);
+                EXPECT_EQ(editor.getWidth(), contentWidth);
+                EXPECT_EQ(editor.getHeight(), contentHeight);
+                expectTidyLayout(editor);
+                // The cards fill the window, so no height is left over.
+                EXPECT_EQ(editor.getCards().back().getBottom(), contentHeight - 10);
+            }
         }
     }
-    // Two bands have the height of the editor defaults, so a new instance opens without a resize.
-    MSControlProcessor fresh;
-    EXPECT_EQ(static_cast<int>(fresh.getEditorState().getProperty(EDITOR_HEIGHT_PROPERTY)), editorContentHeight(2));
-    EXPECT_EQ(editorContentHeight(0), editorContentHeight(2));
-    EXPECT_EQ(editorContentHeight(9), editorContentHeight(4));
+    const auto* constrainer = editor.getConstrainer();
+    ASSERT_NE(constrainer, nullptr);
+    EXPECT_EQ(constrainer->getMinimumHeight(), EDITOR_MIN_HEIGHT);
+    EXPECT_EQ(constrainer->getMaximumHeight(), EDITOR_MAX_HEIGHT);
 }
 
 /// The cards lie inside the content without overlaps, the main ones side by side above Bands and Meters,
@@ -192,9 +192,11 @@ TEST(Editor, ControlsBelowTheToolbarSitInsideTheirCards)
     for (const int bands : {2, 3, 4}) {
         setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
         editor.refresh();
-        for (const int contentWidth : {EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH}) {
+        for (const auto& [contentWidth, contentHeight] :
+             {std::pair {EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT}, std::pair {EDITOR_MAX_WIDTH, EDITOR_MAX_HEIGHT}})
+        {
             SCOPED_TRACE(juce::String(contentWidth) + " wide, " + juce::String(bands) + " bands");
-            editor.setSize(contentWidth, editor.getHeight());
+            editor.setSize(contentWidth, contentHeight);
             const auto cards = editor.getCards();
             ASSERT_EQ(cards.size(), CARD_COUNT);
             const auto& content = editor.getContent();
@@ -259,7 +261,7 @@ TEST(Editor, PeakMetersTakeTheWidthTheCorrelationMeterLeaves)
         };
     };
     const auto [narrowPeaks, narrowCorrelation] = widths(EDITOR_MIN_WIDTH);
-    const auto [defaultPeaks, defaultCorrelation] = widths(EDITOR_DEFAULT_WIDTH);
+    const auto [defaultPeaks, defaultCorrelation] = widths(800);
     const auto [widePeaks, wideCorrelation] = widths(EDITOR_MAX_WIDTH - 200);
     const auto [widestPeaks, widestCorrelation] = widths(EDITOR_MAX_WIDTH);
     EXPECT_GT(narrowPeaks, 2 * narrowCorrelation);

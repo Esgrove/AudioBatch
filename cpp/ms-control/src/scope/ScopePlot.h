@@ -68,6 +68,7 @@ public:
 private:
     [[nodiscard]] juce::Rectangle<float> paneArea(const ScopePane& pane) const;
     [[nodiscard]] std::vector<int> guideLevels() const;
+    [[nodiscard]] std::size_t gridColumns() const noexcept;
     void paintGrid(juce::Graphics& graphics) const;
     void paintHistogram(juce::Graphics& graphics, juce::Rectangle<float> area) const;
     void paintHistory(juce::Graphics& graphics, juce::Rectangle<float> area) const;

@@ -1,5 +1,5 @@
 /// Tests the stereo scope of MS Control's editor:
-/// its settings and their fallbacks, the width it adds, its title row, its keyboard control, its grid,
+/// its settings and their fallbacks, its title row, its keyboard control, its grid,
 /// its options in Settings and in its context menu, its frame rate,
 /// the audio tap and the OpenGL context that exist only while they are needed,
 /// and the message without a usable renderer.
@@ -12,7 +12,6 @@
 #include "plugin-shared/tests/ContextMenuTestSupport.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/ui/ContextMenu.h"
-#include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/HistorySeries.h"
@@ -65,18 +64,18 @@ constexpr double SAMPLE_RATE {48'000.0};
 constexpr int BLOCK_FRAMES {512};
 /// Time between two display refreshes, in seconds.
 constexpr double FRAME_SECONDS {1.0 / 60.0};
+/// Window sizes with the smallest scope beside the cards, below them, and in their place.
+constexpr std::array SMALLEST_SCOPE_WINDOWS {
+    std::pair {1008, EDITOR_MIN_HEIGHT},
+    std::pair {EDITOR_MIN_WIDTH, 760},
+    std::pair {EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT},
+};
 
 /// Returns a control of the scope card, cast to its type, or nullptr.
 template<typename Control>
 Control* scopeControl(MSControlEditor& editor, const juce::String& componentId)
 {
     return dynamic_cast<Control*>(editor.getScopeView().findChildWithID(componentId));
-}
-
-/// Opens or closes the scope as its disclosure does.
-void setScopeShown(MSControlProcessor& processor, const bool shown)
-{
-    processor.getEditorState().setProperty(SHOW_STEREO_SCOPE_PROPERTY, shown, nullptr);
 }
 
 /// Returns the saved name of the selected display.
@@ -130,6 +129,35 @@ void doubleClickQuadrant(ScopePlot& plot, const std::size_t quadrant)
 {
     clickQuadrant(plot, quadrant);
     plot.mouseDoubleClick(pressOn(plot, quadrant, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
+}
+
+/// Expects the labels of every pane to lie inside it without touching each other, and their texts to fit their boxes.
+void expectTidyLabels(const ScopePlot& plot)
+{
+    for (const auto& pane : plot.getPanes()) {
+        const auto size = plot.getLocalBounds().toFloat();
+        const juce::Rectangle<float> area {
+            pane.viewport.x * size.getWidth(),
+            pane.viewport.y * size.getHeight(),
+            pane.viewport.width * size.getWidth(),
+            pane.viewport.height * size.getHeight(),
+        };
+        const auto labels = plot.getLabels(pane);
+        EXPECT_GE(labels.size(), 3U);
+        EXPECT_TRUE(size.contains(plot.getFrameRateArea()));
+        for (std::size_t first = 0; first < labels.size(); ++first) {
+            const auto& label = labels.at(first);
+            EXPECT_TRUE(area.contains(label.bounds)) << label.text;
+            EXPECT_LE(
+                juce::GlyphArrangement::getStringWidth(plugin_shared::monoFont(11.0F), label.text),
+                label.bounds.getWidth()
+            ) << label.text;
+            for (std::size_t second = first + 1; second < labels.size(); ++second) {
+                EXPECT_FALSE(label.bounds.intersects(labels.at(second).bounds))
+                    << label.text << " overlaps " << labels.at(second).text;
+            }
+        }
+    }
 }
 
 /// Selects an option of a scope setting in Settings, as a click does.
@@ -319,83 +347,6 @@ TEST(ScopeEditor, SettingsStayOutsideTheSoundAndUndo)
     MSControlEditor reopened(restored);
     EXPECT_FALSE(reopened.getScopeView().isVisible());
     EXPECT_EQ(reopened.getWidth(), EDITOR_DEFAULT_WIDTH);
-}
-
-/// Opening the scope adds the square card and the gap to the editor and its limits, and closing it restores the width,
-/// for every band count and scale, also for a pixel width between two logical ones.
-TEST(ScopeEditor, OpeningAndClosingRestoresTheExactWidth)
-{
-    MSControlProcessor processor;
-    MSControlEditor editor(processor);
-    for (const int percent : EDITOR_SCALES) {
-        editor.setEditorScale(percent);
-        for (const int bands : {2, 3, 4}) {
-            SCOPED_TRACE(juce::String(percent) + "%, " + juce::String(bands) + " bands");
-            setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
-            editor.refresh();
-            for (const int offset : {0, 1, 2, 3}) {
-                const int width = plugin_shared::scaledEditorLength(900, percent) + offset;
-                editor.setSize(width, editor.getHeight());
-                const int saved = processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY);
-                const int height = editor.getHeight();
-                const int extra = plugin_shared::scaledEditorLength(scopeCardSide(bands) + SCOPE_GAP, percent);
-
-                setScopeShown(processor, true);
-                EXPECT_EQ(editor.getWidth(), width + extra);
-                EXPECT_EQ(editor.getHeight(), height);
-                EXPECT_EQ(
-                    editor.getConstrainer()->getMinimumWidth(),
-                    plugin_shared::scaledEditorLength(EDITOR_MIN_WIDTH, percent) + extra
-                );
-                EXPECT_EQ(
-                    editor.getConstrainer()->getMaximumWidth(),
-                    plugin_shared::scaledEditorLength(EDITOR_MAX_WIDTH, percent) + extra
-                );
-                EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), saved);
-
-                setScopeShown(processor, false);
-                EXPECT_EQ(editor.getWidth(), width);
-                EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), saved);
-            }
-        }
-    }
-}
-
-/// The card is a square beside the main cards, the Bands card, and the Meters card at every band count,
-/// and the layout stays tidy at the smallest and the largest width. A resize while it is open changes the saved width.
-TEST(ScopeEditor, CardStaysSquareAndTidy)
-{
-    MSControlProcessor processor;
-    setScopeShown(processor, true);
-    MSControlEditor editor(processor);
-    constexpr std::array sides {358, 386, 414};
-    for (const int bands : {2, 3, 4}) {
-        SCOPED_TRACE(bands);
-        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
-        editor.refresh();
-        const int side = sides.at(static_cast<std::size_t>(bands) - 2);
-        EXPECT_EQ(scopeCardSide(bands), side);
-        for (const int width : {EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH}) {
-            editor.setSize(width + side + SCOPE_GAP, editor.getHeight());
-            EXPECT_EQ(static_cast<int>(processor.getEditorState().getProperty(EDITOR_WIDTH_PROPERTY)), width);
-            const auto card = editor.getScopeView().getBounds();
-            EXPECT_EQ(card.getWidth(), side);
-            EXPECT_EQ(card.getHeight(), side);
-            const auto cards = editor.getCards();
-            EXPECT_EQ(card.getY(), cards.front().getY());
-            EXPECT_EQ(card.getBottom(), cards.back().getBottom());
-            EXPECT_EQ(card.getX() - cards.back().getRight(), SCOPE_GAP);
-            expectTidyLayout(editor);
-            const auto& children = editor.getScopeView().getChildren();
-            for (int first = 0; first < children.size(); ++first) {
-                EXPECT_FALSE(children[first]->getBounds().isEmpty());
-                EXPECT_TRUE(editor.getScopeView().getLocalBounds().contains(children[first]->getBounds()));
-                for (int second = first + 1; second < children.size(); ++second) {
-                    EXPECT_FALSE(children[first]->getBounds().intersects(children[second]->getBounds()));
-                }
-            }
-        }
-    }
 }
 
 /// The disclosure opens and closes the scope, and every control has its id and accessible name.
@@ -618,8 +569,42 @@ TEST(ScopeGrid, DoubleClickExpandsAndRestores)
     }
 }
 
+/// A wide, low scope has its grid in one row, whose displays are found under the pointer
+/// and cover the plot from left to right.
+TEST(ScopeGrid, WideScopeHasOneRow)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    processor.getEditorState().setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+    MSControlEditor editor(processor);
+    const auto& plot = editor.getScopeView().getPlot();
+    const auto expectGrid = [&plot](const std::size_t columns) {
+        const auto panes = plot.getPanes();
+        ASSERT_EQ(panes.size(), SCOPE_QUADRANT_COUNT);
+        const std::size_t rows = SCOPE_QUADRANT_COUNT / columns;
+        for (std::size_t quadrant = 0; quadrant < panes.size(); ++quadrant) {
+            const auto& viewport = panes.at(quadrant).viewport;
+            EXPECT_FLOAT_EQ(viewport.width, 1.0F / static_cast<float>(columns));
+            EXPECT_FLOAT_EQ(viewport.height, 1.0F / static_cast<float>(rows));
+            const std::size_t row = quadrant / columns;
+            EXPECT_FLOAT_EQ(viewport.x, static_cast<float>(quadrant % columns) * viewport.width);
+            EXPECT_FLOAT_EQ(viewport.y, static_cast<float>(row) * viewport.height);
+            const juce::Point<float> centre {
+                (viewport.x + viewport.width * 0.5F) * static_cast<float>(plot.getWidth()),
+                (viewport.y + viewport.height * 0.5F) * static_cast<float>(plot.getHeight()),
+            };
+            EXPECT_EQ(plot.quadrantAt(centre), quadrant);
+        }
+    };
+    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
+    expectGrid(4);
+    editor.setSize(EDITOR_DEFAULT_WIDTH, EDITOR_DEFAULT_HEIGHT);
+    expectGrid(2);
+}
+
 /// The labels of every display lie inside its quadrant without touching each other, and their texts fit their boxes,
-/// at two bands, where a quadrant is smallest, and for every meter range and history span.
+/// at the smallest size of the scope beside, below, and in the place of the cards,
+/// and for every meter range and history span.
 TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
 {
     MSControlProcessor processor;
@@ -627,47 +612,35 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
     auto& state = processor.getEditorState();
     state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
     MSControlEditor editor(processor);
-    const auto& plot = editor.getScopeView().getPlot();
+    auto& plot = editor.getScopeView().getPlot();
     const auto choices = plugin_shared::interfaceChoices();
-    for (const auto* display : SCOPE_DISPLAY_NAMES) {
-        juce::StringArray names;
-        for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
-            names.add(display);
-        }
-        state.setProperty(SCOPE_GRID_MODES_PROPERTY, names.joinIntoString(","), nullptr);
-        for (std::size_t bottom = 0; bottom < choices.meterBottom.options.size(); ++bottom) {
-            for (std::size_t top = 0; top < choices.meterTop.options.size(); ++top) {
-                SCOPED_TRACE(juce::String(display) + " " + juce::String(bottom) + " " + juce::String(top));
-                plugin_shared::applySettingsChoice(choices.meterBottom, state, bottom);
-                plugin_shared::applySettingsChoice(choices.meterTop, state, top);
-                for (const auto& pane : plot.getPanes()) {
-                    const auto size = plot.getLocalBounds().toFloat();
-                    const juce::Rectangle<float> area {
-                        pane.viewport.x * size.getWidth(),
-                        pane.viewport.y * size.getHeight(),
-                        pane.viewport.width * size.getWidth(),
-                        pane.viewport.height * size.getHeight(),
-                    };
-                    const auto labels = plot.getLabels(pane);
-                    EXPECT_GE(labels.size(), 3U);
-                    EXPECT_TRUE(size.contains(plot.getFrameRateArea()));
-                    for (std::size_t first = 0; first < labels.size(); ++first) {
-                        const auto& label = labels.at(first);
-                        EXPECT_TRUE(area.contains(label.bounds)) << label.text;
-                        EXPECT_FALSE(label.bounds.intersects(plot.getFrameRateArea())) << label.text;
-                        EXPECT_LE(
-                            juce::GlyphArrangement::getStringWidth(plugin_shared::monoFont(11.0F), label.text),
-                            label.bounds.getWidth()
-                        ) << label.text;
-                        for (std::size_t second = first + 1; second < labels.size(); ++second) {
-                            EXPECT_FALSE(label.bounds.intersects(labels.at(second).bounds))
-                                << label.text << " overlaps " << labels.at(second).text;
-                        }
-                    }
+    for (const auto& [width, height] : SMALLEST_SCOPE_WINDOWS) {
+        SCOPED_TRACE(juce::String(width) + "x" + juce::String(height));
+        editor.setSize(width, height);
+        for (const auto* display : SCOPE_DISPLAY_NAMES) {
+            juce::StringArray names;
+            for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+                names.add(display);
+            }
+            state.setProperty(SCOPE_GRID_MODES_PROPERTY, names.joinIntoString(","), nullptr);
+            for (std::size_t bottom = 0; bottom < choices.meterBottom.options.size(); ++bottom) {
+                for (std::size_t top = 0; top < choices.meterTop.options.size(); ++top) {
+                    SCOPED_TRACE(juce::String(display) + " " + juce::String(bottom) + " " + juce::String(top));
+                    plugin_shared::applySettingsChoice(choices.meterBottom, state, bottom);
+                    plugin_shared::applySettingsChoice(choices.meterTop, state, top);
+                    expectTidyLabels(plot);
                 }
             }
         }
     }
+    // The frame rate takes the place of a label under it.
+    plot.setFramesPerSecond(60.0);
+    for (const auto& pane : plot.getPanes()) {
+        for (const auto& label : plot.getLabels(pane)) {
+            EXPECT_FALSE(label.bounds.intersects(plot.getFrameRateArea())) << label.text;
+        }
+    }
+    plot.setFramesPerSecond(std::nullopt);
     for (const double span : plugin_shared::HISTORY_SPAN_CHOICES) {
         state.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, span, nullptr);
         const auto label = plot.getLabels({.display = ScopeDisplay::midSideHistory}).back();

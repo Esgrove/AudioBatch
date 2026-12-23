@@ -94,10 +94,21 @@ constexpr int LISTEN_COUNT {4};
 using BandSolos = std::array<bool, MAX_BANDS>;
 
 /// Editor state property of the content width in logical pixels, before the scale.
-constexpr auto EDITOR_WIDTH_PROPERTY {"editorWidth"};
+constexpr auto WINDOW_WIDTH_PROPERTY {"windowWidth"};
 /// Editor state property of the content height in logical pixels, before the scale.
-/// The editor stores it with the width and opens at the height of its band count whatever it holds.
-constexpr auto EDITOR_HEIGHT_PROPERTY {"editorHeight"};
+constexpr auto WINDOW_HEIGHT_PROPERTY {"windowHeight"};
+/// Smallest content width, which keeps the header and the four sliders of a band row readable.
+constexpr int EDITOR_MIN_WIDTH {740};
+/// Content width of a new instance, which has room for the open scope beside the controls.
+constexpr int EDITOR_DEFAULT_WIDTH {1080};
+/// Largest content width.
+constexpr int EDITOR_MAX_WIDTH {2040};
+/// Smallest content height, which fits four bands. It is the same for every band count.
+constexpr int EDITOR_MIN_HEIGHT {512};
+/// Content height of a new instance.
+constexpr int EDITOR_DEFAULT_HEIGHT {EDITOR_MIN_HEIGHT};
+/// Largest content height.
+constexpr int EDITOR_MAX_HEIGHT {1200};
 
 /// Editor state properties of the stereo scope, which are persistence contracts outside sound snapshots,
 /// A/B, presets, and undo. A missing or unknown value selects the default of ScopeViewSettings.
@@ -157,6 +168,14 @@ constexpr std::array<const char*, 2> SCOPE_TRACE_NAMES {"dots", "connected"};
 /// Saved values of the scope gains, in the order of ScopeGainChoice. The fixed ones are decibels.
 constexpr std::array<const char*, 6> SCOPE_GAIN_NAMES {"auto", "0", "6", "12", "18", "24"};
 
+/// Size of the editor content in logical pixels, before the scale.
+struct WindowSize final {
+    /// Width from EDITOR_MIN_WIDTH to EDITOR_MAX_WIDTH.
+    int width {EDITOR_DEFAULT_WIDTH};
+    /// Height from EDITOR_MIN_HEIGHT to EDITOR_MAX_HEIGHT.
+    int height {EDITOR_DEFAULT_HEIGHT};
+};
+
 /// The stereo scope settings of an editor state, with the defaults of a new instance.
 struct ScopeViewSettings final {
     /// What the quadrants of the grid layout show.
@@ -190,8 +209,11 @@ struct ScopeViewSettings final {
 [[nodiscard]] juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 [[nodiscard]] ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState);
+[[nodiscard]] WindowSize windowSizeSetting(const juce::ValueTree& editorState);
+void migrateWindowSize(juce::ValueTree& editorState);
 void storeScopeDefaults(juce::ValueTree& editorState);
 void storeScopeGridDisplay(juce::ValueTree& editorState, std::size_t quadrant, ScopeDisplay display);
+void storeWindowSize(juce::ValueTree& editorState, WindowSize size);
 
 [[nodiscard]] std::array<float, CROSSOVER_COUNT> orderCrossovers(const std::array<float, CROSSOVER_COUNT>& requested);
 

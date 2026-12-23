@@ -43,6 +43,20 @@ constexpr float NEUTRAL_TRIM_DB {0.0F};
 /// Plain value of a band's Width trim that leaves the band unchanged.
 constexpr float NEUTRAL_BAND_WIDTH {1.0F};
 
+/// Editor state property of the width of the controls without the open scope,
+/// which older versions save instead of the window size.
+constexpr auto LEGACY_WIDTH_PROPERTY {"editorWidth"};
+/// Editor state property of the content height, which older versions fix for each band count.
+constexpr auto LEGACY_HEIGHT_PROPERTY {"editorHeight"};
+/// Width of the controls that older versions open at.
+constexpr int LEGACY_DEFAULT_WIDTH {800};
+/// Largest width of the controls in older versions.
+constexpr int LEGACY_MAX_WIDTH {1600};
+/// Content height of older versions with their fewest bands.
+constexpr int LEGACY_MIN_HEIGHT {456};
+/// Difference of the content height of older versions and the width that their open scope adds to the window.
+constexpr int LEGACY_SCOPE_INSET {90};
+
 /// Reads a switch of an editor state. Anything but a stored true is off, including a corrupt value.
 bool switchSetting(const juce::ValueTree& editorState, const char* property)
 {
@@ -392,6 +406,45 @@ ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState)
         .paused = switchSetting(editorState, SCOPE_PAUSED_PROPERTY),
         .framesPerSecondShown = switchSetting(editorState, SHOW_SCOPE_FPS_PROPERTY),
     };
+}
+
+/// Reads the window size of an editor state, clamped to the limits of the editor.
+WindowSize windowSizeSetting(const juce::ValueTree& editorState)
+{
+    const WindowSize defaults;
+    const int width = editorState.getProperty(WINDOW_WIDTH_PROPERTY, defaults.width);
+    const int height = editorState.getProperty(WINDOW_HEIGHT_PROPERTY, defaults.height);
+    return {
+        .width = std::clamp(width, EDITOR_MIN_WIDTH, EDITOR_MAX_WIDTH),
+        .height = std::clamp(height, EDITOR_MIN_HEIGHT, EDITOR_MAX_HEIGHT),
+    };
+}
+
+/// Replaces the size that older versions save with the window size it stands for,
+/// so a project opens as wide as it was, with the open scope that the saved width leaves out.
+/// Only those versions save the width of the controls, so its presence tells their states apart.
+void migrateWindowSize(juce::ValueTree& editorState)
+{
+    if (!editorState.hasProperty(LEGACY_WIDTH_PROPERTY)) {
+        return;
+    }
+    const int controls = editorState.getProperty(LEGACY_WIDTH_PROPERTY, LEGACY_DEFAULT_WIDTH);
+    const int savedHeight = editorState.getProperty(LEGACY_HEIGHT_PROPERTY, LEGACY_MIN_HEIGHT);
+    const int height = std::clamp(savedHeight, LEGACY_MIN_HEIGHT, EDITOR_MIN_HEIGHT);
+    const int scope = switchSetting(editorState, SHOW_STEREO_SCOPE_PROPERTY) ? height - LEGACY_SCOPE_INSET : 0;
+    storeWindowSize(
+        editorState,
+        {.width = std::clamp(controls, EDITOR_MIN_WIDTH, LEGACY_MAX_WIDTH) + scope, .height = EDITOR_MIN_HEIGHT}
+    );
+    editorState.removeProperty(LEGACY_WIDTH_PROPERTY, nullptr);
+    editorState.removeProperty(LEGACY_HEIGHT_PROPERTY, nullptr);
+}
+
+/// Stores the window size in an editor state.
+void storeWindowSize(juce::ValueTree& editorState, const WindowSize size)
+{
+    editorState.setProperty(WINDOW_WIDTH_PROPERTY, size.width, nullptr);
+    editorState.setProperty(WINDOW_HEIGHT_PROPERTY, size.height, nullptr);
 }
 
 /// Writes the settings of a new instance's stereo scope into an editor state.

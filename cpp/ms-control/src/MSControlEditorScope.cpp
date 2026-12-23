@@ -104,13 +104,6 @@ void MSControlEditor::configureScope()
     content.addAndMakeVisible(scopeDisclosure);
 }
 
-/// Returns the pixels that the open scope adds to the editor width at an editor scale, or zero while it is closed.
-int MSControlEditor::scopeWidth(const int percent) const
-{
-    return scopeSettings.shown ? plugin_shared::scaledEditorLength(scopeCardSide(bandRowsShown) + SCOPE_GAP, percent)
-                               : 0;
-}
-
 /// Returns whether the picture moves: the scope is open, not paused, on screen, and has a stereo output to show.
 bool MSControlEditor::isScopeRunning() const
 {
@@ -119,8 +112,8 @@ bool MSControlEditor::isScopeRunning() const
 }
 
 /// Applies the scope settings of the editor state.
-/// Opening the scope widens the editor and attaches an OpenGL context,
-/// and closing it detaches the context before the card goes away and restores the width.
+/// Opening the scope makes room for its card inside the editor and attaches an OpenGL context,
+/// and closing it detaches the context before the card goes away.
 void MSControlEditor::applyScopeSettings()
 {
     const bool wasShown = scopeSettings.shown;
@@ -134,7 +127,7 @@ void MSControlEditor::applyScopeSettings()
         }
         scopeView.setVisible(scopeSettings.shown);
         scopeDisclosure.setExpanded(scopeSettings.shown);
-        applyEditorState();
+        layoutContent();
         if (scopeSettings.shown) {
             juce::Component& surface = CONTEXT_ON_PLOT ? static_cast<juce::Component&>(scopeView.getPlot()) : *this;
             scopeEngine = std::make_unique<ScopeEngine>(msControlProcessor.getScopeFifo(), surface);

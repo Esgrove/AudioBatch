@@ -77,6 +77,7 @@ public:
 protected:
     [[nodiscard]] bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     [[nodiscard]] int latencySamplesFor(plugin_shared::PhaseMode mode) const override;
+    void migrateRestoredEditorSettings(juce::ValueTree& settings) override;
 
 private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;

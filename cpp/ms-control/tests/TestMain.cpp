@@ -259,7 +259,7 @@ bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
                 for (const int bands : {2, 3, 4}) {
                     // Every editor saves the size it opened with, so each one asks for the selected size again.
                     plugin_shared::test::requestSnapshotLayout(
-                        processor.getEditorState(), size, scale, EDITOR_WIDTH_PROPERTY, EDITOR_HEIGHT_PROPERTY
+                        processor.getEditorState(), size, scale, WINDOW_WIDTH_PROPERTY, WINDOW_HEIGHT_PROPERTY
                     );
                     // The plain value of the band count choice is its index, which counts from the fewest bands.
                     bandCount->setValueNotifyingHost(

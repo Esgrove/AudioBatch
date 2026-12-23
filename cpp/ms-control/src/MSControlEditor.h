@@ -29,6 +29,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -36,12 +37,6 @@ namespace esgrove::ms_control
 {
 class MSControlProcessor;
 
-/// Default width of the controls in logical pixels.
-constexpr int EDITOR_DEFAULT_WIDTH {800};
-/// Smallest width of the controls, which keeps the header and the four sliders of a band row readable.
-constexpr int EDITOR_MIN_WIDTH {740};
-/// Largest width of the controls in logical pixels.
-constexpr int EDITOR_MAX_WIDTH {1600};
 /// Gap between the controls and the stereo scope, and between all other cards, in logical pixels.
 constexpr int SCOPE_GAP {8};
 /// Number of cards with the main controls, side by side below the toolbar: Input, Levels, Image, and Output.
@@ -106,6 +101,20 @@ struct BandTrimRow final {
     ParameterSlider width;
 };
 
+/// Where the open stereo scope goes, which follows the size of the editor.
+/// Without room beside or below the cards it takes the place of all cards but the meters.
+enum class ScopePlacement : std::uint8_t { closed, beside, below, inPlace };
+
+/// The areas of the cards and of the stereo scope below the header.
+struct EditorSections final {
+    /// Area of the cards, or of the Meters card alone while the scope takes the place of the others.
+    juce::Rectangle<int> cards;
+    /// Area of the scope, empty while it is closed.
+    juce::Rectangle<int> scope;
+    /// Where the scope is.
+    ScopePlacement placement {ScopePlacement::closed};
+};
+
 /// The component that holds every control of the editor in logical pixels, and draws the cards behind them.
 /// The cards are drawn rather than components, so every control stays a direct child with a stable id.
 class EditorSurface final : public juce::Component
@@ -122,16 +131,15 @@ private:
 };
 
 [[nodiscard]] juce::String widthReadoutText(float width);
-[[nodiscard]] int editorContentHeight(int bandCount);
-[[nodiscard]] int scopeCardSide(int bandCount);
+[[nodiscard]] EditorSections editorSections(juce::Rectangle<int> area, bool scopeShown);
 
 /// MS Control's editor.
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,
 /// independently of the host's display scaling.
-/// The content height follows the band count, so only the width resizes.
+/// The band count and the scope change the layout inside the window, and never its size.
 /// The context menu router opens the menu of each element, and then Theme, Editor scale, and Settings.
-/// The stereo scope opens a square card on the right, which widens the editor and leaves the controls as they are.
-/// The scale, the width of the controls, and the scope settings live in the editor state.
+/// The stereo scope opens beside or below the cards, or in the place of most of them in a small window.
+/// The scale, the size, and the scope settings live in the editor state.
 /// A VBlankAttachment refreshes the toolbar, the history buttons, the Listen controls, the band rows,
 /// the dimmed controls, the meters, and the scope.
 /// Runs on the message thread. The processor outlives the editor.
@@ -179,7 +187,6 @@ private:
     [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
     [[nodiscard]] plugin_shared::OverlayPlacement overlayPlacement() const;
     [[nodiscard]] int parameterBandCount() const;
-    [[nodiscard]] int scopeWidth(int percent) const;
     [[nodiscard]] bool isPanLawAudible() const;
     [[nodiscard]] bool isScopeRunning() const;
     [[nodiscard]] bool isSlopeAudible() const;
@@ -196,6 +203,7 @@ private:
     void layoutHeader(juce::Rectangle<int> area);
     void layoutMainCards(juce::Rectangle<int> area, std::span<juce::Rectangle<int>> mainCards);
     void layoutMeters(juce::Rectangle<int> card);
+    void showControlCards(bool shown);
 
     bool leaveListenDelta();
     void applyEditorState();
@@ -332,14 +340,12 @@ private:
     /// Display time of the previous frame in seconds, zero before the first frame.
     double previousFrameSeconds {0.0};
 
-    /// Band count the rows and the content height are laid out for.
+    /// Band count the rows are laid out for.
     int bandRowsShown;
     /// Index of the Pan law the tooltip of Pan names, or -1 before the first refresh.
     int panLawShown {-1};
     /// Applied editor scale in percent.
     int scalePercent {DEFAULT_EDITOR_SCALE};
-    /// Pixels of the editor width that the open scope takes, zero while it is closed.
-    int scopePixels {0};
     /// Ignores editor state changes the editor writes itself while it applies the state.
     bool applyingEditorState {false};
 
