@@ -169,3 +169,23 @@ fn published_parameters_are_finite_and_in_range() {
     };
     assert_eq!(shared.parameters(), expected);
 }
+
+/// The shared state names the layout of the latest preparation or change, and which sides of it are mono.
+#[test]
+fn the_shared_state_names_the_layout() {
+    let mut processor = StripProcessor::new();
+    let shared = processor.shared();
+    assert_eq!(shared.layout(), StripLayout::Stereo);
+    for (layout, mono_input, mono_output) in [
+        (StripLayout::Mono, true, true),
+        (StripLayout::Stereo, false, false),
+        (StripLayout::MonoToStereo, true, false),
+    ] {
+        processor.prepare(48_000.0, layout).expect("prepared strip");
+        assert_eq!(shared.layout(), layout);
+        assert_eq!(layout.has_mono_input(), mono_input);
+        assert_eq!(layout.has_mono_output(), mono_output);
+    }
+    processor.set_layout(StripLayout::Mono);
+    assert_eq!(shared.layout(), StripLayout::Mono);
+}

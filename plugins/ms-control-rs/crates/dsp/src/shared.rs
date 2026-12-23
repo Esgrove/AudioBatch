@@ -11,6 +11,7 @@ use crate::parameters::{
     GAIN_OFF_DECIBELS, Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
     RECOVER_MAX_PERCENT, StripParameters, WIDTH_MAX,
 };
+use crate::processor::StripLayout;
 
 /// Parameters that any thread may publish and the processing thread samples once per block, without locks.
 ///
@@ -59,6 +60,8 @@ pub struct SharedState {
     linear_latency: AtomicU32,
     /// Tail in samples of the linear-phase mode at the prepared rate, or zero while it is not prepared.
     linear_tail: AtomicU32,
+    /// Index of the layout of the main input and output.
+    layout: AtomicU8,
     /// Output meters and scope queue.
     monitoring: Monitoring,
 }
@@ -102,6 +105,7 @@ impl SharedState {
             bypass: AtomicBool::new(neutral.bypass),
             linear_latency: AtomicU32::new(0),
             linear_tail: AtomicU32::new(0),
+            layout: AtomicU8::new(StripLayout::default() as u8),
             monitoring,
         }
     }
@@ -221,6 +225,13 @@ impl SharedState {
         order_crossovers(self.crossovers.each_ref().map(load)).unwrap_or(DEFAULT_CROSSOVERS)
     }
 
+    /// Returns the channels of the main input and output that the processor was last given.
+    /// They decide which controls have an effect, so an editor dims the others.
+    #[must_use]
+    pub fn layout(&self) -> StripLayout {
+        StripLayout::from_index(usize::from(self.layout.load(Ordering::Relaxed)))
+    }
+
     /// Switches the output meters on while an editor shows them. Either change starts without readings.
     pub fn set_metering_enabled(&self, enabled: bool) {
         self.monitoring.set_metering(enabled);
@@ -259,6 +270,11 @@ impl SharedState {
     /// Returns the monitoring for the processing thread.
     pub(crate) const fn monitoring(&self) -> &Monitoring {
         &self.monitoring
+    }
+
+    /// Publishes the channels of the main input and output.
+    pub(crate) fn set_layout(&self, layout: StripLayout) {
+        self.layout.store(layout as u8, Ordering::Relaxed);
     }
 
     /// Publishes the latency and tail of the linear-phase mode.

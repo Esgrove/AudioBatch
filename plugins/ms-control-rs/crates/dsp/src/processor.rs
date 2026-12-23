@@ -120,7 +120,7 @@ impl StripProcessor {
         self.phase = PhaseSwitch::new(sample_rate, self.phase.active());
         self.monitor.prepare(sample_rate);
         self.shared.monitoring().set_sample_rate(sample_rate);
-        self.layout = layout;
+        self.apply_layout(layout);
         self.release();
         self.reset();
         let mut linear_phase = LinearPhaseStrip::new(&self.controls, sample_rate)?;
@@ -155,7 +155,7 @@ impl StripProcessor {
 
     /// Changes the layout of a stopped processor and clears its history.
     pub fn set_layout(&mut self, layout: StripLayout) {
-        self.layout = layout;
+        self.apply_layout(layout);
         self.reset();
     }
 
@@ -251,6 +251,12 @@ impl StripProcessor {
         }
     }
 
+    /// Takes the layout of the next frames and publishes it for the editor.
+    fn apply_layout(&mut self, layout: StripLayout) {
+        self.layout = layout;
+        self.shared.set_layout(layout);
+    }
+
     /// Starts both paths without history and with settled controls, for the active phase mode and slope.
     fn switch_path(&mut self) {
         self.controls.settle();
@@ -296,6 +302,28 @@ impl StripProcessor {
 impl Default for StripProcessor {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl StripLayout {
+    /// Every layout in the order of their indices.
+    const ALL: [Self; 3] = [Self::Mono, Self::Stereo, Self::MonoToStereo];
+
+    /// Returns the layout at an index, or stereo for any other index.
+    pub(crate) fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    /// Returns whether the main input has one channel.
+    #[must_use]
+    pub const fn has_mono_input(self) -> bool {
+        matches!(self, Self::Mono | Self::MonoToStereo)
+    }
+
+    /// Returns whether the main output has one channel.
+    #[must_use]
+    pub const fn has_mono_output(self) -> bool {
+        matches!(self, Self::Mono)
     }
 }
 
