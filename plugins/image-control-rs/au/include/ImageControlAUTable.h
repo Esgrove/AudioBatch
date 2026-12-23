@@ -13,8 +13,8 @@ namespace esgrove::image_control::au
 /// Opaque Rust instance behind every per-instance call.
 struct Instance;
 
-/// Identifies the table. Spells `Egir`.
-constexpr std::uint32_t TABLE_MAGIC {0x4567'6972};
+/// Identifies the table of the plugin that the build selects. Spells the subtype of its component.
+constexpr std::uint32_t TABLE_MAGIC {IMAGE_CONTROL_AU_TABLE_MAGIC};
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
 constexpr std::uint32_t TABLE_VERSION {4};
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
@@ -208,4 +208,4 @@ static_assert(sizeof(Host) == 32);
 }  // namespace esgrove::image_control::au
 
 /// Returns the static table. The component checks its magic, version, and size before creating an instance.
-extern "C" const esgrove::image_control::au::Table* image_control_au_table();
+extern "C" const esgrove::image_control::au::Table* IMAGE_CONTROL_AU_TABLE_FUNCTION();

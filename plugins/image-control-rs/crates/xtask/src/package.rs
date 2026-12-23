@@ -97,6 +97,7 @@ fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
         ("CMAKE_BUILD_TYPE", context.profile.cmake_name()),
         ("CMAKE_OSX_ARCHITECTURES", context.architecture.cmake_name()),
         ("CMAKE_OSX_DEPLOYMENT_TARGET", MINIMUM_MACOS_VERSION),
+        ("IMAGE_CONTROL_AU_PRODUCT", context.product.audio_unit),
         ("IMAGE_CONTROL_RUST_LIBRARY", archive_string),
         ("IMAGE_CONTROL_VERSION", context.version.as_str()),
     ] {

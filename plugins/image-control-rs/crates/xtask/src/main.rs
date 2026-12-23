@@ -13,13 +13,13 @@ use arguments::Options;
 #[cfg(test)]
 mod tests;
 
-/// `ImageControl RS`, the only plugin with a native Audio Unit component.
+/// `ImageControl RS`.
 const IMAGE_CONTROL: Product = Product {
     package: "image-control-plugin-rs",
     library: "image_control_plugin_rs",
     name: "ImageControl RS",
     bundle_id: "com.esgrove.imagecontrol-rs-own",
-    has_audio_unit: true,
+    audio_unit: "image-control",
 };
 /// MS Control RS.
 const MS_CONTROL: Product = Product {
@@ -27,13 +27,13 @@ const MS_CONTROL: Product = Product {
     library: "ms_control_plugin_rs",
     name: "MS Control RS",
     bundle_id: "com.esgrove.mscontrol-rs",
-    has_audio_unit: false,
+    audio_unit: "ms-control",
 };
 /// Every plugin that the bundler packages.
 const PRODUCTS: [&Product; 2] = [&IMAGE_CONTROL, &MS_CONTROL];
 /// Matching minimum deployment target for the Rust archive and the native AU wrapper.
 const MINIMUM_MACOS_VERSION: &str = "15.0";
-/// The `CMake` project of `ImageControl RS` exposes one native, single-configuration AU target.
+/// The `CMake` project of the Audio Units exposes one native, single-configuration AU target.
 const AU_TARGET: &str = "ImageControlRSAUFinalize";
 
 /// Identity of one plugin, independent of the C++ plugins.
@@ -47,8 +47,8 @@ struct Product {
     name: &'static str,
     /// macOS identity of the VST3.
     bundle_id: &'static str,
-    /// Whether the plugin has a native Audio Unit component to build.
-    has_audio_unit: bool,
+    /// Name that selects the plugin in the `CMake` project of the Audio Units.
+    audio_unit: &'static str,
 }
 
 /// Authoritative workspace paths and native configuration for one bundling operation.
@@ -104,10 +104,11 @@ impl BuildContext {
         self.workspace.join("plugins/image-control-rs/au")
     }
 
-    /// Separates native AU configurations so a previous profile cannot satisfy another invocation.
+    /// Separates the native AU configurations of every plugin and profile,
+    /// so a previous profile cannot satisfy another invocation.
     fn au_build(&self) -> PathBuf {
         self.target
-            .join("image-control-au")
+            .join(format!("{}-au", self.product.audio_unit))
             .join(self.architecture.cmake_name())
             .join(self.profile.cargo_name())
     }
@@ -232,7 +233,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let platform = Platform::native()?;
     let architecture = Architecture::native()?;
-    let formats = options.formats.select(options.product, platform)?;
+    let formats = options.formats.select(platform)?;
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(4)
@@ -329,6 +330,7 @@ fn build_commands(context: &BuildContext, options: Options, formats: &[PluginFor
             .arg(format!("-DCMAKE_BUILD_TYPE={}", context.profile.cmake_name()))
             .arg(format!("-DCMAKE_OSX_ARCHITECTURES={}", context.architecture.cmake_name()))
             .arg(format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={MINIMUM_MACOS_VERSION}"))
+            .arg(format!("-DIMAGE_CONTROL_AU_PRODUCT={}", context.product.audio_unit))
             .arg(cmake_path_definition("IMAGE_CONTROL_RUST_LIBRARY", &context.static_library()))
             .arg(format!("-DIMAGE_CONTROL_VERSION={}", context.version))
             // Configure the isolated host without building or running it during packaging.

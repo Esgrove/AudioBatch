@@ -170,7 +170,7 @@ std::uint32_t clampDimension(CGFloat value, std::uint32_t minimum)
 /// Name that hosts show for this view.
 - (NSString*)description
 {
-    return @"ImageControl RS";
+    return @IMAGE_CONTROL_AU_NAME;
 }
 
 /// Opens a container with the Rust editor at the component's last accepted size.

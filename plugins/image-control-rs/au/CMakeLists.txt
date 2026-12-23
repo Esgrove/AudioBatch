@@ -1,4 +1,5 @@
-# ImageControl RS AUv2 subclasses Apple's AudioUnitSDK and statically links the Rust callback table.
+# The AUv2 of a Rust plugin subclasses Apple's AudioUnitSDK and statically links the plugin's Rust callback table.
+# IMAGE_CONTROL_AU_PRODUCT selects the plugin, and each plugin needs a build directory of its own.
 # Nothing here installs or registers the component.
 cmake_minimum_required(VERSION 4.2)
 
@@ -18,14 +19,44 @@ if(NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
     message(FATAL_ERROR "Set CMAKE_OSX_ARCHITECTURES to the single architecture of the Rust archive")
 endif()
 
+set(IMAGE_CONTROL_AU_PRODUCT "image-control" CACHE STRING "Rust plugin to build: image-control or ms-control")
+set_property(CACHE IMAGE_CONTROL_AU_PRODUCT PROPERTY STRINGS image-control ms-control)
+# The magic, table function, and bypass parameter are those of the plugin's Rust description.
+# The class stem and the four-character subtype identify the component to hosts, and the state key its saved state.
+if(IMAGE_CONTROL_AU_PRODUCT STREQUAL "image-control")
+    set(IMAGE_CONTROL_AU_NAME "ImageControl RS")
+    set(IMAGE_CONTROL_AU_DESCRIPTION "Multiband mid/side stereo imager")
+    set(IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER com.esgrove.imagecontrol-rs.au)
+    set(IMAGE_CONTROL_AU_SUBTYPE Egir)
+    set(IMAGE_CONTROL_AU_TABLE_MAGIC 0x45676972)
+    set(IMAGE_CONTROL_AU_TABLE_FUNCTION image_control_au_table)
+    set(IMAGE_CONTROL_AU_STATE_KEY ImageControlRSState)
+    set(IMAGE_CONTROL_AU_BYPASS_PARAMETER 28)
+    set(IMAGE_CONTROL_AU_CLASS_STEM ImageControlRS)
+    set(IMAGE_CONTROL_AU_ARCHIVE_NAME libimage_control_plugin_rs.a)
+elseif(IMAGE_CONTROL_AU_PRODUCT STREQUAL "ms-control")
+    set(IMAGE_CONTROL_AU_NAME "MS Control RS")
+    set(IMAGE_CONTROL_AU_DESCRIPTION "Mid/Side control for single tracks")
+    set(IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER com.esgrove.mscontrol-rs.au)
+    set(IMAGE_CONTROL_AU_SUBTYPE Emsr)
+    set(IMAGE_CONTROL_AU_TABLE_MAGIC 0x456D7372)
+    set(IMAGE_CONTROL_AU_TABLE_FUNCTION ms_control_au_table)
+    set(IMAGE_CONTROL_AU_STATE_KEY MSControlRSState)
+    set(IMAGE_CONTROL_AU_BYPASS_PARAMETER 23)
+    set(IMAGE_CONTROL_AU_CLASS_STEM MSControlRS)
+    set(IMAGE_CONTROL_AU_ARCHIVE_NAME libms_control_plugin_rs.a)
+else()
+    message(FATAL_ERROR "IMAGE_CONTROL_AU_PRODUCT must be image-control or ms-control")
+endif()
+
 set(IMAGE_CONTROL_RUST_LIBRARY "" CACHE FILEPATH "Absolute matching-profile Rust static library exporting the AU table")
-set(IMAGE_CONTROL_VERSION "" CACHE STRING "ImageControl RS semantic version")
+set(IMAGE_CONTROL_VERSION "" CACHE STRING "Semantic version of the selected plugin")
 if(NOT IS_ABSOLUTE "${IMAGE_CONTROL_RUST_LIBRARY}" OR NOT EXISTS "${IMAGE_CONTROL_RUST_LIBRARY}")
-    message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must name an existing absolute libimage_control_plugin_rs.a path")
+    message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must name an existing absolute ${IMAGE_CONTROL_AU_ARCHIVE_NAME} path")
 endif()
 get_filename_component(IMAGE_CONTROL_RUST_LIBRARY_NAME "${IMAGE_CONTROL_RUST_LIBRARY}" NAME)
-if(NOT IMAGE_CONTROL_RUST_LIBRARY_NAME STREQUAL "libimage_control_plugin_rs.a")
-    message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must be libimage_control_plugin_rs.a")
+if(NOT IMAGE_CONTROL_RUST_LIBRARY_NAME STREQUAL IMAGE_CONTROL_AU_ARCHIVE_NAME)
+    message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must be ${IMAGE_CONTROL_AU_ARCHIVE_NAME}")
 endif()
 if(NOT IMAGE_CONTROL_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "IMAGE_CONTROL_VERSION must be the Rust package's numeric major.minor.patch version")
@@ -95,9 +126,8 @@ if(NOT IMAGE_CONTROL_AU_VIEW_SUFFIX)
 endif()
 string(REPLACE "." "_" IMAGE_CONTROL_AU_VIEW_VERSION "${IMAGE_CONTROL_VERSION}")
 set(IMAGE_CONTROL_AU_VIEW_STEM
-    "ImageControlRS_Esgr_Egir_${IMAGE_CONTROL_AU_VIEW_VERSION}_${IMAGE_CONTROL_AU_VIEW_SUFFIX}"
+    "${IMAGE_CONTROL_AU_CLASS_STEM}_Esgr_${IMAGE_CONTROL_AU_SUBTYPE}_${IMAGE_CONTROL_AU_VIEW_VERSION}_${IMAGE_CONTROL_AU_VIEW_SUFFIX}"
 )
-set(IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER com.esgrove.imagecontrol-rs.au)
 string(REPLACE "." ";" IMAGE_CONTROL_VERSION_PARTS "${IMAGE_CONTROL_VERSION}")
 list(GET IMAGE_CONTROL_VERSION_PARTS 0 IMAGE_CONTROL_VERSION_MAJOR)
 list(GET IMAGE_CONTROL_VERSION_PARTS 1 IMAGE_CONTROL_VERSION_MINOR)
@@ -115,6 +145,11 @@ target_compile_definitions(
     ImageControlRSAU
     PRIVATE
         IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER="${IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER}"
+        IMAGE_CONTROL_AU_BYPASS_PARAMETER=${IMAGE_CONTROL_AU_BYPASS_PARAMETER}
+        IMAGE_CONTROL_AU_NAME="${IMAGE_CONTROL_AU_NAME}"
+        IMAGE_CONTROL_AU_STATE_KEY="${IMAGE_CONTROL_AU_STATE_KEY}"
+        IMAGE_CONTROL_AU_TABLE_FUNCTION=${IMAGE_CONTROL_AU_TABLE_FUNCTION}
+        IMAGE_CONTROL_AU_TABLE_MAGIC=${IMAGE_CONTROL_AU_TABLE_MAGIC}
         IMAGE_CONTROL_AU_VIEW_FACTORY=${IMAGE_CONTROL_AU_VIEW_STEM}_ViewFactory
         IMAGE_CONTROL_AU_VIEW_FACTORY_NAME="${IMAGE_CONTROL_AU_VIEW_STEM}_ViewFactory"
         IMAGE_CONTROL_AU_VIEW_CONTAINER=${IMAGE_CONTROL_AU_VIEW_STEM}_View
@@ -148,7 +183,7 @@ set_target_properties(
     PROPERTIES
         BUNDLE TRUE
         BUNDLE_EXTENSION component
-        OUTPUT_NAME "ImageControl RS"
+        OUTPUT_NAME "${IMAGE_CONTROL_AU_NAME}"
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_BINARY_DIR}/ImageControlRSAU-Info.plist"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
@@ -195,12 +230,13 @@ FetchContent_MakeAvailable(image_control_fmt)
 set(IMAGE_CONTROL_FMT_INCLUDE_DIR "${image_control_fmt_SOURCE_DIR}/include")
 
 # The exact path is stable for xtask and CTest. No registration service, plugin folders, or auval is involved.
-set(IMAGE_CONTROL_AU_BUNDLE "${CMAKE_BINARY_DIR}/ImageControl RS.component" CACHE INTERNAL "Build-tree AU bundle")
-message(STATUS "ImageControl RS AU bundle: ${IMAGE_CONTROL_AU_BUNDLE}")
+set(IMAGE_CONTROL_AU_BUNDLE "${CMAKE_BINARY_DIR}/${IMAGE_CONTROL_AU_NAME}.component" CACHE INTERNAL "Build-tree AU bundle")
+message(STATUS "${IMAGE_CONTROL_AU_NAME} AU bundle: ${IMAGE_CONTROL_AU_BUNDLE}")
 message(STATUS "Rust profile must match CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
 
 option(IMAGE_CONTROL_AU_BUILD_TESTS "Build the isolated native AU qualification host" ON)
-if(IMAGE_CONTROL_AU_BUILD_TESTS)
+# The qualification and realtime hosts expect the parameters and the latency of ImageControl RS.
+if(IMAGE_CONTROL_AU_BUILD_TESTS AND IMAGE_CONTROL_AU_PRODUCT STREQUAL "image-control")
     enable_testing()
     find_program(IMAGE_CONTROL_UV uv REQUIRED)
     add_executable(ImageControlRSAUHost tests/AUHost.mm)
@@ -240,4 +276,6 @@ if(IMAGE_CONTROL_AU_BUILD_TESTS)
     set_tests_properties(ImageControlRSAUUpstreamAudit PROPERTIES TIMEOUT 30 LABELS "au;dependency-audit")
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/realtime.cmake")
+if(IMAGE_CONTROL_AU_PRODUCT STREQUAL "image-control")
+    include("${CMAKE_CURRENT_LIST_DIR}/realtime.cmake")
+endif()

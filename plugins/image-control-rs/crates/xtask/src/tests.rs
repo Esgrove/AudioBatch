@@ -50,10 +50,12 @@ fn write_audio_unit(context: &BuildContext) {
     write_artifact(&context.static_library(), b"rust static archive");
     let cache = format!(
         "CMAKE_BUILD_TYPE:STRING={}\nCMAKE_OSX_ARCHITECTURES:STRING={}\n\
-         CMAKE_OSX_DEPLOYMENT_TARGET:STRING=15.0\nIMAGE_CONTROL_RUST_LIBRARY:FILEPATH={}\n\
+         CMAKE_OSX_DEPLOYMENT_TARGET:STRING=15.0\nIMAGE_CONTROL_AU_PRODUCT:STRING={}\n\
+         IMAGE_CONTROL_RUST_LIBRARY:FILEPATH={}\n\
          IMAGE_CONTROL_VERSION:STRING={}\n",
         context.profile.cmake_name(),
         context.architecture.cmake_name(),
+        context.product.audio_unit,
         context.static_library().display(),
         context.version
     );
@@ -153,32 +155,21 @@ fn invalid_arguments_are_rejected() {
 #[test]
 fn format_selection_is_platform_specific() {
     assert_eq!(
-        FormatSelection::All
-            .select(&IMAGE_CONTROL, Platform::MacOs)
-            .expect("macOS formats"),
+        FormatSelection::All.select(Platform::MacOs).expect("macOS formats"),
         vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]
     );
     assert_eq!(
-        FormatSelection::All
-            .select(&IMAGE_CONTROL, Platform::Windows)
-            .expect("Windows formats"),
+        FormatSelection::All.select(Platform::Windows).expect("Windows formats"),
         vec![PluginFormat::Vst3, PluginFormat::Clap]
     );
     assert!(
         FormatSelection::One(PluginFormat::AudioUnit)
-            .select(&IMAGE_CONTROL, Platform::Windows)
+            .select(Platform::Windows)
             .is_err()
     );
     for name in ["vst3", "clap", "au"] {
         let options = parse(&["-f", name]).expect("format argument").expect("options");
-        assert_eq!(
-            options
-                .formats
-                .select(&IMAGE_CONTROL, Platform::MacOs)
-                .expect("one format")
-                .len(),
-            1
-        );
+        assert_eq!(options.formats.select(Platform::MacOs).expect("one format").len(), 1);
     }
 }
 
@@ -228,32 +219,30 @@ fn metadata_selects_the_plugin_package_and_absolute_paths() {
     );
 }
 
-/// The second plugin builds its own package, keeps its own names, and has no Audio Unit on any platform.
+/// The second plugin builds its own package and Audio Unit, and keeps its own names.
 #[test]
-fn ms_control_has_its_own_identity_without_an_audio_unit() {
+fn ms_control_has_its_own_identity() {
     let arguments = ["bundle", "ms-control-plugin-rs"].map(str::to_owned);
     let options = Options::parse(&arguments).expect("arguments").expect("options");
     assert_eq!(options.product, &MS_CONTROL);
-    for platform in [Platform::MacOs, Platform::Windows] {
-        assert_eq!(
-            options.formats.select(&MS_CONTROL, platform).expect("formats"),
-            vec![PluginFormat::Vst3, PluginFormat::Clap]
-        );
-        assert!(
-            FormatSelection::One(PluginFormat::AudioUnit)
-                .select(&MS_CONTROL, platform)
-                .is_err()
-        );
-    }
+    let formats = options.formats.select(Platform::MacOs).expect("formats");
+    assert_eq!(
+        formats,
+        vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]
+    );
     let directory = tempfile::tempdir().expect("temporary directory");
     let context = BuildContext {
         product: &MS_CONTROL,
         ..context(directory.path(), Platform::MacOs, Profile::Debug)
     };
-    let formats = [PluginFormat::Vst3, PluginFormat::Clap];
     let commands = build_commands(&context, options, &formats);
-    assert_eq!(commands.len(), 1);
+    assert_eq!(commands.len(), 3);
     assert!(args(commands.first().expect("Cargo build")).contains(&"ms-control-plugin-rs".into()));
+    assert!(args(commands.get(1).expect("CMake configure")).contains(&"-DIMAGE_CONTROL_AU_PRODUCT=ms-control".into()));
+    assert_eq!(
+        context.au_bundle(),
+        context.target.join("ms-control-au/arm64/debug/MS Control RS.component")
+    );
     assert_eq!(
         context.dynamic_library(),
         context.target.join("debug/libms_control_plugin_rs.dylib")
@@ -339,10 +328,7 @@ fn no_build_never_plans_compilation_commands() {
         let options = parse(&["--release", "-N", "-f", selection])
             .expect("arguments")
             .expect("options");
-        let formats = options
-            .formats
-            .select(&IMAGE_CONTROL, context.platform)
-            .expect("formats");
+        let formats = options.formats.select(context.platform).expect("formats");
         assert!(build_commands(&context, options, &formats).is_empty());
     }
 }
@@ -354,10 +340,7 @@ fn au_commands_match_the_rust_build_and_sibling_cmake_contract() {
     for (profile, flag) in [(Profile::Debug, "--debug"), (Profile::Release, "--release")] {
         let context = context(directory.path(), Platform::MacOs, profile);
         let options = parse(&[flag]).expect("arguments").expect("options");
-        let formats = options
-            .formats
-            .select(&IMAGE_CONTROL, context.platform)
-            .expect("formats");
+        let formats = options.formats.select(context.platform).expect("formats");
         let commands = build_commands(&context, options, &formats);
         let mut commands = commands.iter();
         let cargo = commands.next().expect("Cargo build");
@@ -384,6 +367,7 @@ fn au_commands_match_the_rust_build_and_sibling_cmake_contract() {
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0".into(),
             "-DIMAGE_CONTROL_VERSION=0.1.0".into(),
             "-DIMAGE_CONTROL_AU_BUILD_TESTS=ON".into(),
+            "-DIMAGE_CONTROL_AU_PRODUCT=image-control".into(),
             format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", context.static_library().display()).into(),
         ] {
             assert!(
@@ -414,11 +398,7 @@ fn dynamic_only_builds_do_not_plan_cmake() {
         for format in ["vst3", "clap"] {
             let context = context(directory.path(), platform, Profile::Debug);
             let options = parse(&["-f", format]).expect("arguments").expect("options");
-            let commands = build_commands(
-                &context,
-                options,
-                &options.formats.select(&IMAGE_CONTROL, platform).expect("formats"),
-            );
+            let commands = build_commands(&context, options, &options.formats.select(platform).expect("formats"));
             assert_eq!(commands.len(), 1);
             assert_eq!(commands.first().expect("Cargo build").get_program(), "cargo");
         }

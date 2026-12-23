@@ -12,7 +12,7 @@ Debug is the default. Packages are written to Cargo's target directory under bun
 
 PACKAGES:
     image-control-plugin-rs     ImageControl RS as VST3, CLAP, and AU.
-    ms-control-plugin-rs        MS Control RS as VST3 and CLAP.
+    ms-control-plugin-rs        MS Control RS as VST3, CLAP, and AU.
 
 OPTIONS:
     -h, --help                  Show help without running build tools.
@@ -20,7 +20,7 @@ OPTIONS:
     -d, --debug                 Build and package the Debug profile (default).
     -N, --no-build              Package existing matching-profile artifacts without compiling.
     -f, --format <FORMAT>       all, vst3, clap, or au (default: all).
-                               all means every format of the plugin on this platform.
+                               all means every format on this platform.
                                AU requires macOS.
 
 Relative CARGO_TARGET_DIR paths are resolved from the invoking directory.
@@ -121,20 +121,15 @@ impl FormatSelection {
         }
     }
 
-    /// Expands all to only the formats that the plugin has on the native host.
+    /// Expands all to only the formats that the native host supports.
     ///
     /// # Errors
     ///
-    /// Rejects an explicit Audio Unit selection on Windows, and for a plugin without an Audio Unit.
-    pub fn select(self, product: &Product, platform: Platform) -> Result<Vec<PluginFormat>, Box<dyn Error>> {
+    /// Rejects an explicit Audio Unit selection on Windows.
+    pub fn select(self, platform: Platform) -> Result<Vec<PluginFormat>, Box<dyn Error>> {
         match (self, platform) {
-            (Self::One(PluginFormat::AudioUnit), Platform::MacOs) if !product.has_audio_unit => {
-                Err(format!("{} has no Audio Unit", product.name).into())
-            }
-            (Self::All, Platform::MacOs) if product.has_audio_unit => {
-                Ok(vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit])
-            }
-            (Self::All, _) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap]),
+            (Self::All, Platform::MacOs) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit]),
+            (Self::All, Platform::Windows) => Ok(vec![PluginFormat::Vst3, PluginFormat::Clap]),
             (Self::One(PluginFormat::AudioUnit), Platform::Windows) => {
                 Err("Audio Unit packaging requires macOS".into())
             }

@@ -5,13 +5,13 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>English</string>
     <key>CFBundleExecutable</key>
-    <string>ImageControl RS</string>
+    <string>@IMAGE_CONTROL_AU_NAME@</string>
     <key>CFBundleIdentifier</key>
     <string>@IMAGE_CONTROL_AU_BUNDLE_IDENTIFIER@</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>ImageControl RS</string>
+    <string>@IMAGE_CONTROL_AU_NAME@</string>
     <key>CFBundlePackageType</key>
     <string>BNDL</string>
     <key>CFBundleShortVersionString</key>
@@ -28,15 +28,15 @@
     <array>
       <dict>
         <key>name</key>
-        <string>Esgrove: ImageControl RS</string>
+        <string>Esgrove: @IMAGE_CONTROL_AU_NAME@</string>
         <key>description</key>
-        <string>Multiband mid/side stereo imager</string>
+        <string>@IMAGE_CONTROL_AU_DESCRIPTION@</string>
         <key>factoryFunction</key>
         <string>ImageControlRSAUFactory</string>
         <key>manufacturer</key>
         <string>Esgr</string>
         <key>subtype</key>
-        <string>Egir</string>
+        <string>@IMAGE_CONTROL_AU_SUBTYPE@</string>
         <key>type</key>
         <string>aufx</string>
         <key>version</key>

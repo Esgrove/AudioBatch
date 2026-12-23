@@ -1,7 +1,8 @@
-/// ImageControlAU is the native AUv2 effect component of ImageControl RS, built on Apple's AudioUnitSDK.
+/// ImageControlAU is the native AUv2 effect component of a Rust plugin, built on Apple's AudioUnitSDK.
 /// The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
 /// Parameters, state, processing, and the editor stay in Rust behind the versioned callback table.
 /// The component never installs an SDK mutex, so no host entry point waits on another.
+/// The build selects the plugin, `ImageControl RS` or `MS Control RS`, through the `IMAGE_CONTROL_AU_*` definitions.
 /// Hosts learn of a changed latency on the main thread, at once or through a timer on the main run loop.
 
 #include "ImageControlAUBridge.h"
@@ -30,7 +31,7 @@ namespace
 /// Number of stable parameters, which is also the capacity of the per-render event slots.
 constexpr UInt32 PARAMETER_COUNT {36};
 /// Bypass parameter, which also follows the host's bypass property so latency never changes.
-constexpr UInt32 BYPASS_PARAMETER {28};
+constexpr UInt32 BYPASS_PARAMETER {IMAGE_CONTROL_AU_BYPASS_PARAMETER};
 /// Room for every pairing of a mono or stereo input with a mono or stereo output.
 constexpr UInt32 MAXIMUM_LAYOUTS {4};
 /// Highest channel count of either bus.
@@ -52,17 +53,17 @@ struct PendingEvent {
 /// Returns the class-info key that stores the Rust state blob.
 CFStringRef stateKey()
 {
-    return CFSTR("ImageControlRSState");
+    return CFSTR(IMAGE_CONTROL_AU_STATE_KEY);
 }
 
 /// Returns the bundle's Rust table after checking its magic, version, and size.
 const Table& checkedTable()
 {
-    const auto* const table = image_control_au_table();
+    const auto* const table = IMAGE_CONTROL_AU_TABLE_FUNCTION();
     if (table == nullptr || table->magic != TABLE_MAGIC || table->version != TABLE_VERSION
         || table->size != sizeof(Table) || table->parameterCount != PARAMETER_COUNT)
     {
-        throw std::runtime_error("ImageControl RS callback table does not match this component");
+        throw std::runtime_error(IMAGE_CONTROL_AU_NAME " callback table does not match this component");
     }
     return *table;
 }
@@ -123,7 +124,7 @@ struct TimingWatch {
     Component* component {nullptr};
 };
 
-/// The ImageControl RS effect. One instance owns one Rust instance for its whole lifetime.
+/// The effect of the selected plugin. One instance owns one Rust instance for its whole lifetime.
 class Component final : public ausdk::AUEffectBase
 {
 public:
@@ -237,7 +238,7 @@ Component::Component(AudioComponentInstance audioUnit) :
     instance(table.create())
 {
     if (instance == nullptr) {
-        throw std::runtime_error("ImageControl RS could not create its Rust instance");
+        throw std::runtime_error(IMAGE_CONTROL_AU_NAME " could not create its Rust instance");
     }
     BusLayout layout {};
     while (layoutCount < MAXIMUM_LAYOUTS && table.busLayout(layoutCount, &layout) == Status::ok) {
