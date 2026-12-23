@@ -36,6 +36,7 @@ impl Particle {
     /// Returns the instance attributes in shader order,
     /// or nothing when any of them is not finite or outside its domain.
     #[must_use]
+    #[inline]
     pub fn attributes(self) -> Option<[f32; PARTICLE_ATTRIBUTES]> {
         let [x, y] = self.position;
         let [red, green, blue] = self.color;
@@ -80,6 +81,7 @@ impl ParticleUpload {
     }
 
     /// Packs one particle, and drops it when it is invalid or the frame is full.
+    #[inline]
     pub fn push(&mut self, particle: Particle) {
         if self.len() < MAX_PARTICLES
             && let Some(attributes) = particle.attributes()
@@ -108,10 +110,15 @@ impl ParticleUpload {
     }
 
     /// Packs one instance in the native byte order.
+    /// The whole instance is appended at once, so the buffer checks its room once per particle.
+    #[inline]
     fn append(&mut self, attributes: [f32; PARTICLE_ATTRIBUTES]) {
-        for value in attributes {
-            self.bytes.extend_from_slice(&value.to_ne_bytes());
+        let mut instance = [0; PARTICLE_STRIDE as usize];
+        let (words, _) = instance.as_chunks_mut::<4>();
+        for (word, value) in words.iter_mut().zip(attributes) {
+            *word = value.to_ne_bytes();
         }
+        self.bytes.extend_from_slice(&instance);
     }
 }
 
