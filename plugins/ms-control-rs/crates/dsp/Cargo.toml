@@ -1,0 +1,19 @@
+[package]
+name = "ms-control-dsp"
+description = "Framework-independent Mid/Side strip and stereo scope analysis for MS Control RS"
+workspace = "../../../.."
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+plugin-shared-dsp.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -5695,6 +5695,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-control-dsp"
+version = "0.0.0"
+dependencies = [
+ "plugin-shared-dsp",
+ "proptest",
+]
+
+[[package]]
 name = "multiversion"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,123 @@
+//! Stages that act on one sample and keep no state, each exact while its controls are settled at neutral.
+
+use crate::controls::{StripValues, is_unity, is_zero};
+
+/// Mid and Side of one stereo sample, the half sum and half difference of its channels.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MidSide {
+    /// Half sum of the channels.
+    pub mid: f32,
+    /// Half difference of the channels, positive for the left one.
+    pub side: f32,
+}
+
+impl MidSide {
+    /// Splits a left and right sample. The sum cannot overflow, so finite channels give a finite result.
+    #[inline]
+    pub const fn from_channels([left, right]: [f32; 2]) -> Self {
+        Self {
+            mid: left.midpoint(right),
+            side: left.midpoint(-right),
+        }
+    }
+
+    /// Returns the left and right samples.
+    #[inline]
+    pub const fn channels(self) -> [f32; 2] {
+        [self.mid + self.side, self.mid - self.side]
+    }
+}
+
+/// Applies the swap and then the polarities to the input. Settled controls move or negate the samples exactly.
+#[inline]
+pub fn input_stage(values: &StripValues, [left, right]: [f32; 2]) -> [f32; 2] {
+    let [mut left, mut right] = if is_zero(values.swap) {
+        [left, right]
+    } else {
+        [blend(values.swap, left, right), blend(values.swap, right, left)]
+    };
+    if !is_unity(values.left_polarity) {
+        left *= values.left_polarity;
+    }
+    if !is_unity(values.right_polarity) {
+        right *= values.right_polarity;
+    }
+    [left, right]
+}
+
+/// Applies Pan, the output gain, Listen, and the bypass crossfade to a processed stereo sample.
+#[inline]
+pub fn output_stage(values: &StripValues, processed: [f32; 2], dry: [f32; 2]) -> [f32; 2] {
+    let [mut left, mut right] = pan(values, processed);
+    if !is_unity(values.output_gain) {
+        left *= values.output_gain;
+        right *= values.output_gain;
+    }
+    let source = MidSide::from_channels([left, right]);
+    let [dry_left, dry_right] = dry;
+    [
+        blend_dry(values.wet, dry_left, listen(values, left, source)),
+        blend_dry(values.wet, dry_right, listen(values, right, source)),
+    ]
+}
+
+/// Applies the output gain, Listen, and the bypass crossfade to a processed mono sample, which is its own Mid.
+#[inline]
+pub fn mono_output_stage(values: &StripValues, processed: f32, dry: f32) -> f32 {
+    let output = if is_unity(values.output_gain) {
+        processed
+    } else {
+        processed * values.output_gain
+    };
+    let source = MidSide { mid: output, side: 0.0 };
+    blend_dry(values.wet, dry, listen(values, output, source))
+}
+
+/// Crossfades from one sample to another. A settled weight returns either one exactly.
+#[inline]
+pub fn blend(weight: f32, from: f32, to: f32) -> f32 {
+    if is_unity(weight) {
+        to
+    } else if is_zero(weight) {
+        from
+    } else {
+        weight.mul_add(to, (1.0 - weight) * from)
+    }
+}
+
+/// Crossfades from the unprocessed to the processed sample.
+/// Equal samples stay exact during the glide too, so the bypass of a neutral strip never changes its input.
+#[inline]
+fn blend_dry(wet: f32, dry: f32, processed: f32) -> f32 {
+    if processed.to_bits() == dry.to_bits() {
+        dry
+    } else {
+        blend(wet, dry, processed)
+    }
+}
+
+/// Mixes the Listen selection of one output channel from the channel and the Mid and Side of the output.
+#[inline]
+fn listen(values: &StripValues, channel: f32, source: MidSide) -> f32 {
+    if is_unity(values.stereo) {
+        channel
+    } else {
+        values
+            .side
+            .mul_add(source.side, values.mid.mul_add(source.mid, values.stereo * channel))
+    }
+}
+
+/// Attenuates the channel away from the pan direction,
+/// and adds what the transferring law takes from it to the receiving channel.
+#[inline]
+fn pan(values: &StripValues, [left, right]: [f32; 2]) -> [f32; 2] {
+    let amount = values.pan.abs();
+    if values.pan > 0.0 {
+        [left * (1.0 - amount), values.transfer.mul_add(amount * left, right)]
+    } else if values.pan < 0.0 {
+        [values.transfer.mul_add(amount * right, left), right * (1.0 - amount)]
+    } else {
+        [left, right]
+    }
+}
