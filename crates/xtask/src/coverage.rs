@@ -314,10 +314,11 @@ fn rust_target(session: &Session<'_>) -> PathBuf {
     session.project.root.join("target/llvm-cov-target")
 }
 
-/// Returns the arguments that select every package except the ones of the plugins.
+/// Returns the arguments that select every package except the ones of the plugins and this task runner.
 fn application_packages() -> Vec<&'static str> {
     let mut arguments = vec!["--workspace"];
     arguments.extend(PLUGIN_PACKAGES.iter().flat_map(|package| ["--exclude", package]));
+    arguments.extend(["--exclude", env!("CARGO_PKG_NAME")]);
     arguments
 }
 
