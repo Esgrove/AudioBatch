@@ -1,5 +1,7 @@
 //! Contracts of the minimum-phase mode of the multiband imager: its zero latency, exact copies, and switches.
 
+#[path = "support/noise.rs"]
+mod noise;
 mod support;
 
 use std::f64::consts::PI;
@@ -8,7 +10,8 @@ use std::time::{Duration, Instant};
 use image_control_dsp::{BandControls, CrossoverSlope, MinimumPhaseSplit, MultibandImager, PhaseMode, PhaseSelection};
 use plugin_shared_dsp::{PARTITION_SIZE, same_crossovers};
 
-use support::{noise, transform};
+use noise::noise;
+use support::transform;
 
 /// Sample rate of the tests, in hertz.
 const SAMPLE_RATE: f32 = 48_000.0;

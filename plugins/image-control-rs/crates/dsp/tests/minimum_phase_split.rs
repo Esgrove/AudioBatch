@@ -1,5 +1,7 @@
 //! Contracts of the zero-latency band split: its bands, its phase-matched reference, recovery, and its glides.
 
+#[path = "support/noise.rs"]
+mod noise;
 mod support;
 
 use std::f64::consts::PI;
@@ -7,7 +9,8 @@ use std::f64::consts::PI;
 use image_control_dsp::MinimumPhaseSplit;
 use plugin_shared_dsp::{BankSample, CrossoverSlope};
 
-use support::{noise, transform};
+use noise::noise;
+use support::transform;
 
 /// Sample rate of the tests, in hertz.
 const SAMPLE_RATE: f32 = 48_000.0;

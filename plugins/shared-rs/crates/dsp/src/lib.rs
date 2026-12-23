@@ -23,7 +23,10 @@ pub use analyzer::{
     StereoPositionCurve,
 };
 pub use convolver::{KernelSpectra, PartitionedConvolver};
-pub use crossover::{CrossoverError, PARTITION_SIZE, design_kernels, half_length, order_crossovers, same_crossovers};
+pub use crossover::{
+    BLACKMAN_HARRIS, CrossoverError, PARTITION_SIZE, TRANSITION_OCTAVES, crossover_lowpass_magnitude, design_kernels,
+    half_length, order_crossovers, same_crossovers,
+};
 pub use denormal::DenormalGuard;
 pub use linear_bank::{BankRequest, BankSample, LinearBank};
 pub use linkwitz_riley::{

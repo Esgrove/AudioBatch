@@ -8,8 +8,10 @@ use thiserror::Error;
 pub const PARTITION_SIZE: usize = 256;
 /// Minimum separation between crossovers, one third of an octave.
 const MIN_CROSSOVER_RATIO: f32 = 1.259_921_1;
-/// Four-term Blackman-Harris window coefficients.
-const BLACKMAN_HARRIS: [f64; 4] = [0.358_75, 0.488_29, 0.141_28, 0.011_68];
+/// Magnitudes of the four Blackman-Harris window terms, whose signs alternate from the first sample of the window.
+pub const BLACKMAN_HARRIS: [f64; 4] = [0.358_75, 0.488_29, 0.141_28, 0.011_68];
+/// Width of the transition of a linear-phase crossover, centred on its frequency, in octaves.
+pub const TRANSITION_OCTAVES: f64 = 1.0;
 
 /// Preparation and worker-design errors, formatted only outside real-time processing.
 #[derive(Debug, Error)]
@@ -92,6 +94,25 @@ pub fn design_kernels<const COUNT: usize>(
     Ok(kernels)
 }
 
+/// Returns the magnitude that a linear-phase lowpass is designed for at a frequency, both in hertz.
+///
+/// It is a raised cosine over one octave on a logarithmic frequency axis.
+/// The finite kernel smooths this target by the spectrum of its window.
+#[must_use]
+pub fn crossover_lowpass_magnitude(frequency: f64, crossover: f64) -> f64 {
+    if frequency <= 0.0 {
+        return 1.0;
+    }
+    let position = (frequency / crossover).log2();
+    if position <= -TRANSITION_OCTAVES * 0.5 {
+        1.0
+    } else if position >= TRANSITION_OCTAVES * 0.5 {
+        0.0
+    } else {
+        0.5 * (1.0 - (std::f64::consts::PI * position / TRANSITION_OCTAVES).sin())
+    }
+}
+
 /// Samples a real-even lowpass or imaginary-odd quadrature target, then windows its centered inverse FFT.
 fn design_kernel(
     sample_rate: f32,
@@ -104,7 +125,8 @@ fn design_kernel(
     let mut spectrum = inverse.make_input_vec();
     for (bin, value) in spectrum.iter_mut().enumerate() {
         let frequency = bin as f64 * f64::from(sample_rate) / fft_size as f64;
-        let magnitude = crossover.map_or(1.0, |cutoff| lowpass_magnitude(frequency, f64::from(cutoff))) as f32;
+        let magnitude =
+            crossover.map_or(1.0, |cutoff| crossover_lowpass_magnitude(frequency, f64::from(cutoff))) as f32;
         *value = if quadrature {
             Complex32::new(
                 0.0,
@@ -155,21 +177,6 @@ fn design_kernel(
         }
     }
     Ok(kernel)
-}
-
-/// Returns the one-octave raised-cosine lowpass target on a logarithmic frequency axis.
-fn lowpass_magnitude(frequency: f64, crossover: f64) -> f64 {
-    if frequency <= 0.0 {
-        return 1.0;
-    }
-    let position = (frequency / crossover).log2();
-    if position <= -0.5 {
-        1.0
-    } else if position >= 0.5 {
-        0.0
-    } else {
-        0.5 * (1.0 - (std::f64::consts::PI * position).sin())
-    }
 }
 
 /// Evaluates the shared symmetric four-term window in double precision before rounding taps.

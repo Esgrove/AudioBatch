@@ -4,6 +4,7 @@
 //! and minimum-phase bands report neither.
 //! Mutable processing state and the SPSC producer belong exclusively to the host's processing thread.
 
+mod band_response;
 mod controls;
 mod minimum_phase;
 mod mixer;
@@ -19,6 +20,7 @@ use plugin_shared_dsp::{ANALYSIS_QUEUE_CAPACITY, AnalysisQueue, AnalysisSample, 
 use rtrb::{Consumer, Producer};
 use serde::Serialize;
 
+pub use band_response::{BandResponseKey, BandResponseModel};
 pub use controls::{BandControls, ControlOffsets};
 pub use minimum_phase::MinimumPhaseSplit;
 use monitoring::Monitoring;
@@ -276,7 +278,14 @@ impl SharedState {
         })
     }
 
-    /// Returns the most recently prepared sample rate for worker-side FFT geometry.
+    /// Returns the key of the bands that the processing realizes at its current rate, phase mode, and crossovers.
+    /// The editor draws its band curves from it.
+    #[must_use]
+    pub fn band_response_key(&self) -> BandResponseKey {
+        BandResponseKey::new(self.sample_rate(), self.phase(), self.crossovers())
+    }
+
+    /// Returns the most recently prepared sample rate in hertz, 48 kHz before the first preparation.
     #[must_use]
     pub fn sample_rate(&self) -> f32 {
         f32::from_bits(self.monitoring.rate.load(Ordering::Acquire))
