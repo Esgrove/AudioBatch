@@ -137,7 +137,7 @@ Keep dependency-sensitive order and explain non-obvious requirements in a short 
 ## Shader sources
 
 - Keep shader programs in native shader files, not C++ or Rust inline strings.
-  Use stage-specific `.vert` and `.frag` files for GLSL, and `.wgsl` or `.metal` for those languages.
+  Use stage-specific `.vert` and `.frag` files for GLSL, and `.hlsl`, `.wgsl`, or `.metal` for those languages.
 - Embed the files during the build and track them as build inputs.
   Do not introduce runtime source-tree file dependencies or manually maintained generated string copies.
 - Keep the shader files in their renderer's domain and include them in applicable formatting and validation checks.

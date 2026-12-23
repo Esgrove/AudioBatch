@@ -810,6 +810,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE
             ImageControl
             ${PLUGIN_PARTICLE_LIBRARIES}
+            ${PLUGIN_PARTICLE_TEST_LIBRARIES}
             GTest::gtest
             rapidcheck
             fmt::fmt

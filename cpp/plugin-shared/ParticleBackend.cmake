@@ -131,3 +131,23 @@ function(plugin_particle_reference_counting target)
         )
     endif()
 endfunction()
+if(WIN32)
+    # The Direct3D passes, which their tests draw offscreen.
+    include("${PLUGIN_SHARED_DIR}/Direct3DShaders.cmake")
+    list(
+        APPEND
+        PLUGIN_PARTICLE_TEST_SOURCES
+        "${IMAGE_CONTROL_DIR}/tests/Direct3DParticleTests.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticlePasses.h"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.cpp"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleTimer.h"
+        "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DSupport.h"
+    )
+    set(PLUGIN_PARTICLE_TEST_LIBRARIES
+        PluginDirect3DShaders
+        d3d11
+        dxgi
+        dxguid
+    )
+endif()

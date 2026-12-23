@@ -20,7 +20,9 @@ use crate::tools;
 pub fn cpp(session: &Session<'_>, write: bool) -> Result<()> {
     let files = files::matching(
         session.project,
-        &["*.cpp", "*.h", "*.mm", "*.metal", "*.vert", "*.frag", "*.glsl"],
+        &[
+            "*.cpp", "*.h", "*.mm", "*.metal", "*.vert", "*.frag", "*.glsl", "*.hlsl",
+        ],
     )?;
     // The projects link to the style file, but Git for Windows can check links out as text files.
     let style = format!("--style=file:{CLANG_FORMAT}");

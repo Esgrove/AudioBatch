@@ -101,6 +101,8 @@ Read the architecture section of the area you change before changing DSP, state,
   `plugin-shared/ui/particles/metal/` its Metal backend for macOS,
   and `plugin-shared/ui/gl/` its OpenGL backend with the render targets and shaders,
   and the particle type and colours, which need no OpenGL.
+  `plugin-shared/ui/particles/direct3d/` holds the Direct3D 11 passes and their HLSL shaders,
+  which `plugin-shared/Direct3DShaders.cmake` compiles with fxc at build time.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
   its audition parameters, and its preset identity.

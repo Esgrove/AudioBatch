@@ -465,7 +465,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
 ### Shader sources
 
 - Keep first-party shader programs in dedicated files with their native language and stage extensions,
-  such as `.vert`, `.frag`, `.glsl`, `.wgsl`, or `.metal`, rather than inline strings in host-language code.
+  such as `.vert`, `.frag`, `.glsl`, `.hlsl`, `.wgsl`, or `.metal`, rather than inline strings in host-language code.
   Keep them beside the owning renderer or in its shader directory so editors and shader tools can parse them directly.
 - Embed shader files at build time, using generated resources in C++ and `include_str!` in Rust.
   Packaged applications and plugins must not depend on source-tree paths or runtime shader file reads.
