@@ -55,8 +55,10 @@ define_class!(
     #[ivars = Weak<dyn EditorCallbacks>]
     struct WindowDelegate;
 
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for WindowDelegate {}
 
+    // SAFETY: `NSWindowDelegate` has no safety requirements, and the method signatures match the protocol.
     unsafe impl NSWindowDelegate for WindowDelegate {
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self, sender: &NSWindow) -> bool {
