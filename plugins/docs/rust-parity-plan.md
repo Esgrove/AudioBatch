@@ -75,13 +75,13 @@ There is no Rust MS Control.
 
 ### C++ fixes to confirm in Rust
 
-Task 1.2 writes a test for each of these. A passing test stays as a regression test, and a failing one gets a fix.
+Task 1.2 answers these.
 
-| C++ fix | Question for Rust |
-|---|---|
-| `cac634fc` | Does the spectrogram allocate its render targets again after a failed allocation? |
-| `276b81b5` | Does an open Settings or preset panel close when the host hides the editor? |
-| `23e07aea` | Does a numeric entry stay open while the editor resizes on Windows? |
+| C++ fix | Question for Rust | Answer |
+|---|---|---|
+| `cac634fc` | Does the spectrogram allocate its render targets again after a failed allocation? | The failure panicked. The plot stays empty and allocates again at another size. |
+| `276b81b5` | Does an open Settings or preset panel close when the host hides the editor? | Not needed. The panels are drawn inside the editor window and hide with it. |
+| `23e07aea` | Does a numeric entry stay open while the editor resizes on Windows? | Yes. View tests cover the header, both band layouts, and the full-band panel. |
 
 The Rust code already covers the dragged band highlight, rejection of an invalid saved editor size,
 rejection of a non-finite Persistence, and loading the shown preset again.
