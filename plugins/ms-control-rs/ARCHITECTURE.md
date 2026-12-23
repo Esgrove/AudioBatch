@@ -78,6 +78,46 @@ and the choices of [`editor_preferences.rs`](crates/plugin/src/editor_preference
 It rejects unknown fields and values outside their ranges, and a rejected document changes nothing.
 `crates/plugin/tests/documents/` pins the saved formats.
 
+## Editor
+
+[`editor.rs`](crates/plugin/src/editor.rs) holds the Iced program, its messages, and its state,
+on top of the shared [editor parts](../shared-rs/ARCHITECTURE.md#editor-parts).
+
+- [`layout.rs`](crates/plugin/src/editor/layout.rs) places every card and control without any widget.
+  The number of bands decides the height, and an open scope adds a square card as tall as the other cards to the width.
+- [`view.rs`](crates/plugin/src/editor/view.rs), [`cards.rs`](crates/plugin/src/editor/cards.rs),
+  and [`settings.rs`](crates/plugin/src/editor/settings.rs) build the widgets.
+- [`choices.rs`](crates/plugin/src/editor/choices.rs) and
+  [`scope/options.rs`](crates/plugin/src/editor/scope/options.rs) describe every setting once,
+  for Settings and the menus.
+- [`menus.rs`](crates/plugin/src/editor/menus.rs) lists the rows of the context menu of each element.
+- [`effects.rs`](crates/plugin/src/editor/effects.rs) knows which controls have an effect in a layout.
+  The others are dimmed and keep working.
+- [`window.rs`](crates/plugin/src/editor/window.rs) keeps the window at the size of its layout.
+  It sets the size limits of the layout and asks the host for the exact size.
+  A host that declines the width of the scope closes the scope again.
+
+A crossover shows the frequency that the processor applies, which its neighbors can move.
+The meters take one set of readings for each frame, whichever meter draws first.
+Closing the window switches off the metering and the scope queue.
+
+### Stereo scope
+
+An open scope owns a [`ScopeFeed`](crates/plugin/src/editor/scope/feed.rs), and closing it drops the feed.
+While the picture moves, the audio thread copies its final output into a bounded queue,
+and drops frames when the queue is full.
+[`ScopeAnalysis`](crates/dsp/src/scope/analysis.rs) reads the queue on the thread of the editor,
+once for every frame of the window, so the scope has no worker thread.
+A pause and a mono output stop the queue, the analysis, and the requests for frames.
+A paused scope keeps its picture, and a mono output shows an empty plot.
+Resuming starts a new stream, so audio from before the pause never shows.
+
+[`ScopePicture`](crates/plugin/src/editor/scope/picture.rs) hands the particles to the shared
+[particle renderer](../shared-rs/ARCHITECTURE.md#particle-renderer).
+At most as many particles wait as one frame can draw, and newer ones replace the oldest.
+[`plot.rs`](crates/plugin/src/editor/scope/plot.rs) draws the guides, the labels, and the Mid/Side history over them.
+The history needs no particles, so a plot that shows it alone has no particle passes.
+
 ## Verification
 
 - The tests of `ms-control-dsp` check the strip against analytical signals, exact neutral output,
@@ -87,6 +127,9 @@ It rejects unknown fields and values outside their ranges, and a rejected docume
 - [`tests/realtime.rs`](crates/plugin/tests/realtime.rs) counts the heap calls inside the audio callback in every layout
   and phase mode, through every transition, and with a drained and a full scope queue.
   A build with `--cfg audiobatch_rtsan` marks the same callbacks for RealtimeSanitizer.
+- The tests beside the editor drive its messages with a recording host and without a window or a GPU.
+  The ignored test in [`snapshots.rs`](crates/plugin/src/editor/snapshots.rs)
+  writes pictures of the editor for looking at them.
 - [`tests/fuzz_contracts.rs`](crates/plugin/tests/fuzz_contracts.rs)
   runs the contracts of the `ms_control_documents` target in [`rust/fuzz`](../../rust/fuzz/Cargo.toml).
 - The `ImageControlParity` host of the C++ project compares the packaged VST3s of both versions in every layout
