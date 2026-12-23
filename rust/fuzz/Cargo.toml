@@ -21,7 +21,7 @@ image-control-plugin-rs = { path = "../../plugins/image-control-rs/crates/plugin
 libfuzzer-sys = "0.4.13"
 ms-control-plugin-rs = { path = "../../plugins/ms-control-rs/crates/plugin", default-features = false, features = ["fuzzing"] }
 plugin-shared-framework = { path = "../../plugins/shared-rs/crates/framework", features = ["fuzzing"] }
-serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
+serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
 tempfile = "3.27.0"
 vst3-host = { path = "../crates/vst3-host", features = ["fuzzing"] }
 

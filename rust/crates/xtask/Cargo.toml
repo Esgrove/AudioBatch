@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 # The task runner library still changes its interface, so it is pinned to a reviewed commit.
-cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "31a05305c5eb20d856e72045be155142a5dd9606" }
+cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
 
 [dev-dependencies]
 tempfile.workspace = true

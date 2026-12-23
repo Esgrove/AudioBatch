@@ -45,7 +45,7 @@ clap-host = { path = "rust/crates/clap-host" }
 plugin-host-core = { path = "rust/crates/plugin-host-core" }
 # The Serato tag parsers are shared with track-rename in cli-tools, pinned to a reviewed commit.
 # The C++ parser follows the same bounds and frame selection rules, so a new pin needs the matching C++ change.
-serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
+serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
 plugin-shared-dsp = { path = "plugins/shared-rs/crates/dsp" }
 plugin-shared-framework = { path = "plugins/shared-rs/crates/framework" }
 plugin-shared-ui = { path = "plugins/shared-rs/crates/ui" }
