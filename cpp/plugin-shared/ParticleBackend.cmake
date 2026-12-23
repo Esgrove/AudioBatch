@@ -1,7 +1,7 @@
 # Particle backend
 # Selects the graphics API that draws the particles of ImageControl's spectrogram and MS Control's stereo scope.
-# It sets the sources, libraries, definitions, tests, and benchmark of the backend
-# for every target that compiles the renderer.
+# It sets the sources, libraries, definitions, tests, and benchmark of the backend for every target
+# that compiles the renderer.
 
 # -DPLUGIN_PARTICLE_BACKEND=<backend> selects another one than the default of the platform:
 # direct3d or opengl on Windows, and metal or opengl on macOS.
