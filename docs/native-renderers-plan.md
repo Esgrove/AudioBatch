@@ -60,7 +60,7 @@ Checked so far:
 
 The gain on Windows is therefore the end of OpenGL, not faster Direct2D.
 
-### OpenGL today
+### OpenGL before this work
 
 | | Windows | macOS |
 |---|---|---|
@@ -69,7 +69,8 @@ The gain on Windows is therefore the end of OpenGL, not faster Direct2D.
 | Tooltips and Settings over the plot | Own desktop windows | Children of the editor |
 | Accumulation texture | RGBA32F | RGBA16F |
 
-`OPENGL_SURFACE` and `OVERLAY_PLACEMENT` in `cpp/plugin-shared/ui/DesktopOverlay.h` select between the two.
+The Windows column describes `main` before W5. Its OpenGL backend can still be built there for comparison,
+attached to the whole editor as on macOS.
 
 ## Design
 
