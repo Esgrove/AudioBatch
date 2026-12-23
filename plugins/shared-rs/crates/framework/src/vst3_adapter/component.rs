@@ -338,9 +338,7 @@ impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
         }
         // SAFETY: the host provides a readable setup for this lifecycle call.
         let setup = unsafe { &*setup };
-        if !setup.sampleRate.is_finite()
-            || setup.sampleRate <= 0.0
-            || setup.maxSamplesPerBlock <= 0
+        if setup.maxSamplesPerBlock <= 0
             || setup.symbolicSampleSize != to_i32(SymbolicSampleSizes_::kSample32)
             || ![
                 to_i32(ProcessModes_::kRealtime),

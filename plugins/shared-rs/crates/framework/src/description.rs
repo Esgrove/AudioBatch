@@ -51,10 +51,10 @@ pub struct BusLayout {
     pub output: ChannelLayout,
 }
 
-/// Stopped preparation of a processor, already checked against the plugin's bus layouts.
+/// Stopped preparation of a processor, whose arrangement is one of the plugin's bus layouts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preparation {
-    /// Positive finite sample rate in hertz.
+    /// Sample rate in hertz as the host announced it, which can be zero, negative, or not finite.
     pub sample_rate: f64,
     /// Supported arrangement.
     pub layout: BusLayout,
@@ -117,7 +117,10 @@ pub trait PluginDescription: Sized + 'static {
     fn set_layout(processor: &mut Self::Processor, layout: BusLayout);
     /// Selects realtime or offline operation of a stopped processor.
     fn set_offline(processor: &mut Self::Processor, offline: bool);
-    /// Allocates and designs everything that processing needs, or returns `None` for an unsupported rate.
+    /// Allocates and designs everything that processing needs.
+    ///
+    /// A plugin either returns `None` for a sample rate that it cannot use, which the host sees as a failed setup,
+    /// or falls back to a rate that it can.
     fn prepare(processor: &mut Self::Processor, preparation: Preparation) -> Option<PreparedProcessing>;
     /// Returns the latency and tail that prepared processing has with the current parameter values,
     /// where `prepared` is the result of the last successful preparation.

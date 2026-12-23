@@ -168,7 +168,7 @@ impl PluginDescription for TestPlugin {
 
     /// Reports ten milliseconds of latency for the delayed mode, and twice that as its tail.
     fn prepare(processor: &mut TestProcessor, preparation: Preparation) -> Option<PreparedProcessing> {
-        if preparation.sample_rate > 1_000_000.0 {
+        if !(1.0..=1_000_000.0).contains(&preparation.sample_rate) {
             return None;
         }
         let latency = (preparation.sample_rate * 0.01) as u32;

@@ -81,6 +81,7 @@ impl<P: PluginDescription> Instance<P> {
 
     /// Prepares stopped processing outside realtime callbacks
     /// and returns the latency and finite tail that it has with the current parameters.
+    /// The plugin decides whether it refuses an unusable sample rate or falls back to another one.
     /// A panic during preparation poisons the instance and reports failure.
     /// Successful preparation rebuilds every processing history, so it clears an earlier poisoning.
     pub fn prepare(
@@ -90,7 +91,7 @@ impl<P: PluginDescription> Instance<P> {
         offline: bool,
         maximum_frames: u32,
     ) -> Option<PreparedProcessing> {
-        if !sample_rate.is_finite() || sample_rate <= 0.0 || !P::BUS_LAYOUTS.contains(&layout) || maximum_frames == 0 {
+        if !P::BUS_LAYOUTS.contains(&layout) || maximum_frames == 0 {
             return None;
         }
         let prepared = catch_unwind(AssertUnwindSafe(|| {
