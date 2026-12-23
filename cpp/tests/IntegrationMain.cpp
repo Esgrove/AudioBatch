@@ -234,7 +234,7 @@ private:
         return dispatchUntil([&] {
             const auto& thumbnail = view.previewWorkspace.thumbnail;
             const auto& identity = thumbnail.getSourceIdentity();
-            return view.preview.getFile() == file && identity && identity->matches(file)
+            return view.preview.getFile() == file && identity && identity->describes(file)
                 && thumbnail.saveToCacheData().getSize() > 0;
         });
     }

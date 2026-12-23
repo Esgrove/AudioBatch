@@ -51,11 +51,11 @@ bool loadMissingTags(
         return true;
     }
     const juce::File file(identity.path);
-    if (utils::isCancellationRequested(isCancelled) || !identity.matches(file)) {
+    if (utils::isCancellationRequested(isCancelled) || !identity.describes(file)) {
         return false;
     }
     auto fresh = reader(file, misses, isCancelled);
-    if (utils::isCancellationRequested(isCancelled) || !identity.matches(file)
+    if (utils::isCancellationRequested(isCancelled) || !identity.describes(file)
         || std::ranges::any_of(fresh, [](const auto& result) { return result.status() == ReadStatus::cancelled; }))
     {
         return false;
@@ -70,7 +70,7 @@ bool loadMissingTags(
         if (results[index]) {
             continue;
         }
-        if (utils::isCancellationRequested(isCancelled) || !identity.matches(file)) {
+        if (utils::isCancellationRequested(isCancelled) || !identity.describes(file)) {
             return false;
         }
         if (result.status() != ReadStatus::ioError) {
@@ -109,7 +109,7 @@ std::uint64_t SeratoPreviewLoader::request(const juce::File& file, const double 
         const std::scoped_lock lock(mutex);
         nextGeneration = ++generation;
         pending.reset();
-        if (!stopped && std::isfinite(durationSeconds) && durationSeconds > 0.0 && identity.matches(file)) {
+        if (!stopped && std::isfinite(durationSeconds) && durationSeconds > 0.0 && identity.describes(file)) {
             pending = SeratoPreviewRequest {.file = file, .identity = identity, .generation = nextGeneration};
         } else {
             nextGeneration = 0;
@@ -160,7 +160,7 @@ bool SeratoPreviewLoader::canAdopt(
     const juce::File& selectedFile
 ) const
 {
-    return isCurrentGeneration(resultGeneration) && identity.matches(selectedFile);
+    return isCurrentGeneration(resultGeneration) && identity.describes(selectedFile);
 }
 
 /// Waits interruptibly for the latest request and processes it outside the queue lock.
@@ -202,7 +202,7 @@ void SeratoPreviewLoader::process(const SeratoPreviewRequest& active, const std:
         utils::logDebug("Serato preview read failed: {}", utils::describeCurrentException());
     }
 
-    if (!active.identity.matches(active.file)) {
+    if (!active.identity.describes(active.file)) {
         data.reset();
     }
     if (!isCancelled() && completion) {
@@ -222,14 +222,14 @@ std::shared_ptr<const SeratoData> loadPreviewData(
 )
 {
     const juce::File file(identity.path);
-    if (utils::isCancellationRequested(isCancelled) || !identity.matches(file)) {
+    if (utils::isCancellationRequested(isCancelled) || !identity.describes(file)) {
         return {};
     }
     auto results = getCachedTags(cache, identity, ALL_TAG_KINDS);
     if (readMissing && !loadMissingTags(cache, identity, results, isCancelled, reader)) {
         return {};
     }
-    if (utils::isCancellationRequested(isCancelled) || !identity.matches(file)) {
+    if (utils::isCancellationRequested(isCancelled) || !identity.describes(file)) {
         return {};
     }
     SeratoData loaded;

@@ -522,6 +522,13 @@ void installTestAudioDevice(juce::AudioDeviceManager& manager, TestAudioDeviceSt
     manager.addAudioDeviceType(std::make_unique<TestAudioDeviceType>(state));
 }
 
+/// Changes only the POSIX status time of a writable file, as indexing and backup tools do.
+/// The content, size, and write time stay the same. Windows files have no such time.
+bool changeStatusTime(const juce::File& file)
+{
+    return file.setReadOnly(true) && file.setReadOnly(false);
+}
+
 /// Advances the real audio callback synchronously, without a device thread or timing-dependent waits.
 void renderTestAudioDevice(const TestAudioDeviceState& state, const int sampleCount)
 {

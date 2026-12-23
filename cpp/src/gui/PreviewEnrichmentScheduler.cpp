@@ -136,16 +136,13 @@ void deliver(
     {
         const std::scoped_lock lock(state.mutex);
         if (state.stopped || state.loadGeneration != loadGeneration || !state.selected
-            || state.activeSelectionGeneration != state.selectionGeneration || state.selected->path != identity.path
-            || state.selected->platformId != identity.platformId
-            || state.selected->preciseTimes != identity.preciseTimes || state.selected->fileSize != identity.fileSize
-            || state.selected->modifiedTimeMs != identity.modifiedTimeMs)
+            || state.activeSelectionGeneration != state.selectionGeneration || !state.selected->isSameVersion(identity))
         {
             return;
         }
         selectionGeneration = state.selectionGeneration;
     }
-    if (identity.matches(juce::File(identity.path)) && !state.stopped && state.completion) {
+    if (identity.describes(juce::File(identity.path)) && !state.stopped && state.completion) {
         state.completion({
             .identity = identity,
             .selectionGeneration = selectionGeneration,
@@ -177,7 +174,7 @@ void enrichTags(
         // Metadata failure must not prevent independent audio-artifact repair.
         utils::logDebug("Preview metadata enrichment failed: {}", utils::describeCurrentException());
     }
-    if (cancelled() || !identity.matches(juce::File(identity.path))) {
+    if (cancelled() || !identity.describes(juce::File(identity.path))) {
         return;
     }
     const auto finalTags = readMissing && !tagsCached
@@ -236,7 +233,7 @@ void repairArtifacts(
     } catch (...) {
         utils::logDebug("Preview audio artifact decoding failed: {}", utils::describeCurrentException());
     }
-    if (cancelled() || !identity.matches(file)) {
+    if (cancelled() || !identity.describes(file)) {
         return;
     }
     if (artifacts.waveform) {
@@ -249,14 +246,14 @@ void repairArtifacts(
             deliver(state, identity, loadGeneration, {}, std::move(artifacts.waveform), false);
         }
     }
-    if (artifacts.spectrogram && !cancelled() && identity.matches(file)) {
+    if (artifacts.spectrogram && !cancelled() && identity.describes(file)) {
         try {
             static_cast<void>(state.cache.storeSpectrogramData(identity, *artifacts.spectrogram));
         } catch (...) {
             utils::logDebug("Preview spectrogram cache write failed: {}", utils::describeCurrentException());
         }
     }
-    if (needSpectrogram && !cancelled() && identity.matches(file)) {
+    if (needSpectrogram && !cancelled() && identity.describes(file)) {
         deliver(state, identity, loadGeneration, {}, std::nullopt, false, std::move(artifacts.spectrogram), true);
     }
 }
@@ -276,16 +273,16 @@ void enrich(
         return state.stopped || state.loadGeneration != loadGeneration || state.interruption != interruption;
     };
     if (identity.fileSize != candidate.fileSize || identity.modifiedTimeMs != candidate.modifiedTimeMs
-        || !identity.matches(candidate.file) || cancelled())
+        || !identity.describes(candidate.file) || cancelled())
     {
         return;
     }
     enrichTags(state, identity, readMissing, loadGeneration, cancelled);
-    if (cancelled() || !identity.matches(candidate.file)) {
+    if (cancelled() || !identity.describes(candidate.file)) {
         return;
     }
     auto cached = loadCachedArtifacts(state.cache, candidate.file);
-    if (cancelled() || !identity.matches(candidate.file)) {
+    if (cancelled() || !identity.describes(candidate.file)) {
         return;
     }
     const auto needWaveform = !cached.waveform;

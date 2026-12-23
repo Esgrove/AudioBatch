@@ -260,11 +260,7 @@ void ThumbnailComponent::setPendingSource(
 /// A detached worker result must belong to the exact source version already displayed.
 bool ThumbnailComponent::adoptWaveformData(const juce::MemoryBlock& waveformData, const utils::FileIdentity& identity)
 {
-    if (!sourceIdentity || sourceIdentity->path != identity.path || sourceIdentity->fileSize != identity.fileSize
-        || sourceIdentity->modifiedTimeMs != identity.modifiedTimeMs
-        || sourceIdentity->platformId != identity.platformId || sourceIdentity->preciseTimes != identity.preciseTimes
-        || !isValidWaveformData(waveformData))
-    {
+    if (!sourceIdentity || !sourceIdentity->isSameVersion(identity) || !isValidWaveformData(waveformData)) {
         return false;
     }
     juce::MemoryInputStream input(waveformData, false);

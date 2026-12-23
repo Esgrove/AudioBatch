@@ -163,16 +163,17 @@ PreviewAudioArtifacts buildPreviewAudioArtifacts(
 )
 {
     const juce::File file(identity.path);
-    if ((!needWaveform && !needSpectrogram) || !identity.matches(file) || utils::isCancellationRequested(isCancelled)) {
+    if ((!needWaveform && !needSpectrogram) || !identity.describes(file) || utils::isCancellationRequested(isCancelled))
+    {
         return {};
     }
     const auto reader = utils::createAudioReader(file);
-    if (!reader || !identity.matches(file)) {
+    if (!reader || !identity.describes(file)) {
         return {};
     }
     auto artifacts = buildPreviewAudioArtifacts(*reader, needWaveform, needSpectrogram, isCancelled);
-    return identity.matches(file) && !utils::isCancellationRequested(isCancelled) ? std::move(artifacts)
-                                                                                  : PreviewAudioArtifacts {};
+    return identity.describes(file) && !utils::isCancellationRequested(isCancelled) ? std::move(artifacts)
+                                                                                    : PreviewAudioArtifacts {};
 }
 
 /// Preserves waveform-only decoding and native thumbnail compatibility for existing callers.

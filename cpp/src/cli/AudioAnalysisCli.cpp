@@ -276,9 +276,9 @@ void cli::persistOperationOutput(AnalysisCache& cache, const OperationOutcome& o
     }
     const auto& output = succeeded->output;
     const utils::FileIdentity identity(output.file);
-    if (!output.fromCache && output.matchesFileOnDisk() && identity.matches(output.file)
+    if (!output.fromCache && output.matchesFileOnDisk() && identity.describes(output.file)
         && (output.renderedIdentity == nullptr || output.renderedIdentity->owns(output.file))
-        && cache.storeAnalysis(output) && output.matchesFileOnDisk() && identity.matches(output.file)
+        && cache.storeAnalysis(output) && output.matchesFileOnDisk() && identity.describes(output.file)
         && (output.renderedIdentity == nullptr || output.renderedIdentity->owns(output.file)))
     {
         if (output.nativeWaveform) {

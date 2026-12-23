@@ -114,6 +114,8 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       It also chooses the default folder for file browsing,
       and holds `FileIdentity`, which checks path, size, modification time,
       native file identifiers, and high resolution timestamps to reject ordinary replacements.
+      Code that only reads a file uses `describes`, which ignores a changed POSIX status time,
+      and output transactions use the stricter `matches` before replacing or disposing of a source.
     - `GuiUtils.*` holds reusable window activation, foreground permission transfer,
       read-only label styling, and failure-summary dialogs.
       Its `enumFromId` turns the integer ids of JUCE menu items, commands, and table columns into scoped enums.

@@ -262,7 +262,7 @@ std::uint64_t ArtworkLoader::request(const juce::File& file)
         const std::scoped_lock lock(mutex);
         nextGeneration = ++generation;
         pending.reset();
-        if (!stopped && file.existsAsFile() && identity.matches(file)) {
+        if (!stopped && file.existsAsFile() && identity.describes(file)) {
             pending = ArtworkRequest {.file = file, .identity = identity, .generation = nextGeneration};
         } else {
             nextGeneration = 0;
@@ -303,7 +303,7 @@ bool ArtworkLoader::canAdopt(
 ) const
 {
     return isCurrentGeneration(resultGeneration) && identity.path == selectedFile.getFullPathName()
-        && identity.matches(selectedFile);
+        && identity.describes(selectedFile);
 }
 
 /// Waits interruptibly for the latest request and processes it outside the queue lock.
@@ -331,14 +331,14 @@ void ArtworkLoader::process(const ArtworkRequest& active, const std::stop_token&
 {
     const utils::CancellationCheck isCancelled = [this, &active, stopToken] {
         return stopToken.stop_requested() || !isCurrentGeneration(active.generation)
-            || !active.identity.matches(active.file);
+            || !active.identity.describes(active.file);
     };
     if (isCancelled()) {
         return;
     }
     juce::Image image;
     try {
-        if (active.identity.matches(active.file) && decode) {
+        if (active.identity.describes(active.file) && decode) {
             image = decode(active.file, isCancelled);
         }
     } catch (...) {
@@ -346,7 +346,7 @@ void ArtworkLoader::process(const ArtworkRequest& active, const std::stop_token&
         utils::logDebug("Artwork read failed: {}", utils::describeCurrentException());
         image = {};
     }
-    if (!active.identity.matches(active.file)) {
+    if (!active.identity.describes(active.file)) {
         image = {};
     }
     if (!isCancelled() && completion) {

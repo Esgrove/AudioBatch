@@ -663,11 +663,8 @@ void AudioBatchComponent::timerCallback()
         const auto* loaded = std::get_if<LoadedPreview>(&preview.getState());
         const auto row = analysisResults.findRow(snapshot->identity.path);
         if (loaded != nullptr && snapshot->selectionGeneration == preview.getGeneration()
-            && snapshot->identity.path == loaded->identity.path
-            && snapshot->identity.platformId == loaded->identity.platformId
-            && snapshot->identity.preciseTimes == loaded->identity.preciseTimes
-            && snapshot->identity.matches(loaded->file) && row && !analysisResults[*row].isReady()
-            && snapshot->waveform)
+            && snapshot->identity.isSameVersion(loaded->identity) && snapshot->identity.describes(loaded->file) && row
+            && !analysisResults[*row].isReady() && snapshot->waveform)
         {
             static_cast<void>(previewWorkspace.thumbnail.adoptWaveformData(*snapshot->waveform, snapshot->identity));
         }

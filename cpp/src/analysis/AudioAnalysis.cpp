@@ -432,7 +432,7 @@ std::optional<GainAdjustedLoudness> measureGainAdjustedLoudness(
     }
     const utils::FileIdentity identity(file);
     const auto reader = utils::createAudioReader(file);
-    if (reader == nullptr || !identity.matches(file)
+    if (reader == nullptr || !identity.describes(file)
         || !isSupportedMeasurementStream(static_cast<int>(reader->numChannels), reader->sampleRate))
     {
         return std::nullopt;
@@ -442,12 +442,12 @@ std::optional<GainAdjustedLoudness> measureGainAdjustedLoudness(
     );
     if (!measurement.checkInitialization()
         || !measureDecodedAudio(*reader, measurement, file.getFullPathName(), isCancelled, {}, {}, gain)
-        || utils::isCancellationRequested(isCancelled) || !identity.matches(file))
+        || utils::isCancellationRequested(isCancelled) || !identity.describes(file))
     {
         return std::nullopt;
     }
     const auto result = measurement.finish();
-    if (!result || utils::isCancellationRequested(isCancelled) || !identity.matches(file)) {
+    if (!result || utils::isCancellationRequested(isCancelled) || !identity.describes(file)) {
         return std::nullopt;
     }
     return GainAdjustedLoudness {

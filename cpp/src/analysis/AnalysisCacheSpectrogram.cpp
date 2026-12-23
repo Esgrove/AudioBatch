@@ -37,7 +37,7 @@ constexpr int PARAM_STORE_ANALYSIS_VERSION {10};
 std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const juce::File& file)
 {
     const utils::FileIdentity identity(file);
-    if (!identity.matches(file)) {
+    if (!identity.describes(file)) {
         return {};
     }
     std::shared_ptr<const SpectrogramData> result;
@@ -92,7 +92,7 @@ std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const j
             result = std::move(decoded);
         }
     });
-    return identity.matches(file) ? result : nullptr;
+    return identity.describes(file) ? result : nullptr;
 }
 
 /// Publishes only against matching successful measurements and the still-current captured file.
@@ -104,7 +104,7 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
         return false;
     }
     const juce::File file(identity.path);
-    if (!identity.matches(file)) {
+    if (!identity.describes(file)) {
         return false;
     }
     const auto data = serializeSpectrogram(spectrogramData);
@@ -147,7 +147,7 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
             || !sqlite::bindInt64(*statement, 8, spectrogramData.lengthInSamples)
             || !sqlite::bindBlob(*statement, PARAM_STORE_DATA, data)
             || !sqlite::bindInt64(*statement, PARAM_STORE_ANALYSIS_VERSION, ANALYSIS_VERSION)
-            || !sqlite::stepToCompletion(*statement) || sqlite3_changes(&connection) == 0 || !identity.matches(file))
+            || !sqlite::stepToCompletion(*statement) || sqlite3_changes(&connection) == 0 || !identity.describes(file))
         {
             return;
         }

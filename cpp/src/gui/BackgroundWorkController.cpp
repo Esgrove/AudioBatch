@@ -105,14 +105,14 @@ BackgroundWorkController::BackgroundWorkController(
         }
         const auto& output = succeeded->output;
         const utils::FileIdentity identity(output.file);
-        if (!output.matchesFileOnDisk() || !identity.matches(output.file)
+        if (!output.matchesFileOnDisk() || !identity.describes(output.file)
             || (output.renderedIdentity != nullptr && !output.renderedIdentity->owns(output.file)))
         {
             return;
         }
         // Cached no-ops keep their existing measurement provenance and compatible artifact.
         if (!output.fromCache && analysisCache.storeAnalysis(output) && output.matchesFileOnDisk()
-            && identity.matches(output.file)
+            && identity.describes(output.file)
             && (output.renderedIdentity == nullptr || output.renderedIdentity->owns(output.file)))
         {
             if (output.nativeWaveform) {

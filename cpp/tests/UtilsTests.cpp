@@ -810,6 +810,31 @@ void UtilsTests::runFolderGroupingTests(const juce::File& root)
 /// Injects same-stat replacements before rendering and at each source destruction boundary.
 void UtilsTests::runSourceSafetyTests()
 {
+    beginTest("A changed status time keeps the file version but blocks source replacement");
+    {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("song.wav");
+        const auto output = directory.getChildFile("song.aif");
+        expect(source.replaceWithText("original"));
+        const utils::FileIdentity expectedSource(source);
+        expect(changeStatusTime(source));
+        expect(expectedSource.describes(source));
+        expect(expectedSource.isSameVersion(utils::FileIdentity(source)));
+        expect(!expectedSource.describes(output));
+#if !JUCE_WINDOWS
+        expect(!expectedSource.matches(source));
+        const utils::OutputTemporaryFile temporary(output);
+        expect(temporary.getFile().replaceWithText("rendered"));
+        const auto result
+            = utils::commitTemporaryOutput(temporary, source, output, false, expectedSource, [](const juce::File&) {
+                  return false;
+              });
+        expect(!result.has_value());
+        expect(!output.exists());
+        expectEquals(source.loadFileAsString(), juce::String("original"));
+#endif
+    }
+
     beginTest("Source replacement preserving size and mtime is refused");
     {
         const TemporaryDirectory directory;

@@ -212,7 +212,7 @@ std::vector<std::optional<TagReadResult>> getCachedTags(
         return results;
     }
     const juce::File file(identity.path);
-    if (!identity.matches(file)) {
+    if (!identity.describes(file)) {
         return results;
     }
 
@@ -233,7 +233,7 @@ std::vector<std::optional<TagReadResult>> getCachedTags(
         }
     }
 
-    if (!identity.matches(file)) {
+    if (!identity.describes(file)) {
         std::ranges::fill(results, std::nullopt);
     }
     return results;
@@ -286,7 +286,7 @@ bool storeCachedTag(AnalysisCache& cache, const utils::FileIdentity& identity, c
                 = std::pair {sqlite3_column_int64(statement.get(), 0), sqlite3_column_int64(statement.get(), 1)};
         }
     });
-    if (!observed || !identity.matches(juce::File(identity.path))) {
+    if (!observed || !identity.describes(juce::File(identity.path))) {
         return false;
     }
     bool stored = false;

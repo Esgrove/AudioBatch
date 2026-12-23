@@ -62,7 +62,7 @@ bool PreviewController::isSeratoDataOutdated(const juce::File& file) const
 {
     const auto* loaded = std::get_if<LoadedPreview>(&state);
     return loaded != nullptr && loaded->file == file && loaded->seratoIdentity.has_value()
-        && !loaded->seratoIdentity->matches(file);
+        && !loaded->seratoIdentity->describes(file);
 }
 
 /// Reports whether the loaded preview has adopted a cached or freshly built scheduler waveform.
@@ -76,7 +76,7 @@ bool PreviewController::isWaveformLoadedFromCache() const noexcept
 bool PreviewController::needsReload(const juce::File& file) const
 {
     const auto* loaded = std::get_if<LoadedPreview>(&state);
-    return loaded == nullptr || loaded->file != file || !player.hasLoadedSource() || !loaded->identity.matches(file);
+    return loaded == nullptr || loaded->file != file || !player.hasLoadedSource() || !loaded->identity.describes(file);
 }
 
 /// Accepts source histories only for complete analysis of the unchanged file backing the loaded waveform.
@@ -87,7 +87,7 @@ bool PreviewController::canDisplayAnalysis(const AudioAnalysisRecord& record) co
     const auto* loaded = std::get_if<LoadedPreview>(&state);
     return loaded != nullptr && player.hasLoadedSource() && record.isReady() && record.file == loaded->file
         && record.fullPath == loaded->identity.path && record.fileSize == loaded->identity.fileSize
-        && record.modifiedTimeMs == loaded->identity.modifiedTimeMs && loaded->identity.matches(loaded->file);
+        && record.modifiedTimeMs == loaded->identity.modifiedTimeMs && loaded->identity.describes(loaded->file);
 }
 
 /// Adopts the Serato tags read for the loaded file while the request generation and the file still match.
@@ -107,11 +107,7 @@ bool PreviewController::adoptSeratoData(
         return false;
     }
 
-    if (identity.path != loaded->identity.path || identity.fileSize != loaded->identity.fileSize
-        || identity.modifiedTimeMs != loaded->identity.modifiedTimeMs
-        || identity.platformId != loaded->identity.platformId || identity.preciseTimes != loaded->identity.preciseTimes
-        || !loaded->identity.matches(loaded->file) || !identity.matches(loaded->file))
-    {
+    if (!identity.isSameVersion(loaded->identity) || !identity.describes(loaded->file)) {
         player.completeInitialPosition(0.0);
         return false;
     }
@@ -131,7 +127,7 @@ bool PreviewController::load(const juce::File& file, const bool playFromFirstCue
     // The identity is taken before loading, so a change during the load makes the analysis look outdated.
     const utils::FileIdentity identity(file);
 
-    if (!player.load(juce::URL(file), playFromFirstCuePoint) || !identity.matches(file)) {
+    if (!player.load(juce::URL(file), playFromFirstCuePoint) || !identity.describes(file)) {
         state = ReleasedPreview {.file = file};
         release();
         return false;
@@ -183,7 +179,7 @@ void PreviewController::requestSeratoData()
         return;
     }
 
-    if (!loaded->identity.matches(loaded->file)) {
+    if (!loaded->identity.describes(loaded->file)) {
         ++generation;
         player.completeInitialPosition(0.0);
         return;

@@ -41,7 +41,7 @@ public:
             expect(preview.load(file, false));
             const auto* loaded = std::get_if<LoadedPreview>(&preview.getState());
             expect(loaded != nullptr);
-            expect(loaded != nullptr && loaded->identity.matches(file));
+            expect(loaded != nullptr && loaded->identity.describes(file));
             expect(preview.getFile() == file);
             expect(!preview.needsReload(file));
             expect(player.hasLoadedSource());
@@ -143,6 +143,25 @@ public:
             expect(!preview.canDisplayAnalysis(record));
             preview.clear();
             expect(!preview.canDisplayAnalysis(record));
+        }
+
+        beginTest("A changed status time alone keeps the loaded preview");
+        {
+            const TemporaryDirectory directory;
+            const auto selected = directory.copyFixture("silence_stereo_44100_16.wav", "selected.wav");
+            expect(preview.load(selected, false));
+            preview.requestSeratoData();
+            const utils::FileIdentity identity(selected);
+            AudioAnalysisRecord record = AudioAnalysisRecord::fromFile(selected);
+            record.status = AudioAnalysisStatus::analyzed;
+
+            expect(changeStatusTime(selected));
+            expect(!preview.needsReload(selected));
+            expect(preview.canDisplayAnalysis(record));
+            expect(preview.adoptSeratoData(utils::FileIdentity(selected), preview.getGeneration(), nullptr));
+            expect(!preview.isSeratoDataOutdated(selected));
+            expect(preview.adoptSeratoData(identity, preview.getGeneration(), nullptr));
+            preview.clear();
         }
 
         beginTest("Artifact generations reject A to B to A and preserve the loaded transport");

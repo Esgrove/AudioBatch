@@ -31,10 +31,14 @@ enum class TrashResult : std::uint8_t {
 /// Captures file identity before tag reading or output rendering.
 /// Reuse it for cache lookup, delivery, persistence and checks at output transaction boundaries.
 /// Native file identifiers and high resolution timestamps reject ordinary same-path replacements.
+/// Readers of a file use describes, which ignores the status time that indexing and backup tools change.
+/// Transactions that replace or dispose of a source use matches, which also rejects a changed status time.
 /// This is a stale-file guard, not an atomic conditional filesystem operation.
 struct FileIdentity {
     explicit FileIdentity(const juce::File& file);
 
+    [[nodiscard]] bool describes(const juce::File& file) const;
+    [[nodiscard]] bool isSameVersion(const FileIdentity& other) const;
     [[nodiscard]] bool matches(const juce::File& file) const;
     [[nodiscard]] bool owns(const juce::File& file) const;
 

@@ -204,7 +204,7 @@ void AnalysisCoordinator::analyzeStaleFile(
     // The cache keeps only failures that repeat for the same bytes, so the next run retries the others.
     // The cache logs its own failures, and the result is still published, so the next run only reads it again.
     const auto stored = cache.storeAnalysis(result);
-    if (stored && result.isReady() && result.nativeWaveform && sourceIdentity.matches(file)) {
+    if (stored && result.isReady() && result.nativeWaveform && sourceIdentity.describes(file)) {
         try {
             static_cast<void>(cache.storeWaveformData(sourceIdentity, *result.nativeWaveform));
         } catch (...) {
@@ -213,7 +213,7 @@ void AnalysisCoordinator::analyzeStaleFile(
             );
         }
     }
-    if (stored && result.isReady() && result.spectrogram != nullptr && sourceIdentity.matches(file)) {
+    if (stored && result.isReady() && result.spectrogram != nullptr && sourceIdentity.describes(file)) {
         try {
             static_cast<void>(cache.storeSpectrogramData(sourceIdentity, *result.spectrogram));
         } catch (...) {

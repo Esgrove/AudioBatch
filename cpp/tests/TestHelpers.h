@@ -232,5 +232,6 @@ void expectAnalysisMeasurementsEqual(
 );
 void expectSqlScalar(juce::UnitTest& test, const juce::File& databaseFile, const char* sql, int expected);
 void installTestAudioDevice(juce::AudioDeviceManager& manager, TestAudioDeviceState& state);
+[[nodiscard]] bool changeStatusTime(const juce::File& file);
 void renderTestAudioDevice(const TestAudioDeviceState& state, int sampleCount = 512);
 }  // namespace audiobatch::tests

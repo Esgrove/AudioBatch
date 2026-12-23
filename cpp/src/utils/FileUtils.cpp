@@ -521,6 +521,20 @@ FileIdentity::FileIdentity(const juce::File& file) :
 #endif
 }
 
+/// Returns true while the path still holds the captured version of the file, whatever its status time is.
+bool FileIdentity::describes(const juce::File& file) const
+{
+    return isSameVersion(FileIdentity(file)) && file.existsAsFile();
+}
+
+/// Compares two captured identities without filesystem access, ignoring the status time.
+/// A missing native identifier never matches, even when the coarse file metadata agrees.
+bool FileIdentity::isSameVersion(const FileIdentity& other) const
+{
+    return platformId && path == other.path && platformId == other.platformId && fileSize == other.fileSize
+        && modifiedTimeMs == other.modifiedTimeMs && preciseTimes.first == other.preciseTimes.first;
+}
+
 /// Requires the same existing source and content stats, including native file identity.
 /// This is a stale-source guard, not a filesystem compare-and-swap operation.
 bool FileIdentity::matches(const juce::File& file) const

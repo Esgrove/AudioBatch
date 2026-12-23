@@ -84,7 +84,7 @@ bool AnalysisCache::storeWaveformData(const utils::FileIdentity& identity, const
 {
     const auto geometry
         = waveformGeometry(std::span(static_cast<const std::byte*>(waveformData.getData()), waveformData.getSize()));
-    if (!geometry || !identity.matches(juce::File(identity.path))) {
+    if (!geometry || !identity.describes(juce::File(identity.path))) {
         return false;
     }
     const juce::ScopedLock lock(mutex);

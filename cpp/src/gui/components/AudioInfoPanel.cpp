@@ -628,7 +628,7 @@ void AudioInfoPanel::updateLoudnessPreview(const AudioAnalysisRecord& record, co
     const auto gain = effectiveCustomGain(record);
     const bool eligible = enabled && record.isReady() && gain && record.file.existsAsFile();
     if (eligible && loudnessIdentity && loudnessGain && loudnessIdentity->path == record.file.getFullPathName()
-        && loudnessIdentity->matches(record.file) && juce::approximatelyEqual(loudnessGain->value, gain->value))
+        && loudnessIdentity->describes(record.file) && juce::approximatelyEqual(loudnessGain->value, gain->value))
     {
         showLoudnessPreview();
         return;
@@ -672,7 +672,7 @@ void AudioInfoPanel::timerCallback()
             if (safeThis == nullptr || !safeThis->loudnessRunner.isCurrent(runId) || !safeThis->loudnessIdentity
                 || !safeThis->loudnessGain || safeThis->loudnessIdentity->path != identity.path
                 || !juce::approximatelyEqual(safeThis->loudnessGain->value, gain.value)
-                || !identity.matches(juce::File(identity.path)))
+                || !identity.describes(juce::File(identity.path)))
             {
                 return;
             }

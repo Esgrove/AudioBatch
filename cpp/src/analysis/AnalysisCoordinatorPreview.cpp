@@ -19,15 +19,6 @@ namespace
 {
 /// Minimum interval between snapshots for one selection in one analysis run.
 constexpr std::chrono::milliseconds PREVIEW_INTERVAL {250};
-
-/// Compares captured identities without filesystem access while the selection mutex is held.
-/// Missing native identity never authorizes publication, even if coarse file metadata agrees.
-bool samePreviewIdentity(const utils::FileIdentity& first, const utils::FileIdentity& second)
-{
-    return first.platformId && first.path == second.path && first.platformId == second.platformId
-        && first.preciseTimes == second.preciseTimes && first.fileSize == second.fileSize
-        && first.modifiedTimeMs == second.modifiedTimeMs;
-}
 }  // namespace
 
 /// Captures a selection identity, or clears selection without filesystem access for an empty file.
@@ -66,7 +57,7 @@ std::optional<AnalysisPreview> AnalysisCoordinator::takePreview()
     auto preview = std::exchange(latestPreview, std::nullopt);
     if (!preview || !runner.isCurrent(preview->runId) || !previewIdentity
         || preview->selectionGeneration != previewSelectionGeneration
-        || !samePreviewIdentity(preview->identity, *previewIdentity))
+        || !preview->identity.isSameVersion(*previewIdentity))
     {
         return std::nullopt;
     }
@@ -87,7 +78,7 @@ void AnalysisCoordinator::publishPreview(
     {
         const std::scoped_lock lock(previewMutex);
         if (!runner.isCurrent(runId) || !previewIdentity || decodedFrames <= 0
-            || !samePreviewIdentity(identity, *previewIdentity))
+            || !identity.isSameVersion(*previewIdentity))
         {
             return;
         }
@@ -107,7 +98,7 @@ void AnalysisCoordinator::publishPreview(
 
     const std::scoped_lock lock(previewMutex);
     if (!runner.isCurrent(runId) || !previewIdentity || selectionGeneration != previewSelectionGeneration
-        || previewRunId != runId || !samePreviewIdentity(identity, *previewIdentity))
+        || previewRunId != runId || !identity.isSameVersion(*previewIdentity))
     {
         return;
     }

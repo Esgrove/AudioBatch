@@ -488,12 +488,8 @@ void AudioBatchComponent::adoptPreviewEnrichment(PreviewEnrichmentResult result)
 {
     const auto* loaded = std::get_if<LoadedPreview>(&preview.getState());
     if (!enrichment.isCurrentLoad(result.loadGeneration) || result.selectionGeneration != preview.getGeneration()
-        || loaded == nullptr || loaded->identity.path != result.identity.path
-        || loaded->identity.fileSize != result.identity.fileSize
-        || loaded->identity.modifiedTimeMs != result.identity.modifiedTimeMs
-        || loaded->identity.platformId != result.identity.platformId
-        || loaded->identity.preciseTimes != result.identity.preciseTimes || !result.identity.matches(loaded->file)
-        || isFileBeingRewritten(result.identity.path))
+        || loaded == nullptr || !loaded->identity.isSameVersion(result.identity)
+        || !result.identity.describes(loaded->file) || isFileBeingRewritten(result.identity.path))
     {
         return;
     }
