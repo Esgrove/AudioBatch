@@ -2,11 +2,13 @@
 
 use std::cell::{Cell, RefCell};
 
-use ms_control_dsp::StripProcessor;
+use ms_control_dsp::{StripLayout, StripProcessor};
 use plugin_shared_framework::{EditorGeometry, LogicalSize};
 
 use super::*;
-use crate::params::{BAND_COUNT_PARAMETER, BYPASS_PARAMETER, MID_PARAMETER, SOUND_SCHEMA};
+use crate::params::{
+    BAND_COUNT_PARAMETER, BYPASS_PARAMETER, MID_PARAMETER, PAN_PARAMETER, PHASE_PARAMETER, SOUND_SCHEMA,
+};
 
 /// Host that records what the editor asks of it.
 #[derive(Default)]
@@ -304,6 +306,30 @@ fn interface_settings_are_saved_without_a_sound_edit() {
     editor.send(Message::Interface(InterfaceChange::MeterTop(0)));
     assert_eq!(editor.host.changes.get(), 3);
     assert!(editor.host.gestures.borrow().is_empty());
+}
+
+/// The choices of the processing select their parameters, and name the ones without an effect.
+#[test]
+fn processing_choices_follow_the_channels_and_the_phase() {
+    let mut editor = Fixture::new(Parameters::new());
+    let active = |editor: &Fixture| {
+        let [phase, slope] = choices::crossover_choices(&editor.state);
+        [
+            choices::pan_law_choice(&editor.state).active,
+            phase.active,
+            slope.active,
+        ]
+    };
+    assert_eq!(active(&editor), [true, true, true]);
+    let linear = choices::crossover_choices(&editor.state)[0].options[0].message.clone();
+    editor.send(linear);
+    assert_eq!(editor.state.sound.plain(PHASE_PARAMETER), 0.0);
+    assert_eq!(active(&editor), [true, true, false]);
+    editor.processor.set_layout(StripLayout::Mono);
+    assert_eq!(active(&editor), [false, true, false]);
+    let balance = choices::pan_law_choice(&editor.state).options.remove(1).message;
+    editor.send(balance);
+    assert!(editor.state.explanation(PAN_PARAMETER).contains("Balance"));
 }
 
 /// A slider that was held during a restore does not write into the restored sound.
