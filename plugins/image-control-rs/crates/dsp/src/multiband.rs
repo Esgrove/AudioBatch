@@ -737,9 +737,14 @@ impl BandRamps {
             && (!stereo || (self.side.settled_at(1.0) && self.width.settled_at(1.0) && self.pan.settled_at(0.0)))
     }
 
+    /// Tests whether recovered Side can contribute at any sample of the next partition.
     /// Includes current and target ramps, keeping activation and deactivation histories continuous.
+    /// A band whose Side trim or audibility stays at zero multiplies its recovered Side by zero, so it needs none.
     fn recovering(&self) -> bool {
-        self.width.lowest() < 1.0 && self.recover.highest() > 0.0
+        self.width.lowest() < 1.0
+            && self.recover.highest() > 0.0
+            && self.side.highest() > 0.0
+            && self.audible.highest() > 0.0
     }
 
     /// Advances ineffective control ramps even when exact-neutral output needs no filter outputs.
@@ -770,5 +775,51 @@ fn band_sample([low, low_mid, high_mid]: [f32; 3], delayed: f32, band: usize) ->
         1 => low_mid - low,
         2 => high_mid - low_mid,
         _ => delayed - high_mid,
+    }
+}
+
+#[cfg(test)]
+mod test_recovering {
+    use super::BandRamps;
+
+    /// Returns ramps whose Width and Recover call for the quadrature outputs.
+    fn recovering_ramps() -> BandRamps {
+        let mut ramps = BandRamps::new();
+        ramps.width.set_target(0.5, 0);
+        ramps.recover.set_target(1.0, 0);
+        ramps
+    }
+
+    #[test]
+    fn needs_removed_side_and_recovery() {
+        assert!(recovering_ramps().recovering());
+        assert!(!BandRamps::new().recovering());
+        let mut unity_width = recovering_ramps();
+        unity_width.width.set_target(1.0, 0);
+        assert!(!unity_width.recovering());
+        let mut no_recovery = recovering_ramps();
+        no_recovery.recover.set_target(0.0, 0);
+        assert!(!no_recovery.recovering());
+    }
+
+    #[test]
+    fn a_silent_side_or_band_needs_no_recovery() {
+        let mut side_off = recovering_ramps();
+        side_off.side.set_target(0.0, 0);
+        assert!(!side_off.recovering());
+        let mut muted = recovering_ramps();
+        muted.audible.set_target(0.0, 0);
+        assert!(!muted.recovering());
+    }
+
+    #[test]
+    fn a_ramp_from_or_to_silence_keeps_recovering() {
+        let mut fading_out = recovering_ramps();
+        fading_out.side.set_target(0.0, 960);
+        assert!(fading_out.recovering());
+        let mut fading_in = recovering_ramps();
+        fading_in.side.set_target(0.0, 0);
+        fading_in.side.set_target_after(1.0, 960, 100);
+        assert!(fading_in.recovering());
     }
 }

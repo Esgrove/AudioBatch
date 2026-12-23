@@ -498,6 +498,28 @@ fn independent_source_trims_gate_recovery_and_global_polarity_remains_linear() {
     assert!(recovery_power > 1.0, "Mid Off must leave recovered Side audible");
 }
 
+/// Recovery of bands without Side or behind another band's Solo adds nothing,
+/// so the output equals the same settings with Recover off, bit for bit, while the audible band still recovers.
+#[test]
+fn recovery_without_audible_side_leaves_the_output_bits_unchanged() {
+    for (pan, audible_recover) in [(0.0, 0.0), (0.0, 1.5), (0.4, 0.0), (0.4, 1.5)] {
+        let render_with = |recover: f32| {
+            let mut imager = MultibandImager::new(48_000.0).expect("rate");
+            imager.set_controls([
+                control(0.7, 0.0, 0.25, recover, pan, true),
+                control(1.2, 0.8, 0.5, audible_recover, pan, true),
+                control(0.9, 0.6, 0.0, recover, pan, false),
+                control(1.1, 0.4, 0.3, recover, -pan, false),
+            ]);
+            imager.reset();
+            render(&mut imager, &signal(8192), &[256])
+        };
+        for (actual, expected) in render_with(2.0).into_iter().zip(render_with(0.0)) {
+            assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+        }
+    }
+}
+
 #[test]
 fn a_rapid_offline_roundtrip_does_not_lose_the_next_realtime_request() {
     let mut imager = MultibandImager::new(48_000.0).expect("rate");
