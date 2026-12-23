@@ -39,6 +39,8 @@ struct ScopeAnalysisSettings final {
     ScopeGainChoice gain {ScopeGainChoice::automatic};
     /// The levels at the ends of the level displays.
     plugin_shared::MeterRange meterRange {};
+    /// Time constant of the fade of the picture, in seconds.
+    double persistenceSeconds {plugin_shared::DEFAULT_PERSISTENCE_SECONDS};
 };
 
 /// Reads the scope queue and runs only the analysis that the shown panes need:

@@ -15,6 +15,8 @@ use crate::{ScopeStream, SharedState};
 
 /// Frames read from the queue at a time. The automatic gain holds one value over a block, about 10 ms.
 const BLOCK_FRAMES: usize = 512;
+/// Persistence in seconds at which the particles have their named weights.
+const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
 
 /// One display and the part of the plot that it draws in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,6 +42,8 @@ pub struct ScopeSettings {
     pub gain: ScopeGainChoice,
     /// The levels at the ends of the level displays.
     pub level_range: LevelRange,
+    /// Time constant of the fade of the picture in seconds.
+    pub persistence_seconds: f64,
 }
 
 /// Reads the scope queue and runs only what the shown panes need:
@@ -87,6 +91,7 @@ impl Default for ScopeSettings {
             trace: ScopeTrace::default(),
             gain: ScopeGainChoice::default(),
             level_range: LevelRange::default(),
+            persistence_seconds: DEFAULT_PERSISTENCE_SECONDS,
         }
     }
 }
@@ -108,6 +113,14 @@ impl ScopeSettings {
     fn needs_spectrum(&self) -> bool {
         self.panes.iter().any(|pane| pane.display.shows_spectrum())
             || (self.needs_history() && self.colors == ScopeColors::Frequency)
+    }
+
+    /// Returns the factor of the particle weights for the persistence.
+    ///
+    /// A picture that fades slowly collects more particles, so each one weighs less.
+    /// The square root leaves a long persistence somewhat brighter, because it also shows more of the signal.
+    fn persistence_weight(&self) -> f64 {
+        (DEFAULT_PERSISTENCE_SECONDS / self.persistence_seconds).sqrt()
     }
 
     /// Returns whether both settings show the same displays in the same order, whatever their size.
@@ -266,6 +279,7 @@ impl StreamState {
                     display: pane.display,
                     trace: settings.trace,
                     gain,
+                    weight: settings.persistence_weight(),
                 };
                 builder.append(frames, &drawing, particles);
             }
@@ -287,6 +301,7 @@ impl StreamState {
                     colors: settings.colors,
                     alert_color: settings.alert_color,
                     level_range: settings.level_range,
+                    weight: settings.persistence_weight(),
                 };
                 append_spectral_particles(points, frame.frame_seconds, &drawing, particles);
             }

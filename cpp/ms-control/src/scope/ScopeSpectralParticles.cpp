@@ -67,6 +67,7 @@ void appendParticle(
         .red = colour.red * weight,
         .green = colour.green * weight,
         .blue = colour.blue * weight,
+        .size = SCOPE_PARTICLE_SIZE,
     });
 }
 }  // namespace
@@ -96,7 +97,10 @@ void appendSpectralParticles(
     const ScopeViewport& viewport = drawing.viewport;
     const ScopeFit fit = fitScopeDisplay(viewport, drawing.display);
     const auto bottom = static_cast<float>(drawing.meterRange.minDb);
-    const auto weight = static_cast<float>(SCOPE_BIN_WEIGHT_PER_SECOND * frameSeconds);
+    // The bins draw separate dots rather than a dense cloud, so their brightness follows the size and not the area.
+    const auto weight = static_cast<float>(
+        SCOPE_BIN_WEIGHT_PER_SECOND * drawing.weight * scopeSizeRatio(viewport, drawing.display) * frameSeconds
+    );
 
     for (const auto& point : points) {
         const float decibels = DECIBELS_PER_POWER_DECADE * std::log10(point.level);

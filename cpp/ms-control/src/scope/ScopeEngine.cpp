@@ -13,10 +13,13 @@ namespace esgrove::ms_control
 {
 namespace
 {
-/// Solid layers of the scope, whose pictures are denser than the spectrogram that the renderer's defaults suit.
-/// Each level is a tone-mapped density from 0 to 1.
+/// Look of the scope, which draws far more particles into each place than the spectrogram that the defaults suit.
+/// It has little glow and keeps the colours of its densest content.
 constexpr plugin_shared::ParticleRendererStyle SCOPE_RENDERER_STYLE {
-    .solidLayerLevels = {0.06F, 0.18F, 0.38F, 0.62F},
+    .exposure = 5.0F,
+    .glowStrength = 0.12F,
+    .haloWeight = 0.0F,
+    .highlightMix = 0.1F,
 };
 /// Time over which the frame rate is measured, in seconds.
 constexpr double FRAME_RATE_WINDOW_SECONDS {0.5};

@@ -41,6 +41,8 @@ pub struct ScopeSpectralDrawing {
     pub alert_color: [f32; 3],
     /// The levels at the two ends of the radius or the height.
     pub level_range: LevelRange,
+    /// Factor of the particle weights, 1 for the default persistence.
+    pub weight: f64,
 }
 
 impl Default for LevelRange {
@@ -70,6 +72,7 @@ impl Default for ScopeSpectralDrawing {
             colors: ScopeColors::default(),
             alert_color: DEFAULT_ALERT_COLOR,
             level_range: LevelRange::default(),
+            weight: 1.0,
         }
     }
 }
@@ -95,7 +98,9 @@ pub fn append_spectral_particles(
 ) {
     let viewport = &drawing.viewport;
     let fit = fit_scope_display(viewport, drawing.display);
-    let weight = (SCOPE_BIN_WEIGHT_PER_SECOND * frame_seconds) as f32;
+    // The bins draw separate dots rather than a dense cloud, so their brightness follows the size and not the area.
+    let scale = drawing.weight * viewport.size_ratio(drawing.display);
+    let weight = (SCOPE_BIN_WEIGHT_PER_SECOND * scale * frame_seconds) as f32;
     for point in points {
         let decibels = 10.0 * point.power().log10();
         if decibels < drawing.level_range.minimum_decibels {

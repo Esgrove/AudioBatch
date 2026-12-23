@@ -22,6 +22,12 @@ constexpr std::size_t MAX_SCOPE_PARTICLES {16'384};
 /// so the value is a balance that shows both, chosen by eye with the solid layer levels of the renderer.
 constexpr double SCOPE_PARTICLE_WEIGHT_PER_SECOND {450.0};
 
+/// Size of a scope particle relative to the renderer's largest one,
+/// small enough to keep the lines of a dense trace apart.
+constexpr float SCOPE_PARTICLE_SIZE {0.8F};
+/// Height in logical pixels of the square plot that the weights of the particles were chosen in.
+constexpr float REFERENCE_PLOT_HEIGHT {340.0F};
+
 /// The part of the plot that one display draws in, as a rectangle in shares of the plot.
 struct ScopeViewport final {
     /// Left edge, from 0 at the left edge of the plot.
@@ -34,6 +40,8 @@ struct ScopeViewport final {
     float height {1.0F};
     /// Width of the whole plot divided by its height, which the display needs to keep its own aspect.
     float plotAspect {1.0F};
+    /// Height of the whole plot in logical pixels, which decides how densely the particles lie.
+    float plotHeight {REFERENCE_PLOT_HEIGHT};
 };
 
 /// Where a display of a fixed shape sits in its viewport.
@@ -47,6 +55,7 @@ struct ScopeFit final {
 };
 
 [[nodiscard]] ScopeFit fitScopeDisplay(const ScopeViewport& viewport, ScopeDisplay display) noexcept;
+[[nodiscard]] double scopeSizeRatio(const ScopeViewport& viewport, ScopeDisplay display) noexcept;
 
 /// How and where `build` draws the samples.
 struct ScopeDrawing final {
@@ -58,6 +67,8 @@ struct ScopeDrawing final {
     ScopeTrace trace {ScopeTrace::dots};
     /// Linear gain of the points, such as from `ScopeGain`.
     float gain {1.0F};
+    /// Factor of the particle weights, 1 for the default persistence.
+    double weight {1.0};
 };
 
 /// One sample of one band, with the sample before it, where its segment of the trace starts.

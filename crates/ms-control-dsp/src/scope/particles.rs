@@ -39,6 +39,8 @@ pub struct ScopeDrawing {
     pub trace: ScopeTrace,
     /// Linear gain of the points, such as from [`super::ScopeGain`].
     pub gain: f32,
+    /// Factor of the particle weights, 1 for the default persistence.
+    pub weight: f64,
 }
 
 /// Builds the particles of one sample display from successive blocks of one stereo signal.
@@ -85,6 +87,7 @@ impl Default for ScopeDrawing {
             display: ScopeDisplay::Lissajous,
             trace: ScopeTrace::default(),
             gain: 1.0,
+            weight: 1.0,
         }
     }
 }
@@ -111,6 +114,7 @@ impl ScopeParticleBuilder {
     ///
     /// Each sample's weight is the audio time it covers, which its particles share,
     /// so brightness does not depend on the sample rate or on how often the display takes a block.
+    /// It also grows with the area of the display, so brightness does not depend on the size of the pane.
     /// A block that would draw more than [`MAX_SCOPE_PARTICLES`] draws evenly spaced samples of it,
     /// with their weight raised to stand for the others.
     /// Samples that are not finite draw nothing and break the trace.
@@ -131,7 +135,8 @@ impl ScopeParticleBuilder {
         } else {
             sample_count
         };
-        let weight = self.sample_weight * sample_count as f64 / kept_count.max(1) as f64;
+        let scale = drawing.weight * drawing.viewport.size_ratio(drawing.display).powi(2);
+        let weight = self.sample_weight * scale * sample_count as f64 / kept_count.max(1) as f64;
         for kept in 0..kept_count {
             let first = kept * sample_count / kept_count * self.band_count;
             for segment in self.segments.iter().skip(first).take(self.band_count) {

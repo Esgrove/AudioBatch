@@ -107,6 +107,33 @@ fn weights_follow_the_audio_time() {
     }
 }
 
+/// A pane has the same weight for its area at every size, so the grid is as bright as a single display.
+#[test]
+fn weights_follow_the_area_of_the_display() {
+    let signal = sine(1000.0, [0.5; 2], SAMPLE_RATE, 480);
+    for display in [ScopeDisplay::Lissajous, ScopeDisplay::PolarSample] {
+        let weight = |viewport| {
+            let drawing = ScopeDrawing {
+                viewport,
+                ..dots(display)
+            };
+            total_weight(&particles_of(&signal, &drawing, ScopeColors::Phase, 480))[2]
+        };
+        let whole = weight(ScopeViewport::default());
+        let quadrant = weight(ScopeViewport {
+            width: 0.5,
+            height: 0.5,
+            ..ScopeViewport::default()
+        });
+        let larger = weight(ScopeViewport {
+            plot_height: 2.0 * ScopeViewport::default().plot_height,
+            ..ScopeViewport::default()
+        });
+        assert!((quadrant / whole - 0.25).abs() < 1.0e-3);
+        assert!((larger / whole - 4.0).abs() < 1.0e-3);
+    }
+}
+
 /// A block with more particles than the limit keeps its whole weight.
 #[test]
 fn the_limit_keeps_the_weight() {
@@ -176,6 +203,7 @@ proptest! {
             display: if polar { ScopeDisplay::PolarSample } else { ScopeDisplay::Lissajous },
             trace: if connected { ScopeTrace::Connected } else { ScopeTrace::Dots },
             gain,
+            weight: 1.0,
         };
         let ScopeViewport { x, y, width, height, .. } = viewport;
         for particle in particles_of(&signal, &drawing, colors, 80) {

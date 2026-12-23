@@ -91,6 +91,7 @@ impl EditorState {
             alert_color: [red, green, blue],
             trace: scope.trace,
             gain: scope.gain,
+            persistence_seconds: scope.persistence_seconds,
             level_range: LevelRange {
                 minimum_decibels: preferences.meter_range.bottom().into(),
                 maximum_decibels: preferences.meter_range.top().into(),

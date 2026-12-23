@@ -242,6 +242,20 @@ TEST(ScopeParticlesTests, OneSecondOfOneColourWeighsTheNamedWeight)
     EXPECT_NEAR(total, SCOPE_PARTICLE_WEIGHT_PER_SECOND * channels, 0.01 * total);
 }
 
+/// A pane has the same weight for its area at every size, so the grid is as bright as a single display.
+TEST(ScopeParticlesTests, WeightsFollowTheAreaOfTheDisplay)
+{
+    const auto signal = sine(0.5, 0.5, 480);
+    for (const auto display : DISPLAYS) {
+        const auto weight = [&signal, display](const ScopeViewport& viewport) {
+            return totalWeight(particlesOf(signal, {.viewport = viewport, .display = display}));
+        };
+        const double whole = weight({});
+        EXPECT_NEAR(weight({.width = 0.5F, .height = 0.5F}) / whole, 0.25, 1.0e-3);
+        EXPECT_NEAR(weight({.plotHeight = 2.0F * REFERENCE_PLOT_HEIGHT}) / whole, 4.0, 1.0e-3);
+    }
+}
+
 TEST(ScopeParticlesTests, MoreSamplesThanTheLimitKeepTheTotalWeight)
 {
     const auto signal = sine(0.5, 0.25, 50'000, 997.0);

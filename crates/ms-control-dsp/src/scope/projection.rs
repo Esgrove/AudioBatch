@@ -8,6 +8,9 @@ use super::ScopeDisplay;
 /// A full-scale mono signal has this distance, so it reaches the edge at 0 dB.
 pub const SCOPE_PLOT_RADIUS: f32 = std::f32::consts::SQRT_2;
 
+/// Height in logical units of the square plot that the weights of the particles were chosen in.
+const REFERENCE_PLOT_HEIGHT: f32 = 340.0;
+
 /// One sample in the scope plane before the gain.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScopePoint {
@@ -30,6 +33,8 @@ pub struct ScopeViewport {
     pub height: f32,
     /// Width of the whole plot divided by its height, which a display needs to keep its own shape.
     pub plot_aspect: f32,
+    /// Height of the whole plot in logical units, which decides how densely the particles lie.
+    pub plot_height: f32,
 }
 
 /// Where a display of a fixed shape sits in its viewport.
@@ -52,6 +57,7 @@ impl Default for ScopeViewport {
             width: 1.0,
             height: 1.0,
             plot_aspect: 1.0,
+            plot_height: REFERENCE_PLOT_HEIGHT,
         }
     }
 }
@@ -61,6 +67,13 @@ impl ScopeViewport {
     #[must_use]
     pub fn contains(&self, [x, y]: [f32; 2]) -> bool {
         (self.x..=self.x + self.width).contains(&x) && (self.y..=self.y + self.height).contains(&y)
+    }
+
+    /// Returns the size of a display in its pane relative to one that fills the plot of the reference height.
+    /// The sprites of the particles keep their size, so the same particles lie four times as densely in half the size.
+    pub(super) fn size_ratio(&self, display: ScopeDisplay) -> f64 {
+        let radius = fit_scope_display(self, display).radius * f64::from(self.plot_height);
+        radius / (f64::from(REFERENCE_PLOT_HEIGHT) * 0.5)
     }
 
     /// Moves a place to the nearest one inside.

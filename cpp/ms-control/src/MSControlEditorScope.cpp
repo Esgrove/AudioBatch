@@ -59,6 +59,7 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
         .trace = scopeSettings.trace,
         .gain = scopeSettings.gain,
         .meterRange = plugin_shared::meterRangeSetting(editorState),
+        .persistenceSeconds = scopeSettings.persistenceSeconds,
     });
     auto mode = plugin_shared::ParticleRenderMode::hidden;
     if (plot.usesRenderer()) {

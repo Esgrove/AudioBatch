@@ -6,8 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ms_control_dsp::scope::{ScopeDisplay, ScopeParticle};
 use plugin_shared_ui::particles::{
-    MAX_PARTICLES, Particle, ParticleAppearance, ParticleSource, ParticleSourceIdentity, ParticleUpload,
+    MAX_PARTICLES, Particle, ParticleAppearance, ParticleSource, ParticleSourceIdentity, ParticleStyle, ParticleUpload,
 };
+
+/// Size of a particle relative to the largest one of the renderer, small enough to keep the lines of a dense trace apart.
+const PARTICLE_SIZE: f32 = 0.8;
 
 /// What a picture shows and how it looks.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +95,16 @@ impl ScopePicture {
 impl ParticleSource for ScopePicture {
     type Configuration = PictureConfiguration;
 
+    /// The scope draws far more particles into each place than the spectrogram that the default look suits,
+    /// so it has little glow and keeps the colors of its densest content.
+    const STYLE: ParticleStyle = ParticleStyle {
+        exposure: 5.0,
+        glow_strength: 0.12,
+        halo_weight: 0.0,
+        highlight_mix: 0.1,
+        ..ParticleStyle::DEFAULT
+    };
+
     /// Panes with the same displays share a picture at any size.
     fn is_compatible(first: &PictureConfiguration, second: &PictureConfiguration) -> bool {
         first.displays == second.displays
@@ -122,7 +135,7 @@ impl ParticleSource for ScopePicture {
                 position,
                 spread: 0.0,
                 color,
-                size: 1.0,
+                size: PARTICLE_SIZE,
                 emphasis: 1.0,
                 haze: 0.0,
             });

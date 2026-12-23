@@ -13,6 +13,7 @@
 #include "scope/ScopeSpectralParticles.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <iterator>
@@ -26,6 +27,14 @@ namespace
 {
 /// Frames read from the queue at a time. The automatic gain holds one value over a block, about 10 ms.
 constexpr std::size_t BLOCK_FRAMES {512};
+
+/// Returns the factor of the particle weights for a persistence.
+/// A picture that fades slowly collects more particles, so each one weighs less.
+/// The square root leaves a long persistence somewhat brighter, because it also shows more of the signal.
+double persistenceWeight(const double persistenceSeconds)
+{
+    return std::sqrt(plugin_shared::DEFAULT_PERSISTENCE_SECONDS / persistenceSeconds);
+}
 }  // namespace
 
 /// Starts without a stream. The queue must outlive this object.
@@ -152,6 +161,7 @@ void ScopeAnalysis::appendSampleParticles(const std::span<const float> left, con
                     .display = pane.display,
                     .trace = settings.trace,
                     .gain = linearGain,
+                    .weight = persistenceWeight(settings.persistenceSeconds),
                 }
             );
             particles.insert(particles.end(), built.begin(), built.end());
@@ -176,6 +186,7 @@ void ScopeAnalysis::appendSpectrum(
                     .display = pane.display,
                     .colours = settings.colours,
                     .meterRange = settings.meterRange,
+                    .weight = persistenceWeight(settings.persistenceSeconds),
                 },
                 particles
             );

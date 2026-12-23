@@ -272,8 +272,11 @@ std::vector<ScopePane> ScopePlot::getPanes() const
 {
     const float aspect
         = getLocalBounds().isEmpty() ? 1.0F : static_cast<float>(getWidth()) / static_cast<float>(getHeight());
+    const auto height = static_cast<float>(getHeight());
     if (settings.layout == ScopeLayout::single) {
-        return {{.display = settings.display, .viewport = {.plotAspect = aspect}}};
+        return {
+            {.display = settings.display, .viewport = {.plotAspect = aspect, .plotHeight = height}},
+        };
     }
     std::vector<ScopePane> panes;
     panes.reserve(SCOPE_QUADRANT_COUNT);
@@ -286,6 +289,7 @@ std::vector<ScopePane> ScopePlot::getPanes() const
                 .width = 0.5F,
                 .height = 0.5F,
                 .plotAspect = aspect,
+                .plotHeight = height,
             },
         });
     }

@@ -222,6 +222,7 @@ pub fn panes(preferences: &ScopePreferences, plot: Size) -> Vec<ScopePane> {
     };
     let whole = ScopeViewport {
         plot_aspect,
+        plot_height: plot.height,
         ..ScopeViewport::default()
     };
     match preferences.layout {
@@ -243,6 +244,7 @@ pub fn panes(preferences: &ScopePreferences, plot: Size) -> Vec<ScopePane> {
                         width,
                         height,
                         plot_aspect,
+                        plot_height: plot.height,
                     },
                 }
             })

@@ -70,7 +70,8 @@ prop_compose! {
         width in 0.05_f32..1.0,
         height in 0.05_f32..1.0,
         plot_aspect in 0.2_f32..5.0,
+        plot_height in 20.0_f32..2000.0,
     ) -> ScopeViewport {
-        ScopeViewport { x, y, width: width.min(1.0 - x), height: height.min(1.0 - y), plot_aspect }
+        ScopeViewport { x, y, width: width.min(1.0 - x), height: height.min(1.0 - y), plot_aspect, plot_height }
     }
 }

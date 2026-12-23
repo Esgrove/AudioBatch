@@ -30,6 +30,8 @@ struct ScopeSpectralDrawing final {
     ScopeColours colours {ScopeColours::level};
     /// The levels at the two ends of the radius or the height, the editor's meter range.
     plugin_shared::MeterRange meterRange {};
+    /// Factor of the particle weights, 1 for the default persistence.
+    double weight {1.0};
 };
 
 void appendSpectralParticles(

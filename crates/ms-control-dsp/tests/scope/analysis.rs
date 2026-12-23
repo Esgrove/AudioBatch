@@ -7,7 +7,7 @@ use ms_control_dsp::scope::{
 };
 use ms_control_dsp::{StripLayout, StripOffsets, StripProcessor};
 
-use crate::support::{SAMPLE_RATE, sine};
+use crate::support::{SAMPLE_RATE, sine, total_weight};
 
 /// Returns a processor with an open scope queue at a sample rate.
 fn playing(sample_rate: f64) -> StripProcessor {
@@ -98,6 +98,26 @@ fn channels_keep_their_side() {
                     .all(|particle| drawn_side(particle) * side >= -1.0e-6)
             );
         }
+    }
+}
+
+/// A longer persistence lowers the weight of each particle, but not by as much as it collects more of them.
+#[test]
+fn a_long_persistence_draws_lighter_particles() {
+    for display in [ScopeDisplay::Lissajous, ScopeDisplay::PolarLevel] {
+        let weight = |persistence_seconds| {
+            let mut processor = playing(SAMPLE_RATE);
+            let settings = ScopeSettings {
+                persistence_seconds,
+                ..columns(&[display], ScopeColors::Phase)
+            };
+            let mut analysis = ScopeAnalysis::new(processor.shared(), settings);
+            play(&mut processor, &sine(1000.0, [0.5; 2], SAMPLE_RATE, 9600));
+            total_weight(analysis.update())[2]
+        };
+        let normal = weight(0.3);
+        assert!((weight(1.2) / normal - 0.5).abs() < 1.0e-3);
+        assert!((weight(0.075) / normal - 2.0).abs() < 1.0e-3);
     }
 }
 

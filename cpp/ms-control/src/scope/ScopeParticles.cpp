@@ -59,6 +59,14 @@ ScopeFit fitScopeDisplay(const ScopeViewport& viewport, const ScopeDisplay displ
     };
 }
 
+/// Returns the size of a display in its pane relative to one that fills the plot of the reference height.
+/// The sprites of the particles keep their size, so the same particles lie four times as densely in half the size.
+double scopeSizeRatio(const ScopeViewport& viewport, const ScopeDisplay display) noexcept
+{
+    const double radius = fitScopeDisplay(viewport, display).radius * static_cast<double>(viewport.plotHeight);
+    return radius / (static_cast<double>(REFERENCE_PLOT_HEIGHT) * 0.5);
+}
+
 /// Starts with the level colours and no signal. The sample rate is that of the samples and must be positive.
 ScopeParticleBuilder::ScopeParticleBuilder(const double sampleRate) :
     colouring(sampleRate),
@@ -69,6 +77,7 @@ ScopeParticleBuilder::ScopeParticleBuilder(const double sampleRate) :
 /// The result is valid until the next call.
 /// Each sample's weight is the audio time it covers, which its particles share,
 /// so brightness does not depend on the sample rate or on how often the display takes a block.
+/// It also grows with the area of the display, so brightness does not depend on the size of the pane.
 /// A block that would draw more than MAX_SCOPE_PARTICLES particles draws evenly spaced samples of it,
 /// with their weight raised to stand for the others.
 /// Non-finite samples draw nothing and break the trace.
@@ -99,7 +108,9 @@ std::span<const Particle> ScopeParticleBuilder::build(
     }
     // Assuming that every kept sample is the largest one keeps the total within the limit.
     const std::size_t keptCount = total > MAX_SCOPE_PARTICLES ? MAX_SCOPE_PARTICLES / largestSample : sampleCount;
-    const double weight = sampleWeight * static_cast<double>(sampleCount) / static_cast<double>(keptCount);
+    const double sizeRatio = scopeSizeRatio(drawing.viewport, drawing.display);
+    const double weight = sampleWeight * drawing.weight * sizeRatio * sizeRatio * static_cast<double>(sampleCount)
+        / static_cast<double>(keptCount);
     for (std::size_t kept = 0; kept < keptCount; ++kept) {
         const std::size_t first = kept * sampleCount / keptCount * bandCount;
         for (std::size_t band = 0; band < bandCount; ++band) {
@@ -165,6 +176,7 @@ void ScopeParticleBuilder::appendParticles(
             .red = segment.sample.colour.red * particleWeight,
             .green = segment.sample.colour.green * particleWeight,
             .blue = segment.sample.colour.blue * particleWeight,
+            .size = SCOPE_PARTICLE_SIZE,
         });
     }
 }

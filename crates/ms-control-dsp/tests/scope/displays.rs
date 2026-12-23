@@ -72,6 +72,7 @@ fn displays_keep_their_shape() {
         width: 0.5,
         height: 0.5,
         plot_aspect: 2.0,
+        ..ScopeViewport::default()
     };
     // The viewport is twice as wide as high, which is the shape of a half disc.
     let square = fit_scope_display(&viewport, ScopeDisplay::Lissajous);

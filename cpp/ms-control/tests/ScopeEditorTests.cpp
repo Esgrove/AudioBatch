@@ -962,6 +962,29 @@ TEST(ScopeAnalysis, ParticlesStayInTheirQuadrants)
     }
 }
 
+/// A longer persistence lowers the weight of each particle, but not by as much as it collects more of them.
+TEST(ScopeAnalysis, ALongPersistenceDrawsLighterParticles)
+{
+    for (const auto display : {ScopeDisplay::lissajous, ScopeDisplay::polarLevel}) {
+        const auto weight = [display](const double persistenceSeconds) {
+            MSControlProcessor processor;
+            processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+            processor.setScopeTapEnabled(true);
+            ScopeAnalysis analysis(processor.getScopeFifo());
+            analysis.setSettings({.panes = {{.display = display}}, .persistenceSeconds = persistenceSeconds});
+            processSine(processor, 32);
+            double total {0.0};
+            for (const auto& particle : analysis.update()) {
+                total += static_cast<double>(particle.green);
+            }
+            return total;
+        };
+        const double normal = weight(0.3);
+        EXPECT_NEAR(weight(1.2) / normal, 0.5, 1.0e-3);
+        EXPECT_NEAR(weight(0.075) / normal, 2.0, 1.0e-3);
+    }
+}
+
 /// The four quadrants share one refresh: each particle display draws in its own quadrant, and the history fills.
 TEST(ScopeAnalysis, GridRunsEveryPaneInOneRefresh)
 {
