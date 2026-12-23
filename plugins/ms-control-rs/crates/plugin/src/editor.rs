@@ -12,6 +12,7 @@ use iced_baseview as iced;
 use ms_control_dsp::{SharedState, StripParameters};
 use plugin_shared_framework::{EditorBinding, EditorGeometry, EditorScale, MeterRange};
 use plugin_shared_ui::interface::InterfaceChange;
+use plugin_shared_ui::menu::{ContextMenu, MenuEvent};
 use plugin_shared_ui::refresh::{self, RefreshSource};
 use plugin_shared_ui::sound_editor::{ControlMessage, EditRules, SoundEditor};
 use plugin_shared_ui::theme;
@@ -23,8 +24,10 @@ mod choices;
 mod effects;
 mod hints;
 mod layout;
+mod menus;
 mod meters;
 mod observation;
+mod scope;
 mod settings;
 mod shortcuts;
 #[cfg(test)]
@@ -43,6 +46,7 @@ use effects::ControlEffects;
 use layout::ContentLayout;
 use meters::OutputMeterFeed;
 use observation::Observation;
+use scope::{Scope, ScopeMessage};
 use window::{WindowFollower, WindowLayout};
 
 pub use window::prepare;
@@ -78,6 +82,10 @@ pub struct EditorState {
     window: WindowFollower,
     /// Output readings that the meters draw.
     meters: OutputMeterFeed,
+    /// Stereo scope beside the controls.
+    scope: Scope,
+    /// Open menu.
+    menu: Option<ContextMenu<Message>>,
 }
 
 /// Parts of an editor that belong to its window.
@@ -112,6 +120,10 @@ pub enum Message {
     CloseDialog,
     /// Changes a setting of the editor itself.
     Interface(InterfaceChange),
+    /// Runs a command of the stereo scope.
+    Scope(ScopeMessage),
+    /// Ends the open menu.
+    Menu(Box<MenuEvent<Self>>),
     /// Something changed outside the editor, or its own work needs a look.
     Refresh,
     /// The window has another size.
@@ -254,6 +266,8 @@ impl EditorState {
             geometry,
             window_size,
             notifier,
+            scope: Scope::default(),
+            menu: None,
         }
     }
 
@@ -282,6 +296,8 @@ impl EditorState {
             Message::Settings => self.toggle_settings(),
             Message::CloseDialog => self.close_dialog(),
             Message::Interface(change) => self.change_interface(change),
+            Message::Scope(message) => self.update_scope(message),
+            Message::Menu(event) => return self.finish_menu(*event),
             Message::Refresh => {
                 self.sound.refresh();
                 self.remember_resize();
@@ -303,6 +319,7 @@ impl EditorState {
         if !self.sound.synchronize_restore() {
             return false;
         }
+        self.menu = None;
         self.window.restore(&self.geometry);
         self.meters.set_range(self.preferences().meter_range);
         true
@@ -470,7 +487,7 @@ impl EditorState {
             sound_shortcuts_enabled: self.sound.sound_shortcuts_enabled(),
             modal_shown: self.sound.modal_shown(),
             band_hovered: false,
-            menu_shown: false,
+            menu_shown: self.menu.is_some(),
         }
     }
 

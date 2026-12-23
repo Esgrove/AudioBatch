@@ -1,0 +1,179 @@
+//! The plot of the scope as a widget: the lines of its grid, and the pointer that selects and expands a quadrant.
+
+use iced::advanced::widget::tree;
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse::Click, mouse::click, renderer};
+use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse};
+use iced_baseview as iced;
+use plugin_shared_ui::drawing::fill;
+use plugin_shared_ui::theme::{CONTROL_RADIUS, PLOT};
+
+use super::super::Message;
+use super::ScopeMessage;
+use super::card_layout::{quadrant_area, quadrant_at};
+
+/// Opacity of the lines between the quadrants of the grid.
+const SEPARATOR_ALPHA: f32 = 0.4;
+/// Opacity of the outline of the selected quadrant.
+const SELECTION_ALPHA: f32 = 0.35;
+/// Distance of the outline from the edges of the selected quadrant.
+const SELECTION_INSET: f32 = 2.0;
+
+/// Draws everything over the picture of the scope, and turns presses into messages.
+pub struct ScopePlot {
+    /// Selected quadrant of the grid, or nothing for a single display.
+    pub selected: Option<usize>,
+}
+
+/// Input state of a plot.
+#[derive(Default)]
+struct PlotState {
+    /// Latest press, which tells a double click.
+    click: Option<Click>,
+}
+
+impl ScopePlot {
+    /// Draws the lines between the quadrants and a quiet outline around the selected one.
+    fn draw_grid(renderer: &mut impl iced::advanced::Renderer, plot: Rectangle, selected: usize) {
+        let color = PLOT.text.scale_alpha(SEPARATOR_ALPHA);
+        let vertical = Rectangle {
+            x: plot.center_x() - 0.5,
+            width: 1.0,
+            ..plot
+        };
+        let horizontal = Rectangle {
+            y: plot.center_y() - 0.5,
+            height: 1.0,
+            ..plot
+        };
+        fill(renderer, vertical, color);
+        fill(renderer, horizontal, color);
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: quadrant_area(plot, selected).shrink(SELECTION_INSET),
+                border: Border {
+                    color: PLOT.text_strong.scale_alpha(SELECTION_ALPHA),
+                    width: 1.0,
+                    radius: CONTROL_RADIUS.into(),
+                },
+                ..renderer::Quad::default()
+            },
+            Color::TRANSPARENT,
+        );
+    }
+}
+
+impl<Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer> for ScopePlot {
+    /// Identifies the input state of a plot.
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<PlotState>()
+    }
+
+    /// Starts without a press.
+    fn state(&self) -> tree::State {
+        tree::State::new(PlotState::default())
+    }
+
+    /// Fills the place of the plot.
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    /// Takes all the space that the card gives.
+    fn layout(&mut self, _: &mut tree::Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, Length::Fill, Length::Fill)
+    }
+
+    /// Selects the quadrant below a press, and shows the display below a double click alone, or the grid again.
+    /// The press stays free, so the card around the plot takes the focus.
+    fn update(
+        &mut self,
+        tree: &mut tree::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _: &Rectangle,
+    ) {
+        if !matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
+            return;
+        }
+        let state = tree.state.downcast_mut::<PlotState>();
+        let Some(position) = cursor.position_over(layout.bounds()) else {
+            state.click = None;
+            return;
+        };
+        let click = Click::new(position, mouse::Button::Left, state.click);
+        state.click = Some(click);
+        let quadrant = quadrant_at(layout.bounds(), position);
+        if self.selected.is_some_and(|selected| selected != quadrant) {
+            shell.publish(Message::Scope(ScopeMessage::Select(quadrant)));
+        }
+        if click.kind() == click::Kind::Double {
+            shell.publish(Message::Scope(ScopeMessage::Expand(quadrant)));
+        }
+    }
+
+    /// Draws over the picture in the colors of the plot, which are dark in every theme.
+    fn draw(
+        &self,
+        _: &tree::Tree,
+        renderer: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+        if let Some(selected) = self.selected {
+            Self::draw_grid(renderer, layout.bounds(), selected);
+        }
+    }
+}
+
+impl<'a, Renderer: iced::advanced::Renderer + 'a> From<ScopePlot> for Element<'a, Message, Theme, Renderer> {
+    /// Converts for any renderer, including the event-only one of the tests.
+    fn from(plot: ScopePlot) -> Self {
+        Self::new(plot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::Point;
+    use plugin_shared_ui::test_support::Driver;
+
+    use super::*;
+
+    /// Returns the quadrant of every selection and expansion among messages.
+    fn quadrants(messages: &[Message]) -> Vec<(&'static str, usize)> {
+        messages
+            .iter()
+            .map(|message| match message {
+                Message::Scope(ScopeMessage::Select(quadrant)) => ("select", *quadrant),
+                Message::Scope(ScopeMessage::Expand(quadrant)) => ("expand", *quadrant),
+                _ => unreachable!("a plot only selects and expands"),
+            })
+            .collect()
+    }
+
+    /// A press selects another quadrant once, and a second one at the same place expands it.
+    #[test]
+    fn presses_select_and_double_clicks_expand() {
+        // The test window is 400 by 160.
+        let mut driver = Driver::new(ScopePlot { selected: Some(0) }.into());
+        assert!(driver.click(Point::new(100.0, 40.0)).is_empty());
+        assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("select", 3)]);
+        driver.rebuild(ScopePlot { selected: Some(3) }.into());
+        assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("expand", 3)]);
+    }
+
+    /// A single display has no quadrant to select, and a double click returns to the grid.
+    #[test]
+    fn a_single_display_only_expands() {
+        let mut driver = Driver::new(ScopePlot { selected: None }.into());
+        assert!(driver.click(Point::new(300.0, 40.0)).is_empty());
+        assert_eq!(quadrants(&driver.click(Point::new(300.0, 40.0))), [("expand", 1)]);
+    }
+}

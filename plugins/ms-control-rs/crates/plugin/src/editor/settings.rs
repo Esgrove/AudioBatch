@@ -3,12 +3,14 @@
 use iced::widget::{Column, Space, container, scrollable};
 use iced::{Element, Length};
 use iced_baseview as iced;
-use plugin_shared_ui::controls::{build_info_row, radio_rows, settings_heading};
+use plugin_shared_ui::controls::{build_info_row, drop_down_row, radio_rows, settings_check, settings_heading};
 use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::theme;
 
 use super::choices::{crossover_choices, editor_choices, pan_law_choice};
+use super::scope::options::{ScopeChoices, ScopeToggles};
 use super::{EditorState, Message};
+use crate::editor_preferences::ScopePreferences;
 
 /// Width of the callout.
 pub const SETTINGS_WIDTH: f32 = 390.0;
@@ -26,6 +28,8 @@ pub fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(settings_heading("Processing"))
         .push(radio_rows(processing))
         .push(Space::new().height(SECTION_GAP))
+        .push(scope_section(&state.preferences().scope))
+        .push(Space::new().height(SECTION_GAP))
         .push(interface_section(editor_choices(state)))
         .push(Space::new().height(SECTION_GAP))
         .push(build_info_row(
@@ -38,5 +42,26 @@ pub fn settings(state: &EditorState) -> Element<'static, Message> {
         .width(SETTINGS_WIDTH)
         .height(Length::Fill)
         .style(theme::callout)
+        .into()
+}
+
+/// Builds the settings of the stereo scope, apart from its displays, which the scope itself chooses.
+fn scope_section(preferences: &ScopePreferences) -> Element<'static, Message> {
+    let choices = ScopeChoices::new(preferences, 0);
+    let toggles = ScopeToggles::new(preferences);
+    Column::new()
+        .push(settings_heading("Stereo scope"))
+        .push(settings_check(toggles.shown))
+        .push(radio_rows([
+            choices.layout,
+            choices.rendering,
+            choices.colors,
+            choices.trace,
+        ]))
+        .push(drop_down_row(choices.persistence))
+        .push(drop_down_row(choices.gain))
+        .push(drop_down_row(choices.history_span))
+        .push(settings_check(toggles.paused))
+        .push(settings_check(toggles.frame_rate))
         .into()
 }

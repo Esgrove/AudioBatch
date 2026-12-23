@@ -12,7 +12,10 @@ use plugin_shared_ui::snapshot::SnapshotRenderer;
 use plugin_shared_ui::theme_preference::EditorTheme;
 
 use super::Message;
+use super::scope::ScopeMessage;
+use super::scope::options::ScopeChange;
 use super::tests::Fixture;
+use crate::editor_preferences::ScopeLayout;
 use crate::params::{
     BAND_COUNT_PARAMETER, BYPASS_PARAMETER, DELTA_PARAMETER, PAN_PARAMETER, Parameters, WIDTH_PARAMETER,
 };
@@ -55,6 +58,26 @@ const SCENES: &[Scene] = &[
     Scene {
         name: "settings",
         prepare: |editor| editor.send(Message::Settings),
+    },
+    Scene {
+        name: "scope",
+        prepare: |editor| editor.change(ScopeChange::Shown(true)),
+    },
+    Scene {
+        name: "scope-grid",
+        prepare: |editor| {
+            editor.automate(BAND_COUNT_PARAMETER, 0.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Layout(ScopeLayout::Grid));
+            editor.scope(ScopeMessage::Select(2));
+        },
+    },
+    Scene {
+        name: "scope-displays",
+        prepare: |editor| {
+            editor.change(ScopeChange::Shown(true));
+            editor.scope(ScopeMessage::ListDisplays);
+        },
     },
 ];
 

@@ -5,6 +5,7 @@ use iced::keyboard::{Key, Modifiers};
 use iced::{Event, Subscription, event, keyboard, mouse, touch, window};
 use iced_baseview as iced;
 use plugin_shared_ui::ShortcutState;
+use plugin_shared_ui::menu::menu_uses_key;
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::Message;
@@ -29,7 +30,11 @@ pub fn subscription() -> Subscription<Message> {
 /// It reads the same table as the subscription,
 /// with Tab for the focus and Escape while a dialog can close.
 /// Keys that a focused control uses, such as digits in a value entry, stay in the editor without a claim.
+/// An open menu alone takes its keys.
 pub fn claims_key(key: &Key, modifiers: Modifiers, state: ShortcutState) -> bool {
+    if state.menu_shown {
+        return menu_uses_key(key);
+    }
     match key {
         Key::Named(Named::Tab) => true,
         Key::Named(Named::Escape) => state.modal_shown,
@@ -129,5 +134,18 @@ mod tests {
         assert!(claims_key(&Key::Named(Named::Escape), Modifiers::empty(), modal));
         assert!(!claims_key(&Key::Named(Named::Escape), Modifiers::empty(), free));
         assert!(!claims_key(&Key::Named(Named::Space), Modifiers::empty(), free));
+    }
+
+    /// An open menu takes the keys that move and choose, and leaves every shortcut to the host.
+    #[test]
+    fn an_open_menu_takes_only_its_own_keys() {
+        let menu = ShortcutState {
+            menu_shown: true,
+            ..ShortcutState::default()
+        };
+        for key in [Named::ArrowDown, Named::Enter, Named::Escape] {
+            assert!(claims_key(&Key::Named(key), Modifiers::empty(), menu));
+        }
+        assert!(!claims_key(&character("z"), command(false), menu));
     }
 }

@@ -9,6 +9,7 @@ use plugin_shared_ui::controls::{
     Chrome, Dimmed, Symbol, at, control, hint, modal_background, preset_panel, processing_toolbar, segments,
     shortcut_modifier,
 };
+use plugin_shared_ui::menu::context_menu;
 use plugin_shared_ui::sound_editor::ControlMessage;
 use plugin_shared_ui::theme::{self, ColorRole};
 
@@ -58,12 +59,16 @@ impl EditorState {
             .parameters
             .with_editing(|editing, values| editing.comparison(values).active);
         let toolbar = processing_toolbar(active, self.sound.preset_label()).map(Message::Control);
-        let content = filling_stack()
+        let mut content = filling_stack()
             .push(self.header(&layout.header, effects.is_effective(MONO_PARAMETER)))
             .push(at(toolbar, layout.toolbar))
             .push(self.main_cards(&layout, effects))
             .push(self.bands_card(&layout.bands, effects))
-            .push(self.meters_card(&layout.meters, effects));
+            .push(self.meters_card(&layout.meters, effects))
+            .push(self.scope_handle(layout.scope_handle));
+        if let Some(card) = layout.scope {
+            content = content.push(self.scope_card(card));
+        }
         self.with_callouts(content.into(), &layout.header)
     }
 
@@ -199,10 +204,11 @@ impl EditorState {
             .into()
     }
 
-    /// Puts Settings or the presets over the content, which then takes no input.
+    /// Puts Settings, the presets, or the open menu over the content, which then takes no input.
     fn with_callouts<'a>(&'a self, content: Element<'a, Message>, header: &HeaderLayout) -> Element<'a, Message> {
         let size = self.size();
-        let mut layers = filling_stack().push(modal_background(content, self.sound.modal_shown()));
+        let is_covered = self.sound.modal_shown() || self.menu.is_some();
+        let mut layers = filling_stack().push(modal_background(content, is_covered));
         if self.sound.settings_shown {
             let left = SETTINGS_WIDTH.mul_add(-0.5, header.settings.center_x());
             let height = size.height - CALLOUT_TOP - CALLOUT_MARGIN;
@@ -222,6 +228,9 @@ impl EditorState {
             layers = layers
                 .push(outside(Message::Control(ControlMessage::CancelPreset)))
                 .push(at(preset_panel(&self.sound.presets).map(Message::Control), bounds));
+        }
+        if let Some(menu) = &self.menu {
+            layers = layers.push(context_menu(menu, |event| Message::Menu(Box::new(event))));
         }
         container(layers)
             .width(Length::Fill)
