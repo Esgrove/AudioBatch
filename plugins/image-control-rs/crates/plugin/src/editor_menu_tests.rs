@@ -305,7 +305,7 @@ fn the_plot_menu_follows_the_display_settings() {
     assert_eq!(labels.first().map(String::as_str), Some("Colours"));
 }
 
-/// A recall closes the menu, because its rows described the replaced state.
+/// A recall closes the menu, because its rows described the replaced state, and drops a choice that came too late.
 #[test]
 fn a_recall_and_open_dialogs_leave_no_menu() {
     let (mut state, binding) = editor();
@@ -315,6 +315,12 @@ fn a_recall_and_open_dialogs_leave_no_menu() {
     let _ = state.update(Message::Refresh);
     assert!(state.menu.is_none() && !state.shortcut_state().menu_shown);
     assert_eq!(binding.dismissed.get(), 1);
+    let gain = state.parameters.get(GAIN_PARAMETER).expect("gain parameter");
+    open(&mut state, MenuTarget::Slider(GAIN_PARAMETER), opening());
+    assert!(state.parameters.restore(crate::params::Snapshot::default()));
+    let late = Message::Control(ControlMessage::Select(GAIN_PARAMETER, 0.25));
+    let _ = state.update(Message::Menu(Box::new(MenuEvent::Chosen(late))));
+    assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(gain));
     let _ = state.update(Message::Settings);
     let _ = state.update(Message::OpenMenu(MenuTarget::Editor, opening()));
     assert!(state.menu.is_none(), "Settings covers the editor");

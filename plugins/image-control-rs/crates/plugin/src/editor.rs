@@ -769,7 +769,8 @@ impl Message {
     const fn continues_edit(&self) -> bool {
         match self {
             Self::Control(control) => control.continues_edit(),
-            Self::Pointer(_) => true,
+            // A drag and the rows of a menu refer to what the project held before.
+            Self::Pointer(_) | Self::Menu(_) => true,
             _ => false,
         }
     }
