@@ -3,7 +3,8 @@
 A Mid/Side utility for single tracks, zero-latency by default, written in Rust with a native Iced and wgpu editor.
 It is the Rust version of [MS Control](../ms-control/README.md)
 and the companion of [ImageControl RS](../image-control-rs/README.md).
-It provides VST3 and CLAP for macOS and Windows, and installs alongside the C++ plugin rather than replacing it.
+It provides VST3 and CLAP for macOS and Windows, plus an Audio Unit for macOS,
+and installs alongside the C++ plugin rather than replacing it.
 The C++ plugin remains the supported implementation, and the reference for the features, the sound, and the workflow.
 
 The [C++ README](../ms-control/README.md) describes the controls, the layouts, the phase modes, and the stereo scope,
@@ -18,7 +19,7 @@ which work the same here. This one covers what differs.
   and `%APPDATA%\esgrove\MSControl RS\Presets` on Windows.
 - Every control glides from the sample of its host event, not from the start of the block.
 - The stereo scope draws through Metal or Direct3D 12.
-- There is no Audio Unit. The library exports the callback table for one, but the native component is not built yet.
+- The Audio Unit is `aufx / Emsr / Esgr`, and the C++ one `aufx / Egms / Esgr`.
 
 Both versions share the theme preference, so a theme chosen in one editor applies to all of them.
 
@@ -28,7 +29,7 @@ The crates belong to the [root Cargo workspace](../../Cargo.toml).
 Run the commands from anywhere in the repository:
 
 ```shell
-# Build the Release VST3 and CLAP into rust/target/bundled/
+# Build every format for this platform in Release into rust/target/bundled/
 cargo run -p image-control-xtask -- bundle ms-control-plugin-rs --release
 # Test the processing and the plugin
 cargo test -p ms-control-dsp -p ms-control-plugin-rs --all-features

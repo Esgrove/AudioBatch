@@ -17,6 +17,9 @@ This document describes what MS Control RS adds.
 
 The bundler of ImageControl RS, [`image-control-xtask`](../image-control-rs/crates/xtask/src/main.rs),
 also packages this plugin, as `ms-control-plugin-rs`.
+On macOS it builds the Audio Unit from the [project](../image-control-rs/au/CMakeLists.txt) that both Rust plugins share,
+with `IMAGE_CONTROL_AU_PRODUCT=ms-control`.
+The qualification host of that project covers only ImageControl RS, so the component of MS Control RS has no test of its own.
 
 ## Signal flow
 
