@@ -40,6 +40,7 @@ use crate::params::{
 use crate::plugin::ImageControl;
 use crate::spectrogram;
 use full_band_panel::peak_feed;
+use plugin_shared_framework::{EditorGeometry, EditorScale};
 use plugin_shared_ui::meters::PeakFeed;
 use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
 use plugin_shared_ui::theme_preference::{EditorTheme, ThemePreference};
@@ -73,6 +74,8 @@ pub struct EditorState {
     notifier: Option<iced::PollSubNotifier>,
     /// Dark or light theme that every editor of the plugins shares.
     theme: Arc<ThemePreference>,
+    /// Editor scale of this instance, which the window follows.
+    geometry: Arc<EditorGeometry>,
     /// Whether the narrow-layout comparison and preset toolbar is shown.
     toolbar_shown: bool,
     /// Whether the band correlation meters are shown.
@@ -144,6 +147,8 @@ struct EditorResources {
     notifier: Option<iced::PollSubNotifier>,
     /// Dark or light theme that every editor of the plugins shares.
     theme: Arc<ThemePreference>,
+    /// Editor scale of this instance.
+    geometry: Arc<EditorGeometry>,
     /// Render timing recorder of the render benchmark.
     telemetry: Option<editor_render_telemetry::Recorder>,
 }
@@ -163,6 +168,7 @@ pub enum Message {
     SmoothCorrelation,
     ShowFps,
     Theme(EditorTheme),
+    Scale(EditorScale),
     HideSpectrogram,
     MaximizeSpectrogram,
     StopAnalysis,
@@ -208,6 +214,7 @@ impl EditorState {
                 window_size: None,
                 notifier: None,
                 theme: Arc::new(ThemePreference::in_memory()),
+                geometry: Arc::new(EditorGeometry::new(&crate::plugin::EDITOR_SIZES)),
                 telemetry: None,
             },
         )
@@ -232,6 +239,7 @@ impl EditorState {
             window_size: resources.window_size,
             notifier: resources.notifier,
             theme: resources.theme,
+            geometry: resources.geometry,
             toolbar_shown: preferences.toolbar_shown,
             correlation_shown: preferences.correlation_shown,
             history_shown: preferences.history_shown,
@@ -319,6 +327,7 @@ impl EditorState {
             }
             // A failed write still applies the theme to this process, so there is nothing to report.
             Message::Theme(theme) => drop(self.theme.select(theme)),
+            Message::Scale(scale) => self.set_scale(scale),
             Message::Refresh => self.refresh(),
             Message::Ignore => {}
         }
@@ -399,6 +408,15 @@ impl EditorState {
     /// Publishes a validated appearance change once, independently of sound automation.
     fn set_display_preferences(&self, display: image_control_dsp::DisplayPreferences) {
         if self.shared.display_preferences() != display && self.shared.set_display_preferences(display) {
+            self.binding.mark_dirty();
+        }
+    }
+
+    /// Stores the editor scale, which the window follows with a resize that keeps the content size.
+    /// The scale stays as it is when the host declines that size.
+    fn set_scale(&self, scale: EditorScale) {
+        if self.geometry.scale() != scale {
+            self.geometry.set_scale(scale);
             self.binding.mark_dirty();
         }
     }
@@ -582,6 +600,7 @@ impl iced_program::Program for EditorProgram {
         let ProgramContext {
             parameters,
             shared,
+            geometry,
             binding,
             window_size,
             notifier,
@@ -615,6 +634,7 @@ impl iced_program::Program for EditorProgram {
                     window_size: Some(window_size.clone()),
                     notifier: Some(notifier.clone()),
                     theme,
+                    geometry: Arc::clone(geometry),
                     telemetry: editor_render_telemetry,
                 },
             ),
@@ -636,6 +656,7 @@ impl iced_program::Program for EditorProgram {
                 Arc::clone(&state.parameters),
                 Arc::clone(&state.shared),
                 Arc::clone(&state.theme),
+                Arc::clone(&state.geometry),
                 state.sound.has_pending_work(),
                 state.notifier.clone(),
             ),
@@ -644,6 +665,9 @@ impl iced_program::Program for EditorProgram {
     }
     fn theme(&self, state: &EditorState, _: iced::window::Id) -> Option<Theme> {
         Some(state.theme.current().iced_theme())
+    }
+    fn scale_factor(&self, state: &EditorState, _: iced::window::Id) -> f32 {
+        state.geometry.scale().factor() as f32
     }
     fn title(&self, _: &EditorState, _: iced::window::Id) -> String {
         "ImageControl".into()

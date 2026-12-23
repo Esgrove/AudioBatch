@@ -125,6 +125,7 @@ impl Fixture {
             latency_notifications: Arc::clone(&wrapper.latency_notifications),
             frame: Rc::clone(&wrapper.frame),
             interface: Rc::clone(&wrapper.interface),
+            geometry: Arc::clone(&wrapper.geometry),
             updates: Rc::downgrade(&wrapper.updates),
             gestures: Cell::new(0),
             host_menu: ListedHostMenu::default(),

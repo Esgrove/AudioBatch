@@ -1,6 +1,10 @@
-//! Logical editor size of an instance, independent of processing, native windows, and the editor feature.
+//! Logical editor size and scale of an instance, independent of processing, native windows, and the editor feature.
+//!
+//! Sizes are those of the content at a scale of 100 percent.
+//! A native window is the content multiplied by the editor scale and, on Windows, by the display scale.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
@@ -35,13 +39,51 @@ pub struct LogicalSize {
     pub height: f64,
 }
 
-/// Size of an instance's editor, shared only by UI and non-audio state callbacks.
+/// Limits of a native editor window, in macOS points or Windows physical pixels.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeBounds {
+    /// Smallest width and height.
+    pub minimum: (i32, i32),
+    /// Largest width and height.
+    pub maximum: (i32, i32),
+}
+
+/// Size and scale of an instance's editor, shared only by UI and non-audio state callbacks.
 /// Snapshots are coherent and never require GUI ownership or dispatch.
 pub struct EditorGeometry {
     /// Limits that every published size satisfies.
     sizes: &'static EditorSizes,
     /// Last host-accepted logical dimensions.
     size: ArcSwap<LogicalSize>,
+    /// Percentage of the chosen editor scale.
+    scale: AtomicU32,
+}
+
+/// Scale of every control of an editor, a user choice on top of the display scale.
+/// It serializes as its whole percentage, and an unknown percentage loads as 100 percent.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(from = "u32", into = "u32")]
+pub enum EditorScale {
+    /// Unscaled content.
+    #[default]
+    Percent100,
+    /// Content enlarged by a quarter.
+    Percent125,
+    /// Content enlarged by half.
+    Percent150,
+    /// Content at twice its size.
+    Percent200,
+}
+
+impl EditorSizes {
+    /// Converts the limits into native units, rounded like a single size.
+    #[must_use]
+    pub fn native_bounds(&self, scale: f64) -> NativeBounds {
+        NativeBounds {
+            minimum: LogicalSize::from(self.minimum).native(scale),
+            maximum: LogicalSize::from(self.maximum).native(scale),
+        }
+    }
 }
 
 impl LogicalSize {
@@ -85,13 +127,26 @@ impl From<EditorDimensions> for LogicalSize {
     }
 }
 
+impl NativeBounds {
+    /// Reports whether a native size lies within the limits.
+    ///
+    /// One native unit outside them is accepted,
+    /// because a limit that was rounded at one scale can round the other way at the next one.
+    #[must_use]
+    pub fn accepts(&self, width: i32, height: i32) -> bool {
+        (self.minimum.0.saturating_sub(1)..=self.maximum.0.saturating_add(1)).contains(&width)
+            && (self.minimum.1.saturating_sub(1)..=self.maximum.1.saturating_add(1)).contains(&height)
+    }
+}
+
 impl EditorGeometry {
-    /// Starts at the plugin's default size.
+    /// Starts at the plugin's default size, unscaled.
     #[must_use]
     pub fn new(sizes: &'static EditorSizes) -> Self {
         Self {
             sizes,
             size: ArcSwap::from_pointee(sizes.default.into()),
+            scale: AtomicU32::new(EditorScale::default().percent()),
         }
     }
 
@@ -107,12 +162,96 @@ impl EditorGeometry {
         **self.size.load()
     }
 
+    /// Returns the chosen editor scale.
+    #[must_use]
+    pub fn scale(&self) -> EditorScale {
+        self.scale.load(Ordering::Relaxed).into()
+    }
+
+    /// Stores the chosen editor scale. An open editor follows it with a resize request that keeps its content size.
+    pub fn set_scale(&self, scale: EditorScale) {
+        self.scale.store(scale.percent(), Ordering::Relaxed);
+    }
+
+    /// Returns the factor from content units to native units at a display scale, which is one on macOS.
+    #[must_use]
+    pub fn native_factor(&self, display_scale: f64) -> f64 {
+        display_scale * self.scale().factor()
+    }
+
+    /// Returns the native window size of the current content at a display scale.
+    #[must_use]
+    pub fn native_size(&self, display_scale: f64) -> (i32, i32) {
+        self.snapshot().native(self.native_factor(display_scale))
+    }
+
+    /// Returns the limits of the native window at a display scale.
+    #[must_use]
+    pub fn native_bounds(&self, display_scale: f64) -> NativeBounds {
+        self.sizes.native_bounds(self.native_factor(display_scale))
+    }
+
+    /// Stores the content size of a native window that the host accepted.
+    pub fn acknowledge(&self, width: i32, height: i32, display_scale: f64) {
+        self.publish(
+            self.snapshot()
+                .acknowledged(width, height, self.native_factor(display_scale), self.sizes),
+        );
+    }
+
     /// Publishes a complete validated pair without resizing or waiting for any native window.
     /// Invalid input leaves the last accepted dimensions untouched, including in release builds.
     pub fn publish(&self, size: LogicalSize) {
         if size.is_within(self.sizes) {
             self.size.store(Arc::new(size));
         }
+    }
+}
+
+impl EditorScale {
+    /// Every choice, from the smallest.
+    pub const ALL: [Self; 4] = [Self::Percent100, Self::Percent125, Self::Percent150, Self::Percent200];
+
+    /// Largest factor of any choice.
+    pub const MAXIMUM_FACTOR: f64 = 2.0;
+
+    /// Returns the whole percentage of the unscaled size.
+    #[must_use]
+    pub const fn percent(self) -> u32 {
+        match self {
+            Self::Percent100 => 100,
+            Self::Percent125 => 125,
+            Self::Percent150 => 150,
+            Self::Percent200 => 200,
+        }
+    }
+
+    /// Returns the factor from content units to window units, such as 1.25 for 125 percent.
+    #[must_use]
+    pub const fn factor(self) -> f64 {
+        match self {
+            Self::Percent100 => 1.0,
+            Self::Percent125 => 1.25,
+            Self::Percent150 => 1.5,
+            Self::Percent200 => Self::MAXIMUM_FACTOR,
+        }
+    }
+}
+
+impl From<u32> for EditorScale {
+    /// Returns the choice of a percentage, and the unscaled size for any other number,
+    /// so a state from a newer or damaged editor still opens at a supported scale.
+    fn from(percent: u32) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|scale| scale.percent() == percent)
+            .unwrap_or_default()
+    }
+}
+
+impl From<EditorScale> for u32 {
+    fn from(scale: EditorScale) -> Self {
+        scale.percent()
     }
 }
 
@@ -139,6 +278,77 @@ mod tests {
                 assert_eq!(remembered, initial);
             }
         }
+    }
+
+    /// Every scale keeps the content size, multiplies the native window, and accepts its own limits.
+    #[test]
+    fn the_editor_scale_multiplies_the_window_and_keeps_the_content() {
+        let geometry = EditorGeometry::new(&EDITOR_SIZES);
+        assert_eq!(geometry.scale(), EditorScale::Percent100);
+        for scale in EditorScale::ALL {
+            geometry.set_scale(scale);
+            assert_eq!(geometry.scale(), scale);
+            assert_eq!(geometry.snapshot(), default_size());
+            for display in [1.0, 1.25, 1.5, 2.0] {
+                let (width, height) = geometry.native_size(display);
+                let factor = f64::from(scale.percent()) / 100.0 * display;
+                assert_eq!(width, (default_size().width * factor).round() as i32);
+                geometry.acknowledge(width, height, display);
+                assert_eq!(geometry.snapshot(), default_size());
+                let bounds = geometry.native_bounds(display);
+                assert!(bounds.accepts(width, height));
+                assert!(bounds.accepts(bounds.minimum.0, bounds.maximum.1));
+                assert!(!bounds.accepts(bounds.minimum.0 - 2, height));
+                assert!(!bounds.accepts(width, bounds.maximum.1 + 2));
+            }
+        }
+    }
+
+    /// A window at its smallest size stays acceptable when only the scale changes, whichever way each limit rounds.
+    #[test]
+    fn the_smallest_window_survives_every_change_of_scale() {
+        static ODD_SIZES: EditorSizes = EditorSizes {
+            default: EDITOR_SIZES.default,
+            minimum: EditorDimensions {
+                width: 741,
+                height: 467,
+            },
+            maximum: EDITOR_SIZES.maximum,
+        };
+        for display in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for before in EditorScale::ALL {
+                let bounds = ODD_SIZES.native_bounds(before.factor() * display);
+                for after in EditorScale::ALL {
+                    let resized = |length: i32| {
+                        let logical = f64::from(length) / (before.factor() * display);
+                        (logical * after.factor() * display).round() as i32
+                    };
+                    assert!(
+                        ODD_SIZES
+                            .native_bounds(after.factor() * display)
+                            .accepts(resized(bounds.minimum.0), resized(bounds.minimum.1)),
+                        "{display} {before:?} {after:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scales_serialize_as_percentages_and_unknown_ones_load_unscaled() {
+        for scale in EditorScale::ALL {
+            let document = serde_json::to_string(&scale).expect("scale");
+            assert_eq!(document, scale.percent().to_string());
+            assert_eq!(serde_json::from_str::<EditorScale>(&document).expect("scale"), scale);
+            assert!(scale.factor() <= EditorScale::MAXIMUM_FACTOR);
+        }
+        for document in ["0", "110", "4000000000"] {
+            assert_eq!(
+                serde_json::from_str::<EditorScale>(document).expect("number"),
+                EditorScale::Percent100
+            );
+        }
+        assert!(serde_json::from_str::<EditorScale>("\"150\"").is_err());
     }
 
     #[test]

@@ -26,7 +26,7 @@ use super::{MainThread, Shared};
 use crate::binding::EditorBinding;
 use crate::deferred::Deferred;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor as _, PluginDescription};
-use crate::geometry::{EditorGeometry, LogicalSize};
+use crate::geometry::EditorGeometry;
 use crate::host_menu::{HostMenuAction, HostMenuItem};
 use crate::store::ParameterStore;
 
@@ -100,7 +100,7 @@ struct UiCall<P: PluginDescription>(Rc<UiState<P>>);
 impl<'a, P: PluginDescription> Gui<'a, P> {
     /// Allocates idle UI state without opening a native window or registering a timer.
     pub(super) fn new(host: HostMainThreadHandle<'a>, shared: &'a Shared<P>) -> Self {
-        let logical = shared.instance.geometry.snapshot();
+        let (width, height) = shared.instance.geometry.native_size(1.0);
         let ui = Rc::new_cyclic(|weak: &Weak<UiState<P>>| {
             let weak = weak.clone();
             UiState {
@@ -109,8 +109,8 @@ impl<'a, P: PluginDescription> Gui<'a, P> {
                 created: Cell::new(false),
                 generation: Cell::new(0),
                 size: Cell::new(GuiSize {
-                    width: logical.width.round() as u32,
-                    height: logical.height.round() as u32,
+                    width: width as u32,
+                    height: height as u32,
                 }),
                 scale: Cell::new(1.0),
                 geometry: Arc::clone(&shared.instance.geometry),
@@ -343,23 +343,17 @@ impl<P: PluginDescription> UiState<P> {
 
     /// Requires complete geometry to remain within the editor's logical bounds.
     fn valid_size(&self, size: GuiSize) -> bool {
-        let scale = self.native_scale();
-        let dimensions = (size.width, size.height);
-        let minimum = LogicalSize::from(P::EDITOR_SIZES.minimum).native(scale);
-        let maximum = LogicalSize::from(P::EDITOR_SIZES.maximum).native(scale);
-        (minimum.0 as u32..=maximum.0 as u32).contains(&dimensions.0)
-            && (minimum.1 as u32..=maximum.1 as u32).contains(&dimensions.1)
+        let (Ok(width), Ok(height)) = (i32::try_from(size.width), i32::try_from(size.height)) else {
+            return false;
+        };
+        self.geometry.native_bounds(self.native_scale()).accepts(width, height)
     }
 
     /// Captures accepted host geometry independently of any asynchronously resized child.
     fn publish_geometry(&self) {
         let size = self.size.get();
-        self.geometry.publish(self.geometry.snapshot().acknowledged(
-            size.width.cast_signed(),
-            size.height.cast_signed(),
-            self.native_scale(),
-            P::EDITOR_SIZES,
-        ));
+        self.geometry
+            .acknowledge(size.width.cast_signed(), size.height.cast_signed(), self.native_scale());
     }
 
     /// Applies coalesced native operations only after the binding callback and editor update return.
@@ -448,8 +442,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
         if !self.is_api_supported(configuration) || self.gui.ui.created.replace(true) {
             return Err(PluginError::Message("Unsupported or duplicate CLAP GUI creation"));
         }
-        let geometry = self.shared.instance.geometry.snapshot();
-        let (width, height) = geometry.native(self.gui.ui.native_scale());
+        let (width, height) = self.shared.instance.geometry.native_size(self.gui.ui.native_scale());
         self.gui.ui.size.set(GuiSize {
             width: width as u32,
             height: height as u32,
@@ -484,7 +477,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
         }
         self.gui.ui.scale.set(scale);
         if self.gui.ui.editor.borrow().is_none() && cfg!(windows) {
-            let (width, height) = self.shared.instance.geometry.snapshot().native(scale);
+            let (width, height) = self.shared.instance.geometry.native_size(scale);
             self.gui.ui.size.set(GuiSize {
                 width: width as u32,
                 height: height as u32,
@@ -516,8 +509,8 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
 
     /// Clamps oversized requests and rejects requests smaller than the usable minimum.
     fn adjust_size(&self, size: GuiSize) -> Option<GuiSize> {
-        let scale = self.gui.ui.native_scale();
-        let maximum = LogicalSize::from(P::EDITOR_SIZES.maximum).native(scale);
+        let ui = &self.gui.ui;
+        let maximum = ui.geometry.native_bounds(ui.native_scale()).maximum;
         let size = GuiSize {
             width: size.width.min(maximum.0 as u32),
             height: size.height.min(maximum.1 as u32),
@@ -563,6 +556,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
                 fallback_scale: ui.scale.get(),
                 parameters: Arc::clone(&self.shared.instance.parameters),
                 shared: Arc::clone(&self.shared.instance.shared),
+                geometry: Arc::clone(&self.shared.instance.geometry),
                 binding,
             })
         }?;

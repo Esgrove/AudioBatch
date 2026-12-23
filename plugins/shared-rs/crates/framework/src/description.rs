@@ -9,6 +9,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 #[cfg(feature = "editor")]
+use crate::EditorGeometry;
+#[cfg(feature = "editor")]
 use crate::binding::EditorBinding;
 #[cfg(feature = "editor")]
 use crate::geometry::LogicalSize;
@@ -180,6 +182,8 @@ pub struct EditorAttachment<P: PluginDescription> {
     pub parameters: Arc<P::Parameters>,
     /// Shared processing targets and analysis transport of the instance.
     pub shared: Arc<P::Shared>,
+    /// Editor scale and accepted content size of the instance.
+    pub geometry: Arc<EditorGeometry>,
     /// Route of the editor's edits to the host.
     pub binding: Rc<dyn EditorBinding>,
 }

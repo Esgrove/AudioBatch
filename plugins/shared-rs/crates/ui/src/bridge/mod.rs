@@ -16,15 +16,14 @@ use iced_baseview::shell::window::IcedMessageSender;
 use iced_baseview::{IcedWindowSettings, PollSubNotifier};
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::ffi::c_void;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use plugin_shared_framework::{
-    EditorAttachment, EditorBinding, EditorShutdown, EditorSizes, InitialSize, NativeDimensions, NativeEditor,
-    ParameterStore, PluginDescription,
+    EditorAttachment, EditorBinding, EditorDimensions, EditorGeometry, EditorScale, EditorShutdown, EditorSizes,
+    HostMenuAction, HostMenuItem, InitialSize, NativeDimensions, NativeEditor, ParameterStore, PluginDescription,
 };
 
 use crate::keys::{SharedShortcutState, ShortcutState};
@@ -60,6 +59,8 @@ pub struct ProgramContext<P: PluginDescription> {
     pub parameters: Arc<P::Parameters>,
     /// Controls and editor transport shared with the audio thread.
     pub shared: Arc<P::Shared>,
+    /// Editor scale, which the program returns as its scale factor, and accepted content size.
+    pub geometry: Arc<EditorGeometry>,
     /// Host gestures and resize requests in logical units.
     pub binding: Rc<dyn EditorBinding>,
     /// Host-accepted logical window size and native scale.
@@ -128,6 +129,10 @@ struct EditorHost {
     binding: Rc<dyn EditorBinding>,
     /// Suppresses late requests when the native window is being destroyed.
     open: Rc<Cell<bool>>,
+    /// Holds the chosen editor scale, which returns to the accepted one when the host declines its size.
+    geometry: Arc<EditorGeometry>,
+    /// Editor scale of the size that the host last accepted.
+    accepted_scale: EditorScale,
 }
 
 /// Failures at the native embedding boundary. None creates a replacement standalone window.
@@ -183,14 +188,18 @@ impl<P: EditorProgram> Editor<P> {
         unsafe_code,
         reason = "The native host pointer is validated and encapsulated at this API boundary"
     )]
-    pub unsafe fn attach(
-        parent: *mut c_void,
-        size: baseview::dpi::Size,
-        fallback_scale: f64,
-        parameters: Arc<P::Parameters>,
-        shared: Arc<P::Shared>,
-        binding: Rc<dyn EditorBinding>,
-    ) -> Result<Self, EditorError> {
+    pub unsafe fn attach(attachment: EditorAttachment<P>) -> Result<Self, EditorError> {
+        let EditorAttachment {
+            parent,
+            size,
+            fallback_scale,
+            parameters,
+            shared,
+            geometry,
+            binding,
+        } = attachment;
+        let editor_scale = geometry.scale();
+        let size = initial_window_size(size, editor_scale, cfg!(target_os = "windows"));
         let logical = size.to_logical::<f64>(fallback_scale);
         if !logical.width.is_finite() || !logical.height.is_finite() || logical.width <= 0.0 || logical.height <= 0.0 {
             return Err(EditorError::InvalidSize);
@@ -212,16 +221,14 @@ impl<P: EditorProgram> Editor<P> {
         let settings = IcedWindowSettings::new()
             .with_title(P::IDENTITY.name)
             .with_size(size)
+            .with_scale_factor(editor_scale.factor() as f32)
             .with_parent(&native_parent)
             .with_resizable(true)
             .with_fallback_scale_factor(fallback_scale)
-            .with_min_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(P::EDITOR_SIZES.minimum.width),
-                f64::from(P::EDITOR_SIZES.minimum.height),
-            )))
-            .with_max_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(P::EDITOR_SIZES.maximum.width),
-                f64::from(P::EDITOR_SIZES.maximum.height),
+            .with_min_size(Some(window_limit(P::EDITOR_SIZES.minimum, 1.0)))
+            .with_max_size(Some(window_limit(
+                P::EDITOR_SIZES.maximum,
+                EditorScale::MAXIMUM_FACTOR,
             )))
             .with_poll_interval(DISPLAY_INTERVAL)
             .with_key_claim(move |key, modifiers| P::claims_key(key, modifiers, claim_shortcuts.load()))
@@ -231,6 +238,8 @@ impl<P: EditorProgram> Editor<P> {
         let host = Host::new().with_callbacks(EditorHost {
             binding: Rc::clone(&binding),
             open: Rc::clone(&open),
+            geometry: Arc::clone(&geometry),
+            accepted_scale: editor_scale,
         });
 
         // Baseview constructs the handler on this same thread on macOS and Windows.
@@ -261,6 +270,7 @@ impl<P: EditorProgram> Editor<P> {
                     Ok(P::create_program(ProgramContext {
                         parameters,
                         shared,
+                        geometry,
                         binding,
                         window_size: shared_window_size,
                         notifier: build_notifier,
@@ -315,7 +325,7 @@ impl<P: EditorProgram> Editor<P> {
         Ok(self.window()?.size().scale_factor)
     }
 
-    /// Suggests the host's DPI scale without applying a second user zoom on top of native scaling.
+    /// Suggests the host's DPI scale, on which the user's editor scale applies.
     /// Native platform DPI is authoritative where available, including `AppKit` backing scale.
     ///
     /// # Errors
@@ -391,21 +401,8 @@ impl<P: EditorProgram> NativeEditor<P> for Editor<P> {
 
     #[expect(unsafe_code, reason = "forwards the host's native parent under the same contract")]
     unsafe fn attach(attachment: EditorAttachment<P>) -> Result<Self, EditorError> {
-        let size = match attachment.size {
-            InitialSize::Native(size) => NativeSize::new(size.width, size.height).into(),
-            InitialSize::Logical(size) => baseview::dpi::LogicalSize::new(size.width, size.height).into(),
-        };
         // SAFETY: the trait gives the caller the same obligations for the parent.
-        unsafe {
-            Self::attach(
-                attachment.parent,
-                size,
-                attachment.fallback_scale,
-                attachment.parameters,
-                attachment.shared,
-                attachment.binding,
-            )
-        }
+        unsafe { Self::attach(attachment) }
     }
 
     fn resize(&self, size: NativeDimensions) -> Result<(), EditorError> {
@@ -484,30 +481,47 @@ impl EditorBinding for LogicalBinding {
 
     /// Converts a user grip's logical dimensions once, before asking the host to resize its frame.
     fn request_resize(&self, width: u32, height: u32) -> bool {
-        let Some((width, height)) = logical_resize_size(
-            width,
-            height,
-            self.sizes,
-            self.window_size.get().scale_factor,
-            cfg!(target_os = "windows"),
-        ) else {
+        // The total factor covers the display and the editor scale. macOS windows are sized in points.
+        let factor = if cfg!(target_os = "windows") {
+            self.window_size.get().scale_factor
+        } else {
+            f64::from(self.window_size.user_scale_factor())
+        };
+        let Some((width, height)) = logical_resize_size(width, height, self.sizes, factor) else {
             return false;
         };
         self.native.request_resize(width, height)
+    }
+
+    fn host_menu(&self, id: u32) -> Option<Vec<HostMenuItem>> {
+        self.native.host_menu(id)
+    }
+
+    fn invoke_host_menu(&self, action: HostMenuAction) -> bool {
+        self.native.invoke_host_menu(action)
+    }
+
+    fn dismiss_host_menu(&self) {
+        self.native.dismiss_host_menu();
     }
 }
 
 impl HostCallbacks for EditorHost {
     /// Negotiates editor-originated dimensions in native units before baseview commits its resize.
+    /// A declined size restores the scale of the last accepted one,
+    /// because the window keeps that size and its content must keep matching it.
     fn request_resize(&mut self, new_size: WindowSize) -> Result<(), HandlerError> {
         if !self.open.get() {
             return Err(EditorError::Closed.into());
         }
         let size = NativeSize::<u32>::from(new_size);
         validate_size(size.width, size.height)?;
+        let scale = self.geometry.scale();
         if self.binding.request_resize(size.width, size.height) {
+            self.accepted_scale = scale;
             Ok(())
         } else {
+            self.geometry.set_scale(self.accepted_scale);
             Err(EditorError::ResizeDenied.into())
         }
     }
@@ -552,12 +566,37 @@ impl From<baseview::Error> for EditorError {
     }
 }
 
-/// Bounds logical user geometry before DPI conversion. macOS host coordinates remain points at every backing scale.
-fn logical_resize_size(width: u32, height: u32, sizes: &EditorSizes, scale: f64, physical: bool) -> Option<(u32, u32)> {
-    if !scale.is_finite() || scale <= 0.0 || width == 0 || height == 0 {
+/// Returns a limit of the native window that holds at every editor scale up to a factor.
+fn window_limit(dimensions: EditorDimensions, factor: f64) -> baseview::dpi::LogicalSize<f64> {
+    baseview::dpi::LogicalSize::new(
+        f64::from(dimensions.width) * factor,
+        f64::from(dimensions.height) * factor,
+    )
+}
+
+/// Returns the size that the window is created with, which the Iced shell multiplies by the editor scale when logical.
+///
+/// Remembered content takes the scale on Windows here, before the size resolves to physical pixels.
+/// A size in macOS points already includes the scale, which the shell applies again.
+fn initial_window_size(size: InitialSize, scale: EditorScale, physical: bool) -> baseview::dpi::Size {
+    let factor = scale.factor();
+    match (size, physical) {
+        (InitialSize::Native(size), true) => NativeSize::new(size.width, size.height).into(),
+        (InitialSize::Native(size), false) => {
+            baseview::dpi::LogicalSize::new(f64::from(size.width) / factor, f64::from(size.height) / factor).into()
+        }
+        (InitialSize::Logical(size), true) => {
+            baseview::dpi::LogicalSize::new(size.width * factor, size.height * factor).into()
+        }
+        (InitialSize::Logical(size), false) => baseview::dpi::LogicalSize::new(size.width, size.height).into(),
+    }
+}
+
+/// Bounds the requested content size and converts it into native units by a factor from content to window.
+fn logical_resize_size(width: u32, height: u32, sizes: &EditorSizes, factor: f64) -> Option<(u32, u32)> {
+    if !factor.is_finite() || factor <= 0.0 || width == 0 || height == 0 {
         return None;
     }
-    let factor = if physical { scale } else { 1.0 };
     let convert = |dimension: u32, minimum: u32, maximum: u32| {
         let native = f64::from(dimension.clamp(minimum, maximum)) * factor;
         (native.round() <= f64::from(i32::MAX)).then_some(native.round() as u32)
@@ -581,9 +620,11 @@ const fn validate_size(width: u32, height: u32) -> Result<(), EditorError> {
 mod tests {
     use std::cell::RefCell;
 
-    use plugin_shared_framework::{EditorDimensions, EditorSizes};
+    use plugin_shared_framework::{
+        EditorDimensions, EditorGeometry, EditorScale, EditorSizes, InitialSize, LogicalSize, NativeDimensions,
+    };
 
-    use super::{EditorBinding, HostCallbacks, NativeSize, Rc, WindowSize};
+    use super::{Arc, EditorBinding, HostCallbacks, NativeSize, Rc, WindowSize};
     use super::{EditorError, EditorHost, validate_size};
 
     /// Limits of a hypothetical editor.
@@ -638,6 +679,8 @@ mod tests {
         let mut host = EditorHost {
             binding: binding.clone(),
             open: Rc::clone(&open),
+            geometry: Arc::new(EditorGeometry::new(&SIZES)),
+            accepted_scale: EditorScale::Percent100,
         };
         let size = WindowSize::from_logical(baseview::dpi::LogicalSize::new(640.0, 480.0), 2.0);
         let native = NativeSize::<u32>::from(size);
@@ -655,10 +698,62 @@ mod tests {
         let mut host = EditorHost {
             binding: binding.clone(),
             open: Rc::new(std::cell::Cell::new(true)),
+            geometry: Arc::new(EditorGeometry::new(&SIZES)),
+            accepted_scale: EditorScale::Percent100,
         };
         let size = WindowSize::from_logical(baseview::dpi::LogicalSize::new(640.0, 480.0), 1.0);
         assert!(host.request_resize(size).is_err());
         assert_eq!(*binding.requests.borrow(), [(640, 480)]);
+    }
+
+    /// A scale whose window the host declines returns to the scale that the window still shows.
+    #[test]
+    fn a_declined_window_restores_the_accepted_editor_scale() {
+        for accept_resize in [true, false] {
+            let geometry = Arc::new(EditorGeometry::new(&SIZES));
+            geometry.set_scale(EditorScale::Percent125);
+            let mut host = EditorHost {
+                binding: Rc::new(RecordingBinding {
+                    accept_resize,
+                    ..RecordingBinding::default()
+                }),
+                open: Rc::new(std::cell::Cell::new(true)),
+                geometry: Arc::clone(&geometry),
+                accepted_scale: EditorScale::Percent125,
+            };
+            geometry.set_scale(EditorScale::Percent200);
+            let size = WindowSize::from_logical(baseview::dpi::LogicalSize::new(2000.0, 1528.0), 1.0);
+            assert_eq!(host.request_resize(size).is_ok(), accept_resize);
+            let expected = if accept_resize {
+                EditorScale::Percent200
+            } else {
+                EditorScale::Percent125
+            };
+            assert_eq!(geometry.scale(), expected);
+        }
+    }
+
+    /// The created window has the scaled size of the remembered content, or the exact size that the host gave.
+    #[test]
+    fn the_initial_window_applies_the_editor_scale_once() {
+        let content = InitialSize::Logical(LogicalSize {
+            width: 1000.0,
+            height: 764.0,
+        });
+        let native = InitialSize::Native(NativeDimensions {
+            width: 1500,
+            height: 1146,
+        });
+        let scale = EditorScale::Percent150;
+        let scaled = baseview::dpi::Size::from(baseview::dpi::LogicalSize::new(1500.0, 1146.0));
+        let unscaled = baseview::dpi::Size::from(baseview::dpi::LogicalSize::new(1000.0, 764.0));
+        assert_eq!(super::initial_window_size(content, scale, true), scaled);
+        assert_eq!(
+            super::initial_window_size(native, scale, true),
+            NativeSize::new(1500_u32, 1146_u32).into()
+        );
+        assert_eq!(super::initial_window_size(content, scale, false), unscaled);
+        assert_eq!(super::initial_window_size(native, scale, false), unscaled);
     }
 
     #[test]
@@ -675,15 +770,11 @@ mod tests {
         let minimum = SIZES.minimum;
         for scale in [1.0, 1.25, 1.5, 2.0] {
             assert_eq!(
-                super::logical_resize_size(1000, 764, &SIZES, scale, false),
-                Some((1000, 764))
-            );
-            assert_eq!(
-                super::logical_resize_size(1000, 764, &SIZES, scale, true),
+                super::logical_resize_size(1000, 764, &SIZES, scale),
                 Some(((1000.0 * scale).round() as u32, (764.0 * scale).round() as u32))
             );
             assert_eq!(
-                super::logical_resize_size(1, 1, &SIZES, scale, true),
+                super::logical_resize_size(1, 1, &SIZES, scale),
                 Some((
                     (f64::from(minimum.width) * scale).round() as u32,
                     (f64::from(minimum.height) * scale).round() as u32
@@ -691,13 +782,13 @@ mod tests {
             );
         }
         assert_eq!(
-            super::logical_resize_size(u32::MAX, u32::MAX, &SIZES, 2.0, true),
+            super::logical_resize_size(u32::MAX, u32::MAX, &SIZES, 2.0),
             Some((8192, 8192))
         );
         for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX] {
-            assert!(super::logical_resize_size(1000, 764, &SIZES, scale, true).is_none());
+            assert!(super::logical_resize_size(1000, 764, &SIZES, scale).is_none());
         }
-        assert!(super::logical_resize_size(0, 764, &SIZES, 1.0, false).is_none());
+        assert!(super::logical_resize_size(0, 764, &SIZES, 1.0).is_none());
     }
 
     #[test]

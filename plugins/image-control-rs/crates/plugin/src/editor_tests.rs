@@ -1618,3 +1618,20 @@ fn a_selected_theme_reaches_every_editor_without_a_host_edit() {
     assert!(binding.events.borrow().is_empty());
     assert_eq!(binding.dirty_notifications.get(), dirty);
 }
+
+/// A scale choice marks the project changed once and stays outside the sound and its history.
+#[test]
+fn the_editor_scale_is_a_project_setting_outside_the_sound() {
+    let (mut state, binding) = editor();
+    let _ = state.update(Message::Ignore);
+    let dirty = binding.dirty_notifications.get();
+    for _ in 0..2 {
+        let _ = state.update(Message::Scale(EditorScale::Percent150));
+        assert_eq!(state.geometry.scale(), EditorScale::Percent150);
+        assert_eq!(binding.dirty_notifications.get(), dirty + 1);
+    }
+    assert!(binding.events.borrow().is_empty());
+    let _ = state.update(Message::Control(ControlMessage::Undo));
+    let _ = state.update(Message::ResetAppearance);
+    assert_eq!(state.geometry.scale(), EditorScale::Percent150);
+}

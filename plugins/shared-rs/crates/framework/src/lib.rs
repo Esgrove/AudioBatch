@@ -42,7 +42,7 @@ pub use description::{
 #[cfg(feature = "editor")]
 pub use description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor};
 pub use editing::{Command, EditingState, ParameterChange};
-pub use geometry::{EditorDimensions, EditorGeometry, EditorSizes, LogicalSize};
+pub use geometry::{EditorDimensions, EditorGeometry, EditorScale, EditorSizes, LogicalSize, NativeBounds};
 pub use host_menu::{HostMenuAction, HostMenuItem};
 pub use parameter::{
     CROSSOVER_MAXIMUM, CROSSOVER_MINIMUM, NEUTRAL, NEUTRAL_BAND_GAIN, NEUTRAL_GAIN, ParameterKind, ParameterRange,

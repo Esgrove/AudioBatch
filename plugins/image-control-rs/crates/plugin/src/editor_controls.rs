@@ -18,6 +18,7 @@ use plugin_shared_ui::controls::{
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
+use plugin_shared_framework::EditorScale;
 use plugin_shared_ui::theme::ColorRole;
 use plugin_shared_ui::theme_preference::EditorTheme;
 
@@ -338,7 +339,23 @@ fn interface_settings(state: &EditorState) -> Element<'static, Message> {
             state.theme.current(),
             Message::Theme,
         ))
+        .push(radio_choice(
+            "Editor scale",
+            &EditorScale::ALL.map(|scale| (scale_label(scale), scale)),
+            state.geometry.scale(),
+            Message::Scale,
+        ))
         .into()
+}
+
+/// Returns the option text of an editor scale.
+const fn scale_label(scale: EditorScale) -> &'static str {
+    match scale {
+        EditorScale::Percent100 => "100%",
+        EditorScale::Percent125 => "125%",
+        EditorScale::Percent150 => "150%",
+        EditorScale::Percent200 => "200%",
+    }
 }
 
 /// Keeps the two dependent stereo position controls together within the settings callout.

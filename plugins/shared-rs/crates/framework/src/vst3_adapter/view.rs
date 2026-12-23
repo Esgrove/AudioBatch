@@ -29,7 +29,7 @@ use super::host_menu::{self, ListedHostMenu};
 use super::notifications::{HandlerSlot, LatencyNotifications};
 use crate::binding::EditorBinding;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, PluginDescription};
-use crate::geometry::{EditorGeometry, EditorSizes, LogicalSize};
+use crate::geometry::{EditorGeometry, LogicalSize, NativeBounds};
 use crate::host_menu::{HostMenuAction, HostMenuItem};
 
 #[path = "view_deferred.rs"]
@@ -102,6 +102,8 @@ struct Binding<P: PluginDescription> {
     frame: FrameSlot,
     /// Borrowed live view interface for resizeView, without a self-reference cycle.
     interface: Rc<Cell<*mut IPlugView>>,
+    /// Limits at the chosen editor scale.
+    geometry: Arc<EditorGeometry>,
     /// Weak owner prevents a program/window cycle while tracking host callback depth.
     updates: std::rc::Weak<ViewUpdates<P>>,
     /// Fixed parameter set bounds close-time gesture balancing without borrowing editor state.
@@ -125,7 +127,7 @@ impl<P: PluginDescription> PlugView<P> {
             frame: UiOwner::new(Rc::new(RefCell::new(None))),
             interface: UiOwner::new(Rc::new(Cell::new(std::ptr::null_mut()))),
             owner: thread::current().id(),
-            dimensions: Cell::new(logical.native(1.0)),
+            dimensions: Cell::new(geometry.native_size(1.0)),
             logical: Cell::new(logical),
             geometry,
             scale: Cell::new(1.0),
@@ -197,7 +199,11 @@ impl<P: PluginDescription> IPlugViewContentScaleSupportTrait for PlugView<P> {
         }
         self.scale.set(f64::from(factor));
         if cfg!(windows) && !self.updates.active.get() && !self.host_sized.get() {
-            self.dimensions.set(self.logical.get().native(f64::from(factor)));
+            self.dimensions.set(
+                self.logical
+                    .get()
+                    .native(self.geometry.native_factor(f64::from(factor))),
+            );
         }
         kResultOk
     }
@@ -238,6 +244,7 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
             latency_notifications: Arc::clone(&self.latency_notifications),
             frame: Rc::clone(&self.frame),
             interface: Rc::clone(&self.interface),
+            geometry: Arc::clone(&self.geometry),
             updates: Rc::downgrade(&self.updates),
             gestures: Cell::new(0),
             host_menu: ListedHostMenu::default(),
@@ -257,6 +264,7 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
             fallback_scale: self.scale.get(),
             parameters: Arc::clone(&self.parameters),
             shared: Arc::clone(&self.shared),
+            geometry: Arc::clone(&self.geometry),
             binding,
         };
         // SAFETY: VST3 guarantees a live parent until removed, and this editor's methods and drop stay on its UI owner.
@@ -327,7 +335,7 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
             return kInvalidArgument;
         };
         let native_scale = self.updates.native_scale(self.scale.get());
-        if !valid_dimensions(P::EDITOR_SIZES, width, height, native_scale) {
+        if !self.geometry.native_bounds(native_scale).accepts(width, height) {
             return kResultFalse;
         }
         if self
@@ -340,10 +348,12 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
         {
             return kResultFalse;
         }
-        let logical = self
-            .logical
-            .get()
-            .acknowledged(width, height, native_scale, P::EDITOR_SIZES);
+        let logical = self.logical.get().acknowledged(
+            width,
+            height,
+            self.geometry.native_factor(native_scale),
+            P::EDITOR_SIZES,
+        );
         self.dimensions.set((width, height));
         self.logical.set(logical);
         let changed = self.geometry.snapshot() != logical;
@@ -392,7 +402,8 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
         }
         // SAFETY: the host provides one writable ViewRect.
         let rect = unsafe { &mut *rect };
-        let (minimum, maximum) = native_bounds(P::EDITOR_SIZES, self.updates.native_scale(self.scale.get()));
+        let NativeBounds { minimum, maximum } =
+            self.geometry.native_bounds(self.updates.native_scale(self.scale.get()));
         let width = rect.right.saturating_sub(rect.left).clamp(minimum.0, maximum.0);
         let height = rect.bottom.saturating_sub(rect.top).clamp(minimum.1, maximum.1);
         let (Some(right), Some(bottom)) = (rect.left.checked_add(width), rect.top.checked_add(height)) else {
@@ -418,6 +429,7 @@ impl<P: PluginDescription> DetachedBinding<P> {
                 latency_notifications: Arc::clone(&component.latency_notifications),
                 frame: Rc::new(RefCell::new(None)),
                 interface: Rc::new(Cell::new(std::ptr::null_mut())),
+                geometry: Arc::clone(&component.geometry),
                 updates: Rc::downgrade(&updates),
                 gestures: Cell::new(0),
                 host_menu: ListedHostMenu::default(),
@@ -552,7 +564,11 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
             return false;
         };
-        if !valid_dimensions(P::EDITOR_SIZES, width, height, updates.native_scale(1.0)) {
+        if !self
+            .geometry
+            .native_bounds(updates.native_scale(1.0))
+            .accepts(width, height)
+        {
             return false;
         }
         let frame = self.frame.borrow().clone();
@@ -606,22 +622,6 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         let _host_call = self.updates.upgrade().map(|updates| updates.host_call());
         self.host_menu.release();
     }
-}
-
-/// Native VST3 rectangles are macOS points or Windows physical pixels, not renderer backing pixels.
-/// Round both bounds identically to the editor's logical-to-native resize requests.
-fn native_bounds(sizes: &EditorSizes, scale: f64) -> ((i32, i32), (i32, i32)) {
-    let dimension = |value: u32| (f64::from(value) * scale).round() as i32;
-    (
-        (dimension(sizes.minimum.width), dimension(sizes.minimum.height)),
-        (dimension(sizes.maximum.width), dimension(sizes.maximum.height)),
-    )
-}
-
-/// Validates sizes from hosts and native child requests with the same current-DPI contract.
-fn valid_dimensions(sizes: &EditorSizes, width: i32, height: i32, scale: f64) -> bool {
-    let (minimum, maximum) = native_bounds(sizes, scale);
-    (minimum.0..=maximum.0).contains(&width) && (minimum.1..=maximum.1).contains(&height)
 }
 
 /// Queries the optional dirty-state interface only after releasing all plugin locks and borrows.
@@ -762,7 +762,7 @@ mod tests {
             right: 16,
             bottom: 28,
         };
-        let (minimum, maximum) = native_bounds(&EDITOR_SIZES, 1.0);
+        let NativeBounds { minimum, maximum } = EDITOR_SIZES.native_bounds(1.0);
         // SAFETY: Every COM call uses a live owned view and one writable rectangle on its creator thread.
         unsafe {
             assert_eq!(view.canResize(), kResultTrue);
@@ -775,7 +775,7 @@ mod tests {
                 (size.left, size.top, size.right, size.bottom),
                 (0, 0, minimum.0, minimum.1)
             );
-            size.right = maximum.0 + 1;
+            size.right = maximum.0 + 2;
             assert_eq!(view.onSize(&raw mut size), kResultFalse);
             size.left = i32::MIN;
             size.right = i32::MAX;
@@ -825,16 +825,17 @@ mod tests {
     #[test]
     fn logical_constraints_scale_for_native_windows_pixels_without_changing_point_contract() {
         for scale in [1.0, 1.25, 1.5, 2.0, 8.0] {
-            let (minimum, maximum) = native_bounds(&EDITOR_SIZES, scale);
+            let bounds = EDITOR_SIZES.native_bounds(scale);
+            let NativeBounds { minimum, maximum } = bounds;
             assert_eq!(
                 minimum.0,
                 (f64::from(EDITOR_SIZES.minimum.width) * scale).round() as i32
             );
             assert_eq!(maximum.0, (4096.0 * scale).round() as i32);
             assert_eq!(maximum.1, (4096.0 * scale).round() as i32);
-            assert!(valid_dimensions(&EDITOR_SIZES, minimum.0, minimum.1, scale));
-            assert!(!valid_dimensions(&EDITOR_SIZES, minimum.0 - 1, minimum.1, scale));
-            assert!(!valid_dimensions(&EDITOR_SIZES, maximum.0 + 1, maximum.1, scale));
+            assert!(bounds.accepts(minimum.0, minimum.1));
+            assert!(!bounds.accepts(minimum.0 - 2, minimum.1));
+            assert!(!bounds.accepts(maximum.0 + 2, maximum.1));
         }
     }
 
@@ -875,6 +876,7 @@ mod tests {
             latency_notifications: Arc::clone(&component.latency_notifications),
             frame: Rc::new(RefCell::new(None)),
             interface: Rc::new(Cell::new(view.as_ptr())),
+            geometry: Arc::clone(&component.geometry),
             updates: Rc::downgrade(&updates),
             gestures: Cell::new(0),
             host_menu: ListedHostMenu::default(),

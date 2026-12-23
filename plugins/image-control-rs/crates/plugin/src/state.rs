@@ -1,7 +1,7 @@
 //! Format-independent bounded JSON sound, display, and logical editor-geometry persistence.
 
 use image_control_dsp::{AnalysisTap, DisplayPreferences};
-use plugin_shared_framework::{ComparisonState, Instance, LogicalSize, PluginDescription as _};
+use plugin_shared_framework::{ComparisonState, EditorScale, Instance, LogicalSize, PluginDescription as _};
 use serde::{Deserialize, Serialize};
 
 pub use plugin_shared_framework::{MAXIMUM_STATE_BYTES, StateError};
@@ -30,6 +30,9 @@ struct State {
     /// Logical units do not depend on the state thread's DPI or an attached editor.
     #[serde(default = "default_size")]
     geometry: LogicalSize,
+    /// Scale on top of the display scale, in percent.
+    #[serde(default)]
+    editor_scale: EditorScale,
     /// Absent comparisons initialize both slots from the restored sound without library reads or provenance.
     #[serde(default)]
     comparison: Option<ComparisonState>,
@@ -67,6 +70,7 @@ pub fn restore_bytes(instance: &Instance<ImageControl>, bytes: &[u8]) -> Result<
     parameters.layout.publish_preferences(state.layout);
     parameters.recall(recalled);
     geometry.publish(state.geometry);
+    geometry.set_scale(state.editor_scale);
     shared.invalidate_monitoring();
     Ok(())
 }
@@ -91,6 +95,7 @@ pub fn save_bytes(instance: &Instance<ImageControl>) -> Result<Vec<u8>, StateErr
         tap: shared.analysis_tap(),
         display: shared.display_preferences(),
         geometry: geometry.snapshot(),
+        editor_scale: geometry.scale(),
         comparison: Some(comparison),
         layout: parameters.layout.preferences(),
     })?;
@@ -444,7 +449,8 @@ mod tests {
     }
 
     /// Restores a committed older document and compares its save with the document itself,
-    /// brought to the current version with Linear, 24 dB per octave, and the values that its sounds lack.
+    /// brought to the current version with Linear, 24 dB per octave, an unscaled editor,
+    /// and the values that its sounds lack.
     fn assert_only_later_defaults(document: &[u8], mut expected: serde_json::Value, added_values: &[f64]) {
         let instance = Instance::new();
         restore_bytes(&instance, document).expect("older state");
@@ -453,6 +459,7 @@ mod tests {
         expected["version"] = serde_json::json!(STATE_VERSION);
         expected["parameters"]["phase"] = serde_json::json!(0.0);
         expected["parameters"]["slope"] = serde_json::json!(0.0);
+        expected["editor_scale"] = serde_json::json!(100);
         for pointer in [
             "/comparison/slots/0/values",
             "/comparison/slots/1/values",

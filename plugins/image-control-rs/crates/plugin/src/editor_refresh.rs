@@ -9,6 +9,7 @@ use iced::futures::{StreamExt as _, stream};
 use iced_baseview as iced;
 use image_control_dsp::SharedState;
 
+use plugin_shared_framework::{EditorGeometry, EditorScale};
 use plugin_shared_ui::theme_preference::{EditorTheme, THEME_POLL_INTERVAL, ThemePreference};
 
 use super::Message;
@@ -24,6 +25,7 @@ struct ControlRefresh {
     parameters: Arc<Parameters>,
     shared: Arc<SharedState>,
     theme: Arc<ThemePreference>,
+    geometry: Arc<EditorGeometry>,
     pending_work: bool,
     show_fps: bool,
     notifier: Option<iced::PollSubNotifier>,
@@ -38,6 +40,7 @@ struct Observation {
     layout: crate::editor_preferences::LayoutPreferences,
     analysis_status: image_control_dsp::AnalysisStatus,
     theme: EditorTheme,
+    scale: EditorScale,
 }
 
 impl Recipe for ControlRefresh {
@@ -57,7 +60,7 @@ impl Recipe for ControlRefresh {
             return stream::empty().boxed();
         };
         let polls = recipe.stream(input);
-        let mut previous = Observation::read(&self.parameters, &self.shared, &self.theme);
+        let mut previous = Observation::read(&self.parameters, &self.shared, &self.theme, &self.geometry);
         let mut checked = Instant::now();
         let mut statistics = checked;
         let mut theme_read = checked;
@@ -75,7 +78,7 @@ impl Recipe for ControlRefresh {
                 let mut changed = std::mem::take(&mut initial);
                 if now.saturating_duration_since(checked) >= CONTROL_INTERVAL {
                     checked = now;
-                    let observation = Observation::read(&self.parameters, &self.shared, &self.theme);
+                    let observation = Observation::read(&self.parameters, &self.shared, &self.theme, &self.geometry);
                     changed |= observation != previous;
                     previous = observation;
                     changed |= self.pending_work;
@@ -92,7 +95,7 @@ impl Recipe for ControlRefresh {
 
 impl Observation {
     /// Reads independent atomics and detached immutable settings without a GUI borrow.
-    fn read(parameters: &Parameters, shared: &SharedState, theme: &ThemePreference) -> Self {
+    fn read(parameters: &Parameters, shared: &SharedState, theme: &ThemePreference, geometry: &EditorGeometry) -> Self {
         Self {
             parameters: std::array::from_fn(|id| parameters.get(id as u32).map(f64::to_bits)),
             restore_generation: parameters.restore_generation(),
@@ -100,6 +103,7 @@ impl Observation {
             layout: parameters.layout.preferences(),
             analysis_status: shared.analysis_status(),
             theme: theme.current(),
+            scale: geometry.scale(),
         }
     }
 }
@@ -109,6 +113,7 @@ pub(super) fn subscription(
     parameters: Arc<Parameters>,
     shared: Arc<SharedState>,
     theme: Arc<ThemePreference>,
+    geometry: Arc<EditorGeometry>,
     pending_work: bool,
     notifier: Option<iced::PollSubNotifier>,
 ) -> iced::Subscription<Message> {
@@ -117,6 +122,7 @@ pub(super) fn subscription(
         parameters,
         shared,
         theme,
+        geometry,
         pending_work,
         show_fps,
         notifier,
@@ -133,13 +139,17 @@ mod tests {
         let parameters = Parameters::default();
         let shared = image_control_dsp::Imager::new().shared();
         let theme = ThemePreference::in_memory();
-        let read = || Observation::read(&parameters, &shared, &theme);
+        let geometry = EditorGeometry::new(&crate::plugin::EDITOR_SIZES);
+        let read = || Observation::read(&parameters, &shared, &theme, &geometry);
         let before = read();
         assert!(before == read());
         parameters.set(crate::params::GAIN_PARAMETER, 0.4);
         assert!(before != read());
         let before = read();
         theme.select(EditorTheme::Light).expect("theme in memory");
+        assert!(before != read());
+        let before = read();
+        geometry.set_scale(EditorScale::Percent150);
         assert!(before != read());
     }
 
@@ -152,6 +162,7 @@ mod tests {
             parameters: Arc::clone(&parameters),
             shared,
             theme: Arc::new(ThemePreference::in_memory()),
+            geometry: Arc::new(EditorGeometry::new(&crate::plugin::EDITOR_SIZES)),
             pending_work: false,
             show_fps: false,
             notifier: Some(notifier),

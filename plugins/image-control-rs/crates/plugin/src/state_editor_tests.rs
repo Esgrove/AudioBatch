@@ -1,7 +1,7 @@
 //! Editor preferences and geometry of the saved document, and restores that overlap audio processing.
 
 use image_control_dsp::{AnalysisTap, ColourMode, DisplayPreferences};
-use plugin_shared_framework::{Instance as FrameworkInstance, LogicalSize};
+use plugin_shared_framework::{EditorScale, Instance as FrameworkInstance, LogicalSize};
 
 use super::{restore_bytes, save_bytes};
 use crate::plugin::{EDITOR_SIZES, ImageControl};
@@ -183,4 +183,25 @@ fn state_restore_completes_without_gui_while_audio_ownership_is_retained() {
     let other = Instance::new();
     restore_bytes(&other, &saved).expect("new component");
     assert_eq!(other.geometry.snapshot(), instance.geometry.snapshot());
+}
+
+/// The editor scale is saved with the project, and a document without a known scale opens unscaled.
+#[test]
+fn the_editor_scale_round_trips_and_unknown_scales_open_unscaled() {
+    let instance = Instance::new();
+    for scale in EditorScale::ALL {
+        instance.geometry.set_scale(scale);
+        let saved = save_bytes(&instance).expect("save");
+        let restored = Instance::new();
+        restore_bytes(&restored, &saved).expect("recall");
+        assert_eq!(restored.geometry.scale(), scale);
+        assert_eq!(restored.geometry.snapshot(), instance.geometry.snapshot());
+    }
+    for document in [
+        r#"{"version":3,"parameters":{}}"#,
+        r#"{"version":3,"parameters":{},"editor_scale":110}"#,
+    ] {
+        restore_bytes(&instance, document.as_bytes()).expect("recall");
+        assert_eq!(instance.geometry.scale(), EditorScale::Percent100, "{document}");
+    }
 }

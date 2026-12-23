@@ -17,7 +17,7 @@ use super::{AuHost, AuInstance, STATUS_INVALID_ARGUMENT, STATUS_INVALID_STATE, S
 use crate::binding::EditorBinding;
 use crate::deferred::Deferred;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, PluginDescription};
-use crate::geometry::{EditorGeometry, EditorSizes};
+use crate::geometry::EditorGeometry;
 
 thread_local! {
     /// Editors opened on this thread, which is the main thread for Cocoa views.
@@ -128,7 +128,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
 
     /// Asks the component to resize its container view, which hosts follow by observing the view frame.
     fn request_resize(&self, width: u32, height: u32) -> bool {
-        if !self.is_open() || !valid_size(P::EDITOR_SIZES, width, height) {
+        if !self.is_open() || !valid_size(&self.geometry, width, height) {
             return false;
         }
         let Some(request_resize) = self.host.request_resize else {
@@ -149,7 +149,7 @@ impl<P: PluginDescription> OpenEditor for AttachedEditor<P> {
     }
 
     fn resize(&self, width: u32, height: u32) -> i32 {
-        if !valid_size(P::EDITOR_SIZES, width, height) {
+        if !valid_size(&self.binding.geometry, width, height) {
             return STATUS_INVALID_ARGUMENT;
         }
         self.pending_size.set(Some(NativeDimensions { width, height }));
@@ -179,7 +179,7 @@ pub(super) unsafe fn open<P: PluginDescription>(
     height: u32,
     host: AuHost,
 ) -> i32 {
-    if !valid_size(P::EDITOR_SIZES, width, height) {
+    if !valid_size(&instance.instance.geometry, width, height) {
         return STATUS_INVALID_ARGUMENT;
     }
     close(instance.token);
@@ -200,6 +200,7 @@ pub(super) unsafe fn open<P: PluginDescription>(
             fallback_scale: 1.0,
             parameters: Arc::clone(&core.parameters),
             shared: Arc::clone(&core.shared),
+            geometry: Arc::clone(&core.geometry),
             binding: Rc::clone(&binding) as Rc<dyn EditorBinding>,
         })
     };
@@ -251,18 +252,15 @@ pub(super) fn close(token: u64) {
     }
 }
 
-/// Whether a size in points lies within the editor's bounds.
-fn valid_size(sizes: &EditorSizes, width: u32, height: u32) -> bool {
-    (sizes.minimum.width..=sizes.maximum.width).contains(&width)
-        && (sizes.minimum.height..=sizes.maximum.height).contains(&height)
+/// Whether a size in points lies within the editor's bounds at its chosen scale.
+fn valid_size(geometry: &EditorGeometry, width: u32, height: u32) -> bool {
+    let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
+        return false;
+    };
+    geometry.native_bounds(1.0).accepts(width, height)
 }
 
 /// Stores accepted container geometry for state saving. macOS sizes are logical points.
 fn publish_geometry(geometry: &EditorGeometry, width: u32, height: u32) {
-    geometry.publish(geometry.snapshot().acknowledged(
-        width.cast_signed(),
-        height.cast_signed(),
-        1.0,
-        geometry.sizes(),
-    ));
+    geometry.acknowledge(width.cast_signed(), height.cast_signed(), 1.0);
 }
