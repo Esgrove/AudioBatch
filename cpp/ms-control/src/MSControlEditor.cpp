@@ -14,7 +14,6 @@
 #include "plugin-shared/ui/ContextMenu.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/MeterRange.h"
@@ -240,7 +239,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
     midMeter("M", plugin_shared::ColourRole::accent, true),
     sideMeter("S", plugin_shared::ColourRole::side, true),
     scopeView(editorState, menuPresenter),
-    tooltips(content, plugin_shared::OverlayPlacement::child),
+    tooltips(content),
     contextMenus(
         *this,
         content,
@@ -344,7 +343,6 @@ int MSControlEditor::shownBandCount() const noexcept
 }
 
 /// Draws the editor, its header and Solo icons, and its open Settings in the active theme.
-/// A desktop callout is not a child of the editor, so it is refreshed on its own.
 void MSControlEditor::applyTheme()
 {
     lookAndFeel.applyTheme();
@@ -354,9 +352,6 @@ void MSControlEditor::applyTheme()
         plugin_shared::setSoloButtonImages(row.solo);
     }
     plugin_shared::refreshTheme(*this);
-    if (settingsCallout != nullptr && !isParentOf(settingsCallout.get())) {
-        plugin_shared::refreshTheme(*settingsCallout);
-    }
 }
 
 /// Synchronizes the display with the processor once per frame:
@@ -755,9 +750,6 @@ void MSControlEditor::refreshFrame(const double timestampSeconds)
     updateScope(elapsed);
     updateScopeDisclosure(elapsed);
     tooltips.advance(elapsed);
-    if (settingsCallout != nullptr && settingsCallout->isOnDesktop()) {
-        updateSettingsBounds();
-    }
 }
 
 /// Returns Listen from its Delta choice to Stereo in one host gesture, and returns whether it did.

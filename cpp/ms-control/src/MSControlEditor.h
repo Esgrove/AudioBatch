@@ -11,7 +11,6 @@
 #include "plugin-shared/ui/ContextMenu.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/PeakMeter.h"
@@ -185,7 +184,6 @@ public:
 
 private:
     [[nodiscard]] std::array<float, CROSSOVER_COUNT> appliedCrossovers() const;
-    [[nodiscard]] plugin_shared::OverlayPlacement overlayPlacement() const;
     [[nodiscard]] int parameterBandCount() const;
     [[nodiscard]] bool isPanLawAudible() const;
     [[nodiscard]] bool isScopeRunning() const;
@@ -210,7 +208,6 @@ private:
     void applyMeterRange();
     void applyScopeSettings();
     void refreshFrame(double timestampSeconds);
-    void reopenSettings();
     void toggleBypass();
     void toggleDelta();
     void updateBands();

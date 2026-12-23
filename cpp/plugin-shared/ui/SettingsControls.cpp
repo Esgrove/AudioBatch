@@ -6,7 +6,6 @@
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/ui/ControlSlider.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/MeterRange.h"
@@ -239,29 +238,18 @@ void setSettingsRowActive(juce::Label& label, juce::Component& control, const bo
     control.setAlpha(alpha);
 }
 
-/// Retains only safe component observers, while the editor owns both this callout and its content.
-/// A desktop callout names no parent, so the opener's window owns it.
+/// Adds the callout to the editor content and keeps a safe pointer to its opener,
+/// while the editor owns both this callout and its content.
 SettingsCallout::SettingsCallout(
     juce::Component& content,
     juce::Component& target,
     juce::Component& editor,
-    const OverlayPlacement placement,
     const juce::String& identifier
 ) :
-    CallOutBox(content, target, placement == OverlayPlacement::child ? &editor : nullptr),
-    button(&target),
-    owner(&editor)
+    CallOutBox(content, target, &editor),
+    button(&target)
 {
     setComponentID(identifier);
-}
-
-/// Matches a desktop callout's scale to the editor's, and leaves a child callout to its parent.
-float SettingsCallout::getDesktopScaleFactor() const
-{
-    if (isOnDesktop() && owner != nullptr) {
-        return desktopScaleMatching(*this, *owner) * juce::Desktop::getInstance().getGlobalScaleFactor();
-    }
-    return CallOutBox::getDesktopScaleFactor();
 }
 
 /// Lets only the opener complete its ordinary release-driven toggle while all other controls remain modal-blocked.

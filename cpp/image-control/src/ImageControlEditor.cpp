@@ -16,7 +16,6 @@
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/MeterRange.h"
@@ -70,7 +69,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     spectrogram(owner.getParameters(), owner.getEditorState(), owner.getHistory()),
     spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer.getQueue()),
     layoutGeneration(owner.getHistory().generation()),
-    tooltips(content, plugin_shared::OVERLAY_PLACEMENT),
+    tooltips(content),
     contextMenus(
         *this,
         content,
@@ -247,9 +246,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     correlationDisclosure.toFront(false);
     historyDisclosure.toFront(false);
     bandControlsDisclosure.toFront(false);
-    if (tooltips.getPlacement() == plugin_shared::OverlayPlacement::child) {
-        content.addChildComponent(tooltips);
-    }
+    content.addChildComponent(tooltips);
     updateBandRanges();
     configureContextMenus();
 
@@ -331,14 +328,10 @@ int ImageControlEditor::editorScale() const noexcept
 }
 
 /// Draws the editor and its open Settings callout in the active theme.
-/// A desktop callout is not a child of the editor, so it is refreshed on its own.
 void ImageControlEditor::applyTheme()
 {
     lookAndFeel.applyTheme();
     plugin_shared::refreshTheme(*this);
-    if (settingsCallout != nullptr && !isParentOf(settingsCallout.get())) {
-        plugin_shared::refreshTheme(*settingsCallout);
-    }
 }
 
 /// Stores an editor scale in percent in the editor settings and applies it, keeping the content size.
@@ -593,7 +586,7 @@ void ImageControlEditor::componentPeerChanged()
 }
 
 /// Stops optional analysis when the host hides the editor or any ancestor, even without another VBlank callback.
-/// Hiding also closes Settings, because on Windows its callout is a desktop window that would otherwise stay up.
+/// Hiding also closes Settings, so a modal callout never waits in a hidden editor.
 void ImageControlEditor::componentVisibilityChanged()
 {
     if (settingsCallout != nullptr && !isShowing()) {
@@ -752,9 +745,6 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const double step = std::clamp(elapsed, 0.0, MAX_REFRESH_STEP_SECONDS);
     spectrogram.advance(step);
     tooltips.advance(step);
-    if (settingsCallout != nullptr && settingsCallout->isOnDesktop()) {
-        updateSettingsBounds();
-    }
     for (auto* disclosure :
          {
              &spectrogramDisclosure,

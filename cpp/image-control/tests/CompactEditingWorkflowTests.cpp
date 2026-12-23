@@ -1,5 +1,5 @@
 /// Tests contextual display geometry, disclosure affordances, and owned Settings navigation in the real editor,
-/// with the overlay placement that keeps them clear of a native OpenGL window.
+/// and the overlays that stay inside the editor over the spectrogram.
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
@@ -9,7 +9,6 @@
 #include "plugin-shared/tests/ThemeTestSupport.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "plugin-shared/ui/Theme.h"
@@ -36,15 +35,6 @@ namespace esgrove::image_control::test
 {
 using plugin_shared::DisclosureDirection;
 using plugin_shared::DisplayDisclosure;
-
-namespace
-{
-/// How long a test lets the Settings callout settle before acting outside it, in milliseconds.
-/// JUCE raises a desktop callout and gives it focus 100 ms after it opens,
-/// even when it has already been dismissed, which takes focus from the window chosen meanwhile.
-/// Nobody can click elsewhere that quickly, so tests wait for that raise like a person would.
-constexpr double CALLOUT_SETTLE_MILLISECONDS {300.0};
-}  // namespace
 
 /// Handles stay centered and focusable without requesting a strong selected outline, and highlight only on request.
 TEST(EditingWorkflow, DisclosuresAreCenteredAndHighlightOnlyNearThePointer)
@@ -416,12 +406,9 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     button->onClick();
     auto* callout = settingsCallout(editor);
     ASSERT_NE(callout, nullptr);
-    // Windows opens the callout in its own window, so the native OpenGL window cannot cover it.
-    const int calloutWindows = callout->isOnDesktop() ? 1 : 0;
-    EXPECT_EQ(callout->isOnDesktop(), plugin_shared::OVERLAY_PLACEMENT == plugin_shared::OverlayPlacement::desktop);
+    EXPECT_EQ(callout->getParentComponent(), &editor.getContent());
     auto* settings = editingChild<SettingsPanel>(*callout);
     ASSERT_NE(settings, nullptr);
-    // The callout draws with the editor's palette also as a desktop window, which has no parent to inherit it from.
     EXPECT_EQ(&callout->getLookAndFeel(), &editor.getLookAndFeel());
     EXPECT_EQ(&settings->getLookAndFeel(), &editor.getLookAndFeel());
     EXPECT_LE(settings->getHeight(), editor.getHeight() - 40);
@@ -448,7 +435,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
         EXPECT_FALSE(reference->isOnDesktop());
         EXPECT_EQ(callout->getBounds(), calloutBounds);
         EXPECT_EQ(settings->getBounds(), panelBounds);
-        EXPECT_EQ(desktop.getNumComponents(), desktopComponents + calloutWindows);
+        EXPECT_EQ(desktop.getNumComponents(), desktopComponents);
     }
     for (int index = 0; index < desktop.getNumComponents(); ++index) {
         EXPECT_NE(desktop.getComponent(index)->getComponentID(), "keyboard-shortcuts-window");
@@ -468,7 +455,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     auto* openedReference = editingControl(*first, "keyboardShortcuts");
     ASSERT_NE(openedReference, nullptr);
     EXPECT_TRUE(openedReference->isVisible());
-    EXPECT_EQ(desktop.getNumComponents(), desktopComponents + calloutWindows);
+    EXPECT_EQ(desktop.getNumComponents(), desktopComponents);
     const juce::Component::SafePointer<juce::CallOutBox> safeFirst(first);
     // A rapid double activation cannot queue a replacement while dismissal is pending.
     button->onClick();
@@ -477,8 +464,27 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     EXPECT_EQ(settingsCallout(editor), nullptr);
 }
 
+/// Settings open inside the editor above the shown spectrogram, so they need no window of their own.
+TEST(EditingWorkflow, SettingsOpenOverTheSpectrogramInsideTheEditor)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    plugin_shared::test::showOnDesktop(editor);
+    editor.setVisible(true);
+    const int desktopComponents = juce::Desktop::getInstance().getNumComponents();
+    EXPECT_TRUE(editor.keyPressed(juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0)));
+    const auto& content = editor.getContent();
+    const auto* callout = settingsCallout(editor);
+    const auto* view = editingChild<SpatialSpectrogramView>(editor);
+    ASSERT_NE(callout, nullptr);
+    ASSERT_NE(view, nullptr);
+    EXPECT_TRUE(callout->getBounds().intersects(view->getBounds()));
+    EXPECT_GT(content.getIndexOfChildComponent(callout), content.getIndexOfChildComponent(view));
+    EXPECT_TRUE(content.getLocalBounds().contains(callout->getBounds()));
+    EXPECT_EQ(juce::Desktop::getInstance().getNumComponents(), desktopComponents);
+}
+
 /// A host that hides the editor, as when it switches plugin tabs, also closes Settings.
-/// On Windows the callout is its own desktop window, which the editor's visibility would not otherwise hide.
 TEST(EditingWorkflow, HidingTheEditorClosesSettings)
 {
     ImageControlProcessor processor;
@@ -563,9 +569,6 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
     const juce::Component::SafePointer<juce::CallOutBox> safeCallout(callout);
     auto* slider = editingChild<plugin_shared::ControlSlider>(editor);
     ASSERT_NE(slider, nullptr);
-    const auto settled = juce::Time::getMillisecondCounterHiRes() + CALLOUT_SETTLE_MILLISECONDS;
-    pumpEditing(*toolbar, [settled] { return juce::Time::getMillisecondCounterHiRes() >= settled; });
-    ASSERT_NE(safeCallout, nullptr);
     callout->exitModalState(0);
     slider->grabKeyboardFocus();
     pumpEditing(*toolbar, [&] { return safeCallout == nullptr; });
@@ -632,21 +635,4 @@ TEST(EditingWorkflow, SpectrogramDisclosureKeepsItsFocusAndPlace)
     EXPECT_LT(chevronCentre, static_cast<float>(view->getY()) + view->getPlotBounds().getY());
 }
 
-/// A desktop overlay follows its target on screen in the target's own units, at the target's combined scale.
-TEST(EditingWorkflow, DesktopOverlayGeometryFollowsTargetScale)
-{
-    juce::Component parent;
-    juce::Component target;
-    parent.setBounds(0, 0, 400, 300);
-    parent.addAndMakeVisible(target);
-    target.setBounds(30, 40, 100, 80);
-    EXPECT_EQ(plugin_shared::desktopAreaFor(target, {5, 6, 20, 10}, 1.0F), juce::Rectangle<int>(35, 46, 20, 10));
-    EXPECT_EQ(plugin_shared::desktopAreaFor(target, {5, 6, 20, 10}, 2.0F), juce::Rectangle<int>(18, 23, 20, 10));
-
-    // Neither component has a window here, so only the target's transform sets the scale.
-    const juce::Component window;
-    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, target), 1.0F);
-    parent.setTransform(juce::AffineTransform::scale(1.5F));
-    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, target), 1.5F);
-}
 }  // namespace esgrove::image_control::test

@@ -331,7 +331,7 @@ juce::Font textFont(const float height)
 /// Applies the active theme to a component tree drawn with a PluginLookAndFeel that already holds the theme.
 /// It sets every themed colour again, then tells each component its look changed,
 /// so sliders rebuild their value boxes and components with icons draw them in the new colours.
-/// An editor calls it for itself and for each of its desktop windows, on the message thread.
+/// An editor calls it for itself, on the message thread.
 void refreshTheme(juce::Component& root)
 {
     applyThemedColours(root);

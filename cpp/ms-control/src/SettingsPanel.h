@@ -42,7 +42,6 @@ public:
     SettingsPanel& operator=(SettingsPanel&&) = delete;
 
     [[nodiscard]] int getNaturalHeight() const;
-    [[nodiscard]] int getScrollPosition() const;
 
     void setPanLawActive(bool active);
     void setScrollPosition(int position);

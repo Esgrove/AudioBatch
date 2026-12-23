@@ -86,6 +86,31 @@ TEST(Settings, OpenInACalloutBelowTheGearInsideTheEditor)
     }
 }
 
+/// Opening and closing the scope keeps the open Settings, their scroll position, and their place inside the editor.
+TEST(Settings, StayOpenInsideTheEditorWhileTheScopeOpens)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    plugin_shared::test::showOnDesktop(editor);
+    editor.setVisible(true);
+    const int desktopComponents = juce::Desktop::getInstance().getNumComponents();
+    auto* viewport = settingsControl<juce::Viewport>(editor, "settings-viewport");
+    ASSERT_NE(viewport, nullptr);
+    const auto& content = editor.getContent();
+    const auto* callout = content.findChildWithID("settings-callout");
+    ASSERT_NE(callout, nullptr);
+    viewport->setViewPosition(0, 40);
+    const int position = viewport->getViewPositionY();
+    for (const bool shown : {true, false}) {
+        SCOPED_TRACE(shown);
+        setScopeShown(processor, shown);
+        EXPECT_EQ(content.findChildWithID("settings-callout"), callout);
+        EXPECT_TRUE(content.getLocalBounds().contains(callout->getBounds()));
+        EXPECT_EQ(juce::Desktop::getInstance().getNumComponents(), desktopComponents);
+    }
+    EXPECT_EQ(viewport->getViewPositionY(), position);
+}
+
 /// Every control of Settings can be scrolled into view inside the content,
 /// at the smallest editor for every band count and editor scale, and no control is cut off at the side.
 TEST(Settings, EveryControlIsReachableInTheSmallestEditor)

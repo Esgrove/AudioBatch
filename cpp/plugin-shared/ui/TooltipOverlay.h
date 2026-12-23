@@ -2,11 +2,9 @@
 /// It draws the tooltip of the control under the pointer as a bubble at the editor's scale,
 /// fading and sliding it in after the pointer rests and fading it out when the pointer moves on,
 /// instead of JUCE's tooltip window, which pops up and vanishes without animation.
-/// The bubble is a child of the editor, or its own desktop window where a native OpenGL window would cover it.
+/// The bubble is a child of the editor, above everything else in it.
 
 #pragma once
-
-#include "plugin-shared/ui/DesktopOverlay.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -24,11 +22,11 @@ struct TooltipPointer final {
 
 /// A tooltip bubble that the editor advances on every display refresh.
 /// It shows the tooltip of the component under the pointer, or of its nearest parent with one,
-/// for components inside the root it belongs to or inside its secondary root, such as a desktop Settings callout.
+/// for components inside the root it belongs to.
 class TooltipOverlay final : public juce::Component
 {
 public:
-    TooltipOverlay(juce::Component& rootComponent, OverlayPlacement overlayPlacement);
+    explicit TooltipOverlay(juce::Component& rootComponent);
 
     ~TooltipOverlay() override;
 
@@ -38,14 +36,9 @@ public:
     TooltipOverlay& operator=(TooltipOverlay&&) = delete;
 
     [[nodiscard]] const juce::String& getShownText() const noexcept;
-    [[nodiscard]] OverlayPlacement getPlacement() const noexcept;
 
     void advance(double seconds);
     void advance(double seconds, const TooltipPointer& pointerState);
-    void setPlacement(OverlayPlacement newPlacement);
-    void setSecondaryRoot(juce::Component* component);
-
-    [[nodiscard]] float getDesktopScaleFactor() const override;
 
     void paint(juce::Graphics& graphics) override;
 
@@ -57,10 +50,6 @@ private:
 
     /// The editor the tooltips belong to, which owns this overlay.
     juce::Component& root;
-    /// Whether the bubble is a child of the root or its own desktop window.
-    OverlayPlacement placement;
-    /// Another component whose tooltips are shown, such as a Settings callout in its own window, or null.
-    juce::Component::SafePointer<juce::Component> secondaryRoot;
     /// Text of the bubble being shown or fading out.
     juce::String text;
     /// The laid out text of the bubble.

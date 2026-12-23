@@ -96,12 +96,6 @@ int SettingsPanel::getNaturalHeight() const
         + plugin_shared::SETTINGS_MARGIN;
 }
 
-/// Returns how far the panel is scrolled, in pixels.
-int SettingsPanel::getScrollPosition() const
-{
-    return viewport.getViewPositionY();
-}
-
 /// Shows whether the Pan law has an effect, which it has only with a stereo output.
 void SettingsPanel::setPanLawActive(const bool active)
 {

@@ -6,7 +6,6 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "ProcessingState.h"
 #include "tests/ControlLayoutTestSupport.h"
@@ -256,14 +255,4 @@ TEST(EditorScale, SettingsChoiceSelectsAndSetsTheScale)
     EXPECT_TRUE(choice->option(3).getToggleState());
 }
 
-/// A desktop overlay over the content draws at the editor scale, so the Settings callout and tooltips match it.
-TEST(EditorScale, DesktopOverlaysMatchTheContentScale)
-{
-    ImageControlProcessor processor;
-    ImageControlEditor editor(processor);
-    const juce::Component window;
-    const float unscaled = plugin_shared::desktopScaleMatching(window, editor.getContent());
-    editor.setEditorScale(150);
-    EXPECT_FLOAT_EQ(plugin_shared::desktopScaleMatching(window, editor.getContent()), unscaled * 1.5F);
-}
 }  // namespace esgrove::image_control::test

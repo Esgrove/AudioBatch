@@ -5,7 +5,6 @@
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/MeterRange.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
@@ -128,12 +127,6 @@ void MSControlEditor::applyScopeSettings()
             scopeEngine = std::make_unique<ScopeEngine>(msControlProcessor.getScopeFifo(), *this);
         }
         repaint();
-        tooltips.setPlacement(overlayPlacement());
-        if (settingsCallout != nullptr
-            && settingsCallout->isOnDesktop() != (overlayPlacement() == plugin_shared::OverlayPlacement::desktop))
-        {
-            reopenSettings();
-        }
     }
     updateScopeTap();
 }
@@ -162,20 +155,15 @@ void MSControlEditor::updateScopeTap()
 /// Leaves geometry to resized. The watcher is needed only for peer and ancestor visibility changes.
 void MSControlEditor::componentMovedOrResized(bool /*wasMoved*/, bool /*wasResized*/) {}
 
-/// Follows a host that attaches or removes the editor, which decides where overlays can go.
+/// Follows a host that attaches or removes the editor, which starts or stops the scope.
 void MSControlEditor::componentPeerChanged()
 {
-    tooltips.setPlacement(overlayPlacement());
     updateScopeTap();
 }
 
 /// Stops the scope when the host hides the editor or any ancestor, even without another display refresh.
-/// Hiding also closes Settings in a desktop window, which would otherwise stay up.
 void MSControlEditor::componentVisibilityChanged()
 {
-    if (settingsCallout != nullptr && settingsCallout->isOnDesktop() && !isShowing()) {
-        settingsCallout->dismiss();
-    }
     updateScopeTap();
 }
 }  // namespace esgrove::ms_control

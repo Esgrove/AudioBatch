@@ -7,7 +7,6 @@
 #pragma once
 
 #include "plugin-shared/ui/ControlSlider.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
@@ -76,7 +75,7 @@ void setSettingsRowActive(juce::Label& label, juce::Component& control, bool act
 
 /// The callout that holds a plugin's settings panel below the button that opens it.
 /// It keeps that button available as a release-driven close action while the callout is modal.
-/// A desktop callout draws at the editor content's scale, so it matches the content inside a scaled plugin window.
+/// It is a child of the editor content, so it draws at the editor's scale and in its look and feel.
 /// The editor owns the callout and its content.
 class SettingsCallout final : public juce::CallOutBox
 {
@@ -85,18 +84,14 @@ public:
         juce::Component& content,
         juce::Component& target,
         juce::Component& editor,
-        OverlayPlacement placement,
         const juce::String& identifier
     );
 
-    [[nodiscard]] float getDesktopScaleFactor() const override;
     bool canModalEventBeSentToComponent(const juce::Component* target) override;
 
 private:
     /// Editor-owned opener, which can disappear during plugin teardown.
     juce::Component::SafePointer<juce::Component> button;
-    /// The editor content that owns this callout, whose scale a desktop callout follows.
-    juce::Component::SafePointer<juce::Component> owner;
 };
 
 /// The Interface section of both plugins' settings: the theme that every editor of both plugins shares,

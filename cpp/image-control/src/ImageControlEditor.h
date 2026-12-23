@@ -13,7 +13,6 @@
 #include "Parameters.h"
 #include "plugin-shared/ui/ContextMenu.h"
 #include "plugin-shared/ui/ControlSlider.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
@@ -332,7 +331,7 @@ private:
     /// Editor-owned callout is destroyed before its referenced content.
     std::unique_ptr<juce::CallOutBox> settingsCallout;
 
-    /// The tooltip bubble, kept above the other components, or in its own window above them.
+    /// The tooltip bubble, kept above the other components.
     plugin_shared::TooltipOverlay tooltips;
 
     /// Shows each context menu. Tests replace it to read the menu instead.
