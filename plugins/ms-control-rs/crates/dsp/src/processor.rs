@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::controls::{DEFAULT_SAMPLE_RATE, StripControls};
-use crate::minimum_phase;
+use crate::minimum_phase::MinimumPhaseStrip;
 use crate::parameters::{StripOffsets, StripParameters};
 use crate::shared::SharedState;
 
@@ -32,6 +32,8 @@ pub struct StripProcessor {
     pending: Option<PendingAutomation>,
     /// Glides of every control.
     controls: StripControls,
+    /// Processing with zero latency.
+    minimum_phase: MinimumPhaseStrip,
     /// Channels of the main input and output.
     layout: StripLayout,
 }
@@ -70,6 +72,7 @@ impl StripProcessor {
             requested: StripParameters::default(),
             pending: None,
             controls: StripControls::new(),
+            minimum_phase: MinimumPhaseStrip::new(DEFAULT_SAMPLE_RATE),
             layout: StripLayout::default(),
         }
     }
@@ -89,6 +92,7 @@ impl StripProcessor {
             DEFAULT_SAMPLE_RATE
         };
         self.controls.set_sample_rate(sample_rate);
+        self.minimum_phase = MinimumPhaseStrip::new(sample_rate);
         self.layout = layout;
         self.reset();
         PreparedProcessing::default()
@@ -104,8 +108,9 @@ impl StripProcessor {
     pub fn reset(&mut self) {
         self.requested = self.shared.parameters();
         self.pending = None;
-        self.controls.set_targets(&self.requested);
+        self.apply_requested();
         self.controls.settle();
+        self.minimum_phase.reset();
     }
 
     /// Samples the published parameters at the start of a host block.
@@ -136,13 +141,16 @@ impl StripProcessor {
             StripLayout::Stereo => input,
             StripLayout::Mono | StripLayout::MonoToStereo => [first; 2],
         };
+        let values = self.controls.values();
         if self.controls.is_neutral() {
-            return dry;
-        }
-        if self.layout == StripLayout::Mono {
-            [minimum_phase::process_mono(self.controls.values(), first); 2]
+            if self.layout != StripLayout::Mono {
+                self.minimum_phase.advance(values, dry);
+            }
+            dry
+        } else if self.layout == StripLayout::Mono {
+            [self.minimum_phase.process_mono(values, first); 2]
         } else {
-            minimum_phase::process_stereo(self.controls.values(), dry)
+            self.minimum_phase.process_stereo(values, dry)
         }
     }
 
@@ -164,9 +172,16 @@ impl StripProcessor {
         self.apply_requested();
     }
 
-    /// Starts the glides to the requested parameters.
+    /// Starts the glides to the requested parameters. A mono input has no Side to recover.
     fn apply_requested(&mut self) {
-        self.controls.set_targets(&self.requested);
+        let recover_percent = match self.layout {
+            StripLayout::Stereo => self.requested.recover_percent,
+            StripLayout::Mono | StripLayout::MonoToStereo => 0.0,
+        };
+        self.controls.set_targets(&StripParameters {
+            recover_percent,
+            ..self.requested
+        });
     }
 }
 

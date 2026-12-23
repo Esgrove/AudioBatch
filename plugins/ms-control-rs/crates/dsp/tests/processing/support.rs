@@ -1,6 +1,8 @@
 //! Signals, processors, and property configuration shared by the processing tests.
 
-use ms_control_dsp::{StripLayout, StripOffsets, StripParameters, StripProcessor};
+use ms_control_dsp::{
+    BandOffsets, CROSSOVER_COUNT, MAX_BANDS, StripLayout, StripOffsets, StripParameters, StripProcessor,
+};
 use proptest::prelude::ProptestConfig;
 
 /// Sample rate of the tests in hertz, unless a test names another one.
@@ -43,6 +45,50 @@ pub fn settled(parameters: &StripParameters, layout: StripLayout) -> StripProces
     processor.shared().set_parameters(parameters);
     let _ = processor.prepare(SAMPLE_RATE, layout);
     processor
+}
+
+/// Returns offsets that start every changed parameter at the same frame.
+pub const fn shared_offsets(start: u32) -> StripOffsets {
+    StripOffsets {
+        mid: start,
+        side: start,
+        width: start,
+        recover: start,
+        pan: start,
+        output: start,
+        crossovers: [start; CROSSOVER_COUNT],
+        bands: [BandOffsets {
+            mid: start,
+            side: start,
+            width: start,
+        }; MAX_BANDS],
+        band_count: start,
+        pan_law: start,
+        listen: start,
+        swap: start,
+        invert_left: start,
+        invert_right: start,
+        bypass: start,
+    }
+}
+
+/// Returns a stereo signal of sines, one for each channel, within half of full scale.
+pub fn sines(left_hertz: f64, right_hertz: f64, frames: usize) -> Vec<[f32; 2]> {
+    let sine = |frequency: f64, frame: usize| {
+        (0.5 * (std::f64::consts::TAU * frequency * frame as f64 / SAMPLE_RATE).sin()) as f32
+    };
+    (0..frames)
+        .map(|frame| [sine(left_hertz, frame), sine(right_hertz, frame)])
+        .collect()
+}
+
+/// Returns the largest difference between neighboring frames of a signal.
+pub fn largest_step(signal: &[[f32; 2]]) -> f32 {
+    signal
+        .iter()
+        .zip(signal.iter().skip(1))
+        .flat_map(|(first, second)| first.iter().zip(second).map(|(first, second)| (second - first).abs()))
+        .fold(0.0, f32::max)
 }
 
 /// Processes one host block whose changed parameters start at their offsets.

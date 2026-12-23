@@ -1,35 +1,285 @@
-//! Minimum-phase processing of one sample, with zero latency.
+//! Minimum-phase processing of one sample at a time, with zero latency.
 
-use crate::controls::{StripValues, is_unity};
-use crate::stages::{MidSide, input_stage, mono_output_stage, output_stage};
+use plugin_shared_dsp::{
+    AllpassPath, CrossoverSlope, LinkwitzRileySplitter, QuadratureDesign, SplitCoefficients, same_crossovers,
+};
 
-/// Processes one stereo sample.
-///
-/// Converting to Mid and Side and back is not exact, so neutral gains and Width skip it.
-pub fn process_stereo(values: &StripValues, dry: [f32; 2]) -> [f32; 2] {
-    let input = input_stage(values, dry);
-    let unchanged = is_unity(values.mid_gain) && is_unity(values.side_gain) && is_unity(values.width);
-    let processed = if unchanged {
-        input
-    } else {
-        let source = MidSide::from_channels(input);
-        MidSide {
-            mid: source.mid * values.mid_gain,
-            side: source.side * (values.side_gain * values.width),
-        }
-        .channels()
-    };
-    output_stage(values, processed, dry)
+use crate::controls::{StripValues, is_unity, is_zero};
+use crate::parameters::{CROSSOVER_COUNT, DEFAULT_CROSSOVERS};
+use crate::stages::{BandGains, BandSource, MidSide, blend, input_stage, mono_output_stage, output_stage};
+
+/// The strip with recursive filters: the allpass paths of recovery and the crossovers of the bands.
+pub struct MinimumPhaseStrip {
+    /// Allpass paths of the processed signal.
+    allpasses: AllpassPaths,
+    /// Split into two bands.
+    two_bands: BandFilters<1>,
+    /// Split into three bands.
+    three_bands: BandFilters<2>,
+    /// Split into four bands.
+    four_bands: BandFilters<3>,
+    /// Crossovers that the current coefficients are designed for, in hertz.
+    designed: [f32; CROSSOVER_COUNT],
+    /// Prepared sample rate in hertz.
+    sample_rate: f32,
 }
 
-/// Processes one sample of a mono signal, which is its own Mid and has no Side.
-pub fn process_mono(values: &StripValues, dry: f32) -> f32 {
-    let mut processed = dry;
-    if !is_unity(values.left_polarity) {
-        processed *= values.left_polarity;
+/// Paths that shift Side by 90 degrees against Mid and the ordinary Side.
+///
+/// They run on every stereo sample, so their history is current when recovery engages.
+struct AllpassPaths {
+    /// Reference path of Mid.
+    mid: AllpassPath,
+    /// Reference path of Side.
+    side: AllpassPath,
+    /// Quadrature path of Side.
+    quadrature: AllpassPath,
+}
+
+/// Filters of one topology, which splits at its lowest crossovers.
+struct BandFilters<const COUNT: usize> {
+    /// Crossover coefficients that the splitters share.
+    coefficients: SplitCoefficients<COUNT>,
+    /// Splitter of Mid, or of the mono signal.
+    mid: LinkwitzRileySplitter<COUNT>,
+    /// Splitter of Side.
+    side: LinkwitzRileySplitter<COUNT>,
+    /// Splitter of the quadrature Side.
+    quadrature: LinkwitzRileySplitter<COUNT>,
+    /// Whether the topology sounded in the most recent sample.
+    audible: bool,
+}
+
+impl MinimumPhaseStrip {
+    /// Designs the filters for a positive sample rate in hertz, off the audio thread.
+    pub fn new(sample_rate: f32) -> Self {
+        let coefficients = SplitCoefficients::design(DEFAULT_CROSSOVERS, sample_rate, CrossoverSlope::default());
+        Self {
+            allpasses: AllpassPaths::new(sample_rate),
+            two_bands: BandFilters::new(coefficients.lowest()),
+            three_bands: BandFilters::new(coefficients.lowest()),
+            four_bands: BandFilters::new(coefficients),
+            designed: DEFAULT_CROSSOVERS,
+            sample_rate,
+        }
     }
-    if !is_unity(values.mid_gain) {
-        processed *= values.mid_gain;
+
+    /// Clears the history of every filter.
+    pub fn reset(&mut self) {
+        self.allpasses.reset();
+        self.two_bands.reset();
+        self.three_bands.reset();
+        self.four_bands.reset();
     }
-    mono_output_stage(values, processed, dry)
+
+    /// Runs the allpass paths over a stereo sample that a neutral strip returns unchanged.
+    pub fn advance(&mut self, values: &StripValues, dry: [f32; 2]) {
+        let input = MidSide::from_channels(input_stage(values, dry));
+        let _ = self.allpasses.process(values, input);
+        self.recover_from(input);
+    }
+
+    /// Processes one stereo sample.
+    ///
+    /// Converting to Mid and Side and back is not exact, so an unsplit signal with neutral gains skips it.
+    pub fn process_stereo(&mut self, values: &StripValues, dry: [f32; 2]) -> [f32; 2] {
+        self.prepare_bands(values);
+        let entering = input_stage(values, dry);
+        let input = MidSide::from_channels(entering);
+        let source = self.allpasses.process(values, input);
+        let global = BandGains::global(values);
+        let [unsplit, ..] = values.topologies;
+        let processed = if is_unity(unsplit) && is_zero(values.allpass) && global.are_neutral() {
+            entering
+        } else {
+            self.process_bands(values, global, source).channels()
+        };
+        self.recover_from(input);
+        output_stage(values, processed, dry)
+    }
+
+    /// Processes one sample of a mono signal, which is its own Mid and has no Side.
+    pub fn process_mono(&mut self, values: &StripValues, dry: f32) -> f32 {
+        self.prepare_bands(values);
+        let input = if is_unity(values.left_polarity) {
+            dry
+        } else {
+            dry * values.left_polarity
+        };
+        let processed = self.process_mono_bands(values, input);
+        self.recover_from(MidSide { mid: input, side: 0.0 });
+        mono_output_stage(values, processed, dry)
+    }
+
+    /// Redesigns the crossovers when a glide has moved them,
+    /// and clears a topology that becomes audible, so it starts without a stale history.
+    #[inline]
+    fn prepare_bands(&mut self, values: &StripValues) {
+        if !same_crossovers(values.crossovers, self.designed) {
+            self.designed = values.crossovers;
+            let coefficients = SplitCoefficients::design(self.designed, self.sample_rate, CrossoverSlope::default());
+            self.two_bands.coefficients = coefficients.lowest();
+            self.three_bands.coefficients = coefficients.lowest();
+            self.four_bands.coefficients = coefficients;
+        }
+        let [_, two, three, four] = values.topologies;
+        self.two_bands.set_audible(!is_zero(two));
+        self.three_bands.set_audible(!is_zero(three));
+        self.four_bands.set_audible(!is_zero(four));
+    }
+
+    /// Applies the gains to the unsplit signal and to every audible split, and crossfades between them.
+    #[inline]
+    fn process_bands(&mut self, values: &StripValues, global: BandGains, source: BandSource) -> MidSide {
+        let [unsplit, two, three, four] = values.topologies;
+        if is_unity(unsplit) {
+            return global.apply(source);
+        }
+        let mut sum = MidSide::default();
+        if !is_zero(unsplit) {
+            sum.add(unsplit, global.apply(source));
+        }
+        if !is_zero(two) {
+            sum.add(two, self.two_bands.process(values, source));
+        }
+        if !is_zero(three) {
+            sum.add(three, self.three_bands.process(values, source));
+        }
+        if !is_zero(four) {
+            sum.add(four, self.four_bands.process(values, source));
+        }
+        sum
+    }
+
+    /// Applies the Mid gains to the unsplit mono signal and to every audible split, and crossfades between them.
+    #[inline]
+    fn process_mono_bands(&mut self, values: &StripValues, source: f32) -> f32 {
+        let [unsplit, two, three, four] = values.topologies;
+        let global = if is_unity(values.mid_gain) {
+            source
+        } else {
+            source * values.mid_gain
+        };
+        if is_unity(unsplit) {
+            return global;
+        }
+        let mut sum = unsplit * global;
+        if !is_zero(two) {
+            sum = two.mul_add(self.two_bands.process_mono(values, source), sum);
+        }
+        if !is_zero(three) {
+            sum = three.mul_add(self.three_bands.process_mono(values, source), sum);
+        }
+        if !is_zero(four) {
+            sum = four.mul_add(self.four_bands.process_mono(values, source), sum);
+        }
+        sum
+    }
+
+    /// Clears the filters after a non-finite input sample, which would otherwise stay in their recursive history.
+    #[inline]
+    fn recover_from(&mut self, input: MidSide) {
+        if !(input.mid.is_finite() && input.side.is_finite()) {
+            self.reset();
+        }
+    }
+}
+
+impl AllpassPaths {
+    /// Designs the paths for a positive sample rate in hertz.
+    fn new(sample_rate: f32) -> Self {
+        let design = QuadratureDesign::new(sample_rate);
+        Self {
+            mid: AllpassPath::new(design.reference.clone()),
+            side: AllpassPath::new(design.reference),
+            quadrature: AllpassPath::new(design.quadrature),
+        }
+    }
+
+    /// Filters one sample, and returns the direct signals or the reference paths by the weight of the allpasses.
+    #[inline]
+    fn process(&mut self, values: &StripValues, input: MidSide) -> BandSource {
+        let side = f64::from(input.side);
+        let reference_mid = self.mid.process(f64::from(input.mid)) as f32;
+        let reference_side = self.side.process(side) as f32;
+        BandSource {
+            mid: blend(values.allpass, input.mid, reference_mid),
+            side: blend(values.allpass, input.side, reference_side),
+            quadrature: self.quadrature.process(side) as f32,
+        }
+    }
+
+    /// Clears the history.
+    fn reset(&mut self) {
+        self.mid.reset();
+        self.side.reset();
+        self.quadrature.reset();
+    }
+}
+
+impl<const COUNT: usize> BandFilters<COUNT> {
+    /// Starts silent without history.
+    fn new(coefficients: SplitCoefficients<COUNT>) -> Self {
+        Self {
+            coefficients,
+            mid: LinkwitzRileySplitter::new(),
+            side: LinkwitzRileySplitter::new(),
+            quadrature: LinkwitzRileySplitter::new(),
+            audible: false,
+        }
+    }
+
+    /// Clears the history when the topology starts to sound.
+    #[inline]
+    fn set_audible(&mut self, audible: bool) {
+        if audible && !self.audible {
+            self.reset();
+        }
+        self.audible = audible;
+    }
+
+    /// Splits one sample and sums its bands with their trims.
+    #[inline]
+    fn process(&mut self, values: &StripValues, source: BandSource) -> MidSide {
+        let mids = self.mid.process(f64::from(source.mid), &self.coefficients);
+        let sides = self.side.process(f64::from(source.side), &self.coefficients);
+        let quadratures = self
+            .quadrature
+            .process(f64::from(source.quadrature), &self.coefficients);
+        let mut sum = MidSide::default();
+        for (((band, mid), side), quadrature) in values
+            .bands
+            .iter()
+            .zip(mids.iter())
+            .zip(sides.iter())
+            .zip(quadratures.iter())
+        {
+            let processed = BandGains::trimmed(values, band).apply(BandSource {
+                mid: mid as f32,
+                side: side as f32,
+                quadrature: quadrature as f32,
+            });
+            sum.add(1.0, processed);
+        }
+        sum
+    }
+
+    /// Splits one mono sample and sums its bands with their Mid trims.
+    #[inline]
+    fn process_mono(&mut self, values: &StripValues, source: f32) -> f32 {
+        let split = self.mid.process(f64::from(source), &self.coefficients);
+        values
+            .bands
+            .iter()
+            .zip(split.iter())
+            .map(|(band, sample)| sample as f32 * (values.mid_gain * band.mid_gain))
+            .sum()
+    }
+
+    /// Clears the history of every splitter.
+    fn reset(&mut self) {
+        self.mid.reset();
+        self.side.reset();
+        self.quadrature.reset();
+    }
 }

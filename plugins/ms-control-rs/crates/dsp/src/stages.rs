@@ -1,6 +1,30 @@
 //! Stages that act on one sample and keep no state, each exact while its controls are settled at neutral.
 
-use crate::controls::{StripValues, is_unity, is_zero};
+use crate::controls::{BandSet, StripValues, is_unity, is_zero};
+
+/// One sample of the signals that a band's gains act on.
+#[derive(Clone, Copy, Debug)]
+pub struct BandSource {
+    /// Mid of the band.
+    pub mid: f32,
+    /// Side of the band.
+    pub side: f32,
+    /// Side of the band, shifted by 90 degrees against the other two.
+    pub quadrature: f32,
+}
+
+/// Gains of one band after its trims scale the global controls.
+#[derive(Clone, Copy, Debug)]
+pub struct BandGains {
+    /// Linear Mid gain.
+    pub mid: f32,
+    /// Linear Side gain before Width.
+    pub side: f32,
+    /// Side scale.
+    pub width: f32,
+    /// Share of the removed Side that returns in Mid.
+    pub recovery: f32,
+}
 
 /// Mid and Side of one stereo sample, the half sum and half difference of its channels.
 #[derive(Clone, Copy, Debug, Default)]
@@ -9,6 +33,53 @@ pub struct MidSide {
     pub mid: f32,
     /// Half difference of the channels, positive for the left one.
     pub side: f32,
+}
+
+impl BandGains {
+    /// Returns the global controls, which act on the unsplit signal.
+    #[inline]
+    pub const fn global(values: &StripValues) -> Self {
+        Self {
+            mid: values.mid_gain,
+            side: values.side_gain,
+            width: values.width,
+            recovery: values.recovery,
+        }
+    }
+
+    /// Returns the global controls with the trims of one band.
+    #[inline]
+    pub fn trimmed(values: &StripValues, band: &BandSet<f32>) -> Self {
+        Self {
+            mid: values.mid_gain * band.mid_gain,
+            side: values.side_gain * band.side_gain,
+            width: values.width * band.width,
+            recovery: values.recovery,
+        }
+    }
+
+    /// Returns whether the gains leave a signal unchanged.
+    #[inline]
+    pub const fn are_neutral(&self) -> bool {
+        is_unity(self.mid) && is_unity(self.side) && is_unity(self.width) && is_zero(self.recovery)
+    }
+
+    /// Applies the gains to one sample.
+    ///
+    /// Recovery adds the shifted Side that a Width below one removes to Mid.
+    /// It follows the Side gain, so turning Side off also silences what it recovers.
+    #[inline]
+    pub fn apply(&self, source: BandSource) -> MidSide {
+        let mut mid = source.mid * self.mid;
+        if !is_zero(self.recovery) {
+            let removed = (1.0 - self.width).max(0.0) * self.side;
+            mid = (self.recovery * removed).mul_add(source.quadrature, mid);
+        }
+        MidSide {
+            mid,
+            side: source.side * (self.side * self.width),
+        }
+    }
 }
 
 impl MidSide {
@@ -25,6 +96,13 @@ impl MidSide {
     #[inline]
     pub const fn channels(self) -> [f32; 2] {
         [self.mid + self.side, self.mid - self.side]
+    }
+
+    /// Adds another sample scaled by a weight.
+    #[inline]
+    pub const fn add(&mut self, weight: f32, other: Self) {
+        self.mid = weight.mul_add(other.mid, self.mid);
+        self.side = weight.mul_add(other.side, self.side);
     }
 }
 

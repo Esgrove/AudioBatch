@@ -10,6 +10,20 @@ pub const OUTPUT_MIN_DECIBELS: f32 = -24.0;
 pub const OUTPUT_MAX_DECIBELS: f32 = 12.0;
 /// Highest Width.
 pub const WIDTH_MAX: f32 = 2.0;
+/// Highest Recover in percent.
+pub const RECOVER_MAX_PERCENT: f32 = 200.0;
+/// Fewest bands that the band count selects.
+pub const MIN_BANDS: usize = 2;
+/// Most bands that the band count selects.
+pub const MAX_BANDS: usize = 4;
+/// Crossovers between the most bands. Fewer bands use the lowest ones.
+pub const CROSSOVER_COUNT: usize = MAX_BANDS - 1;
+/// Lowest crossover frequency in hertz.
+pub const CROSSOVER_MIN_HERTZ: f32 = 20.0;
+/// Highest crossover frequency in hertz.
+pub const CROSSOVER_MAX_HERTZ: f32 = 20_000.0;
+/// Crossover frequencies of a new instance in hertz.
+pub const DEFAULT_CROSSOVERS: [f32; CROSSOVER_COUNT] = [120.0, 500.0, 5000.0];
 /// Pan fully to one side in percent.
 pub const PAN_MAX_PERCENT: f32 = 100.0;
 
@@ -27,10 +41,19 @@ pub struct StripParameters {
     pub side_decibels: f32,
     /// Side scale after the Side gain, from 0 for mono to [`WIDTH_MAX`].
     pub width: f32,
+    /// Share of the Side removed by a Width below one that returns in Mid, in percent.
+    /// Mono input ignores it.
+    pub recover_percent: f32,
     /// Pan in percent, from fully left at minus [`PAN_MAX_PERCENT`] to fully right.
     pub pan_percent: f32,
     /// Output gain in decibels.
     pub output_decibels: f32,
+    /// Requested crossover frequencies in hertz, which play in ascending order at least a third of an octave apart.
+    pub crossovers: [f32; CROSSOVER_COUNT],
+    /// Trims of each band, from the lowest. Bands above the count have no effect.
+    pub bands: [BandParameters; MAX_BANDS],
+    /// Number of bands, from [`MIN_BANDS`] to [`MAX_BANDS`].
+    pub band_count: usize,
     /// How Pan moves the signal.
     pub pan_law: PanLaw,
     /// What the output carries.
@@ -45,6 +68,17 @@ pub struct StripParameters {
     pub bypass: bool,
 }
 
+/// Trims of one band, which act on top of the global Mid, Side, and Width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandParameters {
+    /// Mid gain in decibels, where [`GAIN_OFF_DECIBELS`] turns the Mid of the band off.
+    pub mid_decibels: f32,
+    /// Side gain in decibels, where [`GAIN_OFF_DECIBELS`] turns the Side of the band off.
+    pub side_decibels: f32,
+    /// Side scale that multiplies the global Width.
+    pub width: f32,
+}
+
 /// Frame offsets from the start of a host block at which changed parameters start to glide.
 ///
 /// An offset has no effect while its parameter keeps its value.
@@ -56,10 +90,18 @@ pub struct StripOffsets {
     pub side: u32,
     /// Offset of Width.
     pub width: u32,
+    /// Offset of Recover.
+    pub recover: u32,
     /// Offset of Pan.
     pub pan: u32,
     /// Offset of the output gain.
     pub output: u32,
+    /// Offset of each crossover.
+    pub crossovers: [u32; CROSSOVER_COUNT],
+    /// Offsets of each band.
+    pub bands: [BandOffsets; MAX_BANDS],
+    /// Offset of the band count.
+    pub band_count: u32,
     /// Offset of the Pan law.
     pub pan_law: u32,
     /// Offset of Listen.
@@ -72,6 +114,17 @@ pub struct StripOffsets {
     pub invert_right: u32,
     /// Offset of Bypass.
     pub bypass: u32,
+}
+
+/// Frame offsets from the start of a host block at which the changed trims of one band start to glide.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BandOffsets {
+    /// Offset of the Mid gain.
+    pub mid: u32,
+    /// Offset of the Side gain.
+    pub side: u32,
+    /// Offset of Width.
+    pub width: u32,
 }
 
 /// How Pan moves a stereo signal.
@@ -102,8 +155,12 @@ impl Default for StripParameters {
             mid_decibels: 0.0,
             side_decibels: 0.0,
             width: 1.0,
+            recover_percent: 0.0,
             pan_percent: 0.0,
             output_decibels: 0.0,
+            crossovers: DEFAULT_CROSSOVERS,
+            bands: [BandParameters::default(); MAX_BANDS],
+            band_count: MIN_BANDS,
             pan_law: PanLaw::default(),
             listen: Listen::default(),
             swap: false,
@@ -116,10 +173,16 @@ impl Default for StripParameters {
 
 impl StripParameters {
     /// Takes over every value of `next` whose offset lies at or before a position in the block.
-    pub(crate) const fn take_due(&mut self, next: &Self, offsets: &StripOffsets, position: u32) {
+    pub(crate) fn take_due(&mut self, next: &Self, offsets: &StripOffsets, position: u32) {
         take(&mut self.mid_decibels, next.mid_decibels, offsets.mid, position);
         take(&mut self.side_decibels, next.side_decibels, offsets.side, position);
         take(&mut self.width, next.width, offsets.width, position);
+        take(
+            &mut self.recover_percent,
+            next.recover_percent,
+            offsets.recover,
+            position,
+        );
         take(&mut self.pan_percent, next.pan_percent, offsets.pan, position);
         take(
             &mut self.output_decibels,
@@ -127,6 +190,15 @@ impl StripParameters {
             offsets.output,
             position,
         );
+        for ((current, next), &offset) in self.crossovers.iter_mut().zip(next.crossovers).zip(&offsets.crossovers) {
+            take(current, next, offset, position);
+        }
+        for ((current, next), offsets) in self.bands.iter_mut().zip(&next.bands).zip(&offsets.bands) {
+            take(&mut current.mid_decibels, next.mid_decibels, offsets.mid, position);
+            take(&mut current.side_decibels, next.side_decibels, offsets.side, position);
+            take(&mut current.width, next.width, offsets.width, position);
+        }
+        take(&mut self.band_count, next.band_count, offsets.band_count, position);
         take(&mut self.pan_law, next.pan_law, offsets.pan_law, position);
         take(&mut self.listen, next.listen, offsets.listen, position);
         take(&mut self.swap, next.swap, offsets.swap, position);
@@ -141,6 +213,16 @@ impl StripParameters {
     }
 }
 
+impl Default for BandParameters {
+    fn default() -> Self {
+        Self {
+            mid_decibels: 0.0,
+            side_decibels: 0.0,
+            width: 1.0,
+        }
+    }
+}
+
 impl StripOffsets {
     /// Returns the nearest offset after a position in the block.
     pub(crate) fn next_after(&self, position: u32) -> Option<u32> {
@@ -148,8 +230,10 @@ impl StripOffsets {
             self.mid,
             self.side,
             self.width,
+            self.recover,
             self.pan,
             self.output,
+            self.band_count,
             self.pan_law,
             self.listen,
             self.swap,
@@ -158,6 +242,8 @@ impl StripOffsets {
             self.bypass,
         ]
         .into_iter()
+        .chain(self.crossovers)
+        .chain(self.bands.iter().flat_map(|band| [band.mid, band.side, band.width]))
         .filter(|&offset| offset > position)
         .min()
     }

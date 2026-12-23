@@ -4,7 +4,8 @@ use ms_control_dsp::{Listen, PanLaw, StripLayout, StripOffsets, StripParameters}
 use proptest::prelude::*;
 
 use crate::support::{
-    GLIDE_SAMPLES, LAYOUTS, assert_close, assert_identical, noise, process_block, property_config, render, settled,
+    GLIDE_SAMPLES, LAYOUTS, assert_close, assert_identical, largest_step, noise, process_block, property_config,
+    render, settled, shared_offsets,
 };
 
 /// Largest single-precision rounding error of the whole matrix for samples within half of full scale.
@@ -235,10 +236,7 @@ fn every_transition_is_free_of_jumps() {
         let mut processor = settled(&StripParameters::default(), StripLayout::Stereo);
         processor.shared().set_parameters(&parameters);
         let output = render(&mut processor, &input, 256);
-        let largest = output
-            .windows(2)
-            .flat_map(|pair| [(pair[1][0] - pair[0][0]).abs(), (pair[1][1] - pair[0][1]).abs()])
-            .fold(0.0_f32, f32::max);
+        let largest = largest_step(&output);
         assert!(largest < 0.01, "a step of {largest} for {parameters:?}");
     }
 }
@@ -258,6 +256,7 @@ fn every_offset_equals_a_block_that_starts_there() {
         invert_left: 90,
         invert_right: 100,
         bypass: 110,
+        ..StripOffsets::default()
     };
     let target = StripParameters {
         listen: Listen::Mid,
@@ -362,19 +361,7 @@ proptest! {
         let mut whole = settled(&first, LAYOUTS[layout]);
         whole.shared().set_parameters(&second);
         let start = change as u32;
-        let offsets = StripOffsets {
-            mid: start,
-            side: start,
-            width: start,
-            pan: start,
-            output: start,
-            pan_law: start,
-            listen: start,
-            swap: start,
-            invert_left: start,
-            invert_right: start,
-            bypass: start,
-        };
+        let offsets = shared_offsets(start);
         let expected = process_block(&mut whole, &offsets, &input);
         let mut split = settled(&first, LAYOUTS[layout]);
         let mut output = render(&mut split, &input[..change], block_frames);

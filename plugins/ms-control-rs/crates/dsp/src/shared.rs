@@ -3,8 +3,9 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use crate::parameters::{
-    GAIN_MAX_DECIBELS, GAIN_OFF_DECIBELS, Listen, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
-    StripParameters, WIDTH_MAX,
+    BandParameters, CROSSOVER_COUNT, CROSSOVER_MAX_HERTZ, CROSSOVER_MIN_HERTZ, GAIN_MAX_DECIBELS, GAIN_OFF_DECIBELS,
+    Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
+    RECOVER_MAX_PERCENT, StripParameters, WIDTH_MAX,
 };
 
 /// Parameters that any thread may publish and the processing thread samples once per block, without locks.
@@ -18,10 +19,18 @@ pub struct SharedState {
     side_decibels: AtomicU32,
     /// Bits of Width.
     width: AtomicU32,
+    /// Bits of Recover in percent.
+    recover_percent: AtomicU32,
     /// Bits of Pan in percent.
     pan_percent: AtomicU32,
     /// Bits of the output gain in decibels.
     output_decibels: AtomicU32,
+    /// Bits of each requested crossover frequency in hertz.
+    crossovers: [AtomicU32; CROSSOVER_COUNT],
+    /// Trims of each band.
+    bands: [BandState; MAX_BANDS],
+    /// Number of bands.
+    band_count: AtomicU8,
     /// Index of the Pan law.
     pan_law: AtomicU8,
     /// Index of the Listen choice.
@@ -36,6 +45,17 @@ pub struct SharedState {
     bypass: AtomicBool,
 }
 
+/// Atomic trims of one band.
+#[derive(Debug)]
+struct BandState {
+    /// Bits of the Mid gain in decibels.
+    mid_decibels: AtomicU32,
+    /// Bits of the Side gain in decibels.
+    side_decibels: AtomicU32,
+    /// Bits of Width.
+    width: AtomicU32,
+}
+
 impl SharedState {
     /// Starts with neutral parameters.
     pub(crate) fn new() -> Self {
@@ -44,8 +64,12 @@ impl SharedState {
             mid_decibels: atomic(neutral.mid_decibels),
             side_decibels: atomic(neutral.side_decibels),
             width: atomic(neutral.width),
+            recover_percent: atomic(neutral.recover_percent),
             pan_percent: atomic(neutral.pan_percent),
             output_decibels: atomic(neutral.output_decibels),
+            crossovers: neutral.crossovers.map(atomic),
+            bands: neutral.bands.map(|band| BandState::new(&band)),
+            band_count: AtomicU8::new(neutral.band_count as u8),
             pan_law: AtomicU8::new(neutral.pan_law as u8),
             listen: AtomicU8::new(neutral.listen as u8),
             swap: AtomicBool::new(neutral.swap),
@@ -72,6 +96,12 @@ impl SharedState {
         );
         store(&self.width, parameters.width, 0.0, WIDTH_MAX);
         store(
+            &self.recover_percent,
+            parameters.recover_percent,
+            0.0,
+            RECOVER_MAX_PERCENT,
+        );
+        store(
             &self.pan_percent,
             parameters.pan_percent,
             -PAN_MAX_PERCENT,
@@ -83,6 +113,14 @@ impl SharedState {
             OUTPUT_MIN_DECIBELS,
             OUTPUT_MAX_DECIBELS,
         );
+        for (slot, &frequency) in self.crossovers.iter().zip(&parameters.crossovers) {
+            store(slot, frequency, CROSSOVER_MIN_HERTZ, CROSSOVER_MAX_HERTZ);
+        }
+        for (state, band) in self.bands.iter().zip(&parameters.bands) {
+            state.set(band);
+        }
+        let band_count = parameters.band_count.clamp(MIN_BANDS, MAX_BANDS);
+        self.band_count.store(band_count as u8, Ordering::Relaxed);
         self.pan_law.store(parameters.pan_law as u8, Ordering::Relaxed);
         self.listen.store(parameters.listen as u8, Ordering::Relaxed);
         self.swap.store(parameters.swap, Ordering::Relaxed);
@@ -98,14 +136,55 @@ impl SharedState {
             mid_decibels: load(&self.mid_decibels),
             side_decibels: load(&self.side_decibels),
             width: load(&self.width),
+            recover_percent: load(&self.recover_percent),
             pan_percent: load(&self.pan_percent),
             output_decibels: load(&self.output_decibels),
+            crossovers: self.crossovers.each_ref().map(load),
+            bands: self.bands.each_ref().map(BandState::parameters),
+            band_count: usize::from(self.band_count.load(Ordering::Relaxed)),
             pan_law: PanLaw::from_index(usize::from(self.pan_law.load(Ordering::Relaxed))),
             listen: Listen::from_index(usize::from(self.listen.load(Ordering::Relaxed))),
             swap: self.swap.load(Ordering::Relaxed),
             invert_left: self.invert_left.load(Ordering::Relaxed),
             invert_right: self.invert_right.load(Ordering::Relaxed),
             bypass: self.bypass.load(Ordering::Relaxed),
+        }
+    }
+}
+
+impl BandState {
+    /// Starts with the trims of a band.
+    const fn new(band: &BandParameters) -> Self {
+        Self {
+            mid_decibels: atomic(band.mid_decibels),
+            side_decibels: atomic(band.side_decibels),
+            width: atomic(band.width),
+        }
+    }
+
+    /// Publishes the trims of the band.
+    fn set(&self, band: &BandParameters) {
+        store(
+            &self.mid_decibels,
+            band.mid_decibels,
+            GAIN_OFF_DECIBELS,
+            GAIN_MAX_DECIBELS,
+        );
+        store(
+            &self.side_decibels,
+            band.side_decibels,
+            GAIN_OFF_DECIBELS,
+            GAIN_MAX_DECIBELS,
+        );
+        store(&self.width, band.width, 0.0, WIDTH_MAX);
+    }
+
+    /// Returns the published trims of the band.
+    fn parameters(&self) -> BandParameters {
+        BandParameters {
+            mid_decibels: load(&self.mid_decibels),
+            side_decibels: load(&self.side_decibels),
+            width: load(&self.width),
         }
     }
 }

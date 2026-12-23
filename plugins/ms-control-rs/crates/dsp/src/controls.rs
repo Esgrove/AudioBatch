@@ -1,8 +1,14 @@
 //! Glides of every control, and the values that they give the processing for one sample.
 
-use plugin_shared_dsp::{ControlRamp, ramp_samples};
+use plugin_shared_dsp::{ControlRamp, order_crossovers, ramp_samples};
 
-use crate::parameters::{Listen, PanLaw, StripParameters, gain_from_decibels, pan_share, trim_gain};
+use crate::parameters::{
+    BandParameters, CROSSOVER_COUNT, DEFAULT_CROSSOVERS, Listen, MAX_BANDS, MIN_BANDS, PanLaw, StripParameters,
+    gain_from_decibels, pan_share, trim_gain,
+};
+
+/// Number of ways to play the bands: as the unsplit signal, or split into two, three, or four bands.
+pub const TOPOLOGY_COUNT: usize = MAX_BANDS - MIN_BANDS + 2;
 
 /// Sample rate assumed before preparation and in place of an unusable host rate, in hertz.
 pub const DEFAULT_SAMPLE_RATE: f32 = 48_000.0;
@@ -25,6 +31,10 @@ pub struct ControlSet<T> {
     pub side_gain: T,
     /// Side scale after the Side gain.
     pub width: T,
+    /// Share of the removed Side that returns in Mid.
+    pub recovery: T,
+    /// Weight of the reference allpass paths against the direct signal, engaged with recovery.
+    pub allpass: T,
     /// Pan from minus one for fully left to one for fully right.
     pub pan: T,
     /// Weight of the transferring Pan law against the attenuating one.
@@ -39,6 +49,23 @@ pub struct ControlSet<T> {
     pub side: T,
     /// Weight of the processed output against the unprocessed input.
     pub wet: T,
+    /// Trims of each band, from the lowest.
+    pub bands: [BandSet<T>; MAX_BANDS],
+    /// Weight of each topology: the unsplit signal, and the split into two, three, and four bands.
+    pub topologies: [T; TOPOLOGY_COUNT],
+    /// Crossover frequencies in hertz, in order.
+    pub crossovers: [T; CROSSOVER_COUNT],
+}
+
+/// One value of a kind for every trim of a band.
+#[derive(Clone, Copy, Debug)]
+pub struct BandSet<T> {
+    /// Linear Mid gain on top of the global one.
+    pub mid_gain: T,
+    /// Linear Side gain on top of the global one.
+    pub side_gain: T,
+    /// Side scale that multiplies the global Width.
+    pub width: T,
 }
 
 /// Value of every control for one sample.
@@ -67,6 +94,8 @@ impl<T> ControlSet<T> {
         function(&mut self.mid_gain, &mut other.mid_gain);
         function(&mut self.side_gain, &mut other.side_gain);
         function(&mut self.width, &mut other.width);
+        function(&mut self.recovery, &mut other.recovery);
+        function(&mut self.allpass, &mut other.allpass);
         function(&mut self.pan, &mut other.pan);
         function(&mut self.transfer, &mut other.transfer);
         function(&mut self.output_gain, &mut other.output_gain);
@@ -74,12 +103,45 @@ impl<T> ControlSet<T> {
         function(&mut self.mid, &mut other.mid);
         function(&mut self.side, &mut other.side);
         function(&mut self.wet, &mut other.wet);
+        for (band, other) in self.bands.iter_mut().zip(&mut other.bands) {
+            function(&mut band.mid_gain, &mut other.mid_gain);
+            function(&mut band.side_gain, &mut other.side_gain);
+            function(&mut band.width, &mut other.width);
+        }
+        for (topology, other) in self.topologies.iter_mut().zip(&mut other.topologies) {
+            function(topology, other);
+        }
+        for (crossover, other) in self.crossovers.iter_mut().zip(&mut other.crossovers) {
+            function(crossover, other);
+        }
+    }
+}
+
+impl BandSet<f32> {
+    /// Converts the trims of one band to the values that their glides end at.
+    fn from_parameters(band: &BandParameters) -> Self {
+        Self {
+            mid_gain: trim_gain(band.mid_decibels),
+            side_gain: trim_gain(band.side_decibels),
+            width: band.width,
+        }
+    }
+
+    /// Returns whether the band plays its part of the signal unchanged.
+    const fn is_neutral(&self) -> bool {
+        is_unity(self.mid_gain) && is_unity(self.side_gain) && is_unity(self.width)
     }
 }
 
 impl StripValues {
     /// Converts parameters to the values that the glides end at.
     fn from_parameters(parameters: &StripParameters) -> Self {
+        let bands = parameters.bands.map(|band| BandSet::from_parameters(&band));
+        let played = played_topology(&bands, parameters.band_count);
+        let mut topologies = [0.0; TOPOLOGY_COUNT];
+        for (index, topology) in topologies.iter_mut().enumerate() {
+            *topology = weight(index == played);
+        }
         Self {
             swap: weight(parameters.swap),
             left_polarity: polarity(parameters.invert_left),
@@ -87,6 +149,8 @@ impl StripValues {
             mid_gain: trim_gain(parameters.mid_decibels),
             side_gain: trim_gain(parameters.side_decibels),
             width: parameters.width,
+            recovery: parameters.recover_percent * 0.01,
+            allpass: weight(parameters.recover_percent > 0.0),
             pan: pan_share(parameters.pan_percent),
             transfer: weight(parameters.pan_law == PanLaw::Transfer),
             output_gain: gain_from_decibels(parameters.output_decibels),
@@ -94,23 +158,34 @@ impl StripValues {
             mid: weight(parameters.listen == Listen::Mid),
             side: weight(parameters.listen == Listen::Side),
             wet: weight(!parameters.bypass),
+            bands,
+            topologies,
+            crossovers: order_crossovers(parameters.crossovers).unwrap_or(DEFAULT_CROSSOVERS),
         }
     }
 
     /// Returns whether these values leave the input unchanged,
     /// either because the strip is bypassed or because every stage is neutral.
+    ///
+    /// An engaged band split keeps a bypassed strip running,
+    /// so its filters have a current history once Bypass is released,
+    /// and the settled crossfade then returns the input exactly.
     const fn are_neutral(&self) -> bool {
-        is_zero(self.wet)
-            || (is_unity(self.wet)
-                && is_zero(self.swap)
-                && is_unity(self.left_polarity)
-                && is_unity(self.right_polarity)
-                && is_unity(self.mid_gain)
-                && is_unity(self.side_gain)
-                && is_unity(self.width)
-                && is_zero(self.pan)
-                && is_unity(self.output_gain)
-                && is_unity(self.stereo))
+        let [unsplit, ..] = self.topologies;
+        is_unity(unsplit)
+            && (is_zero(self.wet)
+                || (is_unity(self.wet)
+                    && is_zero(self.swap)
+                    && is_unity(self.left_polarity)
+                    && is_unity(self.right_polarity)
+                    && is_unity(self.mid_gain)
+                    && is_unity(self.side_gain)
+                    && is_unity(self.width)
+                    && is_zero(self.recovery)
+                    && is_zero(self.allpass)
+                    && is_zero(self.pan)
+                    && is_unity(self.output_gain)
+                    && is_unity(self.stereo)))
     }
 }
 
@@ -127,6 +202,8 @@ impl StripControls {
                 mid_gain: settled,
                 side_gain: settled,
                 width: settled,
+                recovery: settled,
+                allpass: settled,
                 pan: settled,
                 transfer: settled,
                 output_gain: settled,
@@ -134,6 +211,13 @@ impl StripControls {
                 mid: settled,
                 side: settled,
                 wet: settled,
+                bands: [BandSet {
+                    mid_gain: settled,
+                    side_gain: settled,
+                    width: settled,
+                }; MAX_BANDS],
+                topologies: [settled; TOPOLOGY_COUNT],
+                crossovers: [settled; CROSSOVER_COUNT],
             },
             values,
             moving_samples: 0,
@@ -212,6 +296,18 @@ pub const fn is_unity(value: f32) -> bool {
 #[inline]
 pub const fn is_zero(value: f32) -> bool {
     value == 0.0
+}
+
+/// Returns the index of the topology that settled controls play.
+///
+/// Neutral bands would sum to the signal behind the phase shift of their crossovers,
+/// so the unsplit signal plays instead, which keeps a neutral strip exact.
+fn played_topology(bands: &[BandSet<f32>; MAX_BANDS], band_count: usize) -> usize {
+    if bands.iter().take(band_count).all(BandSet::is_neutral) {
+        0
+    } else {
+        band_count - 1
+    }
 }
 
 /// Returns the weight of a switch, one while it is on.
