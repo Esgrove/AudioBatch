@@ -127,8 +127,10 @@ public:
     {
         auto root = std::make_unique<juce::DynamicObject>();
         root->setProperty("schema_version", 1);
-#if PLUGIN_PARTICLES_METAL
+#ifdef PLUGIN_PARTICLES_METAL
         root->setProperty("implementation", "cpp-juce-metal");
+#elifdef PLUGIN_PARTICLES_DIRECT3D
+        root->setProperty("implementation", "cpp-juce-direct3d");
 #else
         root->setProperty("implementation", "cpp-juce-opengl");
 #endif

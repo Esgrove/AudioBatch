@@ -16,7 +16,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <span>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,6 +31,7 @@ namespace
 constexpr auto BATCH_TIMEOUT {std::chrono::seconds(30)};
 /// The format of the swap chain of the plugin.
 constexpr DXGI_FORMAT OUTPUT_FORMAT {DXGI_FORMAT_B8G8R8A8_UNORM};
+constexpr std::size_t BYTES_PER_PIXEL {4};
 
 /// Draws each frame of the queue into a texture, as the presenter draws it into its swap chain.
 class Direct3DBenchmarkRenderer final : public ParticleBenchmarkRenderer
@@ -79,6 +82,48 @@ public:
             identity.driver = numbers.joinIntoString(".");
         }
         return identity;
+    }
+
+    /// Copies the target into memory that the processor can read.
+    [[nodiscard]] juce::Image readPicture() override
+    {
+        if (texture == nullptr) {
+            return {};
+        }
+        D3D11_TEXTURE2D_DESC description {};
+        texture->GetDesc(&description);
+        description.Usage = D3D11_USAGE_STAGING;
+        description.BindFlags = 0;
+        description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> readable;
+        D3D11_MAPPED_SUBRESOURCE mapped {};
+        auto& context = passes.getContext();
+        if (FAILED(nativeDevice->CreateTexture2D(&description, nullptr, readable.GetAddressOf()))) {
+            return {};
+        }
+        context.CopyResource(readable.Get(), texture.Get());
+        if (FAILED(context.Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+            return {};
+        }
+        juce::Image picture(juce::Image::RGB, size.x, size.y, false, juce::SoftwareImageType());
+        {
+            const juce::Image::BitmapData pixels(picture, juce::Image::BitmapData::writeOnly);
+            const std::span bytes(
+                static_cast<const std::uint8_t*>(mapped.pData), mapped.RowPitch * static_cast<std::size_t>(size.y)
+            );
+            for (int row = 0; row < size.y; ++row) {
+                for (int column = 0; column < size.x; ++column) {
+                    const auto pixel = bytes.subspan(
+                        (static_cast<std::size_t>(row) * mapped.RowPitch)
+                            + (static_cast<std::size_t>(column) * BYTES_PER_PIXEL),
+                        BYTES_PER_PIXEL
+                    );
+                    pixels.setPixelColour(column, row, juce::Colour(pixel[2], pixel[1], pixel[0]));
+                }
+            }
+        }
+        context.Unmap(readable.Get(), 0);
+        return picture;
     }
 
     /// Returns the times that finishBatch collected.

@@ -8,6 +8,7 @@
 #include "plugin-shared/ui/particles/ParticleQueue.h"
 
 #include <juce_core/juce_core.h>
+#include <juce_graphics/juce_graphics.h>
 
 #include <cstddef>
 #include <functional>
@@ -54,6 +55,12 @@ public:
 
     /// Returns the identity of the device.
     [[nodiscard]] virtual ParticleBenchmarkDevice device() const = 0;
+    /// Reads the last frame back after finishBatch. Returns an invalid image when the backend does not support it.
+    [[nodiscard]] virtual juce::Image readPicture()
+    {
+        return {};
+    }
+
     /// Transfers the GPU times of the finished frames, outside the CPU timing.
     [[nodiscard]] virtual std::vector<ParticleBenchmarkGpuSample> takeGpuSamples() = 0;
     /// Encodes one frame without waiting for it. Returns false when it could not be encoded.

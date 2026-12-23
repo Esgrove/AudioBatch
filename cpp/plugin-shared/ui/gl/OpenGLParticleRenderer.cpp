@@ -728,6 +728,27 @@ bool OpenGLParticleRenderer::finishBenchmarkBatch()
     return juce::gl::glGetError() == juce::gl::GL_NO_ERROR;
 }
 
+/// Reads the offscreen target back on the GL thread, with its bottom row first as OpenGL stores it.
+juce::Image OpenGLParticleRenderer::readBenchmarkPicture() const
+{
+    constexpr std::size_t bytesPerPixel = 4;
+    const int width = benchmarkOutput.width;
+    const int height = benchmarkOutput.height;
+    std::vector<juce::uint8> bytes(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * bytesPerPixel);
+    const ScopedParticleBindings bindings;
+    juce::gl::glBindFramebuffer(juce::gl::GL_FRAMEBUFFER, benchmarkOutput.framebuffer);
+    juce::gl::glReadPixels(0, 0, width, height, juce::gl::GL_RGBA, juce::gl::GL_UNSIGNED_BYTE, bytes.data());
+    juce::Image picture(juce::Image::RGB, width, height, false, juce::SoftwareImageType());
+    juce::Image::BitmapData pixels(picture, juce::Image::BitmapData::writeOnly);
+    for (std::size_t index = 0; index + bytesPerPixel <= bytes.size(); index += bytesPerPixel) {
+        const int pixel = static_cast<int>(index / bytesPerPixel);
+        pixels.setPixelColour(
+            pixel % width, height - 1 - (pixel / width), juce::Colour(bytes[index], bytes[index + 1], bytes[index + 2])
+        );
+    }
+    return picture;
+}
+
 /// Transfers resolved samples to the harness outside the per-frame CPU timing interval, on the GL thread.
 std::vector<ParticleBenchmarkGpuSample> OpenGLParticleRenderer::takeBenchmarkGpuSamples()
 {

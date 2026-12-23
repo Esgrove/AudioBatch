@@ -244,8 +244,7 @@ fn project_of(file: &str) -> Option<CppProject> {
 /// Returns whether only one backend of the particle renderer compiles a source.
 fn uses_one_graphics_api(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
-    // The render benchmark draws with OpenGL.
-    name == "RenderBenchmark.cpp" || GRAPHICS_APIS.iter().any(|api| name.contains(api))
+    GRAPHICS_APIS.iter().any(|api| name.contains(api))
 }
 
 /// Returns the configuration of a source, explicitly because a link to it can be a text file on Windows.

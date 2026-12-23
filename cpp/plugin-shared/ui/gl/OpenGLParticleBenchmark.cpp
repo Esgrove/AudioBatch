@@ -45,6 +45,11 @@ public:
         return OpenGLParticleRenderer::benchmarkDevice();
     }
 
+    [[nodiscard]] juce::Image readPicture() override
+    {
+        return renderer.readBenchmarkPicture();
+    }
+
     [[nodiscard]] std::vector<ParticleBenchmarkGpuSample> takeGpuSamples() override
     {
         return renderer.takeBenchmarkGpuSamples();

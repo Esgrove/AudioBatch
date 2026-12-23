@@ -67,14 +67,25 @@ constexpr int MAX_DIMENSION {16'384};
 
 /// Parsed command-line geometry and measurement controls.
 struct Options {
+    /// Path of the workload.
     std::string input;
+    /// Path of the JSON report.
     std::string report;
+    /// Path of the PNG of the last frame, or empty.
+    std::string picture;
+    /// What to draw.
     ParticleRenderMode mode {ParticleRenderMode::particles};
+    /// Width of the target in physical pixels.
     int width {1280};
+    /// Height of the target in physical pixels.
     int height {720};
+    /// Measured frames.
     int frames {600};
+    /// Frames before the measured ones.
     int warmup {60};
+    /// Physical pixels per logical pixel.
     float scale {1.0F};
+    /// Whether to measure the GPU time.
     bool gpuTiming {true};
 };
 
@@ -90,10 +101,17 @@ struct Workload {
 
 /// Completed measurement phase, with raw frame identities retained for optional GPU samples.
 struct Results {
+    /// CPU time of each frame.
     std::vector<double> cpuFrameMilliseconds;
+    /// GPU time of the frames whose time arrived.
     std::vector<ParticleBenchmarkGpuSample> gpuFrames;
+    /// The device that drew.
     ParticleBenchmarkDevice device;
+    /// The last frame, when the options ask for it and the backend can read it back.
+    juce::Image picture;
+    /// Time of the whole phase.
     double completedMilliseconds {0.0};
+    /// Frames that the GPU finished.
     std::size_t completedFrames {0};
 };
 
@@ -111,6 +129,7 @@ void printHelp()
         "  -f, --frames N         Measured frames (default 600)\n"
         "  -w, --warmup N         Unmeasured warmup frames (default 60)\n"
         "  -r, --report PATH      Versioned JSON output\n"
+        "  -p, --picture PATH     Also write the last frame as a PNG (not with Metal)\n"
         "  -G, --no-gpu-timing    Disable asynchronous GPU queries\n"
         "  -h, --help             Show help before any side effects\n"
         "Frames cycle through input in file order. Measurement continues after warmup,\n"
@@ -164,6 +183,8 @@ void applyOption(Options& options, const std::string_view option, const std::str
         options.input = value;
     } else if (option == "--report" || option == "-r") {
         options.report = value;
+    } else if (option == "--picture" || option == "-p") {
+        options.picture = value;
     } else if (option == "--width" || option == "-W") {
         options.width = parseNumber<int>(value);
     } else if (option == "--height" || option == "-H") {
@@ -370,6 +391,9 @@ Results measure(const Options& options, const Workload& workload)
                       renderer, queue, options, workload, options.frames, static_cast<std::size_t>(options.warmup)
                   );
                   results.device = renderer.device();
+                  if (!options.picture.empty()) {
+                      results.picture = renderer.readPicture();
+                  }
               } catch (...) {
                   failure = std::current_exception();
               }
@@ -526,6 +550,21 @@ void writeReport(const Options& options, const Workload& workload, const Results
         options.report
     );
 }
+/// Writes the last frame, for comparing backends with compare_pictures.py.
+void writePicture(const std::string& path, const juce::Image& picture)
+{
+    if (!picture.isValid()) {
+        throw std::runtime_error("This backend cannot read its picture back");
+    }
+    const juce::File file(juce::String::fromUTF8(path.c_str()));
+    static_cast<void>(file.deleteFile());
+    juce::FileOutputStream output(file);
+    juce::PNGImageFormat format;
+    if (output.failedToOpen() || !format.writeImageToStream(picture, output)) {
+        throw std::runtime_error("Cannot write the picture");
+    }
+}
+
 /// Parses and loads before GUI initialization, then runs the real context and serializes completed results.
 int run(const std::span<char*> arguments)
 {
@@ -544,7 +583,11 @@ int run(const std::span<char*> arguments)
         requireMeasurementBuild();
         const auto workload = loadWorkload(options);
         const juce::ScopedJuceInitialiser_GUI juce;
-        writeReport(options, workload, measure(options, workload));
+        const auto results = measure(options, workload);
+        writeReport(options, workload, results);
+        if (!options.picture.empty()) {
+            writePicture(options.picture, results.picture);
+        }
         return 0;
     } catch (const std::exception& error) {
         fmt::print(stderr, "ImageControl renderer benchmark: {}\n", error.what());

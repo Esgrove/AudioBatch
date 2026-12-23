@@ -155,6 +155,7 @@ public:
 #endif
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
+    [[nodiscard]] juce::Image readBenchmarkPicture() const;
     [[nodiscard]] std::vector<ParticleBenchmarkGpuSample> takeBenchmarkGpuSamples();
     [[nodiscard]] bool drawBenchmarkFrame();
     [[nodiscard]] bool finishBenchmarkBatch();
