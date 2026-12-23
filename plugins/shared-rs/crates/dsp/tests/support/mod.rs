@@ -1,24 +1,13 @@
 //! Helpers shared by the minimum-phase filter tests.
 
-use proptest::prelude::ProptestConfig;
+mod properties;
+
 use realfft::num_complex::Complex64;
+
+pub use properties::property_config;
 
 /// Number of logarithmically spaced frequencies a response is compared at.
 const RESPONSE_POINTS: usize = 48;
-
-/// Returns the property test configuration for a default number of cases, which `PROPTEST_CASES` overrides.
-/// Failures are kept as named unit tests, never as persisted seed files.
-pub fn property_config(default_cases: u32) -> ProptestConfig {
-    let cases = std::env::var("PROPTEST_CASES")
-        .ok()
-        .and_then(|cases| cases.parse().ok())
-        .unwrap_or(default_cases);
-    ProptestConfig {
-        cases,
-        failure_persistence: None,
-        ..ProptestConfig::default()
-    }
-}
 
 /// Returns logarithmically spaced frequencies in hertz, including both ends.
 pub fn logarithmic_frequencies(lowest: f64, highest: f64) -> impl Iterator<Item = f64> {

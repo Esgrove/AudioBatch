@@ -1,8 +1,8 @@
 //! Framework-independent signal processing that the Rust audio plugins share.
 //!
 //! It holds the linear-phase crossover bank with its background designer, the minimum-phase crossover splitter
-//! and quadrature allpass pair, control ramps, stereo moments, the spatial analyzer with its sample queue,
-//! and the denormal guard.
+//! and quadrature allpass pair, the switch between both phase modes, control ramps, stereo moments,
+//! the spatial analyzer with its sample queue, and the denormal guard.
 //! Nothing here knows a plugin's parameters, its state, or any plugin or GUI framework.
 
 mod analyzer;
@@ -13,6 +13,7 @@ mod kernel_worker;
 mod linear_bank;
 mod linkwitz_riley;
 mod moments;
+mod phase_switch;
 mod quadrature_allpass;
 mod ramp;
 mod sample_queue;
@@ -28,6 +29,7 @@ pub use linkwitz_riley::{
     CrossoverSlope, LinkwitzRileySplitter, MAX_DESIGN_FREQUENCY_RATIO, SplitBands, SplitCoefficients,
 };
 pub use moments::StereoMoments;
+pub use phase_switch::{PhaseMode, PhaseSelection, PhaseSwitch, PhaseSwitchStage};
 pub use quadrature_allpass::{
     AllpassCoefficients, AllpassPath, QUADRATURE_HIGHEST_FREQUENCY, QUADRATURE_HIGHEST_SHARE,
     QUADRATURE_LOWEST_FREQUENCY, QUADRATURE_PHASE_TOLERANCE_DEGREES, QuadratureDesign,
