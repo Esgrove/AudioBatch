@@ -46,6 +46,11 @@ with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
 Keep that table and `image-control-rs/au/include/ImageControlAUTable.h` in lockstep,
 and bump its version on any layout change.
 Do not generalize VST3 or CLAP realtime evidence to the AU.
+`ms-control-rs/crates/dsp` owns the strip and the scope analysis of MS Control RS,
+and `ms-control-rs/crates/plugin` its identity, parameters, bus layouts, state, and editor.
+Its AU identity is `aufx / Emsr / Esgr`. It exports the AU callback table, and has no native AU component.
+`ms-control-rs/crates/plugin/tests/contracts/table.rs` pins its parameter table in the host order of the C++ plugin,
+and `ms-control-rs/crates/plugin/tests/documents/` its saved formats.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.

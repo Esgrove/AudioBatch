@@ -5703,6 +5703,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-control-plugin-rs"
+version = "1.0.0"
+dependencies = [
+ "arc-swap",
+ "clack-extensions",
+ "clack-host",
+ "iced_baseview",
+ "iced_program",
+ "iced_widget",
+ "ms-control-dsp",
+ "plugin-shared-dsp",
+ "plugin-shared-framework",
+ "plugin-shared-ui",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vst3",
+ "vst3-host",
+]
+
+[[package]]
 name = "multiversion"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

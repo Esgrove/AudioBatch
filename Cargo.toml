@@ -18,6 +18,7 @@ default-members = [
   "plugins/image-control-rs/crates/dsp",
   "plugins/image-control-rs/crates/plugin",
   "plugins/ms-control-rs/crates/dsp",
+  "plugins/ms-control-rs/crates/plugin",
   "plugins/shared-rs/crates/dsp",
   "plugins/shared-rs/crates/framework",
   "plugins/shared-rs/crates/ui",
