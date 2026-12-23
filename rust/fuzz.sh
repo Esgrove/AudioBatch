@@ -8,7 +8,8 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Build the cargo-fuzz targets, replay the committed corpus, and fuzz each target.
-The serato_tags and cli_arguments targets also replay the corpus of the matching C++ harness.
+The serato_tags, cli_arguments, and theme_preference targets also replay the corpus of the matching C++ harness,
+and image_control_documents the committed documents of ImageControl RS.
 Fuzzing passes each target's dictionary, from cpp/tests/fuzz/dictionaries/ for the shared layouts
 and from fuzz/dictionaries/ for the others.
 New inputs go to fuzz/scratch/ or the --corpus directory, and crashing inputs go to fuzz/artifacts/.
@@ -132,7 +133,10 @@ parse_arguments() {
     done
 
     # Every target except the decoder, whose CI step is non-blocking because third-party code can hold new findings.
-    PARSER_TARGETS=(serato_tags cli_arguments cache_blobs geob_frames plugin_data scan_protocol module_info aiff_writer)
+    PARSER_TARGETS=(
+        serato_tags cli_arguments cache_blobs geob_frames plugin_data scan_protocol module_info aiff_writer
+        image_control_documents theme_preference
+    )
     case "$TARGET_GROUP" in
         all) TARGETS=("${PARSER_TARGETS[@]}" decode_audio) ;;
         parsers) TARGETS=("${PARSER_TARGETS[@]}") ;;
@@ -180,7 +184,8 @@ run_fuzzing() {
 }
 
 # Sets CORPUS to the directories a target replays,
-# its own and the C++ one for the targets that share the input layout of a C++ harness.
+# its own and the C++ one for the targets that share the input layout of a C++ harness,
+# or the committed documents of a plugin.
 set_corpus_directories() {
     CORPUS=("corpus/$1")
     case "$1" in
@@ -189,6 +194,12 @@ set_corpus_directories() {
             ;;
         cli_arguments)
             CORPUS+=("$REPO_ROOT/cpp/tests/fuzz/corpus/CliArgumentsFuzzer")
+            ;;
+        image_control_documents)
+            CORPUS+=("$REPO_ROOT/plugins/image-control-rs/crates/plugin/tests/documents")
+            ;;
+        theme_preference)
+            CORPUS=("$REPO_ROOT/plugins/shared/tests/fuzz/corpus/ThemePreferenceFuzzer")
             ;;
     esac
 }

@@ -14,6 +14,8 @@ pub mod clap_adapter;
 pub mod deferred;
 mod description;
 mod editing;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 mod geometry;
 mod host_menu;
 #[cfg(feature = "editor")]
@@ -31,6 +33,7 @@ mod test_plugin;
 mod test_pump;
 #[cfg(test)]
 mod test_schema;
+mod theme_file;
 mod timing;
 mod values;
 pub mod vst3_adapter;
@@ -57,5 +60,6 @@ pub use runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 pub use schema::{PresetIdentity, SoundSchema};
 pub use sound::{ComparisonState, MAXIMUM_STATE_BYTES, PresetOrigin, RecalledSound, SoundSnapshot, StateError};
 pub use store::ParameterStore;
+pub use theme_file::{theme_file_name, theme_file_text};
 pub use timing::Timing;
 pub use values::{MAXIMUM_PARAMETERS, NormalizedValues, ParameterOffsets};

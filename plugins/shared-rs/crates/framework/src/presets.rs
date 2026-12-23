@@ -341,6 +341,22 @@ impl PresetDocument {
     }
 }
 
+/// Checks that the document of an accepted preset file encodes to one that reads the same.
+/// Returns whether the file was accepted.
+#[cfg(feature = "fuzzing")]
+pub fn check_document(schema: &SoundSchema, bytes: &[u8]) -> bool {
+    let Ok(mut document) = decode(schema, bytes) else {
+        return false;
+    };
+    // The decoded sound is complete, so it is written with the current version.
+    document.version = schema.version();
+    let encoded = encode(&document).expect("an accepted preset encodes");
+    let decoded = decode(schema, &encoded).expect("an encoded preset reads");
+    assert!(document.id == decoded.id && document.name == decoded.name && document.revision == decoded.revision);
+    assert!(document.sound.values.has_same_bits(&decoded.sound.values));
+    true
+}
+
 /// Validates every persisted value before creating a directory or temporary output.
 fn validate_content(schema: &SoundSchema, name: &str, sound: &SoundSnapshot) -> io::Result<()> {
     if !valid_name(name)
@@ -418,10 +434,16 @@ fn read_preset(schema: &SoundSchema, path: &Path) -> io::Result<UserPreset> {
     }
     let mut bytes = Vec::new();
     file.take(MAXIMUM_PRESET_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    let document = decode(schema, &bytes)?;
+    Ok(document.into_selection(path.to_path_buf(), bytes))
+}
+
+/// Validates the bytes of a preset file, and completes the sound of an older version.
+fn decode(schema: &SoundSchema, bytes: &[u8]) -> io::Result<PresetDocument> {
     if bytes.is_empty() || bytes.len() > MAXIMUM_PRESET_BYTES {
         return Err(invalid_data("The preset is empty or exceeds the 64 KiB size limit"));
     }
-    let mut document: PresetDocument = serde_json::from_slice(&bytes).map_err(invalid_data)?;
+    let mut document: PresetDocument = serde_json::from_slice(bytes).map_err(invalid_data)?;
     if document.plugin != schema.bundle_id || !valid_identity(&document.id) || !valid_identity(&document.revision) {
         return Err(invalid_data("The preset format or identity is invalid"));
     }
@@ -429,7 +451,7 @@ fn read_preset(schema: &SoundSchema, path: &Path) -> io::Result<UserPreset> {
         .complete_sound(document.sound, document.version)
         .map_err(|_| invalid_data("The preset version or its sound is invalid"))?;
     validate_content(schema, &document.name, &document.sound).map_err(invalid_data)?;
-    Ok(document.into_selection(path.to_path_buf(), bytes))
+    Ok(document)
 }
 
 /// Checks each explicit directory component before using or creating it, never following a symbolic link.

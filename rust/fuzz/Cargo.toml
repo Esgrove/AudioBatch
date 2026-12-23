@@ -17,7 +17,9 @@ audiobatch-cli = { path = "../crates/cli" }
 audiobatch-core = { path = "../crates/core", features = ["fuzzing"] }
 audiobatch-plugins = { path = "../crates/plugins", features = ["fuzzing"] }
 clap = "4.6.10"
+image-control-plugin-rs = { path = "../../plugins/image-control-rs/crates/plugin", default-features = false, features = ["fuzzing"] }
 libfuzzer-sys = "0.4.13"
+plugin-shared-framework = { path = "../../plugins/shared-rs/crates/framework", features = ["fuzzing"] }
 serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
 tempfile = "3.27.0"
 vst3-host = { path = "../crates/vst3-host", features = ["fuzzing"] }
@@ -81,6 +83,20 @@ bench = false
 [[bin]]
 name = "aiff_writer"
 path = "fuzz_targets/aiff_writer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image_control_documents"
+path = "fuzz_targets/image_control_documents.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "theme_preference"
+path = "fuzz_targets/theme_preference.rs"
 test = false
 doc = false
 bench = false

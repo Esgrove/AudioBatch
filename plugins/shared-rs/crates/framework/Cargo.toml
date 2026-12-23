@@ -16,6 +16,8 @@ au = []
 clap = ["dep:clack-plugin", "dep:clack-extensions", "dep:crossbeam-queue"]
 # Native editor views, without depending on a GUI framework.
 editor = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:windows-sys"]
+# Contracts of the saved formats for the fuzz targets.
+fuzzing = []
 # Host bindings without a native window, for the editor tests of the plugins.
 test-support = []
 

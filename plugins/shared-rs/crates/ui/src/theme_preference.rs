@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use iced_baseview::Theme;
+use plugin_shared_framework::{theme_file_name, theme_file_text};
 
 /// How often an open editor reads the file again, which bounds how long it takes to follow another process.
 pub const THEME_POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -18,8 +19,6 @@ pub const MAX_THEME_PREFERENCE_BYTES: usize = 4096;
 
 /// Folder and name of the preference file below the user's application data folder.
 const PREFERENCE_FILE_PATH: [&str; 2] = ["esgrove", "PluginPreferences.txt"];
-/// Key of the line that holds the theme name.
-const THEME_KEY: &[u8] = b"theme";
 
 /// The theme of every editor in this process, and the file that shares it with other processes.
 ///
@@ -148,7 +147,7 @@ impl EditorTheme {
 /// Returns the text of a preference file that holds a theme.
 #[must_use]
 pub fn theme_preference_text(theme: EditorTheme) -> String {
-    format!("theme={}\n", theme.name())
+    theme_file_text(theme.name())
 }
 
 /// Returns the theme that the bytes of a preference file select: the value of the first line with the `theme` key.
@@ -157,13 +156,7 @@ pub fn theme_preference_text(theme: EditorTheme) -> String {
 /// Bytes without such a line, or with an unknown name, select the dark theme.
 #[must_use]
 pub fn theme_from_preference(bytes: &[u8]) -> EditorTheme {
-    bytes
-        .split(|&byte| byte == b'\n')
-        .find_map(|line| {
-            let separator = line.iter().position(|&byte| byte == b'=')?;
-            let (key, value) = line.split_at(separator);
-            (trimmed(key) == THEME_KEY).then(|| trimmed(value.get(1..).unwrap_or_default()))
-        })
+    theme_file_name(bytes)
         .filter(|&name| name == EditorTheme::Light.name().as_bytes())
         .map_or(EditorTheme::Dark, |_| EditorTheme::Light)
 }
@@ -191,14 +184,6 @@ fn read_theme(file: &Path) -> Option<EditorTheme> {
         .read_to_end(&mut bytes)
         .ok()?;
     (bytes.len() <= MAX_THEME_PREFERENCE_BYTES).then(|| theme_from_preference(&bytes))
-}
-
-/// Returns bytes without the blanks at their ends.
-const fn trimmed(mut bytes: &[u8]) -> &[u8] {
-    while let [b' ' | b'\t' | b'\r', rest @ ..] | [rest @ .., b' ' | b'\t' | b'\r'] = bytes {
-        bytes = rest;
-    }
-    bytes
 }
 
 /// Replaces a preference file through a temporary one beside it, creating its folder when needed.

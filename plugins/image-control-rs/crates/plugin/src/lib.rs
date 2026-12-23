@@ -12,6 +12,8 @@ pub mod benchmark_build;
 mod editor;
 mod editor_preferences;
 mod exports;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 #[cfg(all(test, feature = "editor"))]
 mod host_tests;
 #[cfg(test)]
