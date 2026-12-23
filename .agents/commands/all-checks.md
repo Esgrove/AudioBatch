@@ -22,7 +22,7 @@ each run through its xtask group with the selected scope, such as `cargo xtask -
 
 - `coverage` runs the coverage of both applications and reports the summaries and report paths.
 - `fuzz` fuzzes every Rust target and C++ harness, including the decoder diagnostic campaign.
-- `mutants` runs `rust/mutants.sh` and reports the missed and timed-out mutants.
+- `mutants` runs `cargo xtask mutants` and reports the missed and timed-out mutants.
   Without `check-only`, add tests that kill the non-equivalent missed mutants.
 - `deny` audits the Rust dependencies with cargo-deny.
 
@@ -57,7 +57,7 @@ For the plugins, read `cpp/plugin-shared/AGENTS.md` and `crates/plugin-framework
 the `README.md` and `ARCHITECTURE.md` of `cpp/image-control/`
 and `cpp/ms-control/`, and the applicable `.agents/rules/` files.
 The current scripts and workflows are authoritative if this checklist becomes stale.
-Support only macOS and Windows. Run each project's commands from its own directory.
+Support only macOS and Windows.
 Only the checks that the current host can run are applicable.
 Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` describes.
 
@@ -66,7 +66,7 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
 2. Check prerequisites before expensive builds.
    These include the JUCE submodule, CMake, the native C++ toolchain, uv, and the Rust toolchain as applicable.
    Full macOS checks also need Homebrew LLVM and Ninja, nextest, cargo-llvm-cov, cargo-fuzz,
-   nightly Rust with Miri and rust-src, and the matching Rust/LLVM runtime required by `rust/rtsan.sh`.
+   nightly Rust with Miri and rust-src, and the matching Rust/LLVM runtime required by RealtimeSanitizer.
    Inspect script help for exact requirements.
    Do not silently install global tools, modify `.env.local` or other local configuration, or alter toolchain defaults.
    Initialize missing submodules or download LFS objects only when permitted, without overwriting local changes.
@@ -129,17 +129,16 @@ The executable CLI contracts have their own task and do not need one.
 Run `cargo xtask lint-cpp --scope cpp` for the ordinary sources' full clang-tidy pass.
 Do not replace a full check with `cargo xtask lint --changed` or `--staged`.
 
-From `cpp/`, run `./sanitize.sh` on either platform.
-On Windows, also run `./sanitize.sh --clang` when the LLVM toolchain is available,
+Run `cargo xtask cpp-asan` on either platform.
+On Windows, also run `cargo xtask cpp-clang-asan` when the LLVM toolchain is available,
 reporting a missing toolchain rather than pretending this variant ran.
 On macOS, also run:
 
-- `./sanitize.sh --thread`.
-- `./sanitize.sh --realtime`, then `cargo xtask lint-cpp-realtime`.
-  This includes the real-time-only source omitted from the ordinary compilation database.
-- `./fuzz.sh --build-only`, then `cargo xtask lint-cpp-fuzz`.
-- `./fuzz.sh --no-build --replay`, then `./fuzz.sh --no-build --fuzz --seconds 60`.
-- `./coverage.sh --lcov`, without opening a browser.
+- `cargo xtask cpp-tsan`.
+- `cargo xtask cpp-rtsan lint-cpp-realtime`.
+  The lint includes the real-time-only source omitted from the ordinary compilation database.
+- `cargo xtask cpp-fuzz-replay cpp-fuzz lint-cpp-fuzz`.
+- `cargo xtask coverage --scope cpp --lcov`, without opening a browser.
 
 Sanitizer unit runs do not replace normal CLI and GUI integration tests.
 Keep sanitizer configurations separate, and retain fuzz artifacts without changing committed seeds.
@@ -165,18 +164,17 @@ and warn at the end of the run when they are not.
 A full run must not claim normalization coverage from a locally skipped corpus.
 Inspect test output for skipped cross-language shared-cache checks too.
 
-On macOS, also run from `rust/`:
+On macOS, also run:
 
-- `./miri.sh`.
-- `./fuzz.sh --build-only`, then `./fuzz.sh --no-build --replay`.
-- `./fuzz.sh --no-build --fuzz --targets parsers --seconds 60` for required mutation coverage.
-- `./fuzz.sh --no-build --fuzz --targets decoder --seconds 60` as a separately reported diagnostic campaign.
+- `cargo xtask rust-miri`.
+- `cargo xtask rust-fuzz-replay rust-fuzz-parsers` for the corpora and required mutation coverage.
+- `cargo xtask rust-fuzz-decoder` as a separately reported diagnostic campaign.
   A finding in a third-party decoder does not turn a failed campaign into a clean result.
-- `./rtsan.sh --skip-native --artifacts ../target/rtsan/artifacts/first-party`.
-- `./rtsan.sh --diagnostic` for native and ownership audits with their documented blockers.
-- `./coverage.sh --lcov`, without opening a browser.
+- `cargo xtask rust-rtsan`.
+- `cargo xtask rust-rtsan-diagnostic` for native and ownership audits with their documented blockers.
+- `cargo xtask coverage --scope rust --lcov`, without opening a browser.
 
-Do not substitute Miri for native integration tests or invent a Rust `sanitize.sh`.
+Do not substitute Miri for native integration tests or invent a Rust AddressSanitizer task.
 RTSan requires matching nightly Rust and Homebrew LLVM versions.
 An unavailable or mismatched runtime is blocked validation, not a successful sanitizer run.
 
@@ -186,27 +184,23 @@ Run this tier for `all` and `audiobatch` after both applications are built.
 For a single-implementation scope, run it when compatible counterpart binaries are available,
 without expanding code edits outside the requested scope. Otherwise report the missing coverage.
 
-Set `AUDIOBATCH_CPP_TESTS` to the absolute built C++ `AudioBatchTests` executable
-and run `cargo test --release -p audiobatch-core --test shared_cache -- --nocapture`.
-Set `AUDIOBATCH_CPP_CLI` to the absolute built Release C++ CLI for parity commands.
-Resolve actual platform-specific artifact paths rather than assuming the macOS path on Windows.
+Run `cargo xtask cross --scope audiobatch`, which runs these checks at the same time:
 
-- `./scripts/parity.sh --release ../fixtures`.
-- `./scripts/parity.sh --release ../fixtures/normalization`.
-- `./scripts/parity.sh --release --normalize --peak 0 ../fixtures/normalization`.
-- `./scripts/parity.sh --release --normalize --peak -1 ../fixtures/normalization`.
-- `./scripts/parity.sh --release --normalize --lufs -14 ../fixtures/normalization`.
-- `./scripts/parity.sh --release --normalize --lufs -23 ../fixtures/normalization`.
+- `cross-shared-cache` for the analysis cache in both directions.
+- `cross-parity-fixtures` and `cross-parity-corpus` for the measurements of both CLIs.
+- `cross-parity-peak-0`, `cross-parity-peak-1`, `cross-parity-lufs-14`, and `cross-parity-lufs-23`
+  for the files both CLIs write when normalizing.
+- `cross-aac-reconstruction` on macOS.
 
-On macOS, also run the independent AAC reconstruction contracts.
-They require FFmpeg, FFprobe, and `afconvert`, with both Release CLIs available.
-Run `uv run --script scripts/test_aac_reconstruction.py` with both required CLI arguments:
-`--cpp-cli <absolute-cpp-cli-path>` and `--rust-cli <absolute-rust-cli-path>`.
-Use the current binaries rather than stale packaged copies.
-This checks Core Audio reconstruction, edit-list alignment, and PNS-disabled controls beyond ordinary parity.
+They find the newest C++ Release build,
+or the executables that `AUDIOBATCH_CPP_TESTS` and `AUDIOBATCH_CPP_CLI` name.
+The task run lists the executables it uses, so check that they are current.
+
+The AAC reconstruction contracts require FFmpeg, FFprobe, and `afconvert`.
+They check Core Audio reconstruction, edit-list alignment, and PNS-disabled controls beyond ordinary parity.
 Report missing prerequisites as blocked coverage.
 
-The parity runner copies normalization inputs, isolates storage, and uses `--delete` only on temporary copies.
+The parity checks copy normalization inputs, isolate storage, and use `--delete` only on temporary copies.
 Do not use `scripts/snapshot.sh` as a substitute. Its normalization mode has system-trash side effects.
 Do not relax tolerances or update goldens, checksums, or input identities to make failures pass.
 
@@ -219,19 +213,17 @@ From the repository root, run for both `debug` and `release`:
 
 Missing validator dependencies are failures or blocked setup, never silent validation skips.
 
-On macOS, also run from `plugins/` `./sanitize.sh`, `./sanitize.sh --thread`, `./sanitize.sh --realtime`,
-and `./coverage.sh --lcov`.
+On macOS, also run `cargo xtask plugins-asan plugins-tsan plugins-rtsan plugins-fuzz`
+and `cargo xtask coverage --scope plugins-cpp --lcov`.
 Then run `cargo xtask lint-cpp --scope plugins` on either platform.
 Run lint after the macOS real-time build so it can include RTSan-only sources.
 
 For ImageControl RS, MS Control RS, and the shared Rust crates, run `cargo xtask lint-rust --scope plugins`,
 then for both build types `cargo xtask build-plugins-rust-<type> test-plugins-rust-<type> validate-plugins-rust-<type>`,
 and `cargo xtask test-rust-no-default-features` and `cargo xtask deny-plugins-rust` once.
-With the C++ Release build and its `ImageControlParity` target available,
-run `./parity.sh` from `plugins/image-control-rs/` with `--cpp`
-and `--executable` to compare both packaged implementations,
-and again with `--plugin ms-control` and the C++ MS Control VST3.
-On macOS, also run `cargo xtask miri-plugins-rust`, `./rtsan.sh --format vst3`, and `./rtsan.sh --plugin ms-control`.
+Run `cargo xtask cross-plugins-parity` to compare both packaged implementations of each plugin.
+On macOS, also run `cargo xtask miri-plugins-rust` and the `plugins-rust-rtsan-vst3`, `plugins-rust-rtsan-clap`,
+`plugins-rust-rtsan-au`, and `plugins-rust-rtsan-ms-control` tasks.
 
 Audio Unit validation through `./install.sh --reuse --validate` installs plugins and changes the native registry.
 Do not run it without explicit permission for those side effects.

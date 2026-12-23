@@ -329,21 +329,22 @@ On Windows, enable Developer Mode and `git config core.symlinks true` before che
 so the configuration symlinks are real links, not text placeholders.
 `cargo xtask format --scope plugins` formats the plugins' C++, CMake, shell, Python, and prose files,
 and `--check` verifies them.
-On macOS, `./sanitize.sh` runs the plugin tests with AddressSanitizer and UndefinedBehaviorSanitizer,
-`./sanitize.sh --thread` uses ThreadSanitizer, and `./coverage.sh --lcov` reports plugin source coverage.
+On macOS, `cargo xtask plugins-asan` runs the plugin tests with AddressSanitizer and UndefinedBehaviorSanitizer,
+`cargo xtask plugins-tsan` uses ThreadSanitizer,
+and `cargo xtask coverage --scope plugins-cpp --lcov` reports plugin source coverage.
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols and frame pointers.
-`./sanitize.sh --realtime` uses Homebrew LLVM to check cold real-time processing and the build-tree VST3 on macOS.
+`cargo xtask plugins-rtsan` uses Homebrew LLVM to check cold real-time processing and the build-tree VST3 on macOS.
 Detector controls and clean direct-processing cases are separate from verified `BLOCKED` JUCE host/wrapper audits.
 Diagnostics are retained under `build/plugins-rtsan/realtime-artifacts/`. No plugin is installed.
 Offline kernel design is intentionally outside the checked boundary,
 and passing checks do not establish audio deadlines.
-`./sanitize.sh --fuzz` builds the libFuzzer harnesses of both plugins' state codecs,
+`cargo xtask fuzz --scope plugins-cpp` builds the libFuzzer harnesses of both plugins' state codecs,
 for sound, comparison, and preset provenance, and of their shared theme preference file,
 with Homebrew LLVM, AddressSanitizer, and UndefinedBehaviorSanitizer.
 It replays their committed corpora and fuzzes each for 60 seconds, or `--seconds <count>`.
 Each sanitizer uses a separate build directory and does not build the AudioBatch applications.
 Lint also checks RTSan-only sources when their instrumented compilation database exists,
-and otherwise reports that those probes need `./sanitize.sh --realtime` first.
+and otherwise reports that those probes need `cargo xtask plugins-rtsan` first.
 Pull requests build and test Debug on macOS and Windows.
 On `main`, CI builds and tests Debug and Release on both, validates VST3 with pinned pluginval,
 and validates the Audio Unit on macOS. On macOS it also runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer,

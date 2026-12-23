@@ -3,7 +3,7 @@
 //! The first input byte selects the file extension, which guides the container probe,
 //! and the remaining bytes are the file.
 //! Input size, accepted stream dimensions, chunk calls, and decoded frames have separate bounds.
-//! Probe and codec allocations happen before chunk checks, so fuzz.sh also enforces libFuzzer allocation,
+//! Probe and codec allocations happen before chunk checks, so `cargo xtask fuzz` also enforces libFuzzer allocation,
 //! RSS, and per-input time limits. Exceeding those limits is a finding, not an ordinary decoder error.
 //! Every panic is a finding, including one inside a third-party container reader or codec.
 

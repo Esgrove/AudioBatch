@@ -80,6 +80,10 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install llvm ninja
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       # A first run, an expired artifact, or a failed download starts from the committed seeds only.
       - name: Restore the corpora of the last successful run on main
         timeout-minutes: 5
@@ -102,32 +106,27 @@ jobs:
 
       - name: Build the Rust fuzz targets
         timeout-minutes: 30
-        working-directory: rust
-        run: ./fuzz.sh --build-only
+        run: audiobatch-xtask fuzz --scope rust --build-only
 
       - name: Build the C++ fuzz harnesses
         timeout-minutes: 30
-        working-directory: cpp
-        run: ./fuzz.sh --build-only
+        run: audiobatch-xtask fuzz --scope cpp --build-only
 
       - name: Replay the committed Rust corpora
         timeout-minutes: 10
-        working-directory: rust
-        run: ./fuzz.sh --no-build --replay --targets "$RUST_TARGETS"
+        run: audiobatch-xtask fuzz --scope rust --no-build --replay --targets "$RUST_TARGETS"
 
       - name: Replay the committed C++ corpora
         if: ${{ !cancelled() }}
         timeout-minutes: 10
-        working-directory: cpp
-        run: ./fuzz.sh --no-build --replay
+        run: audiobatch-xtask fuzz --scope cpp --no-build --replay
 
       # New inputs that add coverage merge into the persisted corpus, never into the committed one.
       - name: Fuzz the Rust parser targets (required)
         if: ${{ !cancelled() && env.RUST_TARGETS != 'decoder' }}
         timeout-minutes: 150
-        working-directory: rust
         run: |
-          ./fuzz.sh --no-build --fuzz --targets parsers --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+          audiobatch-xtask fuzz --scope rust --no-build --fuzz --targets parsers --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
             --corpus "$RUNNER_TEMP/corpus/rust" --minimize
 
       # Both harnesses read the seeds and dictionaries shared with the Rust targets,
@@ -135,9 +134,8 @@ jobs:
       - name: Fuzz the C++ harnesses (required)
         if: ${{ !cancelled() }}
         timeout-minutes: 150
-        working-directory: cpp
         run: |
-          ./fuzz.sh --no-build --fuzz --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+          audiobatch-xtask fuzz --scope cpp --no-build --fuzz --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
             --corpus "$RUNNER_TEMP/corpus/cpp" --minimize
 
       # Mutations can find new defects in the third-party decoders, as crates/README.md describes,
@@ -147,9 +145,8 @@ jobs:
         if: ${{ !cancelled() && env.RUST_TARGETS != 'parsers' }}
         continue-on-error: true
         timeout-minutes: 150
-        working-directory: rust
         run: |
-          ./fuzz.sh --no-build --fuzz --targets decoder --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
+          audiobatch-xtask fuzz --scope rust --no-build --fuzz --targets decoder --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
             --corpus "$RUNNER_TEMP/corpus/rust" --minimize
 
       - name: Summarize the decoder outcome
@@ -187,5 +184,5 @@ jobs:
           name: fuzz-findings
           path: |
             fuzz/artifacts
-            cpp/fuzz-artifacts
+            build/app-fuzz/fuzz-artifacts
           if-no-files-found: ignore

@@ -1,4 +1,4 @@
-# cargo-mutants configuration, read from the workspace root by rust/mutants.sh and the mutants workflow.
+# cargo-mutants configuration, read from the workspace root by `cargo xtask mutants` and the mutants workflow.
 # Mutation testing examines the pure logic that the tests can judge from values alone.
 # The GUI, the playback callbacks, the unsafe plugin hosting, log setup, the fuzz entry points,
 # benchmarks, and examples stay out, because their tests observe side effects that mutants cannot reach in a run.

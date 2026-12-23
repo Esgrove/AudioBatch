@@ -1,7 +1,7 @@
 //! Configures and builds the `CMake` projects.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::CommandSpec;
@@ -150,16 +150,7 @@ impl Workspace {
 
     /// Returns the command that runs registered tests, which fails when there are none.
     pub fn test_command(&self, session: &Session<'_>, options: &[&str]) -> CommandSpec {
-        CommandSpec::new("ctest", &session.project.root)
-            .args([
-                "--test-dir",
-                &slashed(&self.directory),
-                "--build-config",
-                &self.build_type,
-            ])
-            .args(["--parallel", &session.jobs.to_string()])
-            .args(options.iter().copied())
-            .args(["--output-on-failure", "--no-tests=error"])
+        tests(session, &self.directory, &self.build_type, options)
     }
 
     /// Opens the generated project in its IDE.
@@ -188,6 +179,28 @@ impl Workspace {
         let text = std::fs::read_to_string(self.directory.join("CMakeCache.txt")).unwrap_or_default();
         parse_cache(&text)
     }
+}
+
+/// Returns a command in `cpp/` that runs a preset of `cpp/CMakePresets.json`, with `cmake` to configure or `ctest`.
+/// The instrumented builds use presets, so that an IDE can open the same build directories.
+pub fn preset(session: &Session<'_>, program: &str, name: &str) -> CommandSpec {
+    CommandSpec::new(program, session.project.cpp_source()).args(["--preset", name])
+}
+
+/// Returns the command that builds a preset.
+pub fn preset_build(session: &Session<'_>, name: &str) -> CommandSpec {
+    CommandSpec::new("cmake", session.project.cpp_source())
+        .args(["--build", "--preset", name])
+        .args(["--parallel", &session.jobs.to_string()])
+}
+
+/// Returns the command that runs the registered tests of a build directory, which fails when there are none.
+pub fn tests(session: &Session<'_>, directory: &Path, build_type: &str, options: &[&str]) -> CommandSpec {
+    CommandSpec::new("ctest", &session.project.root)
+        .args(["--test-dir", &slashed(directory), "--build-config", build_type])
+        .args(["--parallel", &session.jobs.to_string()])
+        .args(options.iter().copied())
+        .args(["--output-on-failure", "--no-tests=error"])
 }
 
 /// Parses the `NAME:TYPE=value` lines of a `CMake` cache.

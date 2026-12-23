@@ -33,7 +33,7 @@ expect the parameters and the latency of ImageControl RS.
 MS Control RS builds its component from the same project, and only strict auval of the installed component checks it.
 Give the qualification and realtime hosts the parameter ids, bus layouts,
 and latencies of the selected `IMAGE_CONTROL_AU_PRODUCT`,
-and run them for both plugins in `cargo xtask test` and `rtsan.sh`.
+and run them for both plugins in `cargo xtask test` and `cargo xtask plugins-rust-rtsan-ms-control`.
 
 ## AUv3
 

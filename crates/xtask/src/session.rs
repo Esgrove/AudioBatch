@@ -1,11 +1,12 @@
 //! Runs the commands of one task, or only records them for a dry run or a test.
 
+use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 
 use anyhow::{Context as _, Result, ensure};
-use cli_tools_xtask::{CommandSpec, TaskContext};
+use cli_tools_xtask::{CommandSpec, TaskContext, run_capture};
 
 use crate::msvc;
 use crate::paths::{Platform, Project};
@@ -18,6 +19,15 @@ pub struct Session<'a> {
     pub jobs: usize,
     /// Where the commands go.
     sink: Sink<'a>,
+}
+
+/// The output of a command that goes to a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// Only the standard output, for a report that the command writes. Its messages stay visible.
+    Standard,
+    /// Everything, for a log.
+    All,
 }
 
 /// The destination of the commands.
@@ -108,6 +118,86 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Runs a command in the terminal and returns its exit status, for tools that report results through it.
+    /// The status is only known there, so a scheduled task sees 0 or 1.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command cannot start or a signal ends it.
+    pub fn status(&self, command: &CommandSpec) -> Result<i32> {
+        if !matches!(self.sink, Sink::Terminal) {
+            return Ok(i32::from(self.run(command).is_err()));
+        }
+        process(command)
+            .status()
+            .with_context(|| format!("Failed to start {}", command.program))?
+            .code()
+            .with_context(|| format!("A signal ended {}", command.program))
+    }
+
+    /// Runs a command with its output in a file and requires it to succeed.
+    /// Several of them can run at the same time without mixing their output.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be written, or the command cannot start or fails.
+    pub fn run_to_file(&self, command: &CommandSpec, path: &Path, output: Output) -> Result<()> {
+        if !self.executes() {
+            return self.run(command);
+        }
+        let file = create(path)?;
+        self.note(&format!("$ {} > {}", command.display_line(), path.display()))?;
+        let mut process = process(command);
+        if output == Output::All {
+            process.stderr(file.try_clone()?);
+        }
+        let status = process
+            .stdout(file)
+            .status()
+            .with_context(|| format!("Failed to start {}", command.program))?;
+        ensure!(status.success(), "{} failed with {status}", command.program);
+        Ok(())
+    }
+
+    /// Runs a command with its output and its messages in files, and returns its exit status.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a file cannot be written, the command cannot start, or a signal ends it.
+    pub fn run_to_files(&self, command: &CommandSpec, output: &Path, messages: &Path) -> Result<i32> {
+        if !self.executes() {
+            return self.run(command).map(|()| 0);
+        }
+        self.note(&format!("$ {} > {}", command.display_line(), output.display()))?;
+        process(command)
+            .stdout(create(output)?)
+            .stderr(create(messages)?)
+            .status()
+            .with_context(|| format!("Failed to start {}", command.program))?
+            .code()
+            .with_context(|| format!("A signal ended {}", command.program))
+    }
+
+    /// Returns the output of a short command that only looks something up.
+    /// A planned command shows the lookup in its place, because nothing runs then.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command cannot start or fails.
+    pub fn query(&self, command: &CommandSpec) -> Result<String> {
+        if !self.executes() {
+            return Ok(format!("$({})", command.display_line()));
+        }
+        let output = run_capture(command)?;
+        ensure!(
+            output.success,
+            "{} failed:\n{}",
+            command.display_line(),
+            output.stderr.trim_end()
+        );
+        Ok(output.stdout.trim().to_owned())
+    }
+
     /// Runs a command that needs the MSVC compiler environment on Windows.
     ///
     /// # Errors
@@ -177,8 +267,25 @@ impl<'a> Session<'a> {
     }
 }
 
+/// Creates a file and the directories above it.
+fn create(path: &Path) -> Result<File> {
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory)?;
+    }
+    File::create(path).with_context(|| format!("Failed to write {}", path.display()))
+}
+
 /// Runs a command with its output in the terminal and requires it to succeed.
 fn run_in_terminal(command: &CommandSpec) -> Result<()> {
+    let status = process(command)
+        .status()
+        .with_context(|| format!("Failed to start {}", command.program))?;
+    ensure!(status.success(), "{} failed with {status}", command.program);
+    Ok(())
+}
+
+/// Returns the process of a command, which still inherits the output of this one.
+fn process(command: &CommandSpec) -> Command {
     let mut process = Command::new(&command.program);
     process
         .args(&command.args)
@@ -187,9 +294,5 @@ fn run_in_terminal(command: &CommandSpec) -> Result<()> {
     for name in &command.env_remove {
         process.env_remove(name);
     }
-    let status = process
-        .status()
-        .with_context(|| format!("Failed to start {}", command.program))?;
-    ensure!(status.success(), "{} failed with {status}", command.program);
-    Ok(())
+    process
 }

@@ -264,7 +264,7 @@ Tests:
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
 - `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `app-macos-rtsan` preset,
-  holds the RealtimeSanitizer preview callback scenarios that `./sanitize.sh --realtime` runs.
+  holds the RealtimeSanitizer preview callback scenarios that `cargo xtask cpp-rtsan` runs.
 - `../fixtures/` at the repository root holds small committed audio files, shared with the Rust application:
   one second 1 kHz tones at -6.02 dBFS in WAV, AIFF, FLAC, and MP3, mono and stereo,
   at several sample rates and bit depths, plus a tagged FLAC file, digital silence, a short three channel AIFF,
@@ -297,7 +297,7 @@ Tests:
   one executable per file, with a committed seed corpus per harness in `tests/fuzz/corpus/`
   and a libFuzzer dictionary per harness in `tests/fuzz/dictionaries/`, both shared with the Rust targets.
   Only the `app-macos-fuzz` preset builds them, because they need the libFuzzer runtime of Homebrew LLVM,
-  and `./fuzz.sh` builds and runs them.
+  and `cargo xtask fuzz --scope cpp` builds and runs them.
 
 ## Dependencies
 
@@ -527,17 +527,17 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 - The `app-macos-release`, `app-windows-release`, `app-windows-vs-*`, and `app-windows-clang-*`
   presets select the other configurations.
   Each preset uses its own `build/app-*` directory.
-- To run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, run `./sanitize.sh`.
+- To run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, run `cargo xtask cpp-asan`.
   It configures the `app-macos-asan` preset in `build/app-asan`, builds `AudioBatchTests`, and runs `ctest -L unit`.
-  Sanitizer scripts run only unit suites, not the CLI or driven GUI integration tier.
-  `./sanitize.sh --thread` does the same under ThreadSanitizer with the `app-macos-tsan` preset in `build/app-tsan`.
-  On Windows, `./sanitize.sh` uses the MSVC AddressSanitizer with the `app-windows-asan` preset in `build/app-asan`.
-  `./sanitize.sh --clang` uses LLVM AddressSanitizer with the `app-windows-clang-asan` preset.
+  The sanitizer tasks run only unit suites, not the CLI or driven GUI integration tier.
+  `cargo xtask cpp-tsan` does the same under ThreadSanitizer with the `app-macos-tsan` preset in `build/app-tsan`.
+  On Windows, `cpp-asan` uses the MSVC AddressSanitizer with the `app-windows-asan` preset in `build/app-asan`.
+  `cargo xtask cpp-clang-asan` uses LLVM AddressSanitizer with the `app-windows-clang-asan` preset.
   All sanitizer presets use RelWithDebInfo for optimization with debug symbols.
   Sanitizer targets, including the test plugin and its JUCE modules, treat warnings as errors.
   The Windows LLVM preset uses the dynamic release CRT because LLVM AddressSanitizer rejects the Debug CRT.
   The `AUDIOBATCH_SANITIZE` CMake option takes a comma separated list such as `address,undefined`.
-- `./sanitize.sh --realtime` checks the hardware-free preview callbacks with Homebrew LLVM RealtimeSanitizer on macOS,
+- `cargo xtask cpp-rtsan` checks the hardware-free preview callbacks with Homebrew LLVM RealtimeSanitizer on macOS,
   using the `app-macos-rtsan` preset in `build/app-rtsan`.
   It builds `AudioBatchRealtimeTests` and runs each scenario in its own process through `../tests/realtime_sanitizer.py`.
   Detector controls and clean first-party callback cases must pass with no finding.
@@ -548,7 +548,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   Run it after changing preview callback code.
   Lint its sources with `cargo xtask lint-cpp-realtime`,
   because the ordinary compilation database omits them.
-- To measure code coverage on macOS, run `./coverage.sh`.
+- To measure code coverage on macOS, run `cargo xtask coverage --scope cpp`.
   It configures and builds the `app-macos-coverage` preset in `build/app-coverage`,
   which sets the `AUDIOBATCH_COVERAGE` CMake option for Clang source based coverage,
   builds the unit, GUI integration, and CLI targets, runs all CTest tiers,
@@ -558,14 +558,16 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 - Every build enables standard library hardening,
   `_LIBCPP_HARDENING_MODE` on macOS and `_MSVC_STL_HARDENING` on Windows,
   so out of range access through the standard containers traps instead of reading past the end.
-- To fuzz, run `./fuzz.sh`, which builds the `app-macos-fuzz` preset, replays the committed corpus,
+- To fuzz, run `cargo xtask fuzz --scope cpp`, which builds the `app-macos-fuzz` preset, replays the committed corpus,
   and fuzzes each harness for 60 seconds.
   `--build-only` only builds, `--no-build` reuses the built harnesses, `--replay` only replays the corpus,
   `--fuzz` only fuzzes, and `--seconds <count>` sets the fuzzing time per harness.
   `--jobs <count>` fuzzes in libFuzzer fork mode, `--corpus <directory>` keeps new inputs in a persistent corpus,
   and `--minimize` merges only the new inputs that add coverage into it.
+  The harnesses run at the same time when there are cores left.
   A failing harness does not stop the other, and the run exits nonzero with the failed harnesses.
-  New inputs go to `fuzz-scratch/` and crashing inputs to `fuzz-artifacts/`, and the committed corpus is never modified.
+  New inputs go to `build/app-fuzz/fuzz-corpus/` and crashing inputs to `build/app-fuzz/fuzz-artifacts/`,
+  and the committed corpus is never modified.
   An input that found a new crash belongs in its corpus once the bug is fixed.
   CI runs `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`,
   and uploads any crashing input as an artifact.
@@ -675,7 +677,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   using the `app-macos-fuzz` workspace, which it configures and builds when needed.
   CI runs it on macOS with the latest Homebrew LLVM, so the build must stay free of clang-tidy warnings.
 - The RealtimeSanitizer probes in `tests/RealtimeTests.cpp` exist only in the `build/app-rtsan` database.
-  Run `./sanitize.sh --realtime` first, then `cargo xtask lint-cpp-realtime`.
+  Run `cargo xtask cpp-rtsan lint-cpp-realtime`, which builds that workspace first.
 - If `clang-tidy` reports a check that is genuinely a poor fit for the project,
   disable it explicitly in `.clang-tidy` and add a short comment explaining why.
   Do not silence individual warnings with inline comments.

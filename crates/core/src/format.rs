@@ -1,7 +1,7 @@
 //! Display formatting of analysis values for the GUI and the CLI.
 //!
 //! Formats levels, audio properties, duration, decimal file size, folders, musical keys, and status.
-//! The CLI table uses the same text as the C++ CLI, so `scripts/parity.sh` can compare the two.
+//! The CLI table uses the same text as the C++ CLI, so `cargo xtask parity` can compare the two.
 
 use std::error::Error;
 use std::path::Path;

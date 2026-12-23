@@ -44,7 +44,7 @@ pub struct Product {
     /// The plugin on the command line.
     selection: PluginSelection,
     /// Cargo package.
-    package: &'static str,
+    pub package: &'static str,
     /// Name of the compiled library without its platform prefix and extension.
     library: &'static str,
     /// Name of the bundles and their executables.
@@ -128,6 +128,21 @@ impl BuildContext {
     /// Returns the `CMake` build directory of the Audio Unit on macOS.
     pub fn audio_unit_build(&self) -> Option<PathBuf> {
         (self.platform == Platform::MacOs).then(|| self.au_build())
+    }
+
+    /// Returns the command that configures the Audio Unit for this architecture and build type.
+    pub fn audio_unit_configuration(&self) -> CommandSpec {
+        CommandSpec::new("cmake", &self.workspace)
+            .args(["-S", &slashed(&self.au_source()), "-B", &slashed(&self.au_build())])
+            // Reuse the configured single-configuration generator instead of conflicting with a native test build.
+            .arg(format!("-DCMAKE_BUILD_TYPE={}", self.build_type.cmake_name()))
+            .arg(format!("-DCMAKE_OSX_ARCHITECTURES={}", self.architecture.cmake_name()))
+            .arg(format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={MINIMUM_MACOS_VERSION}"))
+            .arg(format!("-DIMAGE_CONTROL_AU_PRODUCT={}", self.product.audio_unit))
+            .arg(format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", self.static_library().display()))
+            .arg(format!("-DIMAGE_CONTROL_VERSION={}", self.version))
+            // Configure the isolated host without building or running it during packaging.
+            .arg("-DIMAGE_CONTROL_AU_BUILD_TESTS=ON")
     }
 
     /// Keeps all public format artifacts under the same Cargo target root.
@@ -306,19 +321,7 @@ fn build_commands(context: &BuildContext, formats: &[PluginFormat]) -> Vec<Comma
     if formats.contains(&PluginFormat::AudioUnit) {
         let directory = slashed(&context.au_build());
         let build_type = context.build_type.cmake_name();
-        commands.push(
-            CommandSpec::new("cmake", &context.workspace)
-                .args(["-S", &slashed(&context.au_source()), "-B", &directory])
-                // Reuse the configured single-configuration generator instead of conflicting with a native test build.
-                .arg(format!("-DCMAKE_BUILD_TYPE={build_type}"))
-                .arg(format!("-DCMAKE_OSX_ARCHITECTURES={}", context.architecture.cmake_name()))
-                .arg(format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={MINIMUM_MACOS_VERSION}"))
-                .arg(format!("-DIMAGE_CONTROL_AU_PRODUCT={}", context.product.audio_unit))
-                .arg(format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", context.static_library().display()))
-                .arg(format!("-DIMAGE_CONTROL_VERSION={}", context.version))
-                // Configure the isolated host without building or running it during packaging.
-                .arg("-DIMAGE_CONTROL_AU_BUILD_TESTS=ON"),
-        );
+        commands.push(context.audio_unit_configuration());
         commands.push(
             CommandSpec::new("cmake", &context.workspace)
                 .args(["--build", &directory, "--config", build_type, "--target", AU_TARGET]),

@@ -427,19 +427,17 @@ and registers it with Launch Services and PlugInKit.
 Both change the installed plugins and the Audio Unit registry,
 so run them only when the user asks for an installation or installed-format validation.
 
-The sanitizer and coverage scripts are macOS only, and each uses its own build directory.
+The sanitizer, fuzzing, and coverage tasks are macOS only, and each uses its own build directory.
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols and frame pointers.
 Sanitizer builds treat warnings in owned targets, including their JUCE modules, as errors.
 Fetched dependencies keep their own warning policies.
 `CMakePresets.json` owns the sanitizer configure, build, and test settings.
-`sanitize.sh` selects the matching preset and discovers Homebrew LLVM for RTSan and libFuzzer.
-Direct `plugins-macos-rtsan`
-or `plugins-macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `brew --prefix llvm`:
+Each task of `cargo xtask` selects its preset. RTSan and libFuzzer need Homebrew LLVM:
 
-- `./sanitize.sh` runs the unit tests of both plugins under AddressSanitizer
+- `cargo xtask plugins-asan` runs the unit tests of both plugins under AddressSanitizer
   and UndefinedBehaviorSanitizer in `build/plugins-asan/`.
-- `./sanitize.sh --thread` runs them under ThreadSanitizer in `build/plugins-tsan/`.
-- `./sanitize.sh --realtime` checks the callbacks with Homebrew LLVM RealtimeSanitizer in `build/plugins-rtsan/`.
+- `cargo xtask plugins-tsan` runs them under ThreadSanitizer in `build/plugins-tsan/`.
+- `cargo xtask plugins-rtsan` checks the callbacks with Homebrew LLVM RealtimeSanitizer in `build/plugins-rtsan/`.
   It builds `ImageControlRealtimeTests`
   and runs one CTest case per callback scenario through `../tests/realtime_sanitizer.py`.
   It checks detector controls, clean direct-processing cases,
@@ -449,7 +447,7 @@ or `plugins-macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `
   and with the scope tap into a drained and a full queue, in both phase modes.
   Diagnostics are kept under `build/plugins-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines.
-- `./sanitize.sh --fuzz` builds `SoundStateFuzzer`, `MSControlStateFuzzer`,
+- `cargo xtask fuzz --scope plugins-cpp` builds `SoundStateFuzzer`, `MSControlStateFuzzer`,
   and `ThemePreferenceFuzzer` with Homebrew LLVM, ASan, and UBSan in `build/plugins-fuzz/`.
   It replays `image-control/tests/fuzz/corpus/SoundStateFuzzer/`,
   `ms-control/tests/fuzz/corpus/MSControlStateFuzzer/`,
@@ -458,8 +456,9 @@ or `plugins-macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PREFIX` set to `
   New inputs go to `build/plugins-fuzz/fuzz-corpus/` and crashing inputs to `build/plugins-fuzz/fuzz-artifacts/`,
   so the committed corpus never changes.
   Add a seed there when a state or preference format changes, and keep each harness in step with the code it fuzzes.
-- `./coverage.sh --lcov` measures source coverage of `image-control/src/`, `ms-control/src/`, and `plugin-shared/`
-  across both test executables, and `--open` opens the HTML report.
+- `cargo xtask coverage --scope plugins-cpp --lcov` measures source coverage of
+  `image-control/src/`, `ms-control/src/`, and `plugin-shared/` across both test executables,
+  and `--open` opens the HTML report.
   The reports are in `build/plugins-coverage/coverage/`.
 
 Run the sanitizers after changing ownership, threading, buffer handling, or callback code.
@@ -552,7 +551,7 @@ It requires both installed formats, so it is not a routine check.
 - Lint configures a Debug build with the tests enabled to get its compilation database,
   and generates the required headers.
   It lints the `RealtimeTests.cpp` files only when the RealtimeSanitizer workspace exists,
-  so run `./sanitize.sh --realtime` first on macOS to include them.
+  so run `cargo xtask plugins-rtsan` first on macOS to include them.
 - If a clang-tidy check is genuinely a poor fit, disable it in the shared `.clang-tidy` with a comment explaining why,
   since the C++ application uses the same configuration.
   Do not silence individual warnings with inline comments.

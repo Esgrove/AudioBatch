@@ -8,12 +8,16 @@ use clap::{Args, Parser, Subcommand};
 use cli_tools_xtask::find_task_file;
 
 use crate::bundle::{self, BuildContext, FormatSelection};
+use crate::coverage::{self, CoverageArguments};
+use crate::fuzz::{self, FuzzArguments};
+use crate::mutants::{self, MutantsArguments};
 use crate::options::{
     BuildOptions, BuildType, FileSelection, LintOptions, Options, PluginSelection, Scope, TestOptions,
 };
+use crate::parity::{self, ParityArguments};
 use crate::paths::{Generator, Project, XTASK_CRATE, slashed};
 use crate::session::Session;
-use crate::{digest, jobs_per_task, runner};
+use crate::{cores, digest, jobs_per_task, runner};
 
 /// Leaves everything that is not a direct subcommand to the task runner, including its own help.
 #[derive(Debug, Parser)]
@@ -187,6 +191,14 @@ pub enum Command {
     Format(FormatArguments),
     /// Lint the Rust, C++, shell, and Python sources and the workflows, without fixing anything by default
     Lint(LintArguments),
+    /// Build the fuzz targets of a project, replay their corpora, and fuzz them for a bounded time, on macOS
+    Fuzz(FuzzArguments),
+    /// Measure the test coverage of a project
+    Coverage(CoverageArguments),
+    /// Change the Rust logic and expect a test to notice, which shows what the tests miss
+    Mutants(MutantsArguments),
+    /// Compare the results of the C++ and Rust CLIs for the same files
+    Parity(ParityArguments),
     /// Succeed only when this binary was built from the sources of this checkout
     IsCurrent,
 }
@@ -314,6 +326,13 @@ impl Command {
             Self::Build(arguments) => arguments.run(),
             Self::Test(arguments) => arguments.run(),
             Self::Bundle(arguments) => arguments.run(),
+            Self::Fuzz(arguments) => in_terminal(|session| fuzz::run(session, &arguments)),
+            Self::Coverage(arguments) => in_terminal(|session| coverage::run(session, &arguments)),
+            Self::Mutants(arguments) => {
+                let project = repository()?;
+                mutants::run(&Session::terminal(&project, cores()), &arguments)
+            }
+            Self::Parity(arguments) => in_terminal(|session| parity::run(session, &arguments)),
             Self::IsCurrent => {
                 let current = digest::sources(&repository()?.root.join(XTASK_CRATE))?;
                 Ok(ExitCode::from(u8::from(current != env!("XTASK_SOURCE_DIGEST"))))
@@ -351,6 +370,12 @@ pub fn is_general_help(error: &clap::Error) -> bool {
             .to_string()
             .lines()
             .any(|line| line.starts_with(concat!("Usage: ", env!("CARGO_BIN_NAME"), " [")))
+}
+
+/// Runs a subcommand that is not a task, with every core and its output in the terminal.
+fn in_terminal(run: impl FnOnce(&Session<'_>) -> Result<()>) -> Result<ExitCode> {
+    run(&Session::terminal(&repository()?, cores()))?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Finds the repository of the current directory.

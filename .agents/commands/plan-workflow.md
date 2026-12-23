@@ -68,7 +68,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
   plan a fuzz target or harness for it, or extend an existing one, with seeds in its committed corpus.
   Keep the shared input layouts of the C++ harnesses and the Rust targets in step.
 - When the task changes logic that `.cargo/mutants.toml` examines,
-  plan `rust/mutants.sh --in-diff <base>` and tests for the mutants it reports as missed.
+  plan `cargo xtask mutants --in-diff <base>` and tests for the mutants it reports as missed.
 
 ## Per-task lightweight verification
 

@@ -36,7 +36,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: cpp
 
 jobs:
   build:
@@ -65,8 +64,8 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          mkdir -p ../build/app-rtsan/realtime-artifacts
-          brew install llvm ninja ccache 2>&1 | tee ../build/app-rtsan/realtime-artifacts/dependencies.log
+          mkdir -p build/app-rtsan/realtime-artifacts
+          brew install llvm ninja ccache 2>&1 | tee build/app-rtsan/realtime-artifacts/dependencies.log
 
       - name: Install ccache
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.checkout.outcome == 'success' }}
@@ -172,7 +171,7 @@ jobs:
       - name: Unit, GUI, and CLI subprocess coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        run: ./coverage.sh --lcov
+        run: audiobatch-xtask coverage --scope cpp --lcov
 
       - name: Upload coverage and integration diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -196,12 +195,12 @@ jobs:
       - name: Release ordinary and coverage build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../build/app-debug ../build/app-release ../build/app-coverage
+        run: rm -rf build/app-debug build/app-release build/app-coverage
 
       - name: Build and run macOS unit tests with ASan and UBSan
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        run: ./sanitize.sh
+        run: audiobatch-xtask cpp-asan
 
       - name: Upload address sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -215,13 +214,13 @@ jobs:
       - name: Release address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../build/app-asan
+        run: rm -rf build/app-asan
 
       # ThreadSanitizer uses its own workspace because it cannot be combined with AddressSanitizer.
       - name: Build and run macOS unit tests with TSan
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        run: ./sanitize.sh --thread
+        run: audiobatch-xtask cpp-tsan
 
       - name: Upload thread sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -235,30 +234,30 @@ jobs:
       - name: Release thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../build/app-tsan
+        run: rm -rf build/app-tsan
 
       - name: Release ordinary Windows build storage after caching
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 5
-        run: rm -rf ../build/app-debug ../build/app-release
+        run: rm -rf build/app-debug build/app-release
 
       - name: Build and run Windows unit tests with MSVC ASan
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 30
-        run: ./sanitize.sh
+        run: audiobatch-xtask cpp-asan
 
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 2
         run: |
-          mkdir -p ../build/app-rtsan/realtime-artifacts
+          mkdir -p build/app-rtsan/realtime-artifacts
           {
             uname -sm
             "$(brew --prefix llvm)/bin/clang++" --version
             cmake --version
             ninja --version
             uv --version
-          } 2>&1 | tee ../build/app-rtsan/realtime-artifacts/toolchain.log
+          } 2>&1 | tee build/app-rtsan/realtime-artifacts/toolchain.log
 
       # The isolated executable links RTSan at startup and never opens a physical audio device.
       # Expected baseline findings remain BLOCKED in result.json, not clean callback passes.
@@ -266,7 +265,7 @@ jobs:
         id: realtime
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 35
-        run: ./sanitize.sh --realtime 2>&1 | tee ../build/app-rtsan/realtime-artifacts/run.log
+        run: audiobatch-xtask cpp-rtsan 2>&1 | tee build/app-rtsan/realtime-artifacts/run.log
 
       - name: Upload realtime sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' && (steps.native-dependencies.outcome != 'skipped' || steps.realtime.outcome != 'skipped') }}
@@ -283,13 +282,13 @@ jobs:
       - name: Release realtime sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../build/app-rtsan
+        run: rm -rf build/app-rtsan
 
       # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
       - name: Build fuzz harnesses
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
-        run: ./fuzz.sh --build-only
+        run: audiobatch-xtask fuzz --scope cpp --build-only
 
       # The harnesses exist only in the macos-fuzz compile database.
       - name: Run clang-tidy on the fuzz harnesses
@@ -300,13 +299,13 @@ jobs:
       - name: Replay committed fuzz corpus
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: ./fuzz.sh --no-build --replay
+        run: audiobatch-xtask fuzz --scope cpp --no-build --replay
 
       # New inputs go to a scratch corpus, so the committed corpus remains unchanged.
       - name: Fuzz each harness for 60 seconds
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: ./fuzz.sh --no-build --fuzz --seconds 60
+        run: audiobatch-xtask fuzz --scope cpp --no-build --fuzz --seconds 60
 
       - name: Upload crashing inputs
         if: ${{ !cancelled() && runner.os == 'macOS' && failure() }}
@@ -314,5 +313,5 @@ jobs:
         timeout-minutes: 5
         with:
           name: fuzz-artifacts
-          path: cpp/fuzz-artifacts
+          path: build/app-fuzz/fuzz-artifacts
           if-no-files-found: ignore

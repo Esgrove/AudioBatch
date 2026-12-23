@@ -260,17 +260,17 @@ Develop on either macOS or Windows, and require only the checks that the current
   from a fifth of a second to 30 seconds long, with a wide range of tags and edge cases.
   The audio is stored with Git LFS, so run `git lfs install` once per clone.
   `uv run fixtures/normalization/generate.py` regenerates it with ffmpeg and mutagen.
-  `rust/scripts/parity.sh` and the parity workflow read it, and the Rust golden tests do when the LFS files are present.
+  `cargo xtask parity` and the parity workflow read it, and the Rust golden tests do when the LFS files are present.
 - `fixtures/benchmark/generate.py` generates the long audio inputs for the Rust Criterion benchmarks.
   Its `output/` directory is ignored by git, and the benchmarks skip files that are absent.
   Run it through uv before measuring decoding or file analysis throughput.
-- `cpp/audiobatch/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cpp/fuzz.sh`.
+- `cpp/audiobatch/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cargo xtask fuzz --scope cpp`.
   The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `fuzz/` share their input layouts,
   `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
-  and `rust/fuzz.sh` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
+  and `cargo xtask fuzz --scope rust` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
   Change a harness input layout in both projects together.
   The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
-  `rust/miri.sh` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
+  `cargo xtask rust-miri` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
   playback callback admission, and cache blob readers under Miri.
 - `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and the plugins,
   and the commit message conventions in `commit-messages.md`.
@@ -280,7 +280,8 @@ Develop on either macOS or Windows, and require only the checks that the current
   OpenCode has no rules directory, so `opencode.json` loads `.agents/rules/*.md` through its `instructions` globs.
   Edit the canonical files in `.agents/rules/` only.
 - RealtimeSanitizer checks the audio callbacks of all three C++ and Rust projects on macOS with Homebrew LLVM:
-  `cpp/sanitize.sh --realtime`, `rust/rtsan.sh`, and `plugins/sanitize.sh --realtime`.
+  the `cpp-rtsan`, `rust-rtsan`, and `plugins-rtsan` tasks of `cargo xtask`,
+  with one `plugins-rust-rtsan-*` task per format of the Rust plugins.
   `tests/realtime_sanitizer.py` is their shared bounded runner, which runs each scenario in its own process.
   It separates detector controls and clean callback cases from verified `BLOCKED` audits of known dependency findings.
   A `BLOCKED` audit is not a clean result, and these checks detect exercised unsafe calls, not audio deadlines.
@@ -347,10 +348,10 @@ Develop on either macOS or Windows, and require only the checks that the current
   `cpp.yml` builds and tests Debug and Release on macOS and Windows,
   and runs coverage, clang-tidy, the sanitizers, RealtimeSanitizer, and fuzzing.
   `rust.yml` checks out only the JUCE submodule, to build the test plugin.
-  Its macOS suite runs `rust/miri.sh`, `rust/fuzz.sh`, and `rust/rtsan.sh` with nightly Rust,
+  Its macOS suite runs Miri, fuzzing, and RealtimeSanitizer with nightly Rust,
   alongside stable-toolchain tests and coverage.
-  The realtime steps require clean first-party callbacks with `--skip-native`,
-  then verify known blockers with `--diagnostic`.
+  The realtime steps require clean first-party callbacks with `rust-rtsan`,
+  then verify known blockers with `rust-rtsan-diagnostic`.
   Explicitly non-blocking decoder mutation steps retain their outcomes, summaries, and diagnostic artifacts.
   Its path filters also include the C++ fuzz corpus that the Rust fuzz job replays.
   Its Windows suite downloads the LFS fixtures and requires the full normalization corpus.

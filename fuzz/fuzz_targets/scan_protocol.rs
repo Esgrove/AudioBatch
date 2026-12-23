@@ -2,7 +2,7 @@
 //!
 //! The worker loads untrusted plugins, which can print anything to the stdout that carries its replies.
 //! Each input line is read as a reply line and as a request.
-//! Decoding never panics, allocations stay within the fuzz.sh limits, and accepted messages round-trip.
+//! Decoding never panics, allocations stay within the limits of `cargo xtask fuzz`, and accepted messages round-trip.
 
 #![no_main]
 

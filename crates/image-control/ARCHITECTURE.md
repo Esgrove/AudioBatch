@@ -405,7 +405,7 @@ It selects its scenarios by the loaded plugins, so it also compares MS Control a
 `--baseline` compares a build with an earlier one, and `--self` with itself. Both must be bit-identical.
 Absolute limits are `1e-5` FS peak residual and `1e-6` FS RMS, while exact neutral and null contracts stay exact.
 Recover compares the shared 0–200% domain, including the 200% endpoint and automation ramps.
-An opt-in Rust integration tier and `parity.sh` require complete counterpart selection
+An opt-in Rust integration tier and `cargo xtask cross-plugins-parity` require complete counterpart selection
 and preserve per-case JSON reports.
 Criterion and hyperfine benchmarks are available for local measurement only.
 They measure preallocated DSP, packaged processing, and GPU work separately from functional validation.
@@ -419,12 +419,12 @@ and `--plugin` limits the build and `install.sh` to one.
 `cargo xtask miri-plugins-rust` covers the parameter and controller contracts,
 the admission, state, and adapter contracts of the shared framework crate,
 and one bounded DSP case, not full native FIR or GPU execution.
-`./rtsan.sh` separates positive detector controls from required-clean packaged callbacks,
+The `plugins-rust-rtsan-*` tasks separate positive detector controls from required-clean packaged callbacks,
 including cold automation, reset, concurrent state restore, and two-editor lifecycle with live monitoring.
 On macOS, the lifecycle case also clicks the Pre and Post header buttons through AppKit,
 except under `CI`, where the desktop session makes fixed-position synthetic clicks unreliable.
-`./rtsan.sh --plugin ms-control` checks the marked [callback tests](../ms-control/tests/realtime.rs) of MS Control RS
-instead, which run in process.
+`cargo xtask plugins-rust-rtsan-ms-control` checks the marked callbacks of MS Control RS instead,
+whose [callback tests](../ms-control/tests/realtime.rs) run in process.
 The license audit checks the resolved dependency graph of both plugins with cargo-deny.
 Build-tree pluginval and clap-validator checks validate the exact packaged VST3 and CLAP.
 Windows package and parity checks do not establish broad native GUI or playback qualification.
@@ -448,7 +448,7 @@ The `fuzzing` feature exports the shared [fuzz contracts](../plugin-framework/AR
 [`fuzz_contracts.rs`](tests/fuzz_contracts.rs) runs them on every platform
 over the committed documents of each version in [`tests/documents`](tests/documents),
 the malformed seeds of the fuzz corpus, and mutations of both.
-The `image_control_documents` target of [`rust/fuzz.sh`](../../rust/fuzz.sh) fuzzes the same contracts with libFuzzer.
+The `image_control_documents` target of `cargo xtask fuzz --scope rust` fuzzes the same contracts with libFuzzer.
 
 ### Editor pictures
 
@@ -504,5 +504,6 @@ checks the pinned SDK paths that these overrides rely on.
 and checks metadata, neutral output,
 state before initialization, rejected states, offline determinism, contention, slice limits, scheduled bursts,
 and editor lifetime.
-`./rtsan.sh --format au` requires clean cold automation, reset, state interaction, and scheduled-burst callbacks.
+`cargo xtask plugins-rust-rtsan-au` requires clean cold automation, reset, state interaction,
+and scheduled-burst callbacks.
 None of these establishes audio deadline guarantees or complete AU host qualification.

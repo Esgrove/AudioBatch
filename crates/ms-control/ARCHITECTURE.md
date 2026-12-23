@@ -128,7 +128,7 @@ The history needs no particles, so a plot that shows it alone has no particle pa
 - [`tests/realtime.rs`](tests/realtime.rs) counts the heap calls inside the audio callback in every layout
   and phase mode, through every transition, and with a drained and a full scope queue.
   A build with `--cfg audiobatch_rtsan` marks the same callbacks for RealtimeSanitizer,
-  which [`rtsan.sh --plugin ms-control`](../../plugins/image-control-rs/rtsan.sh) runs after an allocation control.
+  which `cargo xtask plugins-rust-rtsan-ms-control` runs after an allocation control.
 - The tests beside the editor drive its messages with a recording host and without a window or a GPU.
   The ignored test in [`snapshots.rs`](src/editor/snapshots.rs) writes pictures of the editor for looking at them.
 - [`tests/fuzz_contracts.rs`](tests/fuzz_contracts.rs)

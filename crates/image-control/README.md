@@ -109,10 +109,10 @@ cargo xtask format --check --scope plugins
 cargo xtask lint --scope plugins-rust
 cargo xtask miri-plugins-rust
 cargo xtask deny-plugins-rust
-./rtsan.sh
-./rtsan.sh --format clap
-./rtsan.sh --format au
-./rtsan.sh --plugin ms-control
+cargo xtask plugins-rust-rtsan-vst3
+cargo xtask plugins-rust-rtsan-clap
+cargo xtask plugins-rust-rtsan-au
+cargo xtask plugins-rust-rtsan-ms-control
 ```
 
 The default artifacts are `target/bundled/ImageControl RS.vst3`, `ImageControl RS.clap`,
@@ -125,7 +125,7 @@ Explicit external target roots are allowed, with canonical path checks rejecting
 Debug packages go to `bundled-debug` instead of `bundled`.
 Every script provides `-h` and `--help`.
 
-The packaged realtime checks require macOS, nightly Rust, uv, jq,
+The packaged realtime checks require macOS, nightly Rust, uv,
 and a Homebrew LLVM runtime with the same LLVM major.minor version as the nightly compiler.
 They verify allocation and mutex detector controls separately from required-clean callback cases.
 Passing these exercised scenarios does not establish audio deadlines or arbitrary host compatibility.
@@ -137,17 +137,11 @@ gain, pan, mono, latency, and tail expectations.
 It uses plain-unit parameter mappings, not shared normalized IDs or project-state migration.
 Peak residual must stay below `1e-5` full scale and RMS residual below `1e-6`, with exact neutral checks retained.
 Parity runs on the build-tree packages and does not install either plugin.
-The same host compares MS Control and MS Control RS with `--plugin ms-control`.
+The same host compares MS Control and MS Control RS.
 
 ```shell
-# Build C++ once, then its independent packaged-plugin comparison host.
-cargo xtask build --scope plugins-cpp
-cmake --build ../../build/plugins-release --config Release --target ImageControlParity
-cargo xtask build --scope plugins-rust
-./parity.sh --cpp "$PWD/../../build/plugins-release/image-control/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
-    --executable "$PWD/../../build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
-./parity.sh --plugin ms-control --cpp "$PWD/../../build/plugins-release/image-control/MSControl_artefacts/Release/VST3/MS Control.vst3" \
-    --executable "$PWD/../../build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
+# Build both implementations and their comparison host in Release, then compare them.
+cargo xtask cross-plugins-parity
 
 # Optional local DSP benchmark.
 cargo bench -p image-control-dsp --bench dsp -- --quick
@@ -159,8 +153,8 @@ cargo bench -p image-control-plugin-rs --features render-benchmark --bench spect
 ./benchmark.sh --case recover --frames 960000 --runs 5 --warmup 1
 ```
 
-Use the `.exe` parity host on Windows.
-The saved state and preset formats have fuzz targets in [`rust/fuzz.sh`](../../rust/fuzz.sh),
+The reports go to `target/image-control-parity/`.
+The saved state and preset formats have fuzz targets in `cargo xtask fuzz --scope rust`,
 and ordinary tests run the same contracts on every platform.
 The benchmarks are local measurement tools, not correctness checks.
 Use Release builds and a matched baseline, and treat DSP, GPU completion, and complete-process timings separately.

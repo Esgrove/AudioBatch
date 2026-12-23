@@ -547,7 +547,7 @@ unless `AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES=1` requires the complete corpu
 Cross-language cache checks need `AUDIOBATCH_CPP_TESTS` to name the built C++ test executable, otherwise they skip.
 See [Testing](AGENTS.md#testing) for the prerequisite and coverage details.
 
-`rust/scripts/parity.sh` runs both CLIs on the same files,
+`cargo xtask parity` runs both CLIs on the same files,
 compares their JSON measurements, and reports their wall times.
 Build a C++ release CLI first, then pass `--release` for meaningful timing comparisons.
 With `--normalize`, each CLI works on its own temporary copies and permanently deletes replaced copies with `--delete`.
@@ -562,9 +562,9 @@ with every supported format, sample rate, and bit depth, a wide range of tags, a
 It is stored with Git LFS, so run `git lfs install` and `git lfs pull` first.
 
 ```shell
-./rust/scripts/parity.sh --release fixtures
-./rust/scripts/parity.sh --release --normalize fixtures/normalization
-./rust/scripts/parity.sh --release --normalize --lufs -14 fixtures/normalization
+cargo xtask parity --release fixtures
+cargo xtask parity --release --recurse --normalize fixtures/normalization
+cargo xtask parity --release --recurse --normalize --lufs -14 fixtures/normalization
 ```
 
 For repeated timing comparisons with isolated inputs, warmups, and JSON and Markdown exports:
@@ -600,24 +600,24 @@ and `cargo run -p audiobatch-core --example read_tags -- <files...>` prints tags
 
 Code coverage is generated using [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)
 with [cargo-nextest](https://nexte.st/).
-`coverage.sh` runs the tests of the whole workspace with coverage and prints a per-file summary.
+`cargo xtask coverage --scope rust` runs the tests of the whole workspace with coverage and prints a per-file summary.
 It also builds and runs the executable CLI contracts with the same instrumentation.
 
 ```shell
 # Print the coverage summary
-./rust/coverage.sh
+cargo xtask coverage --scope rust
 
 # Also write the HTML report and open it in the browser
-./rust/coverage.sh --open
+cargo xtask coverage --scope rust --open
 
 # Also write an LCOV report for editors and coverage services
-./rust/coverage.sh --lcov
+cargo xtask coverage --scope rust --lcov
 
 # Remove the previous coverage data first
-./rust/coverage.sh --clean
+cargo xtask coverage --scope rust --clean
 
 # Write LCOV, HTML, and the summary again without rebuilding or running tests
-./rust/coverage.sh --report-only
+cargo xtask coverage --scope rust --report-only
 ```
 
 The HTML report is generated in `target/llvm-cov/html/` and the LCOV report in `target/llvm-cov/lcov.info`.
@@ -637,34 +637,35 @@ and upload the HTML and LCOV reports as the `rust-coverage` artifact.
 ## Miri
 
 [Miri](https://github.com/rust-lang/miri) interprets tests and reports undefined behaviour in unsafe code.
-`miri.sh` runs it with Stacked Borrows on shared host lifecycle, VST3 and in-process CLAP hosting,
+`cargo xtask rust-miri` runs it with Stacked Borrows on shared host lifecycle, VST3 and in-process CLAP hosting,
 both dev test plugins, callback admission and retirement, and cache blob readers.
 Native plugin loading and editor windows need separate native validation.
 It does not exercise the native Core Audio AAC bridge, which needs native validation.
 
 ```shell
 # Install the nightly toolchain with Miri, then run the tests under it
-./rust/miri.sh --install
-./rust/miri.sh
+rustup toolchain install nightly --component miri,rust-src
+cargo xtask rust-miri
 ```
 
 Tests that need native bundles, the file system, SQLite, or audio devices, or that take minutes under Miri,
 are marked with `#[cfg_attr(miri, ignore = "...")]`.
 The tests that start the process-lifetime test UI thread run with `-Zmiri-ignore-leaks`,
 which keeps the pointer and aliasing checks.
-The Miri step in CI runs the same script on the shared macOS verification runner.
+The Miri step in CI runs the same task on the shared macOS verification runner.
 
 ## RealtimeSanitizer
 
-`./rust/rtsan.sh` checks hardware-free playback
+`cargo xtask rust-rtsan` checks hardware-free playback
 and preview processing on macOS with nightly Rust and matching Homebrew LLVM.
 It uses native compiler annotations, a startup-linked runtime,
 and isolated `target/rtsan/` build and diagnostic storage.
 The ordinary stable toolchain and Windows builds do not enable this instrumentation.
-`./rust/rtsan.sh --skip-native` requires clean first-party audio data callbacks,
+It requires clean first-party audio data callbacks,
 including admission and guard destruction.
 It includes deterministic in-process CLAP cold automation, reset, and retirement, not arbitrary CLAP plugin validation.
-Use `./rust/rtsan.sh --diagnostic` to verify native-plugin and owned stream-error disposal blockers alongside clean cases.
+Use `cargo xtask rust-rtsan-diagnostic` to verify native-plugin
+and owned stream-error disposal blockers alongside clean cases.
 Native callback captures are pinned until backend disposal, and renderer resources retire on the owning thread.
 A `BLOCKED` result is not a clean real-time callback.
 Unexpected findings, missing bundles, and detector failures fail the run.
@@ -699,7 +700,7 @@ The library crates expose the private readers that some targets need in a hidden
 which only the `fuzzing` feature of the fuzz crate builds.
 The seeds of each target are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
 or in `cpp/audiobatch/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
-`fuzz.sh` takes the options of `cpp/fuzz.sh` plus `--targets all|parsers|decoder`,
+`cargo xtask fuzz --scope rust` takes the options of `--scope cpp` plus `--targets all|parsers|decoder`,
 where `parsers` is every target except `decode_audio`.
 New inputs go to `fuzz/scratch/` and crashing inputs to `fuzz/artifacts/`, so the committed corpus never changes.
 Every run uses a five-second timeout, a 128 MiB single-allocation limit, and a 512 MiB RSS limit,
@@ -708,14 +709,14 @@ and a reduced ASan quarantine keeps the sanitizer's own memory under that limit.
 
 ```shell
 # Build the targets, replay the corpus, and fuzz each target for 60 seconds
-./rust/fuzz.sh
+cargo xtask fuzz --scope rust
 
 # Only replay the corpus, or fuzz only the targets other than the decoder
-./rust/fuzz.sh --replay
-./rust/fuzz.sh --fuzz --targets parsers --seconds 300
+cargo xtask fuzz --scope rust --replay
+cargo xtask fuzz --scope rust --fuzz --targets parsers --seconds 300
 
 # Fuzz with four jobs per target into a persistent corpus, merging only the inputs that add coverage
-./rust/fuzz.sh --fuzz --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
+cargo xtask fuzz --scope rust --fuzz --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 ```
 
 Add an input that found a bug to the corpus of its target, so the replay keeps checking it.
@@ -739,7 +740,7 @@ Preview decoding calls the decoder directly, so a file that makes it panic ends 
 
 ## Mutation Testing
 
-`mutants.sh` runs [cargo-mutants](https://mutants.rs) over the pure logic that `../.cargo/mutants.toml` selects:
+`cargo xtask mutants` runs [cargo-mutants](https://mutants.rs) over the pure logic that `../.cargo/mutants.toml` selects:
 the core formatting, sorting, normalization gain, overload, waveform, spectrogram,
 and loudness gating code.
 A mutant that the tests miss is a missing test, unless it cannot change any result.
@@ -747,15 +748,15 @@ Such equivalent mutants are excluded in the configuration with the reason beside
 
 ```shell
 # List the selected mutants, or only those in code changed since main
-./rust/mutants.sh --list
-./rust/mutants.sh --list --in-diff main
+cargo xtask mutants --list
+cargo xtask mutants --list --in-diff main
 
 # Test the mutants of one package with four copies of the repository
-./rust/mutants.sh --package audiobatch-core --jobs 4
+cargo xtask mutants --package audiobatch-core --jobs 4
 ```
 
 Each property test runs 16 cases per mutant unless `--proptest-cases` says otherwise.
-The results go to `target/mutants/mutants.out/`, and the script exits 2 for missed and 3 for timed-out mutants.
+The results go to `target/mutants/mutants.out/`, and the command exits 2 for missed and 3 for timed-out mutants.
 The weekly `mutants.yml` workflow runs every mutant in four shards and uploads what was missed.
 
 

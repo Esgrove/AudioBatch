@@ -86,10 +86,9 @@ jobs:
         id: native_tools
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        working-directory: plugins
         run: |
-          mkdir -p ../build/plugins-rtsan/realtime-artifacts
-          brew install llvm ninja ccache jq ripgrep 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/dependencies.log
+          mkdir -p build/plugins-rtsan/realtime-artifacts
+          brew install llvm ninja ccache jq ripgrep 2>&1 | tee build/plugins-rtsan/realtime-artifacts/dependencies.log
 
       - name: Install ccache
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.checkout.outcome == 'success' }}
@@ -150,7 +149,6 @@ jobs:
       - name: Select shared pinned pluginval path
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: plugins
         run: |
           repository="$(git rev-parse --show-toplevel)"
           validator_directory="$repository/.deps/pluginval-build/pluginval_artefacts/Release"
@@ -177,7 +175,6 @@ jobs:
         id: cpp_debug
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 35
-        working-directory: plugins
         run: audiobatch-xtask test-plugins-debug
 
       # The console tools never run measurements in CI.
@@ -186,14 +183,13 @@ jobs:
         id: cpp_tools
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: plugins
         run: |
-          source ../common.sh
+          source common.sh
           load_msvc_environment
           tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
-          cmake --build ../build/plugins-debug --config Debug --target "${tools[@]}"
+          cmake --build build/plugins-debug --config Debug --target "${tools[@]}"
           for tool in "${tools[@]}"; do
-            executable=$(find ../build/plugins-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
+            executable=$(find build/plugins-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
             if [ -z "$executable" ]; then
               echo "::error::$tool was not built"
               exit 1
@@ -207,22 +203,20 @@ jobs:
         id: cpp_debug_validation
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: plugins
         run: |
-          source ../common.sh
+          source common.sh
           load_msvc_environment
-          cmake -S ../cpp -B ../build/plugins-debug -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build ../build/plugins-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
+          cmake -S cpp -B build/plugins-debug -DAUDIOBATCH_PLUGINVAL=ON
+          cmake --build build/plugins-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
 
       # The installer preserves the completed AU signature and requires registered, strict auval validation.
       - name: Install and validate C++ Debug Audio Units
         id: cpp_debug_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          ./install.sh --reuse --validate --debug
+          plugins/install.sh --reuse --validate --debug
 
       - name: Upload C++ Debug plugin
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
@@ -259,19 +253,17 @@ jobs:
         id: cpp_release
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins
         run: audiobatch-xtask test-plugins-release
 
       - name: Validate C++ Release VST3s and build shared parity host
         id: cpp_release_validation
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: plugins
         run: |
-          source ../common.sh
+          source common.sh
           load_msvc_environment
-          cmake -S ../cpp -B ../build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build ../build/plugins-release --config Release --target ImageControlParity ImageControl_pluginval \
+          cmake -S cpp -B build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
+          cmake --build build/plugins-release --config Release --target ImageControlParity ImageControl_pluginval \
             MSControl_pluginval
 
       - name: Save compiler cache
@@ -286,10 +278,9 @@ jobs:
         id: cpp_release_install
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          ./install.sh --reuse --validate
+          plugins/install.sh --reuse --validate
 
       - name: Upload C++ Release plugin
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
@@ -327,7 +318,6 @@ jobs:
         id: validator
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
-        working-directory: plugins/image-control-rs
         run: test -x "$IMAGE_CONTROL_PLUGINVAL"
 
       - name: Check Rust lints
@@ -338,13 +328,11 @@ jobs:
       - name: Check Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: cargo check -p image-control-plugin-rs -p ms-control-plugin-rs --no-default-features
 
       - name: Test Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs -p ms-control-plugin-rs --no-default-features --lib
 
       - name: Build and test Debug Rust VST3, CLAP, and macOS AU
@@ -356,13 +344,11 @@ jobs:
       - name: Test Debug Rust CLAP host
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs --example clap_host
 
       - name: Check Debug Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/target/bundled-debug/ImageControl RS.clap"
@@ -387,13 +373,11 @@ jobs:
       - name: Test Release Rust CLAP host
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: cargo test -p image-control-plugin-rs --release --example clap_host
 
       - name: Check Release Rust CLAP state interaction
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --release --example clap_host -- --case clap-state-interaction --bundle \
             "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.clap"
@@ -401,7 +385,6 @@ jobs:
       - name: Check Release Rust VST3 editor reentry
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example editor_reentry -- --bundle \
             "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.vst3"
@@ -410,7 +393,6 @@ jobs:
       - name: Gate Release Rust VST3s with pinned pluginval strictness 10
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
           for product in "ImageControl RS" "MS Control RS"; do
@@ -421,7 +403,6 @@ jobs:
       - name: Qualify native Rust CLAP editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_editor -- --bundle \
             "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.clap"
@@ -429,7 +410,6 @@ jobs:
       - name: Qualify native Rust AU editor
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           repository="$(git rev-parse --show-toplevel)"
           architecture="$(uname -m)"
@@ -439,10 +419,9 @@ jobs:
       - name: Install and validate the Rust Audio Units
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
-        working-directory: plugins/image-control-rs
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          ./install.sh --no-build --validate
+          plugins/image-control-rs/install.sh --no-build --validate
 
       - name: Upload Release Rust format bundles
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
@@ -459,19 +438,7 @@ jobs:
         id: parity
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 25
-        working-directory: plugins/image-control-rs
-        run: |
-          repository="$(git rev-parse --show-toplevel)"
-          parity="$repository/build/plugins-release/image-control/ImageControlParity_artefacts/Release/ImageControlParity"
-          if [ "$RUNNER_OS" = Windows ]; then
-            parity="$parity.exe"
-          fi
-          ./parity.sh \
-            --cpp "$repository/build/plugins-release/image-control/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
-            --executable "$parity"
-          ./parity.sh --plugin ms-control \
-            --cpp "$repository/build/plugins-release/image-control/MSControl_artefacts/Release/VST3/MS Control.vst3" \
-            --executable "$parity"
+        run: audiobatch-xtask cross-plugins-parity
 
       - name: Upload cross-implementation diagnostics
         if: ${{ !cancelled() && failure() }}
@@ -491,15 +458,13 @@ jobs:
       - name: Release ordinary C++ build storage after parity and lint
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-debug ../build/plugins-release
+        run: rm -rf build/plugins-debug build/plugins-release
 
       - name: Run C++ AddressSanitizer and UndefinedBehaviorSanitizer tests
         id: cpp_address
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 40
-        working-directory: plugins
-        run: ./sanitize.sh
+        run: audiobatch-xtask plugins-asan
 
       - name: Upload C++ address sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' && failure() }}
@@ -513,15 +478,13 @@ jobs:
       - name: Release C++ address sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-asan
+        run: rm -rf build/plugins-asan
 
       - name: Run C++ ThreadSanitizer tests
         id: cpp_thread
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 60
-        working-directory: plugins
-        run: ./sanitize.sh --thread
+        run: audiobatch-xtask plugins-tsan
 
       - name: Upload C++ thread sanitizer diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' && failure() }}
@@ -535,13 +498,11 @@ jobs:
       - name: Release C++ thread sanitizer build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-tsan
+        run: rm -rf build/plugins-tsan
 
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
         run: |
           {
             uname -sm
@@ -549,15 +510,14 @@ jobs:
             cmake --version
             ninja --version
             uv --version
-          } 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/toolchain.log
+          } 2>&1 | tee build/plugins-rtsan/realtime-artifacts/toolchain.log
 
       # Hosts the build-tree VST3 with startup-linked RTSan, without installation or physical audio devices.
       # Expected baseline findings remain BLOCKED in result.json, not clean callback passes.
       - name: Check C++ callbacks and verify known blockers
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
-        working-directory: plugins
-        run: ./sanitize.sh --realtime 2>&1 | tee ../build/plugins-rtsan/realtime-artifacts/run.log
+        run: audiobatch-xtask plugins-rtsan 2>&1 | tee build/plugins-rtsan/realtime-artifacts/run.log
 
       - name: Upload C++ realtime sanitizer diagnostics
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}
@@ -574,8 +534,7 @@ jobs:
       - name: Release C++ realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-rtsan
+        run: rm -rf build/plugins-rtsan
 
       # Replays the committed seeds through CTest, then fuzzes the state codecs for a bounded time.
       # New inputs stay in the build tree, so the committed corpus never changes.
@@ -583,8 +542,7 @@ jobs:
         id: cpp_fuzz
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: plugins
-        run: ./sanitize.sh --fuzz --seconds 120
+        run: audiobatch-xtask fuzz --scope plugins-cpp --seconds 120
 
       - name: Upload C++ state codec fuzz diagnostics
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cpp_fuzz.outcome == 'failure' }}
@@ -600,15 +558,13 @@ jobs:
       - name: Release C++ state codec fuzz build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-fuzz
+        run: rm -rf build/plugins-fuzz
 
       - name: Measure C++ plugin source coverage
         id: cpp_coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        working-directory: plugins
-        run: ./coverage.sh --lcov
+        run: audiobatch-xtask coverage --scope plugins-cpp --lcov
 
       - name: Upload C++ coverage
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}
@@ -624,13 +580,11 @@ jobs:
       - name: Release C++ coverage build storage after uploading reports
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins
-        run: rm -rf ../build/plugins-coverage
+        run: rm -rf build/plugins-coverage
 
       - name: Check Rust state, admission, and format adapter contracts under Miri
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: plugins/image-control-rs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/image-control-miri-target
         run: audiobatch-xtask miri-plugins-rust
@@ -638,33 +592,28 @@ jobs:
       - name: Release Rust Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        working-directory: plugins/image-control-rs
         run: rm -rf "$RUNNER_TEMP/image-control-miri-target"
 
       # Each packaged format has its own detector controls, callback evidence, and bounded required step.
       - name: Build and require clean Rust VST3 callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./rtsan.sh --format vst3
+        run: audiobatch-xtask plugins-rust-rtsan-vst3
 
       - name: Build and require clean Rust CLAP callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./rtsan.sh --format clap
+        run: audiobatch-xtask plugins-rust-rtsan-clap
 
       - name: Build and require clean Rust AU callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./rtsan.sh --format au
+        run: audiobatch-xtask plugins-rust-rtsan-au
 
       - name: Build and require clean MS Control RS callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.nightly.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./rtsan.sh --plugin ms-control
+        run: audiobatch-xtask plugins-rust-rtsan-ms-control
 
       - name: Upload Rust sanitizer evidence
         if: ${{ always() && runner.os == 'macOS' && steps.checkout.outcome == 'success' }}
@@ -688,5 +637,4 @@ jobs:
       - name: Audit Rust dependency licenses
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cargo_deny.outcome == 'success' }}
         timeout-minutes: 15
-        working-directory: plugins/image-control-rs
         run: audiobatch-xtask deny-plugins-rust

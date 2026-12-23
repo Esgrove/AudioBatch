@@ -9,7 +9,7 @@ USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
 Build the C++ and Rust applications in Release, without installing them.
 Name cpp or rust to build only that application, or plugins to build both versions of the plugins.
-The executables are copied into cpp/ and rust/.
+The executables are copied into build/bin/.
 
 This installs the audiobatch-xtask task runner of this checkout with Cargo when it is missing or outdated,
 and runs its build command, which has more options. See: cargo xtask build --help

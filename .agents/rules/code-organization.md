@@ -184,14 +184,14 @@ Run `clang-format -i --style=file` on every changed file.
 
 ## Sanitizers
 
-Both the C++ application and the plugins have a `./sanitize.sh`, each with its own build directories.
+The C++ application and the plugins have a `cargo xtask` task per sanitizer, each with its own build directory.
 
-- Use `./sanitize.sh` to run the tests under AddressSanitizer and UndefinedBehaviorSanitizer
+- Use `cpp-asan` or `plugins-asan` to run the tests under AddressSanitizer and UndefinedBehaviorSanitizer
   when changing ownership, threading, or buffer handling code.
-- Use `./sanitize.sh --thread` to run them under ThreadSanitizer when changing threading code.
+- Use `cpp-tsan` or `plugins-tsan` to run them under ThreadSanitizer when changing threading code.
   ThreadSanitizer is macOS only.
-- Use `./sanitize.sh --realtime` on macOS, with Homebrew LLVM, when changing audio callback code.
+- Use `cpp-rtsan` or `plugins-rtsan` on macOS, with Homebrew LLVM, when changing audio callback code.
   It runs the RealtimeSanitizer callback scenarios.
   Verified `BLOCKED` audits of dependency code are not clean results.
-- On Windows, the C++ application's `./sanitize.sh` uses `app-windows-asan` with MSVC AddressSanitizer only,
-  and `--clang` uses LLVM AddressSanitizer. The plugins' sanitizers are macOS only.
+- On Windows, `cpp-asan` uses MSVC AddressSanitizer only, and `cpp-clang-asan` uses LLVM AddressSanitizer.
+  The plugins' sanitizers are macOS only.

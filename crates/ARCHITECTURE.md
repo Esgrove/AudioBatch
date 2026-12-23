@@ -70,7 +70,7 @@ plus the Windows file drag in `crates/gui/src/file_drag/windows.rs`
 and the Core Audio AAC bridge in `crates/core/src/decode/native_aac.rs`.
 
 Two checks look past the tests for memory errors and untrusted input.
-`miri.sh` runs the shared host lifecycle, VST3 and in-process CLAP host contracts, both dev test plugins,
+`cargo xtask rust-miri` runs the shared host lifecycle, VST3 and in-process CLAP host contracts, both dev test plugins,
 the Serato parsers, callback admission and retirement, and the core cache blob readers under Miri.
 It checks unsafe pointer and ownership boundaries without native plugin loading or editor windows.
 The native Core Audio AAC bridge also needs separate native validation.
@@ -729,7 +729,8 @@ Callback admission exclusion, intentional transition silence,
 source starvation, EOF, and native device xruns remain distinct observations.
 Removing renderer mutex operations does not reconcile these policies.
 
-The opt-in `rtsan.sh` tier uses native nightly sanitizer annotations and a matching startup-linked Clang runtime.
+The opt-in `cargo xtask rust-rtsan` tier uses native nightly sanitizer annotations
+and a matching startup-linked Clang runtime.
 It checks prepared renderer/insert processing separately from the full typed callback, including guard destruction.
 Detector controls prove Rust/native allocation, deallocation, and mutex interception before clean results are trusted.
 CLAP preview checks use the deterministic in-process test effect for cold automation, reset, and retirement.
@@ -790,7 +791,7 @@ and native window ownership stays in `plugin-host-core`, so `plugins` and the fr
 The GUI's Windows file drag holds its own OLE objects and depends on nothing in `vst3-host`.
 The separate unsafe Core Audio bridge owns native AAC callbacks and handles,
 in `crates/core/src/decode/native_aac.rs`.
-It is not exercised by `miri.sh`.
+It is not exercised by it.
 The `vst3` crate is pinned to `=0.3.0`, whose bindings come from VST SDK 3.8.0, the SDK that JUCE bundles.
 
 ### CLAP
@@ -815,7 +816,7 @@ shared with the deterministic test effect and ImageControl's Clack adapter.
 The workspace patches Clack 0.2.0 to the `Esgrove/clack` fork, pinned by revision.
 The published `clack-host` passes output events and streams to plugins through shared references,
 and `clack-common` derives whole events from a reference to their header.
-Both are undefined behaviour under strict Stacked Borrows, which `miri.sh` checks with the CLAP contracts.
+Both are undefined behaviour under strict Stacked Borrows, which `cargo xtask rust-miri` checks with the CLAP contracts.
 The fork also fixes channel lists of multi-port host buffers that could be invalidated or left dangling.
 Drop the patch once a Clack release contains these fixes.
 The Miri runner keeps the failing contracts enabled, without relaxed borrow checking or dependency patches.

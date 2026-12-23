@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Error, Result, anyhow};
 use cli_tools_xtask::{CommandOutput, CommandSpec, run_capture};
 
 /// Runs `check` on the output of each command, in up to `jobs` threads, and returns the results in any order.
@@ -42,6 +42,52 @@ pub fn run<T: Send>(
             .try_for_each(|worker| worker.join().map_err(|_| anyhow!("A worker thread panicked"))?)
     })?;
     Ok(results.into_inner().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Runs `step` for every item, in up to `jobs` threads, and returns the errors in the order of the items.
+/// A failure does not stop the other steps.
+pub fn every<T: Sync>(items: &[T], jobs: usize, step: impl Fn(&T) -> Result<()> + Sync) -> Vec<Error> {
+    let next = AtomicUsize::new(0);
+    let errors = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.clamp(1, items.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        return;
+                    };
+                    if let Err(error) = step(item) {
+                        errors
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push((index, error));
+                    }
+                }
+            });
+        }
+    });
+    let mut errors = errors.into_inner().unwrap_or_else(PoisonError::into_inner);
+    errors.sort_unstable_by_key(|(index, _)| *index);
+    errors.into_iter().map(|(_, error)| error).collect()
+}
+
+#[cfg(test)]
+mod test_every {
+    use anyhow::ensure;
+
+    use super::every;
+
+    #[test]
+    fn failures_keep_the_order_of_the_items_and_stop_nothing() {
+        let errors = every(&[1, 2, 3, 4, 5], 3, |number| {
+            ensure!(number % 2 == 0, "{number} is odd");
+            Ok(())
+        });
+        let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        assert_eq!(messages, ["1 is odd", "3 is odd", "5 is odd"]);
+        assert!(every(&[], 3, |_: &u8| Ok(())).is_empty());
+    }
 }
 
 #[cfg(test)]

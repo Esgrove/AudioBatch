@@ -30,7 +30,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: rust
 
 jobs:
   shard:
@@ -65,6 +64,10 @@ jobs:
         with:
           cache-bin: false
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       # The checkout is disposable, so mutants are applied in place instead of in a copy of the repository.
       - name: Test mutants
         id: mutants
@@ -73,7 +76,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           status=0
-          ./mutants.sh --in-place --shard "$SHARD/4" --proptest-cases "$PROPTEST_CASES_INPUT" || status=$?
+          audiobatch-xtask mutants --in-place --shard "$SHARD/4" --proptest-cases "$PROPTEST_CASES_INPUT" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
           if [ "$status" -ne 0 ] && [ "$status" -ne 2 ] && [ "$status" -ne 3 ]; then
             exit "$status"
@@ -85,7 +88,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          results=../target/mutants/mutants.out
+          results=target/mutants/mutants.out
           {
             echo "### Shard $SHARD"
             for outcome in caught missed timeout unviable; do

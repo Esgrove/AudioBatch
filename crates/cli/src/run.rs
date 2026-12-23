@@ -34,7 +34,7 @@ pub const EXIT_SUCCESS: u8 = 0;
 /// Exit code for invalid arguments or an output that could not be written.
 pub const EXIT_USAGE_ERROR: u8 = 1;
 
-/// Exit code when at least one file failed, the same as the C++ CLI, so `scripts/parity.sh` can compare the two.
+/// Exit code when at least one file failed, the same as the C++ CLI, so `cargo xtask parity` can compare the two.
 pub const EXIT_FAILURES: u8 = 2;
 
 /// Exit code after Ctrl-C, the shell convention of 128 plus the signal number of SIGINT.

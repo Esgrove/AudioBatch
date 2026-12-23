@@ -118,7 +118,6 @@ jobs:
       # Requires every normalization fixture represented by the golden snapshots, not an empty or partial LFS checkout.
       - name: Check exact full normalization corpus
         timeout-minutes: 25
-        working-directory: rust
         env:
           AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES: "1"
         run: >-
@@ -129,33 +128,18 @@ jobs:
       # Configures with the same arguments as cargo xtask build, so a restored build directory is reused as it is.
       - name: Build C++ CLI
         timeout-minutes: 30
-        working-directory: cpp
         run: |
-          cmake -S . -B ../build/app-release -G Ninja \
+          cmake -S cpp -B build/app-release -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
-          cmake --build ../build/app-release --target AudioBatchCli AudioBatchTests
+          cmake --build build/app-release --target AudioBatchCli AudioBatchTests
 
-      - name: Verify bidirectional shared-cache reuse
-        timeout-minutes: 20
-        working-directory: rust
-        env:
-          AUDIOBATCH_CPP_TESTS: ${{ github.workspace }}/build/app-release/audiobatch/AudioBatchTests_artefacts/Release/AudioBatchTests
-        run: cargo test --release -p audiobatch-core --test shared_cache -- --nocapture
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
 
-      - name: Compare CLIs
-        timeout-minutes: 20
-        working-directory: rust
-        run: |
-          export AUDIOBATCH_CPP_CLI="$PWD/../build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch"
-          ./scripts/parity.sh --release ../fixtures
-          ./scripts/parity.sh --release ../fixtures/normalization
-
-      - name: Compare normalized outputs
-        timeout-minutes: 20
-        working-directory: rust
-        run: |
-          export AUDIOBATCH_CPP_CLI="$PWD/../build/app-release/audiobatch/AudioBatchCli_artefacts/Release/audiobatch"
-          ./scripts/parity.sh --release --normalize --peak 0 ../fixtures/normalization
-          ./scripts/parity.sh --release --normalize --peak -1 ../fixtures/normalization
-          ./scripts/parity.sh --release --normalize --lufs -14 ../fixtures/normalization
-          ./scripts/parity.sh --release --normalize --lufs -23 ../fixtures/normalization
+      # The checks run at the same time, since each works on its own copy of the files.
+      - name: Compare the CLIs, their normalized outputs, and the shared cache
+        timeout-minutes: 45
+        run: >-
+          audiobatch-xtask cross-shared-cache cross-parity-fixtures cross-parity-corpus
+          cross-parity-peak-0 cross-parity-peak-1 cross-parity-lufs-14 cross-parity-lufs-23

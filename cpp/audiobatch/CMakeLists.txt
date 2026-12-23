@@ -214,7 +214,7 @@ if(AUDIOBATCH_SANITIZE)
     endif()
 endif()
 
-# Source based code coverage with the Clang instrumentation, for the coverage.sh report.
+# Source based code coverage with the Clang instrumentation, for the report of cargo xtask coverage.
 # The flags are global so every target is instrumented the same way, and the report filters the sources it lists.
 # Sanitizers are left out because their runtimes change the code the coverage mapping describes.
 option(AUDIOBATCH_COVERAGE "Instrument the build for source based code coverage" OFF)

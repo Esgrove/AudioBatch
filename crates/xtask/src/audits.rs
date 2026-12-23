@@ -1,4 +1,4 @@
-//! Audits the dependencies of the Rust projects, and interprets the Rust plugins with Miri.
+//! Audits the dependencies of the Rust projects.
 
 use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::CommandSpec;
@@ -54,66 +54,4 @@ pub fn plugins(session: &Session<'_>, _options: Options) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-/// Runs the plugin tests that Miri can interpret, with the nightly toolchain.
-///
-/// # Errors
-///
-/// Returns an error when a test fails or has undefined behavior.
-pub fn plugins_miri(session: &Session<'_>, _options: Options) -> Result<()> {
-    let framework = [
-        "-p",
-        "plugin-shared-framework",
-        "--no-default-features",
-        "--features",
-        "au,clap,test-support",
-        "--lib",
-        "--",
-    ];
-    let miri = |flags: &str, arguments: &[&str]| {
-        let mut command = CommandSpec::new("cargo", &session.project.root)
-            .args(["+nightly", "miri", "test"])
-            .args(arguments.iter().copied());
-        if !flags.is_empty() {
-            let inherited = std::env::var("MIRIFLAGS").unwrap_or_default();
-            command = command.env("MIRIFLAGS", format!("{inherited} {flags}").trim());
-        }
-        session.run(&command)
-    };
-    let contracts = ["--test", "parameters", "--test", "controller_contracts"];
-    miri(
-        "",
-        &[
-            &["-p", "image-control-plugin-rs", "--no-default-features"],
-            &contracts[..],
-        ]
-        .concat(),
-    )?;
-    for package in ["image-control-plugin-rs", "ms-control-plugin-rs"] {
-        miri(
-            "",
-            &["-p", package, "--no-default-features", "--lib", "--", "params::tests"],
-        )?;
-    }
-    // The callback admission, parameters, state, and VST3 and AU adapters of both plugins, with a small test plugin.
-    // The property tests look up the working directory, which Miri isolates by default.
-    // The preset library works on real files, which its native tests cover.
-    miri(
-        "-Zmiri-disable-isolation",
-        &[&framework[..], &["--skip", "presets", "--skip", "clap_adapter"]].concat(),
-    )?;
-    // The CLAP wrapper reaches its host data through pointers that only Tree Borrows accepts.
-    miri("-Zmiri-tree-borrows", &[&framework[..], &["clap_adapter"]].concat())?;
-    // Full partitioned FIR preparation is covered natively, not interpreted for minutes under Miri.
-    miri(
-        "",
-        &[
-            "-p",
-            "image-control-dsp",
-            "--lib",
-            "--",
-            "test_processing::malformed_controls_and_rate_are_rejected",
-        ],
-    )
 }

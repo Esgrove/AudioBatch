@@ -199,7 +199,7 @@ check packaged C++/Rust parity, run Miri and RealtimeSanitizer, and audit licens
 macOS CI also exercises the native CLAP and AU editors of ImageControl RS and validates both installed Audio Units.
 CI runs no benchmarks. They are available for local measurement only.
 
-Run the Rust scripts from `plugins/image-control-rs/`:
+Run from any directory of the repository:
 
 ```shell
 cargo xtask format --check --scope plugins
@@ -208,13 +208,12 @@ cargo xtask test --scope plugins-rust --validate
 cargo xtask test --scope plugins-rust --release --validate
 cargo xtask miri-plugins-rust
 cargo xtask deny-plugins-rust
-./rtsan.sh
-./rtsan.sh --plugin ms-control
+cargo xtask plugins-rust-rtsan-vst3 plugins-rust-rtsan-ms-control
 ```
 
 The build scripts package the supported native formats without installation.
 The test script requires the corresponding build-tree bundle.
-RealtimeSanitizer runs require macOS, nightly Rust, uv, jq, and a matching Homebrew LLVM runtime.
+RealtimeSanitizer runs require macOS, nightly Rust, uv, and a matching Homebrew LLVM runtime.
 They check exercised callback paths, not audio deadlines or arbitrary host behavior.
 AU diagnostic mode verifies known dependency reports as `BLOCKED`, not clean callbacks.
 
@@ -243,7 +242,7 @@ Project behavior and verification:
 - [ImageControl CI workflow](../../../.github/workflows/plugins.yml)
 - [Root Cargo workspace and dependency versions](../../../Cargo.toml)
 - [AU component build](../../plugin-framework/au/CMakeLists.txt)
-- [Packaged parity runner](../../../plugins/image-control-rs/parity.sh)
+- [Packaged parity runner](../../xtask/src/cpp_plugins.rs)
 
 Core upstream projects and licenses:
 

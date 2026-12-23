@@ -79,6 +79,19 @@ pub enum PluginSelection {
     MsControl,
 }
 
+/// The one project that an audit with options of its own runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum AuditScope {
+    /// The C++ application.
+    Cpp,
+    /// The Rust application and the crates it shares with the plugins.
+    Rust,
+    /// The C++ plugins.
+    PluginsCpp,
+    /// The Rust plugins.
+    PluginsRust,
+}
+
 /// The C++ sources that a lint covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileSelection {

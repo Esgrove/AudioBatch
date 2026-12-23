@@ -1,7 +1,7 @@
 //! Result output of `audiobatch-rs`: the aligned table, and the CSV and JSON records.
 //!
 //! The table columns and the CSV and JSON field names and values are the same as those of the C++ CLI,
-//! with null for silent levels, so `scripts/parity.sh` can compare the two directly.
+//! with null for silent levels, so `cargo xtask parity` can compare the two directly.
 
 use std::fmt::Write as _;
 

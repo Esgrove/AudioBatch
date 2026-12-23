@@ -991,7 +991,7 @@ endif()
 # libFuzzer harnesses for the sound, comparison, and preset provenance state codecs of both plugins,
 # and for the text format of their shared theme preference file,
 # built by the macos-fuzz preset.
-# CTest replays each committed corpus once, and sanitize.sh --fuzz also fuzzes each for a bounded time.
+# CTest replays each committed corpus once, and cargo xtask fuzz also fuzzes each for a bounded time.
 if(IMAGE_CONTROL_FUZZ)
     enable_testing()
     add_executable(SoundStateFuzzer "${IMAGE_CONTROL_DIR}/tests/fuzz/SoundStateFuzzer.cpp")

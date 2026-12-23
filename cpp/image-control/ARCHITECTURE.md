@@ -1011,7 +1011,7 @@ but third-party wrappers and FFT implementations require separate inspection and
 An additional real-time checker has observed first-use thread-local allocation in the JUCE VST3 automation wrapper.
 Passing throughput tests or wrapper validation must not be described as proof of allocation-free automation.
 
-`sanitize.sh --realtime` startup-links the selected Homebrew LLVM RTSan runtime into a dedicated test host.
+`cargo xtask plugins-rtsan` startup-links the selected Homebrew LLVM RTSan runtime into a dedicated test host.
 Direct processing and built VST3 probes check first callbacks on fresh threads, without unmarked processing warmup.
 The direct cases include active minimum-phase mono and stereo callbacks
 and the faded switches between the phase modes and slopes.

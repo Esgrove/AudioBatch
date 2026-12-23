@@ -35,13 +35,13 @@ so run these commands from [`plugins/image-control-rs/`](../image-control/README
 cargo xtask build --scope plugins-rust --plugin ms-control
 # Test both plugins and the shared crates, and validate the VST3 and CLAP
 cargo xtask test --scope plugins-rust --validate
-# Compare it with the built C++ VST3, after building the ImageControlParity target of the C++ project
-./parity.sh --plugin ms-control --cpp <absolute path> --executable <absolute path>
+# Build the C++ versions and compare both implementations of each plugin
+cargo xtask cross-plugins-parity
 # Install only this plugin
 ./install.sh --plugin ms-control
 ```
 
-`./rtsan.sh --plugin ms-control` checks the audio callback with RealtimeSanitizer on macOS.
+`cargo xtask plugins-rust-rtsan-ms-control` checks the audio callback with RealtimeSanitizer on macOS.
 The tests need no audio device, installed plugin, or host.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, state, and verification,

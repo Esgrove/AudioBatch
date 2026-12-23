@@ -1,7 +1,7 @@
 # Repository tasks for the xtask runner, run with `cargo xtask` or an installed generic `xtask`.
 # The audiobatch-xtask crate in crates/xtask implements the builtins, which build, test, lint, and format,
 # and its build, test, lint, and format subcommands start the groups of this file with further options.
-# The other tasks call project scripts.
+# The other tasks run their commands directly.
 # .agents/commands/all-checks.md is the authoritative checklist that the all-checks group follows.
 
 [settings]
@@ -177,7 +177,7 @@ tasks = [
 ]
 
 [groups.audits]
-help = "Miri, fuzz replay and parser fuzzing, RealtimeSanitizer, and the C++ sanitizers"
+help = "Miri, fuzz replay and parser fuzzing, and the sanitizers of every project"
 tasks = [
   "rust-miri",
   "miri-plugins-rust",
@@ -186,16 +186,24 @@ tasks = [
   "rust-rtsan",
   "rust-rtsan-diagnostic",
   "cpp-asan",
+  "cpp-clang-asan",
   "cpp-tsan",
   "cpp-rtsan",
   "lint-cpp-realtime",
   "cpp-fuzz-replay",
   "lint-cpp-fuzz",
   "cpp-fuzz",
+  "plugins-asan",
+  "plugins-tsan",
+  "plugins-rtsan",
+  "plugins-rust-rtsan-vst3",
+  "plugins-rust-rtsan-clap",
+  "plugins-rust-rtsan-au",
+  "plugins-rust-rtsan-ms-control",
 ]
 
 [groups.cross]
-help = "The shared cache, CLI parity, and AAC reconstruction checks of both applications"
+help = "The shared cache, CLI parity, and AAC reconstruction checks of both applications, and the parity of the plugins"
 tasks = [
   "cross-shared-cache",
   "cross-parity-fixtures",
@@ -205,11 +213,12 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
+  "cross-plugins-parity",
 ]
 
 [groups.coverage]
-help = "Code coverage of both applications"
-tasks = ["rust-coverage", "cpp-coverage"]
+help = "Code coverage of both applications and the C++ plugins"
+tasks = ["rust-coverage", "cpp-coverage", "plugins-coverage"]
 
 [groups.fuzz]
 help = "Fuzz every Rust target, C++ harness, and plugin state codec harness for a minute each"
@@ -265,6 +274,7 @@ tasks = [
   "test-cpp-cli-release",
   "test-cpp-gui-release",
   "cpp-asan",
+  "cpp-clang-asan",
   "cpp-tsan",
   "cpp-rtsan",
   "lint-cpp-realtime",
@@ -280,11 +290,14 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
+  "cross-plugins-parity",
   "test-plugins-debug",
   "validate-plugins-debug",
   "test-plugins-release",
   "validate-plugins-release",
-  "plugins-sanitizers",
+  "plugins-asan",
+  "plugins-tsan",
+  "plugins-rtsan",
   "plugins-coverage",
   "test-plugins-rust-debug",
   "validate-plugins-rust-debug",
@@ -293,11 +306,15 @@ tasks = [
   "test-rust-no-default-features",
   "deny-plugins-rust",
   "miri-plugins-rust",
+  "plugins-rust-rtsan-vst3",
+  "plugins-rust-rtsan-clap",
+  "plugins-rust-rtsan-au",
+  "plugins-rust-rtsan-ms-control",
 ]
 
 [groups.prerequisites]
-help = "Build the test plugin and find the normalization corpus and the C++ executables that other tasks need"
-tasks = ["normalization-corpus", "build-test-plugin", "cpp-artifacts"]
+help = "Build the test plugin and the Rust Release CLI, and find the corpus and C++ executables that other tasks need"
+tasks = ["normalization-corpus", "build-test-plugin", "cpp-artifacts", "build-rust-cli-release"]
 
 [groups.bump]
 help = "Bump the versions of both applications and the test plugin with bump-version.sh"
@@ -799,6 +816,46 @@ scopes = ["plugins-rust"]
 skip_if_missing = { name = "cargo-deny", hint = "Install it with: cargo install --locked cargo-deny" }
 builtin = "deny-plugins-rust"
 
+[tasks.plugins-rust-rtsan-vst3]
+label = "RealtimeSanitizer of the ImageControl RS VST3"
+priority = 6
+scopes = ["plugins-rust"]
+platforms = ["macos"]
+locks = ["rtsan-own-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["ImageControl RS VST3 RealtimeSanitizer reports: target/rtsan-own/artifacts"]
+builtin = "plugins-rust-rtsan-vst3"
+
+[tasks.plugins-rust-rtsan-clap]
+label = "RealtimeSanitizer of the ImageControl RS CLAP"
+priority = 6
+scopes = ["plugins-rust"]
+platforms = ["macos"]
+locks = ["rtsan-own-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["ImageControl RS CLAP RealtimeSanitizer reports: target/rtsan-own/artifacts"]
+builtin = "plugins-rust-rtsan-clap"
+
+[tasks.plugins-rust-rtsan-au]
+label = "RealtimeSanitizer of the ImageControl RS Audio Unit"
+priority = 6
+scopes = ["plugins-rust"]
+platforms = ["macos"]
+locks = ["rtsan-own-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["ImageControl RS Audio Unit RealtimeSanitizer reports: target/rtsan-own/artifacts"]
+builtin = "plugins-rust-rtsan-au"
+
+[tasks.plugins-rust-rtsan-ms-control]
+label = "RealtimeSanitizer of the MS Control RS callbacks"
+priority = 6
+scopes = ["plugins-rust"]
+platforms = ["macos"]
+locks = ["rtsan-ms-control-target"]
+require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
+notes = ["MS Control RS callbacks RealtimeSanitizer reports: target/rtsan-ms-control/artifacts"]
+builtin = "plugins-rust-rtsan-ms-control"
+
 [tasks.miri-plugins-rust]
 label = "Rust plugins Miri"
 priority = 6
@@ -839,7 +896,7 @@ scopes = ["rust"]
 platforms = ["macos"]
 locks = ["rust-miri-target"]
 require_commands = [{ name = "rustup", hint = "Install nightly with: rustup toolchain install nightly --component miri,rust-src" }]
-commands = [{ argv = ["bash", "miri.sh"], cwd = "rust" }]
+builtin = "rust-miri"
 
 [tasks.rust-fuzz-replay]
 label = "Rust fuzz target build and corpus replay"
@@ -849,10 +906,7 @@ platforms = ["macos"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
 notes = ["Rust fuzz findings: fuzz/artifacts"]
-commands = [
-  { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "rust" },
-  { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "rust" },
-]
+builtin = "rust-fuzz-replay"
 
 [tasks.rust-fuzz-parsers]
 label = "Rust parser fuzzing"
@@ -863,7 +917,7 @@ deps = ["rust-fuzz-replay"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
 notes = ["Rust fuzz findings: fuzz/artifacts"]
-commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "parsers", "--seconds", "60"], cwd = "rust" }]
+builtin = "rust-fuzz-parsers"
 
 [tasks.rust-fuzz-decoder]
 label = "Rust decoder fuzzing diagnostic"
@@ -875,7 +929,7 @@ after = ["rust-fuzz-parsers"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
 notes = ["Findings in third-party decoders make this a diagnostic, see the crates/README.md fuzzing section"]
-commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "decoder", "--seconds", "60"], cwd = "rust" }]
+builtin = "rust-fuzz-decoder"
 
 [tasks.rust-rtsan]
 label = "Rust RealtimeSanitizer first-party callbacks"
@@ -885,7 +939,7 @@ platforms = ["macos"]
 locks = ["rust-rtsan-target"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["Rust RealtimeSanitizer reports: target/rtsan/artifacts/first-party"]
-commands = [{ argv = ["bash", "rtsan.sh", "--skip-native", "--artifacts", "../target/rtsan/artifacts/first-party"], cwd = "rust" }]
+builtin = "rust-rtsan"
 
 [tasks.rust-rtsan-diagnostic]
 label = "Rust RealtimeSanitizer known blockers"
@@ -896,7 +950,7 @@ after = ["rust-rtsan"]
 locks = ["rust-rtsan-target"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["BLOCKED audits verify known dependency findings and are not clean results"]
-commands = [{ argv = ["bash", "rtsan.sh", "--diagnostic"], cwd = "rust" }]
+builtin = "rust-rtsan-diagnostic"
 
 [tasks.rust-coverage]
 label = "Rust coverage"
@@ -906,7 +960,7 @@ deps = ["build-test-plugin"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo-llvm-cov", hint = "Install it with: cargo install --locked cargo-llvm-cov" }]
 notes = ["Rust LCOV report: target/llvm-cov"]
-commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "rust" }]
+builtin = "rust-coverage"
 
 [tasks.rust-mutants]
 label = "Rust mutation testing"
@@ -914,7 +968,7 @@ priority = 8
 scopes = ["rust"]
 require_commands = [{ name = "cargo-mutants", hint = "Install it with: cargo install --locked cargo-mutants" }]
 notes = ["Mutation results: target/mutants/mutants.out"]
-commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
+builtin = "rust-mutants"
 
 # C++ application
 
@@ -924,7 +978,16 @@ priority = 6
 scopes = ["cpp"]
 locks = ["cpp-asan"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "sanitize.sh"], cwd = "cpp" }]
+builtin = "cpp-asan"
+
+[tasks.cpp-clang-asan]
+label = "C++ AddressSanitizer with clang-cl"
+priority = 6
+scopes = ["cpp"]
+platforms = ["windows"]
+locks = ["cpp-clang-asan"]
+require_commands = [{ name = "clang-cl", hint = "Install it with: winget install LLVM.LLVM" }]
+builtin = "cpp-clang-asan"
 
 [tasks.cpp-tsan]
 label = "C++ ThreadSanitizer"
@@ -933,7 +996,7 @@ scopes = ["cpp"]
 platforms = ["macos"]
 locks = ["cpp-tsan"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "sanitize.sh", "--thread"], cwd = "cpp" }]
+builtin = "cpp-tsan"
 
 [tasks.cpp-rtsan]
 label = "C++ RealtimeSanitizer"
@@ -943,7 +1006,7 @@ platforms = ["macos"]
 locks = ["cpp-rtsan"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["C++ RealtimeSanitizer reports: build/app-rtsan/realtime-artifacts"]
-commands = [{ argv = ["bash", "sanitize.sh", "--realtime"], cwd = "cpp" }]
+builtin = "cpp-rtsan"
 
 [tasks.cpp-fuzz-replay]
 label = "C++ fuzz harness build and corpus replay"
@@ -952,11 +1015,8 @@ scopes = ["cpp"]
 platforms = ["macos"]
 locks = ["cpp-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-notes = ["C++ fuzz findings: cpp/fuzz-artifacts"]
-commands = [
-  { argv = ["bash", "fuzz.sh", "--build-only"], cwd = "cpp" },
-  { argv = ["bash", "fuzz.sh", "--no-build", "--replay"], cwd = "cpp" },
-]
+notes = ["C++ fuzz findings: build/app-fuzz/fuzz-artifacts"]
+builtin = "cpp-fuzz-replay"
 
 [tasks.cpp-fuzz]
 label = "C++ harness fuzzing"
@@ -966,8 +1026,8 @@ platforms = ["macos"]
 deps = ["cpp-fuzz-replay"]
 locks = ["cpp-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-notes = ["C++ fuzz findings: cpp/fuzz-artifacts"]
-commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--seconds", "60"], cwd = "cpp" }]
+notes = ["C++ fuzz findings: build/app-fuzz/fuzz-artifacts"]
+builtin = "cpp-fuzz"
 
 [tasks.cpp-coverage]
 label = "C++ coverage"
@@ -977,7 +1037,7 @@ platforms = ["macos"]
 locks = ["cpp-coverage", "desktop-gui"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 notes = ["C++ LCOV report: build/app-coverage/coverage"]
-commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "cpp" }]
+builtin = "cpp-coverage"
 
 # Checks across both applications
 
@@ -1003,79 +1063,74 @@ commands = [
   ] },
 ]
 
+# The comparisons only read the executables and work in temporary directories of their own, so they run in parallel.
+[tasks.build-rust-cli-release]
+label = "Rust Release CLI for the parity checks"
+priority = 9
+scopes = ["audiobatch"]
+after = ["build-rust-release"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "build-rust-cli-release"
+
 [tasks.cross-parity-fixtures]
 label = "CLI parity on the fixtures"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts"]
-after = ["build-cpp-release"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [{ argv = ["bash", "scripts/parity.sh", "--release", "../fixtures"], cwd = "rust" }]
+builtin = "cross-parity-fixtures"
 
 [tasks.cross-parity-corpus]
 label = "CLI parity on the normalization corpus"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts", "normalization-corpus"]
-after = ["cross-parity-fixtures"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release", "normalization-corpus"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [{ argv = ["bash", "scripts/parity.sh", "--release", "../fixtures/normalization"], cwd = "rust" }]
+builtin = "cross-parity-corpus"
 
 [tasks.cross-parity-peak-0]
 label = "Normalization parity at 0 dBFS peak"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts", "normalization-corpus"]
-after = ["cross-parity-corpus"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release", "normalization-corpus"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [
-  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--peak", "0", "../fixtures/normalization"], cwd = "rust" },
-]
+builtin = "cross-parity-peak-0"
 
 [tasks.cross-parity-peak-1]
 label = "Normalization parity at -1 dBFS peak"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts", "normalization-corpus"]
-after = ["cross-parity-peak-0"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release", "normalization-corpus"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [
-  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--peak", "-1", "../fixtures/normalization"], cwd = "rust" },
-]
+builtin = "cross-parity-peak-1"
 
 [tasks.cross-parity-lufs-14]
 label = "Normalization parity at -14 LUFS"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts", "normalization-corpus"]
-after = ["cross-parity-peak-1"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release", "normalization-corpus"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [
-  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--lufs", "-14", "../fixtures/normalization"], cwd = "rust" },
-]
+builtin = "cross-parity-lufs-14"
 
 [tasks.cross-parity-lufs-23]
 label = "Normalization parity at -23 LUFS"
 priority = 9
 scopes = ["audiobatch"]
-deps = ["cpp-artifacts", "normalization-corpus"]
-after = ["cross-parity-lufs-14"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
+deps = ["cpp-artifacts", "build-rust-cli-release", "normalization-corpus"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [
-  { argv = ["bash", "scripts/parity.sh", "--release", "--normalize", "--lufs", "-23", "../fixtures/normalization"], cwd = "rust" },
-]
+builtin = "cross-parity-lufs-23"
+
+[tasks.cross-plugins-parity]
+label = "Parity of both implementations of the plugins"
+priority = 9
+scopes = ["plugins"]
+deps = ["build-plugins-rust-release"]
+after = ["test-plugins-release", "test-plugins-rust-release", "validate-plugins-release"]
+locks = ["plugins-release", "cargo-target"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+notes = ["Plugin parity reports: target/image-control-parity"]
+builtin = "cross-plugins-parity"
 
 [tasks.cross-aac-reconstruction]
 label = "macOS AAC reconstruction of both CLIs"
@@ -1102,18 +1157,33 @@ commands = [
 
 # Plugins
 
-[tasks.plugins-sanitizers]
-label = "Plugins sanitizers"
+[tasks.plugins-asan]
+label = "Plugins AddressSanitizer and UndefinedBehaviorSanitizer"
 priority = 6
 scopes = ["plugins-cpp"]
 platforms = ["macos"]
-locks = ["plugins-sanitizers"]
+locks = ["plugins-asan"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "plugins-asan"
+
+[tasks.plugins-tsan]
+label = "Plugins ThreadSanitizer"
+priority = 6
+scopes = ["plugins-cpp"]
+platforms = ["macos"]
+locks = ["plugins-tsan"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "plugins-tsan"
+
+[tasks.plugins-rtsan]
+label = "Plugins RealtimeSanitizer"
+priority = 6
+scopes = ["plugins-cpp"]
+platforms = ["macos"]
+locks = ["plugins-rtsan"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
-commands = [
-  { argv = ["bash", "sanitize.sh"], cwd = "plugins" },
-  { argv = ["bash", "sanitize.sh", "--thread"], cwd = "plugins" },
-  { argv = ["bash", "sanitize.sh", "--realtime"], cwd = "plugins" },
-]
+notes = ["Plugin RealtimeSanitizer reports: build/plugins-rtsan/realtime-artifacts"]
+builtin = "plugins-rtsan"
 
 [tasks.plugins-coverage]
 label = "Plugins coverage"
@@ -1122,7 +1192,7 @@ scopes = ["plugins-cpp"]
 platforms = ["macos"]
 locks = ["plugins-coverage"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "plugins" }]
+builtin = "plugins-coverage"
 
 [tasks.plugins-fuzz]
 label = "Plugins state codec fuzzing"
@@ -1132,4 +1202,4 @@ platforms = ["macos"]
 locks = ["plugins-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["Plugin fuzz findings: build/plugins-fuzz/fuzz-artifacts"]
-commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
+builtin = "plugins-fuzz"

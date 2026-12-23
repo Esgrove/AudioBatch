@@ -789,18 +789,18 @@ For another workspace, such as `build/app-clang-debug`, build it with CMake and 
 The tests build the `AudioBatch Test MS` VST3 in `cpp/test-plugin/` as part of the project,
 and check its output against the expected files in `fixtures/plugin_expected/`.
 
-`./sanitize.sh` builds and runs only unit suites.
+`cargo xtask cpp-asan` builds and runs only unit suites.
 It uses AddressSanitizer and UndefinedBehaviorSanitizer with `app-macos-asan`,
 or MSVC AddressSanitizer only with `app-windows-asan`.
-`./sanitize.sh --clang` uses LLVM AddressSanitizer with `app-windows-clang-asan` on Windows.
-`./sanitize.sh --thread` runs them under ThreadSanitizer on macOS.
+`cargo xtask cpp-clang-asan` uses LLVM AddressSanitizer with `app-windows-clang-asan` on Windows.
+`cargo xtask cpp-tsan` runs them under ThreadSanitizer on macOS.
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols.
 The macOS builds also retain frame pointers for sanitizer stack traces.
 They retain standard library hardening, without native targeting or LTO.
 LLVM AddressSanitizer also requires the release CRT on Windows.
 Each sanitizer build has its own build directory, so the debug build is not affected.
 Sanitizers do not run the CLI or driven GUI integration tier.
-`./sanitize.sh --realtime` uses Homebrew LLVM in a separate macOS workspace to check hardware-free preview callbacks.
+`cargo xtask cpp-rtsan` uses Homebrew LLVM in a separate macOS workspace to check hardware-free preview callbacks.
 It runs detector controls, clean prepared-renderer and first-party callback checks,
 and explicit blocked audits of downstream JUCE buffering, device dispatch, and native hosting.
 The application callback uses single-attempt atomic admission,
@@ -811,17 +811,19 @@ Known locks in JUCE buffering, resampling, device dispatch, and native plugin ho
 RTSan checks exercised unsafe calls, not audio deadlines or arbitrary third-party plugin safety.
 Lint the dedicated probes with `cargo xtask lint-cpp-realtime` after preparing that workspace.
 Normal lint skips sanitizer-only sources absent from its compilation database.
-`./coverage.sh` builds and runs all CTest tiers on macOS, merging unit, GUI integration, and CLI profiles.
+`cargo xtask coverage --scope cpp` builds and runs all CTest tiers on macOS,
+merging unit, GUI integration, and CLI profiles.
 Use `--lcov` for an LCOV report or `--open` for an HTML report.
 
 The libFuzzer harnesses in `tests/fuzz/` need the Homebrew LLVM, since Apple Clang does not ship libFuzzer.
 `cargo xtask lint-cpp-fuzz` configures and builds the harnesses when their compilation database is missing,
 then lints them with that workspace's flags.
-Use the fuzz script to build both harnesses, replay the committed corpus, and fuzz each harness for a minute:
+Use the fuzz command to build both harnesses, replay the committed corpus, and fuzz each harness for a minute:
 
 ```shell
-./fuzz.sh
+cargo xtask fuzz --scope cpp
 ```
 
-CI uses the same script with `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`.
-New fuzz inputs stay in `fuzz-scratch/`, and crashing inputs go to `fuzz-artifacts/` without changing the committed corpus.
+CI uses the same command with `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`.
+New fuzz inputs stay in `build/app-fuzz/fuzz-corpus/`,
+and crashing inputs go to `build/app-fuzz/fuzz-artifacts/` without changing the committed corpus.

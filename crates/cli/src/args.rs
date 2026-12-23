@@ -1,13 +1,13 @@
 //! Command line arguments of `audiobatch-rs`.
 //!
 //! The analysis options, their short forms, and their validation messages are the same
-//! as those of the C++ `audiobatch` CLI, so `scripts/parity.sh` can run both with the same arguments.
+//! as those of the C++ `audiobatch` CLI, so `cargo xtask parity` can run both with the same arguments.
 //! The normalization options are checked after parsing, so their errors can use those messages.
 //!
 //! The plugin listing is the `list` subcommand, and shell completions the `completion` subcommand,
 //! the same as in the C++ CLI, so each has its own help and its own options.
 //! Analysis options given before `list` make it an input path, the same as for any other subcommand name.
-//! `scripts/parity.sh` does not compare plugin listings.
+//! `cargo xtask parity` does not compare plugin listings.
 
 use std::path::PathBuf;
 use std::thread;

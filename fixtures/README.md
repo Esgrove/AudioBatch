@@ -313,7 +313,7 @@ The audio is stored with Git LFS, so run `git lfs install` once per clone before
 uv run fixtures/normalization/generate.py
 ```
 
-`../rust/scripts/parity.sh` and the parity workflow compare the levels both CLIs report
+`cargo xtask parity` and the parity workflow compare the levels both CLIs report
 and the files they write when normalizing.
 The Rust golden tests also read the collection when the LFS files have been downloaded.
 

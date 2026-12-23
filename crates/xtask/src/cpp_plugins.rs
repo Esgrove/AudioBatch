@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, ensure};
 use cli_tools_xtask::{CommandSpec, command_exists};
 
+use crate::bundle::{self as rust_bundle, BuildContext, IMAGE_CONTROL, PluginFormat};
+use crate::cargo;
 use crate::cmake::Workspace;
 use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
 use crate::paths::{CppProject, Generator, Platform, slashed};
@@ -69,6 +71,64 @@ pub fn validate(session: &Session<'_>, build_type: BuildType, options: TestOptio
     for (_, target, name) in PRODUCTS {
         let bundle = bundle(&directory, build_type, target, "VST3", &format!("{name}.vst3"));
         validate_vst3(session, &bundle, options)?;
+    }
+    Ok(())
+}
+
+/// Processes the same signals with the packaged Release VST3s of both implementations of each plugin.
+/// The parity host decides from independent expectations and fails when a case is outside of its limits.
+///
+/// # Errors
+///
+/// Returns an error when the host does not build, a package is missing, or the implementations differ.
+pub fn parity(session: &Session<'_>) -> Result<()> {
+    let build_type = BuildType::Release;
+    let configuration = build_type.cmake_name();
+    let project = session.project;
+    let workspace = Workspace::new(project, CppProject::Plugins, Generator::Ninja, configuration)
+        .define("IMAGE_CONTROL_BUILD_TESTS", "ON");
+    workspace.configure(session, false)?;
+    build_formats(session, &workspace, PluginSelection::All, &["ImageControlParity"])?;
+    let host = workspace
+        .outputs
+        .join("ImageControlParity_artefacts")
+        .join(configuration)
+        .join(format!("ImageControlParity{}", project.platform.executable_suffix()));
+    let host = slashed(&host);
+    let reports = project.target.join("image-control-parity");
+    if session.executes() {
+        std::fs::create_dir_all(&reports)?;
+    }
+    for ((_, target, name), product) in PRODUCTS.into_iter().zip(rust_bundle::products(PluginSelection::All)) {
+        let cpp = bundle(
+            &workspace.outputs,
+            configuration,
+            target,
+            "VST3",
+            &format!("{name}.vst3"),
+        );
+        let rust = BuildContext::new(project, product, build_type)?.bundle(PluginFormat::Vst3);
+        require_bundle(session, &rust)?;
+        let [cpp, rust] = [slashed(&cpp), slashed(&rust)];
+        if product == IMAGE_CONTROL {
+            // The integration test of this plugin runs the host and also checks its report.
+            session.run(
+                &cargo::command(session, "test")
+                    .args(["-p", product.package, "--test", "cross_implementation"])
+                    .args(["--", "--nocapture"])
+                    .env("IMAGE_CONTROL_PARITY_REQUIRED", "1")
+                    .env("IMAGE_CONTROL_PARITY_EXECUTABLE", &host)
+                    .env("IMAGE_CONTROL_CPP_BUNDLE", cpp)
+                    .env("IMAGE_CONTROL_OWN_BUNDLE", rust),
+            )?;
+        } else {
+            let report = slashed(&reports.join(format!("{}-parity.json", product.audio_unit)));
+            session.run(
+                &CommandSpec::new(&host, &project.root)
+                    .args(["--cpp", &cpp, "--rust", &rust])
+                    .args(["--report", &report]),
+            )?;
+        }
     }
     Ok(())
 }

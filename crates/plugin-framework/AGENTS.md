@@ -40,9 +40,10 @@ There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug 
 AudioBatch's application GPUI dependencies remain separate.
 Use `cargo xtask build`, `test`, `lint`, and `format --check` with `--scope plugins-rust` for both plugins
 and the shared crates.
-The scripts in `../../plugins/image-control-rs/` install them and run their parity, realtime, and benchmark checks.
-`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin,
-and selects the plugin that `parity.sh` and `rtsan.sh` check.
+The scripts in `../../plugins/image-control-rs/` install them and run their benchmark.
+`cargo xtask cross-plugins-parity` compares them with the C++ versions,
+and the `plugins-rust-rtsan-*` tasks check their callbacks.
+`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin.
 A change in the `plugin-*` crates affects both plugins, so test both.
 To look at an editor design by eye,
 run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,

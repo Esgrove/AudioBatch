@@ -50,7 +50,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: rust
 
 jobs:
   build:
@@ -83,7 +82,6 @@ jobs:
       - name: List LFS objects
         if: runner.os == 'Windows'
         timeout-minutes: 5
-        working-directory: .
         run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-objects
 
       - name: Restore LFS objects
@@ -97,7 +95,6 @@ jobs:
       - name: Pull LFS files
         if: runner.os == 'Windows'
         timeout-minutes: 10
-        working-directory: .
         run: git lfs pull
 
       - name: Get JUCE commit
@@ -159,16 +156,17 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
         run: |
-          mkdir -p ../target/rtsan/artifacts
-          brew install llvm ninja jq ripgrep 2>&1 | tee ../target/rtsan/artifacts/dependencies.log
+          mkdir -p target/rtsan/artifacts
+          brew install llvm ninja jq ripgrep 2>&1 | tee target/rtsan/artifacts/dependencies.log
 
       # Keep the resolved nightly identity even if its LLVM does not match Homebrew's runtime.
-      # rtsan.sh must fail on an LLVM major.minor mismatch or an unusable startup runtime, never skip the check.
+      # The realtime tasks must fail on an LLVM major.minor mismatch or an unusable startup runtime,
+      # never skip the check.
       - name: Record native sanitizer toolchain
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
         run: |
-          mkdir -p ../target/rtsan/artifacts
+          mkdir -p target/rtsan/artifacts
           {
             uname -sm
             rustup show active-toolchain
@@ -178,7 +176,7 @@ jobs:
             cmake --version
             ninja --version
             uv --version
-          } 2>&1 | tee ../target/rtsan/artifacts/toolchain.log
+          } 2>&1 | tee target/rtsan/artifacts/toolchain.log
 
       - name: Set up xtask
         uses: ./.github/actions/setup-xtask
@@ -259,7 +257,7 @@ jobs:
         timeout-minutes: 30
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/audiobatch-miri-target
-        run: ./miri.sh
+        run: audiobatch-xtask rust-miri
 
       - name: Release Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -270,23 +268,23 @@ jobs:
       - name: Check the decoder overflow regressions
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        run: cargo +nightly test --manifest-path ../fuzz/Cargo.toml --target-dir ../fuzz/target --test decoder_regressions
+        run: cargo +nightly test --manifest-path fuzz/Cargo.toml --target-dir fuzz/target --test decoder_regressions
 
       - name: Build fuzz targets
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
-        run: ./fuzz.sh --build-only
+        run: audiobatch-xtask fuzz --scope rust --build-only
 
       - name: Replay every corpus including decoder regressions
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 10
-        run: ./fuzz.sh --no-build --replay
+        run: audiobatch-xtask fuzz --scope rust --no-build --replay
 
       # New inputs go to a scratch corpus, so the committed corpus stays as it is.
       - name: Fuzz Serato, CLI arguments, and cache blobs (required)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
-        run: ./fuzz.sh --no-build --fuzz --targets parsers --seconds 60
+        run: audiobatch-xtask fuzz --scope rust --no-build --fuzz --targets parsers --seconds 60
 
       - name: Upload crashing inputs
         if: ${{ always() && runner.os == 'macOS' }}
@@ -301,13 +299,13 @@ jobs:
       - name: Require clean first-party audio callbacks
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
-        run: ./rtsan.sh --skip-native --artifacts ../target/rtsan/artifacts/first-party 2>&1 | tee ../target/rtsan/artifacts/first-party.log
+        run: audiobatch-xtask rust-rtsan 2>&1 | tee target/rtsan/artifacts/first-party.log
 
-      # --diagnostic verifies specific native dependency reports as BLOCKED, never clean callback passes.
+      # The diagnostic task verifies specific native dependency reports as BLOCKED, never clean callback passes.
       - name: Check callbacks and verify known blockers
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
-        run: ./rtsan.sh --diagnostic 2>&1 | tee ../target/rtsan/artifacts/run.log
+        run: audiobatch-xtask rust-rtsan-diagnostic 2>&1 | tee target/rtsan/artifacts/run.log
 
       - name: Upload realtime sanitizer diagnostics
         if: ${{ always() && runner.os == 'macOS' }}
@@ -321,23 +319,23 @@ jobs:
       - name: Release realtime sanitizer build storage after uploading evidence
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../target/rtsan
+        run: rm -rf target/rtsan
 
       # Coverage invokes nextest directly, so build its test-only CLAP module explicitly.
       - name: Build CLAP test module
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 10
-        run: CARGO_TARGET_DIR=../target/llvm-cov-target cargo build -p audiobatch-test-clap-plugin --example clap_module
+        run: CARGO_TARGET_DIR=target/llvm-cov-target cargo build -p audiobatch-test-clap-plugin --example clap_module
 
       - name: Run tests and CLI subprocesses with coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        run: ./coverage.sh --lcov
+        run: audiobatch-xtask coverage --scope rust --lcov
 
       - name: Write coverage reports
         if: ${{ always() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: ./coverage.sh --report-only
+        run: audiobatch-xtask coverage --scope rust --report-only
 
       - name: Upload coverage reports
         if: ${{ always() && runner.os == 'macOS' }}
@@ -354,7 +352,7 @@ jobs:
       - name: Release instrumented coverage build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 5
-        run: rm -rf ../target/llvm-cov-target
+        run: rm -rf target/llvm-cov-target
 
       # Findings in the third-party decoders stay visible without making any required check optional.
       - name: Build decoder diagnostic target
@@ -363,8 +361,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
         run: |
-          mkdir -p ../fuzz/artifacts
-          ./fuzz.sh --build-only --targets decoder 2>&1 | tee ../fuzz/artifacts/decoder-build.log
+          mkdir -p fuzz/artifacts
+          audiobatch-xtask fuzz --scope rust --build-only --targets decoder 2>&1 | tee fuzz/artifacts/decoder-build.log
 
       # Bash pipefail preserves the fuzzer's real outcome through tee, even with step-level diagnostics.
       - name: Mutate decoder inputs (diagnostic, failures remain visible)
@@ -373,8 +371,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          mkdir -p ../fuzz/artifacts
-          ./fuzz.sh --no-build --fuzz --targets decoder --seconds 60 2>&1 | tee ../fuzz/artifacts/decoder-mutations.log
+          mkdir -p fuzz/artifacts
+          audiobatch-xtask fuzz --scope rust --no-build --fuzz --targets decoder --seconds 60 2>&1 | tee fuzz/artifacts/decoder-mutations.log
 
       - name: Report decoder diagnostic outcome
         if: ${{ always() && runner.os == 'macOS' }}
@@ -385,14 +383,14 @@ jobs:
           BUILD_OUTCOME: ${{ steps.decoder-build.outcome }}
           MUTATION_OUTCOME: ${{ steps.decoder-mutations.outcome }}
         run: |
-          mkdir -p ../fuzz/artifacts
+          mkdir -p fuzz/artifacts
           {
             printf '## Decoder mutation fuzz, non-blocking diagnostics\n\n'
             printf 'Nightly setup: %s. CI tool setup: %s. Decoder build: %s. Mutation campaign: %s.\n\n' \
               "$NIGHTLY_OUTCOME" "$TOOLS_OUTCOME" "$BUILD_OUTCOME" "$MUTATION_OUTCOME"
             printf 'A failed or incomplete campaign is not a clean fuzz result. See the step outcomes and diagnostic artifacts.\n'
             printf 'The decoder regressions, every corpus replay, parser/cache mutations, and Miri remain required.\n'
-          } | tee ../fuzz/artifacts/decoder-diagnostic-outcome.md >> "$GITHUB_STEP_SUMMARY"
+          } | tee fuzz/artifacts/decoder-diagnostic-outcome.md >> "$GITHUB_STEP_SUMMARY"
           if [ "$NIGHTLY_OUTCOME" != success ] || [ "$TOOLS_OUTCOME" != success ] || \
              [ "$BUILD_OUTCOME" != success ] || [ "$MUTATION_OUTCOME" != success ]; then
             printf '::warning::Decoder diagnostics failed or did not complete. Review logs and artifacts, not a clean fuzz result.\n'

@@ -157,7 +157,7 @@ and the coordinated `vst3` and Clack pins described below.
   so the callback never touches a mutex or wakes a waiter, and control threads close admission before waiting.
   `stream_errors.rs` carries stream errors out of the callback through a bounded channel.
   `callback_lifecycle_tests.rs` and `callback_transport_tests.rs` hold the hardware-free callback contracts,
-  and `realtime_tests.rs` the RealtimeSanitizer controls, which only the nightly `rtsan.sh` configuration enables.
+  and `realtime_tests.rs` the RealtimeSanitizer controls, which only the nightly RealtimeSanitizer builds enable.
   The ignored, hardware-free callback benchmark is in `callback_benchmark.rs`,
   with its CPU accounting in `callback_benchmark_cpu.rs` and its native insert in `callback_benchmark_native.rs`.
 - `crates/plugin-host-core` (`plugin-host-core`): format-neutral UI-thread lifecycle support and native windows.
@@ -216,7 +216,7 @@ and the coordinated `vst3` and Clack pins described below.
   `autotags.rs` the Autotags with the BPM and gain, and `native.rs` the Serato comments of FLAC and Ogg files.
 - `crates/cli` (`audiobatch-cli`): the `audiobatch-rs` binary.
   Its options, JSON field names, and exit codes match the C++ `audiobatch` CLI,
-  so `scripts/parity.sh` can compare the two directly.
+  so `cargo xtask parity` can compare the two directly.
   With `--normalize`, `scripts/compare_outputs.py` also compares the files both CLIs wrote,
   sample by sample and ID3v2 frame by frame, so a change to decoding or tag copying must keep them in agreement.
   The `list` and `completion` subcommands match the C++ CLI too.
@@ -343,9 +343,9 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Every unsafe block has a `// SAFETY:` comment, which the `undocumented_unsafe_blocks` lint enforces.
   Keep COM pointers inside `vst3-host`, CLAP ABI ownership inside `clap-host`,
   and native window ownership inside `plugin-host-core`, so `audiobatch-plugins` and the front ends stay safe.
-  Run `./miri.sh` after changing unsafe code in its covered modules,
+  Run `cargo xtask rust-miri` after changing unsafe code in its covered modules,
   and keep new tests runnable under Miri where possible.
-  The script does not exercise the native Core Audio AAC bridge, which needs native validation.
+  It does not exercise the native Core Audio AAC bridge, which needs native validation.
 - **The SDK version.** The `vst3` crate is pinned to `=0.3.0`, whose bindings are generated from VST SDK 3.8.0,
   the SDK that JUCE bundles in the C++ application.
   Keep both applications on the same SDK version, and upgrade them together.
@@ -451,7 +451,7 @@ The optimized tier runs release core tests and adds the CLI normalization subset
 The CLI tier builds the executable and runs the shared Python contracts through uv.
 Raw `cargo nextest run` includes the GUI integration workflows but not the Python suite.
 The root `.config/nextest.toml` terminates a hung test by name after its slow timeout.
-With `CI` set, the test tasks and `coverage.sh` select its `ci` profile, which runs every test and writes JUnit reports,
+With `CI` set, the test and coverage tasks select its `ci` profile, which runs every test and writes JUnit reports,
 and the test tasks keep them in `target/integration-artifacts/`.
 Miri runs select its `default-miri` profile, which only reports slow tests.
 `cargo xtask deny-rust` checks the application dependencies with cargo-deny and the root `deny.toml`,
@@ -476,29 +476,29 @@ cargo xtask build --scope rust
 cargo xtask format --scope rust
 
 # Cover workspace tests and executable CLI contracts, add --open for the HTML report
-./coverage.sh
+cargo xtask coverage --scope rust
 
 # Cover only Rust workspace tests, without the Python CLI contracts
 cargo llvm-cov nextest --workspace
 
 # Run host lifecycle, in-process VST3/CLAP, parsers, callback admission, and cache blobs under Miri on nightly
-./miri.sh
+cargo xtask rust-miri
 
 # Build the cargo-fuzz targets, replay their corpus, and fuzz each for 60 seconds, add --replay to only replay
-./fuzz.sh
+cargo xtask fuzz --scope rust
 # Select every target except the decoder, or only the decoder, and set the fuzzing time
-./fuzz.sh --targets parsers --seconds 60
-./fuzz.sh --targets decoder
+cargo xtask fuzz --scope rust --targets parsers --seconds 60
+cargo xtask fuzz --scope rust --targets decoder
 # Fuzz in parallel into a persistent corpus, merging only the new inputs that add coverage
-./fuzz.sh --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
+cargo xtask fuzz --scope rust --targets parsers --jobs 4 --corpus ~/audiobatch-fuzz-corpus --minimize
 
 # Test the selected mutants of one package, or of the code changed since main
-./mutants.sh --package audiobatch-core --jobs 4
-./mutants.sh --in-diff main
+cargo xtask mutants --package audiobatch-core --jobs 4
+cargo xtask mutants --in-diff main
 
 # Check the playback and preview callbacks with RealtimeSanitizer on macOS, with nightly Rust and Homebrew LLVM
-./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party
-./rtsan.sh --diagnostic
+cargo xtask rust-rtsan
+cargo xtask rust-rtsan-diagnostic
 
 # Compare native VST3 processing in both hosts with the real test plugin
 ./scripts/vst3_benchmark.sh --iterations 30 --repeat 100
@@ -531,8 +531,8 @@ cargo run --bin audiobatch-rs -- [args]
 cargo run --bin AudioBatchRs
 
 # Compare the Rust and C++ CLI output on a folder, or their normalized output of copies of it
-./scripts/parity.sh <path>
-./scripts/parity.sh --normalize [--peak <dBFS> | --lufs <LUFS>] ../fixtures/normalization
+cargo xtask parity <path>
+cargo xtask parity --recurse --normalize [--peak <dBFS> | --lufs <LUFS>] ../fixtures/normalization
 
 # Compare release CLI wall times, with isolated inputs and configuration, requires hyperfine and uv
 ./scripts/cli_benchmark.sh
@@ -679,7 +679,7 @@ such as "ported from `PluginProcessing.cpp`", "follows the C++ panel", or "like 
 Mention the C++ application only when it matters for the implementation:
 
 - A requirement shared with it, stated with its reason.
-  Examples are the CLI options, messages, and exit codes that `scripts/parity.sh` compares,
+  Examples are the CLI options, messages, and exit codes that `cargo xtask parity` compares,
   the normalized output that `scripts/compare_outputs.py` compares, the shared fixtures and assets,
   and the VST SDK version kept in step with JUCE's.
 - A deliberate difference, with its reason.
@@ -733,7 +733,7 @@ Mention the C++ application only when it matters for the implementation:
   Avoid one-test modules by merging them into a related module,
   but a file with only a few tests can keep them in a single module.
   Split a module that grows past a few hundred lines by area.
-- `miri.sh` runs `plugin-host-core`, `vst3-host`, the in-process contracts of `clap-host`,
+- `cargo xtask rust-miri` runs `plugin-host-core`, `vst3-host`, the in-process contracts of `clap-host`,
   `audiobatch-test-plugin`, and `audiobatch-test-clap-plugin`,
   the callback admission, lifecycle, and transport tests of `audiobatch-playback`,
   and the waveform, overload, and spectrogram blob readers of the core under Miri with Stacked Borrows.
@@ -743,14 +743,15 @@ Mention the C++ application only when it matters for the implementation:
   The CLAP lifecycle contracts pass under strict Stacked Borrows only with the pinned `Esgrove/clack` fork.
   Keep those contracts enabled, and do not relax the borrow model.
   The CLAP architecture section describes the fork.
-- `rtsan.sh` builds and runs the RealtimeSanitizer contracts on macOS with an installed nightly Rust
+- `cargo xtask rust-rtsan` builds and runs the RealtimeSanitizer contracts on macOS with an installed nightly Rust
   and the matching Homebrew LLVM runtime, each scenario in its own process.
-  `--skip-native` requires clean first-party callbacks, including admission and guard destruction,
+  It requires clean first-party callbacks, including admission and guard destruction,
   plus the deterministic in-process CLAP preview cases, without the native VST3 cases.
   CLAP checks cover cold automation, reset, and retirement of the dev fixture, not arbitrary third-party plugins.
-  `--diagnostic` also verifies the known native plugin and stream-error disposal blockers as `BLOCKED` audits,
+  `cargo xtask rust-rtsan-diagnostic` also verifies the known native plugin
+  and stream-error disposal blockers as `BLOCKED` audits,
   which are not clean results.
-  The build and diagnostics stay in `target/rtsan/`, and `--artifacts <directory>` selects where reports go.
+  The builds and diagnostics stay in `target/rtsan/`.
   Run it after changing callback, renderer, or preview insert code.
   A missing runtime, or one whose LLVM major.minor version differs from the nightly compiler's, blocks the check.
   The check proves no audio deadlines.
@@ -760,7 +761,7 @@ Mention the C++ application only when it matters for the implementation:
 - The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, decoding,
   the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, and the AIFF writer.
   `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/audiobatch/tests/fuzz/`,
-  and `fuzz.sh` replays the C++ corpus in place, so keep the layouts in step.
+  and `cargo xtask fuzz` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.
   Fuzzing passes the shared dictionaries in `../cpp/audiobatch/tests/fuzz/dictionaries/` to those two targets
   and the Rust-only ones in `fuzz/dictionaries/` to the others.
@@ -776,7 +777,7 @@ Mention the C++ application only when it matters for the implementation:
   so a target does no file I/O per input.
   Run `cargo clippy --manifest-path fuzz/Cargo.toml --all-targets` for them,
   since the workspace clippy run does not include the excluded crate, and `cargo xtask format` formats it.
-- `mutants.sh` runs cargo-mutants over the pure logic that `../.cargo/mutants.toml` lists in `examine_globs`.
+- `cargo xtask mutants` runs cargo-mutants over the pure logic that `../.cargo/mutants.toml` lists in `examine_globs`.
   A missed mutant is a missing test, so add a test that fails against it.
   Exclude a mutant with `exclude_re` only when it cannot change any result, with a comment that says why.
   Keep the GUI, the callbacks, the unsafe hosting, log setup, and the fuzz entry points out of the examined files.

@@ -2,14 +2,20 @@
 
 use anyhow::Result;
 
+use crate::bundle::FormatSelection;
 use crate::clang_tidy::{self, Databases};
+use crate::coverage::{self, CoverageArguments};
+use crate::fuzz::{self, FuzzArguments, TargetSelection};
+use crate::options::AuditScope;
 use crate::options::BuildType::{Debug, Release};
 use crate::options::Options;
+use crate::parity::{self, Input, ParityArguments, Target};
+use crate::sanitize::{self, Sanitizer};
 use crate::session::Session;
-use crate::{audits, cpp, cpp_plugins, format, lint, nextest, rust};
+use crate::{audits, cpp, cpp_plugins, format, lint, miri, mutants, nextest, rtsan, rust};
 
 /// Every task with its name.
-pub const TASKS: [(&str, Task); 45] = [
+pub const TASKS: [(&str, Task); 77] = [
     // Formatting
     ("format-cpp", |s, o| format::cpp(s, o.write_format)),
     ("format-cmake", |s, o| format::cmake(s, o.write_format)),
@@ -69,7 +75,73 @@ pub const TASKS: [(&str, Task); 45] = [
     // Audits
     ("deny-rust", audits::applications),
     ("deny-plugins-rust", audits::plugins),
-    ("miri-plugins-rust", audits::plugins_miri),
+    ("miri-plugins-rust", miri::plugins),
+    ("rust-miri", miri::applications),
+    ("rust-rtsan", |s, _| rtsan::application(s, false)),
+    ("rust-rtsan-diagnostic", |s, _| rtsan::application(s, true)),
+    ("plugins-rust-rtsan-vst3", |s, _| {
+        rtsan::image_control(s, FormatSelection::Vst3)
+    }),
+    ("plugins-rust-rtsan-clap", |s, _| {
+        rtsan::image_control(s, FormatSelection::Clap)
+    }),
+    ("plugins-rust-rtsan-au", |s, _| {
+        rtsan::image_control(s, FormatSelection::Au)
+    }),
+    ("plugins-rust-rtsan-ms-control", |s, _| rtsan::ms_control(s)),
+    ("cpp-asan", |s, _| sanitize::application(s, Sanitizer::Address)),
+    ("cpp-clang-asan", |s, _| {
+        sanitize::application(s, Sanitizer::ClangAddress)
+    }),
+    ("cpp-tsan", |s, _| sanitize::application(s, Sanitizer::Thread)),
+    ("cpp-rtsan", |s, _| sanitize::application(s, Sanitizer::Realtime)),
+    ("plugins-asan", |s, _| sanitize::plugins(s, Sanitizer::Address)),
+    ("plugins-tsan", |s, _| sanitize::plugins(s, Sanitizer::Thread)),
+    ("plugins-rtsan", |s, _| sanitize::plugins(s, Sanitizer::Realtime)),
+    // Fuzzing, coverage, and mutation testing
+    ("rust-fuzz-replay", |s, _| {
+        fuzz::run(s, &FuzzArguments::new(AuditScope::Rust).only_replaying())
+    }),
+    ("rust-fuzz-parsers", |s, _| fuzz_rust(s, TargetSelection::Parsers)),
+    ("rust-fuzz-decoder", |s, _| fuzz_rust(s, TargetSelection::Decoder)),
+    ("cpp-fuzz-replay", |s, _| {
+        fuzz::run(s, &FuzzArguments::new(AuditScope::Cpp).only_replaying())
+    }),
+    ("cpp-fuzz", |s, _| {
+        fuzz::run(s, &FuzzArguments::new(AuditScope::Cpp).only_fuzzing())
+    }),
+    ("plugins-fuzz", |s, _| {
+        fuzz::run(s, &FuzzArguments::new(AuditScope::PluginsCpp))
+    }),
+    ("rust-coverage", |s, _| {
+        coverage::run(s, &CoverageArguments::new(AuditScope::Rust))
+    }),
+    ("cpp-coverage", |s, _| {
+        coverage::run(s, &CoverageArguments::new(AuditScope::Cpp))
+    }),
+    ("plugins-coverage", |s, _| {
+        coverage::run(s, &CoverageArguments::new(AuditScope::PluginsCpp))
+    }),
+    ("rust-mutants", |s, _| mutants::task(s)),
+    // Parity of both applications
+    ("cross-plugins-parity", |s, _| cpp_plugins::parity(s)),
+    ("build-rust-cli-release", |s, _| parity::build_rust_cli(s, Release)),
+    ("cross-parity-fixtures", |s, _| {
+        compare(s, Input::Fixtures, Target::None)
+    }),
+    ("cross-parity-corpus", |s, _| compare(s, Input::Corpus, Target::None)),
+    ("cross-parity-peak-0", |s, _| {
+        compare(s, Input::Corpus, Target::Peak(0.0))
+    }),
+    ("cross-parity-peak-1", |s, _| {
+        compare(s, Input::Corpus, Target::Peak(-1.0))
+    }),
+    ("cross-parity-lufs-14", |s, _| {
+        compare(s, Input::Corpus, Target::Lufs(-14.0))
+    }),
+    ("cross-parity-lufs-23", |s, _| {
+        compare(s, Input::Corpus, Target::Lufs(-23.0))
+    }),
     ("test-rust-no-default-features", |s, _| {
         rust::test_plugins_without_features(s)
     }),
@@ -77,3 +149,14 @@ pub const TASKS: [(&str, Task); 45] = [
 
 /// A task that runs its commands through a session.
 pub type Task = fn(&Session<'_>, Options) -> Result<()>;
+
+/// Fuzzes the selected Rust targets that the replay task built.
+fn fuzz_rust(session: &Session<'_>, targets: TargetSelection) -> Result<()> {
+    let arguments = FuzzArguments::new(AuditScope::Rust);
+    fuzz::run(session, &arguments.with_targets(targets).only_fuzzing())
+}
+
+/// Compares the Release builds of both CLIs.
+fn compare(session: &Session<'_>, input: Input, target: Target) -> Result<()> {
+    parity::run(session, &ParityArguments::for_task(session, input, target))
+}
