@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
+use crate::geometry::LogicalSize;
 use crate::host_menu::{HostMenuAction, HostMenuItem};
 use crate::store::ParameterStore;
 
@@ -47,6 +48,13 @@ pub trait EditorBinding {
     /// Negotiates an editor-originated logical size through the retained host frame.
     fn request_resize(&self, _width: u32, _height: u32) -> bool {
         false
+    }
+    /// Negotiates an editor-originated logical size that may have fractions.
+    ///
+    /// Native windows have whole sizes, so at a display scale such as 150 percent the content size often has not.
+    /// Asking for the exact one brings back the same window, where a rounded one could miss it by a pixel.
+    fn request_exact_resize(&self, size: LogicalSize) -> bool {
+        self.request_resize(size.width.round() as u32, size.height.round() as u32)
     }
     /// Lists the host's own context menu items for a parameter, such as automation and controller commands,
     /// for the editor to draw in its menu.

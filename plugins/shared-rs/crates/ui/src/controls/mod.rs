@@ -14,6 +14,7 @@ use crate::theme;
 
 mod button;
 mod chrome;
+mod dimmed;
 mod numeric_input;
 mod preset_panel;
 mod settings;
@@ -23,6 +24,7 @@ mod values;
 pub use self::button::{control, control_button, control_input};
 pub use self::slider::{FocusSafeSlider, modal_background};
 pub use chrome::{Chrome, Direction, Symbol};
+pub use dimmed::{DIMMED_OPACITY, Dimmed};
 pub use numeric_input::{NumericField, numeric_input};
 pub use preset_panel::{PRESET_FIELD_MAX_WIDTH, TOOLBAR_HEIGHT, preset_panel, processing_toolbar};
 pub use settings::{

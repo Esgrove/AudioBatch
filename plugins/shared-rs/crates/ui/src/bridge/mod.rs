@@ -23,7 +23,8 @@ use std::time::Duration;
 
 use plugin_shared_framework::{
     EditorAttachment, EditorBinding, EditorDimensions, EditorGeometry, EditorLimits, EditorScale, EditorShutdown,
-    HostMenuAction, HostMenuItem, InitialSize, NativeDimensions, NativeEditor, ParameterStore, PluginDescription,
+    HostMenuAction, HostMenuItem, InitialSize, LogicalSize, NativeDimensions, NativeEditor, ParameterStore,
+    PluginDescription,
 };
 
 use crate::keys::{SharedShortcutState, ShortcutState};
@@ -479,15 +480,22 @@ impl EditorBinding for LogicalBinding {
         self.native.close();
     }
 
-    /// Converts a user grip's logical dimensions once, before asking the host to resize its frame.
     fn request_resize(&self, width: u32, height: u32) -> bool {
+        self.request_exact_resize(LogicalSize {
+            width: f64::from(width),
+            height: f64::from(height),
+        })
+    }
+
+    /// Converts the logical dimensions once, before asking the host to resize its frame.
+    fn request_exact_resize(&self, size: LogicalSize) -> bool {
         // The total factor covers the display and the editor scale. macOS windows are sized in points.
         let factor = if cfg!(target_os = "windows") {
             self.window_size.get().scale_factor
         } else {
             f64::from(self.window_size.user_scale_factor())
         };
-        let Some((width, height)) = logical_resize_size(width, height, &self.geometry.limits(), factor) else {
+        let Some((width, height)) = logical_resize_size(size, &self.geometry.limits(), factor) else {
             return false;
         };
         self.native.request_resize(width, height)
@@ -593,18 +601,19 @@ fn initial_window_size(size: InitialSize, scale: EditorScale, physical: bool) ->
 }
 
 /// Bounds the requested content size and converts it into native units by a factor from content to window.
-fn logical_resize_size(width: u32, height: u32, limits: &EditorLimits, factor: f64) -> Option<(u32, u32)> {
-    if !factor.is_finite() || factor <= 0.0 || width == 0 || height == 0 {
+fn logical_resize_size(size: LogicalSize, limits: &EditorLimits, factor: f64) -> Option<(u32, u32)> {
+    if ![factor, size.width, size.height]
+        .into_iter()
+        .all(|value| value.is_finite() && value > 0.0)
+    {
         return None;
     }
-    let convert = |dimension: u32, minimum: u32, maximum: u32| {
-        let native = f64::from(dimension.clamp(minimum, maximum)) * factor;
-        (native.round() <= f64::from(i32::MAX)).then_some(native.round() as u32)
+    let size = size.clamped(limits);
+    let convert = |dimension: f64| {
+        let native = (dimension * factor).round();
+        (native <= f64::from(i32::MAX)).then_some(native as u32)
     };
-    Some((
-        convert(width, limits.minimum.width, limits.maximum.width)?,
-        convert(height, limits.minimum.height, limits.maximum.height)?,
-    ))
+    Some((convert(size.width)?, convert(size.height)?))
 }
 
 /// Bounds native dimensions before casting into the host's signed rectangle coordinates.
@@ -769,27 +778,43 @@ mod tests {
     fn logical_grip_dimensions_are_constrained_before_windows_dpi_conversion() {
         let limits = SIZES.limits();
         let minimum = limits.minimum;
+        let resize =
+            |width: f64, height: f64, scale| super::logical_resize_size(LogicalSize { width, height }, &limits, scale);
         for scale in [1.0, 1.25, 1.5, 2.0] {
             assert_eq!(
-                super::logical_resize_size(1000, 764, &limits, scale),
+                resize(1000.0, 764.0, scale),
                 Some(((1000.0 * scale).round() as u32, (764.0 * scale).round() as u32))
             );
             assert_eq!(
-                super::logical_resize_size(1, 1, &limits, scale),
+                resize(1.0, 1.0, scale),
                 Some((
                     (f64::from(minimum.width) * scale).round() as u32,
                     (f64::from(minimum.height) * scale).round() as u32
                 ))
             );
         }
-        assert_eq!(
-            super::logical_resize_size(u32::MAX, u32::MAX, &limits, 2.0),
-            Some((8192, 8192))
-        );
+        assert_eq!(resize(f64::MAX, f64::MAX, 2.0), Some((8192, 8192)));
         for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX] {
-            assert!(super::logical_resize_size(1000, 764, &limits, scale).is_none());
+            assert!(resize(1000.0, 764.0, scale).is_none());
         }
-        assert!(super::logical_resize_size(0, 764, &limits, 1.0).is_none());
+        for width in [0.0, f64::NAN, f64::INFINITY] {
+            assert!(resize(width, 764.0, 1.0).is_none());
+        }
+    }
+
+    /// A native width survives its conversion to a fractional content width and back at every scale.
+    #[test]
+    fn exact_content_sizes_return_the_same_window() {
+        let limits = SIZES.limits();
+        for scale in [1.25, 1.5, 1.75, 3.0] {
+            for native in 3000..3010_u32 {
+                let size = LogicalSize {
+                    width: f64::from(native) / scale,
+                    height: f64::from(native) / scale,
+                };
+                assert_eq!(super::logical_resize_size(size, &limits, scale), Some((native, native)));
+            }
+        }
     }
 
     #[test]
