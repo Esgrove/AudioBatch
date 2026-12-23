@@ -1,25 +1,39 @@
-//! Vector icons, hover-revealed section disclosures, and drag handles that need no icon font.
+//! Vector icons, section disclosures, and drag handles that need no icon font.
 
 use std::time::Instant;
 
 use iced::advanced::graphics::geometry;
 use iced::advanced::widget::{Id, Operation, operation::Focusable, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, text};
 use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke, path};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
+use crate::drawing::{LineStyle, draw_line, mix};
 use crate::theme::{self, Palette};
 
-/// Section disclosures share the native editor's centered artwork, proximity, and finite fade durations.
-const DISCLOSURE_SIZE: Size = Size::new(36.0, 8.0);
+/// Chevron of a section disclosure, along the edge of its section by its flat depth, which fits between two sections.
+const DISCLOSURE_SIZE: Size = Size::new(14.0, 5.0);
+/// Stroke width of the chevron of a section disclosure.
+const DISCLOSURE_STROKE_WIDTH: f32 = 1.5;
+/// Tab behind a highlighted section disclosure, along the edge of its section by its thickness.
+const DISCLOSURE_TAB: Size = Size::new(30.0, 8.0);
+/// Neighbourhood of the tab in which the pointer highlights a section disclosure.
 const DISCLOSURE_PROXIMITY: Size = Size::new(72.0, 20.0);
-const DISCLOSURE_ALPHA: f32 = 0.18;
-const DISCLOSURE_PRESSED_ALPHA: f32 = 0.3;
+/// Opacity of the chevron while no pointer is near, which keeps it visible without competing with the content.
+const DISCLOSURE_REST_ALPHA: f32 = 0.8;
+/// Opacity of the outline that marks keyboard focus on a section disclosure.
+const DISCLOSURE_FOCUS_ALPHA: f32 = 0.6;
+/// Duration of the highlight's fade in.
 const DISCLOSURE_FADE_IN_SECONDS: f32 = 0.14;
+/// Duration of the highlight's fade out.
 const DISCLOSURE_FADE_OUT_SECONDS: f32 = 0.1;
+/// Font size of the label of a hidden section.
+const DISCLOSURE_LABEL_SIZE: f32 = 10.0;
+/// Space before the label of a hidden section, and at least before the chevron after it.
+const DISCLOSURE_LABEL_INSET: f32 = 4.0;
 
-/// Vector control for a click-driven icon, a hover-revealed disclosure, or a drag handle.
+/// Vector control for a click-driven icon, a section disclosure, or a drag handle.
 pub struct Chrome<Message> {
     /// Drawn glyph, which also decides the pointer shape.
     symbol: Symbol,
@@ -29,6 +43,8 @@ pub struct Chrome<Message> {
     message: Option<Message>,
     /// Whether the control shows its selected state.
     active: bool,
+    /// Name of a hidden section, shown at the left of its disclosure.
+    label: Option<&'static str>,
     /// Stable focus target.
     id: Id,
     /// Messages of a pointer drag, which replace the click.
@@ -43,6 +59,15 @@ struct Drag<Message> {
     start: fn(Point) -> Message,
     /// Ends the drag after a release over the handle.
     end: Message,
+}
+
+/// Highlight and focus of a drawn section disclosure.
+#[derive(Clone, Copy, Debug)]
+struct DisclosureLook {
+    /// Strength of the highlight, from 0 at rest to 1.
+    highlight: f32,
+    /// Keyboard traversal reached the disclosure.
+    focused: bool,
 }
 
 /// Retained display-only fade advances on Iced redraws without timers or application messages.
@@ -63,6 +88,19 @@ struct Interaction {
     disclosure: DisclosureReveal,
 }
 
+/// Direction on screen in which a section disclosure points.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Direction {
+    /// Toward the top edge.
+    Up,
+    /// Toward the bottom edge.
+    Down,
+    /// Toward the left edge.
+    Left,
+    /// Toward the right edge.
+    Right,
+}
+
 /// Vector glyphs use the same small paths and logical targets as the C++ editor.
 #[derive(Clone, Copy)]
 pub enum Symbol {
@@ -78,8 +116,8 @@ pub enum Symbol {
     SideChevron(bool),
     /// Headphones of a band's Solo button.
     Headphones,
-    /// Hover-revealed row disclosure, pointing down when it shows its row.
-    Disclosure(bool),
+    /// Always visible handle that hides or shows a section, pointing the way the edge of the section moves.
+    Disclosure(Direction),
     /// Invisible drag target of the divider between the plot and the band controls.
     Divider,
     /// Corner resize grip.
@@ -95,6 +133,7 @@ impl<Message> Chrome<Message> {
             size,
             message,
             active,
+            label: None,
             id: symbol.default_id().into(),
             drag: None,
             nudge: None,
@@ -116,6 +155,14 @@ impl<Message> Chrome<Message> {
         self
     }
 
+    /// Names the hidden section that a disclosure restores.
+    /// A disclosure too narrow for its chevron beside the label shows only the label.
+    #[must_use]
+    pub const fn label(mut self, label: &'static str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
     /// Lets the focused handle move with the arrow keys, by 8 logical pixels or by 1 with Shift.
     #[must_use]
     pub fn on_nudge(mut self, message: fn(f32) -> Message) -> Self {
@@ -128,13 +175,31 @@ impl<Message> Chrome<Message> {
         self.message.is_some() || self.drag.is_some()
     }
 
+    /// Returns the direction of a section disclosure.
+    const fn disclosure(&self) -> Option<Direction> {
+        match self.symbol {
+            Symbol::Disclosure(direction) => Some(direction),
+            _ => None,
+        }
+    }
+
+    /// Returns the area whose pointer highlights a section disclosure, even when its hit target is a whole row.
+    fn disclosure_proximity(&self, bounds: Rectangle) -> Option<Rectangle> {
+        self.disclosure()
+            .map(|direction| centered_along(bounds, DISCLOSURE_PROXIMITY, direction.sideways()))
+    }
+
     /// Reports whether keyboard traversal reaches the control. A handle without arrow keys belongs to the pointer.
     const fn focusable(&self) -> bool {
         self.message.is_some() || self.nudge.is_some()
     }
 }
 
-impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Renderer> for Chrome<Message> {
+impl<Message, Renderer> Widget<Message, Theme, Renderer> for Chrome<Message>
+where
+    Message: Clone,
+    Renderer: geometry::Renderer + text::Renderer<Font = iced::Font>,
+{
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Interaction>()
     }
@@ -250,7 +315,7 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
             }
             _ => {}
         }
-        if matches!(self.symbol, Symbol::Disclosure(_)) {
+        if self.disclosure().is_some() {
             let now = if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
                 state.disclosure.advance(*now);
                 *now
@@ -259,7 +324,9 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
             };
             let revealed = !state.window_inactive
                 && !matches!(event, Event::Mouse(mouse::Event::CursorLeft))
-                && cursor.is_over(disclosure_proximity(layout.bounds()));
+                && self
+                    .disclosure_proximity(layout.bounds())
+                    .is_some_and(|area| cursor.is_over(area));
             let changed = state.disclosure.revealed != revealed;
             state.disclosure.retarget(revealed, now);
             if changed || state.disclosure.animating() {
@@ -293,12 +360,24 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
         _: &renderer::Style,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let colors = theme::palette(theme);
         let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<Interaction>();
         let focused = self.focusable() && state.focused && state.keyboard_focus && !state.window_inactive;
+        if let Some(direction) = self.disclosure() {
+            let look = DisclosureLook {
+                highlight: if state.pressed || focused {
+                    1.0
+                } else {
+                    state.disclosure.highlight()
+                },
+                focused,
+            };
+            self.draw_disclosure(renderer, direction, bounds, colors, look, viewport);
+            return;
+        }
         let hovered = cursor.is_over(bounds) || state.pressed || focused;
         if matches!(self.symbol, Symbol::Undo | Symbol::Redo) {
             quad(
@@ -331,15 +410,84 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
         } else {
             colors.text_secondary
         };
-        draw_symbol(
-            renderer,
-            self.symbol,
-            bounds,
-            color,
-            colors,
-            hovered,
-            state.disclosure.opacity(state.pressed),
+        draw_symbol(renderer, self.symbol, bounds, color, colors, hovered);
+    }
+}
+
+impl<Message> Chrome<Message> {
+    /// Draws the label of a hidden section, the tab of a highlighted disclosure, and the chevron over it.
+    /// A focused label is the whole target, so the outline follows it rather than the tab.
+    fn draw_disclosure<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        direction: Direction,
+        bounds: Rectangle,
+        colors: &Palette,
+        look: DisclosureLook,
+        viewport: &Rectangle,
+    ) where
+        Renderer: geometry::Renderer + text::Renderer<Font = iced::Font>,
+    {
+        let tab = centered_along(bounds, DISCLOSURE_TAB, direction.sideways());
+        let mut chevron_shown = true;
+        if let Some(label) = self.label {
+            let width = theme::text_width(label, theme::TEXT, DISCLOSURE_LABEL_SIZE);
+            chevron_shown = DISCLOSURE_LABEL_INSET.mul_add(2.0, bounds.x + width) <= tab.x;
+            draw_line(
+                renderer,
+                label.into(),
+                Rectangle {
+                    x: bounds.x + DISCLOSURE_LABEL_INSET,
+                    width: DISCLOSURE_LABEL_INSET.mul_add(-2.0, bounds.width).max(0.0),
+                    ..bounds
+                },
+                LineStyle {
+                    font: theme::TEXT,
+                    size: DISCLOSURE_LABEL_SIZE,
+                    color: colors.text_secondary,
+                    alignment: text::Alignment::Left,
+                },
+                viewport,
+            );
+        }
+        let radius = tab.width.min(tab.height) * 0.5;
+        if chevron_shown && look.highlight > 0.0 {
+            quad(renderer, tab, colors.control.scale_alpha(look.highlight), radius);
+        }
+        if look.focused {
+            let (outline, radius) = if self.label.is_some() {
+                (bounds.shrink(1.0), theme::CONTROL_RADIUS)
+            } else {
+                (tab.expand(1.0), radius + 1.0)
+            };
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: outline,
+                    border: iced::Border {
+                        color: colors.text_secondary.scale_alpha(DISCLOSURE_FOCUS_ALPHA),
+                        width: 1.0,
+                        radius: radius.into(),
+                    },
+                    ..renderer::Quad::default()
+                },
+                Color::TRANSPARENT,
+            );
+        }
+        if !chevron_shown || bounds.width <= 0.0 || bounds.height <= 0.0 {
+            return;
+        }
+        let rest = colors.text_secondary.scale_alpha(DISCLOSURE_REST_ALPHA);
+        let color = mix(rest, colors.text_strong, look.highlight);
+        let mut frame = Frame::new(renderer, bounds.size());
+        let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
+        frame.stroke(
+            &disclosure_path(center, direction),
+            icon_stroke(color, DISCLOSURE_STROKE_WIDTH),
         );
+        let geometry = frame.into_geometry();
+        renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
+            renderer.draw_geometry(geometry);
+        });
     }
 }
 
@@ -376,15 +524,9 @@ impl DisclosureReveal {
         }
     }
 
-    /// Applies the native smoothstep easing independently of pointer-acquired or keyboard focus.
-    fn opacity(&self, pressed: bool) -> f32 {
-        let eased = self.progress * self.progress * 2.0_f32.mul_add(-self.progress, 3.0);
-        eased
-            * if pressed {
-                DISCLOSURE_PRESSED_ALPHA
-            } else {
-                DISCLOSURE_ALPHA
-            }
+    /// Eases the progress into the strength of the highlight, from 0 at rest to 1.
+    fn highlight(&self) -> f32 {
+        self.progress * self.progress * 2.0_f32.mul_add(-self.progress, 3.0)
     }
 }
 
@@ -401,6 +543,28 @@ impl Focusable for Interaction {
     fn unfocus(&mut self) {
         self.focused = false;
         self.keyboard_focus = false;
+    }
+}
+
+impl Direction {
+    /// Returns the way a disclosure points when its section closes toward this direction:
+    /// that way while the section is open, and back the way it opens while it is closed.
+    #[must_use]
+    pub const fn pointing(self, open: bool) -> Self {
+        if open {
+            return self;
+        }
+        match self {
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    /// Reports whether the edge of the section is vertical.
+    const fn sideways(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
     }
 }
 
@@ -421,8 +585,10 @@ impl Symbol {
     }
 }
 
-impl<'a, Message: Clone + 'a, Renderer: geometry::Renderer + 'a> From<Chrome<Message>>
-    for Element<'a, Message, Theme, Renderer>
+impl<'a, Message, Renderer> From<Chrome<Message>> for Element<'a, Message, Theme, Renderer>
+where
+    Message: Clone + 'a,
+    Renderer: geometry::Renderer + text::Renderer<Font = iced::Font> + 'a,
 {
     fn from(chrome: Chrome<Message>) -> Self {
         Self::new(chrome)
@@ -437,7 +603,6 @@ fn draw_symbol<Renderer: geometry::Renderer>(
     color: Color,
     colors: &Palette,
     hovered: bool,
-    disclosure_opacity: f32,
 ) {
     if bounds.width <= 0.0 || bounds.height <= 0.0 {
         return;
@@ -491,12 +656,6 @@ fn draw_symbol<Renderer: geometry::Renderer>(
                 );
             }
         }
-        Symbol::Disclosure(down) if disclosure_opacity > 0.0 => {
-            frame.fill(
-                &disclosure_path(center, down),
-                colors.text.scale_alpha(disclosure_opacity),
-            );
-        }
         Symbol::Divider if hovered => {
             frame.fill(
                 &Path::rounded_rectangle(
@@ -527,17 +686,6 @@ fn draw_symbol<Renderer: geometry::Renderer>(
     });
 }
 
-/// Keeps a disclosure's narrow reveal neighbourhood independent of its unchanged pointer hit target.
-fn disclosure_proximity(bounds: Rectangle) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            DISCLOSURE_PROXIMITY.width.mul_add(-0.5, bounds.center_x()),
-            DISCLOSURE_PROXIMITY.height.mul_add(-0.5, bounds.center_y()),
-        ),
-        DISCLOSURE_PROXIMITY,
-    )
-}
-
 /// Gives history actions restrained boxes without adding selected-state or layout changes.
 fn history_background(colors: &Palette, enabled: bool, hovered: bool, pressed: bool) -> Color {
     if !enabled {
@@ -560,17 +708,37 @@ fn icon_stroke(color: Color, width: f32) -> Stroke<'static> {
         .with_line_join(LineJoin::Round)
 }
 
-/// Builds one filled triangle centered on the section border rather than a stack of opaque strips.
-fn disclosure_path(center: Point, down: bool) -> Path {
-    let half_width = DISCLOSURE_SIZE.width * 0.5;
-    let half_height = DISCLOSURE_SIZE.height * 0.5;
-    let tip_offset = if down { half_height } else { -half_height };
+/// Builds the open chevron of a section disclosure, inside its bounds by half of its stroke.
+fn disclosure_path(center: Point, direction: Direction) -> Path {
+    let along = (DISCLOSURE_SIZE.width - DISCLOSURE_STROKE_WIDTH) * 0.5;
+    let across = (DISCLOSURE_SIZE.height - DISCLOSURE_STROKE_WIDTH) * 0.5;
+    let offset = |along: f32, across: f32| match direction {
+        Direction::Up => Vector::new(along, -across),
+        Direction::Down => Vector::new(along, across),
+        Direction::Left => Vector::new(-across, along),
+        Direction::Right => Vector::new(across, along),
+    };
     Path::new(|path| {
-        path.move_to(Point::new(center.x - half_width, center.y - tip_offset));
-        path.line_to(Point::new(center.x, center.y + tip_offset));
-        path.line_to(Point::new(center.x + half_width, center.y - tip_offset));
-        path.close();
+        path.move_to(center + offset(-along, -across));
+        path.line_to(center + offset(0.0, across));
+        path.line_to(center + offset(along, -across));
     })
+}
+
+/// Centers an area in bounds, with its width along the edge of the section that a disclosure moves.
+fn centered_along(bounds: Rectangle, size: Size, sideways: bool) -> Rectangle {
+    let size = if sideways {
+        Size::new(size.height, size.width)
+    } else {
+        size
+    };
+    Rectangle::new(
+        Point::new(
+            size.width.mul_add(-0.5, bounds.center_x()),
+            size.height.mul_add(-0.5, bounds.center_y()),
+        ),
+        size,
+    )
 }
 
 /// Retains the native eight-tooth polygon as a single closed outline.
@@ -670,22 +838,43 @@ mod tests {
         }
     }
 
-    /// Filled disclosure triangles have precisely three edges and reverse their tip without moving.
+    /// The chevron is one open line whose tip points in the direction, inside its flat bounds.
     #[test]
-    fn disclosure_is_a_centered_closed_triangle_in_each_direction() {
+    fn a_disclosure_points_its_open_chevron_in_each_direction() {
         let center = Point::new(50.0, 10.0);
-        for (down, expected_tip) in [(true, 14.0), (false, 6.0)] {
-            let events: Vec<_> = disclosure_path(center, down).raw().iter().collect();
+        for (direction, start, tip, end) in [
+            (Direction::Down, (43.75, 8.25), (50.0, 11.75), (56.25, 8.25)),
+            (Direction::Up, (43.75, 11.75), (50.0, 8.25), (56.25, 11.75)),
+            (Direction::Right, (48.25, 3.75), (51.75, 10.0), (48.25, 16.25)),
+            (Direction::Left, (51.75, 3.75), (48.25, 10.0), (51.75, 16.25)),
+        ] {
+            let events: Vec<_> = disclosure_path(center, direction).raw().iter().collect();
             let [
-                PathEvent::Begin { .. },
-                PathEvent::Line { to, .. },
+                PathEvent::Begin { at },
+                PathEvent::Line { to: reached, .. },
                 PathEvent::Line { .. },
-                PathEvent::End { close: true, .. },
+                PathEvent::End { last, close: false, .. },
             ] = events.as_slice()
             else {
-                unreachable!("disclosure must have one closed triangle");
+                unreachable!("a disclosure must be one open chevron");
             };
-            assert_eq!(*to, path::lyon_path::math::point(center.x, expected_tip));
+            for (point, (x, y)) in [(at, start), (reached, tip), (last, end)] {
+                assert_eq!(*point, path::lyon_path::math::point(x, y), "{direction:?}");
+            }
+        }
+    }
+
+    /// An open section points the way it closes, and a closed one back the way it opens.
+    #[test]
+    fn a_closed_section_points_the_opposite_way() {
+        for (closing, opening) in [
+            (Direction::Up, Direction::Down),
+            (Direction::Down, Direction::Up),
+            (Direction::Left, Direction::Right),
+            (Direction::Right, Direction::Left),
+        ] {
+            assert_eq!(closing.pointing(true), closing);
+            assert_eq!(closing.pointing(false), opening);
         }
     }
 
@@ -693,30 +882,36 @@ mod tests {
     #[test]
     fn disclosure_reveal_proximity_is_independent_of_hit_target_width() {
         let bounds = Rectangle::new(Point::new(100.0, 200.0), Size::new(800.0, 20.0));
-        let proximity = disclosure_proximity(bounds);
+        let disclosure = |direction| Chrome::<()>::new(Symbol::Disclosure(direction), bounds.size(), None, false);
+        let proximity = disclosure(Direction::Up)
+            .disclosure_proximity(bounds)
+            .expect("disclosure");
         assert_eq!(proximity.size(), Size::new(72.0, 20.0));
+        let sideways = disclosure(Direction::Left)
+            .disclosure_proximity(bounds)
+            .expect("disclosure");
+        assert_eq!(sideways.size(), Size::new(20.0, 72.0));
         assert_eq!(proximity.center(), bounds.center());
         assert!(proximity.contains(bounds.center()));
         assert!(!proximity.contains(Point::new(bounds.x + 10.0, bounds.center_y())));
     }
 
-    /// Native smoothstep fades finish within 140 ms in and 100 ms out, with no delayed release tail.
+    /// Smoothstep fades finish within 140 ms in and 100 ms out, with no delayed release tail.
     #[test]
-    fn disclosure_fade_uses_eased_alpha_and_bounded_exit() {
+    fn disclosure_fade_is_eased_with_a_bounded_exit() {
         let start = Instant::now();
         let mut reveal = DisclosureReveal::default();
         reveal.retarget(true, start);
         reveal.advance(start + Duration::from_millis(70));
-        assert!((reveal.opacity(false) - 0.09).abs() < 0.000_001);
-        assert!((reveal.opacity(true) - 0.15).abs() < 0.000_001);
+        assert!((reveal.highlight() - 0.5).abs() < 0.000_001);
         reveal.advance(start + Duration::from_millis(140));
-        assert!((reveal.opacity(false) - 0.18).abs() < 0.000_001);
+        assert!((reveal.highlight() - 1.0).abs() < 0.000_001);
         assert!(!reveal.animating());
         reveal.retarget(false, start + Duration::from_millis(150));
         reveal.advance(start + Duration::from_millis(200));
-        assert!((reveal.opacity(false) - 0.09).abs() < 0.000_001);
+        assert!((reveal.highlight() - 0.5).abs() < 0.000_001);
         reveal.advance(start + Duration::from_millis(250));
-        assert!(reveal.opacity(false).abs() < f32::EPSILON);
+        assert!(reveal.highlight().abs() < f32::EPSILON);
         assert!(!reveal.animating());
     }
 
@@ -727,11 +922,11 @@ mod tests {
         let mut reveal = DisclosureReveal::default();
         reveal.retarget(true, start);
         reveal.advance(start + Duration::from_millis(35));
-        let opacity = reveal.opacity(false);
+        let highlight = reveal.highlight();
         reveal.retarget(false, start + Duration::from_millis(40));
-        assert!((reveal.opacity(false) - opacity).abs() < f32::EPSILON);
+        assert!((reveal.highlight() - highlight).abs() < f32::EPSILON);
         reveal.advance(start + Duration::from_millis(140));
-        assert!(reveal.opacity(false).abs() < f32::EPSILON);
+        assert!(reveal.highlight().abs() < f32::EPSILON);
         assert!(!reveal.animating());
     }
 

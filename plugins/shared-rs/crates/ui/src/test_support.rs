@@ -1,4 +1,4 @@
-//! Event-only renderer and retained interface for the interaction tests of the controls.
+//! Event-only renderer and retained interface for the interaction tests of the controls and the editors.
 
 use iced::advanced::widget::{Operation, operation};
 use iced::advanced::{renderer, text};
@@ -94,6 +94,10 @@ impl<Message: 'static> Driver<Message> {
     }
 
     /// Reuses the real native cache so modal activation cannot hide a tree replacement bug.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an earlier rebuild did not finish.
     pub fn rebuild(&mut self, content: Element<'static, Message, Theme, EventRenderer>) {
         let cache = self
             .interface
@@ -109,6 +113,10 @@ impl<Message: 'static> Driver<Message> {
     }
 
     /// Dispatches one real event through the complete retained widget assembly.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an earlier rebuild did not finish.
     pub fn send(&mut self, event: Event, cursor: mouse::Cursor) -> Vec<Message> {
         let mut messages = Vec::new();
         self.interface.as_mut().expect("retained interaction interface").update(
@@ -122,6 +130,10 @@ impl<Message: 'static> Driver<Message> {
     }
 
     /// Sends both native pointer phases rather than manufacturing button or focus messages.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an earlier rebuild did not finish.
     pub fn click(&mut self, position: Point) -> Vec<Message> {
         let cursor = mouse::Cursor::Available(position);
         let mut messages = self.send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), cursor);
@@ -130,6 +142,10 @@ impl<Message: 'static> Driver<Message> {
     }
 
     /// Runs every native operation phase, including traversal's counting and chained focusing phases.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an earlier rebuild did not finish.
     pub fn operate(&mut self, mut operation: Box<dyn Operation>) {
         loop {
             self.interface
@@ -144,6 +160,10 @@ impl<Message: 'static> Driver<Message> {
     }
 
     /// Queries real native focus by id without depending on private tree shape or a separate focus model.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an earlier rebuild did not finish.
     pub fn focused(&mut self, id: &str) -> bool {
         let mut operation = operation::focusable::is_focused(id.to_owned().into());
         self.interface

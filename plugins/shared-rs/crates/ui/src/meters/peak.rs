@@ -1,25 +1,16 @@
-//! Peak meter ballistics and scale layout of the Mid and Side meters.
+//! Peak meter ballistics and scale values of the Mid and Side meters.
 //!
 //! The model runs on the UI thread from the peaks the editor takes and the elapsed seconds between frames.
 //! It holds no widget state, so every meter of a signal draws the same levels.
 
-/// Lowest level on the peak meter scale, in dBFS.
-pub const PEAK_METER_MIN_DB: f32 = -48.0;
-/// Highest level on the peak meter scale, in dBFS.
-pub const PEAK_METER_MAX_DB: f32 = 6.0;
-/// Distance between the ticks of the peak meter scale, in dB.
-pub const PEAK_SCALE_TICK_DB: f32 = 6.0;
+use plugin_shared_framework::{METER_STEP_DB, MeterRange};
+
 /// How fast the peak bar falls after a peak, in dB per second.
 pub const PEAK_BAR_RELEASE_DB_PER_SECOND: f64 = 24.0;
 /// How long the peak-hold marker holds before it starts to fall, in seconds.
 pub const PEAK_HOLD_SECONDS: f64 = 1.0;
 /// How fast the peak-hold marker falls after the hold, in dB per second.
 pub const PEAK_HOLD_RELEASE_DB_PER_SECOND: f64 = 12.0;
-/// Scale values that get a number, in the order they claim space, so the ends and 0 dBFS always show.
-pub const PEAK_SCALE_LABEL_PRIORITY: [f32; 10] = [0.0, -48.0, 6.0, -24.0, -12.0, -36.0, -6.0, -18.0, -30.0, -42.0];
-/// Space kept between two scale numbers.
-const SCALE_LABEL_SPACING: f32 = 3.0;
-
 /// Bar, peak-hold marker, and held-peak readout of one signal's peak meter.
 ///
 /// The bar rises instantly and falls at [`PEAK_BAR_RELEASE_DB_PER_SECOND`].
@@ -45,13 +36,6 @@ pub struct PeakChange {
     pub redraw: bool,
     /// The readout changed or the bar became silent or audible.
     pub announce: bool,
-}
-
-/// Space that one scale number takes along the scale.
-#[derive(Clone, Copy, Debug)]
-struct ScaleLabelExtent {
-    start: f32,
-    end: f32,
 }
 
 impl PeakBallistics {
@@ -103,7 +87,9 @@ impl PeakBallistics {
     /// The bar rises instantly to a higher peak, and otherwise falls at its release, never below the new peak,
     /// so it moves every frame while the music moves.
     /// The marker rises with the bar and restarts its hold, and otherwise falls only after the hold runs out.
-    pub fn push(&mut self, peak: f32, elapsed_seconds: f64) -> PeakChange {
+    /// Below the bottom of the range, a level that falls into silence becomes silent at once.
+    pub fn push(&mut self, peak: f32, elapsed_seconds: f64, range: MeterRange) -> PeakChange {
+        let bottom = f32::from(range.bottom());
         let before = *self;
         let decibels = peak_decibels(peak);
         let seconds = if elapsed_seconds.is_finite() {
@@ -114,7 +100,7 @@ impl PeakBallistics {
         self.level = if decibels >= self.level {
             decibels
         } else {
-            release(self.level, PEAK_BAR_RELEASE_DB_PER_SECOND, seconds, decibels)
+            release(self.level, PEAK_BAR_RELEASE_DB_PER_SECOND, seconds, decibels, bottom)
         };
         if decibels >= self.hold_level {
             self.hold_level = decibels;
@@ -127,6 +113,7 @@ impl PeakBallistics {
                 PEAK_HOLD_RELEASE_DB_PER_SECOND,
                 seconds - holding,
                 decibels,
+                bottom,
             );
         }
         if self.level.is_finite() {
@@ -166,53 +153,29 @@ impl Default for PeakBallistics {
     }
 }
 
-/// Returns the level of every scale tick from the bottom of the scale to its top, both ends included.
-pub fn scale_ticks() -> impl Iterator<Item = f32> {
-    std::iter::successors(Some(PEAK_METER_MIN_DB), |decibels| {
-        Some(decibels + PEAK_SCALE_TICK_DB).filter(|next| *next <= PEAK_METER_MAX_DB)
-    })
-}
-
-/// Returns where a level sits along a meter, from 0 at the bottom of the scale to 1 at its top, clamped.
-pub fn peak_meter_proportion(decibels: f32) -> f32 {
-    ((decibels - PEAK_METER_MIN_DB) / (PEAK_METER_MAX_DB - PEAK_METER_MIN_DB)).clamp(0.0, 1.0)
-}
-
 /// Returns the number of a scale tick, signed above 0 dBFS, such as "+6", "0", or "-24".
-#[expect(clippy::cast_possible_truncation, reason = "Scale values are small whole decibels")]
-pub fn peak_scale_text(decibels: f32) -> String {
-    let rounded = decibels.round() as i32;
-    format!("{}{rounded}", if rounded > 0 { "+" } else { "" })
+pub fn peak_scale_text(decibels: i16) -> String {
+    format!("{}{decibels}", if decibels > 0 { "+" } else { "" })
 }
 
-/// Returns the scale values that get a number along a scale of the given length,
-/// in [`PEAK_SCALE_LABEL_PRIORITY`] order.
-/// A number is left out when it would overlap one already placed or run past the scale's ends.
-/// `size` measures a number's extent along the scale: its width on a horizontal scale, its height on a vertical one.
-pub fn scale_labels(length: f32, vertical: bool, size: impl Fn(&str) -> f32) -> Vec<f32> {
-    let mut placed: Vec<ScaleLabelExtent> = Vec::new();
+/// Returns the scale values of a range that get a number, in the order they claim space:
+/// 0 dBFS when the range holds it, both ends, then every 24, 12, and 6 dB from the top,
+/// so the numbers that survive on a short scale are the ones a reader looks for first.
+pub fn peak_scale_label_priority(range: MeterRange) -> Vec<i16> {
     let mut labels = Vec::new();
-    for decibels in PEAK_SCALE_LABEL_PRIORITY {
-        let extent_size = size(&peak_scale_text(decibels));
-        let proportion = peak_meter_proportion(decibels);
-        let position = if vertical {
-            length * (1.0 - proportion)
-        } else {
-            length * proportion
-        };
-        let start = extent_size
-            .mul_add(-0.5, position)
-            .clamp(0.0, (length - extent_size).max(0.0));
-        let extent = ScaleLabelExtent {
-            start,
-            end: start + extent_size,
-        };
-        let overlaps = placed.iter().any(|other| {
-            extent.start < other.end + SCALE_LABEL_SPACING && other.start < extent.end + SCALE_LABEL_SPACING
-        });
-        if !overlaps && extent_size <= length {
-            placed.push(extent);
+    let mut add = |decibels: i16| {
+        if (range.bottom()..=range.top()).contains(&decibels) && !labels.contains(&decibels) {
             labels.push(decibels);
+        }
+    };
+    add(0);
+    add(range.bottom());
+    add(range.top());
+    for step in [METER_STEP_DB * 4, METER_STEP_DB * 2, METER_STEP_DB] {
+        let mut decibels = range.top() - range.top().rem_euclid(step);
+        while decibels >= range.bottom() {
+            add(decibels);
+            decibels -= step;
         }
     }
     labels
@@ -228,15 +191,15 @@ fn peak_decibels(peak: f32) -> f32 {
 }
 
 /// Lowers a level by a release over a time, never below a floor,
-/// and drops it to silence once it falls below the scale while the floor is silent.
+/// and drops it to silence once it falls below the bottom of the range while the floor is silent.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "Released levels stay within the f32 decibel range"
 )]
-fn release(level: f32, rate_per_second: f64, seconds: f64, floor: f32) -> f32 {
+fn release(level: f32, rate_per_second: f64, seconds: f64, floor: f32, bottom: f32) -> f32 {
     let released = rate_per_second.mul_add(-seconds, f64::from(level)) as f32;
     let result = released.max(floor);
-    if result < PEAK_METER_MIN_DB && !floor.is_finite() {
+    if result < bottom && !floor.is_finite() {
         f32::NEG_INFINITY
     } else {
         result
@@ -261,40 +224,40 @@ mod tests {
     fn the_bar_rises_instantly_and_falls_at_its_release() {
         let mut meter = PeakBallistics::new();
         assert!(meter.level().is_infinite());
-        let _ = meter.push(gain(-6.0), 0.0);
+        let _ = meter.push(gain(-6.0), 0.0, MeterRange::default());
         assert_level(meter.level(), -6.0);
-        let _ = meter.push(0.0, 0.5);
+        let _ = meter.push(0.0, 0.5, MeterRange::default());
         assert_level(meter.level(), -18.0);
         // A smaller new peak stops the fall at its own level.
-        let _ = meter.push(gain(-20.0), 0.5);
+        let _ = meter.push(gain(-20.0), 0.5, MeterRange::default());
         assert_level(meter.level(), -20.0);
-        let _ = meter.push(gain(-3.0), 0.01);
+        let _ = meter.push(gain(-3.0), 0.01, MeterRange::default());
         assert_level(meter.level(), -3.0);
         // Falling below the scale with silence drops the bar to silence.
-        let _ = meter.push(0.0, 10.0);
+        let _ = meter.push(0.0, 10.0, MeterRange::default());
         assert!(meter.level().is_infinite());
     }
 
     #[test]
     fn the_marker_holds_for_a_second_and_then_falls_at_half_the_bar_rate() {
         let mut meter = PeakBallistics::new();
-        let _ = meter.push(gain(-6.0), 0.0);
-        let _ = meter.push(0.0, 0.75);
+        let _ = meter.push(gain(-6.0), 0.0, MeterRange::default());
+        let _ = meter.push(0.0, 0.75, MeterRange::default());
         assert_level(meter.hold(), -6.0);
         assert_level(meter.level(), -24.0);
-        let _ = meter.push(0.0, 0.25);
+        let _ = meter.push(0.0, 0.25, MeterRange::default());
         assert_level(meter.hold(), -6.0);
-        let _ = meter.push(0.0, 0.5);
+        let _ = meter.push(0.0, 0.5, MeterRange::default());
         assert_level(meter.hold(), -12.0);
         // A frame that crosses the end of the hold falls only for the part after it.
         let mut crossing = PeakBallistics::new();
-        let _ = crossing.push(gain(-6.0), 0.0);
-        let _ = crossing.push(0.0, 1.5);
+        let _ = crossing.push(gain(-6.0), 0.0, MeterRange::default());
+        let _ = crossing.push(0.0, 1.5, MeterRange::default());
         assert_level(crossing.hold(), -12.0);
         // A new peak restarts the hold, and the marker never sits below the bar.
-        let _ = crossing.push(gain(-1.0), 0.0);
+        let _ = crossing.push(gain(-1.0), 0.0, MeterRange::default());
         assert_level(crossing.hold(), -1.0);
-        let _ = crossing.push(gain(-1.0), 0.5);
+        let _ = crossing.push(gain(-1.0), 0.5, MeterRange::default());
         assert!(crossing.hold() >= crossing.level());
     }
 
@@ -302,33 +265,33 @@ mod tests {
     fn the_held_peak_keeps_the_highest_peak_until_reset_and_highlights_above_zero() {
         let mut meter = PeakBallistics::new();
         assert_eq!(meter.readout_text(), "-inf");
-        let _ = meter.push(gain(-12.0), 0.0);
-        let _ = meter.push(gain(-20.0), 0.1);
+        let _ = meter.push(gain(-12.0), 0.0, MeterRange::default());
+        let _ = meter.push(gain(-20.0), 0.1, MeterRange::default());
         assert_eq!(meter.readout_text(), "-12.0");
         assert!(!meter.over());
-        let _ = meter.push(gain(1.5), 0.1);
+        let _ = meter.push(gain(1.5), 0.1, MeterRange::default());
         assert_eq!(meter.readout_text(), "+1.5");
         assert!(meter.over());
         let change = meter.reset_hold();
         assert!(change.announce);
         assert_eq!(meter.held_peak(), None);
         assert_level(meter.level(), 1.5);
-        let _ = meter.push(gain(-30.0), 0.1);
+        let _ = meter.push(gain(-30.0), 0.1, MeterRange::default());
         assert_eq!(meter.readout_text(), "-30.0");
-        let _ = meter.push(0.0, 20.0);
+        let _ = meter.push(0.0, 20.0, MeterRange::default());
         assert_eq!(meter.readout_text(), "-30.0");
     }
 
     #[test]
     fn invalid_peaks_and_steps_count_as_silence_and_no_time() {
         let mut meter = PeakBallistics::new();
-        let _ = meter.push(gain(-6.0), 0.0);
+        let _ = meter.push(gain(-6.0), 0.0, MeterRange::default());
         for peak in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
-            let _ = meter.push(peak, 0.0);
+            let _ = meter.push(peak, 0.0, MeterRange::default());
             assert_level(meter.level(), -6.0);
         }
         for step in [f64::NAN, f64::INFINITY, -1.0] {
-            let _ = meter.push(0.0, step);
+            let _ = meter.push(0.0, step, MeterRange::default());
             assert_level(meter.level(), -6.0);
         }
         assert_eq!(meter.readout_text(), "-6.0");
@@ -337,7 +300,7 @@ mod tests {
     #[test]
     fn a_falling_bar_redraws_every_frame_but_announces_only_readout_and_silence_changes() {
         let mut meter = PeakBallistics::new();
-        let first = meter.push(gain(-6.0), 0.0);
+        let first = meter.push(gain(-6.0), 0.0, MeterRange::default());
         assert_eq!(
             first,
             PeakChange {
@@ -346,70 +309,41 @@ mod tests {
             }
         );
         for _ in 0..10 {
-            let change = meter.push(0.0, 1.0 / 144.0);
+            let change = meter.push(0.0, 1.0 / 144.0, MeterRange::default());
             assert!(change.redraw);
             assert!(!change.announce);
         }
-        let silent = meter.push(0.0, 10.0);
+        let silent = meter.push(0.0, 10.0, MeterRange::default());
         assert!(silent.announce);
         // The marker may still fall while the bar is silent, which redraws without announcing.
         let mut quiet = meter;
-        let settled = quiet.push(0.0, 10.0);
+        let settled = quiet.push(0.0, 10.0, MeterRange::default());
         assert!(!settled.announce);
-        assert_eq!(quiet.push(0.0, 0.0), PeakChange::default());
+        assert_eq!(quiet.push(0.0, 0.0, MeterRange::default()), PeakChange::default());
+    }
+
+    /// The bottom of the range decides when a falling bar becomes silent.
+    #[test]
+    fn a_falling_bar_becomes_silent_below_the_selected_range() {
+        let range = MeterRange::default().with_bottom(-24);
+        let mut meter = PeakBallistics::new();
+        let _ = meter.push(gain(-12.0), 0.0, range);
+        let _ = meter.push(0.0, 0.4, range);
+        assert_level(meter.level(), -21.6);
+        let _ = meter.push(0.0, 0.2, range);
+        assert!(meter.level().is_infinite());
     }
 
     #[test]
-    fn proportions_and_scale_numbers_cover_the_scale() {
-        assert_eq!(peak_meter_proportion(PEAK_METER_MIN_DB).to_bits(), 0.0_f32.to_bits());
-        assert_eq!(peak_meter_proportion(PEAK_METER_MAX_DB).to_bits(), 1.0_f32.to_bits());
-        assert_eq!(peak_meter_proportion(-100.0).to_bits(), 0.0_f32.to_bits());
-        assert_eq!(peak_meter_proportion(12.0).to_bits(), 1.0_f32.to_bits());
-        assert!((peak_meter_proportion(0.0) - 48.0 / 54.0).abs() < 1.0e-6);
-        assert_eq!(peak_scale_text(6.0), "+6");
-        assert_eq!(peak_scale_text(0.0), "0");
-        assert_eq!(peak_scale_text(-0.0), "0");
-        assert_eq!(peak_scale_text(-24.0), "-24");
-        let ticks: Vec<f32> = scale_ticks().collect();
-        assert_eq!(ticks.len(), 10);
-        assert_eq!(ticks.first().copied(), Some(PEAK_METER_MIN_DB));
-        assert_eq!(ticks.last().copied(), Some(PEAK_METER_MAX_DB));
-    }
-
-    #[test]
-    fn scale_numbers_claim_space_in_priority_order_without_overlapping() {
-        // Every number is about 6 pixels per character wide.
-        #[expect(clippy::cast_precision_loss, reason = "Short strings")]
-        let width = |text: &str| text.len() as f32 * 6.0;
-        let wide = scale_labels(540.0, false, width);
-        assert_eq!(wide.len(), PEAK_SCALE_LABEL_PRIORITY.len());
-        let narrow = scale_labels(300.0, false, width);
-        assert_eq!(narrow.get(..3), Some([0.0, -48.0, 6.0].as_slice()));
-        // Too close to 0 at this length, +6 gives way to the next number in priority.
-        let short = scale_labels(150.0, false, width);
-        assert_eq!(short.get(..3), Some([0.0, -48.0, -24.0].as_slice()));
-        assert!(short.len() < narrow.len());
-        for (length, labels) in [(540.0, &wide), (300.0, &narrow), (150.0, &short)] {
-            let mut extents: Vec<(f32, f32)> = labels
-                .iter()
-                .map(|decibels| {
-                    let size = width(&peak_scale_text(*decibels));
-                    let start = size
-                        .mul_add(-0.5, length * peak_meter_proportion(*decibels))
-                        .clamp(0.0, length - size);
-                    (start, start + size)
-                })
-                .collect();
-            extents.sort_by(|left, right| left.0.total_cmp(&right.0));
-            for pair in extents.windows(2) {
-                if let [left, right] = pair {
-                    assert!(left.1 + SCALE_LABEL_SPACING <= right.0);
-                }
-            }
-        }
-        // A vertical scale places numbers from the bottom, and a scale shorter than a number shows none.
-        let vertical = scale_labels(160.0, true, |_| 9.0);
-        assert_eq!(vertical.first().copied(), Some(0.0));
-        assert_eq!(scale_labels(4.0, true, |_| 9.0), Vec::<f32>::new());
+    fn scale_numbers_claim_space_in_the_order_a_reader_looks_for_them() {
+        assert_eq!(
+            peak_scale_label_priority(MeterRange::default()),
+            [0, -48, 6, -24, -12, -36, -6, -18, -30, -42]
+        );
+        assert_eq!(
+            peak_scale_label_priority(MeterRange::default().with_top(-6).with_bottom(-30)),
+            [-30, -6, -24, -12, -18]
+        );
+        assert_eq!([6, 0, -24].map(peak_scale_text), ["+6", "0", "-24"]);
     }
 }

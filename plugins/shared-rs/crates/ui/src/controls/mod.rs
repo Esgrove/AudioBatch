@@ -18,16 +18,14 @@ mod numeric_input;
 mod preset_panel;
 mod settings;
 mod slider;
-#[cfg(test)]
-mod test_support;
 mod values;
 
 pub use self::button::{control, control_button, control_input};
 pub use self::slider::{FocusSafeSlider, modal_background};
-pub use chrome::{Chrome, Symbol};
+pub use chrome::{Chrome, Direction, Symbol};
 pub use numeric_input::{NumericField, numeric_input};
 pub use preset_panel::{PRESET_FIELD_MAX_WIDTH, TOOLBAR_HEIGHT, preset_panel, processing_toolbar};
-pub use settings::{labeled_choice, radio_choice, setting_slider, settings_check, settings_heading};
+pub use settings::{RadioRow, labeled_choice, radio_choice, setting_slider, settings_check, settings_heading};
 pub use values::{compact_text_width, format_compact_value, format_frequency, format_value};
 
 /// Builds the slider of one parameter in its normalized domain.

@@ -289,7 +289,7 @@ mod tests {
     use iced::advanced::widget::operation;
 
     use super::*;
-    use crate::controls::test_support::EventRenderer;
+    use crate::test_support::EventRenderer;
 
     /// A deterministic clipboard retains the same native copy/cut/paste paths as the embedded editor.
     #[derive(Default)]

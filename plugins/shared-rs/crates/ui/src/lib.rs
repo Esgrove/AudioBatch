@@ -13,12 +13,15 @@ pub mod controls;
 pub mod drawing;
 pub mod executor;
 pub mod history;
+pub mod interface;
 mod keys;
 pub mod meters;
 pub mod particles;
 pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod theme;
 pub mod theme_preference;
 

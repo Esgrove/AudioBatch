@@ -15,12 +15,11 @@ use plugin_shared_ui::controls::{
     FocusSafeSlider, control, labeled_choice, parameter_slider, radio_choice, setting_slider, settings_check,
     settings_heading,
 };
+use plugin_shared_ui::interface::{InterfaceValues, interface_section};
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
-use plugin_shared_framework::EditorScale;
 use plugin_shared_ui::theme::ColorRole;
-use plugin_shared_ui::theme_preference::EditorTheme;
 
 use super::{EditorState, Message, layout, theme};
 use crate::params::{
@@ -146,29 +145,7 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(Space::new().height(12.0))
         .push(stereo_position_settings(display))
         .push(Space::new().height(12.0))
-        .push(settings_heading("Correlation"))
-        .push(settings_check(
-            "Show band correlation",
-            state.correlation_shown,
-            Some(Message::Correlation),
-        ))
-        .push(settings_check(
-            "Smooth correlation numbers",
-            display.smooth_correlation,
-            Some(Message::SmoothCorrelation),
-        ))
-        .push(settings_check(
-            "Show correlation and width history",
-            state.history_shown,
-            Some(Message::History),
-        ))
-        .push(history_span_choice(display.history_seconds))
-        .push(history_traces_choice(display.history_traces))
-        .push(settings_check(
-            "Show full band controls",
-            state.full_band_open,
-            Some(Message::FullBandPanel),
-        ))
+        .push(correlation_settings(state, display))
         .push(Space::new().height(12.0))
         .push(settings_heading("Display behavior"))
         .push(
@@ -205,7 +182,14 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
             Some(Message::ShowFps),
         ))
         .push(Space::new().height(12.0))
-        .push(interface_settings(state))
+        .push(interface_section(
+            InterfaceValues {
+                theme: state.theme.current(),
+                scale: state.geometry.scale(),
+                meter_range: state.peaks.borrow().range(),
+            },
+            Message::Interface,
+        ))
         .push(Space::new().height(8.0))
         .push(control(
             "Reset display appearance",
@@ -288,6 +272,40 @@ pub(super) fn build_info_text() -> String {
     format!("v{} · {build_date} · {}", env!("CARGO_PKG_VERSION"), env!("GIT_COMMIT"))
 }
 
+/// Groups the correlation meters, the history lanes, and the full-band panel that repeats both for the whole output.
+fn correlation_settings(state: &EditorState, display: DisplayPreferences) -> Element<'static, Message> {
+    Column::new()
+        .push(settings_heading("Correlation"))
+        .push(settings_check(
+            "Show band correlation",
+            state.correlation_shown,
+            Some(Message::Correlation),
+        ))
+        .push(settings_check(
+            "Smooth correlation numbers",
+            display.smooth_correlation,
+            Some(Message::SmoothCorrelation),
+        ))
+        .push(settings_check(
+            "Show correlation and width history",
+            state.history_shown,
+            Some(Message::History),
+        ))
+        .push(history_span_choice(display.history_seconds))
+        .push(history_traces_choice(display.history_traces))
+        .push(settings_check(
+            "Show full band controls",
+            state.full_band_open,
+            Some(Message::FullBandPanel),
+        ))
+        .push(settings_check(
+            "Show full band history",
+            state.full_band_history_shown,
+            Some(Message::FullBandHistory),
+        ))
+        .into()
+}
+
 /// Groups appearance choices without changing their order or retained widget geometry.
 fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message> {
     Column::new()
@@ -327,35 +345,6 @@ fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message>
             format!("{:.0}%", display.contrast * 100.0),
         ))
         .into()
-}
-
-/// Groups the settings of the editor itself, which every plugin offers.
-fn interface_settings(state: &EditorState) -> Element<'static, Message> {
-    Column::new()
-        .push(settings_heading("Interface"))
-        .push(radio_choice(
-            "Theme",
-            &EditorTheme::ALL.map(|theme| (theme.label(), theme)),
-            state.theme.current(),
-            Message::Theme,
-        ))
-        .push(radio_choice(
-            "Editor scale",
-            &EditorScale::ALL.map(|scale| (scale_label(scale), scale)),
-            state.geometry.scale(),
-            Message::Scale,
-        ))
-        .into()
-}
-
-/// Returns the option text of an editor scale.
-const fn scale_label(scale: EditorScale) -> &'static str {
-    match scale {
-        EditorScale::Percent100 => "100%",
-        EditorScale::Percent125 => "125%",
-        EditorScale::Percent150 => "150%",
-        EditorScale::Percent200 => "200%",
-    }
 }
 
 /// Keeps the two dependent stereo position controls together within the settings callout.

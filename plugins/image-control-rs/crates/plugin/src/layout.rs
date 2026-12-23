@@ -18,14 +18,16 @@ pub const HISTORY_HEIGHT: f32 = 72.0;
 /// Width of the open full-band panel.
 pub const FULL_BAND_PANEL_WIDTH: f32 = 260.0;
 /// Width of the collapsed full-band rail, which fits two captioned meters around a numbered scale.
-pub const FULL_BAND_RAIL_WIDTH: f32 = 36.0;
+pub const FULL_BAND_RAIL_WIDTH: f32 = 44.0;
 /// Smallest height that fits the panel's title, captioned sliders, and peak meters with their scale.
 #[cfg(test)]
-pub const FULL_BAND_PANEL_MIN_HEIGHT: f32 = 230.0;
+pub const FULL_BAND_PANEL_MIN_HEIGHT: f32 = 238.0;
 /// Width of the History handle at the right end of the band controls action row while the lanes are hidden.
 pub const HISTORY_HANDLE_WIDTH: f32 = 56.0;
 pub const CONTROLS_ACTION_HEIGHT: f32 = 12.0;
 pub const RESTORE_HEIGHT: f32 = 18.0;
+/// Size of the handle that hides a shown section, centred on the edge that the section moves.
+pub const SECTION_ACTION_SIZE: Size = Size::new(48.0, 16.0);
 #[cfg(test)]
 pub const BAND_HEIGHT: f32 = 304.0;
 pub const COMPACT_BAND_HEIGHT: f32 = 28.0;
@@ -344,10 +346,10 @@ mod tests {
     #[test]
     fn default_bounds_match_independently_calculated_cpp_coordinates() {
         let sections = Sections::new(Size::new(1000.0, 764.0), true, true, 304.0, false);
-        assert_eq!(sections.plot, rect(8.0, 84.0, 940.0, 300.0));
-        assert_eq!(sections.correlation, rect(8.0, 392.0, 940.0, 48.0));
-        assert_eq!(sections.bands, rect(8.0, 452.0, 940.0, 304.0));
-        assert_eq!(sections.strip_width, 229.0);
+        assert_eq!(sections.plot, rect(8.0, 84.0, 932.0, 300.0));
+        assert_eq!(sections.correlation, rect(8.0, 392.0, 932.0, 48.0));
+        assert_eq!(sections.bands, rect(8.0, 452.0, 932.0, 304.0));
+        assert_eq!(sections.strip_width, 227.0);
         assert_eq!(sections.band_row, 47.0);
         assert_eq!(sections.band_header_gap, 8.0);
         let header = Header::new(1000.0);
@@ -360,8 +362,8 @@ mod tests {
     #[test]
     fn minimum_editor_uses_cpp_compression_and_complete_slider_rows() {
         let sections = Sections::new(Size::new(760.0, 600.0), true, true, 304.0, false);
-        assert_eq!(sections.plot, rect(8.0, 84.0, 700.0, 160.0));
-        assert_eq!(sections.bands, rect(8.0, 312.0, 700.0, 280.0));
+        assert_eq!(sections.plot, rect(8.0, 84.0, 692.0, 160.0));
+        assert_eq!(sections.bands, rect(8.0, 312.0, 692.0, 280.0));
         assert_eq!(sections.band_row, 44.0);
         let header = Header::new(760.0);
         assert_eq!(header.output, rect(536.0, 8.0, 190.0, 28.0));
@@ -397,7 +399,7 @@ mod tests {
         );
         assert_eq!(hidden.history.height, 0.0);
         assert_eq!(shown.bands, hidden.bands);
-        assert_eq!(shown.history, rect(8.0, 440.0, 940.0, HISTORY_HEIGHT));
+        assert_eq!(shown.history, rect(8.0, 440.0, 932.0, HISTORY_HEIGHT));
         assert_eq!(shown.correlation.y + shown.correlation.height, shown.history.y);
         assert_eq!(
             shown.history.y + shown.history.height + CONTROLS_ACTION_HEIGHT,
@@ -444,8 +446,8 @@ mod tests {
     #[test]
     fn compact_values_keep_window_dimensions_and_release_plot_space() {
         let compact = Sections::new(Size::new(1000.0, 764.0), true, true, 304.0, true);
-        assert_eq!(compact.bands, rect(8.0, 728.0, 940.0, 28.0));
-        assert_eq!(compact.plot, rect(8.0, 84.0, 940.0, 576.0));
+        assert_eq!(compact.bands, rect(8.0, 728.0, 932.0, 28.0));
+        assert_eq!(compact.plot, rect(8.0, 84.0, 932.0, 576.0));
         assert_eq!(FIELD_NAMES, ["Mid", "Side", "Width", "Recover", "Pan"]);
     }
 

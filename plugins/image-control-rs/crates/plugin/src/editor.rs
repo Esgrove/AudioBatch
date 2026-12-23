@@ -41,9 +41,10 @@ use crate::plugin::ImageControl;
 use crate::spectrogram;
 use full_band_panel::peak_feed;
 use plugin_shared_framework::{EditorGeometry, EditorScale};
+use plugin_shared_ui::interface::InterfaceChange;
 use plugin_shared_ui::meters::PeakFeed;
 use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
-use plugin_shared_ui::theme_preference::{EditorTheme, ThemePreference};
+use plugin_shared_ui::theme_preference::ThemePreference;
 use plugin_shared_ui::{ProgramContext, ShortcutState, theme};
 use rules::ImagerRules;
 
@@ -84,6 +85,8 @@ pub struct EditorState {
     history_shown: bool,
     /// Whether the full-band panel is open rather than collapsed to its rail.
     full_band_open: bool,
+    /// Whether the open full-band panel shows its history lane.
+    full_band_history_shown: bool,
     /// Readings the history lanes draw, shared by the lanes that advance it from their redraws.
     history: Rc<RefCell<history_lane::HistoryFeed>>,
     /// Mid and Side peak ballistics that the full-band panel and rail draw.
@@ -167,8 +170,7 @@ pub enum Message {
     PanEdge(f32),
     SmoothCorrelation,
     ShowFps,
-    Theme(EditorTheme),
-    Scale(EditorScale),
+    Interface(InterfaceChange),
     HideSpectrogram,
     MaximizeSpectrogram,
     StopAnalysis,
@@ -178,6 +180,7 @@ pub enum Message {
     Toolbar,
     Correlation,
     FullBandPanel,
+    FullBandHistory,
     History,
     HistorySeconds(f32),
     HistoryTraces(image_control_dsp::HistoryTraces),
@@ -244,8 +247,9 @@ impl EditorState {
             correlation_shown: preferences.correlation_shown,
             history_shown: preferences.history_shown,
             full_band_open: preferences.full_band_panel_shown,
+            full_band_history_shown: preferences.full_band_history_shown,
             history: Rc::new(RefCell::new(history_lane::HistoryFeed::new(Arc::clone(&shared)))),
-            peaks: Rc::new(RefCell::new(peak_feed(Arc::clone(&shared)))),
+            peaks: Rc::new(RefCell::new(peak_feed(preferences.meter_range, Arc::clone(&shared)))),
             shared,
             band_height: preferences.band_height,
             divider_drag: None,
@@ -299,6 +303,7 @@ impl EditorState {
             | Message::Toolbar
             | Message::Correlation
             | Message::FullBandPanel
+            | Message::FullBandHistory
             | Message::History
             | Message::Settings
             | Message::Tap(_) => self.update_layout(&message),
@@ -325,9 +330,7 @@ impl EditorState {
                     *value = linked;
                 }
             }
-            // A failed write still applies the theme to this process, so there is nothing to report.
-            Message::Theme(theme) => drop(self.theme.select(theme)),
-            Message::Scale(scale) => self.set_scale(scale),
+            Message::Interface(change) => self.change_interface(change),
             Message::Refresh => self.refresh(),
             Message::Ignore => {}
         }
@@ -378,11 +381,13 @@ impl EditorState {
             correlation_shown: self.correlation_shown,
             history_shown: self.history_shown,
             full_band_panel_shown: self.full_band_open,
+            full_band_history_shown: self.full_band_history_shown,
             compact_bands: self.compact_bands,
             band_height: self.band_height.clamp(layout::MIN_BAND_HEIGHT, 4096.0),
             spectrogram_hidden: self.spectrogram_hidden,
             maximize_spectrogram: self.maximize_spectrogram,
             analysis_stopped: self.analysis_stopped,
+            meter_range: self.peaks.borrow().range(),
         };
         if preferences != self.parameters.layout.preferences()
             && self.parameters.layout.publish_preferences(preferences)
@@ -412,6 +417,25 @@ impl EditorState {
         }
     }
 
+    /// Applies one setting of the editor itself, independently of sound and undo.
+    fn change_interface(&self, change: InterfaceChange) {
+        match change {
+            // A failed write still applies the theme to this process, so there is nothing to report.
+            InterfaceChange::Theme(theme) => drop(self.theme.select(theme)),
+            InterfaceChange::Scale(scale) => self.set_scale(scale),
+            InterfaceChange::MeterBottom(level) => {
+                let mut peaks = self.peaks.borrow_mut();
+                let range = peaks.range().with_bottom(level);
+                peaks.set_range(range);
+            }
+            InterfaceChange::MeterTop(level) => {
+                let mut peaks = self.peaks.borrow_mut();
+                let range = peaks.range().with_top(level);
+                peaks.set_range(range);
+            }
+        }
+    }
+
     /// Stores the editor scale, which the window follows with a resize that keeps the content size.
     /// The scale stays as it is when the host declines that size.
     fn set_scale(&self, scale: EditorScale) {
@@ -432,6 +456,8 @@ impl EditorState {
         self.correlation_shown = preferences.correlation_shown;
         self.history_shown = preferences.history_shown;
         self.full_band_open = preferences.full_band_panel_shown;
+        self.full_band_history_shown = preferences.full_band_history_shown;
+        self.peaks.borrow_mut().set_range(preferences.meter_range);
         self.compact_bands = preferences.compact_bands;
         self.band_height = preferences.band_height;
         self.spectrogram_hidden = preferences.spectrogram_hidden;

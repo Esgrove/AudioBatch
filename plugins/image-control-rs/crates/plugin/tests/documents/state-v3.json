@@ -230,10 +230,15 @@
     "correlation_shown": false,
     "history_shown": true,
     "full_band_panel_shown": true,
+    "full_band_history_shown": false,
     "compact_bands": true,
     "band_height": 350.5,
     "spectrogram_hidden": true,
     "analysis_stopped": true,
-    "maximize_spectrogram": true
+    "maximize_spectrogram": true,
+    "meter_range": {
+      "bottom": -60,
+      "top": 0
+    }
   }
 }

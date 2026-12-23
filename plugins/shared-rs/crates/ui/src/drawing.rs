@@ -59,6 +59,18 @@ pub fn fill(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, col
     );
 }
 
+/// Moves a color toward another one by a proportion, including its opacity.
+#[must_use]
+pub fn mix(color: Color, target: Color, amount: f32) -> Color {
+    let channel = |from: f32, to: f32| (to - from).mul_add(amount, from);
+    Color {
+        r: channel(color.r, target.r),
+        g: channel(color.g, target.g),
+        b: channel(color.b, target.b),
+        a: channel(color.a, target.a),
+    }
+}
+
 /// Reports whether a widget has a drawable area inside the viewport.
 #[must_use]
 pub fn is_visible(bounds: Rectangle, viewport: &Rectangle) -> bool {

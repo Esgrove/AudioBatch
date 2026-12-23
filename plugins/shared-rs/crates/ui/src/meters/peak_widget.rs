@@ -7,39 +7,25 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, text, widget::tree};
+use iced::border::Radius;
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
 
-use super::peak::{
-    PEAK_METER_MIN_DB, PeakBallistics, peak_meter_proportion, peak_scale_text, scale_labels, scale_ticks,
-};
-use crate::drawing::{LineStyle, draw_line, fill, is_visible};
+use plugin_shared_framework::MeterRange;
+
+use super::peak::{PeakBallistics, peak_scale_text};
+use super::peak_geometry::{BarStart, MeterGeometry, READOUT_WIDTH, TRACK_RADIUS, scale_numbers, scale_ticks};
+use crate::drawing::{LineStyle, draw_line, fill, is_visible, mix};
 use crate::theme::{self, ColorRole, Palette};
 
-/// Thickness of a peak meter bar.
-const TRACK_THICKNESS: f32 = 6.0;
-/// Thickness of the peak-hold marker.
-const HOLD_MARKER_THICKNESS: f32 = 2.0;
-/// Width of the caption before a horizontal meter's bar.
-const CAPTION_WIDTH: f32 = 12.0;
-/// Height of the caption above a vertical meter's bar.
-const CAPTION_HEIGHT: f32 = 13.0;
-/// Gap between a caption and its bar.
-const CAPTION_GAP: f32 = 4.0;
-/// Width of the readout beside a horizontal peak meter.
-const READOUT_WIDTH: f32 = 58.0;
-/// Gap between a horizontal meter and its readout.
-const READOUT_GAP: f32 = 4.0;
-/// Length of a scale tick.
-const SCALE_TICK_LENGTH: f32 = 3.0;
 /// Font size of the meter captions.
 const CAPTION_SIZE: f32 = 11.0;
 /// Font size of the peak readouts.
 const READOUT_SIZE: f32 = 11.0;
-/// Font size of the scale numbers.
-const SCALE_SIZE: f32 = 9.0;
-/// Corner radius of a meter track.
-const TRACK_RADIUS: f32 = 3.0;
+/// Font size of the scale numbers, which keeps a number such as -48 clear of the ticks on the narrow rail.
+const SCALE_SIZE: f32 = 8.0;
+/// How far the peak-hold marker moves from the bar's color to the strongest text color.
+const HOLD_MARKER_EMPHASIS: f32 = 0.33;
 
 /// Linear peaks of the Mid and Side signals since the previous reading.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -58,6 +44,8 @@ pub struct PeakFeed {
     mid: PeakBallistics,
     /// Side peak ballistics.
     side: PeakBallistics,
+    /// Levels at the two ends of the bars.
+    range: MeterRange,
     /// Frame time of the latest update, so meters redrawing in the same frame take the peaks once.
     updated: Option<Instant>,
 }
@@ -71,7 +59,10 @@ pub struct PeakMeterWidget {
 }
 
 /// Decorative dB scale of the peak meters, horizontal under horizontal meters and vertical between vertical ones.
-pub struct PeakScale;
+pub struct PeakScale {
+    /// Levels at the two ends of the scale.
+    range: MeterRange,
+}
 
 /// Signal that a peak meter shows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -84,11 +75,12 @@ pub enum PeakSignal {
 
 impl PeakFeed {
     /// Starts both meters silent.
-    pub fn new(take_peaks: impl Fn() -> MidSidePeaks + 'static) -> Self {
+    pub fn new(range: MeterRange, take_peaks: impl Fn() -> MidSidePeaks + 'static) -> Self {
         Self {
             take_peaks: Box::new(take_peaks),
             mid: PeakBallistics::new(),
             side: PeakBallistics::new(),
+            range,
             updated: None,
         }
     }
@@ -103,8 +95,8 @@ impl PeakFeed {
             .map_or(0.0, |updated| now.saturating_duration_since(updated).as_secs_f64());
         self.updated = Some(now);
         let peaks = (self.take_peaks)();
-        let _ = self.mid.push(peaks.mid, elapsed);
-        let _ = self.side.push(peaks.side, elapsed);
+        let _ = self.mid.push(peaks.mid, elapsed, self.range);
+        let _ = self.side.push(peaks.side, elapsed, self.range);
     }
 
     /// Returns one signal's ballistics.
@@ -114,6 +106,17 @@ impl PeakFeed {
             PeakSignal::Mid => &self.mid,
             PeakSignal::Side => &self.side,
         }
+    }
+
+    /// Returns the levels at the two ends of the bars.
+    #[must_use]
+    pub const fn range(&self) -> MeterRange {
+        self.range
+    }
+
+    /// Shows the levels between the ends of a range. The measured levels and held peaks stay as they are.
+    pub const fn set_range(&mut self, range: MeterRange) {
+        self.range = range;
     }
 
     /// Restarts one signal's held-peak readout from its next peak.
@@ -175,8 +178,7 @@ where
         }
     }
 
-    /// Draws the caption, the track, the bar in the signal's color with its part above 0 dBFS in orange,
-    /// the peak-hold marker, the 0 dBFS tick, and the readout.
+    /// Draws the caption, the bar with its marks, and the readout, which names its unit where it fits.
     fn draw(
         &self,
         _: &tree::Tree,
@@ -194,44 +196,31 @@ where
         let feed = self.feed.borrow();
         let meter = feed.meter(self.signal);
         let colors = theme::palette(theme);
-        let vertical = bounds.height > bounds.width;
         let color = colors.color(self.signal.role());
-        let caption = if vertical {
-            Rectangle {
-                height: CAPTION_HEIGHT,
-                ..bounds
-            }
+        let geometry = MeterGeometry::new(bounds, self.readout);
+        let alignment = if geometry.vertical {
+            text::Alignment::Center
         } else {
-            Rectangle {
-                width: CAPTION_WIDTH,
-                ..bounds
-            }
+            text::Alignment::Left
         };
         draw_line(
             renderer,
             self.signal.caption().into(),
-            caption,
+            geometry.caption,
             LineStyle {
                 font: theme::SEMIBOLD,
                 size: CAPTION_SIZE,
                 color,
-                alignment: if vertical {
-                    text::Alignment::Center
-                } else {
-                    text::Alignment::Left
-                },
+                alignment,
             },
             &clip,
         );
-        if self.readout {
+        if let Some(readout) = geometry.readout {
+            let unit = if readout.width < READOUT_WIDTH { "" } else { " dB" };
             draw_line(
                 renderer,
-                format!("{} dB", meter.readout_text()),
-                Rectangle {
-                    x: bounds.x + bounds.width - READOUT_WIDTH,
-                    width: READOUT_WIDTH,
-                    ..bounds
-                },
+                format!("{}{unit}", meter.readout_text()),
+                readout,
                 LineStyle {
                     font: theme::MONO,
                     size: READOUT_SIZE,
@@ -240,12 +229,20 @@ where
                     } else {
                         colors.text_secondary
                     },
-                    alignment: text::Alignment::Right,
+                    alignment,
                 },
                 &clip,
             );
         }
-        draw_bar(renderer, peak_track(bounds, self.readout), meter, color, colors);
+        draw_bar(renderer, &geometry, feed.range, meter, color, colors);
+    }
+}
+
+impl PeakScale {
+    /// Describes the scale of a range, inside the bounds of [`peak_scale_bounds`](super::peak_scale_bounds).
+    #[must_use]
+    pub const fn new(range: MeterRange) -> Self {
+        Self { range }
     }
 }
 
@@ -261,9 +258,7 @@ where
         layout::Node::new(limits.max())
     }
 
-    /// Draws a tick every 6 dB along the long axis, and the numbers that fit.
-    /// Horizontal ticks hang from the top edge with the numbers below them.
-    /// Vertical ticks point in from both edges toward the meters on each side, with the numbers between them.
+    /// Draws the numbers that fit and the ticks between them. The 0 dBFS tick continues the line of the meters.
     fn draw(
         &self,
         _: &tree::Tree,
@@ -279,56 +274,22 @@ where
             return;
         };
         let colors = theme::palette(theme);
-        let vertical = bounds.height > bounds.width;
-        for decibels in scale_ticks() {
-            let proportion = peak_meter_proportion(decibels);
-            if vertical {
-                let y = (bounds.y + bounds.height - 1.0).min(bounds.height.mul_add(1.0 - proportion, bounds.y));
-                for x in [bounds.x, bounds.x + bounds.width - SCALE_TICK_LENGTH] {
-                    fill(
-                        renderer,
-                        Rectangle::new(iced::Point::new(x, y), Size::new(SCALE_TICK_LENGTH, 1.0)),
-                        colors.muted,
-                    );
-                }
+        let numbers = scale_numbers(bounds, self.range, SCALE_SIZE, |content| {
+            theme::text_width(content, theme::MONO, SCALE_SIZE)
+        });
+        for tick in scale_ticks(bounds, self.range, &numbers) {
+            let color = if tick.decibels == 0 {
+                colors.text_secondary
             } else {
-                let x = (bounds.x + bounds.width - 1.0).min(bounds.width.mul_add(proportion, bounds.x));
-                fill(
-                    renderer,
-                    Rectangle::new(iced::Point::new(x, bounds.y), Size::new(1.0, SCALE_TICK_LENGTH)),
-                    colors.muted,
-                );
-            }
-        }
-        let length = if vertical { bounds.height } else { bounds.width };
-        for decibels in scale_labels(length, vertical, |content| scale_label_size(content, vertical)) {
-            let content = peak_scale_text(decibels);
-            let size = scale_label_size(&content, vertical);
-            let proportion = peak_meter_proportion(decibels);
-            let area = if vertical {
-                let centre = bounds.height.mul_add(1.0 - proportion, bounds.y);
-                Rectangle {
-                    y: size
-                        .mul_add(-0.5, centre)
-                        .clamp(bounds.y, bounds.y + bounds.height - size),
-                    height: size,
-                    ..bounds
-                }
-            } else {
-                let centre = bounds.width.mul_add(proportion, bounds.x);
-                Rectangle {
-                    x: size
-                        .mul_add(-0.5, centre)
-                        .clamp(bounds.x, bounds.x + bounds.width - size),
-                    y: bounds.y + SCALE_TICK_LENGTH,
-                    width: size,
-                    height: bounds.height - SCALE_TICK_LENGTH,
-                }
+                colors.muted
             };
+            fill(renderer, tick.bounds, color);
+        }
+        for number in numbers {
             draw_line(
                 renderer,
-                content,
-                area,
+                peak_scale_text(number.decibels),
+                number.bounds,
                 LineStyle {
                     font: theme::MONO,
                     size: SCALE_SIZE,
@@ -393,138 +354,69 @@ where
     }
 }
 
-/// Returns a meter's bar track: below the caption of a vertical meter,
-/// and after the caption and before the readout of a horizontal one. The scales line up with it.
-#[must_use]
-pub fn peak_track(bounds: Rectangle, readout: bool) -> Rectangle {
-    if bounds.height > bounds.width {
-        let top = bounds.y + CAPTION_HEIGHT + CAPTION_GAP;
-        let width = bounds.width.min(TRACK_THICKNESS);
-        return Rectangle {
-            x: (bounds.width - width).mul_add(0.5, bounds.x),
-            y: top,
-            width,
-            height: (bounds.y + bounds.height - top).max(0.0),
-        };
-    }
-    let left = bounds.x + CAPTION_WIDTH + CAPTION_GAP;
-    let right = bounds.x + bounds.width - if readout { READOUT_WIDTH + READOUT_GAP } else { 0.0 };
-    let height = bounds.height.min(TRACK_THICKNESS);
-    Rectangle {
-        x: left,
-        y: (bounds.height - height).mul_add(0.5, bounds.y),
-        width: (right - left).max(0.0),
-        height,
-    }
-}
-
-/// Draws a meter's track, the bar in the signal's color with its part above 0 dBFS in orange,
-/// the peak-hold marker, and the 0 dBFS tick, along the track's long axis.
+/// Draws a meter's track, the bar in the signal's color with its part above 0 dBFS in the alert color,
+/// the peak-hold marker, and the 0 dBFS line. A level below the range draws no bar or marker.
 fn draw_bar(
     renderer: &mut impl iced::advanced::Renderer,
-    track: Rectangle,
+    geometry: &MeterGeometry,
+    range: MeterRange,
     meter: &PeakBallistics,
     color: Color,
     colors: &Palette,
 ) {
-    let vertical = track.height > track.width;
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds: track,
-            border: Border::default().rounded(TRACK_RADIUS),
-            ..renderer::Quad::default()
-        },
-        colors.control,
-    );
-    let span = |start: f32, end: f32| {
-        if vertical {
-            Rectangle {
-                y: track.height.mul_add(1.0 - end, track.y),
-                height: track.height * (end - start),
-                ..track
-            }
-        } else {
-            Rectangle {
-                x: track.width.mul_add(start, track.x),
-                width: track.width * (end - start),
-                ..track
-            }
-        }
-    };
-    let zero = peak_meter_proportion(0.0);
-    let filled = if meter.level().is_finite() {
-        peak_meter_proportion(meter.level())
+    let all = Radius::new(TRACK_RADIUS);
+    fill_rounded(renderer, geometry.track, all, colors.control);
+    let bottom = f32::from(range.bottom());
+    let (start, end) = if geometry.vertical {
+        (
+            Radius::default().bottom(TRACK_RADIUS),
+            Radius::default().top(TRACK_RADIUS),
+        )
     } else {
-        0.0
+        (
+            Radius::default().left(TRACK_RADIUS),
+            Radius::default().right(TRACK_RADIUS),
+        )
     };
-    if filled > 0.0 {
-        fill(renderer, span(0.0, filled.min(zero)), color);
-        if filled > zero {
-            fill(renderer, span(zero, filled), colors.alert);
-        }
+    let level = meter.level();
+    let clipped = level > f32::from(range.top());
+    if level > 0.0 {
+        // The bar below 0 dBFS never reaches the far end, because the range starts below 0 dBFS.
+        fill_rounded(renderer, geometry.track_below_zero(range), start, color);
+        let above = geometry.filled(range, BarStart::Zero, level);
+        fill_rounded(
+            renderer,
+            above,
+            if clipped { end } else { Radius::default() },
+            colors.alert,
+        );
+    } else if level >= bottom {
+        let bar = geometry.filled(range, BarStart::Track, level);
+        fill_rounded(renderer, bar, if clipped { all } else { start }, color);
     }
-    if meter.hold().is_finite() && meter.hold() >= PEAK_METER_MIN_DB {
-        let held = peak_meter_proportion(meter.hold());
+    if meter.hold() >= bottom {
         let marker = if meter.hold() > 0.0 {
             colors.alert
         } else {
-            brighter(color)
+            mix(color, colors.text_strong, HOLD_MARKER_EMPHASIS)
         };
-        let bounds = if vertical {
-            Rectangle {
-                y: track
-                    .height
-                    .mul_add(1.0 - held, track.y)
-                    .min(track.y + track.height - HOLD_MARKER_THICKNESS),
-                height: HOLD_MARKER_THICKNESS,
-                ..track
-            }
-        } else {
-            Rectangle {
-                x: track
-                    .width
-                    .mul_add(held, track.x)
-                    .min(track.x + track.width - HOLD_MARKER_THICKNESS),
-                width: HOLD_MARKER_THICKNESS,
-                ..track
-            }
-        };
-        fill(renderer, bounds, marker);
+        fill(renderer, geometry.hold_marker(range, meter.hold()), marker);
     }
-    let tick = if vertical {
-        Rectangle {
-            y: track.height.mul_add(1.0 - zero, track.y),
-            height: 1.0,
-            ..track
-        }
-    } else {
-        Rectangle {
-            x: track.width.mul_add(zero, track.x),
-            width: 1.0,
-            ..track
-        }
-    };
-    fill(renderer, tick, colors.text_secondary);
-}
-
-/// Returns a scale number's extent along the scale: its width on a horizontal scale, its font size on a vertical one.
-fn scale_label_size(content: &str, vertical: bool) -> f32 {
-    if vertical {
-        SCALE_SIZE
-    } else {
-        theme::text_width(content, theme::MONO, SCALE_SIZE)
+    if let Some(line) = geometry.zero_line(range) {
+        fill(renderer, line, colors.text_secondary);
     }
 }
 
-/// Lightens a color a third of the way to white, for the peak-hold marker below 0 dBFS.
-fn brighter(color: Color) -> Color {
-    let lift = |channel: f32| (1.0 - channel).mul_add(1.0 / 3.0, channel);
-    Color {
-        r: lift(color.r),
-        g: lift(color.g),
-        b: lift(color.b),
-        ..color
-    }
+/// Fills an area with rounded corners.
+fn fill_rounded(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, radius: Radius, color: Color) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds,
+            border: Border::default().rounded(radius),
+            ..renderer::Quad::default()
+        },
+        color,
+    );
 }
 
 #[cfg(test)]
@@ -538,7 +430,7 @@ mod tests {
     fn the_feed_takes_peaks_once_per_frame_and_resets_one_hold() {
         let published = Rc::new(Cell::new(MidSidePeaks { mid: 0.5, side: 0.25 }));
         let source = Rc::clone(&published);
-        let mut feed = PeakFeed::new(move || source.take());
+        let mut feed = PeakFeed::new(MeterRange::default(), move || source.take());
         let start = Instant::now();
         feed.advance(start);
         let mid = feed.meter(PeakSignal::Mid).held_peak().expect("mid peak");
@@ -556,26 +448,5 @@ mod tests {
         feed.advance(start + Duration::from_millis(500));
         assert_eq!(feed.meter(PeakSignal::Mid).held_peak(), None);
         assert!(feed.meter(PeakSignal::Mid).level() < mid);
-    }
-
-    #[test]
-    fn tracks_leave_room_for_the_caption_and_the_readout() {
-        let horizontal = Rectangle::new(iced::Point::new(10.0, 20.0), Size::new(240.0, 14.0));
-        let track = peak_track(horizontal, true);
-        assert_eq!(track.height, TRACK_THICKNESS);
-        assert_eq!(track.x, horizontal.x + CAPTION_WIDTH + CAPTION_GAP);
-        assert_eq!(
-            track.x + track.width,
-            horizontal.x + horizontal.width - READOUT_WIDTH - READOUT_GAP
-        );
-        assert_eq!(
-            peak_track(horizontal, false).width,
-            track.width + READOUT_WIDTH + READOUT_GAP
-        );
-        let vertical = Rectangle::new(iced::Point::new(4.0, 30.0), Size::new(10.0, 300.0));
-        let track = peak_track(vertical, false);
-        assert_eq!(track.width, TRACK_THICKNESS);
-        assert_eq!(track.y, vertical.y + CAPTION_HEIGHT + CAPTION_GAP);
-        assert_eq!(track.y + track.height, vertical.y + vertical.height);
     }
 }

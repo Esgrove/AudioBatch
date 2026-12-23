@@ -18,6 +18,7 @@ mod geometry;
 mod host_menu;
 #[cfg(feature = "editor")]
 mod listed_menu;
+mod meter_range;
 mod parameter;
 mod presets;
 mod runtime;
@@ -44,6 +45,7 @@ pub use description::{EditorAttachment, InitialSize, NativeDimensions, NativeEdi
 pub use editing::{Command, EditingState, ParameterChange};
 pub use geometry::{EditorDimensions, EditorGeometry, EditorScale, EditorSizes, LogicalSize, NativeBounds};
 pub use host_menu::{HostMenuAction, HostMenuItem};
+pub use meter_range::{METER_STEP_DB, MINIMUM_METER_SPAN_DB, MeterRange};
 pub use parameter::{
     CROSSOVER_MAXIMUM, CROSSOVER_MINIMUM, NEUTRAL, NEUTRAL_BAND_GAIN, NEUTRAL_GAIN, ParameterKind, ParameterRange,
     ParameterSpec,

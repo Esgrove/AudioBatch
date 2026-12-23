@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
+use plugin_shared_framework::MeterRange;
 use serde::{Deserialize, Serialize};
 
 /// Expanded band-controls height for new instances and states without an explicit preference.
@@ -26,6 +27,8 @@ pub struct LayoutPreferences {
     pub history_shown: bool,
     /// User preference for opening the full-band panel instead of its rail, closed by default.
     pub full_band_panel_shown: bool,
+    /// User preference for the history lane of the full-band panel, shown by default.
+    pub full_band_history_shown: bool,
     /// Compact band-controls presentation without changing the retained expanded height.
     pub compact_bands: bool,
     /// Retained expanded band-controls height in logical units.
@@ -36,6 +39,8 @@ pub struct LayoutPreferences {
     pub analysis_stopped: bool,
     /// Expands the plot to the panel inset and overlays its axes without hiding controls.
     pub maximize_spectrogram: bool,
+    /// Levels at the two ends of the peak meters.
+    pub meter_range: MeterRange,
 }
 
 /// Remembered layout choices of an instance, shared only by the editor and non-audio state callbacks.
@@ -69,11 +74,13 @@ impl Default for LayoutPreferences {
             correlation_shown: true,
             history_shown: false,
             full_band_panel_shown: false,
+            full_band_history_shown: true,
             compact_bands: false,
             band_height: DEFAULT_BAND_HEIGHT,
             spectrogram_hidden: false,
             analysis_stopped: false,
             maximize_spectrogram: false,
+            meter_range: MeterRange::default(),
         }
     }
 }
@@ -113,6 +120,8 @@ mod tests {
         assert!(!preferences.spectrogram_hidden);
         assert!(!preferences.analysis_stopped);
         assert!(!preferences.maximize_spectrogram);
+        assert!(preferences.full_band_history_shown);
+        assert_eq!(preferences.meter_range, MeterRange::default());
         assert!(preferences.is_valid());
     }
 
@@ -145,11 +154,13 @@ mod tests {
             correlation_shown: false,
             history_shown: true,
             full_band_panel_shown: true,
+            full_band_history_shown: false,
             compact_bands: true,
             band_height: 304.125,
             spectrogram_hidden: true,
             analysis_stopped: true,
             maximize_spectrogram: true,
+            meter_range: MeterRange::default().with_top(0).with_bottom(-60),
         };
         let bytes = serde_json::to_vec(&preferences).expect("serialize layout preferences");
         assert_eq!(
@@ -175,6 +186,8 @@ mod tests {
             r#"{"analysis_stopped":[]}"#,
             r#"{"maximize_spectrogram":null}"#,
             r#"{"maximize_spectrogram":1}"#,
+            r#"{"full_band_history_shown":1}"#,
+            r#"{"meter_range":{"top":"high"}}"#,
         ] {
             assert!(
                 serde_json::from_str::<LayoutPreferences>(document).is_err(),
@@ -243,11 +256,13 @@ mod tests {
             correlation_shown: false,
             history_shown: true,
             full_band_panel_shown: true,
+            full_band_history_shown: false,
             compact_bands: true,
             band_height: 900.125,
             spectrogram_hidden: true,
             analysis_stopped: true,
             maximize_spectrogram: true,
+            meter_range: MeterRange::default().with_top(0).with_bottom(-60),
         }
     }
 

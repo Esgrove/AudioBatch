@@ -6,8 +6,11 @@ use iced::widget::Space;
 use iced::{Rectangle, Theme};
 use image_control_dsp::AnalysisStatus;
 
-use plugin_shared_ui::controls::{Chrome, Symbol, control_input};
+use plugin_shared_framework::{EditorScale, MeterRange};
+use plugin_shared_ui::controls::{Chrome, Direction, Symbol, control_input};
 use plugin_shared_ui::meters::{CorrelationSource, PeakMeterWidget, PeakSignal};
+use plugin_shared_ui::test_support::EventRenderer;
+use plugin_shared_ui::theme_preference::EditorTheme;
 // The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
 use super::controls::{BandCorrelation, analysis_status_text, build_info_text, parameter_hint, parameter_input};
 use super::*;
@@ -39,10 +42,6 @@ struct RejectingBinding {
     recorded: RecordingBinding,
     attempts: RefCell<Vec<(u32, f64)>>,
 }
-
-/// Event-only renderer keeps real production widget tests available in Release as well as Debug.
-/// It is never selected by the editor, and does not rasterize or generate any image.
-struct EventRenderer;
 
 impl EditorBinding for RecordingBinding {
     fn is_open(&self) -> bool {
@@ -86,33 +85,6 @@ impl EditorBinding for RejectingBinding {
     }
     fn end_edit(&self, id: u32) {
         self.recorded.end_edit(id);
-    }
-}
-
-impl iced_widget::graphics::geometry::Renderer for EventRenderer {
-    type Geometry = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Geometry;
-    type Frame = <iced::Renderer as iced_widget::graphics::geometry::Renderer>::Frame;
-
-    fn new_frame(&self, bounds: iced::Rectangle) -> Self::Frame {
-        iced_widget::renderer::wgpu::geometry::Frame::new(bounds)
-    }
-
-    fn draw_geometry(&mut self, _: Self::Geometry) {}
-}
-
-impl iced::advanced::Renderer for EventRenderer {
-    fn start_layer(&mut self, _: iced::Rectangle) {}
-    fn end_layer(&mut self) {}
-    fn start_transformation(&mut self, _: iced::Transformation) {}
-    fn end_transformation(&mut self) {}
-    fn fill_quad(&mut self, _: iced::advanced::renderer::Quad, _: impl Into<iced::Background>) {}
-    fn reset(&mut self, _: iced::Rectangle) {}
-    fn allocate_image(
-        &mut self,
-        _: &iced::core::image::Handle,
-        callback: impl FnOnce(Result<iced::core::image::Allocation, iced::core::image::Error>) + Send + 'static,
-    ) {
-        callback(Err(iced::core::image::Error::Unsupported));
     }
 }
 
@@ -664,7 +636,7 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
     drive_chrome(
         &mut state,
         Chrome::new(
-            Symbol::Disclosure(false),
+            Symbol::Disclosure(Direction::Up),
             bounds.size(),
             Some(Message::CompactBands),
             false,
@@ -684,7 +656,7 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
     assert!(state.compact_bands);
     assert_eq!(
         state.sections(state.size()).bands,
-        layout::rect(8.0, 728.0, 940.0, 28.0)
+        layout::rect(8.0, 728.0, 932.0, 28.0)
     );
     assert_eq!(
         serde_json::to_vec(&state.parameters.snapshot()).expect("sound"),
@@ -1491,7 +1463,7 @@ fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
         let _ = imager.process_frame([0.5, 0.25]);
     }
     imager.begin_block();
-    let feed = Rc::new(RefCell::new(peak_feed(Arc::clone(&shared))));
+    let feed = Rc::new(RefCell::new(peak_feed(MeterRange::default(), Arc::clone(&shared))));
     feed.borrow_mut().advance(Instant::now());
     let bounds = layout::rect(10.0, 200.0, 240.0, 14.0);
     let mut element: iced::core::Element<'_, Message, Theme, ()> =
@@ -1545,6 +1517,51 @@ fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
         ],
     );
     assert!(state.full_band_open);
+}
+
+/// Selecting an end of the meter range reaches the meters and the saved layout once,
+/// and a recall restores the saved range.
+#[test]
+fn the_meter_range_is_saved_and_follows_a_recall() {
+    let (mut state, binding) = editor();
+    let saved = |state: &EditorState| state.parameters.layout.preferences().meter_range;
+    for _ in 0..2 {
+        let _ = state.update(Message::Interface(InterfaceChange::MeterTop(-24)));
+    }
+    let expected = MeterRange::default().with_top(-24);
+    assert_eq!(state.peaks.borrow().range(), expected);
+    assert_eq!(saved(&state), expected);
+    assert_eq!(binding.dirty_notifications.get(), 1);
+    let _ = state.update(Message::Interface(InterfaceChange::MeterBottom(-24)));
+    assert_eq!(saved(&state), expected.with_bottom(-24));
+    let instance = plugin_shared_framework::Instance::<crate::plugin::ImageControl>::new();
+    crate::state::restore_bytes(
+        &instance,
+        &serde_json::to_vec(
+            &serde_json::json!({"version": 3, "parameters": {}, "layout": {"meter_range": {"top": 0}}}),
+        )
+        .expect("document"),
+    )
+    .expect("recall");
+    let state = EditorState::for_host_test(Arc::clone(&instance.parameters), Arc::clone(&state.shared), binding);
+    assert_eq!(state.peaks.borrow().range(), MeterRange::default().with_top(0));
+}
+
+/// The handle of the panel's history lane and its setting change one saved preference.
+/// The readings go on, so showing the lane again draws the recent past.
+#[test]
+fn the_history_lane_of_the_panel_hides_and_returns() {
+    let (mut state, _) = editor();
+    let _ = state.update(Message::FullBandPanel);
+    assert!(state.full_band_history_shown);
+    let start = Instant::now();
+    state.history.borrow_mut().advance(start);
+    for shown in [false, true] {
+        let _ = state.update(Message::FullBandHistory);
+        assert_eq!(state.full_band_history_shown, shown);
+        assert_eq!(state.parameters.layout.preferences().full_band_history_shown, shown);
+        assert!(state.shared.correlation_enabled());
+    }
 }
 
 /// Hiding the lanes forgets their readings, so showing them again starts a fresh history.
@@ -1604,7 +1621,7 @@ fn a_selected_theme_reaches_every_editor_without_a_host_edit() {
     let _ = state.update(Message::Ignore);
     let dirty = binding.dirty_notifications.get();
     for theme in [EditorTheme::Light, EditorTheme::Dark] {
-        let _ = state.update(Message::Theme(theme));
+        let _ = state.update(Message::Interface(InterfaceChange::Theme(theme)));
         assert_eq!(state.theme.current(), theme);
         assert_eq!(other.theme.current().iced_theme(), theme.iced_theme());
         assert_eq!(
@@ -1626,7 +1643,7 @@ fn the_editor_scale_is_a_project_setting_outside_the_sound() {
     let _ = state.update(Message::Ignore);
     let dirty = binding.dirty_notifications.get();
     for _ in 0..2 {
-        let _ = state.update(Message::Scale(EditorScale::Percent150));
+        let _ = state.update(Message::Interface(InterfaceChange::Scale(EditorScale::Percent150)));
         assert_eq!(state.geometry.scale(), EditorScale::Percent150);
         assert_eq!(binding.dirty_notifications.get(), dirty + 1);
     }

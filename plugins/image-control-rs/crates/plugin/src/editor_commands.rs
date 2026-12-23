@@ -89,6 +89,7 @@ impl EditorState {
                 self.shared.set_correlation_enabled(self.metering_shown());
             }
             Message::FullBandPanel => self.toggle_full_band_panel(self.size()),
+            Message::FullBandHistory => self.full_band_history_shown = !self.full_band_history_shown,
             Message::History => {
                 self.history_shown = !self.history_shown;
                 self.shared.set_correlation_enabled(self.metering_shown());

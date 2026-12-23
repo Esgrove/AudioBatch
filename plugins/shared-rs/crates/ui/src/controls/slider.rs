@@ -531,10 +531,10 @@ mod tests {
     use iced::{Point, touch};
 
     use super::*;
-    use crate::controls::test_support::{Driver, EventRenderer};
-    use crate::controls::{Chrome, Symbol, parameter_slider};
+    use crate::controls::{Chrome, Direction, Symbol, parameter_slider};
     use crate::sound_editor::ControlMessage;
     use crate::test_schema::{GAIN, SCHEMA};
+    use crate::test_support::{Driver, EventRenderer};
 
     /// Messages of an editor whose controls sit behind and in front of a modal dialog.
     #[derive(Clone, Debug)]
@@ -769,7 +769,7 @@ mod tests {
             ))
             .push(
                 Chrome::new(
-                    Symbol::Disclosure(false),
+                    Symbol::Disclosure(Direction::Up),
                     Size::new(72.0, 20.0),
                     Some(Message::Correlation),
                     false,
@@ -778,7 +778,7 @@ mod tests {
             )
             .push(
                 Chrome::new(
-                    Symbol::Disclosure(true),
+                    Symbol::Disclosure(Direction::Down),
                     Size::new(72.0, 20.0),
                     Some(Message::BandControls),
                     false,

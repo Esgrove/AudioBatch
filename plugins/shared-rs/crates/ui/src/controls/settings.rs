@@ -12,6 +12,97 @@ const RADIO_OPTION_GAP: f32 = 16.0;
 /// Gap between a radio indicator and its option text.
 const RADIO_TEXT_GAP: f32 = 6.0;
 
+/// Width of the caption before a settings choice.
+const CHOICE_LABEL_WIDTH: f32 = 112.0;
+/// Width that the options of a settings choice share after its caption.
+const CHOICE_WIDTH: f32 = SETTINGS_CONTENT_WIDTH - CHOICE_LABEL_WIDTH;
+
+/// Width of the rows inside a Settings callout.
+pub const SETTINGS_CONTENT_WIDTH: f32 = 366.0;
+
+/// Row of radio buttons after a caption, whose options can line up with those of other rows.
+pub struct RadioRow<'a, V> {
+    /// Caption of the choice.
+    label: &'static str,
+    /// Text and value of every option.
+    options: &'a [(&'static str, V)],
+    /// Value of the selected option.
+    selected: V,
+    /// Distance between the starts of two options, or the natural width of each one.
+    column: Option<f32>,
+}
+
+impl<'a, V: Copy + Eq + 'static> RadioRow<'a, V> {
+    /// Describes a choice whose options follow each other at their natural widths.
+    #[must_use]
+    pub const fn new(label: &'static str, options: &'a [(&'static str, V)], selected: V) -> Self {
+        Self {
+            label,
+            options,
+            selected,
+            column: None,
+        }
+    }
+
+    /// Places the options in columns of this width.
+    #[must_use]
+    pub const fn column(mut self, width: f32) -> Self {
+        self.column = Some(width);
+        self
+    }
+
+    /// Returns the distance from the first option to the second one at their natural widths.
+    #[must_use]
+    pub fn first_column(&self) -> f32 {
+        self.options
+            .first()
+            .map_or(0.0, |(option, _)| option_width(option) + RADIO_OPTION_GAP)
+    }
+
+    /// Returns the narrowest column that fits every option with its gap,
+    /// or a narrower one that still ends the last option inside the row.
+    #[must_use]
+    pub fn preferred_column(&self) -> f32 {
+        let widest = self
+            .options
+            .iter()
+            .map(|(option, _)| option_width(option))
+            .fold(0.0, f32::max);
+        let last = self.options.last().map_or(0.0, |(option, _)| option_width(option));
+        let columns = self.options.len().saturating_sub(1).max(1) as f32;
+        (widest + RADIO_OPTION_GAP).min((CHOICE_WIDTH - last) / columns)
+    }
+
+    /// Builds the row with the message of the option that is clicked.
+    #[must_use]
+    pub fn view<Message, Renderer>(
+        self,
+        message: fn(V) -> Message,
+    ) -> iced::core::Element<'static, Message, Theme, Renderer>
+    where
+        Message: Clone + 'static,
+        Renderer: iced::advanced::text::Renderer + 'static,
+    {
+        let spacing = if self.column.is_some() { 0.0 } else { RADIO_OPTION_GAP };
+        let row = self.options.iter().fold(
+            Row::new().spacing(spacing).align_y(Alignment::Center),
+            |row, &(option, value)| {
+                let option = radio(option, value, Some(self.selected), message)
+                    .size(theme::CHECKBOX_SIZE)
+                    .spacing(RADIO_TEXT_GAP)
+                    .text_size(theme::LABEL_SIZE)
+                    .text_line_height(theme::LINE_HEIGHT)
+                    .style(theme::radio_option);
+                match self.column {
+                    Some(width) => row.push(container(option).width(width)),
+                    None => row.push(option),
+                }
+            },
+        );
+        labeled_choice(self.label, row.into())
+    }
+}
+
 /// Pairs a display preference slider with its formatted value without host sound automation.
 #[must_use]
 pub fn setting_slider<Message: Clone + 'static>(
@@ -84,7 +175,7 @@ pub fn settings_heading<'a, Message: 'a>(label: &'a str) -> Element<'a, Message>
         .into()
 }
 
-/// Shows a choice of two or three options as one row of radio buttons after its caption.
+/// Shows a choice of a few options as one row of radio buttons after its caption.
 ///
 /// The row has the size, colours, and font of the toggles beside it.
 /// Clicking the selected option keeps it selected.
@@ -101,20 +192,7 @@ where
     Message: Clone + 'static,
     Renderer: iced::advanced::text::Renderer + 'static,
 {
-    let row = options.iter().fold(
-        Row::new().spacing(RADIO_OPTION_GAP).align_y(Alignment::Center),
-        |row, &(option, value)| {
-            row.push(
-                radio(option, value, Some(selected), message)
-                    .size(theme::CHECKBOX_SIZE)
-                    .spacing(RADIO_TEXT_GAP)
-                    .text_size(theme::LABEL_SIZE)
-                    .text_line_height(theme::LINE_HEIGHT)
-                    .style(theme::radio_option),
-            )
-        },
-    );
-    labeled_choice(label, row.into())
+    RadioRow::new(label, options, selected).view(message)
 }
 
 /// Places a settings choice after its fixed-width label on one row.
@@ -128,10 +206,15 @@ pub fn labeled_choice<'a, Message: 'a, Renderer: iced::advanced::text::Renderer 
             text(label)
                 .size(theme::LABEL_SIZE)
                 .line_height(theme::LINE_HEIGHT)
-                .width(112.0),
+                .width(CHOICE_LABEL_WIDTH),
         )
         .push(choice)
         .height(28.0)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// Returns the width of one option with its indicator.
+fn option_width(option: &str) -> f32 {
+    theme::CHECKBOX_SIZE + RADIO_TEXT_GAP + theme::text_width(option, theme::TEXT, theme::LABEL_SIZE)
 }

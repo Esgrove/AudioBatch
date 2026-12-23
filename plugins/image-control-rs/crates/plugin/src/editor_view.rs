@@ -1,12 +1,12 @@
 //! Retained editor composition, contextual disclosures, and parameter presentation.
 
-use iced::widget::{Column, Row, Space, Stack, button, checkbox, container, mouse_area, stack, text, tooltip};
-use iced::{Alignment, Element, Length, Size};
+use iced::widget::{Column, Row, Space, Stack, checkbox, container, mouse_area, stack, text, tooltip};
+use iced::{Alignment, Element, Length, Rectangle, Size};
 use iced_baseview as iced;
 use image_control_dsp::AnalysisTap;
 
 use plugin_shared_ui::controls::{
-    Chrome, NumericField, Symbol, at, compact_text_width, control, control_button, format_compact_value,
+    Chrome, Direction, NumericField, Symbol, at, compact_text_width, control, control_button, format_compact_value,
     format_frequency, format_value, hint, modal_background, numeric_input, preset_panel, processing_toolbar,
     shortcut_modifier,
 };
@@ -38,7 +38,7 @@ impl EditorState {
         let sections = sections.with_band_headings(headings);
         let mut content = stack![
             at(self.header(size.width), layout::rect(0.0, 0.0, size.width, 36.0)),
-            at(self.plot_section(sections.plot.width), sections.plot),
+            at(self.plot_section(), sections.plot),
         ]
         .width(Length::Fill)
         .height(Length::Fill);
@@ -118,7 +118,7 @@ impl EditorState {
         } else {
             "Show full band controls"
         };
-        let chevron = |bounds: iced::Rectangle| {
+        let chevron = |bounds: Rectangle| {
             at(
                 chrome_action(
                     Chrome::new(
@@ -142,6 +142,7 @@ impl EditorState {
                 bounds,
             )
         };
+        let range = self.peaks.borrow().range();
         let mut panel = Stack::new().width(Length::Fill).height(Length::Fill);
         if !self.full_band_open {
             let rail = RailLayout::new(size);
@@ -150,12 +151,12 @@ impl EditorState {
                     .push(chevron(rail.chevron))
                     .push(meter(PeakSignal::Mid, false, rail.mid_meter))
                     .push(meter(PeakSignal::Side, false, rail.side_meter))
-                    .push(at(PeakScale, rail.scale)),
+                    .push(at(PeakScale::new(range), rail.scale)),
             )
             .style(theme::panel)
             .into();
         }
-        let areas = PanelLayout::new(size);
+        let areas = PanelLayout::new(size, self.full_band_history_shown);
         panel = panel
             .push(at(
                 text("Full band")
@@ -189,7 +190,7 @@ impl EditorState {
         panel = panel
             .push(meter(PeakSignal::Mid, true, areas.mid_meter))
             .push(meter(PeakSignal::Side, true, areas.side_meter))
-            .push(at(PeakScale, areas.scale));
+            .push(at(PeakScale::new(range), areas.scale));
         container(self.full_band_stereo_meters(panel, areas))
             .style(theme::panel)
             .into()
@@ -220,6 +221,15 @@ impl EditorState {
                     HISTORY_HINT,
                     tooltip::Position::Left,
                 ),
+                bounds,
+            ));
+        }
+        if let Some(bounds) = areas.history_handle {
+            panel = panel.push(section_handle(
+                "Full band history",
+                Direction::Down,
+                self.full_band_history_shown,
+                Message::FullBandHistory,
                 bounds,
             ));
         }
@@ -283,15 +293,10 @@ impl EditorState {
     }
 
     /// Retains the spectrogram's available, hidden, and stopped presentations in one layout slot.
-    fn plot_section(&self, width: f32) -> Element<'_, Message> {
+    /// Its handle fills the slot of a hidden one.
+    fn plot_section(&self) -> Element<'_, Message> {
         if self.spectrogram_hidden {
-            control(
-                "Spectrogram",
-                width,
-                Some(Message::HideSpectrogram),
-                false,
-                ColorRole::Accent,
-            )
+            Space::new().into()
         } else if self.analysis_stopped {
             container(
                 text("Spectrogram analysis stopped")
@@ -305,102 +310,78 @@ impl EditorState {
         }
     }
 
-    /// Gives each repeated section disclosure a stable focus identity and named action.
+    /// Adds the handle of every section: a chevron on the edge that its section moves,
+    /// and for a hidden section a labelled row, or for the history lanes a label, that restores it.
     fn with_disclosures<'a>(
         &self,
-        mut content: Stack<'a, Message>,
+        content: Stack<'a, Message>,
         size: Size,
         sections: layout::Sections,
     ) -> Stack<'a, Message> {
-        if !self.correlation_shown {
-            content = content.push(at(
-                control(
-                    "Correlation",
-                    sections.correlation.width,
-                    Some(Message::Correlation),
-                    false,
-                    ColorRole::Accent,
-                ),
-                sections.correlation,
-            ));
-        }
-        let correlation_action = centred_action(sections.bands, sections.correlation.y - 6.0, Size::new(72.0, 20.0));
-        content = content.push(at(
-            chrome_action(
-                Chrome::new(
-                    Symbol::Disclosure(self.correlation_shown),
-                    correlation_action.size(),
-                    Some(Message::Correlation),
-                    false,
-                )
-                .id("correlation-disclosure"),
-                "Show or hide correlation",
-            ),
-            correlation_action,
-        ));
-        content = if self.history_shown {
-            let history_action = centred_action(sections.bands, sections.history.y - 6.0, Size::new(72.0, 20.0));
-            content.push(at(
+        let spectrogram = if self.spectrogram_hidden {
+            sections.plot
+        } else {
+            // The chevron sits in the padding above the plot, and just inside a maximized plot without padding.
+            let padding = plot_overlay::plot_padding(self.maximize_spectrogram).top;
+            centred_action(sections.plot, sections.plot.y + (padding * 0.5).max(3.5))
+        };
+        let correlation = if self.correlation_shown {
+            centred_action(sections.correlation, layout::GAP.mul_add(-0.5, sections.correlation.y))
+        } else {
+            sections.correlation
+        };
+        let history = layout::rect(
+            sections.bands.x + sections.bands.width - layout::HISTORY_HANDLE_WIDTH,
+            sections.bands.y - layout::CONTROLS_ACTION_HEIGHT,
+            layout::HISTORY_HANDLE_WIDTH,
+            layout::CONTROLS_ACTION_HEIGHT,
+        );
+        let band_controls = Rectangle {
+            y: sections.bands.y - layout::CONTROLS_ACTION_HEIGHT,
+            height: layout::CONTROLS_ACTION_HEIGHT,
+            ..centred_action(sections.bands, sections.bands.y)
+        };
+        let grip = layout::rect(size.width - 18.0, size.height - 18.0, 18.0, 18.0);
+        content
+            .push(section_handle(
+                "Spectrogram",
+                Direction::Up,
+                !self.spectrogram_hidden,
+                Message::HideSpectrogram,
+                spectrogram,
+            ))
+            .push(section_handle(
+                "Correlation",
+                Direction::Down,
+                self.correlation_shown,
+                Message::Correlation,
+                correlation,
+            ))
+            .push(section_handle(
+                "History",
+                Direction::Up,
+                self.history_shown,
+                Message::History,
+                history,
+            ))
+            .push(at(
                 chrome_action(
                     Chrome::new(
-                        Symbol::Disclosure(true),
-                        history_action.size(),
-                        Some(Message::History),
+                        Symbol::Disclosure(Direction::Down.pointing(!self.compact_bands)),
+                        band_controls.size(),
+                        Some(Message::CompactBands),
                         false,
                     )
-                    .id("history-disclosure"),
-                    "Hide correlation and width history",
+                    .id("band-controls-disclosure"),
+                    if self.compact_bands {
+                        "Show Band controls"
+                    } else {
+                        "Hide Band controls"
+                    },
                 ),
-                history_action,
+                band_controls,
             ))
-        } else {
-            let handle = layout::rect(
-                sections.bands.x + sections.bands.width - layout::HISTORY_HANDLE_WIDTH,
-                sections.bands.y - layout::CONTROLS_ACTION_HEIGHT,
-                layout::HISTORY_HANDLE_WIDTH,
-                layout::CONTROLS_ACTION_HEIGHT,
-            );
-            content.push(at(
-                hint(
-                    button(
-                        text("History")
-                            .size(10.0)
-                            .line_height(1.0)
-                            .style(theme::colored(ColorRole::TextSecondary))
-                            .width(Length::Fill)
-                            .align_x(iced::alignment::Horizontal::Right),
-                    )
-                    .padding(0.0)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(iced::widget::button::text)
-                    .on_press(Message::History),
-                    "Show correlation and width history",
-                    tooltip::Position::Top,
-                ),
-                handle,
-            ))
-        };
-        let band_action = centred_action(
-            sections.bands,
-            sections.bands.y - if self.compact_bands { 12.0 } else { 6.0 },
-            Size::new(48.0, 12.0),
-        );
-        content = content.push(at(
-            chrome_action(
-                Chrome::new(
-                    Symbol::Disclosure(!self.compact_bands),
-                    band_action.size(),
-                    Some(Message::CompactBands),
-                    false,
-                )
-                .id("band-controls-disclosure"),
-                "Expand or compact band controls",
-            ),
-            band_action,
-        ));
-        let grip = layout::rect(size.width - 18.0, size.height - 18.0, 18.0, 18.0);
-        content.push(at(resize_grip(grip.size()), grip))
+            .push(at(resize_grip(grip.size()), grip))
     }
 
     /// Blocks underlying controls while retaining the release-driven Settings opener as the one exception.
@@ -918,9 +899,38 @@ pub(super) fn resize_grip(size: Size) -> Chrome<Message> {
     )
 }
 
-/// Centres a row disclosure over the band controls, which stop short of the full-band panel or rail.
-fn centred_action(bands: iced::Rectangle, y: f32, size: Size) -> iced::Rectangle {
-    layout::rect(size.width.mul_add(-0.5, bands.center_x()), y, size.width, size.height)
+/// Centres the handle of a section across it, at the height of the edge that the section moves.
+fn centred_action(section: Rectangle, edge: f32) -> Rectangle {
+    let size = layout::SECTION_ACTION_SIZE;
+    layout::rect(
+        size.width.mul_add(-0.5, section.center_x()),
+        size.height.mul_add(-0.5, edge),
+        size.width,
+        size.height,
+    )
+}
+
+/// Builds the handle that hides a shown section, or restores a hidden one under its name.
+fn section_handle(
+    name: &'static str,
+    closing: Direction,
+    shown: bool,
+    message: Message,
+    bounds: Rectangle,
+) -> Element<'static, Message> {
+    let handle = Chrome::new(
+        Symbol::Disclosure(closing.pointing(shown)),
+        bounds.size(),
+        Some(message),
+        false,
+    )
+    .id(format!("{}-disclosure", name.to_lowercase().replace(' ', "-")));
+    let (handle, action) = if shown {
+        (handle, "Hide")
+    } else {
+        (handle.label(name), "Show")
+    };
+    at(chrome_action(handle, format!("{action} {name}")), bounds)
 }
 
 /// Names custom vector actions without changing their retained focus or pointer behavior.
