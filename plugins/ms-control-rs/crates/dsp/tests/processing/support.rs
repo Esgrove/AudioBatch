@@ -61,6 +61,7 @@ pub const fn shared_offsets(start: u32) -> StripOffsets {
             mid: start,
             side: start,
             width: start,
+            solo: start,
         }; MAX_BANDS],
         band_count: start,
         pan_law: start,
@@ -68,6 +69,8 @@ pub const fn shared_offsets(start: u32) -> StripOffsets {
         swap: start,
         invert_left: start,
         invert_right: start,
+        delta: start,
+        mono: start,
         bypass: start,
     }
 }
@@ -80,6 +83,11 @@ pub fn sines(left_hertz: f64, right_hertz: f64, frames: usize) -> Vec<[f32; 2]> 
     (0..frames)
         .map(|frame| [sine(left_hertz, frame), sine(right_hertz, frame)])
         .collect()
+}
+
+/// Returns the largest magnitude of a signal.
+pub fn peak(signal: &[[f32; 2]]) -> f32 {
+    signal.iter().flatten().fold(0.0, |peak, sample| peak.max(sample.abs()))
 }
 
 /// Returns the largest difference between neighboring frames of a signal.

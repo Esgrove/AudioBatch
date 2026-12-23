@@ -123,30 +123,39 @@ pub fn input_stage(values: &StripValues, [left, right]: [f32; 2]) -> [f32; 2] {
     [left, right]
 }
 
-/// Applies Pan, the output gain, Listen, and the bypass crossfade to a processed stereo sample.
+/// Applies Pan, the output gain, Delta, Listen, the bypass crossfade, and the mono fold to a processed stereo sample.
+///
+/// The reference is the unprocessed input behind the same filters as the processed sample, which Delta subtracts.
 #[inline]
-pub fn output_stage(values: &StripValues, processed: [f32; 2], dry: [f32; 2]) -> [f32; 2] {
+pub fn output_stage(values: &StripValues, processed: [f32; 2], reference: [f32; 2], dry: [f32; 2]) -> [f32; 2] {
     let [mut left, mut right] = pan(values, processed);
     if !is_unity(values.output_gain) {
         left *= values.output_gain;
         right *= values.output_gain;
     }
+    let [reference_left, reference_right] = reference;
+    left = subtract_reference(values, left, reference_left);
+    right = subtract_reference(values, right, reference_right);
     let source = MidSide::from_channels([left, right]);
     let [dry_left, dry_right] = dry;
-    [
-        blend_dry(values.wet, dry_left, listen(values, left, source)),
-        blend_dry(values.wet, dry_right, listen(values, right, source)),
-    ]
+    fold_to_mono(
+        values,
+        [
+            blend_dry(values.wet, dry_left, listen(values, left, source)),
+            blend_dry(values.wet, dry_right, listen(values, right, source)),
+        ],
+    )
 }
 
-/// Applies the output gain, Listen, and the bypass crossfade to a processed mono sample, which is its own Mid.
+/// Applies the output gain, Delta, Listen, and the bypass crossfade to a processed mono sample, which is its own Mid.
 #[inline]
-pub fn mono_output_stage(values: &StripValues, processed: f32, dry: f32) -> f32 {
+pub fn mono_output_stage(values: &StripValues, processed: f32, reference: f32, dry: f32) -> f32 {
     let output = if is_unity(values.output_gain) {
         processed
     } else {
         processed * values.output_gain
     };
+    let output = subtract_reference(values, output, reference);
     let source = MidSide { mid: output, side: 0.0 };
     blend_dry(values.wet, dry, listen(values, output, source))
 }
@@ -172,6 +181,26 @@ fn blend_dry(wet: f32, dry: f32, processed: f32) -> f32 {
     } else {
         blend(wet, dry, processed)
     }
+}
+
+/// Subtracts the Delta share of the unprocessed reference from one channel.
+#[inline]
+fn subtract_reference(values: &StripValues, processed: f32, reference: f32) -> f32 {
+    if is_zero(values.delta) {
+        processed
+    } else {
+        values.delta.mul_add(-reference, processed)
+    }
+}
+
+/// Crossfades both channels to their average. It follows Bypass, so it also checks the unprocessed input in mono.
+#[inline]
+fn fold_to_mono(values: &StripValues, [left, right]: [f32; 2]) -> [f32; 2] {
+    if is_zero(values.mono) {
+        return [left, right];
+    }
+    let folded = left.midpoint(right);
+    [blend(values.mono, left, folded), blend(values.mono, right, folded)]
 }
 
 /// Mixes the Listen selection of one output channel from the channel and the Mid and Side of the output.

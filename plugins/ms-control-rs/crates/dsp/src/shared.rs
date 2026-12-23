@@ -41,6 +41,10 @@ pub struct SharedState {
     invert_left: AtomicBool,
     /// Whether the right channel is inverted.
     invert_right: AtomicBool,
+    /// Whether the output keeps only what the processing changes.
+    delta: AtomicBool,
+    /// Whether the output is folded to mono.
+    mono: AtomicBool,
     /// Whether the output is the unprocessed input.
     bypass: AtomicBool,
 }
@@ -54,6 +58,8 @@ struct BandState {
     side_decibels: AtomicU32,
     /// Bits of Width.
     width: AtomicU32,
+    /// Whether the band is soloed.
+    solo: AtomicBool,
 }
 
 impl SharedState {
@@ -75,6 +81,8 @@ impl SharedState {
             swap: AtomicBool::new(neutral.swap),
             invert_left: AtomicBool::new(neutral.invert_left),
             invert_right: AtomicBool::new(neutral.invert_right),
+            delta: AtomicBool::new(neutral.delta),
+            mono: AtomicBool::new(neutral.mono),
             bypass: AtomicBool::new(neutral.bypass),
         }
     }
@@ -126,6 +134,8 @@ impl SharedState {
         self.swap.store(parameters.swap, Ordering::Relaxed);
         self.invert_left.store(parameters.invert_left, Ordering::Relaxed);
         self.invert_right.store(parameters.invert_right, Ordering::Relaxed);
+        self.delta.store(parameters.delta, Ordering::Relaxed);
+        self.mono.store(parameters.mono, Ordering::Relaxed);
         self.bypass.store(parameters.bypass, Ordering::Relaxed);
     }
 
@@ -147,6 +157,8 @@ impl SharedState {
             swap: self.swap.load(Ordering::Relaxed),
             invert_left: self.invert_left.load(Ordering::Relaxed),
             invert_right: self.invert_right.load(Ordering::Relaxed),
+            delta: self.delta.load(Ordering::Relaxed),
+            mono: self.mono.load(Ordering::Relaxed),
             bypass: self.bypass.load(Ordering::Relaxed),
         }
     }
@@ -159,6 +171,7 @@ impl BandState {
             mid_decibels: atomic(band.mid_decibels),
             side_decibels: atomic(band.side_decibels),
             width: atomic(band.width),
+            solo: AtomicBool::new(band.solo),
         }
     }
 
@@ -177,6 +190,7 @@ impl BandState {
             GAIN_MAX_DECIBELS,
         );
         store(&self.width, band.width, 0.0, WIDTH_MAX);
+        self.solo.store(band.solo, Ordering::Relaxed);
     }
 
     /// Returns the published trims of the band.
@@ -185,6 +199,7 @@ impl BandState {
             mid_decibels: load(&self.mid_decibels),
             side_decibels: load(&self.side_decibels),
             width: load(&self.width),
+            solo: self.solo.load(Ordering::Relaxed),
         }
     }
 }

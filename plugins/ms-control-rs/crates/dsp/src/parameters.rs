@@ -64,6 +64,10 @@ pub struct StripParameters {
     pub invert_left: bool,
     /// Whether the right channel is inverted after the swap.
     pub invert_right: bool,
+    /// Whether the output keeps only what the processing changes.
+    pub delta: bool,
+    /// Whether the output is folded to mono after everything else, Bypass included.
+    pub mono: bool,
     /// Whether the output is the unprocessed input.
     pub bypass: bool,
 }
@@ -77,6 +81,8 @@ pub struct BandParameters {
     pub side_decibels: f32,
     /// Side scale that multiplies the global Width.
     pub width: f32,
+    /// Whether only this band and the other soloed ones are heard.
+    pub solo: bool,
 }
 
 /// Frame offsets from the start of a host block at which changed parameters start to glide.
@@ -112,6 +118,10 @@ pub struct StripOffsets {
     pub invert_left: u32,
     /// Offset of the right polarity.
     pub invert_right: u32,
+    /// Offset of Delta.
+    pub delta: u32,
+    /// Offset of Mono.
+    pub mono: u32,
     /// Offset of Bypass.
     pub bypass: u32,
 }
@@ -125,6 +135,8 @@ pub struct BandOffsets {
     pub side: u32,
     /// Offset of Width.
     pub width: u32,
+    /// Offset of the solo.
+    pub solo: u32,
 }
 
 /// How Pan moves a stereo signal.
@@ -147,6 +159,8 @@ pub enum Listen {
     Mid,
     /// The processed Side on both channels.
     Side,
+    /// The stereo signal with Delta on, whatever its own switch is.
+    Delta,
 }
 
 impl Default for StripParameters {
@@ -166,6 +180,8 @@ impl Default for StripParameters {
             swap: false,
             invert_left: false,
             invert_right: false,
+            delta: false,
+            mono: false,
             bypass: false,
         }
     }
@@ -197,6 +213,7 @@ impl StripParameters {
             take(&mut current.mid_decibels, next.mid_decibels, offsets.mid, position);
             take(&mut current.side_decibels, next.side_decibels, offsets.side, position);
             take(&mut current.width, next.width, offsets.width, position);
+            take(&mut current.solo, next.solo, offsets.solo, position);
         }
         take(&mut self.band_count, next.band_count, offsets.band_count, position);
         take(&mut self.pan_law, next.pan_law, offsets.pan_law, position);
@@ -209,6 +226,8 @@ impl StripParameters {
             offsets.invert_right,
             position,
         );
+        take(&mut self.delta, next.delta, offsets.delta, position);
+        take(&mut self.mono, next.mono, offsets.mono, position);
         take(&mut self.bypass, next.bypass, offsets.bypass, position);
     }
 }
@@ -219,6 +238,7 @@ impl Default for BandParameters {
             mid_decibels: 0.0,
             side_decibels: 0.0,
             width: 1.0,
+            solo: false,
         }
     }
 }
@@ -239,11 +259,17 @@ impl StripOffsets {
             self.swap,
             self.invert_left,
             self.invert_right,
+            self.delta,
+            self.mono,
             self.bypass,
         ]
         .into_iter()
         .chain(self.crossovers)
-        .chain(self.bands.iter().flat_map(|band| [band.mid, band.side, band.width]))
+        .chain(
+            self.bands
+                .iter()
+                .flat_map(|band| [band.mid, band.side, band.width, band.solo]),
+        )
         .filter(|&offset| offset > position)
         .min()
     }
@@ -265,7 +291,7 @@ impl PanLaw {
 
 impl Listen {
     /// Every choice in the order of its parameter's choices.
-    pub const ALL: [Self; 3] = [Self::Stereo, Self::Mid, Self::Side];
+    pub const ALL: [Self; 4] = [Self::Stereo, Self::Mid, Self::Side, Self::Delta];
 
     /// Returns the choice at an index, or the last one for a higher index.
     #[must_use]
@@ -273,7 +299,8 @@ impl Listen {
         match index {
             0 => Self::Stereo,
             1 => Self::Mid,
-            _ => Self::Side,
+            2 => Self::Side,
+            _ => Self::Delta,
         }
     }
 }

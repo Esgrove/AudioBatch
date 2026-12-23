@@ -76,7 +76,7 @@ fn expected_stereo(parameters: &StripParameters, [left, right]: [f32; 2]) -> [f3
     let output = gain(parameters.output_decibels.max(-59.0));
     let [left, right] = [left * output, right * output];
     match parameters.listen {
-        Listen::Stereo => [left as f32, right as f32],
+        Listen::Stereo | Listen::Delta => [left as f32, right as f32],
         Listen::Mid => [left.midpoint(right) as f32; 2],
         Listen::Side => [((left - right) * 0.5) as f32; 2],
     }

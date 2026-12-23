@@ -17,21 +17,25 @@ const TEST_BANDS: [BandParameters; MAX_BANDS] = [
         mid_decibels: -6.0,
         side_decibels: 5.0,
         width: 1.2,
+        solo: false,
     },
     BandParameters {
         mid_decibels: 4.0,
         side_decibels: -60.0,
         width: 0.5,
+        solo: false,
     },
     BandParameters {
         mid_decibels: -60.0,
         side_decibels: 3.0,
         width: 2.0,
+        solo: false,
     },
     BandParameters {
         mid_decibels: 2.0,
         side_decibels: -4.0,
         width: 0.0,
+        solo: false,
     },
 ];
 

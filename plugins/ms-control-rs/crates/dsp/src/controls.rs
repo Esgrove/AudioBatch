@@ -47,6 +47,10 @@ pub struct ControlSet<T> {
     pub mid: T,
     /// Weight of Side on both output channels.
     pub side: T,
+    /// Share of the unprocessed reference that Delta subtracts.
+    pub delta: T,
+    /// Weight of the mono fold of the output.
+    pub mono: T,
     /// Weight of the processed output against the unprocessed input.
     pub wet: T,
     /// Trims of each band, from the lowest.
@@ -66,6 +70,8 @@ pub struct BandSet<T> {
     pub side_gain: T,
     /// Side scale that multiplies the global Width.
     pub width: T,
+    /// Share of the band that the solos leave heard.
+    pub level: T,
 }
 
 /// Value of every control for one sample.
@@ -102,11 +108,14 @@ impl<T> ControlSet<T> {
         function(&mut self.stereo, &mut other.stereo);
         function(&mut self.mid, &mut other.mid);
         function(&mut self.side, &mut other.side);
+        function(&mut self.delta, &mut other.delta);
+        function(&mut self.mono, &mut other.mono);
         function(&mut self.wet, &mut other.wet);
         for (band, other) in self.bands.iter_mut().zip(&mut other.bands) {
             function(&mut band.mid_gain, &mut other.mid_gain);
             function(&mut band.side_gain, &mut other.side_gain);
             function(&mut band.width, &mut other.width);
+            function(&mut band.level, &mut other.level);
         }
         for (topology, other) in self.topologies.iter_mut().zip(&mut other.topologies) {
             function(topology, other);
@@ -119,24 +128,31 @@ impl<T> ControlSet<T> {
 
 impl BandSet<f32> {
     /// Converts the trims of one band to the values that their glides end at.
-    fn from_parameters(band: &BandParameters) -> Self {
+    /// While any band in use is soloed, only the soloed bands are heard.
+    fn from_parameters(band: &BandParameters, soloing: bool) -> Self {
         Self {
             mid_gain: trim_gain(band.mid_decibels),
             side_gain: trim_gain(band.side_decibels),
             width: band.width,
+            level: weight(band.solo || !soloing),
         }
     }
 
     /// Returns whether the band plays its part of the signal unchanged.
     const fn is_neutral(&self) -> bool {
-        is_unity(self.mid_gain) && is_unity(self.side_gain) && is_unity(self.width)
+        is_unity(self.mid_gain) && is_unity(self.side_gain) && is_unity(self.width) && is_unity(self.level)
     }
 }
 
 impl StripValues {
     /// Converts parameters to the values that the glides end at.
     fn from_parameters(parameters: &StripParameters) -> Self {
-        let bands = parameters.bands.map(|band| BandSet::from_parameters(&band));
+        let soloing = parameters
+            .bands
+            .iter()
+            .take(parameters.band_count)
+            .any(|band| band.solo);
+        let bands = parameters.bands.map(|band| BandSet::from_parameters(&band, soloing));
         let played = played_topology(&bands, parameters.band_count);
         let mut topologies = [0.0; TOPOLOGY_COUNT];
         for (index, topology) in topologies.iter_mut().enumerate() {
@@ -154,9 +170,11 @@ impl StripValues {
             pan: pan_share(parameters.pan_percent),
             transfer: weight(parameters.pan_law == PanLaw::Transfer),
             output_gain: gain_from_decibels(parameters.output_decibels),
-            stereo: weight(parameters.listen == Listen::Stereo),
+            stereo: weight(matches!(parameters.listen, Listen::Stereo | Listen::Delta)),
             mid: weight(parameters.listen == Listen::Mid),
             side: weight(parameters.listen == Listen::Side),
+            delta: weight(parameters.delta || parameters.listen == Listen::Delta),
+            mono: weight(parameters.mono),
             wet: weight(!parameters.bypass),
             bands,
             topologies,
@@ -173,6 +191,7 @@ impl StripValues {
     const fn are_neutral(&self) -> bool {
         let [unsplit, ..] = self.topologies;
         is_unity(unsplit)
+            && is_zero(self.mono)
             && (is_zero(self.wet)
                 || (is_unity(self.wet)
                     && is_zero(self.swap)
@@ -185,7 +204,8 @@ impl StripValues {
                     && is_zero(self.allpass)
                     && is_zero(self.pan)
                     && is_unity(self.output_gain)
-                    && is_unity(self.stereo)))
+                    && is_unity(self.stereo)
+                    && is_zero(self.delta)))
     }
 }
 
@@ -210,11 +230,14 @@ impl StripControls {
                 stereo: settled,
                 mid: settled,
                 side: settled,
+                delta: settled,
+                mono: settled,
                 wet: settled,
                 bands: [BandSet {
                     mid_gain: settled,
                     side_gain: settled,
                     width: settled,
+                    level: settled,
                 }; MAX_BANDS],
                 topologies: [settled; TOPOLOGY_COUNT],
                 crossovers: [settled; CROSSOVER_COUNT],

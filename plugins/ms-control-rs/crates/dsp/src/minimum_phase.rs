@@ -12,6 +12,8 @@ use crate::stages::{BandGains, BandSource, MidSide, blend, input_stage, mono_out
 pub struct MinimumPhaseStrip {
     /// Allpass paths of the processed signal.
     allpasses: AllpassPaths,
+    /// Allpass paths of the unprocessed input, for Delta.
+    dry_allpasses: ReferencePaths,
     /// Split into two bands.
     two_bands: BandFilters<1>,
     /// Split into three bands.
@@ -28,12 +30,18 @@ pub struct MinimumPhaseStrip {
 ///
 /// They run on every stereo sample, so their history is current when recovery engages.
 struct AllpassPaths {
-    /// Reference path of Mid.
-    mid: AllpassPath,
-    /// Reference path of Side.
-    side: AllpassPath,
+    /// Paths of Mid and the ordinary Side.
+    reference: ReferencePaths,
     /// Quadrature path of Side.
     quadrature: AllpassPath,
+}
+
+/// Paths that keep Mid and Side in phase with each other.
+struct ReferencePaths {
+    /// Path of Mid.
+    mid: AllpassPath,
+    /// Path of Side.
+    side: AllpassPath,
 }
 
 /// Filters of one topology, which splits at its lowest crossovers.
@@ -46,6 +54,10 @@ struct BandFilters<const COUNT: usize> {
     side: LinkwitzRileySplitter<COUNT>,
     /// Splitter of the quadrature Side.
     quadrature: LinkwitzRileySplitter<COUNT>,
+    /// Splitter of the unprocessed Mid, or of the unprocessed mono signal, for Delta.
+    dry_mid: LinkwitzRileySplitter<COUNT>,
+    /// Splitter of the unprocessed Side, for Delta.
+    dry_side: LinkwitzRileySplitter<COUNT>,
     /// Whether the topology sounded in the most recent sample.
     audible: bool,
 }
@@ -54,8 +66,10 @@ impl MinimumPhaseStrip {
     /// Designs the filters for a positive sample rate in hertz, off the audio thread.
     pub fn new(sample_rate: f32) -> Self {
         let coefficients = SplitCoefficients::design(DEFAULT_CROSSOVERS, sample_rate, CrossoverSlope::default());
+        let allpasses = QuadratureDesign::new(sample_rate);
         Self {
-            allpasses: AllpassPaths::new(sample_rate),
+            allpasses: AllpassPaths::new(&allpasses),
+            dry_allpasses: ReferencePaths::new(&allpasses),
             two_bands: BandFilters::new(coefficients.lowest()),
             three_bands: BandFilters::new(coefficients.lowest()),
             four_bands: BandFilters::new(coefficients),
@@ -67,6 +81,7 @@ impl MinimumPhaseStrip {
     /// Clears the history of every filter.
     pub fn reset(&mut self) {
         self.allpasses.reset();
+        self.dry_allpasses.reset();
         self.two_bands.reset();
         self.three_bands.reset();
         self.four_bands.reset();
@@ -76,6 +91,7 @@ impl MinimumPhaseStrip {
     pub fn advance(&mut self, values: &StripValues, dry: [f32; 2]) {
         let input = MidSide::from_channels(input_stage(values, dry));
         let _ = self.allpasses.process(values, input);
+        let _ = self.dry_allpasses.process(values, MidSide::from_channels(dry));
         self.recover_from(input);
     }
 
@@ -87,6 +103,8 @@ impl MinimumPhaseStrip {
         let entering = input_stage(values, dry);
         let input = MidSide::from_channels(entering);
         let source = self.allpasses.process(values, input);
+        let dry_source = self.dry_allpasses.process(values, MidSide::from_channels(dry));
+        let reference = self.align_dry(values, dry_source, dry);
         let global = BandGains::global(values);
         let [unsplit, ..] = values.topologies;
         let processed = if is_unity(unsplit) && is_zero(values.allpass) && global.are_neutral() {
@@ -95,7 +113,7 @@ impl MinimumPhaseStrip {
             self.process_bands(values, global, source).channels()
         };
         self.recover_from(input);
-        output_stage(values, processed, dry)
+        output_stage(values, processed, reference, dry)
     }
 
     /// Processes one sample of a mono signal, which is its own Mid and has no Side.
@@ -107,8 +125,9 @@ impl MinimumPhaseStrip {
             dry * values.left_polarity
         };
         let processed = self.process_mono_bands(values, input);
+        let reference = self.align_mono_dry(values, dry);
         self.recover_from(MidSide { mid: input, side: 0.0 });
-        mono_output_stage(values, processed, dry)
+        mono_output_stage(values, processed, reference, dry)
     }
 
     /// Redesigns the crossovers when a glide has moved them,
@@ -176,6 +195,51 @@ impl MinimumPhaseStrip {
         sum
     }
 
+    /// Returns the unprocessed input behind the filters that the processed signal passes: the reference allpasses
+    /// and the sum of every audible split without trims, of which the solos leave only the heard bands.
+    ///
+    /// Delta then plays only what the processing changes and not the phase shift of the filters,
+    /// and it is exactly silent while the signal passes none of them.
+    #[inline]
+    fn align_dry(&mut self, values: &StripValues, source: MidSide, dry: [f32; 2]) -> [f32; 2] {
+        let [unsplit, two, three, four] = values.topologies;
+        if is_unity(unsplit) && is_zero(values.allpass) {
+            return dry;
+        }
+        let mut sum = MidSide::default();
+        sum.add(unsplit, source);
+        if !is_zero(two) {
+            sum.add(two, self.two_bands.sum_dry(values, source));
+        }
+        if !is_zero(three) {
+            sum.add(three, self.three_bands.sum_dry(values, source));
+        }
+        if !is_zero(four) {
+            sum.add(four, self.four_bands.sum_dry(values, source));
+        }
+        sum.channels()
+    }
+
+    /// Returns the unprocessed mono input behind every audible split without trims.
+    #[inline]
+    fn align_mono_dry(&mut self, values: &StripValues, dry: f32) -> f32 {
+        let [unsplit, two, three, four] = values.topologies;
+        if is_unity(unsplit) {
+            return dry;
+        }
+        let mut sum = unsplit * dry;
+        if !is_zero(two) {
+            sum = two.mul_add(self.two_bands.sum_mono_dry(values, dry), sum);
+        }
+        if !is_zero(three) {
+            sum = three.mul_add(self.three_bands.sum_mono_dry(values, dry), sum);
+        }
+        if !is_zero(four) {
+            sum = four.mul_add(self.four_bands.sum_mono_dry(values, dry), sum);
+        }
+        sum
+    }
+
     /// Clears the filters after a non-finite input sample, which would otherwise stay in their recursive history.
     #[inline]
     fn recover_from(&mut self, input: MidSide) {
@@ -186,26 +250,49 @@ impl MinimumPhaseStrip {
 }
 
 impl AllpassPaths {
-    /// Designs the paths for a positive sample rate in hertz.
-    fn new(sample_rate: f32) -> Self {
-        let design = QuadratureDesign::new(sample_rate);
+    /// Creates the paths of a design without history.
+    fn new(design: &QuadratureDesign) -> Self {
         Self {
-            mid: AllpassPath::new(design.reference.clone()),
-            side: AllpassPath::new(design.reference),
-            quadrature: AllpassPath::new(design.quadrature),
+            reference: ReferencePaths::new(design),
+            quadrature: AllpassPath::new(design.quadrature.clone()),
         }
     }
 
-    /// Filters one sample, and returns the direct signals or the reference paths by the weight of the allpasses.
+    /// Filters one sample, and returns the direct or the reference signals by the weight of the allpasses.
     #[inline]
     fn process(&mut self, values: &StripValues, input: MidSide) -> BandSource {
-        let side = f64::from(input.side);
-        let reference_mid = self.mid.process(f64::from(input.mid)) as f32;
-        let reference_side = self.side.process(side) as f32;
+        let MidSide { mid, side } = self.reference.process(values, input);
         BandSource {
-            mid: blend(values.allpass, input.mid, reference_mid),
-            side: blend(values.allpass, input.side, reference_side),
-            quadrature: self.quadrature.process(side) as f32,
+            mid,
+            side,
+            quadrature: self.quadrature.process(f64::from(input.side)) as f32,
+        }
+    }
+
+    /// Clears the history.
+    fn reset(&mut self) {
+        self.reference.reset();
+        self.quadrature.reset();
+    }
+}
+
+impl ReferencePaths {
+    /// Creates the paths of a design without history.
+    fn new(design: &QuadratureDesign) -> Self {
+        Self {
+            mid: AllpassPath::new(design.reference.clone()),
+            side: AllpassPath::new(design.reference.clone()),
+        }
+    }
+
+    /// Filters one sample, and returns the direct or the filtered signals by the weight of the allpasses.
+    #[inline]
+    fn process(&mut self, values: &StripValues, input: MidSide) -> MidSide {
+        let mid = self.mid.process(f64::from(input.mid)) as f32;
+        let side = self.side.process(f64::from(input.side)) as f32;
+        MidSide {
+            mid: blend(values.allpass, input.mid, mid),
+            side: blend(values.allpass, input.side, side),
         }
     }
 
@@ -213,7 +300,6 @@ impl AllpassPaths {
     fn reset(&mut self) {
         self.mid.reset();
         self.side.reset();
-        self.quadrature.reset();
     }
 }
 
@@ -225,6 +311,8 @@ impl<const COUNT: usize> BandFilters<COUNT> {
             mid: LinkwitzRileySplitter::new(),
             side: LinkwitzRileySplitter::new(),
             quadrature: LinkwitzRileySplitter::new(),
+            dry_mid: LinkwitzRileySplitter::new(),
+            dry_side: LinkwitzRileySplitter::new(),
             audible: false,
         }
     }
@@ -259,9 +347,35 @@ impl<const COUNT: usize> BandFilters<COUNT> {
                 side: side as f32,
                 quadrature: quadrature as f32,
             });
-            sum.add(1.0, processed);
+            sum.add(band.level, processed);
         }
         sum
+    }
+
+    /// Splits one unprocessed sample and sums its heard bands without trims.
+    #[inline]
+    fn sum_dry(&mut self, values: &StripValues, source: MidSide) -> MidSide {
+        let mids = self.dry_mid.process(f64::from(source.mid), &self.coefficients);
+        let sides = self.dry_side.process(f64::from(source.side), &self.coefficients);
+        let mut sum = MidSide::default();
+        for ((band, mid), side) in values.bands.iter().zip(mids.iter()).zip(sides.iter()) {
+            sum.add(
+                band.level,
+                MidSide {
+                    mid: mid as f32,
+                    side: side as f32,
+                },
+            );
+        }
+        sum
+    }
+
+    /// Splits one unprocessed mono sample and sums its heard bands without trims.
+    #[inline]
+    fn sum_mono_dry(&mut self, values: &StripValues, source: f32) -> f32 {
+        let split = self.dry_mid.process(f64::from(source), &self.coefficients);
+        let bands = values.bands.iter().zip(split.iter());
+        bands.map(|(band, sample)| band.level * sample as f32).sum()
     }
 
     /// Splits one mono sample and sums its bands with their Mid trims.
@@ -272,7 +386,7 @@ impl<const COUNT: usize> BandFilters<COUNT> {
             .bands
             .iter()
             .zip(split.iter())
-            .map(|(band, sample)| sample as f32 * (values.mid_gain * band.mid_gain))
+            .map(|(band, sample)| band.level * (sample as f32 * (values.mid_gain * band.mid_gain)))
             .sum()
     }
 
@@ -281,5 +395,7 @@ impl<const COUNT: usize> BandFilters<COUNT> {
         self.mid.reset();
         self.side.reset();
         self.quadrature.reset();
+        self.dry_mid.reset();
+        self.dry_side.reset();
     }
 }

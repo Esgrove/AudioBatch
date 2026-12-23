@@ -3,6 +3,7 @@
 //! The strip swaps and inverts the channels, scales Mid and Side, narrows or widens, pans, and sets the output level.
 //! Recover returns the Side that narrowing removes to Mid with its phase shifted by 90 degrees,
 //! and two to four bands trim Mid, Side, and Width on top of the global controls.
+//! Listen, Delta, Mono, and the band solos audition parts of the result.
 //! Every control glides from the first sample that it changes on, so no result depends on the host's block sizes,
 //! and neutral settings return the input bit for bit.
 //! Mutable processing state belongs to the host's processing thread, and [`SharedState`] carries the controls to it.
