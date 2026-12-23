@@ -126,7 +126,7 @@ For a defect, include the smallest reproduction, observed and expected results, 
 
 ## Verification and delivery
 - Run the exact scoped test or command for each acceptance item and state what passing looks like.
-- Run the scoped checks of each touched project, such as `cpp/test.sh --unit` and `rust/test.sh --unit`.
+- Run the scoped checks of each touched project, such as `cargo xtask test --scope cpp` and `cargo xtask test --scope rust`.
 - Name the CI workflows that prove the rest, such as the driven GUI tier or Windows on the pull request,
   or parity and the audits, which run only after the merge to `main`.
 - Mark checks that run on only one platform as required only on that host, and otherwise left to CI.

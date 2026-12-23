@@ -26,14 +26,14 @@ Both versions share the theme preference, so a theme chosen in one editor applie
 ## Build and test
 
 The crates belong to the [root Cargo workspace](../../Cargo.toml).
-The scripts of ImageControl RS serve both Rust plugins,
-so run them from [`../image-control-rs/`](../image-control-rs/README.md):
+`cargo xtask` builds and tests both Rust plugins, and the scripts of ImageControl RS serve both,
+so run these commands from [`../image-control-rs/`](../image-control-rs/README.md):
 
 ```shell
-# Build every format for this platform in Release into rust/target/bundled/, and validate the VST3 and CLAP
-./build.sh --plugin ms-control --validate
-# Also run the tests of this plugin and the shared crates
-./build.sh --plugin ms-control --test
+# Build every format for this platform in Release into rust/target/bundled/
+cargo xtask build --scope plugins-rust --plugin ms-control
+# Test both plugins and the shared crates, and validate the VST3 and CLAP
+cargo xtask test --scope plugins-rust --validate
 # Compare it with the built C++ VST3, after building the ImageControlParity target of the C++ project
 ./parity.sh --plugin ms-control --cpp <absolute path> --executable <absolute path>
 # Install only this plugin

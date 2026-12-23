@@ -62,9 +62,10 @@ Each plugin's `fuzz_contracts.rs` runs the contracts of the `../rust/fuzz/` targ
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.
-The scripts in `image-control-rs/` build, test, lint, format, and install both plugins with the shared crates.
-Run `build.sh`, `test.sh`, `lint.sh --check`, and `format.sh --check` from there.
-`--plugin image-control` or `--plugin ms-control` limits `build.sh` and `install.sh` to one plugin,
+Use `cargo xtask build`, `test`, `lint`, and `format --check` with `--scope plugins-rust` for both plugins
+and the shared crates.
+The scripts in `image-control-rs/` install them and run their parity, realtime, and benchmark checks.
+`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin,
 and selects the plugin that `parity.sh` and `rtsan.sh` check.
 A change in `shared-rs/` affects both plugins, so test both.
 To look at an editor design by eye,
@@ -443,24 +444,23 @@ and [`../.agents/rules/comments.md`](../.agents/rules/comments.md), which cover 
 The build needs CMake 4.2 or newer, a C++23 compiler, and the JUCE submodule,
 initialized from the repository root with `git submodule update --init cpp/JUCE`.
 macOS builds use the Xcode toolchain and Ninja when available, with macOS 15 as the minimum deployment target.
-Windows builds use Ninja by default, or Visual Studio with `--visual-studio`.
+Windows builds use Ninja by default, or Visual Studio with `--generator visual-studio`.
 Both projects take ccache from `../cpp/cmake/CompilerCache.cmake` when it is installed, except with Visual Studio.
 
 ```shell
 # Build the Release VST3s, and on macOS the signed Audio Units, of both plugins into cmake-build-release/
-./build.sh
-# Also build and run the unit tests of both plugins, in Release or Debug
-./build.sh --test
-./build.sh --test --debug
-# Validate both built VST3s with pluginval, without installing them
-./build.sh --validate
+cargo xtask build --scope plugins-cpp
+# Build and run the unit tests of both plugins, in Debug or Release
+cargo xtask test --scope plugins-cpp
+cargo xtask test --scope plugins-cpp --release
+# Also validate both built VST3s with pluginval, without installing them
+cargo xtask test --scope plugins-cpp --release --validate
 ```
 
-`build.sh` also accepts `--build-type`, `--reuse`, `--clean`, `--print`, and `--validation-level <5-10>`.
-`--reuse --test` requires a workspace already configured with `IMAGE_CONTROL_BUILD_TESTS=ON`.
-Debug builds go into `cmake-build-debug/`, and Windows builds with `--visual-studio` into `cmake-build-vs-<type>/`.
+The build also accepts `--debug`, `--clean`, `--plugin`, and `--auv3`,
+and the test command `--validation-level <5-10>`.
+Debug builds go into `cmake-build-debug/`, and Windows builds with Visual Studio into `cmake-build-vs-<type>/`.
 pluginval comes from `PATH`, or is built at a pinned version in the repository's `.deps/` directory.
-`--print` prints both VST3 paths, ImageControl first.
 For the pinned validator explicitly, configure with `-DAUDIOBATCH_PLUGINVAL=ON`
 and build the `ImageControl_pluginval` and `MSControl_pluginval` targets.
 On macOS, `--auv3` also builds the `ImageControlAUv3` target, with plugin code `Egi3`.
@@ -514,11 +514,15 @@ Direct `macos-rtsan` or `macos-fuzz` preset use requires `IMAGE_CONTROL_LLVM_PRE
 
 Run the sanitizers after changing ownership, threading, buffer handling, or callback code.
 
-Benchmarks are not tests, and `--test` does not build them.
-They need a workspace configured with the tests, which `./build.sh --test` does:
+CTest runs the tests in parallel, each in its own process.
+A test that needs a native window opens it with `showOnDesktop` from `shared/tests/DesktopTestSupport.h`,
+never `addToDesktop`, because windows of concurrent tests take the keyboard focus from each other.
+
+Benchmarks are not tests, and the test command does not build them.
+They need a workspace configured with the tests, which it does:
 
 ```shell
-./build.sh --test
+cargo xtask test --scope plugins-cpp --release
 cmake --build cmake-build-release --config Release --target ImageControlBenchmark
 # On macOS. The Visual Studio generator writes cmake-build-vs-release/Release/ImageControlBenchmark.exe.
 ./cmake-build-release/ImageControlBenchmark --quick
@@ -579,32 +583,29 @@ It requires both installed formats, so it is not a routine check.
   which moves its items into the order that `../rust/AGENTS.md` describes.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
-- `./format.sh` formats the plugin's C++ sources and headers, its CMake files, its shell scripts,
-  its Python scripts with ruff, and its prose with slb when installed.
-  `./format.sh --check` only verifies them.
-- The root `../format.sh plugins` runs the same script,
-  and the root `../format.sh --check` that CI runs includes it.
+- `cargo xtask format --scope plugins` formats the plugins' C++ sources and headers, CMake files, shell scripts,
+  Rust crates, Python scripts with ruff, and prose with slb when installed.
+  `--check` only verifies them, and CI runs it for the whole repository.
 - The pre-commit hooks in `../.pre-commit-config.yaml` also format the plugin's C++, CMake, Rust, and shell files,
   order its Rust items with rsorder, reflow its prose with slb,
   and check its shell scripts with shellcheck.
 
 ## Linting
 
-- After any C++ change, run `./lint.sh` to check the plugin with clang-tidy, and fix what it reports.
+- After any C++ change, run `cargo xtask lint --scope plugins-cpp` to check the plugins with clang-tidy,
+  and fix what it reports.
   It uses the C++ project's `.clang-tidy`, and the tests' `.clang-tidy` for the tests.
-- `./lint.sh --check` exits with code 1 when clang-tidy reports any warning.
-  `./lint.sh --changed` lints only the files changed since the last commit, including untracked ones,
-  and `./lint.sh --staged` only the staged ones.
+- It exits with code 1 when clang-tidy reports any warning, and `--fix` applies the offered fixes.
+  `--changed` lints only the files changed since the last commit, including untracked ones,
+  and `--staged` only the staged ones.
   A changed header also lints the source file of the same name next to it.
-- Lint prepares a Debug build with the tests enabled to get its compilation database,
-  building the tests, the console tools, and the parity host.
-  `--build-dir` selects another compile database, and `--jobs` the number of parallel clang-tidy processes.
+- Lint configures a Debug build with the tests enabled to get its compilation database,
+  and generates the required headers.
   It lints the `RealtimeTests.cpp` files only when the RealtimeSanitizer workspace exists,
   so run `./sanitize.sh --realtime` first on macOS to include them.
 - If a clang-tidy check is genuinely a poor fit, disable it in the shared `.clang-tidy` with a comment explaining why,
   since the C++ application uses the same configuration.
   Do not silence individual warnings with inline comments.
-- The root `../lint.sh plugins` runs this script, and the root `../lint.sh` runs it after both applications.
 
 ## Prose Style (Comments, Docstrings, Markdown)
 

@@ -47,17 +47,14 @@ The plugin requires CMake 4.2 and C++23, with a minimum deployment target of mac
 The Rust tests need it built separately:
 
 ```shell
-./build.sh
+cargo xtask build-test-plugin
 ```
 
-The script builds the Release bundle into `cmake-build-release/` with the JUCE submodule in `../cpp/JUCE`,
-and prints its path, which `--print` prints without building.
-Use `./build.sh --debug` or `./build.sh -d` for a Debug bundle in `cmake-build-debug/`,
-leaving the default Release bundle untouched.
-`./build.sh --debug --print` prints the Debug bundle path without building.
-The Rust `test-fixtures` crate automatically finds only the default Release bundle.
-To use Debug or another location, set `AUDIOBATCH_TEST_VST3` to the full bundle path,
-for example `export AUDIOBATCH_TEST_VST3="$(./build.sh --debug --print)"` from this directory.
+The task builds the Release bundle into `cmake-build-release/` with the JUCE submodule in `../cpp/JUCE`,
+and prints its path.
+`cargo xtask test --scope rust` runs it first.
+The Rust `test-fixtures` crate automatically finds only this bundle.
+To use a Debug build or another location, set `AUDIOBATCH_TEST_VST3` to the full bundle path.
 Without the bundle the Rust plugin tests skip, except in CI, where they fail.
 
 Use the C++ project's [lint and format commands](../cpp/AGENTS.md#formatting) for this plugin.

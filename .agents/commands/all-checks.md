@@ -80,13 +80,11 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
 
 ## Formatting and shared tooling
 
-For `all`, run `./format.sh --check` from the repository root.
-It covers both projects, ImageControl, shared C++ sources, shell scripts, Python, prose, and JSON.
-For the `cpp`, `rust`, and `plugins` scopes, run each selected project's `./format.sh --check` from its directory,
-or the root `./format.sh <project> --check` with `cpp`, `rust`, or `plugins`.
-The C++ script also covers the test plugin that both applications load.
+For `all`, run `cargo xtask format --check` from the repository root.
+It covers both projects, the plugins, the test plugin, shell scripts, Python, prose, and JSON in parallel.
+Add `--scope cpp`, `rust`, or `plugins` for a single project.
 
-The format scripts can skip optional tools such as shfmt and slb when absent.
+The format tasks can skip optional tools such as shfmt and slb when absent.
 Record those omissions explicitly.
 From the repository root, run `slb` over the whole repository, including `.agents/`,
 and `rsorder rust plugins/image-control-rs plugins/ms-control-rs plugins/shared-rs` for the Rust item order
@@ -96,7 +94,7 @@ From the repository root, run `uv run --frozen ruff format --check`, `uv run --f
 and `uv run --frozen ty check` for Python.
 Check shared JSON with the root formatter's jq two-space formatting contract.
 Do not use autofixing pre-commit hooks in a check-only run.
-The format scripts without `--check`, and `lint.sh` without `--check`, apply fixes, so use them only in fix mode.
+`cargo xtask format` without `--check`, and `cargo xtask lint --fix`, apply fixes, so use them only in fix mode.
 In fix mode, run `prek run --all-files` as a final check and review any hook edits before finishing.
 
 For `all` or application scopes, also verify independent expectations from the repository root:
@@ -112,32 +110,31 @@ For `all` or application scopes, also verify independent expectations from the r
 
 ## C++ application
 
-From `cpp/`, run the following for both `Debug` and `Release`, replacing `<type>` with the build type:
+From the repository root, run the following for both `debug` and `release`, replacing `<type>` with the build type:
 
-1. `./build.sh --build-type <type>` to build and package both GUI and CLI without installing.
-2. `./test.sh --build-type <type> --build-only` to build every test target and the unit target's test-plugin dependency.
-3. `./test.sh --build-type <type> --unit --no-build`.
-4. `./test.sh --build-type <type> --integration --no-build` for executable CLI and driven GUI contracts.
+1. `cargo xtask build-cpp-<type>` to build and package both GUI and CLI without installing.
+2. `cargo xtask test-cpp-<type>` to build and run the unit suites.
+3. `cargo xtask test-cpp-cli-<type>` for the executable CLI contracts.
+4. `cargo xtask test-cpp-gui-<type>` for the driven GUI contracts.
 
-Do not start with an integration-only build in a fresh workspace. It does not ensure the test plugin exists.
+Each task builds what it needs, including the test plugin, and `--dryrun` prints its commands.
 The driven GUI tier needs a usable desktop session and owns pointer and focus while running.
 Do not enable visible stepping or automate the desktop outside the test process.
-If no desktop is available, report GUI coverage as blocked. Run the executable CLI contracts separately:
-`uv run --script ../tests/cli_integration.py --cli <absolute-built-cli-path>`.
+If no desktop is available, report GUI coverage as blocked.
+The executable CLI contracts have their own task and do not need one.
 
-Run `./lint.sh --prepare --build-type Debug --check` for the ordinary sources' full clang-tidy pass.
-Do not replace a full check with `--changed` or `--staged`.
-On Windows, select a supported Ninja compilation database as documented by `./lint.sh --help`.
+Run `cargo xtask lint-cpp --scope cpp` for the ordinary sources' full clang-tidy pass.
+Do not replace a full check with `cargo xtask lint --changed` or `--staged`.
 
-Run `./sanitize.sh` on either platform.
+From `cpp/`, run `./sanitize.sh` on either platform.
 On Windows, also run `./sanitize.sh --clang` when the LLVM toolchain is available,
 reporting a missing toolchain rather than pretending this variant ran.
 On macOS, also run:
 
 - `./sanitize.sh --thread`.
-- `./sanitize.sh --realtime`, then `./lint.sh --check --build-dir cmake-build-mac-rtsan`.
+- `./sanitize.sh --realtime`, then `cargo xtask lint-cpp-realtime`.
   This includes the real-time-only source omitted from the ordinary compilation database.
-- `./fuzz.sh --build-only`, then `./lint.sh --check --fuzz`.
+- `./fuzz.sh --build-only`, then `cargo xtask lint-cpp-fuzz`.
 - `./fuzz.sh --no-build --replay`, then `./fuzz.sh --no-build --fuzz --seconds 60`.
 - `./coverage.sh --lcov`, without opening a browser.
 
@@ -146,25 +143,26 @@ Keep sanitizer configurations separate, and retain fuzz artifacts without changi
 
 ## Rust application
 
-First run `./build.sh` from `test-plugin/` so real JUCE VST3 tests cannot silently skip.
-Then, from `rust/`:
+From the repository root:
 
-1. `./build.sh --debug` and `./build.sh` for Debug and Release packaging without installation.
+1. `cargo xtask build-rust-debug build-rust-release` for Debug and Release packaging without installation.
 2. On macOS, `cargo build -p audiobatch-gui --features snapshot` for the feature omitted by ordinary builds.
-3. `./lint.sh --check`, covering the application packages and the separately excluded fuzz crate.
-4. `./test.sh --unit`.
-5. `./test.sh --gui-integration`.
-6. `./test.sh --optimized`.
-7. `./test.sh --cli-integration`.
-8. `./test.sh --doc` for documentation tests not run by nextest.
-9. On macOS, `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions`.
+3. `cargo xtask lint-rust --scope rust`, covering the application packages and the separately excluded fuzz crate.
+4. `cargo xtask test-rust` for the unit and service tier.
+5. `cargo xtask test-rust-gui`.
+6. `cargo xtask test-rust-optimized`.
+7. `cargo xtask test-rust-cli`.
+8. `cargo xtask test-rust-doc` for documentation tests not run by nextest.
+9. On macOS, `cargo test --manifest-path rust/fuzz/Cargo.toml --test decoder_regressions`.
    Cargo also links the fuzz targets for it, which have no entry point for the MSVC linker.
 
-Set `AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES=1` on test invocations when the complete corpus is available.
+The test tasks build the JUCE test VST3 first, so the tests that load it cannot silently skip.
+They also require the complete normalization corpus when its LFS files are present,
+and warn at the end of the run when they are not.
 A full run must not claim normalization coverage from a locally skipped corpus.
-Inspect test output for skipped JUCE plugin and cross-language shared-cache checks too.
+Inspect test output for skipped cross-language shared-cache checks too.
 
-On macOS, also run:
+On macOS, also run from `rust/`:
 
 - `./miri.sh`.
 - `./fuzz.sh --build-only`, then `./fuzz.sh --no-build --replay`.
@@ -211,28 +209,26 @@ Do not relax tolerances or update goldens, checksums, or input identities to mak
 
 ## ImageControl and MS Control plugins
 
-From `plugins/`, run for both `Debug` and `Release`:
+From the repository root, run for both `debug` and `release`:
 
-1. `./build.sh --test --build-type <type>`.
-2. `cmake -S . -B cmake-build-<type-lowercase> -DAUDIOBATCH_PLUGINVAL=ON`.
-3. `cmake --build cmake-build-<type-lowercase> --config <type> --target ImageControl_pluginval MSControl_pluginval`.
+1. `cargo xtask build-plugins-<type> test-plugins-<type>`.
+2. `cargo xtask validate-plugins-<type>`, which uses the pinned pluginval build in `.deps/` or the one on `PATH`.
 
-Use the actual Ninja build directory on Windows if selected, rather than mixing CMake generators.
-The explicit pluginval target uses the pinned validator, unlike a potentially different executable on `PATH`.
 Missing validator dependencies are failures or blocked setup, never silent validation skips.
 
-On macOS, also run `./sanitize.sh`, `./sanitize.sh --thread`, `./sanitize.sh --realtime`,
+On macOS, also run from `plugins/` `./sanitize.sh`, `./sanitize.sh --thread`, `./sanitize.sh --realtime`,
 and `./coverage.sh --lcov`.
-Then run `./lint.sh --check` on either platform.
+Then run `cargo xtask lint-cpp --scope plugins` on either platform.
 Run lint after the macOS real-time build so it can include RTSan-only sources.
 
-From `plugins/image-control-rs/`, whose scripts also cover MS Control RS and the shared Rust crates,
-run `./format.sh --check` and `./lint.sh --check`,
-then `./build.sh --debug --test --validate`, `./test.sh`, `./build.sh --test --validate`, and `./test.sh` again.
+For ImageControl RS, MS Control RS, and the shared Rust crates, run `cargo xtask lint-rust --scope plugins`,
+then for both build types `cargo xtask build-plugins-rust-<type> test-plugins-rust-<type> validate-plugins-rust-<type>`,
+and `cargo xtask test-rust-no-default-features` and `cargo xtask deny-plugins-rust` once.
 With the C++ Release build and its `ImageControlParity` target available,
-run `./parity.sh` with `--cpp` and `--executable` to compare both packaged implementations,
+run `./parity.sh` from `plugins/image-control-rs/` with `--cpp`
+and `--executable` to compare both packaged implementations,
 and again with `--plugin ms-control` and the C++ MS Control VST3.
-On macOS, also run `./test.sh --miri`, `./rtsan.sh --format vst3`, and `./rtsan.sh --plugin ms-control`.
+On macOS, also run `cargo xtask miri-plugins-rust`, `./rtsan.sh --format vst3`, and `./rtsan.sh --plugin ms-control`.
 
 Audio Unit validation through `./install.sh --reuse --validate` installs plugins and changes the native registry.
 Do not run it without explicit permission for those side effects.

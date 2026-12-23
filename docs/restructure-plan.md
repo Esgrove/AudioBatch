@@ -215,6 +215,24 @@ Commit: `ci: delete superseded and closed pull request caches`
 - CI caches total less than 10 GB after the cleanup, and the plugins PR workflow is faster than its baseline.
 - The change in build directory size from `/Z7` is measured and recorded here.
 
+### Results
+
+Measured on 2026-12-23 on the Windows development machine with 32 logical cores.
+
+| | Before | After |
+|---|---|---|
+| Rejected ccache calls | 1160 of 1208 | 0 |
+| Hits of a second clean C++ Debug build | none | 749 of 754 (99.3%), in 21 s instead of 175 s |
+| Hits of a second clean plugins Debug build | none | 393 of 420 (93.6%) |
+| Hits of a second clean test plugin build | none | 65 of 67 |
+| Debug build directory of the C++ application | 4.8 GB | 6.5 GB |
+| Debug build directory of the plugins | 3.9 GB | 6.7 GB |
+| GitHub caches | 12.6 GB of 10 GB | measured after the first run on `main` |
+
+- `/Z7` makes the build directories larger, because every object file holds its own debug information.
+- The plugins stay just under the 95% goal.
+- Not checked yet: the hit rate in a second worktree, the Visual Studio path, and all of CI, which needs a push.
+
 ## Phase 2: xtask replaces the daily scripts
 
 Until phase 3, the crate lives in `rust/crates/xtask`.
@@ -334,6 +352,27 @@ Commit in cli-tools: `xtask: schedule tasks by weighted resources`
   and leaves the generic `xtask` binary unchanged.
 - `cargo xtask check` finds the same problems as before and is faster than the old one, with both times recorded here.
 - The CPU stays fully used but the machine stays responsive during `cargo xtask check`.
+
+### Results
+
+Measured on the same machine as phase 1.
+
+| | Before | After |
+|---|---|---|
+| Format check of the repository | 52 s | 3.5 s |
+| Shell script lints | 49 s | 13 s |
+| clang-tidy of all 311 C++ sources | one project at a time | 460 s in one pool |
+| C++ application unit suites, Debug | 64 s | 8 s |
+| C++ plugin tests, Debug | 472 s | 49 to 64 s |
+| Rust unit tests, 1364 of them | not measured | 33 s |
+| Cold build of the task runner | 27 s, 657 MB | 54 s on a busy machine, 457 MB |
+| Starting a task | 950 ms | 90 ms with the installed binary |
+
+- The two rows of C++ tests are faster because CTest now runs them in parallel.
+  The plugin tests that open a native window take turns through a lock between the processes,
+  because they took the keyboard focus from each other.
+- The macOS paths have run only as unit tests of the planned commands, so CI has to confirm them.
+- `cargo xtask check` as a whole still needs a comparison with the old one.
 
 ## Phase 3: Rust layout
 

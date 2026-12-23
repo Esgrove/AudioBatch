@@ -258,7 +258,8 @@ and the coordinated `vst3` and Clack pins described below.
   `demo.rs` holds the data of the `--demo-rows` stress test, and `snapshot.rs` the `snapshot` feature.
   `build_info.rs` holds the version and build metadata that the About dialog, `--version`, and the log show.
   Its `build.rs` embeds the app icon from the root `assets` directory into the Windows executable.
-  On macOS, `build.sh` and `install.sh` package it as `AudioBatchRs.app` through `create_mac_app_bundle` in `common.sh`.
+  On macOS, `cargo xtask build` and `install.sh` package it
+  as `AudioBatchRs.app` through `create_mac_app_bundle` in `common.sh`.
 - `crates/build-info` (`build-info`): the build script helper of the CLI and the GUI.
   Its `emit` records the version, build time, git branch and commit, and compiler version as environment variables.
   The binaries read them at compile time, and `--version` and the About dialog show them.
@@ -383,7 +384,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   and the JUCE `AudioBatch Test MS` VST3 in `../test-plugin/`, never installed plugins.
   `crates/plugins/tests/juce_test_plugin.rs` saves its settings in a preset, loads it back, processes a fixture,
   and requires the output to cancel against the expected file that `../fixtures/plugin_expected.py` computes.
-  These tests skip when the bundle has not been built with `../test-plugin/build.sh`, and fail in CI.
+  These tests skip when the bundle has not been built with `cargo xtask build-test-plugin`, and fail in CI.
   To try real plugins by hand, run `cargo run -p vst3-host --example inspect`
   or `cargo run -p vst3-host --features editor --example editor -- <bundle>`.
 - **Windows.** CI builds and tests on Windows, including the Win32 editor backend.
@@ -431,31 +432,30 @@ After making code changes, always run:
 ```shell
 rsorder --fix
 slb --fix
-./lint.sh
-./format.sh
-./test.sh --unit
-./test.sh --gui-integration
-./test.sh --optimized
-./test.sh --cli-integration
+cargo xtask lint --scope rust
+cargo xtask format --scope rust
+cargo xtask test --scope rust
+cargo xtask test --scope rust --tier gui
+cargo xtask test --scope rust --tier cli
+cargo xtask test --scope rust --release
 ```
 
-`test.sh` defaults to `--unit`, excluding GUI integration workflows.
-The GUI and CLI integration tiers retain diagnostics under `target/integration-artifacts/`,
-and accept `--artifacts <directory>`.
+The default tier runs the unit and service tests, excluding GUI integration workflows.
+The CLI contracts and CI's test reports go to `target/integration-artifacts/`,
+and the log of every task to `target/xtask-logs/`.
 The optimized tier runs release core tests and adds the CLI normalization subset on Windows.
-`./test.sh -D` or `./test.sh --doc` runs application documentation tests not covered by nextest.
+`cargo xtask test --scope rust --tier doc` runs application documentation tests not covered by nextest.
 The CLI tier builds the executable and runs the shared Python contracts through uv.
 Raw `cargo nextest run` includes the GUI integration workflows but not the Python suite.
 The root `.config/nextest.toml` terminates a hung test by name after its slow timeout.
-With `CI` set, `test.sh` and `coverage.sh` select its `ci` profile, which runs every test and writes JUnit reports,
-and `test.sh` keeps them in `target/integration-artifacts/`.
+With `CI` set, the test tasks and `coverage.sh` select its `ci` profile, which runs every test and writes JUnit reports,
+and the test tasks keep them in `target/integration-artifacts/`.
 Miri runs select its `default-miri` profile, which only reports slow tests.
-`./test.sh -a` or `./test.sh --audit` checks the application dependencies with cargo-deny and the root `deny.toml`,
+`cargo xtask deny-rust` checks the application dependencies with cargo-deny and the root `deny.toml`,
 whose accepted licenses must match `about.toml`.
 `cargo test` also runs the Rust workspace tests.
-`./lint.sh` checks application packages and the fuzz crate with Clippy and `-D warnings`,
-and `./lint.sh --check` reports the warnings without applying fixes.
-`-a` or `--application-only` omits the separate fuzz crate when another check owns it.
+`cargo xtask lint --scope rust` checks application packages and the fuzz crate with Clippy and `-D warnings`,
+and `--fix` applies the fixes that Clippy offers.
 Pull requests run lint, the unit tier, and the CLI contracts on both platforms, and the GUI tier on macOS.
 The full suite runs after a push to `main`.
 It uses one runner per platform, with the lint and format scripts and a separate macOS fuzz lint step.
@@ -466,11 +466,11 @@ Other commands:
 ```shell
 # Build the release binaries into rust/, or install them and the CLI shell completions.
 # On macOS, the GUI becomes AudioBatchRs.app, and install.sh puts it in /Applications.
-./build.sh
+cargo xtask build --scope rust
 ./install.sh
 
 # Format the Rust code, the shell scripts, and the prose, add --check to only verify them
-./format.sh
+cargo xtask format --scope rust
 
 # Cover workspace tests and executable CLI contracts, add --open for the HTML report
 ./coverage.sh
@@ -698,7 +698,7 @@ Mention the C++ application only when it matters for the implementation:
   Use those constants in production code and tests, never repeated string literals,
   and keep the shared accessible labels there too.
   The GPUI test platform renders no real window, so these tests cannot be watched on screen.
-  The C++ tier's `../cpp/test.sh --visible` shows the same shared workflows step by step.
+  The C++ tier's `cargo xtask test --scope cpp --tier gui --visible` shows the same shared workflows step by step.
   Register a custom element for queries with `.test_support()` under `cfg(test)`,
   and give shared controls the accessible label and role the manifest lists.
   Dispatch root actions directly only for menu bar commands, which have no element in the window.
@@ -772,7 +772,7 @@ Mention the C++ application only when it matters for the implementation:
   Split a reader that takes a path into the path wrapper and a parser over bytes or text,
   so a target does no file I/O per input.
   Run `cargo clippy --manifest-path fuzz/Cargo.toml --all-targets` for them,
-  since the workspace clippy run does not include the excluded crate, and `format.sh` formats it.
+  since the workspace clippy run does not include the excluded crate, and `cargo xtask format` formats it.
 - `mutants.sh` runs cargo-mutants over the pure logic that `../.cargo/mutants.toml` lists in `examine_globs`.
   A missed mutant is a missing test, so add a test that fails against it.
   Exclude a mutant with `exclude_re` only when it cannot change any result, with a comment that says why.

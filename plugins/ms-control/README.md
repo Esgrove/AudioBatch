@@ -158,10 +158,10 @@ MS Control builds with ImageControl in the `plugins/` CMake project, with the sa
 Run the commands from `plugins/`:
 
 ```shell
-# Build both plugins, and their unit tests with --test
-./build.sh --test
-# Validate both built VST3s with pluginval
-./build.sh --validate
+# Build both plugins
+cargo xtask build --scope plugins-cpp
+# Run their unit tests, and validate both built VST3s with pluginval
+cargo xtask test --scope plugins-cpp --validate
 # Install both plugins into the user's plugin folders
 ./install.sh
 ```

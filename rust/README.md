@@ -95,18 +95,19 @@ Shared dependencies live in the root manifest, while ImageControl-only dependenc
 Its own VST3/Iced adapter lives in `plugins/image-control-rs/crates/plugin`, independently of this application's GPUI GUI.
 
 ```shell
-./build.sh
+cargo xtask build --scope rust
 ./install.sh
 ```
 
-`build.sh` builds the release binaries by default and moves `audiobatch-rs` and `AudioBatchRs` into this directory.
-Use `./build.sh --debug` or `./build.sh -d` to build and move the debug binaries instead.
+The build command builds the release binaries by default
+and copies `audiobatch-rs` and `AudioBatchRs` into this directory.
+Add `--debug` or `-D` to build and copy the debug binaries instead.
 On macOS, the GUI is packaged as `AudioBatchRs.app` with the bundle id `com.esgrove.audiobatch-rs`.
 `install.sh` installs the CLI with `cargo install` into the Cargo bin directory,
 and then installs the shell completions for it.
 On macOS, it installs the app bundle to `/Applications`.
 On Windows, it installs the GUI to `%LOCALAPPDATA%/Programs/AudioBatchRs` with a Start Menu shortcut.
-Both scripts take `-l` or `--cli-only` to skip the slower GUI build.
+Both take `-l` or `--cli-only` to skip the slower GUI build.
 They also accept `-c` or `--clean` for the repository root scripts,
 but leave Cargo artifacts untouched because the option only cleans the C++ CMake build directory.
 
@@ -116,7 +117,7 @@ Its complete copyright and MIT license notice is in [`crates/core/licenses/ebur1
 With [cargo-about](https://github.com/EmbarkStudios/cargo-about) and jq installed,
 `THIRD-PARTY-NOTICES.txt` adds the licenses of every compiled crate, the bundled SQLite, and the Roboto fonts.
 `package-macos.sh` requires both tools, installed as described in [Required Tools](#required-tools).
-`build.sh` copies both files into `audiobatch-rs-licenses/` beside the loose binaries,
+The build copies both files into `audiobatch-rs-licenses/` beside the loose binaries,
 and `install.sh` copies them into the same directory beside the installed CLI.
 macOS app bundles include them in `Contents/Resources/licenses/`, and Windows GUI installations in `licenses/`.
 Include these notices when distributing binaries built or installed directly with Cargo too.
@@ -127,9 +128,9 @@ CPAL's ASIO dependency downloads the SDK on the first build and caches it in the
 No CMake step is needed for the Rust application.
 For an existing or offline SDK, set `CPAL_ASIO_DIR` to its directory containing `common/` and `host/`.
 
-`format.sh` formats the Rust code with rustfmt, the shell scripts with shfmt when installed,
+`cargo xtask format --scope rust` formats the Rust code with rustfmt, the shell scripts with shfmt when installed,
 and the prose with slb when installed,
-and `format.sh --check` only verifies them.
+and `--check` only verifies them.
 
 The app uses the same icons as the C++ application, from the root `assets` directory.
 The app bundle carries the layered Icon Composer icon, compiled for macOS 15 and later with `actool` from Xcode 26,
@@ -152,9 +153,9 @@ cargo build --release
 
 ### macOS signing, notarization, and `.pkg` installer
 
-`build.sh` and `install.sh` sign the finished `AudioBatchRs.app` with `sign_mac_app_bundle` from the root `common.sh`.
+The build and `install.sh` sign the finished `AudioBatchRs.app` with `sign_mac_app_bundle` from the root `common.sh`.
 The helper is shared with the C++ build.
-`build.sh` also signs its standalone CLI output.
+The build also signs its standalone CLI output.
 Local `install.sh` leaves the Cargo-installed CLI's signature unchanged.
 The distribution packager signs its staged CLI with the host entitlements before creating the `.pkg`.
 `CODESIGN_IDENTITY` selects an installed identity, and an unset or empty value signs ad hoc.
@@ -497,23 +498,22 @@ AUDIOBATCH_GUI_SNAPSHOT=target/gui.png AUDIOBATCH_GUI_SNAPSHOT_ACTIONS=audiobatc
 
 ```shell
 # The same test selections and integration diagnostics as CI
-./test.sh --unit
-./test.sh --gui-integration
-./test.sh --optimized
-./test.sh --cli-integration
-./test.sh --doc
+cargo xtask test --scope rust
+cargo xtask test --scope rust --tier gui
+cargo xtask test --scope rust --release
+cargo xtask test --scope rust --tier cli
+cargo xtask test --scope rust --tier doc
 
 # Run every workspace test together
 cargo nextest run
 ```
 
-`test.sh` defaults to the application unit and service tier, excluding the nonvisual GUI integration workflows.
-`--doc` or `-D` runs application documentation tests not covered by nextest.
-The GUI tier saves `target/integration-artifacts/gui.log` and propagates failures through its logging pipeline.
+The default tier is the application unit and service tier, excluding the nonvisual GUI integration workflows.
+`--tier doc` runs application documentation tests not covered by nextest.
+Every task saves its log under `target/xtask-logs/`.
 The optimized tier runs release core tests, adding the CLI normalization subset on Windows.
 The CLI tier builds the debug executable and runs the shared contracts through uv with isolated application storage.
 Its diagnostics go to `target/integration-artifacts/cli/`.
-Use `--artifacts <directory>` with either integration tier to choose a different diagnostic directory.
 Set `RUSTFLAGS=""` to reproduce CI's portable CPU configuration.
 
 The core golden tests compare exact floating point bits, histories, waveforms, and normalized samples.
@@ -537,7 +537,7 @@ Build it once with CMake and the JUCE submodule:
 
 ```shell
 git submodule update --init ../cpp/JUCE
-../test-plugin/build.sh
+cargo xtask build-test-plugin
 ```
 
 The tests find the bundle in `../test-plugin/cmake-build-release`, or at the path in `AUDIOBATCH_TEST_VST3`.
@@ -666,7 +666,8 @@ Native callback captures are pinned until backend disposal, and renderer resourc
 A `BLOCKED` result is not a clean real-time callback.
 Unexpected findings, missing bundles, and detector failures fail the run.
 The runner records exact toolchain versions and requires compatible Rust/Clang runtime versions.
-Build the native fixture with `../test-plugin/build.sh`, or provide its build-tree path with `AUDIOBATCH_TEST_VST3`.
+Build the native fixture with `cargo xtask build-test-plugin`,
+or provide its build-tree path with `AUDIOBATCH_TEST_VST3`.
 No installed plugins or physical audio device are used.
 RTSan checks exercised unsafe calls, not audio deadlines, arbitrary plugin safety, or every spin loop.
 

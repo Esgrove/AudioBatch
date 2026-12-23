@@ -88,9 +88,12 @@ These rules apply to its builder, reviewer, and estimator runs.
   Never run `git submodule deinit`, `sync`, or `set-url` in a worktree.
   They change the configuration that all worktrees share.
 - The Rust tests that load the test plugin skip themselves when it is not built.
-  Build it with `test-plugin/build.sh` when the change affects plugin hosting, and never report skipped tests as passed.
+  `cargo xtask test --scope rust` builds it first.
+  Build it with `cargo xtask build-test-plugin` for direct Cargo runs
+  when the change affects plugin hosting, and never report skipped tests as passed.
 - The user works on the same machine.
-  Do not run the driven C++ GUI tier (`cpp/test.sh --integration`), which takes over the pointer and keyboard focus.
+  Do not run the driven C++ GUI tier (`cargo xtask test --scope cpp --tier gui`),
+  which takes over the pointer and keyboard focus.
   Run `tests/cli_integration.py` directly for the CLI contracts, and let CI run the GUI tier.
   Never run an `install.sh` script, open audio devices, or use production application storage.
 - Classify changes to DSP, realtime callbacks, plugin hosting, unsafe code, file replacement, cache formats,
@@ -132,23 +135,30 @@ Develop on either macOS or Windows, and require only the checks that the current
   such as platform detection and colored output.
   `cpp/common.sh`, `rust/common.sh`, and `plugins/common.sh` source it
   and add their project specific parts.
-- `build.sh`, `install.sh`, `format.sh`, and `lint.sh` run the scripts of the same name in both applications,
-or in the one named by their first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
-Unqualified `install.sh`, `format.sh`, and `lint.sh` also run the plugin script after both applications.
-`install.sh` then runs `plugins/image-control-rs/install.sh`, including with `--cli-only`.
-A `plugins` first argument, or its `image-control` alias,
-runs only the plugin scripts, both C++ and Rust for `install.sh`.
-`install.sh plugins` does not forward root installer options,
-so run `plugins/install.sh` or `plugins/image-control-rs/install.sh` directly for plugin-specific options.
-`format.sh` also formats the root shell scripts and the prose outside the projects when shfmt and slb are installed,
-runs ruff on the Python scripts through uv,
-and formats tracked and non-ignored new JSON files with jq using two-space indentation.
-It also checks the GitHub workflows with actionlint when it is installed.
-`lint.sh --check` reports warnings without applying fixes.
+- `cargo xtask` builds, tests, formats, and lints all projects from the repository root,
+  through `rust/crates/xtask` and the tasks in `xtask.toml`.
+  `cargo xtask build`, `test`, `format`, and `lint` take `--scope cpp`, `rust`, `audiobatch`, or `plugins`,
+  or `plugins-cpp` and `plugins-rust` for one implementation of the plugins, and document their options in `--help`.
+  They replace the per-project scripts of the same names.
+- `build.sh` is a wrapper of `cargo xtask build` that takes the project as its first argument.
+  `build.sh` and `install.sh` first install the task runner of this checkout as `audiobatch-xtask` with Cargo
+  when it is missing or outdated, except in linked worktrees.
+  Scripts call `run_xtask` in `common.sh`, which uses that binary when it matches the sources, and Cargo otherwise.
+  A generic `xtask` on `PATH` is a different program that hands over to this one, so never replace it.
+- `install.sh` runs the install scripts of both applications,
+  or of the one named by its first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
+  Without a project it also runs `plugins/install.sh` and `plugins/image-control-rs/install.sh`,
+  including with `--cli-only`.
+  A `plugins` first argument, or its `image-control` alias, runs only the two plugin scripts.
+  `install.sh plugins` does not forward root installer options,
+  so run `plugins/install.sh` or `plugins/image-control-rs/install.sh` directly for plugin-specific options.
+- `cargo xtask format` runs clang-format, cmake-format, cargo fmt, rsorder, shfmt, ruff, jq with two-space indentation,
+  and slb in parallel, and `--check` only verifies the formatting.
+  `cargo xtask lint` reports warnings without applying fixes, which `--fix` applies.
 - `package-macos.sh` builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline)
   into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `plugins/package-macos.sh`.
   Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
-  with optional Developer ID `--sign` and `--notarize` modes, while local `build.sh` and `install.sh` remain `native`.
+  with optional Developer ID `--sign` and `--notarize` modes, while local builds and `install.sh` remain `native`.
   Every app, CLI, and plugin bundle gets a generated `THIRD-PARTY-NOTICES.txt` from the notices helpers in `common.sh`.
   The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature and jq,
   configured by the root `about.toml`.
@@ -167,10 +177,11 @@ It also checks the GitHub workflows with actionlint when it is installed.
   The Windows helpers live in the root `common.sh`, which requires ISCC version 7,
   because an Inno Setup 6 ISCC can come first on PATH.
 - `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `rust/crates/xtask`.
-  Each task calls an existing project script, with its scope, platforms, locks, and prerequisites.
+  Each task runs a builtin of that crate or an existing project script,
+  with its scope, platforms, locks, and prerequisites.
   Plain `cargo xtask` runs the `check` group.
-  The `test`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
-  and `--scope cpp`, `rust`, `plugins`, or `audiobatch` limits a run to those projects.
+  The `test-all`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
+  and `--scope` limits a run to the named projects.
   Its `bump` group runs `bump-version.sh`, and `update` refreshes the lockfiles within the current requirements
   before the checks, leaving incompatible upgrades to `/update-deps` and `/update-gpui-kit`.
   Add a task there when a new check script or tier is added, and keep the all-checks group in step with its checklist.
@@ -195,8 +206,8 @@ It also checks the GitHub workflows with actionlint when it is installed.
   described in `test-plugin/README.md`,
   with a gain, a mid/side width, and a latency parameter that the hosts must compensate.
   The C++ build adds it with its tests,
-  and `test-plugin/build.sh` builds it into `test-plugin/cmake-build-release` for the Rust tests.
-  It builds with the JUCE submodule in `cpp/JUCE`, and `cpp/format.sh` formats it.
+  and `cargo xtask build-test-plugin` builds it into `test-plugin/cmake-build-release` for the Rust tests.
+  It builds with the JUCE submodule in `cpp/JUCE`, and `cargo xtask format --scope cpp` formats it.
   `uv run fixtures/plugin_expected.py` computes its expected outputs with numpy into `fixtures/plugin_expected/`.
   When its processing changes, update the script, regenerate the files,
   and update the expectation lists in `cpp/tests/PluginPresetTests.cpp` and the Rust `test-fixtures` crate.
@@ -210,16 +221,15 @@ It also checks the GitHub workflows with actionlint when it is installed.
   Their C++ and independent Rust implementations are outside the application feature scope
   and behavioral parity rules.
   Their names and ids never carry AudioBatch branding.
-  `plugins/build.sh` builds both with the JUCE submodule in `cpp/JUCE`,
-  and runs their GoogleTest unit tests with `--test`.
-  `plugins/install.sh` builds both with `build.sh` and installs them into the plugin folders.
+  `cargo xtask build --scope plugins-cpp` builds both with the JUCE submodule in `cpp/JUCE`,
+  and `cargo xtask test --scope plugins-cpp` runs their GoogleTest unit tests.
+  `plugins/install.sh` builds both and installs them into the plugin folders.
   `plugins/image-control-rs/` and `plugins/ms-control-rs/` contain their own-wrapper VST3, CLAP,
   and Audio Unit versions in Rust with Iced and wgpu, and `plugins/shared-rs/` the crates that both use,
   all in the root Cargo workspace.
-  The scripts in `plugins/image-control-rs/` build and check both, and produce `ImageControl RS` and `MS Control RS`,
+  `cargo xtask build --scope plugins-rust` builds both, as `ImageControl RS` and `MS Control RS`,
   without replacing the C++ plugins.
-  `plugins/format.sh` formats the plugins,
-  and `plugins/lint.sh` checks them with the C++ clang-tidy configuration.
+  The scripts in `plugins/image-control-rs/` install both, and run their parity, realtime, and benchmark checks.
   The project includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
   `plugins/image-control/benchmarks/compare_formats.py` renders files through its VST3
   and Audio Unit with the AudioBatch CLI, and compares their speed and output.
@@ -322,7 +332,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   Their path filters include their own project, fixtures, the test plugin, assets, shared shell helpers,
   the root `tests/` scripts, and their workflow files, and exclude Markdown-only changes.
   The C++ workflow excludes the normalization collection.
-  `format.yml` runs the root `./format.sh --check` on every change with pinned formatter versions.
+  `format.yml` runs `cargo xtask format --check` on every change with pinned formatter versions.
   `fixtures.yml` checks that `fixtures/plugin_expected/` matches what its script writes,
   and verifies the independent spectrogram and source-metric expectations with their generators' `--check` modes.
   `cpp.yml` builds and tests Debug and Release on macOS and Windows,
@@ -467,9 +477,8 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   Cargo commands work from the root. Scope application or plugin work with explicit packages rather than `--workspace`.
   The Rust plugin crates live in the `crates/` directories of `plugins/image-control-rs/`, `plugins/ms-control-rs/`,
   and `plugins/shared-rs/`.
-- Run each project's build, format, lint, and test scripts from its own directory.
-  The root `lint.sh` lints the C++ project, the Rust project, and ImageControl in one go,
-  and `lint.sh --check` reports warnings without applying fixes.
+- Run each project's own scripts, such as its sanitizer and coverage scripts, from its directory.
+  Building, testing, formatting, and linting go through `cargo xtask`, which works from any directory.
 - First-party scripts provide both short and long forms for optional arguments whenever possible.
   Reuse the same spelling and short character for the same concept across scripts, and document both in help.
   Reserve `-h` for help and `-v` for verbosity. Do not reuse them for another option in a script without that feature.

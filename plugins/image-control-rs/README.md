@@ -79,9 +79,9 @@ The detached codec uses `Snapshot`, `AnalysisTap`, and `DisplayPreferences` dire
 
 ## Build and test
 
-Run scripts from this directory.
-They build, test, and install [MS Control RS](../ms-control-rs/README.md) together with this plugin.
-`--plugin image-control` or `--plugin ms-control` limits `build.sh` and `install.sh` to one of them.
+Run `cargo xtask` from any directory of the repository, and the scripts from this one.
+Both cover [MS Control RS](../ms-control-rs/README.md) together with this plugin.
+`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one of them.
 Use the Rust toolchain declared by the [root workspace](../../Cargo.toml), a native platform build toolchain,
 and a GPU supported by wgpu's Metal or Direct3D backend.
 The Rust plugin does not require JUCE to compile.
@@ -92,25 +92,23 @@ Build-tree validation can build the repository-pinned pluginval and clap-validat
 
 ```shell
 # Release VST3 and CLAP, plus AUv2 on macOS, without installation.
-./build.sh
+cargo xtask build --scope plugins-rust
 
-# Debug build, complete scoped tests, and build-tree pluginval and clap-validator validation.
-./build.sh --debug --test --validate
+# Debug build, unit tests, native contracts with packaged editor open/close/reopen,
+# and build-tree pluginval and clap-validator validation.
+cargo xtask test --scope plugins-rust --validate
 
-# Release build and tests.
-./build.sh --test
+# Release build and the same tests.
+cargo xtask test --scope plugins-rust --release
 
 # Only ImageControl RS.
-./build.sh --plugin image-control
-
-# Full native contracts, including packaged editor open/close/reopen.
-./test.sh
+cargo xtask build --scope plugins-rust --plugin image-control
 
 # Static checks and additional verification.
-./format.sh --check
-./lint.sh --check
-./test.sh --miri
-./test.sh --licenses
+cargo xtask format --check --scope plugins
+cargo xtask lint --scope plugins-rust
+cargo xtask miri-plugins-rust
+cargo xtask deny-plugins-rust
 ./rtsan.sh
 ./rtsan.sh --format clap
 ./rtsan.sh --format au
@@ -121,11 +119,10 @@ The default artifacts are `rust/target/bundled/ImageControl RS.vst3`, `ImageCont
 and on macOS `ImageControl RS.component`, relative to the repository root, not this directory's ignored `target/`.
 The formats of MS Control RS are next to them.
 The Windows CLAP artifact is a single file. The macOS CLAP and AU artifacts are bundles.
-With cargo-about and jq installed, `build.sh` adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
+With cargo-about and jq installed, the build adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
 `CARGO_TARGET_DIR` overrides the artifact location, resolved from the invocation directory before scripts change directories.
 Explicit external target roots are allowed, with canonical path checks rejecting symlink escapes.
-Debug and Release packaging use the same bundle path, so the last build selects its contents.
-`./test.sh` requires an existing build-tree bundle.
+Debug packages go to `bundled-debug` instead of `bundled`.
 Every script provides `-h` and `--help`.
 
 The packaged realtime checks require macOS, nightly Rust, uv, jq,
@@ -143,10 +140,10 @@ Parity runs on the build-tree packages and does not install either plugin.
 The same host compares MS Control and MS Control RS with `--plugin ms-control`.
 
 ```shell
-# Build C++ once with tests, then its independent packaged-plugin comparison host.
-../build.sh --test
+# Build C++ once, then its independent packaged-plugin comparison host.
+cargo xtask build --scope plugins-cpp
 cmake --build ../cmake-build-release --config Release --target ImageControlParity
-./build.sh
+cargo xtask build --scope plugins-rust
 ./parity.sh --cpp "$PWD/../cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
     --executable "$PWD/../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
 ./parity.sh --plugin ms-control --cpp "$PWD/../cmake-build-release/MSControl_artefacts/Release/VST3/MS Control.vst3" \

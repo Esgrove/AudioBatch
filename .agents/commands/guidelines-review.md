@@ -137,13 +137,13 @@ After edits, the required project validation still applies. A lightweight review
 
 - Format every changed C++ source or header with `clang-format -i --style=file`.
   Run CMake formatting for changed CMake files, then the applicable C++ or ImageControl lint script.
-  ImageControl's own `./format.sh` formats its C++, CMake, shell, Python, and prose files.
+  `cargo xtask format --scope plugins` formats the plugins' C++, CMake, shell, Python, and prose files.
   Use `--check --changed` for targeted feedback where suitable,
   but remember that header-driven lint only adds the neighboring source with the same stem.
   Build all affected consumers, including both GUI and CLI for shared C++ code,
   and run relevant tests after declaration, header, or organization changes.
 - For Rust code edits, follow `rust/AGENTS.md`'s clippy, format, and test-tier requirements.
-  In check-only mode use `./lint.sh --check` and `./format.sh --check` instead of autofixes.
+  In check-only mode use `cargo xtask lint` and `cargo xtask format --check` instead of autofixes.
   Formatting or comment-only edits need not trigger unrelated sanitizer, fuzz, coverage, or benchmark campaigns.
 - Check changed Python with `uv run --frozen ruff format --check <paths>`,
   `uv run --frozen ruff check <paths>`, and `uv run --frozen ty check` from the repository root.

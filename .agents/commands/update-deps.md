@@ -83,8 +83,9 @@ list every dependency that changed version, and flag any major bump for review.
 ## Verify
 
 1. Run the formatter, linter, and tests for every affected area, following `.agents/commands/all-checks.md`.
-   At minimum, run `./format.sh rust --check` and `./lint.sh rust --check` from the repository root,
-   `./test.sh --unit` from `rust/`, and the ImageControl Rust checks when its crates changed dependencies.
+   At minimum, run `cargo xtask format --check --scope rust`, `cargo xtask lint --scope rust`,
+   and `cargo xtask test --scope rust` from the repository root,
+   and the ImageControl Rust checks when its crates changed dependencies.
 2. Do not widen tolerances or edit expectations, goldens, or checksums to make a test pass.
    A failing test after the update is either a real regression or a deliberate upstream change:
    find out which, and report it.

@@ -8,7 +8,7 @@ Run the build, format, lint, and test commands below from `cpp/`.
 It builds two deliverables from a shared core:
 
 - GUI target: `AudioBatch` producing `AudioBatch.app` on macOS and `AudioBatch.exe` on Windows,
-  which `build.sh` copies to the project folder as `AudioBatchApp.exe`. This is the primary deliverable.
+  which `cargo xtask build` copies to the project folder as `AudioBatchApp.exe`. This is the primary deliverable.
 - CLI target: `AudioBatchCli` producing `audiobatch`.
 
 The GUI is the primary interface and the main focus of development.
@@ -513,9 +513,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 
 ## Build And Verification
 
-- `./build.sh` defaults to Release, supports `--debug` and `--build-type`, and packages the built applications.
-  `./build.sh --test --debug` also invokes the test runner.
-  Prefer `./test.sh` for Debug validation without packaging, or the CMake debug presets
+- `cargo xtask build --scope cpp` builds Release, or Debug with `--debug`, and packages the built applications.
+  Prefer `cargo xtask test --scope cpp` for Debug validation without packaging, or the CMake debug presets
   so terminal builds reuse the same build directory as the editor or IDE.
 - Install uv before configuring with `BUILD_TESTING=ON`, including unit-only and sanitizer builds.
   CMake requires it for the registered shared CLI integration suite even when that tier will not run.
@@ -542,7 +541,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   Per-case logs are in `cmake-build-mac-rtsan/realtime-artifacts/`.
   The checks detect exercised unsafe calls, not audio deadlines or arbitrary plugin safety.
   Run it after changing preview callback code.
-  Lint its sources with `./lint.sh --check --build-dir cmake-build-mac-rtsan`,
+  Lint its sources with `cargo xtask lint-cpp-realtime`,
   because the ordinary compilation database omits them.
 - To measure code coverage on macOS, run `./coverage.sh`.
   It configures and builds the `macos-coverage` preset in `cmake-build-mac-coverage`,
@@ -600,7 +599,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   so tests check a menu through its builder and the handler its items reach, not through the menu window.
   `StorageIsolation` and `CancelAndClearRejectStaleCallbacks` deliberately run without a window.
   The driven cases share the desktop pointer and focus, so CTest runs the integration tier serially.
-  `./test.sh --visible [delay-ms]` shows the window on screen and pauses after each action, logging it as `[gui] click`,
+  `cargo xtask test --scope cpp --tier gui --visible [delay-ms]` shows the window on screen and pauses
+  after each action, logging it as `[gui] click`,
   so a developer can watch a workflow.
   It sets `AUDIOBATCH_GUI_TESTS_VISIBLE=1` and optionally `AUDIOBATCH_GUI_TESTS_STEP_DELAY_MS`,
   whose default and cap are named constants in `tests/GuiDriver.h`.
@@ -608,14 +608,11 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   Use named constants for shared control ids and titles, never repeated string literals.
   Write each shared workflow with the same name and steps as its Rust counterpart,
   and document a remaining difference between the applications beside both tests.
-- `./test.sh` configures, builds, and runs both tiers in Debug without packaging the applications.
-  `./test.sh --unit` selects unit suites, and `./test.sh --integration` selects CLI and driven GUI integration tests.
-  On a fresh workspace, first run `./test.sh --build-only`, then `./test.sh --integration --no-build`.
-  The CLI integration suite needs the test plugin, but only `AudioBatchTests` declares its CMake dependency,
-  so an integration-only build does not ensure that the plugin exists.
-  Use `./test.sh --unit --no-build` to run the already built unit tier.
-  `--build-type Release` selects Release, and `--build-dir <directory>` selects another workspace.
-  `--no-build` never configures or builds, and cannot be combined with `--build-only`.
+- `cargo xtask test --scope cpp` configures, builds, and runs the unit suites in Debug without packaging the applications,
+  and `--release` selects Release.
+  `--tier cli` runs the CLI contracts, and `--tier gui` the driven GUI integration tests.
+  Every tier builds the targets it needs, including the test plugin.
+  CTest runs the unit suites in parallel, each in its own process, so they must not share files or other global state.
 - Alternatively, build the debug preset and run `ctest --test-dir cmake-build-mac-debug --output-on-failure`,
   or `ctest --test-dir cmake-build-windows-debug --build-config Debug --output-on-failure` on Windows.
   Run the `AudioBatchTests` executable directly for the full test log.
@@ -643,46 +640,37 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 - After changing any C++ source or header file, run `clang-format -i --style=file` on each changed file before finishing.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
-- For repo-wide or multi-file formatting, use `./format.sh`.
-  `./format.sh --check` only verifies formatting without changing files.
+- For repo-wide or multi-file formatting, use `cargo xtask format`.
+  `cargo xtask format --check` only verifies formatting without changing files.
 - C++ formatting is configured by `.clang-format`.
-- `./format.sh` also formats `CMakeLists.txt` with cmake-format, configured by `.cmake-format.yaml`,
+- It also formats `CMakeLists.txt` with cmake-format, configured by `.cmake-format.yaml`,
   and the shell scripts with shfmt when it is installed.
   cmake-format runs through `uvx` when it is not installed.
   The fallback uses Python 3.14 because cmakelang's token scanner is incompatible with Python 3.15.
-  After changing `CMakeLists.txt`, run `./format.sh` or cmake-format on it.
-- `./format.sh` covers this `cpp/` directory,
-  the sources, CMake files, and scripts of `../test-plugin/`, and `../fixtures/generate.sh`,
-  and also checks the prose under `cpp/` with `slb` when it is installed.
-  Check the prose in `../test-plugin/` and `../.agents/` separately.
+  After changing `CMakeLists.txt`, run `cargo xtask format-cmake` or cmake-format on it.
+- `cargo xtask format --scope cpp` covers this `cpp/` directory and the sources,
+  CMake files, and scripts of `../test-plugin/`.
 - `../.pre-commit-config.yaml` at the repository root runs clang-format, cmake-format, rsorder, cargo fmt, ruff,
   shfmt, shellcheck, `slb --fix`, and basic file checks through [prek](https://prek.j178.dev).
-- CI runs the root `../format.sh --check`, which includes this directory, in `../.github/workflows/format.yml`.
+- CI runs `cargo xtask format --check`, which includes this directory, in `../.github/workflows/format.yml`.
 
 ## Linting
 
-- After any C++ code change, run `./lint.sh` to check the project with `clang-tidy`.
+- After any C++ code change, run `cargo xtask lint --scope cpp` to check the project with `clang-tidy`.
   Fix any issues it reports before finishing.
-  Select a compilation database with `--build-dir`, `--clang` on Windows, or `--build-type`.
-  Otherwise the script tries known Debug databases before Release, preferring Windows clang-cl over MSVC Ninja.
-  If none exists, it creates the platform's default Ninja Debug workspace.
-  A missing, CMake-stale, or incomplete database triggers configuration and a build of the selected workspace.
-  Explicit directories keep their cached toolchain and build type unless `--build-type` is supplied.
-  `./lint.sh --prepare --build-type Debug --check` refreshes a single-configuration Ninja workspace
-  and generates required headers without compiling the applications.
+  It uses the Ninja Debug workspace, configures it when needed,
+  and builds the required headers without compiling the applications.
   Test-enabled configuration requires uv.
-  Visual Studio and Xcode do not export compilation databases, so select a separate Ninja workspace.
-- Linting the whole project takes a while, so `./lint.sh --changed` lints only the sources changed since the last commit,
-  including untracked ones, and `./lint.sh --staged` only the staged ones.
+- Linting the whole project takes a while,
+  so `cargo xtask lint --changed` lints only the sources changed since the last commit,
+  including untracked ones, and `cargo xtask lint --staged` only the staged ones.
   A changed header also lints the source file of the same name next to it.
-- `./lint.sh --check` exits with code 1 when clang-tidy reports any warning.
-- `./lint.sh --fuzz` lints the fuzz harnesses in `tests/fuzz/`,
-  using the `macos-fuzz` workspace.
-  It configures and builds that workspace automatically when its database is missing, stale, or incomplete.
-  `--fuzz --prepare` also builds the harnesses, rather than only generating headers.
+- It exits with code 1 when clang-tidy reports any warning, and `--fix` applies the offered fixes.
+- `cargo xtask lint-cpp-fuzz` lints the fuzz harnesses in `tests/fuzz/`,
+  using the `macos-fuzz` workspace, which it configures and builds when needed.
   CI runs it on macOS with the latest Homebrew LLVM, so the build must stay free of clang-tidy warnings.
 - The RealtimeSanitizer probes in `tests/RealtimeTests.cpp` exist only in the `cmake-build-mac-rtsan` database.
-  Run `./sanitize.sh --realtime` first, then `./lint.sh --check --build-dir cmake-build-mac-rtsan`.
+  Run `./sanitize.sh --realtime` first, then `cargo xtask lint-cpp-realtime`.
 - If `clang-tidy` reports a check that is genuinely a poor fit for the project,
   disable it explicitly in `.clang-tidy` and add a short comment explaining why.
   Do not silence individual warnings with inline comments.

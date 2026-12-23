@@ -45,7 +45,7 @@ flowchart TD
   plugin scanning and offline processing, including native presets and run chains,
   and the Serato tag parsing, overview, and tag cache.
 - `AudioBatch` is the GUI app, `AudioBatch.app` or `AudioBatchApp.exe`, made with `juce_add_gui_app`.
-  The Windows build target produces `AudioBatch.exe`, which `build.sh` copies as `AudioBatchApp.exe`.
+  The Windows build target produces `AudioBatch.exe`, which `cargo xtask build` copies as `AudioBatchApp.exe`.
   It adds `gui`, `gui/components`, `PluginPreviewSource`, `SeratoPreviewLoader`, and `SeratoWaveformColouring`,
   and links the JUCE device, GUI, and DSP modules and the embedded fonts.
 - `AudioBatchCli` is the console app, made with `juce_add_console_app` with the output name `audiobatch`.

@@ -75,8 +75,8 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - Require lightweight, targeted checks and tests for each task and commit
   rather than deferring all validation to the end.
 - Prefer fast scoped checks run from each project's own directory,
-  such as `cpp/test.sh --unit`, `rust/test.sh --unit` or `cargo test -p <package>`,
-  and `plugins/build.sh --test`.
+  such as `cargo xtask test --scope cpp`, `cargo xtask test --scope rust` or `cargo test -p <package>`,
+  and `cargo xtask test --scope plugins`.
 - After every code change, and before the manual guideline checks,
   run `rsorder --fix` on touched Rust code, then `slb --fix` on every touched file.
 - Check touched shell scripts with shfmt and `shellcheck -x`,

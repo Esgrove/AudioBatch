@@ -533,8 +533,7 @@ Run these macOS commands from the repository root:
   cmake --build cmake-build-release --config Release --target ImageControlRenderBenchmark ImageControl_VST3)
 cargo build --release -p image-control-plugin-rs --features render-benchmark \
   --lib --example render_benchmark --example editor_benchmark
-cargo run --release -p image-control-xtask -- bundle image-control-plugin-rs \
-  --release --no-build --format vst3
+cargo xtask bundle image-control --release --no-build --format vst3
 cpp="$PWD/plugins/cmake-build-release/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
 rust="$PWD/rust/target/release/examples/render_benchmark"
 evidence="$PWD/plugins/image-control-rs/target"

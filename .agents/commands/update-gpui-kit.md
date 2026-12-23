@@ -66,11 +66,11 @@ Do not add Linux code paths or features, even where the release notes describe L
 ## Verify
 
 1. Build the dev plugins that the plugin-hosting GUI tests load:
-   `test-plugin/build.sh`, and `cargo build --examples -p audiobatch-test-plugin -p audiobatch-test-clap-plugin`.
+   `cargo xtask build-test-plugin`, and `cargo build --examples -p audiobatch-test-plugin -p audiobatch-test-clap-plugin`.
    Without them the plugin tests fail for reasons unrelated to the update.
 2. Run `cargo test -p audiobatch-gui`, then the tests of the other crates that changed dependencies.
-   Run `rust/test.sh` if it covers more.
-3. Run `./format.sh rust` and `./lint.sh rust --check`, and fix what they report.
+   Run `cargo xtask test --scope rust` if it covers more.
+3. Run `cargo xtask format --scope rust` and `cargo xtask lint --scope rust`, and fix what they report.
 4. Build with the `snapshot` feature if the `gpui` pins changed, since only that feature uses them directly.
 5. Do not widen tolerances or edit expectations to make a test pass.
    A failing test after the update is either a real regression or a deliberate upstream change:

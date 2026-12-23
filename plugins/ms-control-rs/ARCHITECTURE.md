@@ -15,8 +15,8 @@ This document describes what MS Control RS adds.
   the parameters, the state document, and the editor.
   [`plugin.rs`](crates/plugin/src/plugin.rs) implements `PluginDescription`, through which every format reaches the strip.
 
-The bundler of ImageControl RS, [`image-control-xtask`](../image-control-rs/crates/xtask/src/main.rs),
-also packages this plugin, as `ms-control-plugin-rs`.
+The bundler of the task runner, [`audiobatch-xtask`](../../rust/crates/xtask/src/bundle/mod.rs),
+packages this plugin like ImageControl RS.
 On macOS it builds the Audio Unit from the [project](../image-control-rs/au/CMakeLists.txt) that both Rust plugins share,
 with `IMAGE_CONTROL_AU_PRODUCT=ms-control`.
 The qualification host of that project covers only ImageControl RS, so only the strict auval run of `install.sh --validate` checks the component of MS Control RS.

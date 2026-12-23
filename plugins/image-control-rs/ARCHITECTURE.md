@@ -24,7 +24,7 @@ This document covers what ImageControl RS adds.
   It depends on neither VST3 nor a graphics or GUI framework.
 - [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the plugin's [description](crates/plugin/src/plugin.rs),
   the parameter table with its sound schema, the state document, the exported format symbols, and the Iced editor.
-- [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP of both Rust plugins
+- [`audiobatch-xtask`](../../rust/crates/xtask/src/bundle/mod.rs) packages VST3 and CLAP of both Rust plugins
   and orchestrates their macOS AU CMake builds.
   Packaging does not load the plugin or install it.
 - [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
@@ -409,8 +409,9 @@ Neither submission timing nor completed offscreen work establishes physical pres
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
 
-The scripts here build, check, and install both Rust plugins, and `--plugin` limits `build.sh` and `install.sh` to one.
-`./test.sh --miri` covers the parameter and controller contracts,
+`cargo xtask` builds and checks both Rust plugins, the scripts here install them,
+and `--plugin` limits the build and `install.sh` to one.
+`cargo xtask miri-plugins-rust` covers the parameter and controller contracts,
 the admission, state, and adapter contracts of the shared framework crate,
 and one bounded DSP case, not full native FIR or GPU execution.
 `./rtsan.sh` separates positive detector controls from required-clean packaged callbacks,

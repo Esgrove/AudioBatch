@@ -22,7 +22,8 @@ The implementation has three crates of its own, three that it shares with MS Con
   and the Iced editor.
 - The [shared crates](../../shared-rs/README.md) hold the crossover filters and spatial analysis,
   the instance runtime with its VST3, CLAP, and AU adapters, the native window bridge, and the wgpu renderer.
-- [`image-control-xtask`](../crates/xtask/src/main.rs) packages the VST3 and CLAP bundles of both Rust plugins
+- [`audiobatch-xtask`](../../../rust/crates/xtask/src/bundle/mod.rs)
+  packages the VST3 and CLAP bundles of both Rust plugins
   and invokes the AU build on macOS.
 - [`au/`](../au/CMakeLists.txt) builds the native AudioUnitSDK AUv2 component and its isolated native hosts.
 
@@ -201,13 +202,12 @@ CI runs no benchmarks. They are available for local measurement only.
 Run the Rust scripts from `plugins/image-control-rs/`:
 
 ```shell
-./format.sh --check
-./lint.sh --check
-./build.sh --debug --test --validate
-./build.sh --test --validate
-./test.sh
-./test.sh --miri
-./test.sh --licenses
+cargo xtask format --check --scope plugins
+cargo xtask lint --scope plugins-rust
+cargo xtask test --scope plugins-rust --validate
+cargo xtask test --scope plugins-rust --release --validate
+cargo xtask miri-plugins-rust
+cargo xtask deny-plugins-rust
 ./rtsan.sh
 ./rtsan.sh --plugin ms-control
 ```

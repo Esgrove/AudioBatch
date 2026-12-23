@@ -256,20 +256,19 @@ It takes its width from the spectrogram and band strips, widening only a window 
 Requires the JUCE submodule in `cpp/JUCE` of the repository, CMake 4.2 or newer, and a C++23 compiler.
 macOS builds require the Xcode toolchain and use Ninja when available.
 The minimum deployment target is macOS 15.
-Windows builds use Ninja by default, with Visual Studio available through `--visual-studio`.
+Windows builds use Ninja by default, with Visual Studio available through `--generator visual-studio`.
 Initialize JUCE from the repository root with `git submodule update --init cpp/JUCE`.
 Run the following commands from `plugins/`.
 
 ```shell
-./build.sh
+cargo xtask build --scope plugins-cpp
 ./install.sh
 ```
 
 The build writes the Release bundles of ImageControl and [MS Control](../ms-control/README.md)
-under `cmake-build-release/` and prints both VST3 paths, ImageControl first.
-`--print` prints those paths without building, `--debug` selects Debug, and `--reuse` skips configuration.
-Windows builds with `--visual-studio` use `cmake-build-vs-release/` instead.
-See `./build.sh --help` and `./install.sh --help` for other options.
+under `cmake-build-release/`, and `--debug` selects Debug.
+Windows builds with Visual Studio use `cmake-build-vs-release/` instead.
+See `cargo xtask build --help` and `./install.sh --help` for other options.
 
 The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins/VST3` on macOS
 or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation once if needed.
@@ -289,7 +288,7 @@ Like `install.sh`, it installs the single-file `ImageControl.vst3` into `C:\Prog
 or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
 built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
 The third-party notices go into the `licenses` folder beside its uninstaller.
-`./build.sh --validate` validates the built VST3 with pluginval, without installing the plugin.
+`cargo xtask test --scope plugins-cpp --release --validate` tests and validates the built VST3s with pluginval, without installing the plugin.
 `./install.sh --validate` validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 Both use pluginval from `PATH` when available.
 Otherwise they fetch and build the pinned version in the repository's `.deps/` directory and reuse it on later runs.
@@ -297,12 +296,12 @@ This needs Git, the build toolchain, and network access for missing dependencies
 with no global installation or PATH setup.
 Setup or validation failures fail the command instead of skipping VST3 validation.
 Both accept `--validation-level 5` through `--validation-level 10`, defaulting to 5.
-Specifying a level also enables validation, for example `./build.sh --validation-level 10`.
 The level controls pluginval strictness. Audio Unit validation always uses auval's strict mode.
 
 ### AUv3
 
-`./build.sh --auv3` also builds an AUv3 on macOS, as an app extension inside the `ImageControl AUv3` Standalone app.
+`cargo xtask build --scope plugins-cpp --auv3` also builds an AUv3 on macOS,
+as an app extension inside the `ImageControl AUv3` Standalone app.
 JUCE builds AUv3 only with the Xcode generator, so it goes into a separate `cmake-build-xcode-release/` workspace.
 `./install.sh --auv3` installs the app into `~/Applications` and registers its extension,
 and `--validate` also runs strict auval on `aufx Egi3 Esgr`.
@@ -318,18 +317,18 @@ The local build is signed ad hoc and is not part of `package-macos.sh` or CI.
 ### Tests and lint
 
 ```shell
-./build.sh --test
-./lint.sh --check
+cargo xtask test --scope plugins-cpp
+cargo xtask lint --scope plugins-cpp
 ```
 
 Tests use GoogleTest, fetched by CMake.
 Git and network access are needed for missing dependencies.
-`--reuse --test` requires a workspace already configured with `IMAGE_CONTROL_BUILD_TESTS=ON`.
 Lint requires clang-tidy and the shared C++ configuration.
-It prepares a Debug build and compile database.
+It configures a Debug workspace for its compile database.
 On Windows, enable Developer Mode and `git config core.symlinks true` before checkout
 so the configuration symlinks are real links, not text placeholders.
-`./format.sh` formats the plugin's C++, CMake, shell, Python, and prose files, and `./format.sh --check` verifies them.
+`cargo xtask format --scope plugins` formats the plugins' C++, CMake, shell, Python, and prose files,
+and `--check` verifies them.
 On macOS, `./sanitize.sh` runs the plugin tests with AddressSanitizer and UndefinedBehaviorSanitizer,
 `./sanitize.sh --thread` uses ThreadSanitizer, and `./coverage.sh --lcov` reports plugin source coverage.
 All sanitizer builds use RelWithDebInfo for optimization with debug symbols and frame pointers.

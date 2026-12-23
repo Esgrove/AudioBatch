@@ -538,24 +538,16 @@ Install [uv](https://docs.astral.sh/uv/) before configuring with `BUILD_TESTING=
 including unit-only and sanitizer builds.
 CMake requires it for the registered shared CLI integration suite even when that tier will not run.
 
-Run these commands from the `cpp` directory in a terminal on macOS or Git Bash on Windows.
-
-macOS:
+Run this command in a terminal on macOS or Git Bash on Windows, where it uses the Visual Studio toolchain:
 
 ```shell
-./build.sh --test --debug
+cargo xtask test --scope cpp
 ```
 
-Windows (Git Bash, with the Visual Studio toolchain):
-
-```shell
-./build.sh --test --debug
-```
-
-Both use Ninja, which generates a compilation database.
+It uses Ninja, which generates a compilation database.
 Install [ccache](https://ccache.dev/) to reuse compiled files between build directories and worktrees,
 and allow it more space with `ccache --max-size 10G`.
-Add `--visual-studio` on Windows to use the Visual Studio generator instead, without ccache.
+Use `cargo xtask build --scope cpp --generator visual-studio` on Windows to build with Visual Studio instead, without ccache.
 
 ### Windows dependencies
 
@@ -594,20 +586,17 @@ They keep separate build directories from MSVC and generate their own compilatio
 Run from Git Bash:
 
 ```shell
-./build.sh --clang --test --debug
-./lint.sh --clang --check
+cargo xtask build --scope cpp --generator clang --debug
 ```
 
-Use `./build.sh --clang --test` for an optimized Release build with checked LLVM LTO and LLD linking.
-The script loads the Visual Studio developer environment, configures the workspace, builds, and runs the tests.
+Leave out `--debug` for an optimized Release build with checked LLVM LTO and LLD linking.
+The command loads the Visual Studio developer environment, configures the workspace, and builds.
+To run its tests, build the `windows-clang-debug` preset and run CTest in its build directory.
 Clang's strict source warnings are enabled even though JUCE's clang-cl warning defaults follow MSVC.
-The lint script prefers the Clang Debug database when available.
-Use `--build-dir cmake-build-windows-debug` to select the MSVC database explicitly.
-`./lint.sh --clang --build-type Release --check` selects the Clang Release workspace.
-Other build types, including `RelWithDebInfo` and `MinSizeRel`, use their own directories.
-If the selected compilation database is missing, older than the CMake files, or lacks a source to lint,
-linting first configures and builds that workspace,
-including explicit `--build-dir` selections and the macOS `--fuzz` configuration.
+Linting uses the MSVC Ninja Debug workspace.
+Other build types, including `RelWithDebInfo` and `MinSizeRel`, need their own directories.
+If its compilation database is missing or older than the CMake files, linting first configures that workspace,
+and generates the required headers.
 Existing explicit directories retain their cached toolchain and build type unless `--build-type` is supplied.
 Visual Studio and Xcode generators cannot export compilation databases. Use a separate Ninja directory for linting.
 On macOS, `--clang` is accepted by both scripts without changing compiler selection.
@@ -638,18 +627,18 @@ It retains the Windows AVX2 minimum and supported Release LTO.
 Cross-compilation and macOS universal or non-host architecture builds also disable native targeting.
 CMake prints the effective optimization policy when configuring.
 
-The build script selects Release by default:
+The build selects Release by default:
 
 ```shell
-./build.sh
+cargo xtask build --scope cpp
 ```
 
-Add `--clang` for LLVM on Windows, or `--visual-studio` for the Visual Studio generator.
+Add `--generator clang` for LLVM on Windows, or `--generator visual-studio` for the Visual Studio generator.
 To disable host-specific targeting while retaining the platform baseline and LTO,
 set `AUDIOBATCH_NATIVE_CPU=OFF` in the selected workspace's CMake configuration through your IDE.
 Set `AUDIOBATCH_LTO=OFF` there to disable LTO independently.
 Options remain in the build directory's CMake cache.
-Use the same build script options with `--reuse` to build that configured workspace.
+Use the same build options to build that configured workspace.
 To restore native targeting, set `AUDIOBATCH_NATIVE_CPU=ON` again.
 Native options and LTO only apply to the Release configuration, including in Visual Studio and Xcode projects.
 Do a clean rebuild after moving a native build directory to another CPU.
@@ -660,7 +649,7 @@ A Windows baseline binary still requires AVX2.
 
 The `AudioBatchSign` target signs the finished `AudioBatch.app` after every resource copy, with Ninja and Xcode alike,
 using `sign_mac_app_bundle` from the root `common.sh`, shared with the Rust build.
-`build.sh` and `install.sh` also sign the standalone `audiobatch` CLI binary with `sign_mac_cli_binary`.
+The build and `install.sh` also sign the standalone `audiobatch` CLI binary with `sign_mac_cli_binary`.
 Xcode automatic signing is disabled.
 `CODESIGN_IDENTITY` selects an installed identity, and an unset or empty value signs ad hoc.
 An invalid identity fails the build.
@@ -694,40 +683,34 @@ See `./package-windows.sh --help` for the options and the signing variables.
 codesign --verify --deep --strict --verbose=2 cmake-build-mac-debug/AudioBatch_artefacts/Debug/AudioBatch.app
 ```
 
-### Build script and installation
+### Building and installation
 
 The build produces `AudioBatch.app` or `AudioBatch.exe` (GUI) and `audiobatch` (CLI).
-`build.sh` copies them into this directory, where the Windows GUI becomes `AudioBatchApp.exe`.
-
-For release builds, use the build script:
+The build command copies them into this directory, where the Windows GUI becomes `AudioBatchApp.exe`:
 
 ```shell
-./build.sh
+cargo xtask build --scope cpp
 ```
 
-Add `-d` or `--debug` for a Debug build.
-The existing `-b` or `--build-type` option remains available for Debug and other configurations.
-If both options are supplied, the last build-type selection wins.
-
-On macOS, the script builds with Ninja, or with Xcode when given `--xcode`.
-On Windows, it builds with Ninja and MSVC, or with Visual Studio when given `--visual-studio`.
-Use `./build.sh --clang` for Ninja with LLVM clang-cl and LLD.
-For Ninja, the script loads the Visual Studio x64 developer environment when `cl` is not already on PATH,
+`./build.sh cpp` in the repository root does the same.
+Add `-D` or `--debug` for a Debug build. Other build types are available through CMake.
+It builds with Ninja, or with Xcode on macOS when given `--generator xcode`,
+and with Visual Studio on Windows when given `--generator visual-studio`.
+Use `--generator clang` for Ninja with LLVM clang-cl and LLD.
+For Ninja, it loads the Visual Studio x64 developer environment when `cl` is not already on PATH,
 so it can run from plain Git Bash.
 `-l` or `--cli-only` builds only the CLI.
 Pass `-c` or `--clean` to delete the selected CMake build directory before configuring.
 The shared compilation cache is kept.
 Only the directory for the selected generator and build type is removed.
 Other build directories are kept.
-`--clean` cannot be combined with `--reuse`.
 To generate a project and open it in the IDE without building, use `--open`:
 
 ```shell
-./build.sh --open --debug
+cargo xtask build --scope cpp --open --debug
 ```
 
 This selects Xcode on macOS and Visual Studio on Windows.
-Add `--reuse` to open an existing project without regenerating it.
 `--open` cannot be combined with `--ninja`.
 With `--open --test`, tests are included in the project but are not built or run.
 
@@ -776,44 +759,32 @@ Host mode includes a single host and input/output transfers.
 Chain mode adds the production channel adapter and finite checks.
 State restoration, loading, decoding, and sample exports are excluded from both timing boundaries.
 
-- `./format.sh` formats C++, CMake and shell scripts. `--check` verifies formatting without changes.
-- `./lint.sh` runs clang-tidy. `--check` fails on warnings.
+- `cargo xtask format --scope cpp` formats C++, CMake and shell scripts. `--check` verifies formatting without changes.
+- `cargo xtask lint --scope cpp` runs clang-tidy, fails on warnings, and applies fixes with `--fix`.
   Every run reports warning and error totals, counting repeated header findings only once.
   `--changed` lints only the sources changed since the last commit, and `--staged` only the staged ones.
-  `--prepare` refreshes a Ninja workspace's compile database and generated headers without compiling the applications.
-  CI uses `./lint.sh --prepare --build-type Debug --check` for the same lightweight setup locally and on runners.
 
-Use the test script to configure, build, and run the Debug tests without packaging the applications:
+Configure, build, and run the Debug unit tests without packaging the applications:
 
 ```shell
-./test.sh
+cargo xtask test --scope cpp
 ```
 
-It shares the default platform build directory and compilation cache with `build.sh`.
+It shares the default platform build directory and compilation cache with the build.
 CTest runs each JUCE unit test suite as its own test, with a time limit per suite.
-The default run also builds and runs the executable CLI contracts and driven GUI integration tier.
-The CLI contracts require uv.
+The suites run in parallel.
+Add `--tier cli` for the executable CLI contracts, which require uv,
+and `--tier gui` for the driven GUI integration tier.
 GUI integration drives the production view in a transparent desktop window through real pointer, key, wheel, and drop events.
 These tests share the desktop pointer and focus, so do not use the mouse or keyboard while they run.
-Use `./test.sh --visible` to watch workflows locally.
-Use `--unit` or `--integration` to build and run only that tier.
-On a fresh workspace, build all test targets before selecting integration-only tests so that the test plugin is present.
-Only `AudioBatchTests` declares the plugin build dependency, so an integration-only build does not ensure it exists.
+Add `--visible` to watch the GUI workflows locally.
+Every tier builds the targets it needs, including the test plugin.
 
 Pull requests run the Debug unit suites on both platforms and the integration tier on macOS.
-The full suite on `main` compiles all test targets first, then runs each tier separately with its own timeout:
+The full suite on `main` runs each tier in Debug and Release.
 
-```shell
-./test.sh --build-type Debug --build-only
-./test.sh --build-type Debug --unit --no-build
-./test.sh --build-type Debug --integration --no-build
-```
-
-For Release tests, use `./test.sh --build-type Release`.
-Select an existing Ninja, Xcode, or Visual Studio workspace with `--build-dir` and its `--build-type`.
-For example, `./test.sh --build-dir cmake-build-windows-clang-debug` uses the Windows LLVM workspace.
-`./build.sh --test --debug` still builds and packages the applications, then invokes the same test runner.
-On Windows, add `--clang` to `build.sh` for LLVM.
+For Release tests, add `--release`.
+For another workspace, such as `cmake-build-windows-clang-debug`, build it with CMake and run CTest there.
 
 The tests build the `AudioBatch Test MS` VST3 in `../test-plugin/` as part of the project,
 and check its output against the expected files in `../fixtures/plugin_expected/`.
@@ -838,13 +809,13 @@ A verified `BLOCKED` report is not a clean callback result.
 Per-case logs are in `cmake-build-mac-rtsan/realtime-artifacts/`.
 Known locks in JUCE buffering, resampling, device dispatch, and native plugin hosting remain visible without suppressions.
 RTSan checks exercised unsafe calls, not audio deadlines or arbitrary third-party plugin safety.
-Lint the dedicated probes with `./lint.sh --build-dir cmake-build-mac-rtsan --changed --check` after preparing that workspace.
+Lint the dedicated probes with `cargo xtask lint-cpp-realtime` after preparing that workspace.
 Normal lint skips sanitizer-only sources absent from its compilation database.
 `./coverage.sh` builds and runs all CTest tiers on macOS, merging unit, GUI integration, and CLI profiles.
 Use `--lcov` for an LCOV report or `--open` for an HTML report.
 
 The libFuzzer harnesses in `tests/fuzz/` need the Homebrew LLVM, since Apple Clang does not ship libFuzzer.
-`./lint.sh --fuzz` configures and builds the harnesses when their compilation database is missing,
+`cargo xtask lint-cpp-fuzz` configures and builds the harnesses when their compilation database is missing,
 then lints them with that workspace's flags.
 Use the fuzz script to build both harnesses, replay the committed corpus, and fuzz each harness for a minute:
 
@@ -853,5 +824,4 @@ Use the fuzz script to build both harnesses, replay the committed corpus, and fu
 ```
 
 CI uses the same script with `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`.
-`./lint.sh --fuzz --check` lints the built harnesses.
 New fuzz inputs stay in `fuzz-scratch/`, and crashing inputs go to `fuzz-artifacts/` without changing the committed corpus.

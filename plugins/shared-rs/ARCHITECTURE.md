@@ -456,7 +456,7 @@ The existing surface branches remain unqualified by injected Windows faults.
 The crates have their own unit and property tests, which need no installed plugin or audio device.
 The adapter tests run against the small test plugin, so most of them are also cheap enough for Miri.
 The CLAP adapter needs `-Zmiri-tree-borrows` there, because Clack does not satisfy the stacked borrows model.
-[`test.sh --miri`](../image-control-rs/test.sh) of the plugins runs them.
+`cargo xtask miri-plugins-rust` runs them.
 The plugins test the same code again through their own hosts and packaged bundles.
 
 ### Fuzz contracts

@@ -32,13 +32,14 @@ The [native AU hosts](../au/tests/AUHost.mm) expect the parameters and the laten
 MS Control RS builds its component from the same project, and only strict auval of the installed component checks it.
 Give the qualification and realtime hosts the parameter ids, bus layouts,
 and latencies of the selected `IMAGE_CONTROL_AU_PRODUCT`,
-and run them for both plugins in `build.sh`, `test.sh`, and `rtsan.sh`.
+and run them for both plugins in `cargo xtask test` and `rtsan.sh`.
 
 ## AUv3
 
 AUv3 is not needed for Logic on macOS.
 It becomes relevant for Logic Pro for iPad or Mac App Store distribution.
-The C++ plugin's `build.sh --auv3` build shows how the extension sandbox and the preset library behave
+The C++ plugin's `cargo xtask build --scope plugins-cpp --auv3` build shows how the extension sandbox
+and the preset library behave
 before any Rust AUv3 work.
 
 [truce](https://github.com/truce-audio/truce) v7.0.1, at commit `05a58779db0bd16b72d176b91756583434236b43`,

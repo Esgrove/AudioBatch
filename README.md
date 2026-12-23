@@ -32,12 +32,14 @@ and MS Control in their C++ and Rust versions:
 ```shell
 ./build.sh
 ./install.sh
-./format.sh --check
+cargo xtask test
+cargo xtask format --check
 ```
 
-Select an application to run just its script, for example `./build.sh rust` or `./install.sh cpp --app-only`.
-Use `--debug` for Debug application builds and each script's `--help` for its options.
-Options passed to both applications must be supported by both scripts.
+Select a project to run just its part, for example `./build.sh rust` or `./install.sh cpp --app-only`.
+Use `--debug` for Debug application builds and each command's `--help` for its options.
+`cargo xtask list` shows every build, test, lint, and audit task.
+Options that `install.sh` passes to both applications must be supported by both scripts.
 On macOS,
 `./package-macos.sh` builds Apple Silicon `.pkg` distribution installers in `dist/macos/` with customizable App/CLI
 and VST3/Audio Unit checkboxes, supporting `--sign` and `--notarize`.
