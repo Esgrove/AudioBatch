@@ -1101,9 +1101,10 @@ if(BUILD_TESTING)
     # for example while macOS scans it or a sanitizer runtime starts up.
     # Each suite takes a few seconds in a debug build, so the timeout of each test only ends a suite that hangs,
     # with room for the slower sanitizer builds.
+    # Every suite runs in its own process with its own temporary files, so the suites can run in parallel.
     gtest_discover_tests(
         AudioBatchTests DISCOVERY_TIMEOUT 60
-        PROPERTIES RUN_SERIAL TRUE
+        PROPERTIES
         TIMEOUT 300 LABELS unit
     )
     juce_add_console_app(
