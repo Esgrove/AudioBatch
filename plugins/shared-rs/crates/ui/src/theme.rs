@@ -366,6 +366,15 @@ pub fn background(theme: &Theme) -> container::Style {
     container::Style::default().background(colors.window).color(colors.text)
 }
 
+/// Styles the area of a plot that no renderer fills, which is dark in every theme.
+#[must_use]
+pub fn plot(_: &Theme) -> container::Style {
+    container::Style::default()
+        .background(PLOT.window)
+        .color(PLOT.text)
+        .border(Border::default().rounded(CONTROL_RADIUS))
+}
+
 /// Gives analysis and band sections their quiet rounded surface.
 #[must_use]
 pub fn panel(theme: &Theme) -> container::Style {

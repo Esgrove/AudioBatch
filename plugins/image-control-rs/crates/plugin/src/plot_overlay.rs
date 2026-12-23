@@ -35,6 +35,8 @@ const GRAB_DISTANCE: f32 = 6.0;
 const LABEL_GAP: f32 = 4.0;
 const PILL_BOTTOM_INSET: f32 = 7.5;
 const GRID_ALPHA: f32 = 0.04;
+/// Opacity of the frequency and position labels of the axes.
+const AXIS_LABEL_ALPHA: f32 = 0.55;
 const CENTER_GRID_ALPHA: f32 = 0.1;
 const LOG_GRID_FREQUENCIES: [f64; 12] = [
     20.0, 30.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 16_000.0, 20_000.0,
@@ -375,7 +377,7 @@ where
         &self,
         tree: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
@@ -418,6 +420,13 @@ where
                 theme::PLOT.text.scale_alpha(GRID_ALPHA),
             );
         }
+        // Labels beside the plot sit on the panel, which follows the theme. Only the plot is dark in every theme.
+        let label_color = if self.layout.maximized {
+            theme::PLOT.text
+        } else {
+            theme::palette(theme).text
+        }
+        .scale_alpha(AXIS_LABEL_ALPHA);
         let frequency_labels = if self.layout.maximized {
             maximized_frequency_labels(bounds, self.scale)
         } else {
@@ -428,13 +437,7 @@ where
             if self.layout.maximized {
                 axis_pill(renderer, label_bounds);
             }
-            label_at(
-                renderer,
-                label,
-                label_bounds,
-                theme::PLOT.text.scale_alpha(0.55),
-                viewport,
-            );
+            label_at(renderer, label, label_bounds, label_color, viewport);
         }
         for (share, label) in [(0.0, "L"), (0.25, ""), (0.5, "C"), (0.75, ""), (1.0, "R")] {
             let y = f32::mul_add(share, bounds.height, bounds.y);
@@ -457,13 +460,7 @@ where
                 if self.layout.maximized {
                     axis_pill(renderer, label_bounds);
                 }
-                label_at(
-                    renderer,
-                    label.into(),
-                    label_bounds,
-                    theme::PLOT.text_secondary,
-                    viewport,
-                );
+                label_at(renderer, label.into(), label_bounds, label_color, viewport);
                 occupied.push(label_bounds);
             }
         }

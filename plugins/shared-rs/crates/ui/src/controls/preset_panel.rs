@@ -49,7 +49,8 @@ pub fn processing_toolbar<'a>(active: usize, preset_name: String) -> Element<'a,
                         .wrapping(iced::advanced::text::Wrapping::None)
                         .style(theme::colored(ColorRole::Muted)),
                 )
-                .padding([3.0, 8.0])
+                .padding([0.0, 8.0])
+                .align_y(Alignment::Center)
                 .width(Length::Fill)
                 .max_width(PRESET_FIELD_MAX_WIDTH)
                 .height(24.0)

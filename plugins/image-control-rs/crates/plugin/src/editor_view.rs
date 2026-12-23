@@ -282,6 +282,7 @@ impl EditorState {
                         .color(theme::PLOT.text_secondary),
                 )
                 .center(Length::Fill)
+                .style(theme::plot)
                 .into()
             },
             spectrogram::Spectrogram::view::<Message>,

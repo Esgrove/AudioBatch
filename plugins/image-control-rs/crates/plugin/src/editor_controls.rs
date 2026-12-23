@@ -227,6 +227,7 @@ pub(super) fn shortcuts() -> Element<'static, Message> {
         "Arrows: Adjust focused control     Shift: Fine adjustment".into(),
         "Enter: Commit exact value     Escape: Cancel / back".into(),
         "Double-click: Reset slider or crossover".into(),
+        "Right-click / Shift+F10: Context menu".into(),
         "Drag plot: Move crossover or whole band".into(),
         format!("{modifier}+vertical drag / scroll: Band Mid"),
         "Alt/Option+vertical drag or scroll: Band Side".into(),
