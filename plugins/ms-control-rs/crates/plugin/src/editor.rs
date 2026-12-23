@@ -10,9 +10,9 @@ use iced::keyboard::{Key, Modifiers};
 use iced::{Element, Size, Subscription, Task, Theme};
 use iced_baseview as iced;
 use ms_control_dsp::{SharedState, StripParameters};
-use plugin_shared_framework::{EditorBinding, EditorGeometry, EditorScale, MeterRange};
+use plugin_shared_framework::{EditorBinding, EditorGeometry, EditorScale, HostMenuAction, MeterRange};
 use plugin_shared_ui::interface::InterfaceChange;
-use plugin_shared_ui::menu::{ContextMenu, MenuEvent};
+use plugin_shared_ui::menu::{ContextMenu, MenuEvent, MenuOpening};
 use plugin_shared_ui::refresh::{self, RefreshSource};
 use plugin_shared_ui::sound_editor::{ControlMessage, EditRules, SoundEditor};
 use plugin_shared_ui::theme;
@@ -24,6 +24,8 @@ mod choices;
 mod effects;
 mod hints;
 mod layout;
+#[cfg(test)]
+mod menu_tests;
 mod menus;
 mod meters;
 mod observation;
@@ -44,6 +46,7 @@ use crate::params::{DELTA_PARAMETER, LISTEN_CHOICES, LISTEN_PARAMETER, Parameter
 use crate::plugin::{EDITOR_SIZES, MsControl};
 use effects::ControlEffects;
 use layout::ContentLayout;
+use menus::MenuTarget;
 use meters::OutputMeterFeed;
 use observation::Observation;
 use scope::{Scope, ScopeMessage};
@@ -122,8 +125,14 @@ pub enum Message {
     Interface(InterfaceChange),
     /// Runs a command of the stereo scope.
     Scope(ScopeMessage),
+    /// Opens the context menu of an element.
+    OpenMenu(MenuTarget, MenuOpening),
     /// Ends the open menu.
     Menu(Box<MenuEvent<Self>>),
+    /// Runs a command that the host added to a menu.
+    HostMenu(HostMenuAction),
+    /// Restarts the held peaks of the meters.
+    ResetPeakHold,
     /// Something changed outside the editor, or its own work needs a look.
     Refresh,
     /// The window has another size.
@@ -300,7 +309,12 @@ impl EditorState {
             Message::CloseDialog => self.close_dialog(),
             Message::Interface(change) => self.change_interface(change),
             Message::Scope(message) => self.update_scope(message),
+            Message::OpenMenu(target, opening) => self.open_menu(target, opening),
             Message::Menu(event) => return self.finish_menu(*event),
+            Message::HostMenu(action) => {
+                self.binding.invoke_host_menu(action);
+            }
+            Message::ResetPeakHold => self.meters.reset_hold(),
             Message::Refresh => {
                 self.sound.refresh();
                 self.remember_resize();
@@ -322,7 +336,7 @@ impl EditorState {
         if !self.sound.synchronize_restore() {
             return false;
         }
-        self.menu = None;
+        self.discard_menu();
         self.window.restore(&self.geometry);
         self.meters.set_range(self.preferences().meter_range);
         true
@@ -519,7 +533,12 @@ impl EditRules for FreeRules {}
 impl Message {
     /// Returns whether the message continues an edit that began before a restore.
     const fn continues_edit(&self) -> bool {
-        matches!(self, Self::Control(control) if control.continues_edit())
+        match self {
+            Self::Control(control) => control.continues_edit(),
+            // The rows of the menu described what the project held before.
+            Self::Menu(_) => true,
+            _ => false,
+        }
     }
 
     /// Returns whether a shortcut changes the sound, which dialogs and value entry suppress.

@@ -25,6 +25,7 @@ use plugin_shared_ui::particles::ParticleAppearance;
 use plugin_shared_ui::theme;
 
 use self::card_layout::ScopeCardLayout;
+pub use self::card_layout::quadrant_at;
 use self::feed::{FeedSettings, ScopeFeed};
 use self::options::{ScopeChange, display_choice};
 use super::EditorState;
@@ -36,7 +37,7 @@ pub struct Scope {
     /// Analysis and picture, which exist only while the scope is open.
     pub feed: Option<Rc<RefCell<ScopeFeed>>>,
     /// Quadrant that the title row, the keys, and the menus act on in the grid. A project never remembers it.
-    selected_quadrant: usize,
+    pub selected_quadrant: usize,
 }
 
 /// Commands of the scope.
@@ -118,9 +119,7 @@ impl EditorState {
         };
         let button = ScopeCardLayout::new(card).display;
         let displays = display_choice(&self.preferences().scope, self.scope.selected_quadrant);
-        self.show_menu(
-            MenuItem::options(displays),
-            Point::new(button.x, button.y + button.height),
-        );
+        let anchor = Point::new(button.x, button.y + button.height);
+        self.show_menu(anchor, |_| MenuItem::options(displays));
     }
 }

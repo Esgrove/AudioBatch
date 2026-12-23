@@ -5,7 +5,7 @@ use iced::keyboard::{Key, Modifiers};
 use iced::{Event, Subscription, event, keyboard, mouse, touch, window};
 use iced_baseview as iced;
 use plugin_shared_ui::ShortcutState;
-use plugin_shared_ui::menu::menu_uses_key;
+use plugin_shared_ui::menu::{menu_uses_key, opens_menu};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::Message;
@@ -30,10 +30,13 @@ pub fn subscription() -> Subscription<Message> {
 /// It reads the same table as the subscription,
 /// with Tab for the focus and Escape while a dialog can close.
 /// Keys that a focused control uses, such as digits in a value entry, stay in the editor without a claim.
-/// An open menu alone takes its keys.
+/// The keys that open a menu do so unless a dialog is open, and an open menu alone takes its keys.
 pub fn claims_key(key: &Key, modifiers: Modifiers, state: ShortcutState) -> bool {
     if state.menu_shown {
         return menu_uses_key(key);
+    }
+    if opens_menu(key, modifiers) {
+        return !state.modal_shown;
     }
     match key {
         Key::Named(Named::Tab) => true,
@@ -147,5 +150,18 @@ mod tests {
             assert!(claims_key(&Key::Named(key), Modifiers::empty(), menu));
         }
         assert!(!claims_key(&character("z"), command(false), menu));
+    }
+
+    /// The keys that open a menu have nothing to open over a dialog.
+    #[test]
+    fn the_menu_keys_open_no_menu_over_a_dialog() {
+        let free = ShortcutState::default();
+        let modal = ShortcutState {
+            modal_shown: true,
+            ..free
+        };
+        let key = Key::Named(Named::F10);
+        assert!(claims_key(&key, Modifiers::SHIFT, free) && !claims_key(&key, Modifiers::empty(), free));
+        assert!(!claims_key(&key, Modifiers::SHIFT, modal));
     }
 }

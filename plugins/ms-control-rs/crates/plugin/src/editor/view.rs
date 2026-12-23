@@ -9,13 +9,14 @@ use plugin_shared_ui::controls::{
     Chrome, Dimmed, Symbol, at, control, hint, modal_background, preset_panel, processing_toolbar, segments,
     shortcut_modifier,
 };
-use plugin_shared_ui::menu::context_menu;
+use plugin_shared_ui::menu::{MenuArea, context_menu};
 use plugin_shared_ui::sound_editor::ControlMessage;
 use plugin_shared_ui::theme::{self, ColorRole};
 
 use super::choices::listen_choice;
 use super::hints::parameter_hint;
 use super::layout::{HeaderLayout, rectangle};
+use super::menus::{MenuTarget, with_menu};
 use super::settings::{SETTINGS_WIDTH, settings};
 use super::{EditorState, LISTEN_DELTA, Message};
 use crate::params::{
@@ -92,14 +93,12 @@ impl EditorState {
             button.is_on,
             button.accent,
         );
-        at(
-            hint(
-                Dimmed::new(content, !is_effective).surface(button.surface),
-                explanation,
-                tooltip::Position::Bottom,
-            ),
-            bounds,
-        )
+        let content = hint(
+            Dimmed::new(content, !is_effective).surface(button.surface),
+            explanation,
+            tooltip::Position::Bottom,
+        );
+        at(with_menu(MenuTarget::Button(button.id), content), bounds)
     }
 
     /// Builds the product name, the icon buttons, and the listening controls.
@@ -208,6 +207,7 @@ impl EditorState {
     fn with_callouts<'a>(&'a self, content: Element<'a, Message>, header: &HeaderLayout) -> Element<'a, Message> {
         let size = self.size();
         let is_covered = self.sound.modal_shown() || self.menu.is_some();
+        let content = MenuArea::new(content, |opening| Message::OpenMenu(MenuTarget::Editor, opening)).outermost();
         let mut layers = filling_stack().push(modal_background(content, is_covered));
         if self.sound.settings_shown {
             let left = SETTINGS_WIDTH.mul_add(-0.5, header.settings.center_x());

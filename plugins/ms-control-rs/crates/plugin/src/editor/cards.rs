@@ -20,6 +20,7 @@ use super::hints::{CORRELATION_HINT, WIDTH_READOUT_HINT};
 use super::layout::{
     BAND_COLUMN_COUNT, BandsLayout, ContentLayout, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
 };
+use super::menus::{MenuTarget, with_menu};
 use super::view::{SwitchButton, filling_stack};
 use super::{EditorState, Message};
 use crate::params::{
@@ -127,9 +128,9 @@ impl EditorState {
             true,
         ];
         let mut content = filling_stack()
-            .push(panel(layout.card))
+            .push(at(with_menu(MenuTarget::Bands, surface()), layout.card))
             .push(card_title("Bands", layout.title))
-            .push(at(count, layout.count));
+            .push(at(with_menu(MenuTarget::Bands, count), layout.count));
         for ((name, is_effective), bounds) in COLUMN_CAPTIONS.into_iter().zip(columns).zip(layout.captions) {
             content = content.push(caption(name, is_effective, bounds));
         }
@@ -144,7 +145,10 @@ impl EditorState {
             content = content
                 .push(caption(band_name(layout.rows.len(), index), true, row.name))
                 .push(at(
-                    hint(solo, self.explanation(band.solo), tooltip::Position::Bottom),
+                    with_menu(
+                        MenuTarget::Button(band.solo),
+                        hint(solo, self.explanation(band.solo), tooltip::Position::Bottom),
+                    ),
                     row.solo,
                 ))
                 .push(self.slider(band.mid, effects.is_effective(band.mid), row.mid))
@@ -162,9 +166,11 @@ impl EditorState {
         let is_stereo = effects.has_stereo_output();
         let peak = |signal: PeakSignal, is_effective: bool, bounds: Rectangle| {
             let meter = Dimmed::new(self.meters.peak_meter(signal), !is_effective);
-            at(hint(meter, signal.hint(), tooltip::Position::Top), bounds)
+            let meter = hint(meter, signal.hint(), tooltip::Position::Top);
+            at(with_menu(MenuTarget::PeakMeters, meter), bounds)
         };
         let scale: Element<'_, Message> = Element::new(PeakScale::new(self.preferences().meter_range));
+        let scale = with_menu(MenuTarget::PeakMeters, scale);
         let correlation = Dimmed::new(self.meters.correlation_meter(), !is_stereo);
         let width = Dimmed::new(self.meters.width_readout(), !is_stereo);
         filling_stack()
@@ -233,7 +239,10 @@ impl EditorState {
             .push(entry.map(Message::Control))
             .height(bounds.height)
             .align_y(Alignment::Center);
-        at(Dimmed::new(row, !is_effective), bounds)
+        at(
+            with_menu(MenuTarget::Slider(id), Dimmed::new(row, !is_effective)),
+            bounds,
+        )
     }
 
     /// Returns the text of a parameter value.
@@ -254,11 +263,16 @@ impl EditorState {
 
 /// Draws the surface of a card.
 pub fn panel(bounds: Rectangle) -> Element<'static, Message> {
-    let surface = container(Space::new())
+    at(surface(), bounds)
+}
+
+/// Fills an element with the surface of a card.
+fn surface() -> Element<'static, Message> {
+    container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(theme::panel);
-    at(surface, bounds)
+        .style(theme::panel)
+        .into()
 }
 
 /// Shows the title of a card.

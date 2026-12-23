@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use ms_control_dsp::{StripLayout, StripProcessor};
-use plugin_shared_framework::{EditorGeometry, LogicalSize};
+use plugin_shared_framework::{EditorGeometry, HostMenuAction, HostMenuItem, LogicalSize};
 
 use super::*;
 use crate::params::{
@@ -21,6 +21,10 @@ pub struct RecordingHost {
     pub declines: Cell<bool>,
     /// Number of times that the project changed outside the sound.
     pub changes: Cell<usize>,
+    /// Commands of the host's own menu that ran.
+    pub invoked: RefCell<Vec<HostMenuAction>>,
+    /// Number of menus that closed without a command of the host.
+    pub dismissals: Cell<usize>,
     /// Geometry that takes over the accepted sizes, as the host adapters do.
     pub geometry: Option<Arc<EditorGeometry>>,
 }
@@ -46,6 +50,24 @@ impl EditorBinding for RecordingHost {
 
     fn mark_dirty(&self) {
         self.changes.set(self.changes.get() + 1);
+    }
+
+    fn host_menu(&self, id: u32) -> Option<Vec<HostMenuItem>> {
+        Some(vec![HostMenuItem::Action {
+            label: format!("Automate {id}"),
+            enabled: true,
+            checked: false,
+            action: HostMenuAction::new(1, id),
+        }])
+    }
+
+    fn invoke_host_menu(&self, action: HostMenuAction) -> bool {
+        self.invoked.borrow_mut().push(action);
+        true
+    }
+
+    fn dismiss_host_menu(&self) {
+        self.dismissals.set(self.dismissals.get() + 1);
     }
 
     fn request_exact_resize(&self, size: LogicalSize) -> bool {
@@ -89,11 +111,16 @@ impl Fixture {
         let mut preferences = self.state.preferences();
         edit(&mut preferences);
         assert!(self.state.parameters.editor.publish(preferences));
+        self.recall();
+        self.send(Message::Refresh);
+    }
+
+    /// Recalls the default sound without telling the editor.
+    pub fn recall(&self) {
         let sound = SOUND_SCHEMA
             .recalled_sound(SOUND_SCHEMA.version(), SOUND_SCHEMA.defaults(), None)
             .expect("default sound");
         self.state.parameters.recall(sound);
-        self.send(Message::Refresh);
     }
 
     /// Lets the user resize the window to a width.

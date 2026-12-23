@@ -74,6 +74,26 @@ impl OutputMeterFeed {
         self.peaks.borrow_mut().set_range(range);
     }
 
+    /// Restarts the held peaks of both meters from their next peaks.
+    pub fn reset_hold(&self) {
+        let mut peaks = self.peaks.borrow_mut();
+        peaks.reset_hold(PeakSignal::Mid);
+        peaks.reset_hold(PeakSignal::Side);
+    }
+
+    /// Takes new readings as the first meter of a frame does.
+    #[cfg(test)]
+    pub fn advance(&self, now: std::time::Instant) {
+        self.peaks.borrow_mut().advance(now);
+    }
+
+    /// Returns the held peaks of Mid and Side.
+    #[cfg(test)]
+    pub fn held_peaks(&self) -> [Option<f32>; 2] {
+        let peaks = self.peaks.borrow();
+        [PeakSignal::Mid, PeakSignal::Side].map(|signal| peaks.meter(signal).held_peak())
+    }
+
     /// Returns the levels at the two ends of the peak meters.
     #[cfg(test)]
     pub fn range(&self) -> MeterRange {

@@ -7,20 +7,23 @@ use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use iced::Size;
+use iced::{Point, Rectangle, Size};
 use iced_baseview as iced;
 use ms_control_dsp::scope::{ScopeColors, ScopeDisplay};
 use ms_control_dsp::{StripLayout, StripOffsets};
+use plugin_shared_ui::menu::MenuOpening;
 use plugin_shared_ui::snapshot::SnapshotRenderer;
 use plugin_shared_ui::theme_preference::EditorTheme;
 
 use super::Message;
+use super::menus::MenuTarget;
 use super::scope::ScopeMessage;
 use super::scope::options::ScopeChange;
 use super::tests::Fixture;
 use crate::editor_preferences::{ScopeLayout, ScopeRendering};
 use crate::params::{
-    BAND_COUNT_PARAMETER, BYPASS_PARAMETER, DELTA_PARAMETER, PAN_PARAMETER, Parameters, WIDTH_PARAMETER,
+    BAND_COUNT_PARAMETER, BYPASS_PARAMETER, CROSSOVER_PARAMETERS, DELTA_PARAMETER, PAN_PARAMETER, Parameters,
+    WIDTH_PARAMETER,
 };
 
 /// Sample rate of the played signal in hertz.
@@ -132,6 +135,20 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "menu-crossover",
+        prepare: |editor| {
+            let opening = opening(780.0, 312.0);
+            editor.send(Message::OpenMenu(MenuTarget::Slider(CROSSOVER_PARAMETERS[0]), opening));
+        },
+    },
+    Scene {
+        name: "menu-scope",
+        prepare: |editor| {
+            editor.change(ScopeChange::Shown(true));
+            editor.send(Message::OpenMenu(MenuTarget::ScopePlot, opening(900.0, 160.0)));
+        },
+    },
+    Scene {
         name: "scope-displays",
         prepare: |editor| {
             editor.change(ScopeChange::Shown(true));
@@ -179,6 +196,15 @@ impl Signal {
     fn noise(&mut self) -> f32 {
         self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.noise as f32 / u32::MAX as f32 - 0.5
+    }
+}
+
+/// Returns an opening of a menu at a place, as a key makes it.
+fn opening(x: f32, y: f32) -> MenuOpening {
+    MenuOpening {
+        anchor: Point::new(x, y),
+        press: None,
+        bounds: Rectangle::default(),
     }
 }
 

@@ -12,6 +12,7 @@ use plugin_shared_ui::theme::ColorRole;
 
 use super::super::cards::panel;
 use super::super::layout::rectangle;
+use super::super::menus::{MenuTarget, with_menu};
 use super::super::view::{filling_stack, icon_button};
 use super::super::{EditorState, Message};
 use super::ScopeMessage;
@@ -55,7 +56,7 @@ impl EditorState {
         let is_grid = preferences.layout == ScopeLayout::Grid;
         let value = |label, message, explanation: &'static str, bounds: Rectangle| {
             let button = control(label, bounds.width, message, false, ColorRole::Accent);
-            at(hint(button, explanation, tooltip::Position::Bottom), bounds)
+            hint(button, explanation, tooltip::Position::Bottom)
         };
         let grid = Chrome::new(
             Symbol::Grid,
@@ -73,10 +74,13 @@ impl EditorState {
                 "Previous display (Left)",
                 layout.previous,
             ))
-            .push(value(
-                display_name(shown_display(&preferences, quadrant)),
-                Some(Message::Scope(ScopeMessage::ListDisplays)),
-                "Choose the display",
+            .push(at(
+                value(
+                    display_name(shown_display(&preferences, quadrant)),
+                    Some(Message::Scope(ScopeMessage::ListDisplays)),
+                    "Choose the display",
+                    layout.display,
+                ),
                 layout.display,
             ))
             .push(icon_button(
@@ -90,36 +94,52 @@ impl EditorState {
                 hint(grid, choices.layout.hint, tooltip::Position::Bottom),
                 layout.grid,
             ))
-            .push(value(
-                colors_name(preferences.colors),
-                stepped(&choices.colors, false),
-                choices.colors.hint,
+            .push(at(
+                with_menu(
+                    MenuTarget::ScopeColors,
+                    value(
+                        colors_name(preferences.colors),
+                        stepped(&choices.colors, false),
+                        choices.colors.hint,
+                        layout.colors,
+                    ),
+                ),
                 layout.colors,
             ))
-            .push(value(
-                rendering_name(preferences.rendering),
-                stepped(&choices.rendering, false),
-                choices.rendering.hint,
+            .push(at(
+                with_menu(
+                    MenuTarget::ScopeRendering,
+                    value(
+                        rendering_name(preferences.rendering),
+                        stepped(&choices.rendering, false),
+                        choices.rendering.hint,
+                        layout.rendering,
+                    ),
+                ),
                 layout.rendering,
             ))
             .push(at(
-                scope_plot(ScopePlot {
-                    feed: Rc::clone(feed),
-                    panes: panes(&preferences, layout.plot.size()),
-                    range: self.preferences().meter_range,
-                    history_seconds: preferences.history_seconds,
-                    is_solid: preferences.rendering == ScopeRendering::Solid,
-                    has_image,
-                    shows_frame_rate: preferences.show_fps,
-                    selected: is_grid.then_some(quadrant),
-                }),
+                with_menu(
+                    MenuTarget::ScopePlot,
+                    scope_plot(ScopePlot {
+                        feed: Rc::clone(feed),
+                        panes: panes(&preferences, layout.plot.size()),
+                        range: self.preferences().meter_range,
+                        history_seconds: preferences.history_seconds,
+                        is_solid: preferences.rendering == ScopeRendering::Solid,
+                        has_image,
+                        shows_frame_rate: preferences.show_fps,
+                        selected: is_grid.then_some(quadrant),
+                    }),
+                ),
                 layout.plot,
             ));
         let steps = StepMessages {
             left: previous,
             right: next,
         };
-        at(StepArea::new(Dimmed::new(content, !has_image), steps), card)
+        let content = StepArea::new(Dimmed::new(content, !has_image), steps);
+        at(with_menu(MenuTarget::ScopeCard, content), card)
     }
 }
 
