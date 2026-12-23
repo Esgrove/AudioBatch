@@ -479,10 +479,11 @@ These results describe the tested corpus, not identical decoding for every lossy
 
 ## ImageControl Render Measurements
 
-Measured on November 11, 2026, on an Apple M3 Max with a 40-core GPU and 64 GiB memory, running macOS 27.2.1.
+The macOS results were measured on November 11, 2026,
+on an Apple M3 Max with a 40-core GPU and 64 GiB memory, running macOS 27.2.1.
 Visible-editor captures use the built-in 120 Hz display at a backing scale of two.
 These are short Release development observations, not regression thresholds or physical presentation measurements.
-No matched Windows render comparison has been made.
+The [Windows comparison](#direct3d-and-opengl-on-windows) has its own hardware and date.
 
 ### Offscreen Production Renderer
 
@@ -519,6 +520,48 @@ and every production preference update is accepted without a source-generation c
 These tails do not establish an every-frame 120 Hz guarantee.
 Native visibility observations do not prove unobstructed pixels, GPU completion, or physical scanout.
 
+### Direct3D And OpenGL On Windows
+
+Measured on December 24, 2026, on a GeForce RTX 4090 with driver 621.01, running Windows 11.
+Both builds are C++ Release builds of the same sources, which differ only in `PLUGIN_PARTICLE_BACKEND`.
+They use the workloads of the offscreen capture above, in the order OpenGL, Direct3D, Direct3D, OpenGL,
+with four processes per case and backend.
+The times are per frame in microseconds: the mean completed time, and the medians of the GPU and the CPU time.
+
+| Case | OpenGL completed | Direct3D completed | OpenGL GPU | Direct3D GPU | OpenGL CPU | Direct3D CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| 1280×720 particles, 4096 | 180.2 | 176.9 | 159.7 | 151.6 | 117.8 | 9.8 |
+| 1280×720 particles, 16_384 | 394.0 | 387.0 | 369.4 | 347.1 | 155.8 | 31.0 |
+| 1280×720 solid, 4096 | 193.3 | 184.5 | 171.5 | 156.4 | 128.8 | 10.0 |
+| 1280×720 solid, 16_384 | 410.1 | 399.3 | 380.4 | 353.0 | 164.8 | 31.0 |
+| 2560×1440 particles, 4096 | 354.1 | 349.0 | 333.1 | 321.8 | 117.9 | 9.8 |
+| 2560×1440 particles, 16_384 | 624.8 | 647.6 | 590.8 | 604.5 | 155.2 | 31.0 |
+| 2560×1440 solid, 4096 | 383.2 | 377.6 | 361.7 | 346.8 | 127.0 | 10.0 |
+| 2560×1440 solid, 16_384 | 653.8 | 670.8 | 620.8 | 629.0 | 160.9 | 31.2 |
+
+The GPU limits both, so the completed times are close.
+Direct3D takes 1 to 5% less in six cases, and 3 to 4% more in the two with 16_384 particles at 2560×1440.
+It takes 5 to 13 times less CPU time to submit a frame.
+Up to 11 of the 240 OpenGL timer results of a run were not ready when its frames were,
+so the reports leave out its per-frame series, and the medians come from the samples that arrived.
+
+`compare_pictures.py` found the pictures of both backends equal within two of 255 steps in all
+but 0.01% of the pixels, for 0, 300, and 4096 particles in both modes at scales one and two.
+
+The visible editor was captured once per backend and size on a 3840 pixels wide display at 144 Hz.
+
+| Size | Backend | Frames/s | Editor refresh gap p50, p99 | Frame gap p95, p99 |
+|---|---|---:|---:|---:|
+| 1000×764 | OpenGL | 141.5 | 4.92, 6.88 ms | 11.88, 12.70 ms |
+| 1000×764 | Direct3D | 143.6 | 6.96, 7.17 ms | 7.04, 13.78 ms |
+| 1728×1000 | OpenGL | 141.7 | 5.64, 7.02 ms | 12.74, 12.87 ms |
+| 1728×1000 | Direct3D | 143.7 | 6.96, 7.18 ms | 7.00, 7.18 ms |
+
+With Direct3D the editor refreshes once per display refresh.
+With OpenGL its refreshes come more often than the display's and unevenly.
+Frame gaps are when a refresh first saw a new frame, not when the display showed it.
+The longest OpenGL gap was 104 ms at both sizes, and the longest one of Direct3D 14 ms.
+
 ### Render Reproduction
 
 Benchmarks run locally only. Finish all builds before timing,
@@ -548,6 +591,9 @@ uv run --script cpp/image-control/benchmarks/render_compare.py \
   --compare "$evidence/render-baseline" --compare "$evidence/render-new" \
   --artifacts "$evidence/render-comparison-new"
 ```
+
+On Windows, configure one build directory with `-DPLUGIN_PARTICLE_BACKEND=opengl` and one with `direct3d`,
+from a Visual Studio developer prompt, and capture each `ImageControlRenderBenchmark.exe` with `--cpp`.
 
 Pass only `--cpp` or only `--rust` to capture one implementation.
 The visible-editor host also accepts the C++ build-tree bundle through `--bundle`.
