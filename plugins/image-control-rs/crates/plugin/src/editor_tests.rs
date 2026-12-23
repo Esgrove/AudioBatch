@@ -79,7 +79,7 @@ impl EditorBinding for RejectingBinding {
     fn set_value(&self, id: u32, value: f64) {
         self.recorded.set_value(id, value);
     }
-    fn publish_value(&self, _parameters: &Parameters, id: u32, value: f64) -> bool {
+    fn publish_value(&self, _parameters: &plugin_shared_framework::ParameterStore, id: u32, value: f64) -> bool {
         self.attempts.borrow_mut().push((id, value));
         false
     }
@@ -1025,7 +1025,7 @@ fn maximize_does_not_overwrite_reentrant_restore_or_continue_after_close() {
 fn maximize_follows_project_recall_and_missing_property_defaults() {
     let (mut state, _) = editor();
     let document = serde_json::json!({
-        "version": crate::state::STATE_VERSION,
+        "version": crate::params::SOUND_SCHEMA.version(),
         "parameters": {},
         "layout": { "maximize_spectrogram": true }
     });
@@ -1034,7 +1034,7 @@ fn maximize_follows_project_recall_and_missing_property_defaults() {
     let _ = state.update(Message::Refresh);
     assert!(state.maximize_spectrogram);
     let bytes = serde_json::to_vec(&serde_json::json!({
-        "version": crate::state::STATE_VERSION,
+        "version": crate::params::SOUND_SCHEMA.version(),
         "parameters": {},
         "layout": { "compact_bands": true }
     }))

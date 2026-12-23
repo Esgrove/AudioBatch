@@ -4788,7 +4788,6 @@ dependencies = [
  "clack-plugin",
  "criterion",
  "crossbeam-queue",
- "dirs 7.0.0",
  "fragile",
  "iced_baseview",
  "iced_program",
@@ -4800,6 +4799,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "plugin-host-core",
+ "plugin-shared-framework",
  "proptest",
  "raw-window-handle",
  "serde",
@@ -6925,6 +6925,18 @@ dependencies = [
  "realfft",
  "rtrb",
  "rustfft",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "plugin-shared-framework"
+version = "0.0.0"
+dependencies = [
+ "dirs 7.0.0",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

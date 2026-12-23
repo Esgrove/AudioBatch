@@ -185,9 +185,7 @@ impl EditorState {
                     format!(
                         "{}{}",
                         origin.name,
-                        if origin.effective.unwrap_or(origin.baseline)
-                            == crate::editing::SoundSnapshot::capture(&self.parameters.snapshot())
-                        {
+                        if origin.effective.unwrap_or(origin.baseline) == self.parameters.sound() {
                             ""
                         } else {
                             " *"
@@ -237,7 +235,7 @@ impl EditorState {
                 self.parameters.with_editing(|editing, snapshot| {
                     editing.begin();
                     editing.select_preset(
-                        crate::editing::PresetOrigin {
+                        plugin_shared_framework::PresetOrigin {
                             id: preset.id.clone(),
                             name: preset.name.clone(),
                             baseline: preset.sound,
@@ -366,7 +364,7 @@ impl EditorState {
             let targets = command
                 .changes
                 .into_iter()
-                .map(|(id, before, after)| (id, if undo { before } else { after }))
+                .map(|change| (change.id, change.target(undo)))
                 .collect::<Vec<_>>();
             let success = self.recall_values(&targets, generation, false);
             if generation == self.parameters.restore_generation() {
@@ -393,11 +391,16 @@ impl EditorState {
             editing.begin();
             editing.switch(slot, snapshot)
         });
-        let success =
-            target.is_none_or(|sound| self.recall_values(&sound.parameters().collect::<Vec<_>>(), generation, true));
+        let success = target.is_none_or(|sound| {
+            self.recall_values(
+                &crate::params::SOUND_SCHEMA.sound_parameters(&sound).collect::<Vec<_>>(),
+                generation,
+                true,
+            )
+        });
         if success && target.is_some() && generation == self.parameters.restore_generation() {
             self.parameters.with_editing(|editing, snapshot| {
-                let current = crate::editing::SoundSnapshot::capture(snapshot);
+                let current = crate::params::SOUND_SCHEMA.sound(snapshot);
                 let comparison = editing.comparison(snapshot);
                 if let Some(origin) = comparison.origins.get(comparison.active).and_then(Option::as_ref)
                     && target == Some(origin.effective.unwrap_or(origin.baseline))
@@ -406,7 +409,7 @@ impl EditorState {
                 }
             });
         }
-        self.parameters.with_editing(crate::editing::EditingState::end);
+        self.parameters.with_editing(plugin_shared_framework::EditingState::end);
         if target.is_some() && self.binding.is_open() && generation == self.parameters.restore_generation() {
             self.binding.mark_dirty();
         }
@@ -477,7 +480,7 @@ impl EditorState {
                 generation,
                 slot: comparison.active,
                 local_revision,
-                sound: crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()),
+                sound: self.parameters.sound(),
                 identity,
             },
         );
@@ -500,14 +503,14 @@ impl EditorState {
     }
 
     /// Applies an independently reread accepted library revision through normal sound transactions.
-    fn recall_preset(&mut self, preset: crate::user_presets::UserPreset) {
+    fn recall_preset(&mut self, preset: plugin_shared_framework::UserPreset) {
         let Some(generation) = self.prepare_command() else {
             return;
         };
         self.parameters.with_editing(|editing, snapshot| {
             editing.begin();
             editing.select_preset(
-                crate::editing::PresetOrigin {
+                plugin_shared_framework::PresetOrigin {
                     id: preset.id.clone(),
                     name: preset.name.clone(),
                     baseline: preset.sound,
@@ -516,13 +519,19 @@ impl EditorState {
                 snapshot,
             );
         });
-        let success = self.recall_values(&preset.sound.parameters().collect::<Vec<_>>(), generation, true);
+        let success = self.recall_values(
+            &crate::params::SOUND_SCHEMA
+                .sound_parameters(&preset.sound)
+                .collect::<Vec<_>>(),
+            generation,
+            true,
+        );
         if success && generation == self.parameters.restore_generation() {
             self.parameters.with_editing(|editing, snapshot| {
-                editing.set_effective_origin(crate::editing::SoundSnapshot::capture(snapshot));
+                editing.set_effective_origin(crate::params::SOUND_SCHEMA.sound(snapshot));
             });
         }
-        self.parameters.with_editing(crate::editing::EditingState::end);
+        self.parameters.with_editing(plugin_shared_framework::EditingState::end);
         if generation == self.parameters.restore_generation() && self.binding.is_open() {
             let active = self
                 .parameters

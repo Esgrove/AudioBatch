@@ -10,16 +10,20 @@ Older RS project-state and normalized-automation compatibility are not requireme
 ## Workspace and boundaries
 
 The [repository-root Cargo workspace](../../Cargo.toml) and lockfile own the toolchain metadata and shared dependencies.
-There is one Rust plugin implementation, divided into three packages of its own and one that the Rust plugins share:
+There is one Rust plugin implementation, divided into three packages of its own and two that the Rust plugins share:
 
 - [`plugin-shared-dsp`](../shared-rs/crates/dsp/src/lib.rs) owns the linear-phase crossover bank and its design worker,
   control ramps, stereo moments, spatial analysis, the sample queue, and the denormal guard.
   It knows no plugin parameters, state, or framework.
+- [`plugin-shared-framework`](../shared-rs/crates/framework/src/lib.rs) owns parameter conversions and storage,
+  saved sounds, A/B and local history, the preset library, and the editor's automation seam.
+  It reads the plugin from a static [`SoundSchema`](../shared-rs/crates/framework/src/schema.rs)
+  and depends on no plugin format or GUI framework.
 - [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager, its controls and monitoring,
   particle projection, and the analysis worker.
   It depends on neither VST3 nor a graphics or GUI framework.
 - [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the narrow VST3 and Clack CLAP adapters,
-  shared instance ownership, sound-parameter registry, state codec,
+  shared instance ownership, the parameter table with its sound schema, the state document,
   native editor attachment, Iced controls, and wgpu passes.
 - [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP and orchestrates the macOS AU CMake build.
   Packaging does not load the plugin or install it.
@@ -40,7 +44,8 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 logical geometry, and exclusively admitted DSP used by each host adapter.
 Stopped preparation installs saved targets and allocates processing state before callbacks begin.
 [`host/component.rs`](crates/plugin/src/host/component.rs) implements the VST3 interfaces on one COM object.
-The 34 sound-parameter IDs, conversions, defaults, and metadata live in [`params.rs`](crates/plugin/src/params.rs).
+The 34 sound-parameter IDs, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
+and the conversions of their kinds in [`parameter.rs`](../shared-rs/crates/framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
 Gain steps are 0.01 dB, Width steps are 0.01, and Recover/Pan steps are one percentage point.
@@ -400,13 +405,14 @@ Rejected resize requests do not change it.
 Restoring state affects subsequent views without synchronously resizing an open editor.
 Unrelated new instances retain the fixed default size.
 Live analyzer history, particles, GPU energy, correlation history, and Undo/Redo history are not serialized.
-[`editing.rs`](crates/plugin/src/editing.rs) owns bounded chronological local history
+[`editing.rs`](../shared-rs/crates/framework/src/editing.rs) owns bounded chronological local history
 and persistent A/B metadata behind a short non-audio mutex.
 Host automation never enters history or takes that mutex.
 The compound editing transaction mutex, worker join/condition-variable synchronization,
 completed-batch handoff, and preset file locks remain justified off-audio ownership boundaries.
 This is not a blanket replacement of mutexes with atomics.
-Sound snapshots contain 25 controls, including Mono but excluding Solo, Delta, and Bypass audition settings.
+Sound snapshots contain 28 controls, including Mono but excluding Solo, Delta, and Bypass audition settings.
+The schema lists how many each version had, and an older sound gains the defaults of the later controls.
 A/B selection, copy, and preset recall are local history commands,
 and active-slot capture samples authoritative atomics.
 Each preset origin stores identity, name, and the recalled sound baseline, not a filesystem path or accepted revision.
@@ -415,7 +421,8 @@ Pending numeric drafts and gesture participants are cancelled, with generation c
 A continuing UI operation cannot overwrite a newer recall, including a restore invoked by `beginEdit` or `performEdit`.
 The independent state format does not imply C++ project migration.
 
-[`user_presets.rs`](crates/plugin/src/user_presets.rs) owns the independent, bounded RS JSON preset codec and library.
+[`presets.rs`](../shared-rs/crates/framework/src/presets.rs) owns the independent,
+bounded RS JSON preset codec and library.
 Preset schema 2 stores the current logarithmic parameter mapping with the full-band controls,
 and schema-1 presets load with a neutral full band.
 Prototype presets and host state are outside this baseline and are not migrated,

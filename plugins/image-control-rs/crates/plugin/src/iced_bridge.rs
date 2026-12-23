@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::params::{EditorBinding, Parameters};
+use plugin_shared_framework::ParameterStore;
 
 /// Main-thread polling cadence for host atomics and completed analysis, not a second timer thread.
 const DISPLAY_INTERVAL: Duration = Duration::from_millis(16);
@@ -339,7 +340,7 @@ impl EditorBinding for LogicalBinding {
         self.native.set_value(id, normalized);
     }
 
-    fn publish_value(&self, parameters: &Parameters, id: u32, normalized: f64) -> bool {
+    fn publish_value(&self, parameters: &ParameterStore, id: u32, normalized: f64) -> bool {
         self.native.publish_value(parameters, id, normalized)
     }
 

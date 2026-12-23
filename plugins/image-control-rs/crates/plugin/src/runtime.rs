@@ -8,7 +8,7 @@ use image_control_dsp::{Imager, SharedState};
 
 use crate::editor_geometry::EditorGeometry;
 use crate::host::audio::AudioState;
-use crate::params::{ParameterOffsets, Parameters};
+use crate::params::{ParameterOffsets, Parameters, control_offsets};
 
 /// Host-visible sample counts from one successful stopped preparation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,7 +138,7 @@ impl Instance {
             let processed = catch_unwind(AssertUnwindSafe(|| {
                 self.audio.try_with(|imager| {
                     self.parameters.publish(&self.shared);
-                    imager.begin_block_at(&offsets.control_offsets());
+                    imager.begin_block_at(&control_offsets(offsets));
                     #[cfg(test)]
                     self.panic_if_injected();
                     for index in 0..frames {

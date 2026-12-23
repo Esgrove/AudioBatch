@@ -6,9 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Action, Completion, Outcome, PresetEditor, Request};
-use crate::editing::SoundSnapshot;
 use crate::editor::{EditorState, Message};
-use crate::params::{EditorBinding, EditorShutdown, GAIN_PARAMETER, Parameters, Snapshot};
+use crate::params::{EditorBinding, EditorShutdown, GAIN_PARAMETER, Parameters, SOUND_SCHEMA, Snapshot};
 
 /// Simulates reentrant host close and restore callbacks while tracking preset worker ownership and writes.
 #[derive(Default)]
@@ -81,7 +80,7 @@ fn request() -> Request {
         generation: 0,
         slot: 0,
         local_revision: 0,
-        sound: SoundSnapshot::capture(&Snapshot::default()),
+        sound: SOUND_SCHEMA.sound(&Snapshot::default().values()),
         identity: None,
     }
 }
@@ -180,7 +179,7 @@ fn restore_during_gesture_end_cancels_following_sound_and_file_commands() {
         state.parameters.with_editing(|editing, snapshot| {
             let comparison = editing.comparison(snapshot);
             assert_eq!(comparison.active, 0);
-            assert_eq!(comparison.slots, [SoundSnapshot::capture(&restored); 2]);
+            assert_eq!(comparison.slots, [SOUND_SCHEMA.sound(&restored.values()); 2]);
             assert!(!editing.can_undo());
         });
         assert!(!state.presets.busy());
@@ -234,9 +233,12 @@ fn restore_during_numeric_commit_cancels_following_comparison_command() {
 #[test]
 fn saved_completion_dirty_close_cannot_spawn_followup_refresh() {
     let directory = tempfile::tempdir().expect("isolated library");
-    let library = crate::user_presets::PresetLibrary::new(directory.path().canonicalize().expect("physical library"));
+    let library = plugin_shared_framework::PresetLibrary::new(
+        &SOUND_SCHEMA,
+        directory.path().canonicalize().expect("physical library"),
+    );
     let (mut state, binding) = editor();
-    let sound = SoundSnapshot::capture(&state.parameters.snapshot());
+    let sound = state.parameters.sound();
     let preset = library.create("Saved sound", sound).expect("isolated preset");
     let (sender, receiver) = std::sync::mpsc::channel();
     state.presets.receiver = Some(receiver);
@@ -291,14 +293,20 @@ fn complete(state: &mut EditorState, result: Result<Outcome, String>) {
 }
 
 /// Creates a preset with the given output gain in a temporary library.
-fn preset_with_gain(directory: &tempfile::TempDir, gain: f64) -> crate::user_presets::UserPreset {
-    let sound = SoundSnapshot::capture(&Snapshot {
-        gain,
-        ..Snapshot::default()
-    });
-    crate::user_presets::PresetLibrary::new(directory.path().canonicalize().expect("physical library"))
-        .create("Library sound", sound)
-        .expect("isolated preset")
+fn preset_with_gain(directory: &tempfile::TempDir, gain: f64) -> plugin_shared_framework::UserPreset {
+    let sound = SOUND_SCHEMA.sound(
+        &Snapshot {
+            gain,
+            ..Snapshot::default()
+        }
+        .values(),
+    );
+    plugin_shared_framework::PresetLibrary::new(
+        &SOUND_SCHEMA,
+        directory.path().canonicalize().expect("physical library"),
+    )
+    .create("Library sound", sound)
+    .expect("isolated preset")
 }
 
 #[test]

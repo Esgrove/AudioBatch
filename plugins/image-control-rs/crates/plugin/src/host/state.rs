@@ -94,7 +94,9 @@ mod tests {
 
     use super::{EditorGeometry, Parameters, restore_bytes, save_bytes};
     use crate::editor_geometry::LogicalSize;
-    use crate::state::STATE_VERSION;
+
+    /// Version that the documents of these tests are written with.
+    const STATE_VERSION: u32 = 2;
 
     #[test]
     fn current_state_roundtrips_preferences_and_fractional_logical_geometry() {

@@ -1,4 +1,4 @@
-//! Versioned `ImageControl` RS sound presets with optimistic, exact-byte conflict checks.
+//! Versioned sound presets of one plugin with optimistic, exact-byte conflict checks.
 //!
 //! These synchronous operations allocate and access files. Call them only from a caller-owned non-audio worker,
 //! never from a host state callback. The lock coordinates cooperating instances and processes without waiting.
@@ -17,19 +17,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::BUNDLE_ID;
-use crate::editing::{SoundSnapshot, valid_identity, valid_name};
+use crate::schema::SoundSchema;
+use crate::sound::{SoundSnapshot, valid_identity, valid_name};
 
-/// Current sound-preset schema with the full-band controls, independent of the host-state envelope.
-const PRESET_VERSION: u32 = 2;
-/// First sound-preset schema, from before the full-band controls, loaded with them at their neutral defaults.
-const LEGACY_PRESET_VERSION: u32 = 1;
 /// Limit both allocation and reads, including files that grow after their metadata is inspected.
 const MAXIMUM_PRESET_BYTES: usize = 64 * 1024;
-/// This file must remain in place so every instance locks the same filesystem object.
-const LOCK_FILENAME: &str = ".imagecontrol-rs.lock";
-/// Temporary files are never considered library entries.
-const TEMPORARY_PREFIX: &str = ".imagecontrol-rs-preset-";
 /// Adds process-local uniqueness without claiming cryptographic identity generation.
 static IDENTITY_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -50,9 +42,11 @@ pub struct UserPreset {
     path: PathBuf,
 }
 
-/// An injected library location, retained without inspecting or creating anything at construction.
+/// An injected library location of one plugin, retained without inspecting or creating anything at construction.
 #[derive(Clone, Debug)]
 pub struct PresetLibrary {
+    /// Description of the plugin whose sounds the library holds.
+    schema: &'static SoundSchema,
     /// Absolute directory used only by explicit filesystem operations.
     directory: PathBuf,
 }
@@ -71,7 +65,7 @@ struct PresetLock {
 struct PresetDocument {
     /// Independent, explicit preset-format version.
     version: u32,
-    /// Keeps unrelated `ImageControl` implementations and arbitrary JSON out of this format.
+    /// Keeps the presets of other plugins and arbitrary JSON out of this format.
     plugin: String,
     /// Stable library identity, not a filename supplied by an imported document.
     id: String,
@@ -79,14 +73,17 @@ struct PresetDocument {
     name: String,
     /// Mutation identity used alongside the exact original bytes.
     revision: String,
-    /// Complete normalized sound values in the stable sound-schema order.
+    /// Normalized sound values in the stable order of the schema, as many as the version has.
     sound: SoundSnapshot,
 }
 
 impl PresetLibrary {
     /// Retains an injected directory without creating it or reading normal application storage.
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { directory: path.into() }
+    pub fn new(schema: &'static SoundSchema, path: impl Into<PathBuf>) -> Self {
+        Self {
+            schema,
+            directory: path.into(),
+        }
     }
 
     /// Returns validated presets sorted by case-insensitive name. An absent library remains absent.
@@ -111,10 +108,10 @@ impl PresetLibrary {
     /// Returns an error for an invalid or reserved name, invalid sound values, an unusable library directory,
     /// a busy lock, an unreadable library, a duplicate name, or a failed write.
     pub fn create(&self, name: &str, sound: SoundSnapshot) -> io::Result<UserPreset> {
-        validate_content(name, sound)?;
+        validate_content(self.schema, name, &sound)?;
         check_directory(&self.directory, true)?;
         let _lock = self.lock()?;
-        self.create_locked(name, sound)
+        self.create_locked(name, &sound)
     }
 
     /// Atomically replaces only the exact accepted revision, preserving its stable identity and filename.
@@ -125,21 +122,23 @@ impl PresetLibrary {
     /// Returns an error for an invalid or reserved name, invalid sound values, a missing library, a busy lock,
     /// a selection that is foreign or changed on disk, a duplicate name, or a failed write.
     pub fn update(&self, selection: &UserPreset, name: &str, sound: SoundSnapshot) -> io::Result<UserPreset> {
-        validate_content(name, sound)?;
+        validate_content(self.schema, name, &sound)?;
         self.require_directory()?;
         let _lock = self.lock()?;
         self.accepted(selection)?;
         ensure_unique_name(&self.scan()?, name, Some(&selection.id))?;
         let document = PresetDocument {
-            version: PRESET_VERSION,
-            plugin: BUNDLE_ID.to_owned(),
+            version: self.schema.version(),
+            plugin: self.schema.bundle_id.to_owned(),
             id: selection.id.clone(),
             name: name.to_owned(),
             revision: fresh_identity(),
             sound,
         };
         let bytes = encode(&document)?;
-        atomic_write(&selection.path, &bytes, true, || self.accepted(selection).map(|_| ()))?;
+        atomic_write(self.schema, &selection.path, &bytes, true, || {
+            self.accepted(selection).map(|_| ())
+        })?;
         Ok(document.into_selection(selection.path.clone(), bytes))
     }
 
@@ -177,7 +176,7 @@ impl PresetLibrary {
     /// Returns an error when the source is not a readable regular file of a valid preset,
     /// and for every failure of creating the local preset.
     pub fn import(&self, path: impl AsRef<Path>) -> io::Result<UserPreset> {
-        let imported = read_preset(path.as_ref())?;
+        let imported = read_preset(self.schema, path.as_ref())?;
         self.create(&imported.name, imported.sound)
     }
 
@@ -192,19 +191,19 @@ impl PresetLibrary {
         self.require_directory()?;
         let _lock = self.lock()?;
         let saved = self.accepted(selection)?;
-        atomic_write(path.as_ref(), &saved.fingerprint, false, || {
+        atomic_write(self.schema, path.as_ref(), &saved.fingerprint, false, || {
             self.accepted(selection).map(|_| ())
         })
     }
 
-    /// Chooses storage shared by Rust plugin formats, separate from the C++ `ImageControl` library.
+    /// Chooses the storage that every format of the plugin shares, separate from the library of its C++ version.
     ///
     /// # Errors
     ///
     /// Returns a not-found error when the user application-data directory is unavailable.
-    pub fn default_path() -> io::Result<PathBuf> {
+    pub fn default_path(schema: &SoundSchema) -> io::Result<PathBuf> {
         dirs::data_dir()
-            .map(|directory| directory.join("esgrove").join("ImageControl RS").join("Presets"))
+            .map(|directory| directory.join("esgrove").join(schema.presets.folder).join("Presets"))
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
@@ -229,7 +228,7 @@ impl PresetLibrary {
     /// The returned guard explicitly unlocks before closing. The persistent lock file is never removed.
     fn lock(&self) -> io::Result<PresetLock> {
         self.require_directory()?;
-        let path = self.directory.join(LOCK_FILENAME);
+        let path = self.directory.join(self.schema.presets.lock_filename);
         check_regular_file_if_present(&path)?;
         let file = safe_options()
             .read(true)
@@ -264,7 +263,7 @@ impl PresetLibrary {
             {
                 continue;
             }
-            let preset = read_preset(&path)?;
+            let preset = read_preset(self.schema, &path)?;
             if path.file_name() != Some(std::ffi::OsStr::new(&format!("{}.json", preset.id))) {
                 return Err(invalid_data("A preset filename does not match its stable identity"));
             }
@@ -280,20 +279,20 @@ impl PresetLibrary {
     }
 
     /// Creates an entry while holding the lock, including case-insensitive filename collision checks.
-    fn create_locked(&self, name: &str, sound: SoundSnapshot) -> io::Result<UserPreset> {
+    fn create_locked(&self, name: &str, sound: &SoundSnapshot) -> io::Result<UserPreset> {
         let presets = self.scan()?;
         ensure_unique_name(&presets, name, None)?;
         let document = PresetDocument {
-            version: PRESET_VERSION,
-            plugin: BUNDLE_ID.to_owned(),
+            version: self.schema.version(),
+            plugin: self.schema.bundle_id.to_owned(),
             id: fresh_identity(),
             name: name.to_owned(),
             revision: fresh_identity(),
-            sound,
+            sound: *sound,
         };
         let path = self.directory.join(format!("{}.json", document.id));
         let bytes = encode(&document)?;
-        atomic_write(&path, &bytes, false, || check_filename_available(&path))?;
+        atomic_write(self.schema, &path, &bytes, false, || check_filename_available(&path))?;
         Ok(document.into_selection(path, bytes))
     }
 
@@ -305,11 +304,11 @@ impl PresetLibrary {
         {
             return Err(invalid_input("The selected preset does not belong to this library"));
         }
-        let current = read_preset(&selection.path)?;
+        let current = read_preset(self.schema, &selection.path)?;
         if current.id != selection.id
             || current.name != selection.name
             || current.revision != selection.revision
-            || current.sound.values.map(f64::to_bits) != selection.sound.values.map(f64::to_bits)
+            || !current.sound.values.has_same_bits(&selection.sound.values)
             || current.fingerprint != selection.fingerprint
         {
             return Err(io::Error::other(
@@ -343,14 +342,14 @@ impl PresetDocument {
 }
 
 /// Validates every persisted value before creating a directory or temporary output.
-fn validate_content(name: &str, sound: SoundSnapshot) -> io::Result<()> {
+fn validate_content(schema: &SoundSchema, name: &str, sound: &SoundSnapshot) -> io::Result<()> {
     if !valid_name(name)
-        || name.eq_ignore_ascii_case(LOCK_FILENAME)
-        || name.to_ascii_lowercase().starts_with(TEMPORARY_PREFIX)
+        || name.eq_ignore_ascii_case(schema.presets.lock_filename)
+        || name.to_ascii_lowercase().starts_with(schema.presets.temporary_prefix)
     {
         return Err(invalid_input("The preset name is invalid or reserved"));
     }
-    if !sound.is_valid() {
+    if schema.sound_lengths.last() != Some(&sound.values.len()) || !sound.values.is_valid() {
         return Err(invalid_input("The preset sound contains invalid normalized values"));
     }
     Ok(())
@@ -396,7 +395,7 @@ fn encode(document: &PresetDocument) -> io::Result<Vec<u8>> {
 }
 
 /// Opens and reads at most the format limit plus one byte, rejecting links, directories, and oversized files.
-fn read_preset(path: &Path) -> io::Result<UserPreset> {
+fn read_preset(schema: &SoundSchema, path: &Path) -> io::Result<UserPreset> {
     let parent = path
         .parent()
         .ok_or_else(|| invalid_input("The preset path has no parent directory"))?;
@@ -422,18 +421,14 @@ fn read_preset(path: &Path) -> io::Result<UserPreset> {
     if bytes.is_empty() || bytes.len() > MAXIMUM_PRESET_BYTES {
         return Err(invalid_data("The preset is empty or exceeds the 64 KiB size limit"));
     }
-    let document: PresetDocument = serde_json::from_slice(&bytes).map_err(invalid_data)?;
-    let legacy = document.version == LEGACY_PRESET_VERSION;
-    if (document.version != PRESET_VERSION && !legacy)
-        // A version-1 preset predates the full-band controls, so it can only describe them as neutral.
-        || (legacy && !document.sound.has_neutral_full_band())
-        || document.plugin != BUNDLE_ID
-        || !valid_identity(&document.id)
-        || !valid_identity(&document.revision)
-    {
-        return Err(invalid_data("The preset format, version, or identity is invalid"));
+    let mut document: PresetDocument = serde_json::from_slice(&bytes).map_err(invalid_data)?;
+    if document.plugin != schema.bundle_id || !valid_identity(&document.id) || !valid_identity(&document.revision) {
+        return Err(invalid_data("The preset format or identity is invalid"));
     }
-    validate_content(&document.name, document.sound).map_err(invalid_data)?;
+    document.sound = schema
+        .complete_sound(document.sound, document.version)
+        .map_err(|_| invalid_data("The preset version or its sound is invalid"))?;
+    validate_content(schema, &document.name, &document.sound).map_err(invalid_data)?;
     Ok(document.into_selection(path.to_path_buf(), bytes))
 }
 
@@ -525,6 +520,7 @@ fn check_filename_available(path: &Path) -> io::Result<()> {
 /// Stages a fully flushed regular file in the destination directory and commits with atomic persistence.
 /// The final callback rechecks an accepted revision immediately before replacement. New outputs never overwrite.
 fn atomic_write(
+    schema: &SoundSchema,
     path: &Path,
     bytes: &[u8],
     replace: bool,
@@ -555,7 +551,9 @@ fn atomic_write(
     if !replace {
         check_filename_available(path)?;
     }
-    let mut temporary = tempfile::Builder::new().prefix(TEMPORARY_PREFIX).tempfile_in(parent)?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(schema.presets.temporary_prefix)
+        .tempfile_in(parent)?;
     temporary.write_all(bytes)?;
     temporary.flush()?;
     temporary.as_file().sync_all()?;
@@ -618,6 +616,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+    use crate::test_schema::{CURRENT_LENGTH, FIRST_LENGTH, SCHEMA};
 
     /// Uses a canonical temporary root so system temporary-directory aliases are not library symlink components.
     fn isolated() -> (tempfile::TempDir, PresetLibrary) {
@@ -627,19 +626,31 @@ mod tests {
             .canonicalize()
             .expect("canonical temporary root")
             .join("Presets");
-        (temporary, PresetLibrary::new(path))
+        (temporary, PresetLibrary::new(&SCHEMA, path))
     }
 
     /// Gives every sound value a finite independent off-grid value to catch codec rounding or omissions.
     fn sound() -> SoundSnapshot {
         SoundSnapshot {
-            values: std::array::from_fn(|index| (index as f64 + 0.123_456_789) / 29.0),
+            values: (0..CURRENT_LENGTH)
+                .map(|index| (index as f64 + 0.123_456_789) / 7.0)
+                .collect(),
+        }
+    }
+
+    /// Gives every sound value the same number.
+    fn uniform(value: f64) -> SoundSnapshot {
+        SoundSnapshot {
+            values: std::iter::repeat_n(value, CURRENT_LENGTH).collect(),
         }
     }
 
     /// Tests exact floating-point representation, including signed zero, rather than approximate equality.
-    fn assert_sound_bits(left: SoundSnapshot, right: SoundSnapshot) {
-        assert_eq!(left.values.map(f64::to_bits), right.values.map(f64::to_bits));
+    fn assert_sound_bits(left: &SoundSnapshot, right: &SoundSnapshot) {
+        assert!(
+            left.values.has_same_bits(&right.values),
+            "{left:?} differs from {right:?}"
+        );
     }
 
     #[test]
@@ -649,7 +660,7 @@ mod tests {
         assert!(library.list().expect("absent listing").is_empty());
         assert!(library.reconnect(&fresh_identity()).expect("absent identity").is_none());
         assert!(!library.directory.exists());
-        assert!(PresetLibrary::new("relative").list().is_err());
+        assert!(PresetLibrary::new(&SCHEMA, "relative").list().is_err());
     }
 
     #[test]
@@ -660,31 +671,29 @@ mod tests {
         assert!(valid_identity(&first.id));
         assert!(valid_identity(&first.revision));
         assert_ne!(first.id, first.revision);
-        assert_sound_bits(first.sound, first_sound);
+        assert_sound_bits(&first.sound, &first_sound);
         let document: serde_json::Value = serde_json::from_slice(&first.fingerprint).expect("JSON");
-        assert_eq!(
-            document["version"], 2,
-            "current preset format with the full-band controls"
-        );
-        assert_eq!(document["plugin"], BUNDLE_ID);
+        assert_eq!(document["version"], 2, "current version of the test schema");
+        assert_eq!(document["plugin"], SCHEMA.bundle_id);
         assert!(document.get("path").is_none());
         assert!(document.get("comparison").is_none());
-        assert_eq!(document["sound"]["values"].as_array().expect("values").len(), 28);
+        assert_eq!(
+            document["sound"]["values"].as_array().expect("values").len(),
+            CURRENT_LENGTH
+        );
 
-        let second = library
-            .create("alpha", SoundSnapshot { values: [0.0; 28] })
-            .expect("second");
+        let second = library.create("alpha", uniform(0.0)).expect("second");
         let listed = library.list().expect("list");
         assert_eq!(
             listed.iter().map(|preset| preset.name.as_str()).collect::<Vec<_>>(),
             ["alpha", "Wide"]
         );
-        let changed = SoundSnapshot { values: [0.375; 28] };
+        let changed = uniform(0.375);
         let updated = library.update(&first, "Renamed", changed).expect("update");
         assert_eq!(updated.id, first.id);
         assert_eq!(updated.path, first.path);
         assert_ne!(updated.revision, first.revision);
-        assert_sound_bits(updated.sound, changed);
+        assert_sound_bits(&updated.sound, &changed);
         let connected = library.reconnect(&first.id).expect("reconnect").expect("found");
         assert_eq!(connected.revision, updated.revision);
 
@@ -699,12 +708,12 @@ mod tests {
             library.import(&export).expect_err("duplicate import name").kind(),
             io::ErrorKind::AlreadyExists
         );
-        let other = PresetLibrary::new(temporary.path().canonicalize().expect("root").join("Other"));
+        let other = PresetLibrary::new(&SCHEMA, temporary.path().canonicalize().expect("root").join("Other"));
         let imported = other.import(&export).expect("import");
         assert_ne!(imported.id, updated.id);
         assert_ne!(imported.revision, updated.revision);
         assert_eq!(imported.name, updated.name);
-        assert_sound_bits(imported.sound, changed);
+        assert_sound_bits(&imported.sound, &changed);
         assert!(other.delete(&updated).is_err());
         library.delete(&updated).expect("delete");
         assert!(library.reconnect(&first.id).expect("missing").is_none());
@@ -755,8 +764,8 @@ mod tests {
             "x.",
             "..",
             "x\n",
-            LOCK_FILENAME,
-            ".imagecontrol-rs-preset-collision",
+            SCHEMA.presets.lock_filename,
+            ".test-plugin-preset-collision",
         ] {
             assert_eq!(
                 library.create(name, sound()).expect_err(name).kind(),
@@ -765,11 +774,7 @@ mod tests {
         }
         assert!(library.create(&"x".repeat(121), sound()).is_err());
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
-            assert!(
-                library
-                    .create("Invalid", SoundSnapshot { values: [value; 28] })
-                    .is_err()
-            );
+            assert!(library.create("Invalid", uniform(value)).is_err());
         }
         assert!(!library.directory.exists());
         assert!(library.reconnect("../../escape").is_err());
@@ -790,7 +795,7 @@ mod tests {
         tampered.name = "Pretend".to_owned();
         assert!(library.delete(&tampered).is_err());
         tampered = renamed;
-        tampered.sound = SoundSnapshot { values: [0.75; 28] };
+        tampered.sound = uniform(0.75);
         assert!(library.update(&tampered, "Pretend", sound()).is_err());
         assert_eq!(library.list().expect("intact").len(), 2);
     }
@@ -814,7 +819,7 @@ mod tests {
         assert_eq!(threaded.join().expect("thread"), io::ErrorKind::WouldBlock);
         drop(lock);
         library.delete(&saved).expect("released lock");
-        assert!(library.directory.join(LOCK_FILENAME).is_file());
+        assert!(library.directory.join(SCHEMA.presets.lock_filename).is_file());
     }
 
     #[test]
@@ -839,10 +844,10 @@ mod tests {
     /// The parent test starts this exact test in another process with an injected temporary library.
     #[test]
     fn subprocess_lock_probe() {
-        let Some(directory) = std::env::var_os("IMAGECONTROL_RS_PRESET_LOCK_PROBE") else {
+        let Some(directory) = std::env::var_os("PLUGIN_PRESET_LOCK_PROBE") else {
             return;
         };
-        let library = PresetLibrary::new(PathBuf::from(directory));
+        let library = PresetLibrary::new(&SCHEMA, PathBuf::from(directory));
         assert_eq!(
             library.list().expect_err("other process owns lock").kind(),
             io::ErrorKind::WouldBlock
@@ -856,9 +861,9 @@ mod tests {
         let _lock = library.lock().expect("parent owns lock");
         let mut child = std::process::Command::new(std::env::current_exe().expect("test executable"))
             .arg("--exact")
-            .arg("user_presets::tests::subprocess_lock_probe")
+            .arg("presets::tests::subprocess_lock_probe")
             .arg("--nocapture")
-            .env("IMAGECONTROL_RS_PRESET_LOCK_PROBE", &library.directory)
+            .env("PLUGIN_PRESET_LOCK_PROBE", &library.directory)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -899,21 +904,21 @@ mod tests {
             fs::write(&source, bytes).expect("malformed");
             assert!(library.import(&source).is_err());
         }
-        let origin = PresetLibrary::new(root.join("Origin"));
+        let origin = PresetLibrary::new(&SCHEMA, root.join("Origin"));
         let saved = origin.create("Source", sound()).expect("source");
         let base: serde_json::Value = serde_json::from_slice(&saved.fingerprint).expect("document");
         for (key, value) in [
             ("version", serde_json::json!(0)),
-            ("version", serde_json::json!(PRESET_VERSION + 1)),
-            ("plugin", serde_json::json!("com.esgrove.imagecontrol")),
+            ("version", serde_json::json!(SCHEMA.version() + 1)),
+            ("plugin", serde_json::json!("com.example.other-plugin")),
             ("id", serde_json::json!("00000000000000000000000000000000")),
             ("revision", serde_json::json!("../unsafe")),
             ("unexpected", serde_json::json!(true)),
             ("name", serde_json::json!("CON")),
             ("sound", serde_json::json!({"values": [0.5]})),
-            ("sound", serde_json::json!({"values": vec![2.0; 25]})),
-            // A version-1 preset cannot carry full-band settings.
-            ("version", serde_json::json!(LEGACY_PRESET_VERSION)),
+            ("sound", serde_json::json!({"values": vec![2.0; FIRST_LENGTH]})),
+            // A version-1 preset cannot carry settings of the second version.
+            ("version", serde_json::json!(1)),
         ] {
             let mut document = base.clone();
             document[key] = value;
@@ -924,59 +929,27 @@ mod tests {
         assert!(!library.directory.exists());
     }
 
-    /// Version-1 presets hold 25 values and import with the full-band controls at their neutral defaults.
+    /// Version-1 presets hold fewer values and import with the later controls at their defaults.
     #[test]
-    fn version_one_presets_import_with_neutral_full_band_controls() {
+    fn older_presets_import_with_later_controls_at_their_defaults() {
         let (temporary, library) = isolated();
         let root = temporary.path().canonicalize().expect("root");
-        let origin = PresetLibrary::new(root.join("Origin"));
+        let origin = PresetLibrary::new(&SCHEMA, root.join("Origin"));
         let saved = origin.create("Legacy", sound()).expect("source");
         let mut document: serde_json::Value = serde_json::from_slice(&saved.fingerprint).expect("document");
-        let legacy: Vec<f64> = sound().values[..25].to_vec();
-        document["version"] = serde_json::json!(LEGACY_PRESET_VERSION);
+        let legacy: Vec<f64> = sound().values[..FIRST_LENGTH].to_vec();
+        document["version"] = serde_json::json!(1);
         document["sound"] = serde_json::json!({"values": legacy});
         let source = root.join("legacy.json");
         fs::write(&source, serde_json::to_vec(&document).expect("encode")).expect("write");
         let imported = library.import(&source).expect("version-1 import");
-        assert_eq!(imported.sound.values[..25], legacy[..]);
-        assert!(imported.sound.has_neutral_full_band());
+        assert_eq!(imported.sound.values[..FIRST_LENGTH], legacy[..]);
+        assert_eq!(
+            imported.sound.values[FIRST_LENGTH..],
+            SCHEMA.sound(&SCHEMA.defaults()).values[FIRST_LENGTH..]
+        );
         let rewritten: serde_json::Value = serde_json::from_slice(&imported.fingerprint).expect("imported document");
-        assert_eq!(rewritten["version"], PRESET_VERSION);
-    }
-
-    /// Committed preset files load from the library with their identity and exact sound.
-    /// The version-2 file also fixes the bytes that a save writes.
-    #[test]
-    fn literal_preset_documents_keep_loading() {
-        for (bytes, version) in [
-            (
-                &include_bytes!("../tests/documents/preset-v1.json")[..],
-                LEGACY_PRESET_VERSION,
-            ),
-            (&include_bytes!("../tests/documents/preset-v2.json")[..], PRESET_VERSION),
-        ] {
-            let (_temporary, library) = isolated();
-            fs::create_dir_all(&library.directory).expect("library");
-            let document: serde_json::Value = serde_json::from_slice(bytes).expect("document JSON");
-            assert_eq!(document["version"], version);
-            let identity = document["id"].as_str().expect("identity");
-            fs::write(library.directory.join(format!("{identity}.json")), bytes).expect("preset file");
-            let [preset] = <[UserPreset; 1]>::try_from(library.list().expect("list")).expect("one preset");
-            assert_eq!(preset.id, identity);
-            assert_eq!(preset.name, "Pinned");
-            assert_eq!(preset.revision, document["revision"]);
-            let mut expected: Vec<f64> =
-                serde_json::from_value(document["sound"]["values"].clone()).expect("sound values");
-            if version == LEGACY_PRESET_VERSION {
-                expected.extend([5.0 / 6.0, 5.0 / 6.0, 0.5]);
-            }
-            assert_eq!(preset.sound.values[..], expected[..]);
-            let current: PresetDocument = serde_json::from_slice(bytes).expect("preset document");
-            let encoded = String::from_utf8(encode(&current).expect("encode")).expect("UTF-8");
-            if version == PRESET_VERSION {
-                assert_eq!(encoded, String::from_utf8_lossy(bytes).replace("\r\n", "\n"));
-            }
-        }
+        assert_eq!(rewritten["version"], SCHEMA.version());
     }
 
     #[test]
@@ -1002,15 +975,19 @@ mod tests {
     fn atomic_commit_failure_preserves_saved_bytes_and_cleans_temporary_outputs() {
         let (_temporary, library) = isolated();
         let saved = library.create("Saved", sound()).expect("create");
-        let error = atomic_write(&saved.path, b"replacement", true, || Err(io::Error::other("conflict")))
-            .expect_err("pre-commit conflict");
+        let error = atomic_write(&SCHEMA, &saved.path, b"replacement", true, || {
+            Err(io::Error::other("conflict"))
+        })
+        .expect_err("pre-commit conflict");
         assert_eq!(error.to_string(), "conflict");
         assert_eq!(fs::read(&saved.path).expect("saved bytes"), saved.fingerprint);
         assert_eq!(fs::read_dir(&library.directory).expect("entries").count(), 2);
 
         let destination = library.directory.join("reserved.txt");
-        let error = atomic_write(&destination, b"candidate", false, || fs::write(&destination, b"winner"))
-            .expect_err("noreplace race");
+        let error = atomic_write(&SCHEMA, &destination, b"candidate", false, || {
+            fs::write(&destination, b"winner")
+        })
+        .expect_err("noreplace race");
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&destination).expect("race winner"), b"winner");
         assert_eq!(fs::read_dir(&library.directory).expect("entries").count(), 3);
@@ -1038,30 +1015,32 @@ mod tests {
         let missing_parent = root.join("absent").join("export.json");
         assert!(library.export(&saved, &missing_parent).is_err());
         assert!(!root.join("absent").exists());
-        let locked = PresetLibrary::new(root.join("BadLock"));
+        let locked = PresetLibrary::new(&SCHEMA, root.join("BadLock"));
         fs::create_dir(&locked.directory).expect("library");
-        fs::create_dir(locked.directory.join(LOCK_FILENAME)).expect("lock directory");
+        fs::create_dir(locked.directory.join(SCHEMA.presets.lock_filename)).expect("lock directory");
         assert!(locked.create("No", sound()).is_err());
     }
 
     #[test]
     fn numeric_round_trip_keeps_all_accepted_bits_and_noop_updates_get_new_revisions() {
         let (_temporary, library) = isolated();
-        let values = std::array::from_fn(|index| match index % 5 {
-            0 => -0.0,
-            1 => f64::from_bits(1),
-            2 => f64::from_bits(1.0_f64.to_bits() - 1),
-            3 => 0.123_456_789_012_345_68,
-            _ => 1.0,
-        });
+        let values = (0..CURRENT_LENGTH)
+            .map(|index| match index % 5 {
+                0 => -0.0,
+                1 => f64::from_bits(1),
+                2 => f64::from_bits(1.0_f64.to_bits() - 1),
+                3 => 0.123_456_789_012_345_68,
+                _ => 1.0,
+            })
+            .collect();
         let saved = library.create("Exact", SoundSnapshot { values }).expect("create");
         let listed = library.list().expect("list").pop().expect("saved");
-        assert_sound_bits(saved.sound, listed.sound);
+        assert_sound_bits(&saved.sound, &listed.sound);
         let updated = library
             .update(&listed, &listed.name, listed.sound)
             .expect("no-op update");
         assert_ne!(updated.revision, listed.revision);
-        assert_sound_bits(updated.sound, saved.sound);
+        assert_sound_bits(&updated.sound, &saved.sound);
     }
 
     #[cfg(target_os = "macos")]
@@ -1072,8 +1051,12 @@ mod tests {
         let saved = library.create("Saved", sound()).expect("create");
         let alias = root.join("Alias");
         symlink(&library.directory, &alias).expect("directory link");
-        assert!(PresetLibrary::new(&alias).list().is_err());
-        assert!(PresetLibrary::new(alias.join("Child")).create("No", sound()).is_err());
+        assert!(PresetLibrary::new(&SCHEMA, &alias).list().is_err());
+        assert!(
+            PresetLibrary::new(&SCHEMA, alias.join("Child"))
+                .create("No", sound())
+                .is_err()
+        );
         assert!(!library.directory.join("Child").exists());
         let source = root.join("source.json");
         symlink(&saved.path, &source).expect("source link");
@@ -1092,31 +1075,28 @@ mod tests {
         assert!(library.delete(&saved).is_err());
         fs::remove_file(&saved.path).expect("remove preset link");
         fs::rename(&external, &saved.path).expect("restore saved file");
-        fs::remove_file(library.directory.join(LOCK_FILENAME)).expect("remove idle lock");
-        symlink(&external, library.directory.join(LOCK_FILENAME)).expect("lock link");
+        fs::remove_file(library.directory.join(SCHEMA.presets.lock_filename)).expect("remove idle lock");
+        symlink(&external, library.directory.join(SCHEMA.presets.lock_filename)).expect("lock link");
         assert!(library.list().is_err());
         assert!(library.delete(&saved).is_err());
         assert!(!external.exists());
         assert_eq!(fs::read(&saved.path).expect("original preserved"), saved.fingerprint);
     }
 
-    use crate::editing::SOUND_PARAMETER_COUNT;
-
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config::with_cases(32))]
 
-        /// Any valid sound, including the full-band controls, survives a preset save and list bit for bit,
+        /// Any valid sound, survives a preset save and list bit for bit,
         /// and any out-of-range value rejects the preset without creating the library.
         #[test]
         #[cfg_attr(miri, ignore = "property sweeps use the real filesystem natively")]
         fn arbitrary_preset_sounds_round_trip_and_invalid_values_are_rejected(
-            values in proptest::collection::vec(0.0..=1.0_f64, SOUND_PARAMETER_COUNT),
-            index in 0..SOUND_PARAMETER_COUNT,
+            values in proptest::collection::vec(0.0..=1.0_f64, CURRENT_LENGTH),
+            index in 0..CURRENT_LENGTH,
             invalid in proptest::prop_oneof![-1.0e6..-1.0e-9_f64, 1.000_000_001..1.0e6_f64],
         ) {
             let (_temporary, library) = isolated();
-            let mut sound = SoundSnapshot { values: [0.0; SOUND_PARAMETER_COUNT] };
-            sound.values.copy_from_slice(&values);
+            let sound = SoundSnapshot { values: values.into_iter().collect() };
             let mut rejected = sound;
             if let Some(value) = rejected.values.get_mut(index) {
                 *value = invalid;
@@ -1128,7 +1108,7 @@ mod tests {
             let [preset] = listed.as_slice() else {
                 return Err(proptest::test_runner::TestCaseError::fail("one preset"));
             };
-            proptest::prop_assert_eq!(preset.sound.values.map(f64::to_bits), sound.values.map(f64::to_bits));
+            proptest::prop_assert!(preset.sound.values.has_same_bits(&sound.values));
         }
     }
 }

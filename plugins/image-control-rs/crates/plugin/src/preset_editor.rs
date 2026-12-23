@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
-use crate::editing::SoundSnapshot;
-use crate::user_presets::{PresetLibrary, UserPreset};
+use plugin_shared_framework::SoundSnapshot;
+use plugin_shared_framework::{PresetLibrary, UserPreset};
 
 #[cfg(test)]
 #[path = "preset_editor_tests.rs"]
@@ -144,7 +144,10 @@ impl PresetEditor {
         let (sender, receiver) = mpsc::channel();
         let worker = self.worker.spawn(move || {
             let result = (|| -> Result<Outcome, String> {
-                let library = PresetLibrary::new(PresetLibrary::default_path().map_err(|error| error.to_string())?);
+                let library = PresetLibrary::new(
+                    &crate::params::SOUND_SCHEMA,
+                    PresetLibrary::default_path(&crate::params::SOUND_SCHEMA).map_err(|error| error.to_string())?,
+                );
                 let selected = || {
                     selection
                         .as_ref()

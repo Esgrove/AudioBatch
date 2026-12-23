@@ -1,20 +1,13 @@
 //! Format-independent bounded JSON sound, display, and logical editor-geometry persistence.
 
 use image_control_dsp::{AnalysisTap, DisplayPreferences, SharedState};
+use plugin_shared_framework::ComparisonState;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
-use crate::editing::{ComparisonState, SoundSnapshot};
+pub use plugin_shared_framework::{MAXIMUM_STATE_BYTES, StateError};
+
 use crate::editor_geometry::{EditorGeometry, LogicalSize};
-use crate::params::{FullBandSnapshot, Parameters, Snapshot};
-
-/// Largest accepted state payload, independently of its host transport.
-pub const MAXIMUM_STATE_BYTES: usize = 16_384;
-/// Current parameter and project-state schema, which adds the full-band controls.
-/// Unsupported generations are not reinterpreted.
-pub const STATE_VERSION: u32 = 2;
-/// First project-state schema, from before the full-band controls, loaded with them at their neutral defaults.
-const LEGACY_STATE_VERSION: u32 = 1;
+use crate::params::{Parameters, SOUND_SCHEMA, Snapshot};
 
 /// Detached envelope that never retains a live editor or DSP reference.
 #[derive(Deserialize, Serialize)]
@@ -41,20 +34,6 @@ struct State {
     layout: crate::editor_preferences::LayoutPreferences,
 }
 
-/// Failure to decode or transfer bounded state, always outside the audio callback.
-#[derive(Debug, Error)]
-pub enum StateError {
-    /// A stream is missing, failed, or made no progress.
-    #[error("The state stream could not transfer the requested bytes")]
-    Stream,
-    /// A length, version, or normalized value violates the state contract.
-    #[error("The state does not satisfy the ImageControl RS format")]
-    Invalid,
-    /// The JSON payload is malformed.
-    #[error("The state JSON is invalid")]
-    Json(#[from] serde_json::Error),
-}
-
 /// Validates the entire detached document before publishing any live values.
 ///
 /// # Errors
@@ -72,27 +51,8 @@ pub fn restore_bytes(
         return Err(StateError::Invalid);
     }
     let state: State = serde_json::from_slice(bytes)?;
-    let legacy = state.version == LEGACY_STATE_VERSION;
-    if (state.version != STATE_VERSION && !legacy)
-        // A version-1 document predates the full-band controls, so it can only describe them as neutral.
-        || (legacy
-            && (state.parameters.full_band != FullBandSnapshot::default()
-                || state
-                    .comparison
-                    .as_ref()
-                    .is_some_and(|comparison| !comparison.has_neutral_full_band())))
-        || !state.parameters.is_valid()
-        || !state.display.is_valid()
-        || !state.geometry.is_valid()
-        || !state.layout.is_valid()
-    {
-        return Err(StateError::Invalid);
-    }
-    let sound = state.parameters;
-    let comparison = state
-        .comparison
-        .unwrap_or_else(|| ComparisonState::from_sound(SoundSnapshot::capture(&sound)));
-    if !comparison.is_valid() {
+    let recalled = SOUND_SCHEMA.recalled_sound(state.version, state.parameters.values(), state.comparison)?;
+    if !state.display.is_valid() || !state.geometry.is_valid() || !state.layout.is_valid() {
         return Err(StateError::Invalid);
     }
     if !shared.set_display_preferences(state.display) {
@@ -100,14 +60,7 @@ pub fn restore_bytes(
     }
     shared.set_analysis_tap(state.tap);
     parameters.layout.publish_preferences(state.layout);
-    let mut editing = parameters
-        .editing
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    parameters.restore_values(&sound);
-    editing.synchronize(parameters.restore_generation(), &sound);
-    editing.restore_comparison(comparison);
-    drop(editing);
+    parameters.recall(recalled);
     geometry.publish(state.geometry);
     shared.invalidate_monitoring();
     Ok(())
@@ -123,9 +76,10 @@ pub fn save_bytes(
     shared: &SharedState,
     geometry: &EditorGeometry,
 ) -> Result<Vec<u8>, StateError> {
-    let (snapshot, comparison) = parameters.with_editing(|editing, snapshot| (*snapshot, editing.comparison(snapshot)));
+    let (snapshot, comparison) =
+        parameters.with_editing(|editing, values| (Snapshot::from(*values), editing.comparison(values)));
     let bytes = serde_json::to_vec(&State {
-        version: STATE_VERSION,
+        version: SOUND_SCHEMA.version(),
         parameters: snapshot,
         tap: shared.analysis_tap(),
         display: shared.display_preferences(),
@@ -141,17 +95,22 @@ pub fn save_bytes(
 
 #[cfg(test)]
 mod tests {
-    use super::{MAXIMUM_STATE_BYTES, STATE_VERSION, restore_bytes, save_bytes};
+    use super::{MAXIMUM_STATE_BYTES, restore_bytes, save_bytes};
     use proptest::strategy::Strategy as _;
 
     use crate::params::FullBandSnapshot;
+    use crate::params::SOUND_SCHEMA;
     use crate::runtime::Instance;
+
+    /// Version that the documents of these tests are written with.
+    const STATE_VERSION: u32 = 2;
 
     /// Detached recall preserves every accepted normalized bit without snapping or plain-unit conversion.
     #[test]
     fn current_sound_precision_survives_repeated_saves_and_recalls() {
         assert_eq!(
-            STATE_VERSION, 2,
+            SOUND_SCHEMA.version(),
+            STATE_VERSION,
             "current parameter and project-state format with the full-band controls"
         );
         let instance = Instance::new();
@@ -322,7 +281,7 @@ mod tests {
             crate::editor_preferences::LayoutPreferences::default()
         );
         destination.parameters.with_editing(|editing, snapshot| {
-            let expected = crate::editing::SoundSnapshot::capture(snapshot);
+            let expected = crate::params::SOUND_SCHEMA.sound(snapshot);
             let comparison = editing.comparison(snapshot);
             assert_eq!(comparison.slots, [expected; 2]);
             assert_eq!(comparison.active, 0);
@@ -425,8 +384,12 @@ mod tests {
         let comparison = instance
             .parameters
             .with_editing(|editing, snapshot| editing.comparison(snapshot));
-        assert!(comparison.has_neutral_full_band());
-        let [inactive, _] = &comparison.slots;
+        let neutral = [5.0 / 6.0, 5.0 / 6.0, 0.5];
+        let [inactive, active] = &comparison.slots;
+        assert_eq!(inactive.values[25..], neutral);
+        assert_eq!(active.values[25..], neutral);
+        let origin = comparison.origins[1].as_ref().expect("origin");
+        assert_eq!(origin.baseline.values[25..], neutral);
         assert_eq!(inactive.values[..25], legacy_sound[..]);
 
         for invalid in [

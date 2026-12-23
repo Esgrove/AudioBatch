@@ -1,39 +1,17 @@
 //! Replay contracts exercise rejection, live automation, and comparison metadata through the editing owner.
 
 use super::*;
+use crate::test_schema::{ADDED_TRIM, ADDED_WIDTH, GAIN, MONO, PAN, SCHEMA};
 
 /// Applies detached replay values without introducing live host machinery into history-owner tests.
-fn apply(command: &Command, undo: bool, snapshot: &mut Snapshot) {
-    for &(id, before, after) in &command.changes {
-        let value = if undo { before } else { after };
-        match id {
-            0 => snapshot.gain = value,
-            1..=3 => *snapshot.crossovers.get_mut((id - 1) as usize).expect("crossover") = value,
-            4..=27 => {
-                let index = (id - 4) as usize;
-                let band = snapshot.bands.get_mut(index / 6).expect("band");
-                match index % 6 {
-                    0 => band.mid = value,
-                    1 => band.side = value,
-                    2 => band.width = value,
-                    3 => band.recover = value,
-                    4 => band.pan = value,
-                    _ => band.solo = value,
-                }
-            }
-            28 => snapshot.bypass = value,
-            29 => snapshot.delta = value,
-            30 => snapshot.mono = value,
-            31 => snapshot.full_band.mid = value,
-            32 => snapshot.full_band.side = value,
-            33 => snapshot.full_band.width = value,
-            _ => unreachable!("validated parameter"),
-        }
+fn apply(command: &Command, undo: bool, snapshot: &mut NormalizedValues) {
+    for change in &command.changes {
+        *snapshot.get_mut(change.id as usize).expect("known parameter") = change.target(undo);
     }
 }
 
 /// Replays one accepted command with the same mutex-free apply boundary used by the editor.
-fn replay(state: &mut EditingState, undo: bool, snapshot: &mut Snapshot) -> Command {
+fn replay(state: &mut EditingState, undo: bool, snapshot: &mut NormalizedValues) -> Command {
     let command = state.begin_replay(undo, snapshot).expect("available replay");
     apply(&command, undo, snapshot);
     state.complete_replay(undo, snapshot, true);
@@ -41,15 +19,16 @@ fn replay(state: &mut EditingState, undo: bool, snapshot: &mut Snapshot) -> Comm
 }
 
 /// Records an A/B switch with actual sound writes and a single chronological boundary.
-fn switch(state: &mut EditingState, slot: usize, snapshot: &mut Snapshot) {
+fn switch(state: &mut EditingState, slot: usize, snapshot: &mut NormalizedValues) {
     state.begin();
     let target = state.switch(slot, snapshot).expect("different slot");
-    let changes = sound_ids()
-        .zip(target.values)
-        .map(|(id, target)| {
-            let before = snapshot_value(snapshot, id);
+    let changes = SCHEMA
+        .sound_ids()
+        .zip(target.values.iter())
+        .map(|(id, &after)| {
+            let before = parameter_value(snapshot, id);
             state.touch(id, before);
-            (id, before, target)
+            ParameterChange { id, before, after }
         })
         .collect();
     apply(
@@ -64,25 +43,25 @@ fn switch(state: &mut EditingState, slot: usize, snapshot: &mut Snapshot) {
 }
 
 /// Supplies project provenance without depending on editor-only preset library APIs.
-fn origin(id: &str, name: &str, snapshot: &Snapshot) -> PresetOrigin {
+fn origin(id: &str, name: &str, snapshot: &NormalizedValues) -> PresetOrigin {
     PresetOrigin {
         id: id.into(),
         name: name.into(),
-        baseline: SoundSnapshot::capture(snapshot),
+        baseline: SCHEMA.sound(snapshot),
         effective: None,
     }
 }
 
 #[test]
 fn rejected_undo_keeps_cursor_metadata_and_original_targets_for_retry() {
-    let mut snapshot = Snapshot::default();
+    let mut snapshot = SCHEMA.defaults();
     let original = snapshot;
-    let mut state = EditingState::new(&snapshot);
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     state.begin();
-    state.touch(0, snapshot.gain);
-    state.touch(30, snapshot.mono);
-    snapshot.gain = 0.25;
-    snapshot.mono = 1.0;
+    state.touch(GAIN, snapshot[GAIN as usize]);
+    state.touch(MONO, snapshot[MONO as usize]);
+    snapshot[GAIN as usize] = 0.25;
+    snapshot[MONO as usize] = 1.0;
     state.end(&snapshot);
     let comparison = state.comparison(&snapshot);
 
@@ -91,7 +70,7 @@ fn rejected_undo_keeps_cursor_metadata_and_original_targets_for_retry() {
     assert!(!state.can_redo());
     assert!(state.begin_replay(true, &snapshot).is_none());
     assert!(state.begin_replay(false, &snapshot).is_none());
-    snapshot.gain = original.gain;
+    snapshot[GAIN as usize] = original[GAIN as usize];
     state.complete_replay(true, &snapshot, false);
     assert!(state.can_undo());
     assert!(!state.can_redo());
@@ -105,17 +84,17 @@ fn rejected_undo_keeps_cursor_metadata_and_original_targets_for_retry() {
     state.complete_replay(true, &snapshot, true);
     assert!(!state.can_undo());
     assert!(state.can_redo());
-    assert_eq!(SoundSnapshot::capture(&snapshot), SoundSnapshot::capture(&original));
+    assert_eq!(SCHEMA.sound(&snapshot), SCHEMA.sound(&original));
     replay(&mut state, false, &mut snapshot);
-    assert_eq!(snapshot.gain, 0.25);
-    assert_eq!(snapshot.mono, 1.0);
+    assert_eq!(snapshot[GAIN as usize], 0.25);
+    assert_eq!(snapshot[MONO as usize], 1.0);
 }
 
 #[test]
 fn rejected_redo_restores_selection_and_preserves_intended_inactive_slot() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
-    snapshot.gain = 0.25;
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
+    snapshot[GAIN as usize] = 0.25;
     switch(&mut state, 1, &mut snapshot);
     replay(&mut state, true, &mut snapshot);
     let comparison = state.comparison(&snapshot);
@@ -123,7 +102,7 @@ fn rejected_redo_restores_selection_and_preserves_intended_inactive_slot() {
 
     let command = state.begin_replay(false, &snapshot).expect("redo switch");
     assert_eq!(state.comparison.active, 1);
-    snapshot.gain = 0.125;
+    snapshot[GAIN as usize] = 0.125;
     state.complete_replay(false, &snapshot, false);
     assert_eq!(state.position, position);
     assert_eq!(state.comparison, comparison);
@@ -134,111 +113,111 @@ fn rejected_redo_restores_selection_and_preserves_intended_inactive_slot() {
     state.complete_replay(false, &snapshot, true);
     assert_eq!(state.comparison.active, 1);
     assert_eq!(state.comparison.slots.first(), comparison.slots.first());
-    assert_eq!(snapshot.gain, Snapshot::default().gain);
+    assert_eq!(snapshot[GAIN as usize], SCHEMA.defaults()[0]);
 }
 
 #[test]
 fn undo_and_redo_switch_preserve_outgoing_automation_and_provenance() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     let mut comparison = state.comparison(&snapshot);
     *comparison.origins.first_mut().expect("A origin") =
         Some(origin("11111111111111111111111111111111", "A source", &snapshot));
     *comparison.origins.get_mut(1).expect("B origin") =
         Some(origin("22222222222222222222222222222222", "B source", &snapshot));
     state.restore_comparison(comparison.clone());
-    snapshot.gain = 0.25;
+    snapshot[GAIN as usize] = 0.25;
     switch(&mut state, 1, &mut snapshot);
 
-    snapshot.gain = 0.75;
-    snapshot.mono = 1.0;
-    let automated_b = SoundSnapshot::capture(&snapshot);
+    snapshot[GAIN as usize] = 0.75;
+    snapshot[MONO as usize] = 1.0;
+    let automated_b = SCHEMA.sound(&snapshot);
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(snapshot.gain, 0.25);
-    assert_eq!(snapshot.mono, 0.0);
+    assert_eq!(snapshot[GAIN as usize], 0.25);
+    assert_eq!(snapshot[MONO as usize], 0.0);
     assert_eq!(state.comparison.slots.get(1), Some(&automated_b));
     assert_eq!(state.comparison.origins, comparison.origins);
 
-    snapshot.gain = 0.125;
-    let automated_a = SoundSnapshot::capture(&snapshot);
+    snapshot[GAIN as usize] = 0.125;
+    let automated_a = SCHEMA.sound(&snapshot);
     replay(&mut state, false, &mut snapshot);
-    assert_eq!(SoundSnapshot::capture(&snapshot), automated_b);
+    assert_eq!(SCHEMA.sound(&snapshot), automated_b);
     assert_eq!(state.comparison.slots.first(), Some(&automated_a));
     assert_eq!(state.comparison.origins, comparison.origins);
     let saved = serde_json::to_vec(&state.comparison(&snapshot)).expect("serialize comparison");
     let restored: ComparisonState = serde_json::from_slice(&saved).expect("restore comparison");
-    assert!(restored.is_valid());
+    let restored = restored.completed(&SCHEMA, SCHEMA.version()).expect("valid comparison");
     assert_eq!(restored.slots.first(), Some(&automated_a));
     assert_eq!(restored.slots.get(1), Some(&automated_b));
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(SoundSnapshot::capture(&snapshot), automated_a);
+    assert_eq!(SCHEMA.sound(&snapshot), automated_a);
 }
 
 #[test]
-fn full_band_controls_are_sound_recalled_by_a_b_and_undo() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
+fn controls_of_a_later_version_are_recalled_by_a_b_and_undo() {
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     state.begin();
-    state.touch(31, snapshot.full_band.mid);
-    state.touch(33, snapshot.full_band.width);
-    snapshot.full_band.mid = 0.5;
-    snapshot.full_band.width = 0.25;
+    state.touch(ADDED_TRIM, snapshot[ADDED_TRIM as usize]);
+    state.touch(ADDED_WIDTH, snapshot[ADDED_WIDTH as usize]);
+    snapshot[ADDED_TRIM as usize] = 0.5;
+    snapshot[ADDED_WIDTH as usize] = 0.25;
     state.end(&snapshot);
-    let edited = SoundSnapshot::capture(&snapshot);
-    assert!(!edited.has_neutral_full_band());
+    let edited = SCHEMA.sound(&snapshot);
+    assert_ne!(edited, SCHEMA.sound(&SCHEMA.defaults()));
 
     switch(&mut state, 1, &mut snapshot);
     assert_eq!(state.comparison.slots.first(), Some(&edited));
-    snapshot.full_band.side = 0.125;
-    let edited_b = SoundSnapshot::capture(&snapshot);
+    snapshot[ADDED_TRIM as usize] = 0.125;
+    let edited_b = SCHEMA.sound(&snapshot);
     switch(&mut state, 0, &mut snapshot);
-    assert_eq!(SoundSnapshot::capture(&snapshot), edited);
+    assert_eq!(SCHEMA.sound(&snapshot), edited);
     assert_eq!(state.comparison.slots.get(1), Some(&edited_b));
 
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(SoundSnapshot::capture(&snapshot), edited_b);
+    assert_eq!(SCHEMA.sound(&snapshot), edited_b);
     replay(&mut state, true, &mut snapshot);
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(snapshot.full_band, crate::params::FullBandSnapshot::default());
+    assert_eq!(snapshot, SCHEMA.defaults());
     replay(&mut state, false, &mut snapshot);
-    assert_eq!(snapshot.full_band.mid, 0.5);
-    assert_eq!(snapshot.full_band.width, 0.25);
+    assert_eq!(snapshot[ADDED_TRIM as usize], 0.5);
+    assert_eq!(snapshot[ADDED_WIDTH as usize], 0.25);
 }
 
 #[test]
 fn switching_equal_sounds_still_recalls_later_automation_on_undo() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     switch(&mut state, 1, &mut snapshot);
     assert_eq!(state.history.first().expect("metadata switch").changes, []);
-    snapshot.mono = 1.0;
-    let automated_b = SoundSnapshot::capture(&snapshot);
+    snapshot[MONO as usize] = 1.0;
+    let automated_b = SCHEMA.sound(&snapshot);
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(snapshot.mono, 0.0);
+    assert_eq!(snapshot[MONO as usize], 0.0);
     replay(&mut state, false, &mut snapshot);
-    assert_eq!(SoundSnapshot::capture(&snapshot), automated_b);
+    assert_eq!(SCHEMA.sound(&snapshot), automated_b);
 }
 
 #[test]
 fn copy_undo_reverts_only_inactive_sound_and_preserves_active_automation() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     let mut comparison = state.comparison(&snapshot);
     *comparison.origins.get_mut(1).expect("B origin") =
         Some(origin("22222222222222222222222222222222", "B source", &snapshot));
-    snapshot.gain = 0.25;
+    snapshot[GAIN as usize] = 0.25;
     *comparison.origins.first_mut().expect("A origin") =
         Some(origin("11111111111111111111111111111111", "A source", &snapshot));
     state.restore_comparison(comparison.clone());
     state.begin();
     state.copy(&snapshot);
     state.end(&snapshot);
-    let copied = SoundSnapshot::capture(&snapshot);
-    snapshot.gain = 0.75;
-    let automated = SoundSnapshot::capture(&snapshot);
+    let copied = SCHEMA.sound(&snapshot);
+    snapshot[GAIN as usize] = 0.75;
+    let automated = SCHEMA.sound(&snapshot);
     let command = replay(&mut state, true, &mut snapshot);
     assert_eq!(command.changes, []);
-    assert_eq!(SoundSnapshot::capture(&snapshot), automated);
+    assert_eq!(SCHEMA.sound(&snapshot), automated);
     assert_eq!(state.comparison.slots.first(), Some(&automated));
     assert_eq!(state.comparison.slots.get(1), comparison.slots.get(1));
     assert_eq!(state.comparison.origins, comparison.origins);
@@ -250,9 +229,9 @@ fn copy_undo_reverts_only_inactive_sound_and_preserves_active_automation() {
 
 #[test]
 fn rejected_metadata_only_copy_keeps_redo_and_slot_contents() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
-    snapshot.gain = 0.25;
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
+    snapshot[GAIN as usize] = 0.25;
     state.begin();
     state.copy(&snapshot);
     state.end(&snapshot);
@@ -263,32 +242,34 @@ fn rejected_metadata_only_copy_keeps_redo_and_slot_contents() {
     assert!(state.can_undo());
     assert!(!state.can_redo());
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(
-        state.comparison.slots.get(1),
-        Some(&SoundSnapshot::capture(&Snapshot::default()))
-    );
+    assert_eq!(state.comparison.slots.get(1), Some(&SCHEMA.sound(&SCHEMA.defaults())));
 }
 
 #[test]
 fn accepted_readback_updates_only_replayed_ids_and_preserves_modified_status() {
-    let initial = Snapshot::default();
+    let initial = SCHEMA.defaults();
+    let change = |after| ParameterChange {
+        id: GAIN,
+        before: initial[GAIN as usize],
+        after,
+    };
     let mut snapshot = initial;
-    let mut state = EditingState::new(&snapshot);
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
     let before = state.comparison(&snapshot);
     let mut target = snapshot;
-    target.gain = 0.25;
+    target[GAIN as usize] = 0.25;
     let mut after = before.clone();
-    *after.slots.first_mut().expect("active sound") = SoundSnapshot::capture(&target);
+    *after.slots.first_mut().expect("active sound") = SCHEMA.sound(&target);
     *after.origins.first_mut().expect("origin") = Some(origin("11111111111111111111111111111111", "Source", &target));
     state.history.push(Command {
-        changes: vec![(0, initial.gain, target.gain)],
-        metadata: Some((before, after)),
+        changes: vec![change(target[GAIN as usize])],
+        metadata: Some(MetadataChange { before, after }),
     });
-    snapshot.mono = 1.0;
+    snapshot[MONO as usize] = 1.0;
     let requested = state.begin_replay(false, &snapshot).expect("redo preset");
     apply(&requested, false, &mut snapshot);
-    snapshot.gain = 0.251;
-    snapshot.bands.first_mut().expect("first band").pan = 0.75;
+    snapshot[GAIN as usize] = 0.251;
+    snapshot[PAN as usize] = 0.75;
     state.complete_replay(false, &snapshot, true);
     let comparison = state.comparison(&snapshot);
     let origin = comparison
@@ -297,20 +278,20 @@ fn accepted_readback_updates_only_replayed_ids_and_preserves_modified_status() {
         .and_then(Option::as_ref)
         .expect("source origin");
     let effective = origin.effective.expect("accepted baseline");
-    target.gain = 0.251;
+    target[GAIN as usize] = 0.251;
     assert_eq!(origin.baseline.values.first(), Some(&0.25));
-    assert_eq!(effective, SoundSnapshot::capture(&target));
+    assert_eq!(effective, SCHEMA.sound(&target));
     assert_ne!(comparison.slots.first(), Some(&effective));
     let stored = state.history.first().expect("command");
-    assert_eq!(stored.changes, vec![(0, initial.gain, 0.251)]);
+    assert_eq!(stored.changes, [change(0.251)]);
     assert_eq!(
-        stored.metadata.as_ref().expect("metadata").1.slots.first(),
+        stored.metadata.as_ref().expect("metadata").after.slots.first(),
         Some(&effective)
     );
     replay(&mut state, true, &mut snapshot);
-    assert_eq!(snapshot.mono, 1.0);
+    assert_eq!(snapshot[MONO as usize], 1.0);
     let retry = state.begin_replay(false, &snapshot).expect("redo accepted target");
-    assert_eq!(retry.changes, vec![(0, initial.gain, 0.251)]);
+    assert_eq!(retry.changes, [change(0.251)]);
     apply(&retry, false, &mut snapshot);
     state.complete_replay(false, &snapshot, true);
     let comparison = state.comparison(&snapshot);
@@ -327,12 +308,12 @@ fn accepted_readback_updates_only_replayed_ids_and_preserves_modified_status() {
 
 #[test]
 fn restore_invalidates_inflight_replay_and_stale_completion() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
-    snapshot.gain = 0.25;
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
+    snapshot[GAIN as usize] = 0.25;
     switch(&mut state, 1, &mut snapshot);
     state.begin_replay(true, &snapshot).expect("undo switch");
-    snapshot.gain = 0.125;
+    snapshot[GAIN as usize] = 0.125;
     state.synchronize(1, &snapshot);
     let comparison = state.comparison(&snapshot);
     state.complete_replay(true, &snapshot, false);
@@ -344,9 +325,9 @@ fn restore_invalidates_inflight_replay_and_stale_completion() {
 
 #[test]
 fn opposite_direction_completion_does_not_consume_the_ticket() {
-    let mut snapshot = Snapshot::default();
-    let mut state = EditingState::new(&snapshot);
-    snapshot.gain = 0.25;
+    let mut snapshot = SCHEMA.defaults();
+    let mut state = EditingState::new(&SCHEMA, &snapshot);
+    snapshot[GAIN as usize] = 0.25;
     switch(&mut state, 1, &mut snapshot);
     let command = state.begin_replay(true, &snapshot).expect("undo switch");
     state.complete_replay(false, &snapshot, true);

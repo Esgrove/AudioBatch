@@ -729,7 +729,7 @@ impl EditorState {
             self.binding.begin_edit(id);
             self.write(id, f64::from(value < 0.5), generation);
             self.binding.end_edit(id);
-            self.parameters.with_editing(crate::editing::EditingState::end);
+            self.parameters.with_editing(plugin_shared_framework::EditingState::end);
         }
     }
 
@@ -906,7 +906,7 @@ impl EditorState {
                 self.binding.end_edit(*id);
             }
             if !plot.ids.is_empty() {
-                self.parameters.with_editing(crate::editing::EditingState::end);
+                self.parameters.with_editing(plugin_shared_framework::EditingState::end);
             }
         }
         if let Some(gesture) = self.gesture.take() {
@@ -914,7 +914,7 @@ impl EditorState {
                 self.binding.end_edit(side);
             }
             self.binding.end_edit(gesture.id);
-            self.parameters.with_editing(crate::editing::EditingState::end);
+            self.parameters.with_editing(plugin_shared_framework::EditingState::end);
         }
     }
 

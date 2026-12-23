@@ -27,6 +27,7 @@ use crate::deferred_ui::Deferred;
 use crate::editor_geometry::{EditorGeometry, LogicalSize, MAX_EDITOR_SIZE, MIN_EDITOR_SIZE};
 use crate::iced_bridge::Editor;
 use crate::params::{EditorBinding, PARAMETER_COUNT, Parameters, parameter_spec};
+use plugin_shared_framework::ParameterStore;
 
 /// Fixed event storage leaves one end event for every simultaneously open parameter gesture.
 const EDIT_CAPACITY: usize = 1024;
@@ -304,7 +305,7 @@ impl EditorBinding for Binding {
     }
 
     /// Accepts every finite edit inside an open gesture. Overload folds values rather than refusing them.
-    fn publish_value(&self, _parameters: &Parameters, id: u32, normalized: f64) -> bool {
+    fn publish_value(&self, _parameters: &ParameterStore, id: u32, normalized: f64) -> bool {
         if !self.is_open()
             || !normalized.is_finite()
             || id as usize >= PARAMETER_COUNT
