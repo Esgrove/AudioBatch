@@ -9,7 +9,7 @@ use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke, path};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
-use crate::theme;
+use crate::theme::{self, Palette};
 
 /// Section disclosures share the native editor's centered artwork, proximity, and finite fade durations.
 const DISCLOSURE_SIZE: Size = Size::new(36.0, 8.0);
@@ -289,12 +289,13 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
         &self,
         tree: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _: &Rectangle,
     ) {
+        let colors = theme::palette(theme);
         let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<Interaction>();
         let focused = self.focusable() && state.focused && state.keyboard_focus && !state.window_inactive;
@@ -303,7 +304,7 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
             quad(
                 renderer,
                 bounds.shrink(1.0),
-                history_background(self.enabled(), hovered, state.pressed),
+                history_background(colors, self.enabled(), hovered, state.pressed),
                 3.0,
             );
         }
@@ -312,7 +313,7 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
                 renderer::Quad {
                     bounds: bounds.shrink(1.0),
                     border: iced::Border {
-                        color: theme::GREY_MIDDLE_LIGHT.scale_alpha(0.55),
+                        color: colors.text_secondary.scale_alpha(0.55),
                         width: 1.0,
                         radius: 3.0.into(),
                     },
@@ -322,19 +323,20 @@ impl<Message: Clone, Renderer: geometry::Renderer> Widget<Message, Theme, Render
             );
         }
         let color = if !self.enabled() {
-            theme::GREY_MIDDLE_LIGHT.scale_alpha(0.3)
+            colors.text_secondary.scale_alpha(0.3)
         } else if self.active && matches!(self.symbol, Symbol::Headphones) {
-            theme::YELLOW
+            colors.caution
         } else if hovered {
-            theme::GREY_SUPER_LIGHT
+            colors.text_strong
         } else {
-            theme::GREY_MIDDLE_LIGHT
+            colors.text_secondary
         };
         draw_symbol(
             renderer,
             self.symbol,
             bounds,
             color,
+            colors,
             hovered,
             state.disclosure.opacity(state.pressed),
         );
@@ -433,6 +435,7 @@ fn draw_symbol<Renderer: geometry::Renderer>(
     symbol: Symbol,
     bounds: Rectangle,
     color: Color,
+    colors: &Palette,
     hovered: bool,
     disclosure_opacity: f32,
 ) {
@@ -491,7 +494,7 @@ fn draw_symbol<Renderer: geometry::Renderer>(
         Symbol::Disclosure(down) if disclosure_opacity > 0.0 => {
             frame.fill(
                 &disclosure_path(center, down),
-                theme::GREY_LIGHT.scale_alpha(disclosure_opacity),
+                colors.text.scale_alpha(disclosure_opacity),
             );
         }
         Symbol::Divider if hovered => {
@@ -501,7 +504,7 @@ fn draw_symbol<Renderer: geometry::Renderer>(
                     Size::new(36.0, 2.0),
                     1.0.into(),
                 ),
-                theme::GREY_MIDDLE_LIGHT.scale_alpha(0.5),
+                colors.text_secondary.scale_alpha(0.5),
             );
         }
         Symbol::Resize => {
@@ -536,15 +539,15 @@ fn disclosure_proximity(bounds: Rectangle) -> Rectangle {
 }
 
 /// Gives history actions restrained boxes without adding selected-state or layout changes.
-fn history_background(enabled: bool, hovered: bool, pressed: bool) -> Color {
+fn history_background(colors: &Palette, enabled: bool, hovered: bool, pressed: bool) -> Color {
     if !enabled {
-        theme::GREY_MEDIUM_DARK.scale_alpha(0.5)
+        colors.field.scale_alpha(0.5)
     } else if pressed {
-        theme::GREY_MIDDLE.scale_alpha(0.3)
+        colors.muted.scale_alpha(0.3)
     } else if hovered {
-        theme::GREY_MEDIUM
+        colors.control
     } else {
-        theme::GREY_MEDIUM_DARK
+        colors.field
     }
 }
 
@@ -736,16 +739,16 @@ mod tests {
     #[test]
     fn disabled_history_background_ignores_hover_and_press() {
         assert_eq!(
-            history_background(false, true, true),
-            history_background(false, false, false)
+            history_background(&theme::DARK, false, true, true),
+            history_background(&theme::DARK, false, false, false)
         );
         assert_ne!(
-            history_background(true, false, false),
-            history_background(true, true, false)
+            history_background(&theme::DARK, true, false, false),
+            history_background(&theme::DARK, true, true, false)
         );
         assert_ne!(
-            history_background(true, true, false),
-            history_background(true, true, true)
+            history_background(&theme::DARK, true, true, false),
+            history_background(&theme::DARK, true, true, true)
         );
     }
 }

@@ -780,7 +780,7 @@ fn real_preference_buttons_select_shared_state_without_sound_gestures() {
     ] {
         let content: iced::core::Element<'_, Message, Theme, EventRenderer> = Space::new().into();
         let mut element: iced::core::Element<'_, Message, Theme, EventRenderer> =
-            control_input(content, 80.0, Some(message), false, theme::BLUE).into();
+            control_input(content, 80.0, Some(message), false, theme::ColorRole::Accent).into();
         let mut tree = iced::advanced::widget::Tree::new(&element);
         let node = element.as_widget_mut().layout(
             &mut tree,

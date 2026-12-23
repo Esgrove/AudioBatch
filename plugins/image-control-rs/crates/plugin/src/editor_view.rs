@@ -16,6 +16,8 @@ use super::controls::{
     CORRELATION_HINT, HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
 };
 use super::full_band_panel::{PanelLayout, RailLayout};
+use plugin_shared_ui::theme::ColorRole;
+
 use super::{EditorState, Message, history_lane, layout, plot_message, plot_overlay, theme};
 use crate::params::{
     BYPASS_PARAMETER, DELTA_PARAMETER, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER,
@@ -162,7 +164,7 @@ impl EditorState {
                     .line_height(theme::LINE_HEIGHT)
                     .height(Length::Fill)
                     .align_y(iced::alignment::Vertical::Center)
-                    .color(theme::GREY_SUPER_LIGHT),
+                    .style(theme::colored(ColorRole::TextStrong)),
                 areas.title,
             ))
             .push(chevron(areas.chevron));
@@ -179,7 +181,7 @@ impl EditorState {
                         .line_height(theme::LINE_HEIGHT)
                         .height(Length::Fill)
                         .align_y(iced::alignment::Vertical::Bottom)
-                        .color(theme::GREY_LIGHT),
+                        .style(theme::colored(ColorRole::Text)),
                     row.label,
                 ))
                 .push(at(self.parameter_slider(id, layout::VALUE_WIDTH), row.slider));
@@ -233,7 +235,7 @@ impl EditorState {
                     text("Spatial analysis unavailable")
                         .size(theme::LABEL_SIZE)
                         .line_height(theme::LINE_HEIGHT)
-                        .color(theme::GREY_MIDDLE_LIGHT),
+                        .color(theme::PLOT.text_secondary),
                 )
                 .center(Length::Fill)
                 .into()
@@ -259,7 +261,7 @@ impl EditorState {
         if let Ok(spectrogram) = &self.spectrogram
             && let Some(status) = analysis_status_text(spectrogram.status())
         {
-            plot = plot.push(container(text(status).size(13).color(theme::GREY_MIDDLE_LIGHT)).center(Length::Fill));
+            plot = plot.push(container(text(status).size(13).color(theme::PLOT.text_secondary)).center(Length::Fill));
         }
         if self.shared.display_preferences().show_fps {
             plot = plot.push(
@@ -267,7 +269,7 @@ impl EditorState {
                     text(format!("{:.0} FPS", self.refresh_rate))
                         .font(theme::MONO)
                         .size(11)
-                        .color(theme::GREY_MIDDLE_LIGHT),
+                        .color(theme::PLOT.text_secondary),
                 )
                 .align_right(Length::Fill)
                 .padding(8.0),
@@ -283,12 +285,18 @@ impl EditorState {
     /// Retains the spectrogram's available, hidden, and stopped presentations in one layout slot.
     fn plot_section(&self, width: f32) -> Element<'_, Message> {
         if self.spectrogram_hidden {
-            control("Spectrogram", width, Some(Message::HideSpectrogram), false, theme::BLUE)
+            control(
+                "Spectrogram",
+                width,
+                Some(Message::HideSpectrogram),
+                false,
+                ColorRole::Accent,
+            )
         } else if self.analysis_stopped {
             container(
                 text("Spectrogram analysis stopped")
                     .size(13)
-                    .color(theme::GREY_MIDDLE_LIGHT),
+                    .style(theme::colored(ColorRole::TextSecondary)),
             )
             .center(Length::Fill)
             .into()
@@ -311,7 +319,7 @@ impl EditorState {
                     sections.correlation.width,
                     Some(Message::Correlation),
                     false,
-                    theme::BLUE,
+                    ColorRole::Accent,
                 ),
                 sections.correlation,
             ));
@@ -358,7 +366,7 @@ impl EditorState {
                         text("History")
                             .size(10.0)
                             .line_height(1.0)
-                            .color(theme::GREY_MIDDLE_LIGHT)
+                            .style(theme::colored(ColorRole::TextSecondary))
                             .width(Length::Fill)
                             .align_x(iced::alignment::Horizontal::Right),
                     )
@@ -469,7 +477,7 @@ impl EditorState {
                     .font(theme::BOLD)
                     .size(theme::TITLE_SIZE)
                     .line_height(theme::LINE_HEIGHT)
-                    .color(theme::GREY_SUPER_LIGHT)
+                    .style(theme::colored(ColorRole::TextStrong))
             )
             .center_y(Length::Fill),
             bounds.title
@@ -558,10 +566,11 @@ impl EditorState {
                         target.width,
                         Some(Message::Tap(tap)),
                         self.shared.analysis_tap() == tap,
-                        theme::BLUE,
+                        ColorRole::Accent,
                     )
-                    .style(move |_, status| {
-                        let mut style = theme::control(status, self.shared.analysis_tap() == tap, theme::BLUE);
+                    .style(move |theme, status| {
+                        let mut style =
+                            theme::control(theme, status, self.shared.analysis_tap() == tap, ColorRole::Accent);
                         style.border.radius = if tap == AnalysisTap::Pre {
                             iced::border::left(theme::CONTROL_RADIUS)
                         } else {
@@ -581,7 +590,7 @@ impl EditorState {
                 "Mono",
                 MONO_PARAMETER,
                 bounds.mono,
-                theme::BLUE,
+                ColorRole::Accent,
                 "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
                     .to_owned(),
             ),
@@ -589,7 +598,7 @@ impl EditorState {
                 "Delta",
                 DELTA_PARAMETER,
                 bounds.delta,
-                theme::YELLOW,
+                ColorRole::Caution,
                 format!(
                     "Output only what the processing changes: the output minus the input. \
                      Bypass turns it off ({modifier}+D)"
@@ -599,7 +608,7 @@ impl EditorState {
                 "Bypass",
                 BYPASS_PARAMETER,
                 bounds.bypass,
-                theme::ORANGE,
+                ColorRole::Alert,
                 format!("Pass the input through unprocessed, keeping the same latency ({modifier}+B)"),
             ),
         ] {
@@ -696,7 +705,7 @@ impl EditorState {
                     .line_height(theme::LINE_HEIGHT)
                     .height(Length::Fill)
                     .align_y(iced::alignment::Vertical::Center)
-                    .color(theme::GREY_SUPER_LIGHT),
+                    .style(theme::colored(ColorRole::TextStrong)),
                 layout::rect(0.0, 0.0, title_width, first_row_height),
             ),
             at(
@@ -706,7 +715,7 @@ impl EditorState {
                     .wrapping(iced::advanced::text::Wrapping::None)
                     .height(Length::Fill)
                     .align_y(iced::alignment::Vertical::Center)
-                    .color(theme::GREY_MIDDLE_LIGHT),
+                    .style(theme::colored(ColorRole::TextSecondary)),
                 layout::rect(frequency_x, frequency_y, frequency_width, first_row_height),
             ),
             at(
@@ -734,7 +743,7 @@ impl EditorState {
                             .line_height(theme::LINE_HEIGHT)
                             .height(layout::SLIDER_LABEL_HEIGHT)
                             .align_y(iced::alignment::Vertical::Bottom)
-                            .color(theme::GREY_LIGHT),
+                            .style(theme::colored(ColorRole::Text)),
                     )
                     .push(self.parameter_slider(id, layout::VALUE_WIDTH))
                     .height(sections.band_row),
@@ -896,7 +905,7 @@ impl EditorState {
     }
 
     /// Retains native button order and selection colors while sending one complete host gesture per click.
-    fn toggle<'a>(&self, label: &'a str, id: u32, width: f32, accent: iced::Color) -> Element<'a, Message> {
+    fn toggle<'a>(&self, label: &'a str, id: u32, width: f32, accent: ColorRole) -> Element<'a, Message> {
         control(
             label,
             width,

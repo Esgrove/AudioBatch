@@ -18,6 +18,8 @@ use image_control_dsp::{CorrelationSnapshot, HistoryTraces, SharedState, StereoR
 use plugin_shared_ui::drawing::{LineStyle, draw_line, is_visible};
 use plugin_shared_ui::history::HistoryBin;
 
+use plugin_shared_ui::theme::Palette;
+
 use super::{layout as editor_layout, theme};
 use crate::stereo_history::{BAND_COUNT, StereoHistory};
 
@@ -319,8 +321,14 @@ impl HistoryLane {
     }
 
     /// Draws the readouts above the plot, in yellow and blue, or grey while unavailable.
-    fn draw_header<Renderer>(&self, renderer: &mut Renderer, readout: &LaneReadout, bounds: Rectangle, clip: &Rectangle)
-    where
+    fn draw_header<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        colors: &Palette,
+        readout: &LaneReadout,
+        bounds: Rectangle,
+        clip: &Rectangle,
+    ) where
         Renderer: text::Renderer<Font = iced::Font>,
     {
         let header = Rectangle {
@@ -337,9 +345,9 @@ impl HistoryLane {
                     font: theme::MONO,
                     size: READOUT_SIZE,
                     color: if readout.correlation.is_some() {
-                        theme::YELLOW
+                        colors.caution
                     } else {
-                        theme::GREY_MIDDLE
+                        colors.muted
                     },
                     alignment: text::Alignment::Left,
                 },
@@ -355,9 +363,9 @@ impl HistoryLane {
                     font: theme::MONO,
                     size: READOUT_SIZE,
                     color: if readout.width.is_some() {
-                        theme::BLUE
+                        colors.accent
                     } else {
-                        theme::GREY_MIDDLE
+                        colors.muted
                     },
                     alignment: if self.traces.shows_correlation() {
                         text::Alignment::Right
@@ -411,7 +419,7 @@ where
         &self,
         _: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
@@ -421,9 +429,16 @@ where
         let Some(clip) = bounds.intersection(viewport).filter(|_| is_visible(bounds, viewport)) else {
             return;
         };
+        let colors = theme::palette(theme);
         let feed = self.feed.borrow();
         let history = feed.history();
-        self.draw_header(renderer, &LaneReadout::latest(history, self.meter), bounds, &clip);
+        self.draw_header(
+            renderer,
+            colors,
+            &LaneReadout::latest(history, self.meter),
+            bounds,
+            &clip,
+        );
         let geometry = LaneGeometry::new(bounds, history.now_seconds(), self.span_seconds, self.traces);
         let plot = geometry.plot;
         renderer.fill_quad(
@@ -432,7 +447,7 @@ where
                 border: Border::default().rounded(PLOT_RADIUS),
                 ..renderer::Quad::default()
             },
-            theme::GREY_MEDIUM_DARK,
+            colors.field,
         );
         renderer.fill_quad(
             renderer::Quad {
@@ -443,7 +458,7 @@ where
                 },
                 ..renderer::Quad::default()
             },
-            theme::GREY_MEDIUM,
+            colors.control,
         );
         #[expect(
             clippy::cast_possible_truncation,
@@ -468,21 +483,21 @@ where
                 frame.fill_rectangle(
                     envelope.position(),
                     envelope.size(),
-                    theme::BLUE.scale_alpha(ENVELOPE_ALPHA),
+                    colors.accent.scale_alpha(ENVELOPE_ALPHA),
                 );
             }
             for marker in &shapes.over_range {
-                frame.fill_rectangle(marker.position(), marker.size(), theme::BLUE);
+                frame.fill_rectangle(marker.position(), marker.size(), colors.accent);
             }
             for envelope in &shapes.correlation_envelopes {
                 frame.fill_rectangle(
                     envelope.position(),
                     envelope.size(),
-                    theme::YELLOW.scale_alpha(ENVELOPE_ALPHA),
+                    colors.caution.scale_alpha(ENVELOPE_ALPHA),
                 );
             }
-            frame.stroke(&polylines(&shapes.width), trace_stroke(theme::BLUE));
-            frame.stroke(&polylines(&shapes.correlation), trace_stroke(theme::YELLOW));
+            frame.stroke(&polylines(&shapes.width), trace_stroke(colors.accent));
+            frame.stroke(&polylines(&shapes.correlation), trace_stroke(colors.caution));
             renderer.draw_geometry(frame.into_geometry());
         });
     }

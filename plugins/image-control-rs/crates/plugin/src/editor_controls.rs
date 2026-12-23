@@ -18,6 +18,8 @@ use plugin_shared_ui::controls::{
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
+use plugin_shared_ui::theme::ColorRole;
+
 use super::{Message, layout, theme};
 use crate::params::{
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, band_parameter_id,
@@ -213,7 +215,7 @@ pub(super) fn settings(
             366.0,
             Some(Message::ResetAppearance),
             false,
-            theme::BLUE,
+            ColorRole::Accent,
         ))
         .push(Space::new().height(8.0))
         .push(control(
@@ -221,14 +223,14 @@ pub(super) fn settings(
             366.0,
             Some(Message::Shortcuts),
             false,
-            theme::BLUE,
+            ColorRole::Accent,
         ))
         .push(Space::new().height(8.0))
         .push(
             text(build_info_text())
                 .size(theme::LABEL_SIZE)
                 .line_height(theme::LINE_HEIGHT)
-                .color(theme::GREY_MIDDLE_LIGHT)
+                .style(theme::colored(ColorRole::TextSecondary))
                 .height(16.0),
         );
     container(scrollable(container(preferences).padding(iced::Padding {
@@ -271,7 +273,7 @@ pub(super) fn shortcuts() -> Element<'static, Message> {
         366.0,
         Some(Message::Shortcuts),
         false,
-        theme::BLUE,
+        ColorRole::Accent,
     ))))
     .padding(12.0)
     .width(390.0)
@@ -384,6 +386,7 @@ fn history_span_choice(seconds: f32) -> Element<'static, Message> {
         .padding([3.0, 8.0])
         .width(Length::Fill)
         .style(theme::choice)
+        .menu_style(theme::choice_menu)
         .into(),
     )
 }

@@ -473,7 +473,7 @@ fn real_widget_draws_solo_veil_width_and_response_without_pixel_assertions() {
         &Rectangle::with_size(size),
     );
     assert!(renderer.labels.iter().any(|label| label == "Width 1.50"));
-    assert!(renderer.quads.iter().any(|(_, background)| matches!(background, iced::Background::Color(colour) if *colour == theme::GREY_DARK.scale_alpha(0.55))));
+    assert!(renderer.quads.iter().any(|(_, background)| matches!(background, iced::Background::Color(colour) if *colour == theme::PLOT.window.scale_alpha(0.55))));
     assert!(renderer.quads.len() < 100);
     assert_eq!(renderer.geometry_count, 1);
     assert_eq!(renderer.frame_builds.get(), 1);

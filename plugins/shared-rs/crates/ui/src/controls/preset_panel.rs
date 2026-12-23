@@ -6,7 +6,7 @@ use iced_baseview as iced;
 
 use super::{control, settings_heading};
 use crate::sound_editor::{ControlMessage, PresetAction, PresetEditor};
-use crate::theme;
+use crate::theme::{self, ColorRole};
 
 /// Height of the processing toolbar.
 pub const TOOLBAR_HEIGHT: f32 = 32.0;
@@ -23,14 +23,14 @@ pub fn processing_toolbar<'a>(active: usize, preset_name: String) -> Element<'a,
                 32.0,
                 Some(ControlMessage::Compare(0)),
                 active == 0,
-                theme::BLUE,
+                ColorRole::Accent,
             ))
             .push(control(
                 "B",
                 32.0,
                 Some(ControlMessage::Compare(1)),
                 active == 1,
-                theme::BLUE,
+                ColorRole::Accent,
             ))
             .push(Space::new().width(4.0))
             .push(control(
@@ -38,7 +38,7 @@ pub fn processing_toolbar<'a>(active: usize, preset_name: String) -> Element<'a,
                 72.0,
                 Some(ControlMessage::CopyComparison),
                 false,
-                theme::BLUE,
+                ColorRole::Accent,
             ))
             .push(Space::new().width(12.0))
             .push(
@@ -47,7 +47,7 @@ pub fn processing_toolbar<'a>(active: usize, preset_name: String) -> Element<'a,
                         .size(theme::LABEL_SIZE)
                         .line_height(theme::LINE_HEIGHT)
                         .wrapping(iced::advanced::text::Wrapping::None)
-                        .color(theme::GREY_MIDDLE),
+                        .style(theme::colored(ColorRole::Muted)),
                 )
                 .padding([3.0, 8.0])
                 .width(Length::Fill)
@@ -62,7 +62,7 @@ pub fn processing_toolbar<'a>(active: usize, preset_name: String) -> Element<'a,
                 72.0,
                 Some(ControlMessage::Presets),
                 false,
-                theme::BLUE,
+                ColorRole::Accent,
             ))
             .height(24.0)
             .align_y(Alignment::Center),
@@ -79,17 +79,13 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
     let mut content = Column::new()
         .spacing(8.0)
         .push(settings_heading("User presets"))
-        .push(
-            iced::widget::text_input("Preset name", &presets.name)
-                .on_input(ControlMessage::PresetName)
-                .size(theme::LABEL_SIZE),
-        )
+        .push(preset_field("Preset name", &presets.name, ControlMessage::PresetName))
         .push(text("Portable JSON file path for import/export").size(theme::LABEL_SIZE))
-        .push(
-            iced::widget::text_input("Absolute file path", &presets.path)
-                .on_input(ControlMessage::PresetPath)
-                .size(theme::LABEL_SIZE),
-        );
+        .push(preset_field(
+            "Absolute file path",
+            &presets.path,
+            ControlMessage::PresetPath,
+        ));
     for actions in [
         [
             (PresetAction::Save, "Save"),
@@ -109,7 +105,7 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
                 122.0,
                 available.then_some(ControlMessage::PresetAction(action)),
                 false,
-                theme::BLUE,
+                ColorRole::Accent,
             ));
         }
         content = content.push(row);
@@ -122,14 +118,14 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
                 122.0,
                 available.then_some(ControlMessage::PresetAction(PresetAction::Reconnect)),
                 false,
-                theme::BLUE,
+                ColorRole::Accent,
             ))
             .push(control(
                 "Refresh",
                 122.0,
                 available.then_some(ControlMessage::PresetAction(PresetAction::Refresh)),
                 false,
-                theme::BLUE,
+                ColorRole::Accent,
             )),
     );
     if presets.confirmation.is_some() {
@@ -140,11 +136,15 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
                 122.0,
                 Some(ControlMessage::ConfirmPreset),
                 false,
-                theme::ORANGE,
+                ColorRole::Alert,
             ));
     }
     if let Some(error) = &presets.error {
-        content = content.push(text(error).size(theme::LABEL_SIZE).color(theme::ORANGE));
+        content = content.push(
+            text(error)
+                .size(theme::LABEL_SIZE)
+                .style(theme::colored(ColorRole::Alert)),
+        );
     }
     if presets.busy() {
         content = content.push(text("Working…").size(theme::LABEL_SIZE));
@@ -155,7 +155,7 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
             398.0,
             available.then_some(ControlMessage::PresetLoad(index)),
             false,
-            theme::BLUE,
+            ColorRole::Accent,
         ));
     }
     content = content.push(control(
@@ -163,12 +163,25 @@ pub fn preset_panel(presets: &PresetEditor) -> Element<'_, ControlMessage> {
         122.0,
         Some(ControlMessage::CancelPreset),
         false,
-        theme::BLUE,
+        ColorRole::Accent,
     ));
     container(scrollable(content))
         .padding(12.0)
         .width(430.0)
         .height(Length::Fill)
         .style(theme::callout)
+        .into()
+}
+
+/// Builds a name or path field that looks like the numeric entries.
+fn preset_field<'a>(
+    placeholder: &str,
+    value: &str,
+    message: fn(String) -> ControlMessage,
+) -> Element<'a, ControlMessage> {
+    iced::widget::text_input(placeholder, value)
+        .on_input(message)
+        .size(theme::LABEL_SIZE)
+        .style(|theme, status| theme::numeric_input(theme, status, false))
         .into()
 }

@@ -145,7 +145,7 @@ where
         &self,
         tree: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
@@ -155,6 +155,7 @@ where
         let Some(clip) = bounds.intersection(viewport).filter(|_| is_visible(bounds, viewport)) else {
             return;
         };
+        let colors = theme::palette(theme);
         let state = tree.state.downcast_ref::<MeterState<Source>>();
         let reading = state.history.snapshot();
         let content = Rectangle {
@@ -171,6 +172,7 @@ where
             "Correlation".into(),
             label,
             theme::TEXT,
+            colors.text_secondary,
             text::Alignment::Left,
             &clip,
         );
@@ -179,12 +181,13 @@ where
             number.map_or_else(String::new, |value| format!("{value:+.2}")),
             label,
             theme::MONO,
+            colors.text_secondary,
             text::Alignment::Right,
             &clip,
         );
         let track = track_bounds(bounds);
         renderer.with_layer(clip, |renderer| {
-            fill(renderer, track, theme::GREY_MEDIUM);
+            fill(renderer, track, colors.control);
             for (sample, intensity) in reading.range_intensity.into_iter().enumerate() {
                 let left = sample as f32 / RANGE_INTENSITY_SAMPLES as f32;
                 let right = (sample + 1) as f32 / RANGE_INTENSITY_SAMPLES as f32;
@@ -195,17 +198,17 @@ where
                         width: (right - left) * track.width,
                         ..track
                     },
-                    theme::BLUE.scale_alpha(intensity * 0.35),
+                    colors.accent.scale_alpha(intensity * 0.35),
                 );
             }
             if let Some(value) = reading.trend {
-                fill(renderer, marker(track, value, 9.0), theme::YELLOW.scale_alpha(0.6));
+                fill(renderer, marker(track, value, 9.0), colors.caution.scale_alpha(0.6));
             }
             if let Some(value) = reading.live {
                 fill(
                     renderer,
                     marker(track, value, 3.0),
-                    if value < 0.0 { theme::ORANGE } else { theme::BLUE },
+                    if value < 0.0 { colors.alert } else { colors.accent },
                 );
             }
         });
@@ -219,7 +222,15 @@ where
             ("0", text::Alignment::Center),
             ("+1", text::Alignment::Right),
         ] {
-            label_at(renderer, label.into(), scale, theme::TEXT, alignment, &clip);
+            label_at(
+                renderer,
+                label.into(),
+                scale,
+                theme::TEXT,
+                colors.text_secondary,
+                alignment,
+                &clip,
+            );
         }
     }
 }
@@ -331,12 +342,13 @@ fn marker(track: Rectangle, value: f32, width: f32) -> Rectangle {
     }
 }
 
-/// Draws one muted text line from the top of its area.
+/// Draws one text line from the top of its area.
 fn label_at(
     renderer: &mut impl text::Renderer<Font = iced::Font>,
     content: String,
     bounds: Rectangle,
     font: iced::Font,
+    color: iced::Color,
     alignment: text::Alignment,
     clip: &Rectangle,
 ) {
@@ -358,7 +370,7 @@ fn label_at(
             wrapping: text::Wrapping::None,
         },
         Point::new(x, bounds.y),
-        theme::GREY_MIDDLE_LIGHT,
+        color,
         *clip,
     );
 }
@@ -565,7 +577,7 @@ mod tests {
                 &mut renderer,
                 &Theme::Dark,
                 &renderer::Style {
-                    text_color: theme::GREY_LIGHT,
+                    text_color: theme::DARK.text,
                 },
                 Layout::new(&self.node),
                 mouse::Cursor::Unavailable,
@@ -687,7 +699,7 @@ mod tests {
             &mut renderer,
             &Theme::Dark,
             &renderer::Style {
-                text_color: theme::GREY_LIGHT,
+                text_color: theme::DARK.text,
             },
             mouse::Cursor::Unavailable,
         );

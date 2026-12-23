@@ -5,7 +5,7 @@ use iced::{Alignment, Element, Length, Theme};
 use iced_baseview as iced;
 
 use super::FocusSafeSlider;
-use crate::theme;
+use crate::theme::{self, ColorRole};
 
 /// Gap between two radio options of a settings choice, as in the C++ `RadioChoice`.
 const RADIO_OPTION_GAP: f32 = 16.0;
@@ -76,7 +76,7 @@ pub fn settings_heading<'a, Message: 'a>(label: &'a str) -> Element<'a, Message>
                     .font(theme::SEMIBOLD)
                     .size(theme::SECTION_TITLE_SIZE)
                     .line_height(theme::LINE_HEIGHT)
-                    .color(theme::GREY_LIGHT),
+                    .style(theme::colored(ColorRole::Text)),
             )
             .height(24.0),
         )

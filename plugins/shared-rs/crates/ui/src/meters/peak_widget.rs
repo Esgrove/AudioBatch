@@ -14,7 +14,7 @@ use super::peak::{
     PEAK_METER_MIN_DB, PeakBallistics, peak_meter_proportion, peak_scale_text, scale_labels, scale_ticks,
 };
 use crate::drawing::{LineStyle, draw_line, fill, is_visible};
-use crate::theme;
+use crate::theme::{self, ColorRole, Palette};
 
 /// Thickness of a peak meter bar.
 const TRACK_THICKNESS: f32 = 6.0;
@@ -175,13 +175,13 @@ where
         }
     }
 
-    /// Draws the caption, the track, the bar in the signal's colour with its part above 0 dBFS in orange,
+    /// Draws the caption, the track, the bar in the signal's color with its part above 0 dBFS in orange,
     /// the peak-hold marker, the 0 dBFS tick, and the readout.
     fn draw(
         &self,
         _: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
@@ -193,8 +193,9 @@ where
         };
         let feed = self.feed.borrow();
         let meter = feed.meter(self.signal);
+        let colors = theme::palette(theme);
         let vertical = bounds.height > bounds.width;
-        let colour = self.signal.colour();
+        let color = colors.color(self.signal.role());
         let caption = if vertical {
             Rectangle {
                 height: CAPTION_HEIGHT,
@@ -213,7 +214,7 @@ where
             LineStyle {
                 font: theme::SEMIBOLD,
                 size: CAPTION_SIZE,
-                color: colour,
+                color,
                 alignment: if vertical {
                     text::Alignment::Center
                 } else {
@@ -235,16 +236,16 @@ where
                     font: theme::MONO,
                     size: READOUT_SIZE,
                     color: if meter.over() {
-                        theme::ORANGE
+                        colors.alert
                     } else {
-                        theme::GREY_MIDDLE_LIGHT
+                        colors.text_secondary
                     },
                     alignment: text::Alignment::Right,
                 },
                 &clip,
             );
         }
-        draw_bar(renderer, peak_track(bounds, self.readout), meter, colour);
+        draw_bar(renderer, peak_track(bounds, self.readout), meter, color, colors);
     }
 }
 
@@ -267,7 +268,7 @@ where
         &self,
         _: &tree::Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
@@ -277,6 +278,7 @@ where
         let Some(clip) = bounds.intersection(viewport).filter(|_| is_visible(bounds, viewport)) else {
             return;
         };
+        let colors = theme::palette(theme);
         let vertical = bounds.height > bounds.width;
         for decibels in scale_ticks() {
             let proportion = peak_meter_proportion(decibels);
@@ -286,7 +288,7 @@ where
                     fill(
                         renderer,
                         Rectangle::new(iced::Point::new(x, y), Size::new(SCALE_TICK_LENGTH, 1.0)),
-                        theme::GREY_MIDDLE,
+                        colors.muted,
                     );
                 }
             } else {
@@ -294,7 +296,7 @@ where
                 fill(
                     renderer,
                     Rectangle::new(iced::Point::new(x, bounds.y), Size::new(1.0, SCALE_TICK_LENGTH)),
-                    theme::GREY_MIDDLE,
+                    colors.muted,
                 );
             }
         }
@@ -330,7 +332,7 @@ where
                 LineStyle {
                     font: theme::MONO,
                     size: SCALE_SIZE,
-                    color: theme::GREY_MIDDLE_LIGHT,
+                    color: colors.text_secondary,
                     alignment: text::Alignment::Center,
                 },
                 &clip,
@@ -363,12 +365,12 @@ impl PeakSignal {
         )
     }
 
-    /// Returns the colour of the bar and its caption.
+    /// Returns the color role of the bar and its caption.
     #[must_use]
-    pub const fn colour(self) -> Color {
+    pub const fn role(self) -> ColorRole {
         match self {
-            Self::Mid => theme::BLUE,
-            Self::Side => theme::GREEN,
+            Self::Mid => ColorRole::Accent,
+            Self::Side => ColorRole::Side,
         }
     }
 }
@@ -416,9 +418,15 @@ pub fn peak_track(bounds: Rectangle, readout: bool) -> Rectangle {
     }
 }
 
-/// Draws a meter's track, the bar in the signal's colour with its part above 0 dBFS in orange,
+/// Draws a meter's track, the bar in the signal's color with its part above 0 dBFS in orange,
 /// the peak-hold marker, and the 0 dBFS tick, along the track's long axis.
-fn draw_bar(renderer: &mut impl iced::advanced::Renderer, track: Rectangle, meter: &PeakBallistics, colour: Color) {
+fn draw_bar(
+    renderer: &mut impl iced::advanced::Renderer,
+    track: Rectangle,
+    meter: &PeakBallistics,
+    color: Color,
+    colors: &Palette,
+) {
     let vertical = track.height > track.width;
     renderer.fill_quad(
         renderer::Quad {
@@ -426,7 +434,7 @@ fn draw_bar(renderer: &mut impl iced::advanced::Renderer, track: Rectangle, mete
             border: Border::default().rounded(TRACK_RADIUS),
             ..renderer::Quad::default()
         },
-        theme::GREY_MEDIUM,
+        colors.control,
     );
     let span = |start: f32, end: f32| {
         if vertical {
@@ -450,17 +458,17 @@ fn draw_bar(renderer: &mut impl iced::advanced::Renderer, track: Rectangle, mete
         0.0
     };
     if filled > 0.0 {
-        fill(renderer, span(0.0, filled.min(zero)), colour);
+        fill(renderer, span(0.0, filled.min(zero)), color);
         if filled > zero {
-            fill(renderer, span(zero, filled), theme::ORANGE);
+            fill(renderer, span(zero, filled), colors.alert);
         }
     }
     if meter.hold().is_finite() && meter.hold() >= PEAK_METER_MIN_DB {
         let held = peak_meter_proportion(meter.hold());
         let marker = if meter.hold() > 0.0 {
-            theme::ORANGE
+            colors.alert
         } else {
-            brighter(colour)
+            brighter(color)
         };
         let bounds = if vertical {
             Rectangle {
@@ -496,7 +504,7 @@ fn draw_bar(renderer: &mut impl iced::advanced::Renderer, track: Rectangle, mete
             ..track
         }
     };
-    fill(renderer, tick, theme::GREY_MIDDLE_LIGHT);
+    fill(renderer, tick, colors.text_secondary);
 }
 
 /// Returns a scale number's extent along the scale: its width on a horizontal scale, its font size on a vertical one.
@@ -508,14 +516,14 @@ fn scale_label_size(content: &str, vertical: bool) -> f32 {
     }
 }
 
-/// Lightens a colour a third of the way to white, for the peak-hold marker below 0 dBFS.
-fn brighter(colour: Color) -> Color {
+/// Lightens a color a third of the way to white, for the peak-hold marker below 0 dBFS.
+fn brighter(color: Color) -> Color {
     let lift = |channel: f32| (1.0 - channel).mul_add(1.0 / 3.0, channel);
     Color {
-        r: lift(colour.r),
-        g: lift(colour.g),
-        b: lift(colour.b),
-        ..colour
+        r: lift(color.r),
+        g: lift(color.g),
+        b: lift(color.b),
+        ..color
     }
 }
 

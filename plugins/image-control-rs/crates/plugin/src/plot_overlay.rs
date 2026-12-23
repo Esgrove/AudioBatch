@@ -177,7 +177,7 @@ impl<Message> PlotOverlay<Message> {
                     renderer,
                     name.into(),
                     label_bounds,
-                    theme::GREY_LIGHT.scale_alpha(0.7),
+                    theme::PLOT.text.scale_alpha(0.7),
                     viewport,
                 );
                 occupied.push(label_bounds);
@@ -219,7 +219,7 @@ impl<Message> PlotOverlay<Message> {
                             Size::new(thickness, bounds.height),
                         ),
                         bounds,
-                        theme::YELLOW.scale_alpha(0.3 * (1.0 - share)),
+                        theme::PLOT.caution.scale_alpha(0.3 * (1.0 - share)),
                     );
                 }
             }
@@ -230,7 +230,7 @@ impl<Message> PlotOverlay<Message> {
                     Size::new(if active { 2.2 } else { 1.0 }, bounds.height),
                 ),
                 bounds,
-                theme::YELLOW.scale_alpha(if active { 0.9 } else { 0.4 }),
+                theme::PLOT.caution.scale_alpha(if active { 0.9 } else { 0.4 }),
             );
         }
         let mut indices = [0, 1, 2];
@@ -414,7 +414,7 @@ where
                     Size::new(1.0, bounds.height),
                 ),
                 bounds,
-                theme::GREY_LIGHT.scale_alpha(GRID_ALPHA),
+                theme::PLOT.text.scale_alpha(GRID_ALPHA),
             );
         }
         let frequency_labels = if self.maximized {
@@ -431,7 +431,7 @@ where
                 renderer,
                 label,
                 label_bounds,
-                theme::GREY_LIGHT.scale_alpha(0.55),
+                theme::PLOT.text.scale_alpha(0.55),
                 viewport,
             );
         }
@@ -441,7 +441,9 @@ where
                 renderer,
                 Rectangle::new(Point::new(bounds.x, y), Size::new(bounds.width, 1.0)),
                 bounds,
-                theme::GREY_LIGHT.scale_alpha(if label == "C" { CENTER_GRID_ALPHA } else { GRID_ALPHA }),
+                theme::PLOT
+                    .text
+                    .scale_alpha(if label == "C" { CENTER_GRID_ALPHA } else { GRID_ALPHA }),
             );
             let label_bounds = if self.maximized {
                 maximized_position_label_bounds(y, bounds, label_size(label))
@@ -454,7 +456,13 @@ where
                 if self.maximized {
                     axis_pill(renderer, label_bounds);
                 }
-                label_at(renderer, label.into(), label_bounds, theme::GREY_MIDDLE_LIGHT, viewport);
+                label_at(
+                    renderer,
+                    label.into(),
+                    label_bounds,
+                    theme::PLOT.text_secondary,
+                    viewport,
+                );
                 occupied.push(label_bounds);
             }
         }
@@ -714,7 +722,7 @@ fn axis_pill(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle) {
             },
             ..renderer::Quad::default()
         },
-        theme::GREY_DARK.scale_alpha(0.7),
+        theme::PLOT.window.scale_alpha(0.7),
     );
 }
 
@@ -790,13 +798,13 @@ fn crossover_label(
             },
             ..renderer::Quad::default()
         },
-        theme::GREY_DARK.scale_alpha(0.7),
+        theme::PLOT.window.scale_alpha(0.7),
     );
     label_at(
         renderer,
         label,
         pill,
-        theme::YELLOW.scale_alpha(if active { 1.0 } else { 0.55 }),
+        theme::PLOT.caution.scale_alpha(if active { 1.0 } else { 0.55 }),
         viewport,
     );
 }

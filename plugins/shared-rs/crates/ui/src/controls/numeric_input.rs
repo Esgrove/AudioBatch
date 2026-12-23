@@ -57,7 +57,7 @@ impl<Renderer: text::Renderer<Font = Font>> NumericInput<'_, Renderer> {
                 .align_x(iced::alignment::Horizontal::Center)
                 .width(width)
                 .padding([(height - theme::VALUE_SIZE).max(0.0) * 0.5, 4.0])
-                .style(move |_, status| theme::numeric_input(status, invalid)),
+                .style(move |theme, status| theme::numeric_input(theme, status, invalid)),
         }
     }
 }

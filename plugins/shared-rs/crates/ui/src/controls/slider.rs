@@ -255,7 +255,7 @@ where
                 renderer::Quad {
                     bounds: layout.bounds().shrink(1.0),
                     border: iced::Border {
-                        color: theme::GREY_MIDDLE_LIGHT.scale_alpha(0.55),
+                        color: theme::palette(theme).text_secondary.scale_alpha(0.55),
                         width: 1.0,
                         radius: 3.0.into(),
                     },

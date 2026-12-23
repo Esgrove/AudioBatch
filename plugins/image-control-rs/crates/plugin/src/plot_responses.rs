@@ -325,7 +325,7 @@ impl<Renderer: PlotRenderer> PositionOverlay<Renderer> {
         }
         let geometry = self.geometry.draw_with_bounds(renderer, bounds, |frame| {
             for path in &self.paths {
-                frame.stroke(path, curve_stroke(theme::YELLOW.scale_alpha(0.9 * opacity)));
+                frame.stroke(path, curve_stroke(theme::PLOT.caution.scale_alpha(0.9 * opacity)));
             }
         });
         renderer.draw_geometry(geometry);
@@ -432,7 +432,7 @@ pub(super) fn draw_bands<Renderer: PlotRenderer>(
             Size::new((right - left).max(0.0), bounds.height),
         );
         if any_solo && !solo {
-            line(renderer, region, bounds, theme::GREY_DARK.scale_alpha(0.55));
+            line(renderer, region, bounds, theme::PLOT.window.scale_alpha(0.55));
         }
         let highlight = highlights.get(band).copied().unwrap_or_default();
         if highlight > 0.0 {
@@ -488,7 +488,7 @@ pub(super) fn draw_position_curve<Renderer: PlotRenderer>(
                 .map(|value| (value, false)),
         )
     {
-        let colour = if setting { theme::YELLOW } else { theme::GREY_LIGHT };
+        let colour = if setting { theme::PLOT.caution } else { theme::PLOT.text };
         for left in [true, false] {
             let point = curve_point(difference, left, curve, bounds);
             line(
@@ -535,7 +535,7 @@ pub(super) fn draw_position_curve<Renderer: PlotRenderer>(
         )
         .filter(|candidate| !overlaps_labels(*candidate, &occupied))
         {
-            draw_pill(renderer, label, pill, theme::GREY_LIGHT, opacity, viewport);
+            draw_pill(renderer, label, pill, theme::PLOT.text, opacity, viewport);
             occupied.push(pill);
         }
     }
@@ -638,7 +638,7 @@ fn draw_pill(
             },
             ..renderer::Quad::default()
         },
-        theme::GREY_DARK.scale_alpha(0.7 * opacity),
+        theme::PLOT.window.scale_alpha(0.7 * opacity),
     );
     label_at(renderer, label, bounds, colour.scale_alpha(opacity), viewport);
 }
@@ -848,7 +848,7 @@ mod tests {
         overlay.observe(Some((12.0, 32.0)), now);
         overlay.prepare(resized, overlay.curve.expect("changed mapping"));
         assert_eq!(overlay.builds, 3);
-        assert_eq!(curve_stroke(theme::YELLOW).width, 1.5);
+        assert_eq!(curve_stroke(theme::PLOT.caution).width, 1.5);
     }
 
     #[test]
