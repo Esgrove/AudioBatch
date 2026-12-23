@@ -26,8 +26,12 @@ mod history_lane;
 mod layout;
 #[path = "editor_menus.rs"]
 mod menus;
+#[path = "plot_layout.rs"]
+mod plot_layout;
 #[path = "plot_overlay.rs"]
 mod plot_overlay;
+#[path = "position_profile.rs"]
+mod position_profile;
 #[path = "editor_refresh.rs"]
 mod refresh;
 #[path = "editor_rules.rs"]
@@ -108,6 +112,8 @@ pub struct EditorState {
     spectrogram_hidden: bool,
     /// Whether the plot fills the editor.
     maximize_spectrogram: bool,
+    /// Whether the position profile shows beside the plot.
+    position_profile_shown: bool,
     /// Whether the user stopped analysis while keeping the plot visible.
     analysis_stopped: bool,
     /// Whether the shortcut help is shown.
@@ -180,6 +186,7 @@ pub enum Message {
     Interface(InterfaceChange),
     HideSpectrogram,
     MaximizeSpectrogram,
+    PositionProfile,
     StopAnalysis,
     Shortcuts,
     FocusNext(bool),
@@ -247,6 +254,9 @@ impl EditorState {
         let rules = ImagerRules {
             linked: preferences.linked,
         };
+        if let Ok(spectrogram) = &resources.spectrogram {
+            spectrogram.set_position_profile_enabled(preferences.position_profile_shown);
+        }
         Self {
             sound: SoundEditor::new(Arc::clone(&parameters), Rc::clone(&binding), rules),
             parameters,
@@ -270,6 +280,7 @@ impl EditorState {
             compact_bands: preferences.compact_bands,
             spectrogram_hidden: preferences.spectrogram_hidden,
             maximize_spectrogram: preferences.maximize_spectrogram,
+            position_profile_shown: preferences.position_profile_shown,
             analysis_stopped: preferences.analysis_stopped,
             shortcuts_shown: false,
             menu: None,
@@ -310,6 +321,7 @@ impl EditorState {
             Message::DividerNudge(_)
             | Message::HideSpectrogram
             | Message::MaximizeSpectrogram
+            | Message::PositionProfile
             | Message::StopAnalysis
             | Message::Shortcuts
             | Message::CompactBands
@@ -413,6 +425,7 @@ impl EditorState {
             band_height: self.band_height.clamp(layout::MIN_BAND_HEIGHT, 4096.0),
             spectrogram_hidden: self.spectrogram_hidden,
             maximize_spectrogram: self.maximize_spectrogram,
+            position_profile_shown: self.position_profile_shown,
             analysis_stopped: self.analysis_stopped,
             meter_range: self.peaks.borrow().range(),
         };
@@ -490,6 +503,7 @@ impl EditorState {
         self.band_height = preferences.band_height;
         self.spectrogram_hidden = preferences.spectrogram_hidden;
         self.maximize_spectrogram = preferences.maximize_spectrogram;
+        self.show_position_profile(preferences.position_profile_shown);
         self.analysis_stopped = preferences.analysis_stopped;
         self.shared.set_correlation_enabled(preferences.metering_shown());
         self.shared
@@ -576,6 +590,22 @@ impl EditorState {
                 let logical = window.get().logical;
                 Size::new(logical.width as f32, logical.height as f32)
             })
+    }
+
+    /// Returns the view choices that place the plot in its section.
+    const fn plot_layout(&self) -> plot_layout::PlotLayout {
+        plot_layout::PlotLayout {
+            maximized: self.maximize_spectrogram,
+            profile: self.position_profile_shown,
+        }
+    }
+
+    /// Shows or hides the position profile, which the analysis worker averages only while it shows.
+    fn show_position_profile(&mut self, shown: bool) {
+        self.position_profile_shown = shown;
+        if let Ok(spectrogram) = &self.spectrogram {
+            spectrogram.set_position_profile_enabled(shown);
+        }
     }
 
     /// Reports whether a shown display reads the band meters, so the editor requests metering.

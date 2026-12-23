@@ -35,6 +35,8 @@ pub(super) struct DisplayToggles {
     pub full_band_history: SettingToggle<Message>,
     /// Plot that reaches the edges of its panel.
     pub maximize_spectrogram: SettingToggle<Message>,
+    /// Shows the position profile beside the plot.
+    pub position_profile: SettingToggle<Message>,
     /// Hidden spectrogram.
     pub hide_spectrogram: SettingToggle<Message>,
     /// Stopped analysis and drawing of the spectrogram.
@@ -195,6 +197,13 @@ pub(super) fn display_toggles(state: &EditorState) -> DisplayToggles {
             Message::MaximizeSpectrogram,
             "Expand the plot near the panel edges and place frequency and stereo-position labels inside it. \
              Turn off to restore the outside-axis layout. Window size and sound stay unchanged.",
+        ),
+        position_profile: SettingToggle::new(
+            "Show position profile",
+            state.position_profile_shown,
+            Message::PositionProfile,
+            "Show how the signal's energy spreads between left and right in a strip at the right edge of the \
+             spectrogram. Persistence sets how long it averages.",
         ),
         hide_spectrogram: SettingToggle::new(
             "Hide spectrogram",

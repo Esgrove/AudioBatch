@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use iced_baseview::Element;
 use image_control_dsp::{
-    AnalysisShutdown, AnalysisStatus, AnalysisWorker, DisplayConfiguration, SharedState, SpatialParticle,
+    AnalysisShutdown, AnalysisStatus, AnalysisWorker, DisplayConfiguration, PositionProfile, SharedState,
+    SpatialParticle,
 };
 use plugin_shared_ui::particles::{
     EncodedFrame, MAX_PARTICLES, Particle, ParticleAppearance, ParticleSource, ParticleSourceIdentity, ParticleUpload,
@@ -108,6 +109,17 @@ impl Spectrogram {
     #[must_use]
     pub fn status(&self) -> AnalysisStatus {
         self.source.shared.analysis_status()
+    }
+
+    /// Turns the position profile on or off. The worker averages nothing while it is off.
+    pub fn set_position_profile_enabled(&self, enabled: bool) {
+        self.worker.set_position_profile_enabled(enabled);
+    }
+
+    /// Returns the newest position profile, which is empty while it is off.
+    #[must_use]
+    pub fn position_profile(&self) -> PositionProfile {
+        self.worker.position_profile()
     }
 
     /// Counts completed command encoding, without claiming GPU completion or display presentation.

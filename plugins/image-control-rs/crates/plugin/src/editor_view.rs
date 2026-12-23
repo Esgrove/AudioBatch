@@ -18,6 +18,7 @@ use super::controls::{
 };
 use super::full_band_panel::{PanelLayout, RailLayout};
 use super::menus::{MenuTarget, with_menu};
+use super::position_profile::position_profile;
 use plugin_shared_ui::theme::ColorRole;
 
 use super::{EditorState, Message, history_lane, layout, plot_message, plot_overlay, theme};
@@ -287,11 +288,11 @@ impl EditorState {
         );
         let mut plot = stack![
             container(plot_content)
-                .padding(plot_overlay::plot_padding(self.maximize_spectrogram))
+                .padding(self.plot_layout().padding())
                 .width(Length::Fill)
                 .height(Length::Fill),
             plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
-                .maximized(self.maximize_spectrogram)
+                .layout(self.plot_layout())
                 .band_responses(self.shared.sample_rate(), self.shared.phase())
                 .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
@@ -301,6 +302,13 @@ impl EditorState {
                     f64::from(self.shared.display_preferences().pan_edge_db)
                 ),
         ];
+        if self.position_profile_shown
+            && let Ok(spectrogram) = &self.spectrogram
+        {
+            plot = plot.push(position_profile(self.plot_layout(), || {
+                spectrogram.position_profile().shares()
+            }));
+        }
         if let Ok(spectrogram) = &self.spectrogram
             && let Some(status) = analysis_status_text(spectrogram.status())
         {
@@ -315,7 +323,7 @@ impl EditorState {
                         .color(theme::PLOT.text_secondary),
                 )
                 .align_right(Length::Fill)
-                .padding(8.0),
+                .padding(iced::Padding::new(8.0).right(self.plot_layout().padding().right)),
             );
         }
         container(plot)
@@ -355,7 +363,7 @@ impl EditorState {
             sections.plot
         } else {
             // The chevron sits in the padding above the plot, and just inside a maximized plot without padding.
-            let padding = plot_overlay::plot_padding(self.maximize_spectrogram).top;
+            let padding = self.plot_layout().padding().top;
             centred_action(sections.plot, sections.plot.y + (padding * 0.5).max(3.5))
         };
         let correlation = if self.correlation_shown {

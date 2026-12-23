@@ -236,6 +236,7 @@
     "spectrogram_hidden": true,
     "analysis_stopped": true,
     "maximize_spectrogram": true,
+    "position_profile_shown": true,
     "meter_range": {
       "bottom": -60,
       "top": 0

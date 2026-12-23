@@ -49,6 +49,12 @@ impl EditorState {
                 }
                 self.maximize_spectrogram = !self.maximize_spectrogram;
             }
+            Message::PositionProfile => {
+                if self.sound.prepare_command().is_none() {
+                    return;
+                }
+                self.show_position_profile(!self.position_profile_shown);
+            }
             Message::StopAnalysis => {
                 self.analysis_stopped = !self.analysis_stopped;
                 self.shared

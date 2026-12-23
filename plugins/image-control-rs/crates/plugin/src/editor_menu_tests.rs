@@ -215,6 +215,7 @@ fn the_plot_menu_belongs_to_the_pressed_band_or_crossover() {
             "Persistence",
             "Contrast",
             "Maximize",
+            "Position profile",
             "Stop analysis",
             "Hide",
             "Reset appearance"
@@ -257,7 +258,13 @@ fn the_plot_menu_belongs_to_the_pressed_band_or_crossover() {
     let line = (0..bounds.width as u16)
         .map(f32::from)
         .find(|&x| {
-            let target = super::target_at(Point::new(x, 150.0), bounds, false, state.crossovers(), false);
+            let target = super::target_at(
+                Point::new(x, 150.0),
+                bounds,
+                state.plot_layout(),
+                state.crossovers(),
+                false,
+            );
             target.marker == Some(1)
         })
         .expect("visible crossover");

@@ -177,6 +177,7 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
             message: Message::Persistence,
         }))
         .push(settings_check(toggles.maximize_spectrogram))
+        .push(settings_check(toggles.position_profile))
         .push(settings_check(toggles.hide_spectrogram))
         .push(settings_check(toggles.stop_analysis))
         .push(settings_check(toggles.frame_rate))

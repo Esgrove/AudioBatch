@@ -241,6 +241,7 @@ mod tests {
             spectrogram_hidden: true,
             analysis_stopped: true,
             maximize_spectrogram: true,
+            position_profile_shown: true,
             meter_range: plugin_shared_framework::MeterRange::default().with_top(12),
         };
         assert!(source.parameters.layout.publish_preferences(preferences));
@@ -463,6 +464,7 @@ mod tests {
         expected["parameters"]["slope"] = serde_json::json!(0.0);
         expected["editor_scale"] = serde_json::json!(100);
         expected["layout"]["full_band_history_shown"] = serde_json::json!(true);
+        expected["layout"]["position_profile_shown"] = serde_json::json!(false);
         expected["layout"]["meter_range"] = serde_json::json!({"bottom": -48, "top": 6});
         for pointer in [
             "/comparison/slots/0/values",

@@ -44,7 +44,7 @@ const PALETTE: [(f64, [f32; 3]); 11] = [
 ];
 
 /// Plot renderers share vector geometry and text capabilities, including the CPU-only semantic test renderer.
-pub(super) trait PlotRenderer:
+pub(in super::super) trait PlotRenderer:
     text::Renderer<Font = iced::Font> + iced_widget::graphics::geometry::Renderer
 {
 }

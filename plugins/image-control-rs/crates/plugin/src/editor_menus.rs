@@ -171,6 +171,7 @@ impl EditorState {
         items.extend(
             [
                 toggles.maximize_spectrogram.label("Maximize"),
+                toggles.position_profile.label("Position profile"),
                 toggles.stop_analysis.label("Stop analysis"),
                 toggles.hide_spectrogram.label("Hide"),
             ]
@@ -188,13 +189,7 @@ impl EditorState {
             return Vec::new();
         };
         let mel_scale = self.shared.display_preferences().mel_scale;
-        let target = target_at(
-            press,
-            opening.bounds,
-            self.maximize_spectrogram,
-            self.crossovers(),
-            mel_scale,
-        );
+        let target = target_at(press, opening.bounds, self.plot_layout(), self.crossovers(), mel_scale);
         if let Some(index) = target.marker {
             let reset = MenuItem::action("Reset crossover", Message::Plot(PlotEvent::Reset(index)));
             let host = CROSSOVER_PARAMETERS.get(index).map(|&id| self.host_items(id));

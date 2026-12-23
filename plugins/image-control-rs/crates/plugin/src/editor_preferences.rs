@@ -39,6 +39,8 @@ pub struct LayoutPreferences {
     pub analysis_stopped: bool,
     /// Expands the plot to the panel inset and overlays its axes without hiding controls.
     pub maximize_spectrogram: bool,
+    /// Shows how the energy spreads between left and right beside the plot, off by default.
+    pub position_profile_shown: bool,
     /// Levels at the two ends of the peak meters.
     pub meter_range: MeterRange,
 }
@@ -80,6 +82,7 @@ impl Default for LayoutPreferences {
             spectrogram_hidden: false,
             analysis_stopped: false,
             maximize_spectrogram: false,
+            position_profile_shown: false,
             meter_range: MeterRange::default(),
         }
     }
@@ -120,6 +123,7 @@ mod tests {
         assert!(!preferences.spectrogram_hidden);
         assert!(!preferences.analysis_stopped);
         assert!(!preferences.maximize_spectrogram);
+        assert!(!preferences.position_profile_shown);
         assert!(preferences.full_band_history_shown);
         assert_eq!(preferences.meter_range, MeterRange::default());
         assert!(preferences.is_valid());
@@ -160,6 +164,7 @@ mod tests {
             spectrogram_hidden: true,
             analysis_stopped: true,
             maximize_spectrogram: true,
+            position_profile_shown: true,
             meter_range: MeterRange::default().with_top(0).with_bottom(-60),
         };
         let bytes = serde_json::to_vec(&preferences).expect("serialize layout preferences");
@@ -186,6 +191,7 @@ mod tests {
             r#"{"analysis_stopped":[]}"#,
             r#"{"maximize_spectrogram":null}"#,
             r#"{"maximize_spectrogram":1}"#,
+            r#"{"position_profile_shown":1}"#,
             r#"{"full_band_history_shown":1}"#,
             r#"{"meter_range":{"top":"high"}}"#,
         ] {
@@ -263,6 +269,7 @@ mod tests {
             spectrogram_hidden: true,
             analysis_stopped: true,
             maximize_spectrogram: true,
+            position_profile_shown: true,
             meter_range: MeterRange::default().with_top(0).with_bottom(-60),
         }
     }

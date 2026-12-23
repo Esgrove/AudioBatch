@@ -3,6 +3,9 @@
 use super::*;
 use iced_widget::graphics::geometry;
 
+use super::super::layout::PLOT_INSETS;
+use super::super::position_profile::{Shares, position_profile};
+
 /// Records GPU primitives and text while exercising the production generic Widget implementation.
 #[derive(Default)]
 struct EventRenderer {
@@ -85,7 +88,7 @@ impl text::Renderer for EventRenderer {
 
 impl Driver {
     /// Creates retained widget state at a fixed logical size without a native window.
-    fn new(overlay: PlotOverlay<PlotEvent>, size: Size) -> Self {
+    fn new(overlay: impl Into<iced::core::Element<'static, PlotEvent, Theme, EventRenderer>>, size: Size) -> Self {
         let element = overlay.into();
         let tree = tree::Tree::new(&element);
         Self {
@@ -535,4 +538,52 @@ fn real_widget_draws_solo_veil_width_and_response_without_pixel_assertions() {
             .builds,
         1
     );
+}
+
+/// The profile draws its background always, and builds its curve only when the shape or the size changes.
+#[test]
+fn the_position_profile_rebuilds_its_curve_only_for_another_shape() {
+    let shares: std::rc::Rc<std::cell::Cell<Shares>> = std::rc::Rc::new(std::cell::Cell::new([0.0; 128]));
+    let source = std::rc::Rc::clone(&shares);
+    let layout = PlotLayout {
+        maximized: false,
+        profile: true,
+    };
+    let mut driver = Driver::new(position_profile(layout, move || source.get()), Size::new(932.0, 340.0));
+    let mut renderer = EventRenderer::default();
+    let mut frame = |driver: &mut Driver| {
+        driver.dispatch(
+            &Event::Window(iced::window::Event::RedrawRequested(Instant::now())),
+            mouse::Cursor::Unavailable,
+        );
+        renderer.quads.clear();
+        renderer.geometry_count = 0;
+        driver.element.as_widget().draw(
+            &driver.tree,
+            &mut renderer,
+            &Theme::Dark,
+            &renderer::Style {
+                text_color: Color::WHITE,
+            },
+            Layout::new(&driver.node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(driver.node.size()),
+        );
+        (
+            renderer.quads.len(),
+            renderer.geometry_count,
+            renderer.frame_builds.get(),
+        )
+    };
+    assert_eq!(frame(&mut driver), (1, 0, 0), "an empty profile has no curve");
+    let mut levels = [0.0; 128];
+    levels[64] = 1.0;
+    shares.set(levels);
+    assert_eq!(frame(&mut driver), (1, 1, 1));
+    assert_eq!(frame(&mut driver), (1, 1, 1), "the same shape keeps its curve");
+    levels[0] = 0.5;
+    shares.set(levels);
+    assert_eq!(frame(&mut driver), (1, 1, 2));
+    shares.set([0.0; 128]);
+    assert_eq!(frame(&mut driver), (1, 0, 2));
 }
