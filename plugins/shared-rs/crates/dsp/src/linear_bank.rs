@@ -154,6 +154,21 @@ impl<const COUNT: usize> LinearBank<COUNT> {
         Ok(())
     }
 
+    /// Switches at once to the newest finished kernels, without a crossfade,
+    /// while the bank is idle and none of its output is heard.
+    ///
+    /// Kernels otherwise wait for a pushed partition, and each partition installs only one generation,
+    /// so a bank that resumes would play every request that finished in the meantime.
+    /// Call it once per block while the bank is idle, because the designer holds back a design while its queue is full.
+    /// Runs on the processing thread, without allocating or locking during real-time playback.
+    pub fn adopt_finished_kernels(&mut self) {
+        self.complete_partition();
+        while let Some(kernels) = self.take_replacement() {
+            self.replacement = Some(kernels);
+            self.complete_partition();
+        }
+    }
+
     /// Clears signal history without changing crossover requests, kernels, or allocated storage.
     /// Hosts serialize reset against processing, and no worker accesses these audio-owned buffers.
     pub fn reset(&mut self) {
@@ -189,10 +204,7 @@ impl<const COUNT: usize> LinearBank<COUNT> {
         self.mid_convolver.push_input(&mid);
         // Keep raw Side history warm even when no Side output is required.
         self.side_convolver.push_input(&side);
-        self.replacement = self
-            .offline_pending
-            .take()
-            .or_else(|| if self.offline { None } else { self.worker.take_ready() });
+        self.replacement = self.take_replacement();
         self.computed = BankRequest::default();
         self.stereo = stereo;
     }
@@ -286,6 +298,13 @@ impl<const COUNT: usize> LinearBank<COUNT> {
     #[must_use]
     pub fn worker_failed(&self) -> bool {
         self.worker.failed()
+    }
+
+    /// Takes the next finished kernels, which the calling thread designed offline and the designer otherwise.
+    fn take_replacement(&mut self) -> Option<Box<KernelSpectra<COUNT>>> {
+        self.offline_pending
+            .take()
+            .or_else(|| if self.offline { None } else { self.worker.take_ready() })
     }
 }
 
