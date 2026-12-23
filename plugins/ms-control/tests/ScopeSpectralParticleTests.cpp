@@ -51,6 +51,34 @@ constexpr std::array SPECTRAL_DISPLAYS {ScopeDisplay::polarLevel, ScopeDisplay::
 /// Every colour scheme.
 constexpr std::array SPECTRAL_COLOUR_SCHEMES {ScopeColours::level, ScopeColours::frequency, ScopeColours::phase};
 
+/// A Polar level particle in the half disc of WIDE_VIEWPORT.
+struct PolarPlace {
+    /// Angle from the vertical in degrees, positive to the left.
+    double degrees {0.0};
+    /// Distance from the origin as a share of the radius of the half disc.
+    double radius {0.0};
+};
+
+/// The channel amplitudes of a sine and the direction Polar level shows it in.
+struct SineDirection {
+    /// Amplitude of the left channel.
+    double left {0.0};
+    /// Amplitude of the right channel.
+    double right {0.0};
+    /// Expected angle from the vertical in degrees, positive to the left.
+    double degrees {0.0};
+};
+
+/// The channel amplitudes of a sine and the place Position histogram shows it at.
+struct SinePosition {
+    /// Amplitude of the left channel.
+    double left {0.0};
+    /// Amplitude of the right channel.
+    double right {0.0};
+    /// Expected horizontal position as a share of the plot width.
+    float across {0.0F};
+};
+
 /// Returns the points of the last single-tier frame of both channels.
 std::vector<SpectralPoint> lastFrame(const std::span<const float> left, const std::span<const float> right)
 {
@@ -93,14 +121,6 @@ std::vector<Particle> spectralParticles(
     appendSpectralParticles(points, FRAME_SECONDS, drawing, particles);
     return particles;
 }
-
-/// A Polar level particle in the half disc of WIDE_VIEWPORT.
-struct PolarPlace {
-    /// Angle from the vertical in degrees, positive to the left.
-    double degrees {0.0};
-    /// Distance from the origin as a share of the radius of the half disc.
-    double radius {0.0};
-};
 
 /// Returns where a particle sits in the half disc of WIDE_VIEWPORT.
 PolarPlace polarPlace(const Particle& particle)
@@ -155,16 +175,11 @@ void expectSpectralColour(const LinearColour& actual, const LinearColour& expect
 TEST(ScopeSpectralParticlesTests, PolarLevelPeaksInTheDirectionOfASine)
 {
     const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::polarLevel};
-    struct Direction {
-        double left;
-        double right;
-        double degrees;
-    };
     for (const auto& [left, right, degrees] :
          std::array {
-             Direction {.left = 0.25, .right = 0.25, .degrees = 0.0},
-             Direction {.left = 0.25, .right = 0.0, .degrees = 45.0},
-             Direction {.left = 0.0, .right = 0.25, .degrees = -45.0},
+             SineDirection {.left = 0.25, .right = 0.25, .degrees = 0.0},
+             SineDirection {.left = 0.25, .right = 0.0, .degrees = 45.0},
+             SineDirection {.left = 0.0, .right = 0.25, .degrees = -45.0},
          })
     {
         const auto peaks = polarPeaks(spectralParticles(sinePoints(left, right), drawing));
@@ -203,17 +218,12 @@ TEST(ScopeSpectralParticlesTests, PolarLevelSplitsACentredAntiPhaseSine)
 TEST(ScopeSpectralParticlesTests, PositionHistogramPeaksAtThePlaceOfASine)
 {
     const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::positionHistogram};
-    struct Place {
-        double left;
-        double right;
-        float across;
-    };
     for (const auto& [left, right, across] :
          std::array {
-             Place {.left = 0.25, .right = 0.25, .across = 0.5F},
-             Place {.left = 0.25, .right = 0.0, .across = 0.25F},
-             Place {.left = 0.0, .right = 0.25, .across = 0.75F},
-             Place {.left = 0.25, .right = -0.25, .across = 0.5F},
+             SinePosition {.left = 0.25, .right = 0.25, .across = 0.5F},
+             SinePosition {.left = 0.25, .right = 0.0, .across = 0.25F},
+             SinePosition {.left = 0.0, .right = 0.25, .across = 0.75F},
+             SinePosition {.left = 0.25, .right = -0.25, .across = 0.5F},
          })
     {
         const auto particles = spectralParticles(sinePoints(left, right), drawing);

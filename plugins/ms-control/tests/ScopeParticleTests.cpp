@@ -36,8 +36,11 @@ constexpr std::array DISPLAYS {ScopeDisplay::lissajous, ScopeDisplay::polarSampl
 constexpr std::array TRACES {ScopeTrace::dots, ScopeTrace::connected};
 /// Every colour scheme.
 constexpr std::array COLOUR_SCHEMES {ScopeColours::level, ScopeColours::frequency, ScopeColours::phase};
-/// Non-finite sample values.
+/// A viewport in the middle of a wide plot, whose pixel aspect is 2:1.
+constexpr ScopeViewport WIDE_VIEWPORT {.x = 0.25F, .y = 0.25F, .width = 0.5F, .height = 0.5F, .plotAspect = 2.0F};
+/// An infinite sample value.
 constexpr float INFINITE {std::numeric_limits<float>::infinity()};
+/// A sample value that is not a number.
 constexpr float NOT_A_NUMBER {std::numeric_limits<float>::quiet_NaN()};
 
 /// Both channels of a test signal.
@@ -88,9 +91,6 @@ double totalWeight(const std::span<const Particle> particles)
     }
     return total;
 }
-
-/// A viewport in the middle of a wide plot, whose pixel aspect is 2:1.
-constexpr ScopeViewport WIDE_VIEWPORT {.x = 0.25F, .y = 0.25F, .width = 0.5F, .height = 0.5F, .plotAspect = 2.0F};
 
 /// Returns a random share of the plot.
 float generateShare(const int lowest, const int highest)

@@ -44,6 +44,16 @@ constexpr double SIDE_TONE_FREQUENCY {1000.0};
 /// Amplitude of the pure Side test tone.
 constexpr float SIDE_TONE_AMPLITUDE {0.5F};
 
+/// The root mean square of a signal and its correlation with another one.
+struct SignalMeasurements final {
+    /// Root mean square of the Mid of the output.
+    double midRms {0.0};
+    /// Root mean square of the Side of the output.
+    double sideRms {0.0};
+    /// Normalized correlation between the output Mid and Side.
+    double correlation {0.0};
+};
+
 /// Evaluates one allpass path in long double at a normalized angular frequency,
 /// independently of the design code: each section is (c - z^-2) / (1 - c z^-2),
 /// and the quadrature path also delays by one sample.
@@ -93,16 +103,6 @@ juce::AudioBuffer<float> sideTone(const int samples, const int firstSample = 0)
     }
     return buffer;
 }
-
-/// The root mean square of a signal and its correlation with another one.
-struct SignalMeasurements final {
-    /// Root mean square of the Mid of the output.
-    double midRms {0.0};
-    /// Root mean square of the Side of the output.
-    double sideRms {0.0};
-    /// Normalized correlation between the output Mid and Side.
-    double correlation {0.0};
-};
 
 /// Measures the Mid and Side of a stereo buffer from a start sample to its end.
 SignalMeasurements measureMidSide(const juce::AudioBuffer<float>& buffer, const int start)

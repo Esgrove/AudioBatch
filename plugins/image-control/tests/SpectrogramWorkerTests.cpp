@@ -95,6 +95,19 @@ constexpr float TONE_AMPLITUDE {0.5F};
 /// Longest wait for the worker in the tests.
 constexpr std::chrono::seconds WAIT_LIMIT {5};
 
+/// A sine in one or both channels and the stereo position it belongs at.
+struct SinePlacement {
+    /// Samples of the left channel.
+    std::span<const float> left;
+    /// Samples of the right channel.
+    std::span<const float> right;
+    /// Stereo position, +1 for full left and -1 for full right.
+    double position;
+};
+
+/// Something that ends what the position profile has averaged.
+enum class ProfileChange : std::uint8_t { clear, rate, tap, stopAnalysis, profileOff };
+
 /// Builds distinct CPU-only markers so the assertions distinguish oldest from newest retained particles.
 std::vector<Particle> numberedParticles(const std::size_t count)
 {
@@ -139,19 +152,6 @@ bool finishPass(SpectrogramWorker& worker)
     const auto ticket = worker.requestPass();
     return wakeUntil(worker, [&worker, ticket] { return worker.completedPassCount() >= ticket; });
 }
-
-/// A sine in one or both channels and the stereo position it belongs at.
-struct SinePlacement {
-    /// Samples of the left channel.
-    std::span<const float> left;
-    /// Samples of the right channel.
-    std::span<const float> right;
-    /// Stereo position, +1 for full left and -1 for full right.
-    double position;
-};
-
-/// Something that ends what the position profile has averaged.
-enum class ProfileChange : std::uint8_t { clear, rate, tap, stopAnalysis, profileOff };
 
 /// Queues stereo audio in blocks the ring holds, letting the worker drain each one before the next.
 bool feed(

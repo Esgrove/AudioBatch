@@ -59,6 +59,16 @@ struct CrossoverResponse final {
     Response allpass;
 };
 
+/// The Mid and Side impulse responses of a strip.
+struct MidSideResponses final {
+    /// Output Mid for a unit Mid impulse.
+    std::vector<double> mid;
+    /// Output Side for a unit Side impulse.
+    std::vector<double> side;
+    /// Output Mid for a unit Side impulse.
+    std::vector<double> sideToMid;
+};
+
 /// Evaluates one crossover's analytical responses at a normalized angular frequency.
 /// The 24 dB/oct slope squares the second-order Butterworth filter, with poles at damping sqrt(2),
 /// and the 48 dB/oct slope squares the fourth-order one, with section dampings 2 sin(pi / 8) and 2 sin(3 pi / 8).
@@ -109,16 +119,6 @@ Response transform(const std::vector<double>& impulseResponse, const double angu
     }
     return sum;
 }
-
-/// The Mid and Side impulse responses of a strip.
-struct MidSideResponses final {
-    /// Output Mid for a unit Mid impulse.
-    std::vector<double> mid;
-    /// Output Side for a unit Side impulse.
-    std::vector<double> side;
-    /// Output Mid for a unit Side impulse.
-    std::vector<double> sideToMid;
-};
 
 /// Measures the Mid and Side impulse responses of a settled strip with the given targets and crossover slope.
 MidSideResponses measureResponses(

@@ -35,6 +35,14 @@ constexpr float FORMULA_TOLERANCE {1.0e-6F};
 /// Samples one glide takes at the test sample rate.
 constexpr int GLIDE_SAMPLES {static_cast<int>(SMOOTHING_SECONDS * TEST_SAMPLE_RATE)};
 
+/// The expected output of one sample, computed from the formulas of the signal flow.
+struct StereoSample final {
+    /// Left channel.
+    float left {0.0F};
+    /// Right channel.
+    float right {0.0F};
+};
+
 /// Returns a prepared strip that has jumped to its targets, so it processes without a glide.
 MidSideStrip settledStrip(const StripTargets& targets)
 {
@@ -56,14 +64,6 @@ juce::AudioBuffer<float> processSettled(
     strip.process(buffer, inputChannels);
     return buffer;
 }
-
-/// The expected output of one sample, computed from the formulas of the signal flow.
-struct StereoSample final {
-    /// Left channel.
-    float left {0.0F};
-    /// Right channel.
-    float right {0.0F};
-};
 
 /// Applies the Mid and Side gains and Width to one input sample with the documented matrix.
 StereoSample expectedMatrix(const StripTargets& targets, const float left, const float right)

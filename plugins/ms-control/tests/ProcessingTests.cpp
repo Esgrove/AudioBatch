@@ -28,6 +28,16 @@ constexpr int PROCESSING_BLOCKS {16};
 /// Samples one glide takes at the test sample rate.
 constexpr int GLIDE_SAMPLES {static_cast<int>(SMOOTHING_SECONDS * TEST_SAMPLE_RATE)};
 
+/// A parameter change at the start of a rendered block.
+struct ParameterChange final {
+    /// Block the change happens before.
+    int block {0};
+    /// Parameter id.
+    juce::String parameterId;
+    /// New plain value.
+    float value {0.0F};
+};
+
 /// Builds a layout with one main input and one main output bus.
 juce::AudioProcessor::BusesLayout busLayout(const juce::AudioChannelSet& input, const juce::AudioChannelSet& output)
 {
@@ -44,16 +54,6 @@ void setPlain(MSControlProcessor& processor, const juce::String& parameterId, co
     ASSERT_NE(parameter, nullptr) << parameterId;
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
 }
-
-/// A parameter change at the start of a rendered block.
-struct ParameterChange final {
-    /// Block the change happens before.
-    int block {0};
-    /// Parameter id.
-    juce::String parameterId;
-    /// New plain value.
-    float value {0.0F};
-};
 
 /// Renders the analytical signal through a prepared stereo processor block by block,
 /// applying each change before its block, and returns the output.
