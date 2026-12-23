@@ -141,7 +141,6 @@ impl Declaration {
     /// # Errors
     ///
     /// Returns an error when the file cannot be read or does not declare exactly one version.
-    #[cfg(test)]
     pub fn read(self, root: &Path) -> Result<String> {
         let text =
             std::fs::read_to_string(root.join(self.path)).with_context(|| format!("Failed to read {}", self.path))?;

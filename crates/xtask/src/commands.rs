@@ -1,6 +1,7 @@
 //! The direct subcommands with typed options, which run task groups of `xtask.toml` with those options.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
@@ -10,6 +11,8 @@ use cli_tools_xtask::find_task_file;
 use crate::bundle::{self, BuildContext, FormatSelection};
 use crate::coverage::{self, CoverageArguments};
 use crate::fuzz::{self, FuzzArguments};
+use crate::install::InstallArguments;
+use crate::installer::{Formats, PackageOptions};
 use crate::mutants::{self, MutantsArguments};
 use crate::options::{
     BuildOptions, BuildType, FileSelection, LintOptions, Options, PluginSelection, Scope, TestOptions,
@@ -165,6 +168,40 @@ pub struct LintArguments {
     runner: RunnerArguments,
 }
 
+/// Arguments of the package subcommand.
+#[derive(Args, Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent command line option"
+)]
+pub struct PackageArguments {
+    /// Directory for the installers instead of dist/windows or dist/macos
+    #[arg(short, long, value_name = "DIRECTORY")]
+    output_dir: Option<PathBuf>,
+    /// Package only this plugin
+    #[arg(short = 'P', long, value_enum, default_value_t)]
+    plugin: PluginSelection,
+    /// Plugin formats to include on macOS
+    #[arg(short = 'F', long, value_enum, default_value_t)]
+    formats: Formats,
+    /// Delete the distribution builds first
+    #[arg(short, long, conflicts_with = "no_build")]
+    clean: bool,
+    /// Package the existing distribution builds without building them
+    #[arg(short = 'N', long)]
+    no_build: bool,
+    /// Sign the payloads and the installers, with a Developer ID on macOS or an Authenticode certificate on Windows.
+    /// The certificates come from the environment or `.env.local`
+    #[arg(short, long)]
+    sign: bool,
+    /// Sign the installers, submit them to Apple's notary service, and staple the tickets, on macOS
+    #[arg(short = 'z', long)]
+    notarize: bool,
+    /// Options of the task runner.
+    #[command(flatten)]
+    runner: RunnerArguments,
+}
+
 /// The kinds of tests that the test subcommand can run.
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
 pub enum Tier {
@@ -200,6 +237,10 @@ pub enum Command {
     Mutants(MutantsArguments),
     /// Compare the results of the C++ and Rust CLIs for the same files
     Parity(ParityArguments),
+    /// Install both applications and all plugins for this user, or the projects of a scope, after building them
+    Install(InstallArguments),
+    /// Build the installers of both applications and the C++ plugins for distribution, or of the projects of a scope
+    Package(PackageArguments),
     /// Bump the version of the applications or of a plugin, by default the patch version of both applications
     Bump(BumpArguments),
     /// Succeed only when this binary was built from the sources of this checkout
@@ -207,8 +248,18 @@ pub enum Command {
 }
 
 impl RunnerArguments {
+    /// Returns the name of the selected projects.
+    pub fn scope(&self) -> Option<&str> {
+        self.scope.as_deref()
+    }
+
+    /// Returns whether commands are only printed.
+    pub const fn is_dry_run(&self) -> bool {
+        self.dryrun
+    }
+
     /// Returns the default choices for the selected projects.
-    fn options(&self) -> Options {
+    pub fn options(&self) -> Options {
         Options {
             scope: Scope::from_arguments(self.arguments(&[])),
             single_task: matches!(
@@ -220,7 +271,7 @@ impl RunnerArguments {
     }
 
     /// Returns the command line of the task runner for these options and the tasks or groups.
-    fn arguments(&self, tasks: &[&str]) -> Vec<OsString> {
+    pub fn arguments(&self, tasks: &[&str]) -> Vec<OsString> {
         let mut arguments = vec![env!("CARGO_BIN_NAME").to_owned()];
         arguments.extend(tasks.iter().map(|&task| task.to_owned()));
         let jobs = self.jobs.map(|jobs| jobs.to_string());
@@ -318,6 +369,30 @@ impl BundleArguments {
     }
 }
 
+impl PackageArguments {
+    /// Builds the installers of the selected projects.
+    fn run(self) -> Result<ExitCode> {
+        let output = self.output_dir.map(std::path::absolute).transpose()?;
+        let options = Options {
+            build: BuildOptions {
+                plugins: self.plugin,
+                ..BuildOptions::default()
+            },
+            package: PackageOptions {
+                // The options are shared by tasks on several threads for the whole run.
+                output: output.map(|directory| &*Box::leak(directory.into_boxed_path())),
+                clean: self.clean,
+                no_build: self.no_build,
+                sign: self.sign || self.notarize,
+                notarize: self.notarize,
+                formats: self.formats,
+            },
+            ..self.runner.options()
+        };
+        runner(options).run_with_args(&self.runner.arguments(&["package"]))
+    }
+}
+
 impl Command {
     /// Runs the tasks of the subcommand.
     ///
@@ -336,6 +411,8 @@ impl Command {
                 mutants::run(&Session::terminal(&project, cores()), &arguments)
             }
             Self::Parity(arguments) => in_terminal(|session| parity::run(session, &arguments)),
+            Self::Install(arguments) => arguments.run(&Session::terminal(&repository()?, cores())),
+            Self::Package(arguments) => arguments.run(),
             Self::Bump(arguments) => in_terminal(|session| version::bump(session, &arguments)),
             Self::IsCurrent => {
                 let current = digest::sources(&repository()?.root.join(XTASK_CRATE))?;

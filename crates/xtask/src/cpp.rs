@@ -5,13 +5,14 @@ use std::path::Path;
 use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::CommandSpec;
 
+use crate::apple::{self, Identities, Signed};
 use crate::cmake::Workspace;
 use crate::options::{BuildOptions, BuildType, TestOptions};
-use crate::paths::{CPP_COMMON, CppProject, Generator, Platform, slashed};
+use crate::paths::{CppProject, Generator, Platform, slashed};
 use crate::session::Session;
 
 /// Bundle id that the local CLI is signed with on macOS.
-const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch.cli";
+pub const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch.cli";
 /// Name of the `CTest` test that runs the executable-level contracts, which share a label with the driven GUI tests.
 const CLI_CONTRACTS: &str = "^AudioBatchCliIntegration$";
 
@@ -67,7 +68,8 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
         }
     }
     if platform == Platform::MacOs {
-        session.run_shell_function(CPP_COMMON, "sign_mac_cli_binary", &[&slashed(&cli), CLI_BUNDLE_ID])?;
+        let identities = Identities::local(&session.project.root);
+        apple::sign(session, &identities, Signed::Executable(CLI_BUNDLE_ID), &cli)?;
     }
     session.run(&CommandSpec::new(slashed(&cli), &session.project.root).arg("--version"))?;
     session.summarize(&format!("Built {}", slashed(&cli)));
@@ -199,8 +201,8 @@ mod test_plans {
         assert!(
             macos[1].ends_with("build/app-debug --config Debug --parallel 4 --target AudioBatchCli AudioBatchSign")
         );
-        assert!(macos[2].contains("sign_mac_cli_binary"));
-        assert_eq!(macos[3], "build/bin/audiobatch --version");
+        assert!(macos[2].starts_with("codesign --force --sign - --identifier com.esgrove.audiobatch.cli"));
+        assert_eq!(macos[4], "build/bin/audiobatch --version");
     }
 
     #[test]

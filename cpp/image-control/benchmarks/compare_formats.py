@@ -14,7 +14,7 @@ and compares every render's validated AIFF metadata and 16-bit PCM, sample by sa
 Repeated renders must be deterministic, and paired run order is counterbalanced.
 Any malformed audio, metadata mismatch, or PCM mismatch fails the command.
 
-Install the current build first with `./install.sh --validate`,
+Install the current build first with `cargo xtask install --scope plugins-cpp --validate`,
 and generate the inputs once with `uv run fixtures/benchmark/generate.py`.
 
 Usage: uv run --script cpp/image-control/benchmarks/compare_formats.py [--cli PATH] [--runs N] [--jobs N]
@@ -290,10 +290,10 @@ def main() -> None:
     if sys.platform != "darwin":
         sys.exit("Audio Units exist only on macOS")
     if arguments.cli is None:
-        sys.exit("AudioBatch CLI not found. Pass --cli or install it with cpp/install.sh")
+        sys.exit("AudioBatch CLI not found. Pass --cli or install it with cargo xtask install --scope cpp")
     for name, path in INSTALLED.items():
         if not path.exists():
-            sys.exit(f"The {name} is not installed at {path}. Run plugins/install.sh --validate")
+            sys.exit(f"The {name} is not installed at {path}. Run cargo xtask install --scope plugins-cpp --validate")
     missing_inputs = [name for name in INPUTS if not (INPUT_DIRECTORY / name).is_file()]
     if missing_inputs:
         sys.exit(f"Missing inputs {missing_inputs}. Run uv run fixtures/benchmark/generate.py")

@@ -12,10 +12,10 @@ use crate::options::Options;
 use crate::parity::{self, Input, ParityArguments, Target};
 use crate::sanitize::{self, Sanitizer};
 use crate::session::Session;
-use crate::{audits, cpp, cpp_plugins, format, lint, miri, mutants, nextest, rtsan, rust};
+use crate::{audits, cpp, cpp_plugins, format, installer, lint, miri, mutants, nextest, rtsan, rust};
 
 /// Every task with its name.
-pub const TASKS: [(&str, Task); 77] = [
+pub const TASKS: [(&str, Task); 80] = [
     // Formatting
     ("format-cpp", |s, o| format::cpp(s, o.write_format)),
     ("format-cmake", |s, o| format::cmake(s, o.write_format)),
@@ -72,6 +72,10 @@ pub const TASKS: [(&str, Task); 77] = [
     ("validate-plugins-rust-release", |s, o| {
         rust::validate_plugins(s, Release, o.test)
     }),
+    // Installers
+    ("package-cpp", installer::cpp_application),
+    ("package-rust", installer::rust_application),
+    ("package-plugins", installer::cpp_plugins),
     // Audits
     ("deny-rust", audits::applications),
     ("deny-plugins-rust", audits::plugins),

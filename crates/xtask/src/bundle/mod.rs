@@ -21,6 +21,7 @@ pub const IMAGE_CONTROL: Product = Product {
     name: "ImageControl RS",
     bundle_id: "com.esgrove.imagecontrol-rs-own",
     audio_unit: "image-control",
+    audio_unit_subtype: "Egir",
 };
 /// `MS Control RS`.
 const MS_CONTROL: Product = Product {
@@ -30,6 +31,7 @@ const MS_CONTROL: Product = Product {
     name: "MS Control RS",
     bundle_id: "com.esgrove.mscontrol-rs",
     audio_unit: "ms-control",
+    audio_unit_subtype: "Emsr",
 };
 /// Every plugin that the bundler packages.
 const PRODUCTS: [Product; 2] = [IMAGE_CONTROL, MS_CONTROL];
@@ -53,6 +55,8 @@ pub struct Product {
     bundle_id: &'static str,
     /// Name that selects the plugin in the `CMake` project of the Audio Units.
     pub audio_unit: &'static str,
+    /// Component subtype of the Audio Unit.
+    pub audio_unit_subtype: &'static str,
 }
 
 /// Paths and native configuration for packaging one plugin.

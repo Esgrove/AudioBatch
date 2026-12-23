@@ -11,12 +11,65 @@ use crate::cmake::Workspace;
 use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
 use crate::paths::{CppProject, Generator, Platform, slashed};
 use crate::session::Session;
+use crate::version::{self, Declaration};
 
-/// `CMake` target and product name of each plugin, `ImageControl` first.
-const PRODUCTS: [(PluginSelection, &str, &str); 2] = [
-    (PluginSelection::ImageControl, "ImageControl", "ImageControl"),
-    (PluginSelection::MsControl, "MSControl", "MS Control"),
+/// Both plugins, `ImageControl` first.
+const PLUGINS: [Plugin; 2] = [
+    Plugin {
+        selection: PluginSelection::ImageControl,
+        target: "ImageControl",
+        name: "ImageControl",
+        identifier: "com.esgrove.imagecontrol",
+        audio_unit: "Egic",
+        version: version::IMAGE_CONTROL,
+    },
+    Plugin {
+        selection: PluginSelection::MsControl,
+        target: "MSControl",
+        name: "MS Control",
+        identifier: "com.esgrove.mscontrol",
+        audio_unit: "Egms",
+        version: version::MS_CONTROL,
+    },
 ];
+
+/// Identity of one C++ plugin, independent of the Rust plugins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plugin {
+    /// The plugin on the command line.
+    selection: PluginSelection,
+    /// `CMake` target, which also names the installer.
+    pub target: &'static str,
+    /// Name of the bundles.
+    pub name: &'static str,
+    /// Bundle id, which the package ids of the installer extend.
+    pub identifier: &'static str,
+    /// Component subtype of the Audio Unit.
+    pub audio_unit: &'static str,
+    /// Where its version is declared.
+    pub version: Declaration,
+}
+
+impl Plugin {
+    /// Returns where JUCE writes a format, `VST3` or `AU`, in the outputs of a build directory.
+    pub fn bundle(self, outputs: &Path, build_type: &str, format: &str) -> PathBuf {
+        let extension = if format == "AU" { "component" } else { "vst3" };
+        bundle(
+            outputs,
+            build_type,
+            self.target,
+            format,
+            &format!("{}.{extension}", self.name),
+        )
+    }
+}
+
+/// Returns the plugins of a selection, `ImageControl` first.
+pub fn selected(selection: PluginSelection) -> impl Iterator<Item = Plugin> {
+    PLUGINS
+        .into_iter()
+        .filter(move |plugin| selection == PluginSelection::All || plugin.selection == selection)
+}
 
 /// Builds the plugin bundles.
 ///
@@ -68,9 +121,8 @@ pub fn validate(session: &Session<'_>, build_type: BuildType, options: TestOptio
         .project
         .cpp_build(CppProject::Plugins, Generator::Ninja, build_type)
         .join(CppProject::Plugins.directory());
-    for (_, target, name) in PRODUCTS {
-        let bundle = bundle(&directory, build_type, target, "VST3", &format!("{name}.vst3"));
-        validate_vst3(session, &bundle, options)?;
+    for plugin in PLUGINS {
+        validate_vst3(session, &plugin.bundle(&directory, build_type, "VST3"), options)?;
     }
     Ok(())
 }
@@ -99,14 +151,8 @@ pub fn parity(session: &Session<'_>) -> Result<()> {
     if session.executes() {
         std::fs::create_dir_all(&reports)?;
     }
-    for ((_, target, name), product) in PRODUCTS.into_iter().zip(rust_bundle::products(PluginSelection::All)) {
-        let cpp = bundle(
-            &workspace.outputs,
-            configuration,
-            target,
-            "VST3",
-            &format!("{name}.vst3"),
-        );
+    for (plugin, product) in PLUGINS.into_iter().zip(rust_bundle::products(PluginSelection::All)) {
+        let cpp = plugin.bundle(&workspace.outputs, configuration, "VST3");
         let rust = BuildContext::new(project, product, build_type)?.bundle(PluginFormat::Vst3);
         require_bundle(session, &rust)?;
         let [cpp, rust] = [slashed(&cpp), slashed(&rust)];
@@ -140,7 +186,7 @@ pub fn parity(session: &Session<'_>) -> Result<()> {
 /// Returns an error when the bundle is missing or pluginval rejects it.
 pub fn validate_vst3(session: &Session<'_>, bundle: &Path, options: TestOptions) -> Result<()> {
     if session.executes() {
-        ensure!(bundle.is_dir(), "Bundle to validate not found: {}", bundle.display());
+        ensure!(bundle.exists(), "Plugin to validate not found: {}", bundle.display());
     }
     let root = &session.project.root;
     let level = options.validation_level.to_string();
@@ -187,18 +233,13 @@ fn build_formats(
 ) -> Result<()> {
     let mut targets = Vec::new();
     let mut bundles = Vec::new();
-    for (_, target, name) in PRODUCTS
-        .into_iter()
-        .filter(|(plugin, ..)| plugins == PluginSelection::All || *plugin == plugins)
-    {
-        let bundle = |format: &str, extension: &str| {
-            let file = format!("{name}.{extension}");
-            bundle(&workspace.outputs, &workspace.build_type, target, format, &file)
-        };
-        bundles.push(bundle("VST3", "vst3"));
+    for plugin in selected(plugins) {
+        let target = plugin.target;
+        let bundle = |format: &str| plugin.bundle(&workspace.outputs, &workspace.build_type, format);
+        bundles.push(bundle("VST3"));
         if session.project.platform == Platform::MacOs {
             targets.extend([format!("{target}_VST3Sign"), format!("{target}_AUSign")]);
-            bundles.push(bundle("AU", "component"));
+            bundles.push(bundle("AU"));
         } else {
             targets.push(format!("{target}_VST3"));
         }

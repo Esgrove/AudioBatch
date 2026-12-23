@@ -210,18 +210,32 @@ impl<'a> Session<'a> {
         self.run(&command)
     }
 
-    /// Calls a function of a project's `common.sh`, for the packaging steps that are still shell.
+    /// Runs a command whose arguments can hold a password or a signing identity, so only `description` is logged.
     ///
     /// # Errors
     ///
-    /// Returns an error when the function fails.
-    pub fn run_shell_function(&self, common: &str, function: &str, arguments: &[&str]) -> Result<()> {
-        let script = format!("set -eo pipefail; source {common}; {function} \"$@\"");
-        self.run(
-            &CommandSpec::new(crate::tools::bash(), &self.project.root)
-                .args(["-c", script.as_str(), function])
-                .args(arguments.iter().copied()),
-        )
+    /// Returns an error, without the arguments, when the command cannot start or fails.
+    pub fn run_private(&self, command: &CommandSpec, description: &str) -> Result<()> {
+        let mut process = process(command);
+        match &self.sink {
+            Sink::Record(_) => return self.run(command),
+            Sink::Task { context, .. } if context.dry_run => {
+                let id = context.task_id.as_deref().unwrap_or("task");
+                context.reporter.on_task_command(id, description);
+                return Ok(());
+            }
+            Sink::Task { log, .. } => {
+                self.note(description)?;
+                let log = File::options().append(true).create(true).open(log)?;
+                process.stdout(log.try_clone()?).stderr(log);
+            }
+            Sink::Terminal => self.note(description)?,
+        }
+        let status = process
+            .status()
+            .with_context(|| format!("Failed to start {}", command.program))?;
+        ensure!(status.success(), "{} failed with {status}", command.program);
+        Ok(())
     }
 
     /// Returns a value that an earlier task set for the later ones.

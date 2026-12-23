@@ -25,7 +25,6 @@ on:
       - "cpp/plugin-shared/**"
       - "cpp/JUCE"
       - "cpp/audiobatch/tests/.clang-tidy"
-      - "plugins/**"
       - "pyproject.toml"
       - "crates/image-control/**"
       - "crates/image-control-dsp/**"
@@ -184,10 +183,8 @@ jobs:
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          source common.sh
-          load_msvc_environment
           tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
-          cmake --build build/plugins-debug --config Debug --target "${tools[@]}"
+          audiobatch-xtask with-msvc -- cmake --build build/plugins-debug --config Debug --target "${tools[@]}"
           for tool in "${tools[@]}"; do
             executable=$(find build/plugins-debug -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
             if [ -z "$executable" ]; then
@@ -204,10 +201,9 @@ jobs:
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          source common.sh
-          load_msvc_environment
-          cmake -S cpp -B build/plugins-debug -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build build/plugins-debug --config Debug --target ImageControl_pluginval MSControl_pluginval
+          audiobatch-xtask with-msvc -- cmake -S cpp -B build/plugins-debug -DAUDIOBATCH_PLUGINVAL=ON
+          audiobatch-xtask with-msvc -- cmake --build build/plugins-debug --config Debug \
+            --target ImageControl_pluginval MSControl_pluginval
 
       # The installer preserves the completed AU signature and requires registered, strict auval validation.
       - name: Install and validate C++ Debug Audio Units
@@ -216,7 +212,7 @@ jobs:
         timeout-minutes: 10
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          plugins/install.sh --reuse --validate --debug
+          audiobatch-xtask install --scope plugins-cpp --validate --debug
 
       - name: Upload C++ Debug plugin
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' }}
@@ -260,11 +256,9 @@ jobs:
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          source common.sh
-          load_msvc_environment
-          cmake -S cpp -B build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
-          cmake --build build/plugins-release --config Release --target ImageControlParity ImageControl_pluginval \
-            MSControl_pluginval
+          audiobatch-xtask with-msvc -- cmake -S cpp -B build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
+          audiobatch-xtask with-msvc -- cmake --build build/plugins-release --config Release \
+            --target ImageControlParity ImageControl_pluginval MSControl_pluginval
 
       - name: Save compiler cache
         if: ${{ !cancelled() && steps.cpp_debug.outcome == 'success' && steps.cpp_release.outcome == 'success' }}
@@ -280,7 +274,7 @@ jobs:
         timeout-minutes: 10
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          plugins/install.sh --reuse --validate
+          audiobatch-xtask install --scope plugins-cpp --validate
 
       - name: Upload C++ Release plugin
         if: ${{ !cancelled() && steps.cpp_release.outcome == 'success' }}
@@ -421,7 +415,7 @@ jobs:
         timeout-minutes: 10
         run: |
           test -x "$IMAGE_CONTROL_PLUGINVAL"
-          plugins/image-control-rs/install.sh --no-build --validate
+          audiobatch-xtask install --scope plugins-rust --no-build --validate
 
       - name: Upload Release Rust format bundles
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}

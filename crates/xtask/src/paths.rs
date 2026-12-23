@@ -20,15 +20,6 @@ pub const FUZZ_MANIFEST: &str = "fuzz/Cargo.toml";
 /// This crate.
 pub const XTASK_CRATE: &str = "crates/xtask";
 
-/// Shell functions of the C++ application.
-pub const CPP_COMMON: &str = "common.sh";
-
-/// Shell functions of the Rust application.
-pub const RUST_COMMON: &str = "rust/common.sh";
-
-/// Shell functions of the Rust plugins.
-pub const RUST_PLUGINS_COMMON: &str = "plugins/image-control-rs/common.sh";
-
 /// The repository checkout that the tasks work on.
 #[derive(Clone, Debug)]
 pub struct Project {

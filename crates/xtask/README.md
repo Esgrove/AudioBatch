@@ -28,6 +28,10 @@ cargo xtask lint --changed
 
 # Package the Rust plugins without signing them
 cargo xtask bundle ms-control --release
+
+# Install the local builds, or build the installers for distribution
+cargo xtask install --scope cpp --app-only
+cargo xtask package --scope plugins
 ```
 
 An installed generic `xtask` hands the run over to this crate through the `runner` setting of the task file.

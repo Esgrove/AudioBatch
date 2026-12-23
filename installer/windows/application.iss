@@ -3,13 +3,13 @@
 ; The product script defines ProductName, ProductAppId, GuiExeName, and CliName before including this file.
 ; The staging directory holds:
 ;   <GuiExeName>                     the GUI, installed into {app}
-;   <CliName>.exe                    the CLI, installed into the CLI folder described below
+;   cli\<CliName>.exe                the CLI, installed into the CLI folder described below
 ;   licenses\                        the license notices, installed with either component
 ;   completions\<CliName>.ps1, .bash the shell completion scripts of the CLI
 ; The CLI lives in its own bin folder because Windows file names are case-insensitive,
 ; so AudioBatch.exe and audiobatch.exe cannot share a folder, and only the CLI belongs on PATH.
 ; A current-user install puts the CLI into %USERPROFILE%\.local\bin when PATH already lists that folder,
-; the folder that install.sh uses, and leaves PATH unchanged.
+; the folder that cargo xtask install uses, and leaves PATH unchanged.
 ; Otherwise the CLI goes into {app}\bin, which is added to PATH.
 
 #ifndef GuiExeName
@@ -56,7 +56,7 @@ Type: filesandordirs; Name: "{app}\bin"; Check: CliUsesLocalBin
 
 [Files]
 Source: "{#StageDir}\{#GuiExeName}"; DestDir: "{app}"; Components: app; Flags: ignoreversion{#SignFlags}
-Source: "{#StageDir}\{#CliName}.exe"; DestDir: "{code:CliDirectory}"; Components: cli; \
+Source: "{#StageDir}\cli\{#CliName}.exe"; DestDir: "{code:CliDirectory}"; Components: cli; \
   Flags: ignoreversion{#SignFlags}
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: app or cli; \
   Flags: ignoreversion recursesubdirs createallsubdirs

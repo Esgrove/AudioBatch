@@ -1,7 +1,7 @@
 ; Windows installer layout shared by the C++ ImageControl and MS Control VST3 plugins.
 ; Each product script defines ProductName, ProductAppId, PackageName, and PluginFile before including this file.
 ; PackageName is the setup file name stem, and PluginFile the installed single-file VST3 name.
-; plugins/package-windows.sh builds the plugin, stages it, and compiles the product script with Inno Setup 7.
+; cargo xtask package builds the plugin, stages it, and compiles the product script with Inno Setup 7.
 ; The staging directory holds the plugin as PluginFile and licenses\THIRD-PARTY-NOTICES.txt.
 
 #ifndef PackageName

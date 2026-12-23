@@ -1,7 +1,6 @@
 ; Setup settings shared by the AudioBatch, AudioBatchRs, ImageControl, and MS Control Windows installers.
 ; Each product script defines ProductName and ProductAppId before including this file.
-; The package-windows.sh scripts compile each product script with ISCC from Inno Setup 7,
-; passing these defines:
+; cargo xtask package compiles each product script with ISCC from Inno Setup 7, passing these defines:
 ;   AppVersion  the product version, such as 2.0.1
 ;   StageDir    the staging directory that holds the files to install
 ;   OutputDir   the directory for the setup executable

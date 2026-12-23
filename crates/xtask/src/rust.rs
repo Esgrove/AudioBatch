@@ -1,22 +1,28 @@
 //! Builds and packages the Rust application and the Rust plugins, and tests the packaged plugins.
 
-use anyhow::Result;
-use cli_tools_xtask::{CommandSpec, command_exists};
+use std::path::{Path, PathBuf};
 
+use anyhow::Result;
+use cli_tools_xtask::CommandSpec;
+
+use crate::apple::{self, AppBundle, Identities, Signed};
 use crate::bundle::{self, BuildContext, FormatSelection, PluginFormat, Product};
 use crate::cpp::replace_file;
 use crate::cpp_plugins::validate_vst3;
+use crate::notices::Notices;
 use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
-use crate::paths::{Platform, RUST_COMMON, RUST_PLUGINS_COMMON, slashed};
+use crate::paths::{Platform, slashed};
 use crate::session::Session;
-use crate::{cargo, nextest};
+use crate::{cargo, nextest, notices, validators, version};
 
 /// Name of the CLI executable.
-const CLI: &str = "audiobatch-rs";
+pub const CLI: &str = "audiobatch-rs";
 /// Name of the application executable.
-const GUI: &str = "AudioBatchRs";
-/// Bundle id that the local CLI is signed with on macOS.
-const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch-rs.cli";
+pub const GUI: &str = "AudioBatchRs";
+/// Bundle id of the application, which keeps it apart from the C++ one.
+const GUI_BUNDLE_ID: &str = "com.esgrove.audiobatch-rs";
+/// Bundle id that the CLI is signed with on macOS.
+pub const CLI_BUNDLE_ID: &str = "com.esgrove.audiobatch-rs.cli";
 
 /// Builds the application and CLI and copies them into the folder for finished executables with their license notices.
 ///
@@ -35,11 +41,17 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
 
     let project = session.project;
     let directory = project.binaries();
+    let notices = if notices::has_tools(session, GUI) {
+        notices::rust_application(session)?
+    } else {
+        None
+    };
     if session.executes() {
         std::fs::create_dir_all(&directory)?;
+        let licenses = directory.join("audiobatch-rs-licenses");
+        notices::write_rust_licenses(project, notices.as_ref(), &licenses)?;
     }
-    let licenses = slashed(&directory.join("audiobatch-rs-licenses"));
-    session.run_shell_function(RUST_COMMON, "copy_third_party_licenses", &[&licenses])?;
+    let identities = Identities::local(&project.root);
     let macos = project.platform == Platform::MacOs;
     let suffix = project.platform.executable_suffix();
     let built = |name: &str| {
@@ -53,12 +65,7 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
     if !options.cli_only {
         let gui = if macos {
             let app = directory.join(format!("{GUI}.app"));
-            let arguments = [slashed(&built(GUI)), slashed(&app)];
-            session.run_shell_function(
-                RUST_COMMON,
-                "create_mac_app_bundle",
-                &arguments.each_ref().map(String::as_str),
-            )?;
+            create_app_bundle(session, &identities, &built(GUI), notices.as_ref(), &app)?;
             app.join("Contents/MacOS").join(GUI)
         } else {
             directory.join(format!("{GUI}{suffix}"))
@@ -73,7 +80,7 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
         replace_file(&built(CLI), &cli)?;
     }
     if macos {
-        session.run_shell_function(RUST_COMMON, "sign_mac_cli_binary", &[&slashed(&cli), CLI_BUNDLE_ID])?;
+        apple::sign(session, &identities, Signed::Executable(CLI_BUNDLE_ID), &cli)?;
     }
     executables.push(cli);
     for executable in &executables {
@@ -82,6 +89,28 @@ pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions
         session.summarize(&format!("Built {path}"));
     }
     Ok(())
+}
+
+/// Creates and signs the macOS bundle of the application from its built executable.
+///
+/// # Errors
+///
+/// Returns an error when the bundle cannot be created or signed.
+pub fn create_app_bundle(
+    session: &Session<'_>,
+    identities: &Identities,
+    executable: &Path,
+    notices: Option<&Notices>,
+    bundle: &Path,
+) -> Result<()> {
+    let version = version::APPLICATIONS.read(&session.project.root);
+    let app = AppBundle {
+        name: GUI,
+        identifier: GUI_BUNDLE_ID,
+        // A planned build has no checkout to read the version from.
+        version: &if session.executes() { version? } else { String::new() },
+    };
+    apple::create_app_bundle(session, identities, app, executable, notices, bundle)
 }
 
 /// Builds and packages the formats of the selected Rust plugins, with their notices and ad hoc signatures.
@@ -93,8 +122,8 @@ pub fn build_plugins(session: &Session<'_>, build_type: BuildType, options: Buil
     for product in bundle::products(options.plugins) {
         let context = BuildContext::new(session.project, product, build_type)?;
         let bundles = bundle::run(session, &context, FormatSelection::All, false)?;
-        let bundles: Vec<String> = bundles.iter().map(|bundle| slashed(bundle)).collect();
         add_notices(session, product, &context, &bundles)?;
+        let bundles: Vec<String> = bundles.iter().map(|bundle| slashed(bundle)).collect();
         if session.project.platform == Platform::MacOs {
             sign(session, &bundles)?;
         }
@@ -130,11 +159,7 @@ pub fn test_plugins(session: &Session<'_>, build_type: BuildType) -> Result<()> 
             .args(["--case", "native-editor-lifecycle", "--bundle", &vst3]),
     )?;
     if session.project.platform == Platform::MacOs {
-        session.run_shell_function(
-            RUST_PLUGINS_COMMON,
-            "image_control_validate_audio_unit",
-            &[&package(PluginFormat::AudioUnit), build_type.cargo_directory()],
-        )?;
+        validators::audio_unit(session, &context, &context.bundle(PluginFormat::AudioUnit))?;
     }
     Ok(())
 }
@@ -164,33 +189,24 @@ pub fn validate_plugins(session: &Session<'_>, build_type: BuildType, options: T
     for product in bundle::products(PluginSelection::All) {
         let context = BuildContext::new(session.project, product, build_type)?;
         validate_vst3(session, &context.bundle(PluginFormat::Vst3), options)?;
-        session.run_shell_function(
-            RUST_PLUGINS_COMMON,
-            "image_control_run_clap_validator",
-            &[&slashed(&context.bundle(PluginFormat::Clap))],
-        )?;
+        validators::clap(session, &context.bundle(PluginFormat::Clap))?;
     }
     Ok(())
 }
 
-/// Copies the third-party notices of a plugin into its bundles, before signing seals them.
+/// Writes the third-party notices of a plugin into its bundles, before signing seals them.
 /// The Windows CLAP is a single file without a resources directory, so it carries no notices.
-fn add_notices(session: &Session<'_>, product: Product, context: &BuildContext, bundles: &[String]) -> Result<()> {
-    if session.executes() && !(command_exists("cargo-about") && command_exists("jq")) {
-        session.warn(
-            "The plugin bundles have no third-party notices. \
-             Install jq and: cargo install --locked cargo-about --features cli",
-        );
+fn add_notices(session: &Session<'_>, product: Product, context: &BuildContext, bundles: &[PathBuf]) -> Result<()> {
+    if !notices::has_tools(session, product.name) {
         return Ok(());
     }
-    let audio_unit = context.audio_unit_build().map(|directory| slashed(&directory));
-    let mut arguments = vec![
-        product.audio_unit,
-        product.name,
-        audio_unit.as_deref().unwrap_or_default(),
-    ];
-    arguments.extend(bundles.iter().map(String::as_str));
-    session.run_shell_function(RUST_PLUGINS_COMMON, "add_rust_plugin_notices", &arguments)
+    let Some(notices) = notices::rust_plugin(session, product, context.audio_unit_build().as_deref())? else {
+        return Ok(());
+    };
+    bundles
+        .iter()
+        .filter(|bundle| bundle.join("Contents").is_dir())
+        .try_for_each(|bundle| notices.write_into_bundle(bundle))
 }
 
 /// Signs bundles ad hoc and verifies the signatures.
@@ -240,8 +256,12 @@ mod test_plans {
             commands[0],
             "CARGO_BUILD_JOBS=4 cargo build --release -p audiobatch-cli -p audiobatch-gui --bin audiobatch-rs"
         );
-        assert!(!commands.iter().any(|command| command.contains("create_mac_app_bundle")));
-        assert!(commands.iter().any(|command| command.contains("sign_mac_cli_binary")));
+        assert!(!commands.iter().any(|command| command.contains("AudioBatchRs.app")));
+        assert!(
+            commands
+                .iter()
+                .any(|command| command.contains("codesign --force --sign - --identifier"))
+        );
         assert_eq!(
             commands.last().map(String::as_str),
             Some("build/bin/audiobatch-rs --version")
@@ -255,9 +275,9 @@ mod test_plans {
             build(session, BuildType::Debug, options).unwrap();
         });
         assert!(commands[0].ends_with("--bin audiobatch-rs --bin AudioBatchRs"));
-        assert!(commands[1].contains("copy_third_party_licenses"));
+        assert!(commands[1].contains("cargo about"));
         assert_eq!(
-            commands[2..],
+            commands[3..],
             [
                 "build/bin/AudioBatchRs.exe --version",
                 "build/bin/audiobatch-rs.exe --version"

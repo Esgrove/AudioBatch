@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use cli_tools_xtask::{CommandSpec, command_exists};
 
-/// The hidden subcommand that starts a command in the developer environment.
+/// The subcommand that starts a command in the developer environment, which the workflows use too.
 pub const SUBCOMMAND: &str = "with-msvc";
 
 /// Carries the changed variables to the hidden subcommand. The runner leaves `XTASK_` variables out of its logs.
@@ -52,18 +52,25 @@ pub fn with_environment(command: CommandSpec) -> Result<CommandSpec> {
     Ok(wrapped)
 }
 
-/// Runs the hidden subcommand: starts `command` with the variables of the parent and returns its exit code.
+/// Runs the subcommand: starts `command` in the developer environment and returns its exit code.
+/// The task runner passes the environment on, and any other caller gets a new one.
+/// Without a need for it, on macOS or with `cl` on `PATH`, the command starts unchanged.
 ///
 /// # Errors
 ///
-/// Returns an error when the environment is missing or malformed, or the command cannot start.
+/// Returns an error when the environment cannot be loaded, or the command cannot start.
 pub fn run(command: &[OsString]) -> Result<ExitCode> {
     let (program, arguments) = command.split_first().context("with-msvc needs a command")?;
-    let environment = std::env::var(ENVIRONMENT_VARIABLE).context("with-msvc is only for the task runner itself")?;
-    let variables: BTreeMap<String, String> = serde_json::from_str(&environment)?;
+    let variables = if let Ok(environment) = std::env::var(ENVIRONMENT_VARIABLE) {
+        serde_json::from_str(&environment)?
+    } else if cfg!(windows) && !command_exists("cl") {
+        load()?
+    } else {
+        BTreeMap::new()
+    };
     let status = Command::new(program)
         .args(arguments)
-        .envs(variables)
+        .envs(&variables)
         .env_remove(ENVIRONMENT_VARIABLE)
         .status()
         .with_context(|| format!("Failed to start {}", program.display()))?;

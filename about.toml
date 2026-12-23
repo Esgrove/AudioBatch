@@ -1,5 +1,5 @@
 # Configures cargo-about for the crate licenses in the third-party notices of the Rust application and plugin.
-# `append_rust_crate_notices` in common.sh reads it.
+# `crates/xtask/src/notices.rs` reads it.
 # Earlier accepted licenses take precedence for crates that offer a choice,
 # so permissive licenses with their copyright lines come first.
 accepted = [

@@ -65,6 +65,16 @@ impl Workspace {
         }
     }
 
+    /// Selects another build directory, for a build that must not mix with the standard one.
+    #[must_use]
+    pub fn in_directory(mut self, directory: PathBuf) -> Self {
+        if let Ok(outputs) = self.outputs.strip_prefix(&self.directory) {
+            self.outputs = directory.join(outputs);
+        }
+        self.directory = directory;
+        self
+    }
+
     /// Requires a cache entry.
     #[must_use]
     pub fn define(mut self, name: &str, value: &str) -> Self {
@@ -109,11 +119,7 @@ impl Workspace {
         // An interrupted first configuration leaves a cache without build files.
         let generated = !matches!(self.generator, Generator::Ninja | Generator::NinjaClang)
             || self.directory.join("build.ninja").is_file();
-        let current = self
-            .definitions
-            .iter()
-            .all(|(name, value)| cache.get(name).is_some_and(|cached| cached == value));
-        if generated && current && !cache.is_empty() {
+        if generated && self.matches(&cache) {
             return Ok(());
         }
         let mut command = CommandSpec::new("cmake", &session.project.root)
@@ -131,6 +137,20 @@ impl Workspace {
             command = command.arg(format!("-D{name}={value}"));
         }
         session.run_native(command)
+    }
+
+    /// Requires an existing build directory with the settings of this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the directory is missing or has other settings.
+    pub fn require_current(&self, session: &Session<'_>) -> Result<()> {
+        ensure!(
+            !session.executes() || self.matches(&self.cache(session)),
+            "{} is missing or has other settings. Run this without --no-build",
+            self.directory.display()
+        );
+        Ok(())
     }
 
     /// Builds the targets, or the default target when there are none.
@@ -169,6 +189,15 @@ impl Workspace {
             Generator::VisualStudio => "Visual Studio 18 2026",
             Generator::Xcode => "Xcode",
         }
+    }
+
+    /// Returns whether a cache has the required entries.
+    fn matches(&self, cache: &BTreeMap<String, String>) -> bool {
+        !cache.is_empty()
+            && self
+                .definitions
+                .iter()
+                .all(|(name, value)| cache.get(name).is_some_and(|cached| cached == value))
     }
 
     /// Reads the existing cache, which is empty for a new directory and while only planning commands.

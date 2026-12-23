@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 
+use crate::installer::PackageOptions;
 use crate::paths::Generator;
 
 /// Every choice that the task file cannot express, shared by all tasks of a run.
@@ -17,6 +18,8 @@ pub struct Options {
     pub build: BuildOptions,
     /// Choices of the tests.
     pub test: TestOptions,
+    /// Choices of the packaging.
+    pub package: PackageOptions,
     /// Whether one task has the machine to itself, so that its tools can use every core.
     pub single_task: bool,
 }

@@ -5,6 +5,7 @@
 //! Only an installed generic `xtask` follows that setting to get here.
 //! `cargo xtask` runs it through the alias in `.cargo/config.toml`.
 
+mod apple;
 mod audits;
 mod bundle;
 mod cargo;
@@ -20,22 +21,28 @@ mod failures;
 mod files;
 mod format;
 mod fuzz;
+mod install;
+mod installer;
 mod lint;
+mod local_environment;
 mod miri;
 mod msvc;
 mod mutants;
 mod nextest;
 mod normalization_corpus;
+mod notices;
 mod options;
 mod parity;
 mod paths;
 mod pool;
+mod publish;
 mod rtsan;
 mod rust;
 mod sanitize;
 mod session;
 mod tasks;
 mod tools;
+mod validators;
 mod version;
 
 use std::path::Path;
@@ -124,7 +131,7 @@ mod test_task_file {
     use crate::options::Options;
 
     /// Groups the task file defines, each of which must list at least one task.
-    const GROUPS: [&str; 22] = [
+    const GROUPS: [&str; 23] = [
         "check",
         "build-debug",
         "build-release",
@@ -146,6 +153,7 @@ mod test_task_file {
         "deny",
         "all-checks",
         "prerequisites",
+        "package",
         "update",
     ];
 

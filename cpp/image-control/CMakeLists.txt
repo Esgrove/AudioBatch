@@ -129,7 +129,7 @@ set(PLUGIN_COMMON_OPTIONS
     FALSE
 )
 
-# install.sh copies the bundles to the user's plugin folders, so the build itself never does.
+# cargo xtask install copies the bundles to the user's plugin folders, so the build itself never does.
 juce_add_plugin(
     ImageControl
     ${PLUGIN_COMMON_OPTIONS}
