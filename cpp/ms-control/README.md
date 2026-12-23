@@ -168,7 +168,7 @@ cargo xtask test --scope plugins-cpp --validate
 
 The `MSControl_pluginval` target validates the VST3 with the pinned pluginval.
 `./package-macos.sh --plugin ms-control` and `./package-windows.sh --plugin ms-control` build its installers,
-and `./bump-version.sh --ms-control` bumps its own version.
+and `cargo xtask bump ms-control` bumps its own version.
 [`cpp/plugin-shared/AGENTS.md`](../plugin-shared/AGENTS.md) describes the tests, sanitizers, fuzzing, coverage, and lint.
 
 ## Future work

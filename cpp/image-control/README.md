@@ -274,8 +274,9 @@ The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins
 or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation once if needed.
 On macOS it also installs the Audio Units to `~/Library/Audio/Plug-Ins/Components` and refreshes their registry.
 Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local bundles before installation.
-`./bump-version.sh` bumps the C++ and Rust plugin versions, or only one of them with `--cpp` or `--rust`.
-MS Control releases on its own version, which `--ms-control` bumps alone.
+`cargo xtask bump image-control` bumps the C++ and Rust plugin versions,
+and `image-control-cpp` or `image-control-rs` only one of them.
+MS Control releases on its own version, which `cargo xtask bump ms-control` bumps.
 The packaging scripts below build one installer per plugin, or only ImageControl's with `--plugin image-control`.
 For distribution on macOS, `./package-macos.sh` builds `dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`

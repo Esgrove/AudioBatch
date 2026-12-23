@@ -13,18 +13,6 @@ runner = ["cargo", "run", "--quiet", "--profile", "xtask", "--package", "audioba
 [rust_preset]
 enabled = false
 
-[flags.major]
-short = "m"
-help = "Bump the major version"
-
-[flags.minor]
-short = "n"
-help = "Bump the minor version"
-
-[flags.commit]
-short = "c"
-help = "Commit the version bump and tag it"
-
 [scopes.audiobatch]
 includes = ["cpp", "rust"]
 
@@ -316,10 +304,6 @@ tasks = [
 help = "Build the test plugin and the Rust Release CLI, and find the corpus and C++ executables that other tasks need"
 tasks = ["normalization-corpus", "build-test-plugin", "cpp-artifacts", "build-rust-cli-release"]
 
-[groups.bump]
-help = "Bump the versions of both applications and the test plugin with bump-version.sh"
-tasks = ["bump-versions"]
-
 [groups.update]
 help = "Update the lockfiles within the current requirements, then run the check group"
 tasks = [
@@ -482,18 +466,6 @@ commands = [
   { argv = ["cargo", "update"] },
   { argv = ["cargo", "update", "--manifest-path", "fuzz/Cargo.toml"] },
   { argv = ["uv", "lock", "--upgrade"] },
-]
-
-[tasks.bump-versions]
-label = "Version bump of both applications and the test plugin"
-priority = 1
-flags = ["major", "minor", "commit"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-notes = ["The workspace, CMake, and test plugin versions changed, and both lockfiles were refreshed"]
-command = [
-  "bash",
-  "-c",
-  'arguments=(); [ "$XTASK_FLAG_MAJOR" = 1 ] && arguments+=(--major); [ "$XTASK_FLAG_MINOR" = 1 ] && arguments+=(--minor); [ "$XTASK_FLAG_COMMIT" = 1 ] && arguments+=(--commit); exec ./bump-version.sh "${arguments[@]}"',
 ]
 
 # Builtins of the audiobatch-xtask crate

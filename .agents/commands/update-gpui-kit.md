@@ -41,7 +41,7 @@ Do not add Linux code paths or features, even where the release notes describe L
    It skips exact pins on its own.
 4. Run `cargo update` to refresh `Cargo.lock`.
 5. If `fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path fuzz/Cargo.toml`.
-   `bump-version.sh` owns the application package entries in that lockfile, so do not edit those.
+   `cargo xtask bump` owns the application package entries in that lockfile, so do not edit those.
 6. Summarize the `cargo upgrade -i` and `cargo update` results for the user:
    list every crate that changed version, and flag any major bump for review.
 

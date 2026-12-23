@@ -53,7 +53,7 @@ Do not add Linux code paths or features, even where release notes describe Linux
    It requires `cargo-edit` (`cargo install --locked cargo-edit`).
 3. Run `cargo update` to refresh `Cargo.lock`.
 4. If `fuzz/` shares updated crates, refresh its lockfile with `cargo update --manifest-path fuzz/Cargo.toml`.
-   `bump-version.sh` owns the application package entries in that lockfile, so do not edit those.
+   `cargo xtask bump` owns the application package entries in that lockfile, so do not edit those.
 5. For Python, run `uv lock --upgrade` (or `uv lock --upgrade-package <name>`), then `uv sync`.
 
 Summarize the results for the user:

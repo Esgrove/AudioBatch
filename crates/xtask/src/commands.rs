@@ -17,6 +17,7 @@ use crate::options::{
 use crate::parity::{self, ParityArguments};
 use crate::paths::{Generator, Project, XTASK_CRATE, slashed};
 use crate::session::Session;
+use crate::version::{self, BumpArguments};
 use crate::{cores, digest, jobs_per_task, runner};
 
 /// Leaves everything that is not a direct subcommand to the task runner, including its own help.
@@ -199,6 +200,8 @@ pub enum Command {
     Mutants(MutantsArguments),
     /// Compare the results of the C++ and Rust CLIs for the same files
     Parity(ParityArguments),
+    /// Bump the version of the applications or of a plugin, by default the patch version of both applications
+    Bump(BumpArguments),
     /// Succeed only when this binary was built from the sources of this checkout
     IsCurrent,
 }
@@ -333,6 +336,7 @@ impl Command {
                 mutants::run(&Session::terminal(&project, cores()), &arguments)
             }
             Self::Parity(arguments) => in_terminal(|session| parity::run(session, &arguments)),
+            Self::Bump(arguments) => in_terminal(|session| version::bump(session, &arguments)),
             Self::IsCurrent => {
                 let current = digest::sources(&repository()?.root.join(XTASK_CRATE))?;
                 Ok(ExitCode::from(u8::from(current != env!("XTASK_SOURCE_DIGEST"))))

@@ -190,14 +190,15 @@ Develop on either macOS or Windows, and require only the checks that the current
   Plain `cargo xtask` runs the `check` group.
   The `test-all`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
   and `--scope` limits a run to the named projects.
-  Its `bump` group runs `bump-version.sh`, and `update` refreshes the lockfiles within the current requirements
+  Its `update` group refreshes the lockfiles within the current requirements
   before the checks, leaving incompatible upgrades to `/update-deps` and `/update-gpui-kit`.
   Add a task there when a new check script or tier is added, and keep the all-checks group in step with its checklist.
-- `bump-version.sh` bumps the versions of the C++ application, the Rust workspace, and the test plugin together,
+- `cargo xtask bump` bumps the versions of the C++ application, the Rust workspace, and the test plugin together,
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
-  ImageControl, MS Control, and the Rust plugins each have a version of their own, which `plugins/bump-version.sh` bumps.
+  ImageControl, MS Control, and the Rust plugins each have a version of their own,
+  which it bumps when named, such as `cargo xtask bump ms-control-rs`.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
   and `fixtures/README.md` lists them with what each one tests.
   `fixtures/generate.sh` regenerates the ordinary audio with ffmpeg and the plugin expected outputs,

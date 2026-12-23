@@ -36,6 +36,7 @@ mod sanitize;
 mod session;
 mod tasks;
 mod tools;
+mod version;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -123,7 +124,7 @@ mod test_task_file {
     use crate::options::Options;
 
     /// Groups the task file defines, each of which must list at least one task.
-    const GROUPS: [&str; 23] = [
+    const GROUPS: [&str; 22] = [
         "check",
         "build-debug",
         "build-release",
@@ -145,7 +146,6 @@ mod test_task_file {
         "deny",
         "all-checks",
         "prerequisites",
-        "bump",
         "update",
     ];
 

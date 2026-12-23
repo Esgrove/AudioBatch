@@ -582,12 +582,13 @@ Example:
 - Shell scripts live in `../plugins/`.
   Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
   which holds the helpers shared with the AudioBatch projects.
-- `bump-version.sh` bumps the C++ version in `CMakeLists.txt`
-  and the Rust version in `../crates/image-control/Cargo.toml`,
+- `cargo xtask bump image-control` bumps the C++ version in `cpp/image-control/CMakeLists.txt`
+  and the Rust version in `crates/image-control/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
-  `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
-  `--ms-control` bumps only the MS Control version in `ms-control/MSControl.cmake`,
-  and `--ms-control-rs` only the MS Control RS version in `../crates/ms-control/Cargo.toml`.
+  `image-control-cpp` or `image-control-rs` bumps only one of them,
+  and `--commit` commits the version files and tags each bumped version.
+  `ms-control` bumps only the MS Control version in `cpp/ms-control/MSControl.cmake`,
+  and `ms-control-rs` only the MS Control RS version in `crates/ms-control/Cargo.toml`.
   Both release independently.
 - `package-macos.sh` and `package-windows.sh` build one installer per plugin, each with its own version,
   or only one with `--plugin image-control` or `--plugin ms-control`.
