@@ -1,4 +1,5 @@
-//! Six-tier, packed-stereo spectral analysis with audio-time deadlines and reusable worker-owned storage.
+//! Packed-stereo spectral analysis in one or several resolutions,
+//! with audio-time deadlines and reusable worker-owned storage.
 
 use std::sync::Arc;
 
@@ -6,14 +7,17 @@ use realfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 use thiserror::Error;
 
-/// Number of independent frequency tiers, ordered from bass to treble.
+/// Number of frequency tiers of the multi-resolution layout, ordered from bass to treble.
 pub const ANALYSIS_TIER_COUNT: usize = 6;
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const SILENCE_POWER: f32 = 1.0e-12;
 const REFERENCE_RATE: f32 = 48_000.0;
 const POSITION_SMOOTHING_OCTAVES: f64 = 1.0 / 32.0;
-const TIER_LAYOUTS: [TierLayout; ANALYSIS_TIER_COUNT] = [
+/// Tiers of the multi-resolution layout.
+/// Up to 640 Hz each covers one octave and starts where its window length times the frequency is the same,
+/// so a sine spreads over about the same share of an octave at every tier boundary.
+const MULTI_RESOLUTION_TIERS: [TierLayout; ANALYSIS_TIER_COUNT] = [
     TierLayout {
         window_length: 32_768,
         hop: 2048,
@@ -51,6 +55,13 @@ const TIER_LAYOUTS: [TierLayout; ANALYSIS_TIER_COUNT] = [
         max_frequency: f64::INFINITY,
     },
 ];
+/// One tier over all frequencies, with a 5.86 Hz native bin width at 48 kHz and a frame about every 21 ms.
+const SINGLE_TIER: [TierLayout; 1] = [TierLayout {
+    window_length: 8192,
+    hop: 1024,
+    min_frequency: 0.0,
+    max_frequency: f64::INFINITY,
+}];
 
 /// One validated spectral observation. Position is normalized from full left (0) to full right (1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +70,7 @@ pub struct SpectralPoint {
     reassigned_frequency: f32,
     spacing: f32,
     position: f32,
+    balance: f32,
     power: f32,
     coherence: f32,
 }
@@ -66,7 +78,7 @@ pub struct SpectralPoint {
 /// Audio-time identity of one tier frame, independent of caller block boundaries.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpectralFrameInfo {
-    /// Frequency tier index, from zero to five.
+    /// Index of the tier in the analyzer's layout, from the lowest frequencies.
     pub tier_index: usize,
     /// Duration of this tier's hop in seconds.
     pub frame_seconds: f64,
@@ -132,6 +144,16 @@ struct AnalyzedBin {
     reassigned_frequency: f32,
 }
 
+/// Resolutions of a spatial analysis, which set its frequency tiers.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AnalysisLayout {
+    /// Six tiers whose windows shorten towards the treble, for a spectrogram that resolves both bass and transients.
+    #[default]
+    MultiResolution,
+    /// One tier over all frequencies, for a display that needs the direction and level of the spectrum at a low cost.
+    SingleTier,
+}
+
 /// Worker-side setup errors, never formatted in an audio callback.
 #[derive(Debug, Error)]
 pub enum AnalysisError {
@@ -142,6 +164,7 @@ pub enum AnalysisError {
 
 impl SpectralPoint {
     /// Validates an independently supplied observation before projection or logarithmic level calculations.
+    /// Its channels are balanced until [`Self::with_balance`] sets another balance.
     #[must_use]
     pub fn new(
         frequency: f32,
@@ -165,9 +188,16 @@ impl SpectralPoint {
             reassigned_frequency,
             spacing,
             position,
+            balance: 0.0,
             power,
             coherence,
         })
+    }
+
+    /// Returns the observation with a channel balance, or nothing for a balance outside minus one to one.
+    #[must_use]
+    pub fn with_balance(self, balance: f32) -> Option<Self> {
+        (-1.0..=1.0).contains(&balance).then_some(Self { balance, ..self })
     }
 
     /// Returns the original FFT bin frequency in Hz, used for level tilt and palette lookup.
@@ -192,6 +222,16 @@ impl SpectralPoint {
     #[must_use]
     pub const fn position(self) -> f32 {
         self.position
+    }
+
+    /// Returns the channel balance `(|L|² - |R|²) / (|L|² + |R|²)`,
+    /// one for only Left, zero for equal levels, and minus one for only Right.
+    ///
+    /// It comes from the same neighborhood powers as the position, without the display curve.
+    /// With the coherence it gives the direction of the content.
+    #[must_use]
+    pub const fn balance(self) -> f32 {
+        self.balance
     }
 
     /// Returns combined channel power, calibrated so a full-scale interior sine in one channel reads one.
@@ -251,11 +291,19 @@ impl StereoPositionCurve {
 }
 
 impl SpatialAnalyzer {
-    /// Allocates six packed transforms and their reusable scratch outside the audio callback.
+    /// Allocates the multi-resolution analysis, as [`Self::with_layout`] does.
     ///
     /// # Errors
     /// Rejects non-finite rates and rates outside 8 kHz through 768 kHz.
     pub fn new(sample_rate: f32) -> Result<Self, AnalysisError> {
+        Self::with_layout(sample_rate, AnalysisLayout::MultiResolution)
+    }
+
+    /// Allocates the packed transforms of a layout and their reusable scratch outside the audio callback.
+    ///
+    /// # Errors
+    /// Rejects non-finite rates and rates outside 8 kHz through 768 kHz.
+    pub fn with_layout(sample_rate: f32, layout: AnalysisLayout) -> Result<Self, AnalysisError> {
         if !sample_rate.is_finite() || !(8000.0..=768_000.0).contains(&sample_rate) {
             return Err(AnalysisError::InvalidRate);
         }
@@ -267,11 +315,12 @@ impl SpatialAnalyzer {
             scale *= 2;
         }
         let mut planner = FftPlanner::new();
-        let tiers: Vec<_> = TIER_LAYOUTS
-            .into_iter()
-            .map(|layout| AnalysisTier::new(layout, scale, f64::from(sample_rate), &mut planner))
+        let tiers: Vec<_> = layout
+            .tiers()
+            .iter()
+            .map(|&layout| AnalysisTier::new(layout, scale, f64::from(sample_rate), &mut planner))
             .collect();
-        let longest = 32_768 * scale;
+        let longest = tiers.iter().map(|tier| tier.window_length).max().unwrap_or_default();
         let most_points = tiers.iter().map(|tier| tier.bins.len()).max().unwrap_or_default();
         Ok(Self {
             tiers,
@@ -487,6 +536,8 @@ impl AnalysisTier {
             } else {
                 1.0
             };
+            // The bin's own power is above the silence threshold, so the sum is positive.
+            let balance = (left_power - right_power) / (left_power + right_power);
             if let Some(point) = SpectralPoint::new(
                 bin.frequency,
                 bin.reassigned_frequency,
@@ -494,9 +545,21 @@ impl AnalysisTier {
                 curve.position(left_power, right_power),
                 power,
                 coherence.clamp(-1.0, 1.0),
-            ) {
+            )
+            .and_then(|point| point.with_balance(balance))
+            {
                 points.push(point);
             }
+        }
+    }
+}
+
+impl AnalysisLayout {
+    /// Returns the tiers at sample rates up to 48 kHz, from the lowest frequencies to the highest.
+    const fn tiers(self) -> &'static [TierLayout] {
+        match self {
+            Self::MultiResolution => &MULTI_RESOLUTION_TIERS,
+            Self::SingleTier => &SINGLE_TIER,
         }
     }
 }

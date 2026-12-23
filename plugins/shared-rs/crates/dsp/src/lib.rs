@@ -19,7 +19,8 @@ mod ramp;
 mod sample_queue;
 
 pub use analyzer::{
-    ANALYSIS_TIER_COUNT, AnalysisError, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve,
+    ANALYSIS_TIER_COUNT, AnalysisError, AnalysisLayout, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint,
+    StereoPositionCurve,
 };
 pub use convolver::{KernelSpectra, PartitionedConvolver};
 pub use crossover::{CrossoverError, PARTITION_SIZE, design_kernels, half_length, order_crossovers, same_crossovers};
