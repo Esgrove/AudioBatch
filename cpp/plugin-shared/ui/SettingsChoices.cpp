@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <span>
 #include <vector>
 
 namespace esgrove::plugin_shared
@@ -137,6 +138,49 @@ SettingsChoice meterTopChoice()
     };
 }
 }  // namespace
+
+/// Returns one option for each number. A whole number has no decimal point, such as "1 s" next to "0.6 s".
+std::vector<SettingsOption> numberOptions(const std::span<const double> values, const juce::String& unit)
+{
+    std::vector<SettingsOption> options;
+    options.reserve(values.size());
+    for (const double value : values) {
+        const int whole = juce::roundToInt(value);
+        const auto number
+            = juce::approximatelyEqual(value, static_cast<double>(whole)) ? juce::String(whole) : juce::String(value);
+        options.push_back({.label = number + unit, .value = value});
+    }
+    return options;
+}
+
+/// Describes a few values of a numeric setting that takes any value in its range.
+/// A stored value that is none of them selects no option, and a missing one selects the default.
+/// The values must outlive the choice.
+SettingsChoice presetValueChoice(
+    const char* property,
+    const juce::String& title,
+    const std::span<const double> values,
+    const juce::String& unit,
+    const double defaultValue
+)
+{
+    return {
+        .property = property,
+        .caption = title,
+        .title = title,
+        .tooltip = {},
+        .options = numberOptions(values, unit),
+        .selectedIndex =
+            [property, values, defaultValue](const juce::ValueTree& editorState) {
+                const auto stored = static_cast<double>(editorState.getProperty(property, defaultValue));
+                const auto matches = [stored](const double value) { return juce::approximatelyEqual(value, stored); };
+                return static_cast<std::size_t>(
+                    std::ranges::distance(values.begin(), std::ranges::find_if(values, matches))
+                );
+            },
+        .store = {},
+    };
+}
 
 /// Returns the settings of the Interface section of both plugins.
 InterfaceChoices interfaceChoices()

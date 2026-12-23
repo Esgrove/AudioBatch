@@ -24,44 +24,8 @@ namespace
 constexpr int TOP_INSET {4};
 /// Height of the caption above a slider, in pixels.
 constexpr int SLIDER_LABEL_HEIGHT {18};
-/// Value boxes leave enough room for the explicit units.
-constexpr int VALUE_BOX_WIDTH {76};
-constexpr int VALUE_BOX_HEIGHT {22};
 /// Settings use their persisted precision rather than arbitrary keyboard-only increments.
-constexpr double PERSISTENCE_STEP {0.01};
 constexpr double CONTRAST_STEP_PERCENT {1.0};
-
-/// Accepts a finite, full numeric token and at most one matching optional suffix.
-/// Returning the current value prevents malformed edits from silently becoming zero or a partial number.
-double settingValueFromText(const juce::String& text, const juce::String& suffix, const double currentValue)
-{
-    auto token = text.trim();
-    if (token.endsWithIgnoreCase(suffix)) {
-        token = token.dropLastCharacters(suffix.length()).trimEnd();
-    }
-    const auto number = token.toStdString();
-    return parseFiniteDouble(number, true).value_or(currentValue);
-}
-
-/// Binds a numeric setting while keeping JUCE's inline text editor strict and unit-aware.
-void configureSlider(
-    plugin_shared::ControlSlider& slider,
-    const juce::Value& value,
-    const double minimum,
-    const double maximum,
-    const double interval,
-    const double defaultValue,
-    const juce::String& suffix
-)
-{
-    slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, VALUE_BOX_WIDTH, VALUE_BOX_HEIGHT);
-    slider.setRange(minimum, maximum, interval);
-    slider.setTextValueSuffix(suffix == "%" ? suffix : " " + suffix);
-    slider.setDoubleClickReturnValue(true, defaultValue);
-    slider.valueFromTextFunction
-        = [&slider, suffix](const juce::String& text) { return settingValueFromText(text, suffix, slider.getValue()); };
-    slider.getValueObject().referTo(value);
-}
 
 /// Binds a toggle button to its setting, names it, and adds it to the panel's content.
 void addToggle(
@@ -176,43 +140,20 @@ SettingsPanel::SettingsPanel(
         content.addAndMakeVisible(*choice);
     }
 
-    configureSlider(
-        persistenceSlider,
-        state.getPropertyAsValue(PERSISTENCE_PROPERTY, nullptr),
-        MIN_PERSISTENCE_SECONDS,
-        MAX_PERSISTENCE_SECONDS,
-        PERSISTENCE_STEP,
-        DEFAULT_PERSISTENCE_SECONDS,
-        "s"
+    plugin_shared::configurePersistenceSlider(persistenceSlider);
+    persistenceSlider.getValueObject().referTo(state.getPropertyAsValue(PERSISTENCE_PROPERTY, nullptr));
+    plugin_shared::configureSettingsSlider(
+        contrastSlider, {0.0, MAX_CONTRAST_PERCENT, CONTRAST_STEP_PERCENT}, DEFAULT_CONTRAST_PERCENT, "%"
     );
-    persistenceSlider.setSkewFactorFromMidPoint(DEFAULT_PERSISTENCE_SECONDS);
-    configureSlider(
-        contrastSlider,
-        state.getPropertyAsValue(CONTRAST_PROPERTY, nullptr),
-        0.0,
-        MAX_CONTRAST_PERCENT,
-        CONTRAST_STEP_PERCENT,
-        DEFAULT_CONTRAST_PERCENT,
-        "%"
+    contrastSlider.getValueObject().referTo(state.getPropertyAsValue(CONTRAST_PROPERTY, nullptr));
+    plugin_shared::configureSettingsSlider(
+        panMidpointSlider, {MIN_PAN_MIDPOINT_DB, MAX_PAN_MIDPOINT_DB, PAN_CURVE_STEP_DB}, DEFAULT_PAN_MIDPOINT_DB, " dB"
     );
-    configureSlider(
-        panMidpointSlider,
-        state.getPropertyAsValue(PAN_MIDPOINT_PROPERTY, nullptr),
-        MIN_PAN_MIDPOINT_DB,
-        MAX_PAN_MIDPOINT_DB,
-        PAN_CURVE_STEP_DB,
-        DEFAULT_PAN_MIDPOINT_DB,
-        "dB"
+    panMidpointSlider.getValueObject().referTo(state.getPropertyAsValue(PAN_MIDPOINT_PROPERTY, nullptr));
+    plugin_shared::configureSettingsSlider(
+        panEdgeSlider, {MIN_PAN_EDGE_DB, MAX_PAN_EDGE_DB, PAN_CURVE_STEP_DB}, DEFAULT_PAN_EDGE_DB, " dB"
     );
-    configureSlider(
-        panEdgeSlider,
-        state.getPropertyAsValue(PAN_EDGE_PROPERTY, nullptr),
-        MIN_PAN_EDGE_DB,
-        MAX_PAN_EDGE_DB,
-        PAN_CURVE_STEP_DB,
-        DEFAULT_PAN_EDGE_DB,
-        "dB"
-    );
+    panEdgeSlider.getValueObject().referTo(state.getPropertyAsValue(PAN_EDGE_PROPERTY, nullptr));
     plugin_shared::identifySettingsControl(persistenceSlider, PERSISTENCE_PROPERTY, "Shared Persistence");
     plugin_shared::identifySettingsControl(contrastSlider, CONTRAST_PROPERTY, "Spectrogram contrast");
     plugin_shared::identifySettingsControl(panMidpointSlider, PAN_MIDPOINT_PROPERTY, "Display position midpoint (50%)");

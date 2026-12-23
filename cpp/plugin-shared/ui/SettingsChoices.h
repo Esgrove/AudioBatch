@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <span>
 #include <vector>
 
 namespace esgrove::plugin_shared
@@ -67,6 +68,14 @@ struct InterfaceChoices {
 };
 
 [[nodiscard]] InterfaceChoices interfaceChoices();
+[[nodiscard]] std::vector<SettingsOption> numberOptions(std::span<const double> values, const juce::String& unit);
+[[nodiscard]] SettingsChoice presetValueChoice(
+    const char* property,
+    const juce::String& title,
+    std::span<const double> values,
+    const juce::String& unit,
+    double defaultValue
+);
 [[nodiscard]] juce::StringArray settingsOptionLabels(const SettingsChoice& choice);
 [[nodiscard]] bool settingsToggleState(const SettingsToggle& toggle, const juce::ValueTree& editorState);
 void applySettingsChoice(const SettingsChoice& choice, juce::ValueTree& editorState, std::size_t index);

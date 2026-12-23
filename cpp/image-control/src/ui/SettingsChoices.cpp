@@ -52,43 +52,6 @@ plugin_shared::SettingsChoice booleanChoice(
     };
 }
 
-/// Describes a few values of a numeric setting that takes any value in its range.
-/// A stored value that is none of them selects no option, and a missing one selects the default.
-plugin_shared::SettingsChoice presetValueChoice(
-    const char* property,
-    const juce::String& title,
-    const std::span<const double> values,
-    const juce::String& unit,
-    const double defaultValue
-)
-{
-    std::vector<plugin_shared::SettingsOption> options;
-    options.reserve(values.size());
-    for (const double value : values) {
-        // A whole number prints without its decimal point, such as "1 s" next to "0.6 s".
-        const auto whole = juce::roundToInt(value);
-        const auto number
-            = juce::approximatelyEqual(value, static_cast<double>(whole)) ? juce::String(whole) : juce::String(value);
-        options.push_back({.label = number + unit, .value = value});
-    }
-    return {
-        .property = property,
-        .caption = title,
-        .title = title,
-        .tooltip = {},
-        .options = options,
-        .selectedIndex =
-            [property, values, defaultValue](const juce::ValueTree& editorState) {
-                const auto stored = static_cast<double>(editorState.getProperty(property, defaultValue));
-                const auto matches = [stored](const double value) { return juce::approximatelyEqual(value, stored); };
-                return static_cast<std::size_t>(
-                    std::ranges::distance(values.begin(), std::ranges::find_if(values, matches))
-                );
-            },
-        .store = {},
-    };
-}
-
 /// Describes the span of the history graphs, one option per entry of HISTORY_SPAN_CHOICES.
 plugin_shared::SettingsChoice historySpanChoice()
 {
@@ -173,10 +136,12 @@ DisplayChoices displayChoices()
         ),
         .historySpan = historySpanChoice(),
         .historyTraces = historyTracesChoice(),
-        .persistence = presetValueChoice(
+        .persistence = plugin_shared::presetValueChoice(
             PERSISTENCE_PROPERTY, "Persistence", PERSISTENCE_CHOICES, " s", DEFAULT_PERSISTENCE_SECONDS
         ),
-        .contrast = presetValueChoice(CONTRAST_PROPERTY, "Contrast", CONTRAST_CHOICES, "%", DEFAULT_CONTRAST_PERCENT),
+        .contrast = plugin_shared::presetValueChoice(
+            CONTRAST_PROPERTY, "Contrast", CONTRAST_CHOICES, "%", DEFAULT_CONTRAST_PERCENT
+        ),
     };
 }
 

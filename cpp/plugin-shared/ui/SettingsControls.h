@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/RadioChoice.h"
@@ -58,10 +59,17 @@ void configureBuildInfoLabel(
     const juce::String& buildDate,
     const juce::String& commit
 );
+void configurePersistenceSlider(ControlSlider& slider);
 void configureSettingsButton(juce::DrawableButton& button);
 void configureSettingsChoice(juce::ComboBox& control, const SettingsChoice& choice, juce::ValueTree& editorState);
 void configureSettingsChoice(RadioChoice& control, const SettingsChoice& choice, juce::ValueTree& editorState);
 void configureSettingsLabel(juce::Label& label, const juce::String& text, SettingsLabelStyle style);
+void configureSettingsSlider(
+    ControlSlider& slider,
+    const juce::NormalisableRange<double>& range,
+    double defaultValue,
+    const juce::String& suffix
+);
 void identifySettingsControl(juce::Component& control, const juce::String& identifier, const juce::String& title);
 void revealSettingsControl(juce::Viewport& viewport, const juce::Component& control);
 void setSettingsRowActive(juce::Label& label, juce::Component& control, bool active);

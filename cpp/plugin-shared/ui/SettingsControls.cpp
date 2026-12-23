@@ -3,7 +3,9 @@
 
 #include "plugin-shared/ui/SettingsControls.h"
 
+#include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
@@ -31,6 +33,11 @@ constexpr float SECTION_FONT_HEIGHT {18.0F};
 constexpr float INACTIVE_CHOICE_ALPHA {0.45F};
 /// Space kept above and below a control that is scrolled into view, in pixels.
 constexpr int REVEAL_MARGIN {4};
+/// Size of the value box of a slider, which leaves enough room for the unit, in pixels.
+constexpr int SLIDER_VALUE_WIDTH {76};
+constexpr int SLIDER_VALUE_HEIGHT {22};
+/// Step of the Persistence slider, which is the precision it is saved with, in seconds.
+constexpr double PERSISTENCE_STEP {0.01};
 /// Font height of the build information footer, in pixels.
 constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Room for the word between the two meter range choices, in pixels.
@@ -82,6 +89,17 @@ juce::DrawablePath gearIcon(const juce::Colour colour)
     return icon;
 }
 
+/// Accepts a finite, full numeric token and at most one matching optional suffix.
+/// Returning the current value prevents malformed edits from silently becoming zero or a partial number.
+double settingValueFromText(const juce::String& text, const juce::String& suffix, const double currentValue)
+{
+    auto token = text.trim();
+    if (token.endsWithIgnoreCase(suffix)) {
+        token = token.dropLastCharacters(suffix.length()).trimEnd();
+    }
+    const auto number = token.toStdString();
+    return parseFiniteDouble(number, true).value_or(currentValue);
+}
 }  // namespace
 
 /// Sets up the footer of a settings panel with the version, build date, and commit in one compact line,
@@ -101,6 +119,16 @@ void configureBuildInfoLabel(
     label.setJustificationType(juce::Justification::centredLeft);
     identifySettingsControl(label, "buildInfo", "Version, build date, and commit");
     label.setHasFocusOutline(false);
+}
+
+/// Sets up the slider of a Persistence setting, with the default in its middle.
+/// The caller binds its value, and clears its text conversion before the slider goes.
+void configurePersistenceSlider(ControlSlider& slider)
+{
+    configureSettingsSlider(
+        slider, {MIN_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS, PERSISTENCE_STEP}, DEFAULT_PERSISTENCE_SECONDS, " s"
+    );
+    slider.setSkewFactorFromMidPoint(DEFAULT_PERSISTENCE_SECONDS);
 }
 
 /// Draws the gear on the button that opens a plugin's settings, in the colours of the active theme,
@@ -156,6 +184,25 @@ void configureSettingsLabel(juce::Label& label, const juce::String& text, const 
     label.setJustificationType(
         style == SettingsLabelStyle::sliderCaption ? juce::Justification::bottomLeft : juce::Justification::centredLeft
     );
+}
+
+/// Sets up the slider of a numeric setting, with a value box that accepts only complete numbers with their unit.
+/// A double click returns to the default. The caller binds its value,
+/// and clears its text conversion before the slider goes.
+void configureSettingsSlider(
+    ControlSlider& slider,
+    const juce::NormalisableRange<double>& range,
+    const double defaultValue,
+    const juce::String& suffix
+)
+{
+    slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, SLIDER_VALUE_WIDTH, SLIDER_VALUE_HEIGHT);
+    slider.setNormalisableRange(range);
+    slider.setTextValueSuffix(suffix);
+    slider.setDoubleClickReturnValue(true, defaultValue);
+    slider.valueFromTextFunction = [&slider, unit = suffix.trim()](const juce::String& text) {
+        return settingValueFromText(text, unit, slider.getValue());
+    };
 }
 
 /// Gives a control a stable automation-test identity and a complete accessible name.
