@@ -1,5 +1,5 @@
-/// Declares ScopeAnalysis, which turns the queued output of the processor into the particles
-/// and the Mid/Side history of the displays the stereo scope shows.
+/// Declares ScopeAnalysis, which turns the queued output of the processor into the particles,
+/// the position histogram, and the Mid/Side history of the displays the stereo scope shows.
 
 #pragma once
 
@@ -9,6 +9,7 @@
 #include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeGain.h"
+#include "scope/ScopeHistogram.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
@@ -45,7 +46,7 @@ struct ScopeAnalysisSettings final {
 
 /// Reads the scope queue and runs only the analysis that the shown panes need:
 /// the gain and the particles of each sample display, one spectral analysis for all displays that use it,
-/// and one Mid/Side history.
+/// one position histogram, and one Mid/Side history.
 /// It is the only consumer of the queue and belongs to the message thread.
 class ScopeAnalysis final
 {
@@ -59,13 +60,15 @@ public:
     ScopeAnalysis& operator=(const ScopeAnalysis&) = delete;
     ScopeAnalysis& operator=(ScopeAnalysis&&) = delete;
 
+    [[nodiscard]] const ScopeHistogram& getHistogram() const noexcept;
     [[nodiscard]] plugin_shared::OptionalRef<const ScopeHistory> getHistory() const noexcept;
-    [[nodiscard]] std::span<const plugin_shared::Particle> update();
+    [[nodiscard]] std::span<const plugin_shared::Particle> update(double elapsedSeconds);
 
     void setSettings(ScopeAnalysisSettings newSettings);
 
 private:
-    [[nodiscard]] bool needsHistory() const noexcept;
+    [[nodiscard]] bool readQueue();
+    [[nodiscard]] bool shows(ScopeDisplay display) const noexcept;
     [[nodiscard]] bool needsSpectrum() const noexcept;
     void appendSampleParticles(std::span<const float> left, std::span<const float> right);
     void appendSpectrum(std::span<const plugin_shared::SpectralPoint> points, double frameSeconds);
@@ -77,6 +80,8 @@ private:
     plugin_shared::StereoSampleFifo& fifo;
     /// Spectral analysis with one window length, enough for displays without a frequency axis.
     plugin_shared::SpatialAnalyzer analyzer;
+    /// Averaged level over the stereo position.
+    ScopeHistogram histogram;
     /// What to compute.
     ScopeAnalysisSettings settings;
 
@@ -99,9 +104,10 @@ private:
 
     /// Sample rate of the current stream in Hz, zero before the first one.
     double sampleRate {0.0};
+    /// Seconds of display time since the queue last held audio.
+    double secondsWithoutAudio {0.0};
 };
 
 [[nodiscard]] bool isSampleDisplay(ScopeDisplay display) noexcept;
-[[nodiscard]] bool isSpectralDisplay(ScopeDisplay display) noexcept;
 [[nodiscard]] bool sameScopeDisplays(std::span<const ScopePane> first, std::span<const ScopePane> second) noexcept;
 }  // namespace esgrove::ms_control

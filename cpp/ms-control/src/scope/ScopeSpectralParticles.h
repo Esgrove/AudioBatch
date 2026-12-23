@@ -1,6 +1,6 @@
 /// Declares appendSpectralParticles,
-/// which turns the frequency bins of one analyzed frame into the particles of the Polar level
-/// and Position histogram displays inside a viewport of the plot.
+/// which turns the frequency bins of one analyzed frame into the
+/// particles of the Polar level display inside a viewport of the plot.
 
 #pragma once
 
@@ -24,11 +24,9 @@ constexpr double SCOPE_BIN_WEIGHT_PER_SECOND {1.25};
 struct ScopeSpectralDrawing final {
     /// The rectangle that receives the particles.
     ScopeViewport viewport {};
-    /// Either `polarLevel` or `positionHistogram`.
-    ScopeDisplay display {ScopeDisplay::polarLevel};
     /// The property of a bin that colours its particle.
     ScopeColours colours {ScopeColours::level};
-    /// The levels at the two ends of the radius or the height, the editor's meter range.
+    /// The levels at the two ends of the radius, the editor's meter range.
     plugin_shared::MeterRange meterRange {};
     /// Factor of the particle weights, 1 for the default persistence.
     double weight {1.0};

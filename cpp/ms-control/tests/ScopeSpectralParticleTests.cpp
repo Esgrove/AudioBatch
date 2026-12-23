@@ -1,6 +1,6 @@
-/// Tests the frequency-domain scope displays with the single-tier analysis of analytical signals:
-/// the directions and places of Polar level and Position histogram, their radius and height over the meter range,
-/// their viewports, silence, their colours, and the spectral centre frequency of the Mid/Side history.
+/// Tests the particles of the Polar level display with the single-tier analysis of analytical signals:
+/// the directions of Polar level, its radius over the meter range,
+/// its viewport, silence, its colours, and the spectral centre frequency of the Mid/Side history.
 
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
 #include "plugin-shared/ui/gl/Particle.h"
@@ -46,8 +46,6 @@ constexpr double BIN_FREQUENCY {1500.0};
 /// A viewport in the middle of a wide plot, whose pixel aspect is 2:1,
 /// so the half disc of Polar level fills it with a radius of half the plot height.
 constexpr ScopeViewport WIDE_VIEWPORT {.x = 0.25F, .y = 0.25F, .width = 0.5F, .height = 0.5F, .plotAspect = 2.0F};
-/// Both frequency-domain displays.
-constexpr std::array SPECTRAL_DISPLAYS {ScopeDisplay::polarLevel, ScopeDisplay::positionHistogram};
 /// Every colour scheme.
 constexpr std::array SPECTRAL_COLOUR_SCHEMES {ScopeColours::level, ScopeColours::frequency, ScopeColours::phase};
 
@@ -67,16 +65,6 @@ struct SineDirection {
     double right {0.0};
     /// Expected angle from the vertical in degrees, positive to the left.
     double degrees {0.0};
-};
-
-/// The channel amplitudes of a sine and the place Position histogram shows it at.
-struct SinePosition {
-    /// Amplitude of the left channel.
-    double left {0.0};
-    /// Amplitude of the right channel.
-    double right {0.0};
-    /// Expected horizontal position as a share of the plot width.
-    float across {0.0F};
 };
 
 /// Returns the points of the last single-tier frame of both channels.
@@ -147,18 +135,12 @@ std::vector<PolarPlace> polarPeaks(const std::span<const Particle> particles)
     return peaks;
 }
 
-/// Returns the highest particle, the one of the loudest bin.
-Particle highest(const std::span<const Particle> particles)
-{
-    return *std::ranges::min_element(particles, {}, &Particle::y);
-}
-
 /// Returns the colour of the particle of the loudest bin of a sine, without its weight.
 LinearColour peakColour(const std::span<const SpectralPoint> points, const ScopeColours colours)
 {
-    const auto particle = highest(spectralParticles(
-        points, {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::positionHistogram, .colours = colours}
-    ));
+    const auto particles = spectralParticles(points, {.viewport = WIDE_VIEWPORT, .colours = colours});
+    const auto particle
+        = *std::ranges::max_element(particles, {}, [](const Particle& other) { return polarPlace(other).radius; });
     const auto weight = static_cast<float>(SCOPE_BIN_WEIGHT_PER_SECOND * FRAME_SECONDS);
     return {.red = particle.red / weight, .green = particle.green / weight, .blue = particle.blue / weight};
 }
@@ -174,7 +156,7 @@ void expectSpectralColour(const LinearColour& actual, const LinearColour& expect
 
 TEST(ScopeSpectralParticlesTests, PolarLevelPeaksInTheDirectionOfASine)
 {
-    const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::polarLevel};
+    const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT};
     for (const auto& [left, right, degrees] :
          std::array {
              SineDirection {.left = 0.25, .right = 0.25, .degrees = 0.0},
@@ -193,8 +175,7 @@ TEST(ScopeSpectralParticlesTests, PolarLevelPeaksInTheDirectionOfASine)
 /// A centred anti-phase sine points both ways along the horizontal, with half its weight on each side.
 TEST(ScopeSpectralParticlesTests, PolarLevelSplitsACentredAntiPhaseSine)
 {
-    const auto particles
-        = spectralParticles(sinePoints(0.25, -0.25), {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::polarLevel});
+    const auto particles = spectralParticles(sinePoints(0.25, -0.25), {.viewport = WIDE_VIEWPORT});
     const auto peaks = polarPeaks(particles);
     ASSERT_EQ(peaks.size() % 2, 0U);
     ASSERT_FALSE(peaks.empty());
@@ -205,31 +186,13 @@ TEST(ScopeSpectralParticlesTests, PolarLevelSplitsACentredAntiPhaseSine)
     }
     EXPECT_EQ(leftCount * 2, peaks.size());
 
-    const auto mono
-        = spectralParticles(sinePoints(0.25, 0.25), {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::polarLevel});
+    const auto mono = spectralParticles(sinePoints(0.25, 0.25), {.viewport = WIDE_VIEWPORT});
     ASSERT_EQ(particles.size(), 2 * mono.size());
     const auto outermost = [](const std::vector<Particle>& all) {
         return *std::ranges::max_element(all, {}, [](const Particle& particle) { return polarPlace(particle).radius; });
     };
     // The level colours of the two signals are the same, so only the weight differs.
     EXPECT_NEAR(outermost(particles).green * 2.0F, outermost(mono).green, 1.0e-3F);
-}
-
-TEST(ScopeSpectralParticlesTests, PositionHistogramPeaksAtThePlaceOfASine)
-{
-    const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::positionHistogram};
-    for (const auto& [left, right, across] :
-         std::array {
-             SinePosition {.left = 0.25, .right = 0.25, .across = 0.5F},
-             SinePosition {.left = 0.25, .right = 0.0, .across = 0.25F},
-             SinePosition {.left = 0.0, .right = 0.25, .across = 0.75F},
-             SinePosition {.left = 0.25, .right = -0.25, .across = 0.5F},
-         })
-    {
-        const auto particles = spectralParticles(sinePoints(left, right), drawing);
-        ASSERT_FALSE(particles.empty());
-        EXPECT_NEAR(highest(particles).x, across, 1.0e-3F);
-    }
 }
 
 /// The level of a bin is the power of both channels, so a full-scale sine in one channel reads 0 dB.
@@ -242,16 +205,8 @@ TEST(ScopeSpectralParticlesTests, ASineSitsAtTheMeterProportionOfItsLevel)
                 const auto points = sinePoints(amplitude, 0.0, frequency);
                 const float expected = plugin_shared::peakMeterProportion(decibels, range);
 
-                const auto bars = spectralParticles(
-                    points, {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::positionHistogram, .meterRange = range}
-                );
-                ASSERT_FALSE(bars.empty());
-                // A hundredth of the height, or of the radius.
-                EXPECT_NEAR((0.75F - highest(bars).y) / 0.5F, expected, 0.01F);
-
-                const auto peaks = polarPeaks(spectralParticles(
-                    points, {.viewport = WIDE_VIEWPORT, .display = ScopeDisplay::polarLevel, .meterRange = range}
-                ));
+                const auto peaks
+                    = polarPeaks(spectralParticles(points, {.viewport = WIDE_VIEWPORT, .meterRange = range}));
                 ASSERT_FALSE(peaks.empty());
                 EXPECT_NEAR(peaks.front().radius, expected, 0.01F);
             }
@@ -262,18 +217,12 @@ TEST(ScopeSpectralParticlesTests, ASineSitsAtTheMeterProportionOfItsLevel)
 TEST(ScopeSpectralParticlesTests, BinsBelowTheRangeDrawNothingAndBinsAboveItSitAtTheEdge)
 {
     constexpr MeterRange range {.minDb = -36, .maxDb = -24};
-    for (const auto display : SPECTRAL_DISPLAYS) {
-        const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .display = display, .meterRange = range};
-        // -40 dB, below the range.
-        EXPECT_TRUE(spectralParticles(sinePoints(0.01, 0.0), drawing).empty());
-        const auto loud = spectralParticles(sinePoints(1.0, 1.0), drawing);
-        ASSERT_FALSE(loud.empty());
-        if (display == ScopeDisplay::polarLevel) {
-            EXPECT_NEAR(polarPeaks(loud).front().radius, 1.0, 1.0e-5);
-        } else {
-            EXPECT_NEAR(highest(loud).y, WIDE_VIEWPORT.y, 1.0e-6F);
-        }
-    }
+    const ScopeSpectralDrawing drawing {.viewport = WIDE_VIEWPORT, .meterRange = range};
+    // -40 dB, below the range.
+    EXPECT_TRUE(spectralParticles(sinePoints(0.01, 0.0), drawing).empty());
+    const auto loud = spectralParticles(sinePoints(1.0, 1.0), drawing);
+    ASSERT_FALSE(loud.empty());
+    EXPECT_NEAR(polarPeaks(loud).front().radius, 1.0, 1.0e-5);
 }
 
 TEST(ScopeSpectralParticlesTests, EveryParticleLiesInsideItsViewport)
@@ -290,7 +239,6 @@ TEST(ScopeSpectralParticlesTests, EveryParticleLiesInsideItsViewport)
                 .height = share(1, 500),
                 .plotAspect = share(200, 5000),
             },
-            .display = *rc::gen::elementOf(SPECTRAL_DISPLAYS),
             .colours = *rc::gen::elementOf(SPECTRAL_COLOUR_SCHEMES),
             .meterRange = *rc::gen::elementOf(std::array {MeterRange {}, MeterRange {.minDb = -60, .maxDb = -24}}),
         };
@@ -317,21 +265,8 @@ TEST(ScopeSpectralParticlesTests, EveryParticleLiesInsideItsViewport)
 TEST(ScopeSpectralParticlesTests, SilenceGivesNoParticleAndNoCentreFrequency)
 {
     const auto points = sinePoints(0.0, 0.0);
-    for (const auto display : SPECTRAL_DISPLAYS) {
-        EXPECT_TRUE(spectralParticles(points, {.viewport = WIDE_VIEWPORT, .display = display}).empty());
-    }
+    EXPECT_TRUE(spectralParticles(points, {.viewport = WIDE_VIEWPORT}).empty());
     EXPECT_FALSE(spectralCentreFrequency(points).has_value());
-}
-
-TEST(ScopeSpectralParticlesTests, ParticlesAreAppended)
-{
-    const auto points = sinePoints(0.25, 0.25);
-    std::vector<Particle> particles;
-    appendSpectralParticles(points, FRAME_SECONDS, {.display = ScopeDisplay::polarLevel}, particles);
-    const std::size_t polar = particles.size();
-    appendSpectralParticles(points, FRAME_SECONDS, {.display = ScopeDisplay::positionHistogram}, particles);
-    EXPECT_GT(polar, 0U);
-    EXPECT_EQ(particles.size(), 2 * polar);
 }
 
 TEST(ScopeSpectralParticlesTests, EachColourSchemeColoursABinFromItsOwnProperty)
@@ -349,7 +284,8 @@ TEST(ScopeSpectralParticlesTests, EachColourSchemeColoursABinFromItsOwnProperty)
     );
 
     expectSpectralColour(peakColour(sinePoints(0.1, 0.1), ScopeColours::phase), plugin_shared::phaseColour(1.0F));
-    expectSpectralColour(peakColour(sinePoints(0.1, -0.1), ScopeColours::phase), plugin_shared::phaseColour(-1.0F));
+    // Slightly off the centre, because a centred anti-phase bin draws half its weight on each side.
+    expectSpectralColour(peakColour(sinePoints(0.1, -0.099), ScopeColours::phase), plugin_shared::phaseColour(-1.0F));
 }
 
 TEST(ScopeSpectralParticlesTests, TheCentreFrequencyOfASineReachesTheHistory)

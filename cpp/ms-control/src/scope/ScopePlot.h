@@ -6,6 +6,7 @@
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeAnalysis.h"
+#include "scope/ScopeHistogram.h"
 #include "scope/ScopeHistory.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -17,6 +18,15 @@
 
 namespace esgrove::ms_control
 {
+/// What the plot paints itself. The references belong to the analysis of the open scope,
+/// and are empty while the scope is closed or the output is mono.
+struct ScopeReadings final {
+    /// The level over the stereo position.
+    plugin_shared::OptionalRef<const ScopeHistogram> histogram;
+    /// The Mid and Side levels over time.
+    plugin_shared::OptionalRef<const ScopeHistory> history;
+};
+
 /// One text over the plot.
 struct ScopeLabel final {
     /// The text.
@@ -25,7 +35,8 @@ struct ScopeLabel final {
     juce::Rectangle<float> bounds;
 };
 
-/// Paints the guide lines and labels of the shown displays, the Mid/Side history, and the status text.
+/// Paints the guide lines and labels of the shown displays, the position histogram, the Mid/Side history,
+/// and the status text.
 /// The particle renderer draws below it, so the plot leaves its background unpainted while the renderer draws it.
 /// On Windows the OpenGL context is attached to this component,
 /// so its native window covers the plot and nothing else of the card.
@@ -45,7 +56,7 @@ public:
     [[nodiscard]] bool usesRenderer() const;
 
     void setFramesPerSecond(std::optional<double> rate);
-    void setHistory(plugin_shared::OptionalRef<const ScopeHistory> newHistory, bool moving);
+    void setReadings(ScopeReadings newReadings, bool moving);
     void setMeterRange(plugin_shared::MeterRange range);
     void setRendererUnavailable(bool unavailable);
     void setSettings(const ScopeViewSettings& newSettings);
@@ -58,6 +69,7 @@ private:
     [[nodiscard]] juce::Rectangle<float> paneArea(const ScopePane& pane) const;
     [[nodiscard]] std::vector<int> guideLevels() const;
     void paintGrid(juce::Graphics& graphics) const;
+    void paintHistogram(juce::Graphics& graphics, juce::Rectangle<float> area) const;
     void paintHistory(juce::Graphics& graphics, juce::Rectangle<float> area) const;
     void paintLaneTrace(juce::Graphics& graphics, juce::Rectangle<float> lane, std::size_t reading) const;
     void paintLissajousGuides(juce::Graphics& graphics, const ScopePane& pane) const;
@@ -68,8 +80,8 @@ private:
     const std::function<void(std::size_t quadrant)> onExpansionToggled;
     /// Called after a press selected another quadrant.
     const std::function<void()> onSelectionChanged;
-    /// The history of the engine that is open, which the editor hands over again on every refresh.
-    plugin_shared::OptionalRef<const ScopeHistory> history;
+    /// What the open engine measured, which the editor hands over again on every refresh.
+    ScopeReadings readings;
     /// The scope settings.
     ScopeViewSettings settings;
     /// The levels at the ends of the level displays.

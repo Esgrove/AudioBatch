@@ -10,6 +10,7 @@
 #include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeEngine.h"
+#include "scope/ScopePlot.h"
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeView.h"
 
@@ -43,7 +44,7 @@ plugin_shared::OptionalRef<ScopeEngine> MSControlEditor::getScopeEngine() const 
     return std::ref(*scopeEngine);
 }
 
-/// Analyzes and draws the scope for one display refresh, and hands its history and its state to the plot.
+/// Analyzes and draws the scope for one display refresh, and hands its readings and its state to the plot.
 /// A mono output has no stereo image, so the plot shows only its background.
 /// Runs on the message thread with the seconds since the previous refresh. A closed scope does nothing.
 void MSControlEditor::updateScope(const double elapsedSeconds)
@@ -84,10 +85,12 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
     });
     plot.setFramesPerSecond(scopeSettings.framesPerSecondShown ? scopeEngine->getFramesPerSecond() : std::nullopt);
     plot.setRendererUnavailable(scopeEngine->getRenderer().isUnavailable());
-    plot.setHistory(
-        msControlProcessor.getMainBusNumOutputChannels() == 1 ? std::nullopt : scopeEngine->getAnalysis().getHistory(),
-        running
-    );
+    ScopeReadings readings;
+    if (msControlProcessor.getMainBusNumOutputChannels() != 1) {
+        const auto& analysis = scopeEngine->getAnalysis();
+        readings = {.histogram = std::cref(analysis.getHistogram()), .history = analysis.getHistory()};
+    }
+    plot.setReadings(readings, running);
 }
 
 /// Adds the hidden card and the disclosure in the right margin that opens and closes it.
@@ -125,8 +128,8 @@ void MSControlEditor::applyScopeSettings()
     scopeView.setSettings(scopeSettings);
     if (wasShown != scopeSettings.shown) {
         if (!scopeSettings.shown) {
-            // The plot borrows the history of the engine.
-            scopeView.getPlot().setHistory(std::nullopt, false);
+            // The plot borrows the readings of the engine.
+            scopeView.getPlot().setReadings({}, false);
             scopeEngine.reset();
         }
         scopeView.setVisible(scopeSettings.shown);

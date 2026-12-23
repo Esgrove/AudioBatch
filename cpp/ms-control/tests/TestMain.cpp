@@ -6,10 +6,14 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
 #include "plugin-shared/tests/SnapshotSupport.h"
 #include "plugin-shared/tests/ThemeTestSupport.h"
 #include "plugin-shared/ui/Theme.h"
 #include "plugin-shared/ui/ThemePreference.h"
+#include "scope/ScopeHistogram.h"
+#include "scope/ScopePlot.h"
+#include "scope/ScopeSettings.h"
 
 #include <gtest/gtest.h>
 
@@ -18,9 +22,12 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace esgrove::ms_control::test
 {
@@ -38,6 +45,9 @@ constexpr float SNAPSHOT_LEFT_AMPLITUDE {0.9F};
 constexpr float SNAPSHOT_RIGHT_AMPLITUDE {0.5F};
 constexpr double SNAPSHOT_LEFT_FREQUENCY {1000.0};
 constexpr double SNAPSHOT_RIGHT_FREQUENCY {1500.0};
+/// Size of the plot of the position histogram, in pixels.
+constexpr int HISTOGRAM_WIDTH {480};
+constexpr int HISTOGRAM_HEIGHT {320};
 /// Audio that fills the scope before a picture, in seconds.
 constexpr double SCOPE_SECONDS {9.0};
 /// Half the rate at which the levels of the scope signal swell, in Hz.
@@ -179,11 +189,66 @@ bool writeScopeSnapshots(
     return written;
 }
 
-/// Writes the editor scenes for every band count at every selected size and scale, in both themes.
+/// Returns the position histogram of a mix: a bass in the centre, a darker voice on the left,
+/// a brighter one on the right, and a wide background.
+ScopeHistogram mixHistogram()
+{
+    ScopeHistogram histogram;
+    plugin_shared::SpatialAnalyzer analyzer(plugin_shared::SINGLE_TIER_LAYOUTS);
+    analyzer.prepare(SNAPSHOT_SAMPLE_RATE);
+    analyzer.setFrameCallback([&histogram](
+                                  const std::span<const plugin_shared::SpectralPoint> points,
+                                  const plugin_shared::SpectralFrameInfo& info
+                              ) { histogram.addFrame(points, info.frameSeconds); });
+    juce::Random random(1);
+    const auto noise = [&random] { return random.nextFloat() * 2.0F - 1.0F; };
+    const auto samples = static_cast<std::size_t>(SNAPSHOT_SAMPLE_RATE);
+    std::vector<float> left(samples);
+    std::vector<float> right(samples);
+    float dark {0.0F};
+    for (std::size_t sample = 0; sample < samples; ++sample) {
+        const double turns = 2.0 * std::numbers::pi * static_cast<double>(sample) / SNAPSHOT_SAMPLE_RATE;
+        const auto bass = static_cast<float>(0.3 * std::sin(turns * 80.0));
+        dark += (noise() - dark) * 0.05F;
+        const float bright = noise() * 0.05F;
+        left[sample] = bass + dark * 0.8F + bright * 0.4F + noise() * 0.01F;
+        right[sample] = bass + dark * 0.3F + bright + noise() * 0.01F;
+    }
+    analyzer.pushSamples(left, right);
+    return histogram;
+}
+
+/// Writes the plot of the position histogram alone, in every colour scheme and both renderings.
+/// A plot without an OpenGL context paints itself, so these pictures show it on every platform.
+/// Returns whether all were written.
+bool writeHistogramSnapshots(const juce::File& directory)
+{
+    const auto histogram = mixHistogram();
+    bool written = true;
+    for (std::size_t colours = 0; colours < SCOPE_COLOUR_NAMES.size(); ++colours) {
+        for (std::size_t rendering = 0; rendering < SCOPE_RENDERING_NAMES.size(); ++rendering) {
+            ScopePlot plot([](std::size_t /*quadrant*/) {}, [] {});
+            plot.setSize(HISTOGRAM_WIDTH, HISTOGRAM_HEIGHT);
+            plot.setSettings({
+                .display = ScopeDisplay::positionHistogram,
+                .rendering = static_cast<ScopeRendering>(rendering),
+                .colours = static_cast<ScopeColours>(colours),
+            });
+            plot.setReadings({.histogram = std::cref(histogram), .history = std::nullopt}, true);
+            const auto name = juce::String("ms-control-histogram-") + SCOPE_COLOUR_NAMES.at(colours) + "-"
+                + SCOPE_RENDERING_NAMES.at(rendering);
+            written = plugin_shared::test::writeSnapshot(plot, directory, name) && written;
+        }
+    }
+    return written;
+}
+
+/// Writes the plots of the histogram,
+/// and the editor scenes for every band count at every selected size and scale, in both themes.
 /// Returns whether all were written.
 bool writeSnapshots(const plugin_shared::test::SnapshotOptions& options)
 {
-    bool written = true;
+    bool written = writeHistogramSnapshots(options.directory);
     for (const auto theme : {plugin_shared::Theme::dark, plugin_shared::Theme::light}) {
         const plugin_shared::test::ScopedTheme scoped(theme);
         const juce::String themeName = theme == plugin_shared::Theme::dark ? "dark" : "light";

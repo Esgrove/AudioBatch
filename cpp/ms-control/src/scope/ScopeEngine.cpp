@@ -78,7 +78,7 @@ void ScopeEngine::draw(const ScopeFrame& frame)
     const bool drawsParticles = frame.mode == plugin_shared::ParticleRenderMode::particles
         || frame.mode == plugin_shared::ParticleRenderMode::solid;
     if (frame.running) {
-        const auto particles = analysis.update();
+        const auto particles = analysis.update(frame.elapsedSeconds);
         if (drawsParticles && !renderer.isUnavailable()) {
             renderer.submitParticles(particles, clearPicture);
         } else if (clearPicture) {
@@ -116,7 +116,8 @@ void ScopeEngine::setSettings(ScopeAnalysisSettings settings)
 }
 
 /// Updates the frame rate twice a second from the frames the renderer drew.
-/// Each refresh counts as one frame when only the CPU moved the picture, as it does for the Mid/Side history.
+/// Each refresh counts as one frame when only the CPU moved the picture, as it does for the Mid/Side history
+/// and the position histogram.
 void ScopeEngine::measureFrameRate(const double elapsedSeconds, const bool cpuMovedPicture)
 {
     const int rendered = renderer.renderedFrameCount();

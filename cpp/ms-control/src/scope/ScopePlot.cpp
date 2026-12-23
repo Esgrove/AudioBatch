@@ -1,4 +1,5 @@
-/// Implements ScopePlot: the panes of each layout, the guides and labels of each display, the Mid/Side history lanes,
+/// Implements ScopePlot: the panes of each layout, the guides and labels of each display,
+/// the filled line of the position histogram, the Mid/Side history lanes,
 /// the status text, and the selection of a quadrant.
 
 #include "scope/ScopePlot.h"
@@ -12,12 +13,14 @@
 #include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeColours.h"
+#include "scope/ScopeHistogram.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <numbers>
@@ -77,6 +80,10 @@ constexpr float TRACE_THICKNESS {1.5F};
 constexpr float ENVELOPE_ALPHA {0.28F};
 /// Share of the trace colour in the filled lanes of Solid layers, over the background of the plot.
 constexpr float FILL_SHARE {0.7F};
+/// Opacity of the area below the line of the position histogram, whose guides show through.
+constexpr float HISTOGRAM_FILL_ALPHA {0.35F};
+/// Colours along the level axis of the position histogram, enough to follow the level palette.
+constexpr int LEVEL_GRADIENT_STEPS {32};
 
 /// The two lanes of the Mid/Side history in its pane.
 struct HistoryLanes final {
@@ -169,6 +176,50 @@ juce::Colour historyColour(
         }
     }
     return screenColour(scopeLevelColour(juce::Decibels::decibelsToGain(bin.readings.at(reading).maximum)));
+}
+
+/// Returns whether a display draws particles. The plot paints the others itself.
+bool drawsParticles(const ScopeDisplay display)
+{
+    return display != ScopeDisplay::midSideHistory && display != ScopeDisplay::positionHistogram;
+}
+
+/// Returns the level colours over the height of an area that shows a meter range.
+juce::ColourGradient levelGradient(const juce::Rectangle<float> area, const plugin_shared::MeterRange range)
+{
+    const auto colourAt = [range](const float share) {
+        const float decibels = juce::jmap(share, static_cast<float>(range.minDb), static_cast<float>(range.maxDb));
+        return screenColour(scopeLevelColour(juce::Decibels::decibelsToGain(decibels)));
+    };
+    auto gradient = juce::ColourGradient::vertical(colourAt(0.0F), area.getBottom(), colourAt(1.0F), area.getY());
+    for (int step = 1; step < LEVEL_GRADIENT_STEPS; ++step) {
+        const float share = static_cast<float>(step) / static_cast<float>(LEVEL_GRADIENT_STEPS);
+        gradient.addColour(static_cast<double>(share), colourAt(share));
+    }
+    return gradient;
+}
+
+/// Returns the frequency or phase colours of the content over the width of an area.
+/// Positions without content take the colours between their neighbours.
+juce::ColourGradient contentGradient(
+    const juce::Rectangle<float> area,
+    const ScopeHistogramBins& bins,
+    const ScopeColours colours
+)
+{
+    juce::ColourGradient gradient;
+    gradient.point1 = area.getTopLeft();
+    gradient.point2 = area.getTopRight();
+    for (std::size_t place = 0; place < bins.size(); ++place) {
+        const auto& bin = bins.at(place);
+        if (bin.level > 0.0F) {
+            const auto colour = colours == ScopeColours::frequency
+                ? scopeFrequencyColour(static_cast<double>(bin.frequency))
+                : plugin_shared::phaseColour(bin.coherence);
+            gradient.addColour(static_cast<double>(place) / static_cast<double>(bins.size() - 1), screenColour(colour));
+        }
+    }
+    return gradient;
 }
 }  // namespace
 
@@ -311,7 +362,8 @@ std::size_t ScopePlot::quadrantAt(const juce::Point<float> position) const noexc
 }
 
 /// Returns why the plot shows no picture, or an empty string.
-/// The Mid/Side history needs no OpenGL, so it has no status while the renderer is unavailable.
+/// The position histogram and the Mid/Side history need no OpenGL,
+/// so they have no status while the renderer is unavailable.
 juce::String ScopePlot::getStatusText() const
 {
     return rendererUnavailable && usesRenderer() ? juce::String("Display unavailable: needs OpenGL 3.3")
@@ -321,18 +373,16 @@ juce::String ScopePlot::getStatusText() const
 /// Returns whether a shown display draws particles.
 bool ScopePlot::usesRenderer() const
 {
-    return !std::ranges::all_of(getPanes(), [](const ScopePane& pane) {
-        return pane.display == ScopeDisplay::midSideHistory;
-    });
+    return std::ranges::any_of(getPanes(), drawsParticles, &ScopePane::display);
 }
 
-/// Takes the history of the current refresh, and paints its panes again while it moves.
-void ScopePlot::setHistory(const plugin_shared::OptionalRef<const ScopeHistory> newHistory, const bool moving)
+/// Takes the readings of the current refresh, and paints their panes again while they move.
+void ScopePlot::setReadings(const ScopeReadings newReadings, const bool moving)
 {
-    history = newHistory;
+    readings = newReadings;
     if (moving) {
         for (const auto& pane : getPanes()) {
-            if (pane.display == ScopeDisplay::midSideHistory) {
+            if (!drawsParticles(pane.display)) {
                 repaint(paneArea(pane).getSmallestIntegerContainer());
             }
         }
@@ -393,7 +443,8 @@ void ScopePlot::mouseDown(const juce::MouseEvent& event)
     }
 }
 
-/// Paints the guides and labels of each display, the history, the lines of the grid, and the status text.
+/// Paints the guides and labels of each display, the histogram,
+/// the history, the lines of the grid, and the status text.
 /// Without the renderer it also paints the background, with the card around the rounded corners.
 void ScopePlot::paint(juce::Graphics& graphics)
 {
@@ -421,6 +472,7 @@ void ScopePlot::paint(juce::Graphics& graphics)
                 paintHistory(graphics, paneArea(pane));
                 break;
             case ScopeDisplay::positionHistogram:
+                paintHistogram(graphics, paneArea(pane));
                 paintPositionGuides(graphics, paneArea(pane));
                 break;
         }
@@ -429,7 +481,7 @@ void ScopePlot::paint(juce::Graphics& graphics)
         for (const auto& [text, bounds] : getLabels(pane)) {
             graphics.drawText(text, bounds, juce::Justification::centred, false);
         }
-        if (status.isNotEmpty() && pane.display != ScopeDisplay::midSideHistory) {
+        if (status.isNotEmpty() && drawsParticles(pane.display)) {
             graphics.setFont(plugin_shared::textFont(STATUS_FONT_HEIGHT));
             graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, STATUS_ALPHA));
             graphics.drawFittedText(status, paneArea(pane).toNearestInt(), juce::Justification::centred, STATUS_LINES);
@@ -482,11 +534,54 @@ void ScopePlot::paintGrid(juce::Graphics& graphics) const
     );
 }
 
+/// Paints the level over the stereo position as a line with a filled area below it, full left at the left edge.
+/// The level colours follow the height, and the other colours the content at each position.
+void ScopePlot::paintHistogram(juce::Graphics& graphics, const juce::Rectangle<float> area) const
+{
+    if (!readings.histogram.has_value()) {
+        return;
+    }
+    const auto bins = readings.histogram->get().getBins();
+    const auto levelY = [&](const ScopeHistogramBin& bin) {
+        const float decibels
+            = juce::Decibels::gainToDecibels(std::sqrt(bin.level), static_cast<float>(meterRange.minDb));
+        return area.getBottom() - plugin_shared::peakMeterProportion(decibels, meterRange) * area.getHeight();
+    };
+    juce::Path line;
+    bool visible {false};
+    for (std::size_t place = 0; place < bins.size(); ++place) {
+        const float share = static_cast<float>(place) / static_cast<float>(bins.size() - 1);
+        const juce::Point<float> point {area.getX() + share * area.getWidth(), levelY(bins.at(place))};
+        visible = visible || point.y < area.getBottom();
+        if (place == 0) {
+            line.startNewSubPath(point);
+        } else {
+            line.lineTo(point);
+        }
+    }
+    if (!visible) {
+        return;
+    }
+    juce::Path fill(line);
+    fill.lineTo(area.getBottomRight());
+    fill.lineTo(area.getBottomLeft());
+    fill.closeSubPath();
+    const auto gradient = settings.colours == ScopeColours::level ? levelGradient(area, meterRange)
+                                                                  : contentGradient(area, bins, settings.colours);
+    const juce::Graphics::ScopedSaveState saved(graphics);
+    graphics.reduceClipRegion(area.getSmallestIntegerContainer());
+    graphics.setGradientFill(gradient);
+    graphics.setOpacity(settings.rendering == ScopeRendering::solid ? FILL_SHARE : HISTOGRAM_FILL_ALPHA);
+    graphics.fillPath(fill);
+    graphics.setOpacity(1.0F);
+    graphics.strokePath(line, juce::PathStrokeType(TRACE_THICKNESS, juce::PathStrokeType::curved));
+}
+
 /// Paints the Mid lane above the Side lane, with the newest reading at the right edge.
 void ScopePlot::paintHistory(juce::Graphics& graphics, const juce::Rectangle<float> area) const
 {
     const auto [midLane, sideLane] = historyLanes(area);
-    constexpr std::array readings {MID_PEAK_READING, SIDE_PEAK_READING};
+    constexpr std::array laneReadings {MID_PEAK_READING, SIDE_PEAK_READING};
     const std::array laneAreas {midLane, sideLane};
     graphics.setColour(plotColour(plugin_shared::PLOT_PALETTE.text, GUIDE_ALPHA));
     graphics.fillRect(area.getX(), midLane.getBottom() + LANE_GAP * 0.5F - 0.5F, area.getWidth(), 1.0F);
@@ -500,7 +595,7 @@ void ScopePlot::paintHistory(juce::Graphics& graphics, const juce::Rectangle<flo
                 laneArea.getX(), laneArea.getBottom() - fullScale * laneArea.getHeight(), laneArea.getWidth(), 1.0F
             );
         }
-        paintLaneTrace(graphics, laneArea, readings.at(lane));
+        paintLaneTrace(graphics, laneArea, laneReadings.at(lane));
     }
 }
 
@@ -513,10 +608,10 @@ void ScopePlot::paintLaneTrace(
     const std::size_t reading
 ) const
 {
-    if (!history.has_value()) {
+    if (!readings.history.has_value()) {
         return;
     }
-    const auto& source = history->get();
+    const auto& source = readings.history->get();
     const double now = source.nowSeconds();
     const auto bins = plugin_shared::historyBins(
         source.getSeries(), now, settings.historySeconds, juce::roundToInt(lane.getWidth())

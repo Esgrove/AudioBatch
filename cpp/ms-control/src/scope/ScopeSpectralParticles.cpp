@@ -1,5 +1,5 @@
-/// Implements the particles of the Polar level and Position histogram displays:
-/// the direction or stereo position of every analyzed bin, its level over the meter range, and its colour.
+/// Implements the particles of the Polar level display:
+/// the direction of every analyzed bin, its level over the meter range, and its colour.
 
 #include "scope/ScopeSpectralParticles.h"
 
@@ -74,17 +74,15 @@ void appendParticle(
 
 /// Appends the particles of one analyzed frame, whose hop is `frameSeconds` of audio,
 /// so several displays can draw from one analysis into one buffer.
-/// A bin's level over the meter range is the radius of Polar level and the height of Position histogram.
+/// A bin's level over the meter range is its radius.
 /// Bins below the range draw nothing, and bins above it sit at the edge.
 ///
-/// Polar level is a half disc fitted to the viewport.
+/// The display is a half disc fitted to the viewport.
 /// With balance b and coherence c, a bin's angle from the vertical, positive to the left,
 /// is atan2(b, c * sqrt(1 - b²)) / 2.
 /// That puts mono on the vertical, a single channel on its 45 degree line,
 /// and anti-phase content on the horizontal, as Polar sample does.
 /// A centred anti-phase bin points both ways, so it draws half its weight on each side.
-///
-/// Position histogram fills the viewport, with full left at its left edge.
 void appendSpectralParticles(
     const std::span<const SpectralPoint> points,
     const double frameSeconds,
@@ -92,14 +90,12 @@ void appendSpectralParticles(
     std::vector<Particle>& particles
 )
 {
-    jassert(drawing.display == ScopeDisplay::polarLevel || drawing.display == ScopeDisplay::positionHistogram);
-    const bool polar = drawing.display == ScopeDisplay::polarLevel;
     const ScopeViewport& viewport = drawing.viewport;
-    const ScopeFit fit = fitScopeDisplay(viewport, drawing.display);
+    const ScopeFit fit = fitScopeDisplay(viewport, ScopeDisplay::polarLevel);
     const auto bottom = static_cast<float>(drawing.meterRange.minDb);
     // The bins draw separate dots rather than a dense cloud, so their brightness follows the size and not the area.
     const auto weight = static_cast<float>(
-        SCOPE_BIN_WEIGHT_PER_SECOND * drawing.weight * scopeSizeRatio(viewport, drawing.display) * frameSeconds
+        SCOPE_BIN_WEIGHT_PER_SECOND * drawing.weight * scopeSizeRatio(viewport, ScopeDisplay::polarLevel) * frameSeconds
     );
 
     for (const auto& point : points) {
@@ -109,13 +105,6 @@ void appendSpectralParticles(
         }
         const float proportion = plugin_shared::peakMeterProportion(decibels, drawing.meterRange);
         const LinearColour colour = binColour(point, drawing.colours);
-        if (!polar) {
-            const float x = viewport.x + viewport.width * ((1.0F - point.position) * 0.5F);
-            const float y = viewport.y + viewport.height * (1.0F - proportion);
-            appendParticle(particles, viewport, x, y, colour, weight);
-            continue;
-        }
-
         const double radius = fit.radius * static_cast<double>(proportion);
         const auto appendAt = [&](const double angle, const float share) {
             const float x

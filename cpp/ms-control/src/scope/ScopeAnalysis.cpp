@@ -1,5 +1,5 @@
 /// Implements ScopeAnalysis: reading the scope queue in blocks of one source generation,
-/// and feeding them to the sample displays, the spectral analysis, and the Mid/Side history.
+/// and feeding them to the sample displays, the spectral analysis, the position histogram, and the Mid/Side history.
 
 #include "scope/ScopeAnalysis.h"
 
@@ -7,6 +7,7 @@
 #include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/ui/gl/Particle.h"
+#include "scope/ScopeHistogram.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
@@ -27,6 +28,8 @@ namespace
 {
 /// Frames read from the queue at a time. The automatic gain holds one value over a block, about 10 ms.
 constexpr std::size_t BLOCK_FRAMES {512};
+/// Time without audio after which the host counts as stopped, longer than the gap between two large host blocks.
+constexpr double STOPPED_SECONDS {0.25};
 
 /// Returns the factor of the particle weights for a persistence.
 /// A picture that fades slowly collects more particles, so each one weighs less.
@@ -51,6 +54,12 @@ ScopeAnalysis::ScopeAnalysis(plugin_shared::StereoSampleFifo& source) :
                               ) { appendSpectrum(points, info.frameSeconds); });
 }
 
+/// Returns the position histogram, which is empty while no pane shows it.
+const ScopeHistogram& ScopeAnalysis::getHistogram() const noexcept
+{
+    return histogram;
+}
+
 /// Returns the Mid/Side history, or nothing before the first stream.
 /// The reference stays valid until the next update.
 plugin_shared::OptionalRef<const ScopeHistory> ScopeAnalysis::getHistory() const noexcept
@@ -61,17 +70,33 @@ plugin_shared::OptionalRef<const ScopeHistory> ScopeAnalysis::getHistory() const
     return std::cref(*history);
 }
 
-/// Reads the audio queued since the last call and returns its particles, which are valid until the next call.
+/// Reads the audio queued since the last call, `elapsedSeconds` ago,
+/// and returns its particles, which are valid until the next call.
+/// The histogram averages over audio time, so it fades by the display time when a stopped host sends no audio.
+std::span<const plugin_shared::Particle> ScopeAnalysis::update(const double elapsedSeconds)
+{
+    particles.clear();
+    if (readQueue()) {
+        secondsWithoutAudio = 0.0;
+        return particles;
+    }
+    secondsWithoutAudio += elapsedSeconds;
+    if (secondsWithoutAudio >= STOPPED_SECONDS) {
+        histogram.decay(elapsedSeconds);
+    }
+    return particles;
+}
+
+/// Processes the queued audio and returns whether there was any.
 /// Frames from before the current source generation are dropped,
 /// and a new generation or sample rate restarts every calculation.
 /// Reads at most one full queue, so a fast producer cannot hold the message thread.
-std::span<const plugin_shared::Particle> ScopeAnalysis::update()
+bool ScopeAnalysis::readQueue()
 {
-    particles.clear();
     const auto epoch = fifo.getEpoch();
     const double rate = fifo.getSampleRate();
     if (!plugin_shared::StereoSampleFifo::isStable(epoch) || epoch != fifo.getEpoch()) {
-        return particles;
+        return false;
     }
     if (streamEpoch != epoch) {
         restart(rate);
@@ -98,22 +123,27 @@ std::span<const plugin_shared::Particle> ScopeAnalysis::update()
             );
         }
     }
-    return particles;
+    return framesRead > 0;
 }
 
 /// Changes what to compute. A calculation that starts again after a pause starts empty,
 /// and a new size of a pane keeps the state of every calculation.
 void ScopeAnalysis::setSettings(ScopeAnalysisSettings newSettings)
 {
-    const bool hadHistory = needsHistory();
+    const bool hadHistogram = shows(ScopeDisplay::positionHistogram);
+    const bool hadHistory = shows(ScopeDisplay::midSideHistory);
     const bool hadSpectrum = needsSpectrum();
     const bool sameDisplays = sameScopeDisplays(settings.panes, newSettings.panes);
     const bool sameColours = settings.colours == newSettings.colours;
     settings = std::move(newSettings);
+    histogram.setPersistence(settings.persistenceSeconds);
     if (!sameDisplays || !sameColours) {
         createBuilders();
     }
-    if (history.has_value() && needsHistory() && !hadHistory) {
+    if (hadHistogram && !shows(ScopeDisplay::positionHistogram)) {
+        histogram.clear();
+    }
+    if (history.has_value() && shows(ScopeDisplay::midSideHistory) && !hadHistory) {
         history->clear();
     }
     if (needsSpectrum() != hadSpectrum) {
@@ -124,17 +154,17 @@ void ScopeAnalysis::setSettings(ScopeAnalysisSettings newSettings)
     }
 }
 
-/// Returns whether a pane shows the Mid/Side history.
-bool ScopeAnalysis::needsHistory() const noexcept
+/// Returns whether a pane shows a display.
+bool ScopeAnalysis::shows(const ScopeDisplay display) const noexcept
 {
-    return std::ranges::contains(settings.panes, ScopeDisplay::midSideHistory, &ScopePane::display);
+    return std::ranges::contains(settings.panes, display, &ScopePane::display);
 }
 
-/// Returns whether a pane draws analyzed bins or colours the history by its spectral centre.
+/// Returns whether a pane shows analyzed bins or colours the history by its spectral centre.
 bool ScopeAnalysis::needsSpectrum() const noexcept
 {
-    return std::ranges::any_of(settings.panes, isSpectralDisplay, &ScopePane::display)
-        || (needsHistory() && settings.colours == ScopeColours::frequency);
+    return shows(ScopeDisplay::polarLevel) || shows(ScopeDisplay::positionHistogram)
+        || (shows(ScopeDisplay::midSideHistory) && settings.colours == ScopeColours::frequency);
 }
 
 /// Follows the gain and appends the particles of every sample display for one block.
@@ -169,7 +199,8 @@ void ScopeAnalysis::appendSampleParticles(const std::span<const float> left, con
     }
 }
 
-/// Appends one analyzed frame to every spectral display, and gives its spectral centre to the history.
+/// Appends one analyzed frame to every Polar level display and the histogram,
+/// and gives its spectral centre to the history.
 /// The analyzer calls it from process.
 void ScopeAnalysis::appendSpectrum(
     const std::span<const plugin_shared::SpectralPoint> points,
@@ -177,13 +208,12 @@ void ScopeAnalysis::appendSpectrum(
 )
 {
     for (const auto& pane : settings.panes) {
-        if (isSpectralDisplay(pane.display)) {
+        if (pane.display == ScopeDisplay::polarLevel) {
             appendSpectralParticles(
                 points,
                 frameSeconds,
                 {
                     .viewport = pane.viewport,
-                    .display = pane.display,
                     .colours = settings.colours,
                     .meterRange = settings.meterRange,
                     .weight = persistenceWeight(settings.persistenceSeconds),
@@ -192,7 +222,10 @@ void ScopeAnalysis::appendSpectrum(
             );
         }
     }
-    if (history.has_value() && needsHistory()) {
+    if (shows(ScopeDisplay::positionHistogram)) {
+        histogram.addFrame(points, frameSeconds);
+    }
+    if (history.has_value() && shows(ScopeDisplay::midSideHistory)) {
         history->setCentreFrequency(spectralCentreFrequency(points));
     }
 }
@@ -217,7 +250,7 @@ void ScopeAnalysis::process(const std::span<const float> left, const std::span<c
     if (needsSpectrum()) {
         analyzer.pushSamples(left, right);
     }
-    if (history.has_value() && needsHistory()) {
+    if (history.has_value() && shows(ScopeDisplay::midSideHistory)) {
         for (std::size_t frame = 0; frame < left.size(); ++frame) {
             history->follow(left[frame], right[frame]);
         }
@@ -234,6 +267,7 @@ void ScopeAnalysis::restart(const double newSampleRate)
     }
     sampleRate = newSampleRate;
     gain.emplace(newSampleRate);
+    histogram.clear();
     history.emplace(newSampleRate);
     createBuilders();
 }
@@ -242,12 +276,6 @@ void ScopeAnalysis::restart(const double newSampleRate)
 bool isSampleDisplay(const ScopeDisplay display) noexcept
 {
     return display == ScopeDisplay::lissajous || display == ScopeDisplay::polarSample;
-}
-
-/// Returns whether a display draws analyzed frequency bins.
-bool isSpectralDisplay(const ScopeDisplay display) noexcept
-{
-    return display == ScopeDisplay::polarLevel || display == ScopeDisplay::positionHistogram;
 }
 
 /// Returns whether two lists of panes show the same displays in the same order, whatever their size.

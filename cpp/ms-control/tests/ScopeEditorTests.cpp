@@ -21,6 +21,7 @@
 #include "plugin-shared/ui/SettingsChoices.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeChoices.h"
+#include "scope/ScopeHistogram.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopePlot.h"
 #include "scope/ScopeSettings.h"
@@ -169,6 +170,12 @@ std::optional<double> frameRate(const MSControlEditor& editor)
 {
     const auto engine = editor.getScopeEngine();
     return engine.has_value() ? engine->get().getFramesPerSecond() : std::nullopt;
+}
+
+/// Returns the highest level of the position histogram.
+float loudestPlace(const ScopeAnalysis& analysis)
+{
+    return std::ranges::max(analysis.getHistogram().getBins(), {}, &ScopeHistogramBin::level).level;
 }
 
 /// Returns the number of history buckets of an analysis, or zero without a history.
@@ -933,7 +940,8 @@ TEST(ScopeEditor, ContextExistsOnlyWhileTheScopeIsOpen)
     }
 }
 
-/// Without a usable renderer the plot says so, the history shows without the message, and the controls still edit.
+/// Without a usable renderer the plot says so, the histogram and the history show
+/// without the message, and the controls still edit.
 TEST(ScopeEditor, UnavailableRendererShowsAMessageAndKeepsTheControls)
 {
     MSControlProcessor processor;
@@ -949,6 +957,8 @@ TEST(ScopeEditor, UnavailableRendererShowsAMessageAndKeepsTheControls)
     EXPECT_FLOAT_EQ(processor.getParameters().getParameter(BYPASS_ID)->getValue(), 1.0F);
     scopeControl<juce::Button>(editor, "scope-previous")->onClick();
     EXPECT_EQ(shownDisplay(processor), "positionHistogram");
+    EXPECT_TRUE(plot.getStatusText().isEmpty());
+    EXPECT_FALSE(plot.usesRenderer());
     scopeControl<juce::Button>(editor, "scope-previous")->onClick();
     EXPECT_EQ(shownDisplay(processor), "midSideHistory");
     EXPECT_TRUE(plot.getStatusText().isEmpty());
@@ -969,7 +979,6 @@ TEST(ScopeAnalysis, ParticlesStayInTheirQuadrants)
              ScopeDisplay::lissajous,
              ScopeDisplay::polarSample,
              ScopeDisplay::polarLevel,
-             ScopeDisplay::positionHistogram,
          })
     {
         for (const auto gain : {ScopeGainChoice::automatic, ScopeGainChoice::decibels24}) {
@@ -990,7 +999,7 @@ TEST(ScopeAnalysis, ParticlesStayInTheirQuadrants)
                     }
                     processor.processBlock(buffer, midi);
                 }
-                const auto particles = analysis.update();
+                const auto particles = analysis.update(FRAME_SECONDS);
                 EXPECT_FALSE(particles.empty());
                 EXPECT_TRUE(std::ranges::all_of(particles, [&viewport](const plugin_shared::Particle& particle) {
                     return particle.x >= viewport.x && particle.x <= viewport.x + viewport.width
@@ -1013,7 +1022,7 @@ TEST(ScopeAnalysis, ALongPersistenceDrawsLighterParticles)
             analysis.setSettings({.panes = {{.display = display}}, .persistenceSeconds = persistenceSeconds});
             processSine(processor, 32);
             double total {0.0};
-            for (const auto& particle : analysis.update()) {
+            for (const auto& particle : analysis.update(FRAME_SECONDS)) {
                 total += static_cast<double>(particle.green);
             }
             return total;
@@ -1024,7 +1033,8 @@ TEST(ScopeAnalysis, ALongPersistenceDrawsLighterParticles)
     }
 }
 
-/// The four quadrants share one refresh: each particle display draws in its own quadrant, and the history fills.
+/// The four quadrants share one refresh: each particle display draws in its own quadrant,
+/// and the histogram and the history fill.
 TEST(ScopeAnalysis, GridRunsEveryPaneInOneRefresh)
 {
     MSControlProcessor processor;
@@ -1037,14 +1047,46 @@ TEST(ScopeAnalysis, GridRunsEveryPaneInOneRefresh)
     analysis.setSettings({.panes = editor.getScopeView().getPlot().getPanes()});
     processSine(processor, 32);
     std::array<int, SCOPE_QUADRANT_COUNT> counts {};
-    for (const auto& particle : analysis.update()) {
+    for (const auto& particle : analysis.update(FRAME_SECONDS)) {
         ++counts.at((particle.x > 0.5F ? 1U : 0U) + (particle.y > 0.5F ? 2U : 0U));
     }
     EXPECT_GT(counts.at(0), 0);
     EXPECT_GT(counts.at(1), 0);
-    EXPECT_GT(counts.at(2), 0);
+    EXPECT_EQ(counts.at(2), 0);
     EXPECT_EQ(counts.at(3), 0);
     EXPECT_GT(historyBuckets(analysis), 0U);
+    EXPECT_GT(loudestPlace(analysis), 0.0F);
+}
+
+/// The histogram draws no particles, fades when the host stops sending audio, and restarts with a new stream.
+TEST(ScopeAnalysis, HistogramFollowsTheAudio)
+{
+    MSControlProcessor processor;
+    processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
+    processor.setScopeTapEnabled(true);
+    ScopeAnalysis analysis(processor.getScopeFifo());
+    analysis.setSettings({.panes = {{.display = ScopeDisplay::positionHistogram}}});
+    processSine(processor, 64);
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
+    const float playing = loudestPlace(analysis);
+    EXPECT_GT(playing, 0.0F);
+
+    // A refresh between two host blocks keeps the level.
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
+    EXPECT_FLOAT_EQ(loudestPlace(analysis), playing);
+    EXPECT_TRUE(analysis.update(0.3).empty());
+    EXPECT_NEAR(loudestPlace(analysis) / playing, std::exp(-1.0F), 1.0e-4F);
+
+    processor.setScopeTapEnabled(false);
+    processor.setScopeTapEnabled(true);
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
+    EXPECT_FLOAT_EQ(loudestPlace(analysis), 0.0F);
+
+    processSine(processor, 64);
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
+    EXPECT_GT(loudestPlace(analysis), 0.0F);
+    analysis.setSettings({.panes = {{.display = ScopeDisplay::midSideHistory}}});
+    EXPECT_FLOAT_EQ(loudestPlace(analysis), 0.0F);
 }
 
 /// The analysis draws particles for the particle displays and fills the history only while it is shown,
@@ -1062,24 +1104,23 @@ TEST(ScopeAnalysis, RunsOnlyWhatThePanesNeed)
              ScopeDisplay::lissajous,
              ScopeDisplay::polarSample,
              ScopeDisplay::polarLevel,
-             ScopeDisplay::positionHistogram,
          })
     {
         show(display);
         processSine(processor, 32);
-        EXPECT_FALSE(analysis.update().empty());
+        EXPECT_FALSE(analysis.update(FRAME_SECONDS).empty());
         EXPECT_EQ(historyBuckets(analysis), 0U);
-        EXPECT_TRUE(analysis.update().empty());
+        EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
     }
     show(ScopeDisplay::midSideHistory);
     processSine(processor, 32);
-    EXPECT_TRUE(analysis.update().empty());
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
     EXPECT_GT(historyBuckets(analysis), 0U);
 
     show(ScopeDisplay::lissajous);
     processSine(processor, 2);
     processor.setScopeTapEnabled(false);
     processor.setScopeTapEnabled(true);
-    EXPECT_TRUE(analysis.update().empty());
+    EXPECT_TRUE(analysis.update(FRAME_SECONDS).empty());
 }
 }  // namespace esgrove::ms_control::test

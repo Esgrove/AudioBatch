@@ -45,6 +45,8 @@ set(MS_CONTROL_SOURCES
     "${MS_CONTROL_DIR}/src/scope/ScopeEngine.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeGain.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeGain.h"
+    "${MS_CONTROL_DIR}/src/scope/ScopeHistogram.cpp"
+    "${MS_CONTROL_DIR}/src/scope/ScopeHistogram.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeHistory.cpp"
     "${MS_CONTROL_DIR}/src/scope/ScopeHistory.h"
     "${MS_CONTROL_DIR}/src/scope/ScopeParticles.cpp"
