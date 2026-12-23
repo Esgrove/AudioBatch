@@ -8,23 +8,23 @@
     reason = "implements VST3 lifecycle and the raw audio-buffer ABI boundary"
 )]
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentHandler, IComponentTrait, IEditController, IParamValueQueueTrait as _, IParameterChanges,
-    IParameterChangesTrait as _, IProcessContextRequirements, IProcessContextRequirementsTrait, IoMode, MediaTypes_,
-    ProcessData, ProcessModes_, ProcessSetup, RoutingInfo, SpeakerArr, SpeakerArrangement, SymbolicSampleSizes_,
+    IComponentTrait, IEditController, IParamValueQueueTrait as _, IParameterChanges, IParameterChangesTrait as _,
+    IProcessContextRequirements, IProcessContextRequirementsTrait, IoMode, MediaTypes_, ProcessData, ProcessModes_,
+    ProcessSetup, RoutingInfo, SpeakerArr, SpeakerArrangement, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{
     FUnknown, IBStream, IPluginBaseTrait, TBool, TUID, kInternalError, kInvalidArgument, kNotImplemented, kResultFalse,
     kResultOk, kResultTrue, tresult,
 };
-use vst3::{Class, ComPtr, ComRef};
+use vst3::{Class, ComRef};
 
 use super::enums::{to_i32, to_u32};
-use super::notifications::LatencyNotifications;
+use super::notifications::{HandlerSlot, LatencyNotifications};
 use super::state;
 use super::text::write_utf16;
 use crate::description::{BusLayout, ChannelLayout, PluginDescription};
@@ -35,6 +35,10 @@ use crate::values::ParameterOffsets;
 #[path = "component_tests.rs"]
 mod component_tests;
 
+#[cfg(test)]
+#[path = "latency_tests.rs"]
+mod latency_tests;
+
 /// Bounds queue traversal independently of malformed host counts.
 const MAXIMUM_PARAMETER_QUEUES: i32 = 1024;
 
@@ -44,17 +48,13 @@ pub struct Component<P: PluginDescription> {
     instance: Instance<P>,
     /// UI-only shared COM owner. Arc copies execute no host reference-count callbacks under the lock.
     /// Installation, replacement, termination, and UI calls release COM owners outside this mutex.
-    pub(super) handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
-    /// Coalesced host restart requests, delivered only by SDK-defined UI lifecycle calls.
-    latency_notifications: LatencyNotifications,
+    pub(super) handler: HandlerSlot,
+    /// Coalesced host restart requests, delivered only on the host's interface thread.
+    pub(super) latency_notifications: Arc<LatencyNotifications<P>>,
     /// Position of the current arrangement in the plugin's list.
     layout: AtomicUsize,
     /// Largest accepted host block, zero before setup.
     maximum_frames: AtomicI32,
-    /// Prepared latency readable without entering DSP.
-    latency_samples: AtomicU32,
-    /// Prepared finite ringing beyond the latency-compensated endpoint.
-    tail_samples: AtomicU32,
     /// Whether the host activated the audio component.
     active: AtomicBool,
 }
@@ -107,25 +107,16 @@ impl<P: PluginDescription> Component<P> {
     /// The arrangement starts at stereo when the plugin supports it.
     #[must_use]
     pub fn new() -> Self {
+        let instance = Instance::new();
+        let handler = HandlerSlot::default();
         Self {
-            instance: Instance::new(),
-            handler: Arc::new(Mutex::new(None)),
-            latency_notifications: LatencyNotifications::new(),
+            latency_notifications: LatencyNotifications::new(Arc::clone(&instance.timing), Arc::clone(&handler)),
+            instance,
+            handler,
             layout: AtomicUsize::new(layout_position::<P>(BusLayout::default_of::<P>()).unwrap_or_default()),
             maximum_frames: AtomicI32::new(0),
-            latency_samples: AtomicU32::new(0),
-            tail_samples: AtomicU32::new(0),
             active: AtomicBool::new(false),
         }
-    }
-
-    /// Flushes detached latency restart requests without retaining mutable DSP or handler-lock ownership.
-    ///
-    /// # Safety
-    /// The caller must be a host UI-thread callback, as annotated in the native VST3 SDK.
-    pub(super) unsafe fn flush_latency_notifications(&self) {
-        // SAFETY: the caller provides the SDK UI-thread context. No mutable DSP admission is held here.
-        unsafe { self.latency_notifications.flush(&self.handler) };
     }
 
     /// Returns the current arrangement.
@@ -191,7 +182,7 @@ impl<P: PluginDescription> IPluginBaseTrait for Component<P> {
         self.active.store(false, Ordering::Release);
         P::set_processing_active(&self.shared, false);
         P::invalidate_monitoring(&self.shared);
-        self.latency_notifications.clear();
+        self.latency_notifications.disconnect();
         let old = self
             .handler
             .lock()
@@ -263,6 +254,7 @@ impl<P: PluginDescription> IComponentTrait for Component<P> {
         contain_panic(kInternalError, || {
             // SAFETY: the host supplies a live stream for this non-audio callback, or null.
             if unsafe { state::restore(stream, &self.instance) }.is_ok() {
+                self.latency_notifications.publish();
                 kResultOk
             } else {
                 kResultFalse
@@ -337,7 +329,7 @@ impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
     }
 
     unsafe fn getLatencySamples(&self) -> u32 {
-        self.latency_samples.load(Ordering::Relaxed)
+        self.timing.current().latency_samples
     }
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
@@ -360,23 +352,22 @@ impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
             return kResultFalse;
         }
         // Preparation may allocate and design kernels, but occurs before real-time callbacks begin.
-        let Some(prepared) = self.instance.prepare(
-            setup.sampleRate,
-            self.layout(),
-            setup.processMode == to_i32(ProcessModes_::kOffline),
-            setup.maxSamplesPerBlock as u32,
-        ) else {
+        if self
+            .instance
+            .prepare(
+                setup.sampleRate,
+                self.layout(),
+                setup.processMode == to_i32(ProcessModes_::kOffline),
+                setup.maxSamplesPerBlock as u32,
+            )
+            .is_none()
+        {
             return kResultFalse;
-        };
-        let previous_latency = self.latency_samples.swap(prepared.latency_samples, Ordering::Relaxed);
-        self.tail_samples.store(prepared.tail_samples, Ordering::Relaxed);
-        self.maximum_frames.store(setup.maxSamplesPerBlock, Ordering::Relaxed);
-        if previous_latency != prepared.latency_samples {
-            self.latency_notifications.request();
         }
-        // SAFETY: ivstaudioprocessor.h annotates setupProcessing as UI-thread, matching restartComponent.
-        // Preparation has released mutable DSP admission and every prepared report is published before reentry.
-        unsafe { self.flush_latency_notifications() };
+        self.maximum_frames.store(setup.maxSamplesPerBlock, Ordering::Relaxed);
+        // Preparation has released mutable DSP admission and published every report before the host may reenter.
+        // Some hosts prepare on a worker, whose notification waits for the interface thread.
+        self.latency_notifications.publish();
         kResultOk
     }
 
@@ -409,6 +400,7 @@ impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
             return kInvalidArgument;
         }
         let offsets = self.apply_automation(data.inputParameterChanges, data.numSamples);
+        self.latency_notifications.observe();
         if data.numSamples == 0 {
             return kResultOk;
         }
@@ -483,7 +475,7 @@ impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
     }
 
     unsafe fn getTailSamples(&self) -> u32 {
-        self.tail_samples.load(Ordering::Relaxed)
+        self.timing.current().tail_samples
     }
 }
 

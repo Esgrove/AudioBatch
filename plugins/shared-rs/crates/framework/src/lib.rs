@@ -23,8 +23,11 @@ mod sound;
 mod store;
 #[cfg(test)]
 mod test_plugin;
+#[cfg(all(test, windows, feature = "editor"))]
+mod test_pump;
 #[cfg(test)]
 mod test_schema;
+mod timing;
 mod values;
 pub mod vst3_adapter;
 
@@ -46,4 +49,5 @@ pub use runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 pub use schema::{PresetIdentity, SoundSchema};
 pub use sound::{ComparisonState, MAXIMUM_STATE_BYTES, PresetOrigin, RecalledSound, SoundSnapshot, StateError};
 pub use store::ParameterStore;
+pub use timing::Timing;
 pub use values::{MAXIMUM_PARAMETERS, NormalizedValues, ParameterOffsets};

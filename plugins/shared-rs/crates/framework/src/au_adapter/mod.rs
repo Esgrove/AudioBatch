@@ -16,7 +16,7 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use crate::description::{BusLayout, ChannelLayout, PluginDescription};
+use crate::description::{BusLayout, ChannelLayout, PluginDescription, PreparedProcessing};
 use crate::parameter::ParameterKind;
 use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
 use crate::values::ParameterOffsets;
@@ -28,7 +28,7 @@ mod editor;
 mod tests;
 
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-pub const TABLE_VERSION: u32 = 2;
+pub const TABLE_VERSION: u32 = 3;
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 pub const PARAMETER_NAME_BYTES: usize = 64;
 
@@ -71,7 +71,7 @@ pub struct AuHandle {
     _private: [u8; 0],
 }
 
-/// Latency and tail reported after a successful preparation.
+/// Latency and tail of prepared processing with the current parameters.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AuPrepared {
@@ -189,6 +189,9 @@ pub struct AuTable {
     pub get_parameter: unsafe extern "C" fn(instance: *const AuHandle, parameter: u32, value: *mut f64) -> i32,
     /// Writes one finite plain-unit parameter value without allocating or locking.
     pub set_parameter: unsafe extern "C" fn(instance: *const AuHandle, parameter: u32, value: f64) -> i32,
+    /// Reads the latency and tail with the current parameters without allocating, locking, or waiting.
+    /// The component compares them with what it last reported to the host.
+    pub timing: unsafe extern "C" fn(instance: *const AuHandle, timing: *mut AuPrepared) -> i32,
     /// Saves the versioned state, which is valid before preparation.
     pub save_state: unsafe extern "C" fn(instance: *const AuHandle, bytes: *mut AuBytes) -> i32,
     /// Releases bytes returned by `save_state`.
@@ -247,6 +250,15 @@ struct AuBlock {
     stereo: bool,
 }
 
+impl From<PreparedProcessing> for AuPrepared {
+    fn from(prepared: PreparedProcessing) -> Self {
+        Self {
+            latency_samples: prepared.latency_samples,
+            tail_samples: prepared.tail_samples,
+        }
+    }
+}
+
 impl BlockAudio for AuBlock {
     /// Reads both inputs by value before any output of the frame is written.
     fn read_frame(&self, index: usize) -> [f32; 2] {
@@ -286,6 +298,7 @@ pub const fn table<P: PluginDescription>() -> AuTable {
         parameter_choice: parameter_choice::<P>,
         get_parameter: get_parameter::<P>,
         set_parameter: set_parameter::<P>,
+        timing: timing::<P>,
         save_state: save_state::<P>,
         free_bytes,
         restore_state: restore_state::<P>,
@@ -417,10 +430,7 @@ unsafe extern "C" fn prepare<P: PluginDescription>(
         P::set_processing_active(&instance.instance.shared, true);
         // SAFETY: checked non-null above, and the component owns the writable result.
         unsafe {
-            prepared.write(AuPrepared {
-                latency_samples: report.latency_samples,
-                tail_samples: report.tail_samples,
-            });
+            prepared.write(report.into());
         }
         STATUS_OK
     })
@@ -688,6 +698,20 @@ unsafe extern "C" fn set_parameter<P: PluginDescription>(instance: *const AuHand
     } else {
         STATUS_INVALID_ARGUMENT
     }
+}
+
+/// Reads the latency and tail of the last preparation with the current parameters.
+unsafe extern "C" fn timing<P: PluginDescription>(instance: *const AuHandle, timing: *mut AuPrepared) -> i32 {
+    // SAFETY: the component passes a live handle or null.
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if timing.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    // SAFETY: checked non-null above, and the component owns the writable result.
+    unsafe { timing.write(instance.instance.timing.current().into()) };
+    STATUS_OK
 }
 
 /// Serializes the versioned state into Rust-owned bytes.

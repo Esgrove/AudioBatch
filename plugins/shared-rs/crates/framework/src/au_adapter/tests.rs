@@ -4,7 +4,7 @@ use std::mem::{offset_of, size_of};
 
 use super::*;
 use crate::test_plugin::TestPlugin;
-use crate::test_schema::{BYPASS, GAIN, LISTEN, LISTEN_CHOICES, MODE, MODE_CHOICES, SCHEMA};
+use crate::test_schema::{BYPASS, GAIN, LISTEN, LISTEN_CHOICES, MODE, MODE_CHOICES, SCHEMA, SECOND_VERSION_STATE};
 
 /// Table of the test plugin.
 static TABLE: AuTable = super::table::<TestPlugin>();
@@ -61,6 +61,20 @@ impl TestInstance {
         value
     }
 
+    /// Writes one parameter through the table and returns its status.
+    fn set(&self, parameter: u32, value: f64) -> i32 {
+        // SAFETY: the handle is live.
+        unsafe { (table().set_parameter)(self.0, parameter, value) }
+    }
+
+    /// Reads the current latency and tail through the table.
+    fn timing(&self) -> AuPrepared {
+        let mut timing = AuPrepared::default();
+        // SAFETY: the handle is live and the output is writable.
+        assert_eq!(unsafe { (table().timing)(self.0, &raw mut timing) }, STATUS_OK);
+        timing
+    }
+
     /// Saves the state through the table, copies it, and releases the table-owned bytes.
     fn save(&self) -> Vec<u8> {
         let mut bytes = AuBytes {
@@ -109,11 +123,12 @@ fn abi_layout_matches_the_c_header() {
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
     assert_eq!(table.parameter_count, PARAMETER_COUNT);
-    assert_eq!(size_of::<AuTable>(), 168);
+    assert_eq!(size_of::<AuTable>(), 176);
     assert_eq!(offset_of!(AuTable, create), 16);
     assert_eq!(offset_of!(AuTable, render), 72);
     assert_eq!(offset_of!(AuTable, parameter_choice), 88);
-    assert_eq!(offset_of!(AuTable, editor_close), 160);
+    assert_eq!(offset_of!(AuTable, timing), 112);
+    assert_eq!(offset_of!(AuTable, editor_close), 168);
     assert_eq!(size_of::<AuPrepared>(), 8);
     assert_eq!(size_of::<AuParameterInfo>(), 104);
     assert_eq!(offset_of!(AuParameterInfo, minimum), 64);
@@ -370,4 +385,47 @@ fn destroyed_tokens_no_longer_resolve() {
     // SAFETY: both outputs are writable, and the destroyed token is rejected.
     let status = unsafe { (table().editor_size)(token, &raw mut width, &raw mut height) };
     assert_eq!(status, STATUS_INVALID_STATE);
+}
+
+/// The component polls the timing, which follows parameters, restores, and preparations from any thread.
+#[test]
+fn timing_follows_the_current_parameters_and_the_newest_preparation() {
+    let instance = TestInstance::new();
+    let delayed = AuPrepared {
+        latency_samples: 480,
+        tail_samples: 960,
+    };
+    assert_eq!(instance.timing(), AuPrepared::default());
+    assert_eq!(instance.prepare(2, 64), delayed);
+    assert_eq!(instance.timing(), delayed);
+    assert_eq!(instance.set(MODE, 1.0), STATUS_OK);
+    assert_eq!(instance.timing(), AuPrepared::default());
+    assert_eq!(instance.prepare(2, 64), AuPrepared::default());
+    assert_eq!(instance.restore(b"{\"version\":999}"), STATUS_INVALID_STATE);
+    assert_eq!(instance.timing(), AuPrepared::default());
+    assert_eq!(instance.restore(SECOND_VERSION_STATE), STATUS_OK);
+    assert_eq!(instance.timing(), delayed);
+    let shared = instance.instance();
+    std::thread::scope(|scope| {
+        scope.spawn(|| assert!(shared.instance.parameters.set(MODE, 1.0)));
+    });
+    assert_eq!(instance.timing(), AuPrepared::default());
+}
+
+/// Null arguments are refused without a report.
+#[test]
+fn timing_rejects_null_arguments() {
+    let instance = TestInstance::new();
+    let mut timing = AuPrepared::default();
+    // SAFETY: the table documents both null cases as rejected.
+    unsafe {
+        assert_eq!(
+            (table().timing)(std::ptr::null(), &raw mut timing),
+            STATUS_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            (table().timing)(instance.0, std::ptr::null_mut()),
+            STATUS_INVALID_ARGUMENT
+        );
+    }
 }

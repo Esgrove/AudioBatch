@@ -32,6 +32,7 @@ impl<P: PluginDescription> IEditControllerTrait for Component<P> {
         contain_panic(kInternalError, || {
             // SAFETY: the host supplies a stream live throughout this non-audio callback, or null.
             if unsafe { state::restore(stream, self) }.is_ok() {
+                self.latency_notifications.publish();
                 kResultOk
             } else {
                 kResultFalse
@@ -140,6 +141,7 @@ impl<P: PluginDescription> IEditControllerTrait for Component<P> {
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         if self.parameters.set(id, value) {
+            self.latency_notifications.publish();
             kResultOk
         } else {
             kInvalidArgument
@@ -157,7 +159,7 @@ impl<P: PluginDescription> IEditControllerTrait for Component<P> {
         drop(old);
         // SAFETY: the SDK annotates setComponentHandler as UI-thread. Reference-count callbacks have returned,
         // and notification delivery snapshots whichever handler is current after any reentrant replacement.
-        unsafe { self.flush_latency_notifications() };
+        unsafe { self.latency_notifications.enter_interface_thread() };
         kResultOk
     }
 
@@ -166,10 +168,13 @@ impl<P: PluginDescription> IEditControllerTrait for Component<P> {
         {
             // SAFETY: a non-null view name is a terminated host string valid throughout this call.
             if !name.is_null() && unsafe { CStr::from_ptr(name) } == c"editor" {
+                // SAFETY: the SDK annotates createView as UI-thread.
+                unsafe { self.latency_notifications.enter_interface_thread() };
                 return super::view::PlugView::<P>::create(
                     Arc::clone(&self.parameters),
                     Arc::clone(&self.shared),
                     Arc::clone(&self.handler),
+                    Arc::clone(&self.latency_notifications),
                     Arc::clone(&self.geometry),
                 );
             }

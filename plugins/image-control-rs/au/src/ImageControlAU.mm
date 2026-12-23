@@ -2,6 +2,7 @@
 /// The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
 /// Parameters, state, processing, and the editor stay in Rust behind the versioned callback table.
 /// The component never installs an SDK mutex, so no host entry point waits on another.
+/// Hosts learn of a changed latency on the main thread, at once or through a timer on the main run loop.
 
 #include "ImageControlAUBridge.h"
 #include "ImageControlAUTable.h"
@@ -16,6 +17,9 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <pthread.h>
 #include <span>
 #include <stdexcept>
 
@@ -31,6 +35,9 @@ constexpr UInt32 BYPASS_PARAMETER {28};
 constexpr std::array<AUChannelInfo, 2> CHANNEL_LAYOUTS {
     {{.inChannels = 1, .outChannels = 1}, {.inChannels = 2, .outChannels = 2}}
 };
+
+/// Longest usual delay in seconds until a latency change on another thread reaches the host.
+constexpr CFTimeInterval TIMING_INTERVAL {0.05};
 
 /// Newest pending value of one parameter for the next render, written only on the render thread.
 struct PendingEvent {
@@ -97,7 +104,24 @@ constexpr AudioUnitParameterUnit toUnit(ParameterKind kind)
     }
     return kAudioUnitParameterUnit_Generic;
 }
+
+/// Whether the caller may notify host listeners, which expect the main thread.
+bool onMainThread()
+{
+    return pthread_main_np() != 0;
+}
 }  // namespace
+
+class Component;
+
+/// Connects the main run loop's timer with its component, which the host may dispose on any thread.
+struct TimingWatch {
+    /// Held during a report, so a disposal on another thread waits for it.
+    /// A host may also dispose the component from inside the report.
+    std::recursive_mutex mutex;
+    /// Component to report for, or null after its disposal.
+    Component* component {nullptr};
+};
 
 /// The ImageControl RS effect. One instance owns one Rust instance for its whole lifetime.
 class Component final : public ausdk::AUEffectBase
@@ -174,6 +198,12 @@ public:
 private:
     /// Records the newest value of a parameter for the current render.
     void schedule(AudioUnitParameterID parameterId, AudioUnitParameterValue value, UInt32 offset) noexcept AUSDK_RTSAFE;
+    /// Notifies the host of a latency that differs from the last report. Main thread only.
+    void publishTiming();
+    /// Reports a change that another thread made.
+    static void onTimingTimer(CFRunLoopTimerRef timer, void* info);
+    /// Adds the repeating timer to the main run loop.
+    void startTimingTimer();
 
     /// Static Rust table of this bundle.
     const Table& table;
@@ -181,10 +211,14 @@ private:
     const Instance* instance {nullptr};
     /// Whether the host selected offline rendering.
     bool offline {false};
-    /// Latency in samples from the last preparation.
-    std::atomic<std::uint32_t> latencySamples {0};
-    /// Tail in samples from the last preparation.
-    std::atomic<std::uint32_t> tailSamples {0};
+    /// Latency in samples of the last report. Main thread only.
+    std::uint32_t reportedLatency {0};
+    /// Sample rate of the last report. Main thread only.
+    double reportedSampleRate {0.0};
+    /// Shared with the timer, which may outlive this object.
+    std::shared_ptr<TimingWatch> timingWatch {std::make_shared<TimingWatch>()};
+    /// Timer that reports the changes of other threads.
+    CFRunLoopTimerRef timingTimer {nullptr};
     /// Sample rate of the last preparation.
     std::atomic<double> preparedSampleRate {0.0};
     /// Newest value per parameter scheduled for the next render. Render-thread only.
@@ -202,12 +236,73 @@ Component::Component(AudioComponentInstance audioUnit) :
         throw std::runtime_error("ImageControl RS could not create its Rust instance");
     }
     SetWantsRenderThreadID(true);
+    startTimingTimer();
 }
 
-/// Destroys the Rust instance first, which invalidates its editor token before this object goes away.
+/// Stops the timer, then destroys the Rust instance, which invalidates its editor token.
 Component::~Component()
 {
+    {
+        const std::scoped_lock lock(timingWatch->mutex);
+        timingWatch->component = nullptr;
+    }
+    if (timingTimer != nullptr) {
+        CFRunLoopTimerInvalidate(timingTimer);
+        CFRelease(timingTimer);
+    }
     table.destroy(instance);
+}
+
+/// Adds a timer that holds only the watch, so a callback after the disposal finds no component.
+void Component::startTimingTimer()
+{
+    timingWatch->component = this;
+    auto* const watch = new std::shared_ptr<TimingWatch>(timingWatch);
+    CFRunLoopTimerContext context {
+        .version = 0,
+        .info = watch,
+        .retain = nullptr,
+        .release = [](const void* info) { delete static_cast<const std::shared_ptr<TimingWatch>*>(info); },
+        .copyDescription = nullptr,
+    };
+    timingTimer = CFRunLoopTimerCreate(
+        nullptr, CFAbsoluteTimeGetCurrent() + TIMING_INTERVAL, TIMING_INTERVAL, 0, 0, onTimingTimer, &context
+    );
+    if (timingTimer == nullptr) {
+        delete watch;
+        return;
+    }
+    CFRunLoopAddTimer(CFRunLoopGetMain(), timingTimer, kCFRunLoopCommonModes);
+}
+
+/// Runs on the main thread without an open editor. The copied watch outlives a disposal inside the report.
+void Component::onTimingTimer(CFRunLoopTimerRef /*timer*/, void* info)
+{
+    const auto watch = *static_cast<const std::shared_ptr<TimingWatch>*>(info);
+    const std::scoped_lock lock(watch->mutex);
+    if (watch->component != nullptr) {
+        watch->component->publishTiming();
+    }
+}
+
+/// Compares the current latency with the last report, so a change that was taken back is not reported
+/// and an older report never follows a newer one.
+void Component::publishTiming()
+{
+    Prepared timing {};
+    if (table.timing(instance, &timing) != Status::ok) {
+        return;
+    }
+    const auto rate = preparedSampleRate.load();
+    if (timing.latencySamples == reportedLatency
+        && std::bit_cast<std::uint64_t>(rate) == std::bit_cast<std::uint64_t>(reportedSampleRate))
+    {
+        return;
+    }
+    reportedLatency = timing.latencySamples;
+    reportedSampleRate = rate;
+    PropertyChanged(kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
+    PropertyChanged(kAudioUnitProperty_TailTime, kAudioUnitScope_Global, 0);
 }
 
 /// Checks the channel layout through the SDK, then prepares Rust processing for the negotiated format.
@@ -225,15 +320,10 @@ OSStatus Component::Initialize()
         AUEffectBase::Cleanup();
         return kAudioUnitErr_FailedInitialization;
     }
-    const auto previous = latencySamples.exchange(prepared.latencySamples);
-    const auto previousRate = preparedSampleRate.exchange(format.mSampleRate);
-    tailSamples.store(prepared.tailSamples);
+    preparedSampleRate.store(format.mSampleRate);
     pending = {};
-    if (previous != prepared.latencySamples
-        || std::bit_cast<std::uint64_t>(previousRate) != std::bit_cast<std::uint64_t>(format.mSampleRate))
-    {
-        PropertyChanged(kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
-        PropertyChanged(kAudioUnitProperty_TailTime, kAudioUnitScope_Global, 0);
+    if (onMainThread()) {
+        publishTiming();
     }
     return noErr;
 }
@@ -440,6 +530,7 @@ OSStatus Component::GetParameter(
 
 /// Stores one plain-unit value in the Rust atomics from any thread.
 /// On the render thread it also records the value and offset for the current slice.
+/// On the main thread, where the editor writes too, a changed latency is reported at once.
 OSStatus Component::SetParameter(
     AudioUnitParameterID parameterId,
     AudioUnitScope scope,
@@ -456,7 +547,13 @@ OSStatus Component::SetParameter(
     }
     if (InRenderThread()) {
         schedule(parameterId, value, bufferOffset);
+        return noErr;
     }
+    AUSDK_RT_UNSAFE_BEGIN("the main thread may call host listeners outside rendering")
+    if (onMainThread()) {
+        publishTiming();
+    }
+    AUSDK_RT_UNSAFE_END
     return noErr;
 }
 
@@ -543,6 +640,9 @@ OSStatus Component::RestoreState(CFPropertyListRef state)
         .mElement = 0,
     };
     (void)AUParameterListenerNotify(nullptr, nullptr, &any);
+    if (onMainThread()) {
+        publishTiming();
+    }
     return noErr;
 }
 
@@ -607,18 +707,23 @@ OSStatus Component::Render(
     return status == Status::ok || status == Status::busy ? noErr : toOSStatus(status);
 }
 
-/// Reports the prepared latency in seconds.
+/// Reports the current latency in seconds.
 Float64 Component::GetLatency() noexcept AUSDK_RTSAFE
 {
     const auto rate = preparedSampleRate.load();
-    return rate > 0.0 ? static_cast<Float64>(latencySamples.load()) / rate : 0.0;
+    Prepared timing {};
+    return rate > 0.0 && table.timing(instance, &timing) == Status::ok
+        ? static_cast<Float64>(timing.latencySamples) / rate
+        : 0.0;
 }
 
-/// Reports the prepared tail in seconds.
+/// Reports the current tail in seconds.
 Float64 Component::GetTailTime() noexcept AUSDK_RTSAFE
 {
     const auto rate = preparedSampleRate.load();
-    return rate > 0.0 ? static_cast<Float64>(tailSamples.load()) / rate : 0.0;
+    Prepared timing {};
+    return rate > 0.0 && table.timing(instance, &timing) == Status::ok ? static_cast<Float64>(timing.tailSamples) / rate
+                                                                       : 0.0;
 }
 
 /// The FIR ring has a finite tail beyond the latency-compensated endpoint.

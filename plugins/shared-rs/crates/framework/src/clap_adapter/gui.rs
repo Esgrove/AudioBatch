@@ -19,6 +19,7 @@ use clack_extensions::params::HostParams;
 use clack_extensions::state::HostState;
 use clack_plugin::prelude::*;
 
+use super::activation::Activation;
 use super::edits::{Edit, EditQueue};
 use super::{MainThread, Shared};
 use crate::binding::EditorBinding;
@@ -41,6 +42,8 @@ struct Binding<P: PluginDescription> {
     parameters: Arc<P::Parameters>,
     /// Queue storage outlives any retained editor state without retaining a host object.
     edits: Arc<EditQueue>,
+    /// Reports the latency changes of the editor's edits.
+    activation: Arc<Activation<P>>,
     /// Closed before the original CLAP main-thread host lifetime expires.
     host: HostMainThreadHandle<'static>,
     /// Native view lifetime and deferred geometry are retained only weakly by the editor.
@@ -138,6 +141,17 @@ impl<P: PluginDescription> Binding<P> {
     }
 }
 
+impl<P: PluginDescription> Binding<P> {
+    /// Requests a restart after an edit that changed the latency, unless its host calls closed the GUI.
+    fn publish_latency(&self) {
+        if !self.is_open() {
+            return;
+        }
+        let _callback = self.ui.upgrade().map(UiCall::new);
+        self.activation.publish(self.host.shared());
+    }
+}
+
 impl<P: PluginDescription> EditorBinding for Binding<P> {
     /// Closed native lifetimes cannot invoke the lifetime-erased host handle.
     fn is_open(&self) -> bool {
@@ -189,6 +203,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         }
         self.parameters.set(id, normalized);
         self.request_flush();
+        self.publish_latency();
     }
 
     /// Accepts every finite edit inside an open gesture. Overload folds values rather than refusing them.
@@ -228,6 +243,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         if let Some(extension) = self.host.get_extension::<HostState>() {
             extension.mark_dirty(&self.host);
         }
+        self.publish_latency();
     }
 
     /// Balances outstanding gestures while the CLAP host is still alive.
@@ -406,6 +422,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
         let binding = Rc::new(Binding {
             parameters: Arc::clone(&self.shared.instance.parameters),
             edits: Arc::clone(&self.shared.edits),
+            activation: Arc::clone(&self.shared.activation),
             host,
             ui: Rc::downgrade(&self.gui.ui),
             gestures: Cell::new(0),
@@ -565,8 +582,9 @@ mod tests {
 
     use super::super::ClapPlugin;
     use super::super::edits::EDIT_CAPACITY;
+    use crate::description::BusLayout;
     use crate::test_plugin::TestPlugin;
-    use crate::test_schema::SCHEMA;
+    use crate::test_schema::{MODE, SCHEMA};
 
     /// Number of parameters of the test plugin.
     const PARAMETER_COUNT: usize = SCHEMA.parameters.len();
@@ -581,6 +599,8 @@ mod tests {
         extension_queries: Arc<AtomicUsize>,
         /// Live bindings reach the advertised GUI extension, which declines geometry changes.
         resize_requests: Arc<AtomicUsize>,
+        /// Restarts that a changed latency asked for.
+        restarts: Arc<AtomicUsize>,
     }
 
     impl clack_host::host::HostHandlers for QueueHost {
@@ -595,7 +615,9 @@ mod tests {
     }
 
     impl clack_host::host::SharedHandler<'_> for HostCalls {
-        fn request_restart(&self) {}
+        fn request_restart(&self) {
+            self.restarts.fetch_add(1, Ordering::Relaxed);
+        }
         fn request_process(&self) {}
         fn request_callback(&self) {}
     }
@@ -658,6 +680,30 @@ mod tests {
             )
         }
         .expect("valid plugin wrapper");
+    }
+
+    /// An edit of an active plugin asks for a restart at once, and a closed binding never calls the host.
+    #[test]
+    fn edits_request_a_restart_for_another_latency() {
+        with_binding(|binding, _, shared, calls| {
+            let instance = &shared.instance;
+            let prepared = instance
+                .prepare(48_000.0, BusLayout::STEREO, true, 64)
+                .expect("supported preparation");
+            shared.activation.begin(prepared.latency_samples);
+            let restarts = || calls.restarts.load(Ordering::Relaxed);
+            binding.begin_edit(MODE);
+            binding.set_value(MODE, 1.0);
+            assert_eq!(restarts(), 1);
+            binding.set_value(MODE, 1.0);
+            assert_eq!(restarts(), 1, "the same entry needs no second restart");
+            binding.end_edit(MODE);
+            assert!(instance.parameters.set(MODE, 0.0));
+            binding.close();
+            binding.mark_dirty();
+            assert_eq!(restarts(), 1);
+            shared.activation.end();
+        });
     }
 
     /// Retained bindings reject resize before extension lookup across close and destroy/recreate.

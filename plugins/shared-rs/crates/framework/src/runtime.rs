@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::audio::AudioState;
 use crate::description::{BusLayout, PluginDescription, PluginParts, Preparation, PreparedProcessing};
 use crate::geometry::EditorGeometry;
+use crate::timing::Timing;
 use crate::values::ParameterOffsets;
 
 /// Format-specific sample access for one host block, implemented by each plugin format adapter.
@@ -38,6 +39,8 @@ pub struct Instance<P: PluginDescription> {
     pub geometry: Arc<EditorGeometry>,
     /// Mutable processing history, accessed only through bounded admission.
     pub audio: AudioState<P::Processor>,
+    /// Latency and tail of the prepared processing, readable from any thread.
+    pub timing: Arc<Timing<P>>,
     /// Set when processing panicked, so later blocks output silence
     /// instead of using processing history that the panic may have left inconsistent.
     /// A successful preparation clears it.
@@ -65,8 +68,10 @@ impl<P: PluginDescription> Instance<P> {
             shared,
             processor,
         } = P::create();
+        let parameters = Arc::new(parameters);
         Self {
-            parameters: Arc::new(parameters),
+            timing: Arc::new(Timing::new(Arc::clone(&parameters))),
+            parameters,
             shared,
             geometry: Arc::new(EditorGeometry::new(P::EDITOR_SIZES)),
             audio: AudioState::new(processor),
@@ -74,7 +79,8 @@ impl<P: PluginDescription> Instance<P> {
         }
     }
 
-    /// Prepares stopped processing outside realtime callbacks and returns its latency and finite tail.
+    /// Prepares stopped processing outside realtime callbacks
+    /// and returns the latency and finite tail that it has with the current parameters.
     /// A panic during preparation poisons the instance and reports failure.
     /// Successful preparation rebuilds every processing history, so it clears an earlier poisoning.
     pub fn prepare(
@@ -109,7 +115,8 @@ impl<P: PluginDescription> Instance<P> {
         P::set_maximum_block_frames(&self.shared, maximum_frames);
         P::set_processing_active(&self.shared, false);
         P::invalidate_monitoring(&self.shared);
-        Some(report)
+        self.timing.publish(report);
+        Some(self.timing.current())
     }
 
     /// Publishes the current parameters and clears the processing history.

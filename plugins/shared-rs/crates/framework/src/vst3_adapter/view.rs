@@ -10,7 +10,7 @@ use std::ffi::{CStr, c_void};
 use std::mem;
 use std::ops::Deref;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
 use vst3::Steinberg::Vst::{
@@ -25,6 +25,7 @@ use vst3::{Class, ComPtr, ComRef, ComWrapper};
 
 #[cfg(any(test, feature = "test-support"))]
 use super::component::Component;
+use super::notifications::{HandlerSlot, LatencyNotifications};
 use crate::binding::EditorBinding;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, PluginDescription};
 use crate::geometry::{EditorGeometry, EditorSizes, LogicalSize};
@@ -63,6 +64,8 @@ pub struct PlugView<P: PluginDescription> {
     shared: Arc<P::Shared>,
     /// UI-only host callback ownership.
     handler: HandlerSlot,
+    /// Reports the latency changes of the editor's edits.
+    latency_notifications: Arc<LatencyNotifications<P>>,
 }
 
 /// The host binding of a view without its native window, for tests that drive a plugin's editor through a real handler.
@@ -73,9 +76,6 @@ pub struct DetachedBinding<P: PluginDescription> {
     /// Keeps the binding open.
     _updates: Rc<ViewUpdates<P>>,
 }
-
-/// Host handler shared with the controller, whose lock never spans a host call.
-type HandlerSlot = Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>;
 
 /// UI-thread frame slot shares its retained COM owner without invoking host reference-count code while borrowed.
 type FrameSlot = Rc<RefCell<Option<Rc<ComPtr<IPlugFrame>>>>>;
@@ -90,6 +90,8 @@ struct Binding<P: PluginDescription> {
     parameters: Arc<P::Parameters>,
     /// Shared COM owner. Cloning the Arc under lock never executes host `AddRef` or Release.
     handler: HandlerSlot,
+    /// Reports a latency change of an edit after the edit itself.
+    latency_notifications: Arc<LatencyNotifications<P>>,
     /// Host frame shared only on the UI thread and cloned before any callback.
     frame: FrameSlot,
     /// Borrowed live view interface for resizeView, without a self-reference cycle.
@@ -106,6 +108,7 @@ impl<P: PluginDescription> PlugView<P> {
         parameters: Arc<P::Parameters>,
         shared: Arc<P::Shared>,
         handler: HandlerSlot,
+        latency_notifications: Arc<LatencyNotifications<P>>,
         geometry: Arc<EditorGeometry>,
     ) -> *mut IPlugView {
         let logical = geometry.snapshot();
@@ -122,6 +125,7 @@ impl<P: PluginDescription> PlugView<P> {
             parameters,
             shared,
             handler,
+            latency_notifications,
         });
         let Some(view) = wrapper.to_com_ptr::<IPlugView>() else {
             return std::ptr::null_mut();
@@ -223,6 +227,7 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
         let binding: Rc<dyn EditorBinding> = Rc::new(Binding::<P> {
             parameters: Arc::clone(&self.parameters),
             handler: Arc::clone(&self.handler),
+            latency_notifications: Arc::clone(&self.latency_notifications),
             frame: Rc::clone(&self.frame),
             interface: Rc::clone(&self.interface),
             updates: Rc::downgrade(&self.updates),
@@ -401,6 +406,7 @@ impl<P: PluginDescription> DetachedBinding<P> {
             binding: Rc::new(Binding::<P> {
                 parameters: Arc::clone(&component.parameters),
                 handler: Arc::clone(&component.handler),
+                latency_notifications: Arc::clone(&component.latency_notifications),
                 frame: Rc::new(RefCell::new(None)),
                 interface: Rc::new(Cell::new(std::ptr::null_mut())),
                 updates: Rc::downgrade(&updates),
@@ -482,6 +488,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
             // SAFETY: the handler remains owned and no mutex or view borrow is held across host reentry.
             unsafe { handler.performEdit(id, normalized) };
         }
+        self.latency_notifications.publish();
     }
 
     fn end_edit(&self, id: u32) {
@@ -510,6 +517,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         if let Some(handler) = self.handler() {
             notify_dirty(&handler);
         }
+        self.latency_notifications.publish();
     }
 
     fn close(&self) {
@@ -595,10 +603,12 @@ mod tests {
     /// Builds a real COM view without attaching a native child or requiring an application event loop.
     fn view() -> ComPtr<IPlugView> {
         let instance = Instance::<TestPlugin>::new();
+        let handler = HandlerSlot::default();
         let pointer = PlugView::<TestPlugin>::create(
             instance.parameters,
             instance.shared,
-            Arc::new(Mutex::new(None)),
+            Arc::clone(&handler),
+            LatencyNotifications::new(instance.timing, handler),
             instance.geometry,
         );
         // SAFETY: create transfers one owning reference for its declared IPlugView interface.
@@ -818,7 +828,8 @@ mod tests {
         updates.active.set(true);
         let binding = Binding::<TestPlugin> {
             parameters: Instance::<TestPlugin>::new().parameters,
-            handler: Arc::new(Mutex::new(None)),
+            handler: HandlerSlot::default(),
+            latency_notifications: Arc::clone(&component.latency_notifications),
             frame: Rc::new(RefCell::new(None)),
             interface: Rc::new(Cell::new(view.as_ptr())),
             updates: Rc::downgrade(&updates),

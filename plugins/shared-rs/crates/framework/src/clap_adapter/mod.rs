@@ -3,17 +3,21 @@
 //! Clack contains unwinding at every exported callback and enforces the CLAP thread classes.
 //! The audio path uses bounded event traversal and the shared runtime's single-attempt processing admission.
 
+mod activation;
 #[cfg(feature = "editor")]
 mod edits;
 #[cfg(feature = "editor")]
 mod gui;
+#[cfg(test)]
+mod latency_tests;
 mod parameters;
 #[cfg(test)]
 mod tests;
 
 use std::cell::Cell;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use clack_extensions::audio_ports::{
     AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts, PluginAudioPortsImpl,
@@ -32,6 +36,7 @@ use clack_plugin::process::audio::ChannelPair;
 #[doc(hidden)]
 pub use clack_plugin;
 
+use self::activation::Activation;
 use crate::description::{BusLayout, ChannelLayout, PluginDescription};
 use crate::runtime::{BlockAudio, BlockOutcome, Instance};
 
@@ -42,15 +47,14 @@ pub struct ClapPlugin<P>(PhantomData<fn() -> P>);
 pub struct Shared<P: PluginDescription> {
     /// Processing and state ownership common to every native format.
     instance: Instance<P>,
-    /// Prepared latency queried without entering mutable processing history.
-    latency: AtomicU32,
+    /// Activation state and its latency, readable without entering mutable processing history.
+    /// Prepared activation prevents configuration changes while processing is available.
+    activation: Arc<Activation<P>>,
     /// Offline policy is sampled only by the exclusive audio owner.
     offline: AtomicBool,
-    /// Prepared activation prevents configuration changes while processing is available.
-    active: AtomicBool,
     /// Bounded UI-to-host automation transport, independent of mutable processing history.
     #[cfg(feature = "editor")]
-    edits: std::sync::Arc<edits::EditQueue>,
+    edits: Arc<edits::EditQueue>,
 }
 
 /// CLAP main-thread state contains no mutable audio history.
@@ -68,14 +72,14 @@ pub struct MainThread<'a, P: PluginDescription> {
 
 /// Activated processor borrows stable storage and holds its fixed layout and block-size contract.
 pub struct AudioProcessor<'a, P: PluginDescription> {
+    /// Accepts requests for a main-thread call from the audio thread.
+    host: HostSharedHandle<'a>,
     /// No Arc reference-count operations are needed inside processing callbacks.
     shared: &'a Shared<P>,
     /// Bus arrangement fixed for this activation.
     layout: BusLayout,
     /// Maximum block size accepted at activation.
     maximum_frames: u32,
-    /// Finite ringing beyond compensated latency.
-    tail: u32,
 }
 
 /// Clack channel pairs of one validated CLAP block.
@@ -122,13 +126,13 @@ impl<P: PluginDescription> DefaultPluginFactory for ClapPlugin<P> {
 
     /// Constructs one independent runtime before any host interface is published.
     fn new_shared(_host: HostSharedHandle<'_>) -> Result<Shared<P>, PluginError> {
+        let instance = Instance::new();
         Ok(Shared {
-            instance: Instance::new(),
-            latency: AtomicU32::new(0),
+            activation: Arc::new(Activation::new(Arc::clone(&instance.timing))),
+            instance,
             offline: AtomicBool::new(false),
-            active: AtomicBool::new(false),
             #[cfg(feature = "editor")]
-            edits: std::sync::Arc::new(edits::EditQueue::new(P::SCHEMA.parameters.len())),
+            edits: Arc::new(edits::EditQueue::new(P::SCHEMA.parameters.len())),
         })
     }
 
@@ -148,12 +152,24 @@ impl<P: PluginDescription> DefaultPluginFactory for ClapPlugin<P> {
 }
 
 impl<P: PluginDescription> PluginShared<'_> for Shared<P> {}
-impl<'a, P: PluginDescription> PluginMainThread<'a, Shared<P>> for MainThread<'a, P> {}
+impl<'a, P: PluginDescription> PluginMainThread<'a, Shared<P>> for MainThread<'a, P> {
+    /// Delivers a latency change that the audio thread observed.
+    fn on_main_thread(&self) {
+        self.publish_latency();
+    }
+}
+
+impl<P: PluginDescription> MainThread<'_, P> {
+    /// Asks the host for a restart when the parameters now have another latency than the activation.
+    fn publish_latency(&self) {
+        self.shared.activation.publish(self.host.shared());
+    }
+}
 
 impl<P: PluginDescription> PluginLatencyImpl for MainThread<'_, P> {
-    /// Queries a prepared atomic report without borrowing audio-owned history.
+    /// Queries an atomic report without borrowing audio-owned history.
     fn get(&self) -> u32 {
-        self.shared.latency.load(Ordering::Relaxed)
+        self.shared.activation.latency_samples()
     }
 }
 
@@ -170,7 +186,7 @@ impl<P: PluginDescription> PluginRenderImpl for MainThread<'_, P> {
         if self.shared.offline.load(Ordering::Acquire) == offline {
             return Ok(());
         }
-        if self.shared.active.load(Ordering::Acquire) {
+        if self.shared.activation.is_active() {
             return Err(PluginError::Message("Deactivate before changing the CLAP render mode"));
         }
         self.shared
@@ -214,12 +230,12 @@ impl<P: PluginDescription> PluginAudioPortsImpl for MainThread<'_, P> {
 impl<P: PluginDescription> PluginConfigurableAudioPortsImpl for MainThread<'_, P> {
     /// Accepts only a complete arrangement that the plugin supports, while inactive.
     fn can_apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
-        !self.shared.active.load(Ordering::Acquire) && requested_layout::<P>(self.layout.get(), list).is_some()
+        !self.shared.activation.is_active() && requested_layout::<P>(self.layout.get(), list).is_some()
     }
 
     /// Publishes the validated pair together, with the processor's configuration deferred to activation.
     fn apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
-        if self.shared.active.load(Ordering::Acquire) {
+        if self.shared.activation.is_active() {
             return false;
         }
         let Some(layout) = requested_layout::<P>(self.layout.get(), list) else {
@@ -233,7 +249,7 @@ impl<P: PluginDescription> PluginConfigurableAudioPortsImpl for MainThread<'_, P
 impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a, P>> for AudioProcessor<'a, P> {
     /// Makes every processing allocation on the main thread before admitting realtime callbacks.
     fn activate(
-        _host: HostAudioProcessorHandle<'a>,
+        host: HostAudioProcessorHandle<'a>,
         main_thread: &MainThread<'a, P>,
         shared: &'a Shared<P>,
         config: PluginAudioConfiguration,
@@ -251,16 +267,15 @@ impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a
                 config.max_frames_count,
             )
             .ok_or(PluginError::Message("Could not prepare audio processing"))?;
-        shared.latency.store(prepared.latency_samples, Ordering::Relaxed);
-        shared.active.store(true, Ordering::Release);
+        shared.activation.begin(prepared.latency_samples);
         if let Some(extension) = main_thread.host.get_extension::<HostLatency>() {
             extension.changed(&main_thread.host);
         }
         Ok(Self {
+            host: host.shared(),
             shared,
             layout,
             maximum_frames: config.max_frames_count,
-            tail: prepared.tail_samples,
         })
     }
 
@@ -271,6 +286,7 @@ impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a
             events.input,
             Some(audio.frames_count()),
         );
+        self.shared.activation.observe(self.host);
         #[cfg(feature = "editor")]
         self.shared.edits.flush(events.output, &self.shared.instance.parameters);
         let frames = audio.frames_count();
@@ -346,7 +362,7 @@ impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a
 
     /// Retires the prepared worker and histories on the main thread, never in the last audio callback.
     fn deactivate(self, _main_thread: &MainThread<'a, P>) {
-        self.shared.active.store(false, Ordering::Release);
+        self.shared.activation.end();
         P::set_processing_active(&self.shared.instance.shared, false);
         P::invalidate_monitoring(&self.shared.instance.shared);
         // Release only prepared history, preserving the stable monitoring allocation used by an open editor.
@@ -357,7 +373,7 @@ impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a
 impl<P: PluginDescription> PluginTailImpl for AudioProcessor<'_, P> {
     /// Reports the ringing beyond latency compensation, independent of bypass.
     fn get(&self) -> TailLength {
-        TailLength::Finite(self.tail)
+        TailLength::Finite(self.shared.activation.tail_samples())
     }
 }
 

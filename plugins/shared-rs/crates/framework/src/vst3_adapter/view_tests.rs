@@ -118,6 +118,7 @@ impl ReferenceHandler {
 fn unattached_view() -> PlugView<TestPlugin> {
     let instance = Instance::<TestPlugin>::new();
     let logical = instance.geometry.snapshot();
+    let handler = HandlerSlot::default();
     PlugView {
         updates: UiOwner::new(ViewUpdates::<TestPlugin>::new()),
         frame: UiOwner::new(Rc::new(RefCell::new(None))),
@@ -130,7 +131,8 @@ fn unattached_view() -> PlugView<TestPlugin> {
         host_sized: Cell::new(false),
         parameters: instance.parameters,
         shared: instance.shared,
-        handler: Arc::new(Mutex::new(None)),
+        latency_notifications: LatencyNotifications::new(instance.timing, Arc::clone(&handler)),
+        handler,
     }
 }
 
@@ -221,6 +223,7 @@ fn reentrant_removal_keeps_ui_owners_live_until_the_host_callback_returns() {
     let binding = Binding::<TestPlugin> {
         parameters: Arc::clone(&wrapper.parameters),
         handler: Arc::clone(&wrapper.handler),
+        latency_notifications: Arc::clone(&wrapper.latency_notifications),
         frame: Rc::clone(&wrapper.frame),
         interface: Rc::clone(&wrapper.interface),
         updates: Rc::downgrade(&wrapper.updates),
@@ -334,6 +337,7 @@ fn handler_addref_and_release_reentry_never_execute_under_the_handler_mutex() {
     let binding = Binding::<TestPlugin> {
         parameters: Arc::clone(&component.parameters),
         handler: Arc::clone(&component.handler),
+        latency_notifications: Arc::clone(&component.latency_notifications),
         frame: Rc::new(RefCell::new(None)),
         interface: Rc::new(Cell::new(std::ptr::null_mut())),
         updates: Rc::downgrade(&updates),

@@ -33,6 +33,12 @@ pub const FIRST_LENGTH: usize = 4;
 pub const SECOND_LENGTH: usize = 6;
 /// Number of sound values of the current version.
 pub const CURRENT_LENGTH: usize = 7;
+/// State document of the second version, which has no mode.
+pub const SECOND_VERSION_STATE: &[u8] = br#"{
+    "version": 2,
+    "parameters": [0.25, 0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0],
+    "geometry": {"width": 1000.0, "height": 764.0}
+}"#;
 
 /// Three versions of seven sound controls and three audition controls.
 pub static SCHEMA: SoundSchema = SoundSchema {

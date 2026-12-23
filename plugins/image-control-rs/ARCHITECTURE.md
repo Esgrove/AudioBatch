@@ -103,9 +103,8 @@ Handler slots retain an `Arc` around the COM reference, so cloning under the loc
 UI-only `IComponentHandler2::setDirty` notifications cover persistent non-sound choices and accepted size changes
 without inventing sound-parameter gestures.
 [`vst3_adapter/notifications.rs`](../shared-rs/crates/framework/src/vst3_adapter/notifications.rs)
-coalesces VST3 latency changes.
-It reports them through `restartComponent(kLatencyChanged)` calls from the SDK-defined UI-thread `setupProcessing`
-and `setComponentHandler` entries.
+coalesces VST3 latency changes and reports them through `restartComponent(kLatencyChanged)`,
+as [Latency reports](#latency-reports) describes.
 Delivery retains pending work without a handler, releases all plugin locks and DSP admission before calling the host,
 and bounds reentrant follow-up delivery. It does not rely on an editor or the component construction thread.
 
@@ -541,6 +540,25 @@ and application GUI/playback qualification remain open.
 Other gates include complete AU host qualification, native accessibility, upstream widget-cache cleanup,
 device-loss handling, and arbitrary module-unload safety.
 The [evaluation](docs/rust-evaluation.md) summarizes the current stack, platform status, and verification scope.
+
+### Latency reports
+
+The latency depends on the last preparation and on the current parameters.
+[`timing.rs`](../shared-rs/crates/framework/src/timing.rs)
+derives it on every query through `PluginDescription::current_processing`,
+so no stored report can become stale.
+A change on the interface thread reaches the host at once.
+A change on any other thread, such as automation on the audio thread or a preparation on a worker,
+only sets an atomic flag there and is delivered on the main thread. None of this needs an open editor.
+
+- **VST3:** the flag is delivered by the next interface call or by a 50 ms timer
+  that runs on the interface thread while the host's component handler is installed.
+- **CLAP:** the latency may change only during activation,
+  so the plugin keeps the announced value and requests a restart.
+  Other threads request the host's main-thread callback, which requests the restart.
+- **AU:** the component compares the current latency with its last report
+  and notifies the Latency and TailTime properties when they differ.
+  A 50 ms timer on the main run loop finds the changes of other threads.
 
 ### Native AU component
 

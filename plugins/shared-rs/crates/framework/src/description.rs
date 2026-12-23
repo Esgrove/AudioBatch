@@ -61,7 +61,7 @@ pub struct Preparation {
 }
 
 /// Host-visible sample counts from one successful stopped preparation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PreparedProcessing {
     /// Input-to-output delay, unchanged by bypass.
     pub latency_samples: u32,
@@ -117,6 +117,16 @@ pub trait PluginDescription: Sized + 'static {
     fn set_offline(processor: &mut Self::Processor, offline: bool);
     /// Allocates and designs everything that processing needs, or returns `None` for an unsupported rate.
     fn prepare(processor: &mut Self::Processor, preparation: Preparation) -> Option<PreparedProcessing>;
+    /// Returns the latency and tail that prepared processing has with the current parameter values,
+    /// where `prepared` is the result of the last successful preparation.
+    ///
+    /// A plugin whose parameters change the latency overrides this,
+    /// and the adapters then report every change to the host.
+    /// Any thread may ask, including the audio thread, so this must neither allocate, lock, nor wait.
+    #[must_use]
+    fn current_processing(_parameters: &Self::Parameters, prepared: PreparedProcessing) -> PreparedProcessing {
+        prepared
+    }
     /// Settles the current targets and clears the processing history.
     fn reset(processor: &mut Self::Processor);
     /// Frees the prepared resources, keeping the shared transport that an open editor observes.

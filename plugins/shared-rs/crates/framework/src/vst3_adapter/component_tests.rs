@@ -42,18 +42,15 @@ const REENTRANT_REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl 
 };
 
 /// Component of the test plugin.
-type Component = super::Component<TestPlugin>;
-
-/// A host reentry hook is cloned outside its short evidence borrow before production code runs.
-type RestartAction = Rc<dyn Fn(&Component)>;
+pub(super) type Component = super::Component<TestPlugin>;
 
 /// One restart records the completely published lifecycle report and its actual callback thread.
 #[derive(Debug)]
-struct RestartEvent {
+pub(super) struct RestartEvent {
     /// Exact SDK restart bitmask received from the component.
     flags: i32,
     /// Published group delay at callback entry.
-    latency: u32,
+    pub(super) latency: u32,
     /// Published finite tail at callback entry.
     tail: u32,
     /// Published maximum block size at callback entry.
@@ -63,9 +60,9 @@ struct RestartEvent {
 }
 
 /// Shared observations remain live after temporary COM owners and replaced handlers are released.
-struct RestartEvidence {
+pub(super) struct RestartEvidence {
     /// Completed callback-entry observations.
-    events: RefCell<Vec<RestartEvent>>,
+    pub(super) events: RefCell<Vec<RestartEvent>>,
     /// Optional host reentry executed without retaining an evidence borrow.
     action: RefCell<Option<RestartAction>>,
     /// Number of host restart calls currently on the stack.
@@ -79,6 +76,9 @@ struct RestartEvidence {
     /// Result returned to the plugin, including explicit host rejection.
     result: Cell<tresult>,
 }
+
+/// A host reentry hook is cloned outside its short evidence borrow before production code runs.
+type RestartAction = Rc<dyn Fn(&Component)>;
 
 /// A real headless COM handler observes reports and can synchronously reenter host-facing lifecycle calls.
 struct RecordingHandler {
@@ -189,7 +189,7 @@ impl ReentrantReferenceHandler {
 }
 
 /// Builds fully allocated zero-initialized scalar callback metadata without invoking native DSP preparation.
-fn process_data(bus: *mut AudioBusBuffers, frames: i32) -> ProcessData {
+pub(super) fn process_data(bus: *mut AudioBusBuffers, frames: i32) -> ProcessData {
     // SAFETY: every field is an integer, float, raw pointer, or nullable C handle, for which zero is valid.
     let mut data: ProcessData = unsafe { std::mem::zeroed() };
     data.processMode = to_i32(ProcessModes_::kRealtime);
@@ -200,6 +200,45 @@ fn process_data(bus: *mut AudioBusBuffers, frames: i32) -> ProcessData {
     data.inputs = bus;
     data.outputs = bus;
     data
+}
+
+/// Creates a retained headless host handler without opening a view or requiring editor features.
+pub(super) fn recording_handler(
+    component: &Rc<Component>,
+    evidence: &Rc<RestartEvidence>,
+) -> ComPtr<IComponentHandler> {
+    ComWrapper::new(RecordingHandler {
+        component: Rc::downgrade(component),
+        evidence: Rc::clone(evidence),
+    })
+    .to_com_ptr::<IComponentHandler>()
+    .expect("recording host handler interface")
+}
+
+/// Supplies a supported stopped offline setup, leaving native DSP allocation outside all realtime callbacks.
+pub(super) fn offline_setup(sample_rate: f64) -> ProcessSetup {
+    ProcessSetup {
+        processMode: to_i32(ProcessModes_::kOffline),
+        symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
+        maxSamplesPerBlock: 256,
+        sampleRate: sample_rate,
+    }
+}
+
+/// Requires host callbacks to run after both DSP admission and the handler lock have been released.
+pub(super) fn assert_restart_safety(evidence: &RestartEvidence) {
+    assert!(!evidence.locked.get(), "restart ran under the handler mutex");
+    assert!(!evidence.audio_busy.get(), "restart ran under mutable DSP admission");
+    assert!(
+        evidence.maximum_depth.get() <= 1,
+        "restart delivery recursively entered host code"
+    );
+    assert!(
+        evidence.events.borrow().iter().all(|event| {
+            event.flags == to_i32(RestartFlags_::kLatencyChanged) && event.thread == thread::current().id()
+        }),
+        "restart flags or host UI callback context differed"
+    );
 }
 
 /// Every listed arrangement can follow the preparation, and its buses report their own channel counts.
@@ -441,42 +480,6 @@ fn detached_restore_and_snapshot_overlap_audio_ownership_without_aliases() {
     }
     worker.join().expect("audio thread");
     assert!(component.reset());
-}
-
-/// Creates a retained headless host handler without opening a view or requiring editor features.
-fn recording_handler(component: &Rc<Component>, evidence: &Rc<RestartEvidence>) -> ComPtr<IComponentHandler> {
-    ComWrapper::new(RecordingHandler {
-        component: Rc::downgrade(component),
-        evidence: Rc::clone(evidence),
-    })
-    .to_com_ptr::<IComponentHandler>()
-    .expect("recording host handler interface")
-}
-
-/// Supplies a supported stopped offline setup, leaving native DSP allocation outside all realtime callbacks.
-fn offline_setup(sample_rate: f64) -> ProcessSetup {
-    ProcessSetup {
-        processMode: to_i32(ProcessModes_::kOffline),
-        symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
-        maxSamplesPerBlock: 256,
-        sampleRate: sample_rate,
-    }
-}
-
-/// Requires host callbacks to run after both DSP admission and the handler lock have been released.
-fn assert_restart_safety(evidence: &RestartEvidence) {
-    assert!(!evidence.locked.get(), "restart ran under the handler mutex");
-    assert!(!evidence.audio_busy.get(), "restart ran under mutable DSP admission");
-    assert!(
-        evidence.maximum_depth.get() <= 1,
-        "restart delivery recursively entered host code"
-    );
-    assert!(
-        evidence.events.borrow().iter().all(|event| {
-            event.flags == to_i32(RestartFlags_::kLatencyChanged) && event.thread == thread::current().id()
-        }),
-        "restart flags or host UI callback context differed"
-    );
 }
 
 #[test]

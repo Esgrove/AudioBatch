@@ -66,6 +66,7 @@ impl<P: PluginDescription> PluginMainThreadParams for MainThread<'_, P> {
         self.shared.edits.flush(output, &self.shared.instance.parameters);
         #[cfg(not(feature = "editor"))]
         let _ = output;
+        self.publish_latency();
     }
 }
 
@@ -77,6 +78,7 @@ impl<P: PluginDescription> PluginAudioProcessorParams for AudioProcessor<'_, P> 
         self.shared.edits.flush(output, &self.shared.instance.parameters);
         #[cfg(not(feature = "editor"))]
         let _ = output;
+        self.shared.activation.observe(self.host);
     }
 }
 
@@ -94,6 +96,7 @@ impl<P: PluginDescription> PluginStateImpl for MainThread<'_, P> {
         if let Some(params) = self.host.get_extension::<HostParams>() {
             params.rescan(&self.host, ParamRescanFlags::VALUES);
         }
+        self.publish_latency();
         Ok(())
     }
 }

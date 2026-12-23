@@ -16,7 +16,7 @@ struct Instance;
 /// Identifies the table. Spells `Egir`.
 constexpr std::uint32_t TABLE_MAGIC {0x4567'6972};
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-constexpr std::uint32_t TABLE_VERSION {2};
+constexpr std::uint32_t TABLE_VERSION {3};
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 constexpr std::size_t PARAMETER_NAME_BYTES {64};
 
@@ -42,7 +42,7 @@ enum class ParameterKind : std::uint32_t {
 /// Bit of `ParameterInfo::flags` that allows hosts to automate the parameter.
 constexpr std::uint32_t PARAMETER_FLAG_AUTOMATABLE {1};
 
-/// Latency and tail reported after a successful preparation.
+/// Latency and tail of prepared processing with the current parameters.
 struct Prepared {
     /// Input-to-output delay in samples.
     std::uint32_t latencySamples {0};
@@ -151,6 +151,9 @@ struct Table {
     /// Writes one finite plain-unit parameter value without allocating or locking.
     Status (*setParameter)(const Instance* instance, std::uint32_t parameter, double value) noexcept
         [[clang::nonblocking]];
+    /// Reads the latency and tail with the current parameters without allocating, locking, or waiting.
+    /// The component compares them with what it last reported to the host.
+    Status (*timing)(const Instance* instance, Prepared* timing) noexcept [[clang::nonblocking]];
     /// Saves the versioned state, which is valid before preparation.
     Status (*saveState)(const Instance* instance, Bytes* bytes);
     /// Releases bytes returned by `saveState`.
@@ -173,11 +176,12 @@ struct Table {
     void (*editorClose)(std::uint64_t token);
 };
 
-static_assert(sizeof(Table) == 168);
+static_assert(sizeof(Table) == 176);
 static_assert(offsetof(Table, create) == 16);
 static_assert(offsetof(Table, render) == 72);
 static_assert(offsetof(Table, parameterChoice) == 88);
-static_assert(offsetof(Table, editorClose) == 160);
+static_assert(offsetof(Table, timing) == 112);
+static_assert(offsetof(Table, editorClose) == 168);
 static_assert(sizeof(Prepared) == 8);
 static_assert(sizeof(ParameterInfo) == 104);
 static_assert(offsetof(ParameterInfo, minimum) == 64);

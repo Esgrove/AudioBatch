@@ -1,5 +1,6 @@
 //! A small complete plugin for the tests of the host adapters: a gain with a known delay, without GUI dependencies.
 
+#[cfg(feature = "editor")]
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ops::Deref;
@@ -14,7 +15,7 @@ use crate::description::{EditorAttachment, NativeDimensions, NativeEditor};
 use crate::geometry::{EditorDimensions, EditorSizes, LogicalSize};
 use crate::runtime::{BlockAudio, Instance};
 use crate::store::ParameterStore;
-use crate::test_schema::{BYPASS, GAIN, SCHEMA};
+use crate::test_schema::{BYPASS, GAIN, MODE, SCHEMA};
 use crate::values::{NormalizedValues, ParameterOffsets};
 use crate::{MAXIMUM_STATE_BYTES, StateError};
 
@@ -45,6 +46,8 @@ pub struct TestParameters(ParameterStore);
 pub struct TestShared {
     /// Linear gain as `f32` bits.
     gain: AtomicU32,
+    /// Whether audio skips the delay.
+    direct: AtomicBool,
     /// Whether the next block panics.
     panic_requested: AtomicBool,
     /// Whether the host processes audio.
@@ -55,7 +58,7 @@ pub struct TestShared {
     pub invalidations: AtomicU64,
 }
 
-/// Delay line behind a gain. Unprepared, it passes audio through without delay.
+/// Delay line behind a gain, which the direct mode skips. Unprepared, it passes audio through without delay.
 pub struct TestProcessor {
     /// Targets of the gain.
     shared: Arc<TestShared>,
@@ -63,6 +66,8 @@ pub struct TestProcessor {
     delay: VecDeque<[f32; 2]>,
     /// Gain of the current block.
     gain: f32,
+    /// Whether the current block skips the delay.
+    direct: bool,
     /// Arrangement of the last preparation or layout change.
     pub layout: BusLayout,
     /// Whether the host renders without a deadline.
@@ -135,6 +140,7 @@ impl PluginDescription for TestPlugin {
                 shared,
                 delay: VecDeque::new(),
                 gain: 1.0,
+                direct: false,
                 layout: BusLayout::STEREO,
                 offline: false,
                 gain_offset: 0,
@@ -149,6 +155,7 @@ impl PluginDescription for TestPlugin {
             .map_or(0.0, |(spec, value)| spec.normalized_to_plain(value));
         let gain = 10.0_f64.powf(decibels * 0.05) as f32;
         shared.gain.store(gain.to_bits(), Ordering::Relaxed);
+        shared.direct.store(is_direct(parameters), Ordering::Relaxed);
     }
 
     fn set_layout(processor: &mut TestProcessor, layout: BusLayout) {
@@ -159,7 +166,7 @@ impl PluginDescription for TestPlugin {
         processor.offline = offline;
     }
 
-    /// Reports ten milliseconds of latency, and twice that as the tail.
+    /// Reports ten milliseconds of latency for the delayed mode, and twice that as its tail.
     fn prepare(processor: &mut TestProcessor, preparation: Preparation) -> Option<PreparedProcessing> {
         if preparation.sample_rate > 1_000_000.0 {
             return None;
@@ -172,6 +179,15 @@ impl PluginDescription for TestPlugin {
             latency_samples: latency,
             tail_samples: 2 * latency,
         })
+    }
+
+    /// The direct mode has neither latency nor a tail.
+    fn current_processing(parameters: &TestParameters, prepared: PreparedProcessing) -> PreparedProcessing {
+        if is_direct(parameters) {
+            PreparedProcessing::default()
+        } else {
+            prepared
+        }
     }
 
     fn reset(processor: &mut TestProcessor) {
@@ -188,13 +204,15 @@ impl PluginDescription for TestPlugin {
             "requested block panic"
         );
         processor.gain = f32::from_bits(processor.shared.gain.load(Ordering::Relaxed));
+        processor.direct = processor.shared.direct.load(Ordering::Relaxed);
         processor.gain_offset = offsets.get(GAIN);
     }
 
     fn process_frame(processor: &mut TestProcessor, input: [f32; 2]) -> [f32; 2] {
         processor.delay.push_back(input);
         let delayed = processor.delay.pop_front().unwrap_or(input);
-        delayed.map(|sample| sample * processor.gain)
+        let output = if processor.direct { input } else { delayed };
+        output.map(|sample| sample * processor.gain)
     }
 
     fn set_processing_active(shared: &TestShared, active: bool) {
@@ -317,4 +335,9 @@ impl NativeEditor<TestPlugin> for TestEditor {
         self.binding.close();
         Ok(())
     }
+}
+
+/// Whether the mode parameter selects the direct mode.
+fn is_direct(parameters: &ParameterStore) -> bool {
+    parameters.get(MODE).is_some_and(|mode| mode >= 0.5)
 }

@@ -7,14 +7,17 @@
 
 use std::cell::{Cell, RefCell};
 use std::io;
+use std::ops::ControlFlow;
 use std::rc::{Rc, Weak};
 use std::thread::{self, ThreadId};
+use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 mod native {
     use std::io;
     use std::ptr::NonNull;
     use std::rc::Weak;
+    use std::time::Duration;
 
     use block2::RcBlock;
     use objc2::MainThreadMarker;
@@ -22,9 +25,6 @@ mod native {
     use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 
     use super::{State, dispatch};
-
-    /// A positive delay prevents synchronous delivery and avoids busy-spinning through repeated deferrals.
-    const DEFER_SECONDS: f64 = 0.01;
 
     /// A private main-run-loop timer, never exposed to other threads or manually fired.
     pub struct Timer {
@@ -50,7 +50,8 @@ mod native {
             .ok_or_else(|| io::Error::other("deferred UI work requires the macOS main thread"))
     }
 
-    /// Installs a one-shot timer in common modes so tracking and modal UI loops can service it.
+    /// Installs a timer that repeats until its owner drops it, in common modes
+    /// so tracking and modal UI loops can service it.
     ///
     /// # Errors
     ///
@@ -59,7 +60,7 @@ mod native {
         unsafe_code,
         reason = "The private Foundation timer is confined to the main run loop"
     )]
-    pub fn schedule(state: Weak<State<Timer>>, generation: u64) -> io::Result<Timer> {
+    pub fn schedule(state: Weak<State<Timer>>, generation: u64, interval: Duration) -> io::Result<Timer> {
         check_thread()?;
         let block = RcBlock::new(move |_: NonNull<NSTimer>| {
             // Keep the weak capture independent of the block while dispatch invalidates its owning timer.
@@ -69,7 +70,7 @@ mod native {
         // SAFETY: This private timer is created, registered, invalidated, and released only on the main thread.
         // Its block cannot be called or destroyed on another thread because the timer is never exposed or moved.
         // The retained block owns only a Weak, so retaining it cannot keep the editor or scheduling state alive.
-        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(DEFER_SECONDS, false, &block) };
+        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(interval.as_secs_f64(), true, &block) };
         // SAFETY: The timer and run loop belong exclusively to this main thread.
         // Common modes is Foundation's process-lifetime run-loop mode constant, and adding a timer does not fire it.
         unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
@@ -98,8 +99,6 @@ mod native {
 
     use super::{State, dispatch};
 
-    /// Matches Win32's minimum timer interval and bounds repeated deferrals during nested dispatch.
-    const DEFER_MILLISECONDS: u32 = 10;
     /// Every timer has a private window, so it needs only one window-local timer identifier.
     pub(super) const TIMER_ID: usize = 1;
     /// Class names are unique across editors and threads without thread-local storage or destructor registration.
@@ -202,19 +201,21 @@ mod native {
         }
     }
 
-    /// Creates a window-owned timer with no TIMERPROC pointer in queued messages and no thread-local registry.
+    /// Creates a window-owned timer, which Win32 repeats until its owner drops it,
+    /// with no TIMERPROC pointer in queued messages and no thread-local registry.
     ///
     /// # Errors
     ///
     /// Returns an error when class identifiers are exhausted, or when the module lookup,
     /// class registration, message window creation, or timer arming fails.
     #[expect(unsafe_code, reason = "Creates and arms an exclusively owned message-only window")]
-    pub fn schedule(state: Weak<State<Timer>>, generation: u64) -> io::Result<Timer> {
+    pub fn schedule(state: Weak<State<Timer>>, generation: u64, interval: Duration) -> io::Result<Timer> {
+        let milliseconds = u32::try_from(interval.as_millis()).map_err(io::Error::other)?;
         let class = WindowClass::new()?;
         let registration = Box::new(Registration {
             state,
             generation,
-            not_before: Instant::now() + Duration::from_millis(u64::from(DEFER_MILLISECONDS)),
+            not_before: Instant::now() + interval,
         });
         // SAFETY: The class is registered in this module and the boxed creation argument has a stable address.
         // WM_NCCREATE borrows that address. On success Timer owns it through synchronous DestroyWindow.
@@ -245,7 +246,7 @@ mod native {
         };
         // SAFETY: This thread owns the private window. None sends ordinary WM_TIMER messages with zero lParam,
         // so a queued message never retains a plugin function pointer after cancellation or module unload.
-        if unsafe { SetTimer(timer.window, TIMER_ID, DEFER_MILLISECONDS, None) } == 0 {
+        if unsafe { SetTimer(timer.window, TIMER_ID, milliseconds, None) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(timer)
@@ -300,7 +301,12 @@ mod native {
     }
 }
 
+/// Matches the shortest native timer interval.
+/// The delay prevents synchronous delivery and bounds repeated deferrals during nested dispatch.
+const DEFER_INTERVAL: Duration = Duration::from_millis(10);
+
 /// One reusable UI callback with at most one outstanding native timer.
+/// The timer fires once per request, or repeats until it is canceled.
 ///
 /// `Rc` deliberately makes this neither `Send` nor `Sync`, including when its callback captures only thread-safe data.
 /// The callback may reschedule this object, but should capture it weakly to avoid an ownership cycle.
@@ -309,6 +315,8 @@ pub struct Deferred {
     state: Rc<State<native::Timer>>,
     /// Windows UI threads need not be the process's main thread.
     creator: ThreadId,
+    /// Delay before the callback, and between its repetitions.
+    interval: Duration,
 }
 
 /// Timer-independent scheduling state, also exercised with deterministic timer handles in unit tests.
@@ -317,8 +325,11 @@ struct State<Timer> {
     pending: RefCell<Option<(u64, Timer)>>,
     /// An invalidated callback must not consume work scheduled by a later request.
     generation: Cell<u64>,
+    /// Whether the timer stays armed after it fires.
+    repeats: bool,
     /// Retained between requests, so cancellation does not prevent a later schedule.
-    callback: Box<dyn Fn()>,
+    /// A repeating timer stops when the callback breaks.
+    callback: Box<dyn Fn() -> ControlFlow<()>>,
 }
 
 impl Deferred {
@@ -328,10 +339,21 @@ impl Deferred {
         Self {
             state: Rc::new(State::new(callback)),
             creator: thread::current().id(),
+            interval: DEFER_INTERVAL,
         }
     }
 
-    /// Requests one future UI-run-loop callback, coalescing requests while one is already pending.
+    /// Retains a callback that repeats at an interval once it is scheduled, until it breaks or is canceled.
+    /// On macOS, scheduling additionally requires the main thread.
+    pub fn repeating(interval: Duration, callback: impl Fn() -> ControlFlow<()> + 'static) -> Self {
+        Self {
+            state: Rc::new(State::repeating(callback)),
+            creator: thread::current().id(),
+            interval,
+        }
+    }
+
+    /// Requests the next UI-run-loop callback, coalescing requests while one is already pending.
     /// Errors leave no outstanding work and allow retry. The host must continue pumping its native UI run loop.
     ///
     /// # Errors
@@ -344,7 +366,8 @@ impl Deferred {
         }
         #[cfg(target_os = "macos")]
         native::check_thread()?;
-        self.state.schedule_with(native::schedule)
+        self.state
+            .schedule_with(|state, generation| native::schedule(state, generation, self.interval))
     }
 
     /// Disarms pending native work without invoking the callback. Calling this repeatedly is harmless.
@@ -367,6 +390,20 @@ impl<Timer> State<Timer> {
         Self {
             pending: RefCell::new(None),
             generation: Cell::new(0),
+            repeats: false,
+            callback: Box::new(move || {
+                callback();
+                ControlFlow::Break(())
+            }),
+        }
+    }
+
+    /// Creates idle state whose timer stays armed while its callback continues.
+    fn repeating(callback: impl Fn() -> ControlFlow<()> + 'static) -> Self {
+        Self {
+            pending: RefCell::new(None),
+            generation: Cell::new(0),
+            repeats: true,
             callback: Box::new(callback),
         }
     }
@@ -394,17 +431,26 @@ impl<Timer> State<Timer> {
         drop(pending);
     }
 
-    /// Ignores stale firings and disarms the matching timer before allowing recursive scheduling.
+    /// Whether the request with this generation is still outstanding.
+    fn is_pending(&self, generation: u64) -> bool {
+        self.pending
+            .borrow()
+            .as_ref()
+            .is_some_and(|(scheduled, _)| *scheduled == generation)
+    }
+
+    /// Ignores stale firings and disarms a matching one-shot timer before allowing recursive scheduling.
+    /// A repeating timer stays armed until its callback breaks.
     fn fire(&self, generation: u64) {
-        let pending = {
-            let mut pending = self.pending.borrow_mut();
-            if pending.as_ref().is_none_or(|(scheduled, _)| *scheduled != generation) {
-                return;
-            }
-            pending.take()
-        };
-        drop(pending);
-        (self.callback)();
+        if !self.is_pending(generation) {
+            return;
+        }
+        if !self.repeats {
+            self.cancel();
+        }
+        if (self.callback)().is_break() && self.is_pending(generation) {
+            self.cancel();
+        }
     }
 }
 
@@ -427,8 +473,13 @@ mod windows_tests {
         DispatchMessageW, GetClassInfoW, IsWindow, MSG, WM_TIMER, WNDCLASSW,
     };
 
-    use super::State;
-    use super::native::{TIMER_ID, Timer, schedule};
+    use super::native::{TIMER_ID, Timer};
+    use super::{DEFER_INTERVAL, State, native};
+
+    /// Creates a native timer with the ordinary deferral delay.
+    fn schedule(state: std::rc::Weak<State<Timer>>, generation: u64) -> std::io::Result<Timer> {
+        native::schedule(state, generation, DEFER_INTERVAL)
+    }
 
     /// Native firing destroys its target before user code, which can immediately create another private timer.
     #[test]
@@ -520,6 +571,7 @@ mod windows_tests {
 mod tests {
     use std::cell::Cell;
     use std::io;
+    use std::ops::ControlFlow;
     use std::rc::Rc;
 
     use super::{State, dispatch};
@@ -621,6 +673,42 @@ mod tests {
         assert_eq!(calls.get(), 2);
         state.cancel();
         assert_eq!(drops.get(), 3);
+    }
+
+    /// A repeating timer stays armed across firings, and disarms when its callback breaks or it is canceled.
+    #[test]
+    fn repeating_timers_fire_until_the_callback_breaks() {
+        let calls = Rc::new(Cell::new(0));
+        let drops = Rc::new(Cell::new(0));
+        let state = Rc::new(State::repeating({
+            let calls = Rc::clone(&calls);
+            move || {
+                calls.set(calls.get() + 1);
+                if calls.get() % 3 == 0 {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            }
+        }));
+        let start = || {
+            state
+                .schedule_with(|_, _| Ok(Timer(Rc::clone(&drops))))
+                .expect("timer schedules");
+            state.generation.get()
+        };
+        let first = start();
+        for _ in 0..4 {
+            state.fire(first);
+        }
+        assert_eq!((calls.get(), drops.get()), (3, 1), "the third firing breaks");
+        let second = start();
+        state.fire(first);
+        state.fire(second);
+        assert_eq!((calls.get(), drops.get()), (4, 1));
+        state.cancel();
+        state.fire(second);
+        assert_eq!((calls.get(), drops.get()), (4, 2));
     }
 
     /// Timer creation failure does not strand the coalescing flag or prevent a subsequent request.
