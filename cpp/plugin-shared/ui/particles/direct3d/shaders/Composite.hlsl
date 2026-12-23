@@ -95,7 +95,8 @@ float3 solidLayers(float2 uv)
     const float fieldPeak = peakOf(fieldEnergy);
     const float density = 1.0 - exp(-fieldPeak);
     // Derivatives need every pixel, so this comes before the exit of the empty ones.
-    const float fieldStep = max(fwidth(density), 1.0e-5);
+    // The coarse ones that fwidth takes are the same for a block of four pixels, which roughens the outlines.
+    const float fieldStep = max(abs(ddx_fine(density)) + abs(ddy_fine(density)), 1.0e-5);
     if (fieldPeak <= 1.0e-6) {
         return float3(0.0, 0.0, 0.0);
     }

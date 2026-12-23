@@ -411,6 +411,25 @@ TEST(Direct3DParticles, SolidLayersFollowTheDensity)
     );
 }
 
+/// The width of an outline follows how fast the density changes at each pixel, not at its block of four,
+/// which would treat the upper and the lower half of a particle differently.
+TEST(Direct3DParticles, SolidOutlinesAreTheSameUpsideDown)
+{
+    constexpr int side = 64;
+    OffscreenPlot plot;
+    const auto picture = plot.draw(workOf({centreParticle(1.0F)}, ParticleRenderMode::solid), {side, side}, 2.0F);
+    int largest = 0;
+    for (int row = 0; row < side / 2; ++row) {
+        for (int column = 0; column < side; ++column) {
+            const int above = picture.at(column, row).getGreen();
+            const int below = picture.at(column, side - 1 - row).getGreen();
+            largest = std::max(largest, std::abs(above - below));
+        }
+    }
+    // The display noise and the precision of the texture filter differ by one step each.
+    EXPECT_LE(largest, 2);
+}
+
 TEST(Direct3DParticles, ScaleEnlargesTheParticles)
 {
     OffscreenPlot plot;
