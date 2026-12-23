@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "shared/state/ProcessingState.h"
+#include "plugin-shared/state/ProcessingState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

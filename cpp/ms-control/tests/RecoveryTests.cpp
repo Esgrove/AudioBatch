@@ -6,7 +6,7 @@
 #include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/QuadratureAllpass.h"
+#include "plugin-shared/dsp/QuadratureAllpass.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

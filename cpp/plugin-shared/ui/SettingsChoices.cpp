@@ -1,12 +1,12 @@
 /// Implements the editor setting descriptors: the interface settings both plugins offer,
 /// and reading and applying a choice or a toggle.
 
-#include "shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsChoices.h"
 
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>

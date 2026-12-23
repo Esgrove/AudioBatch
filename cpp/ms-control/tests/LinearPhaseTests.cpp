@@ -9,11 +9,11 @@
 #include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinearPhaseBank.h"
-#include "shared/dsp/PhaseSwitch.h"
-#include "shared/ParameterSupport.h"
-#include "shared/tests/PresetWorkflowTestSupport.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/tests/PresetWorkflowTestSupport.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

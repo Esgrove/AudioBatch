@@ -3,8 +3,8 @@
 #include "benchmarks/BenchmarkSupport.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "ui/SpectrogramWorker.h"
 #include <fmt/base.h>
 #include <string_view>

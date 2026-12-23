@@ -1,11 +1,11 @@
 /// Implements SpatialAnalyzer: the tiers, the ring of recent samples, the packed transform of both channels,
 /// the zero-padded Hann-windowed transforms, and the per-bin position, balance, level, and coherence.
 
-#include "shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
 
-#include "shared/analysis/StereoPositionCurve.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/ParameterSupport.h"
 
 #include <algorithm>
 #include <cmath>

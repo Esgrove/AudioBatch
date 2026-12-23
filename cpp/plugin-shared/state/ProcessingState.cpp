@@ -1,11 +1,11 @@
 /// Captures a plugin's sound controls and reads or writes their strict, versioned portable XML representation.
 /// Validation uses the actual parameter layout, without clamping invalid or incomplete preset data.
 
-#include "shared/state/ProcessingState.h"
+#include "plugin-shared/state/ProcessingState.h"
 
-#include "shared/ParameterSupport.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <algorithm>
 #include <array>

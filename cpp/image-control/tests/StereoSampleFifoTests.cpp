@@ -1,7 +1,7 @@
 /// Tests the analyzer SPSC ring's full/drop and wrap ordering, source epoch boundaries,
 /// and concurrent publication of stereo samples and their metadata.
 
-#include "shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
 
 #include <gtest/gtest.h>
 

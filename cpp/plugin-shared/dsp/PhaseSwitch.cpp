@@ -1,8 +1,8 @@
 /// Implements PhaseSwitch: the stages of a faded change of the phase mode or the slope and their linear fades.
 
-#include "shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/dsp/PhaseSwitch.h"
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

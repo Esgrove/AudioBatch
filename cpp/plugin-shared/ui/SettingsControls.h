@@ -6,11 +6,11 @@
 
 #pragma once
 
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/HistoryAttachments.h"
-#include "shared/ui/RadioChoice.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_data_structures/juce_data_structures.h>

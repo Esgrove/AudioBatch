@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/PartitionedConvolver.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/PartitionedConvolver.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

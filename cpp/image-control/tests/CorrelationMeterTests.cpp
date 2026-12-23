@@ -4,8 +4,8 @@
 /// Invalid measurements and timing must clear or reseed history without leaving stale display state.
 
 #include "Parameters.h"
-#include "shared/tests/DesktopTestSupport.h"
-#include "shared/ui/CorrelationMeter.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
 
 #include <gtest/gtest.h>

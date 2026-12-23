@@ -3,11 +3,11 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/tests/DesktopTestSupport.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/DisplayDisclosure.h"
-#include "shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/DisplayDisclosure.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "tests/CompactBandTestSupport.h"
 #include "ui/BandStrip.h"
 

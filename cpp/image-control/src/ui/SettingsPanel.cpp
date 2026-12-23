@@ -4,11 +4,11 @@
 
 #include "BuildInfo.h"
 #include "Parameters.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/RadioChoice.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/SettingsControls.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/Theme.h"
 #include "ui/SettingsChoices.h"
 
 #include <algorithm>

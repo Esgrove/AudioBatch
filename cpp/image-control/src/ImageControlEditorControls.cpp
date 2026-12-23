@@ -4,11 +4,11 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/SettingsControls.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <array>
 #include <vector>

@@ -6,10 +6,10 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/tests/SnapshotSupport.h"
-#include "shared/tests/ThemeTestSupport.h"
-#include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/tests/SnapshotSupport.h"
+#include "plugin-shared/tests/ThemeTestSupport.h"
+#include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
 #include <gtest/gtest.h>
 

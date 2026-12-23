@@ -6,7 +6,7 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
-#include "shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/HistorySeries.h"
 
 #include <array>
 #include <cstddef>

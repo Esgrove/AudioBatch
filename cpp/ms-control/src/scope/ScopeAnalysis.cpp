@@ -3,14 +3,14 @@
 
 #include "scope/ScopeAnalysis.h"
 
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/Particle.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeSpectralParticles.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/gl/Particle.h"
 
 #include <algorithm>
 #include <cstddef>

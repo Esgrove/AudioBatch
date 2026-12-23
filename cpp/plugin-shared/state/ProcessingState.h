@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

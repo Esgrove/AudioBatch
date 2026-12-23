@@ -7,10 +7,10 @@
 
 #pragma once
 
-#include "shared/analysis/StereoPositionCurve.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/HistorySeries.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/HistorySeries.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

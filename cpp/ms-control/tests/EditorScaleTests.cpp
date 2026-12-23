@@ -5,8 +5,8 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/state/ProcessingState.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/state/ProcessingState.h"
 #include "tests/EditorTestSupport.h"
 
 #include <gtest/gtest.h>

@@ -4,8 +4,8 @@
 /// where another program or a damaged disk may have left anything.
 /// Every input must select a theme, and the text written for that theme must select it again.
 
-#include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
 #include <cstddef>
 #include <cstdint>

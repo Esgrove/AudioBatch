@@ -3,11 +3,11 @@
 
 #include "Parameters.h"
 
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/SoundSchema.h"
+#include "plugin-shared/ui/HistorySeries.h"
 #include "scope/ScopeSettings.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/ParameterSupport.h"
-#include "shared/state/SoundSchema.h"
-#include "shared/ui/HistorySeries.h"
 
 #include <algorithm>
 #include <array>

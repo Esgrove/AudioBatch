@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

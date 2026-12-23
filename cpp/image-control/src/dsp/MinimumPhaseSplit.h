@@ -5,10 +5,10 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/dsp/LinearPhaseBank.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/QuadratureAllpass.h"
-#include "shared/dsp/SmoothedGain.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/QuadratureAllpass.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

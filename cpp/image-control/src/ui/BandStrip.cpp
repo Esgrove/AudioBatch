@@ -4,11 +4,11 @@
 #include "ui/BandStrip.h"
 
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/HistoryAttachments.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/SoloButton.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/SoloButton.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>

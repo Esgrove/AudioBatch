@@ -1,9 +1,9 @@
 /// Implements the headphone icon and the toggle behaviour of the plugins' band Solo buttons.
 
-#include "shared/ui/SoloButton.h"
+#include "plugin-shared/ui/SoloButton.h"
 
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <memory>
 

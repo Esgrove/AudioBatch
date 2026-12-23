@@ -2,7 +2,7 @@
 /// Ordinary lowpasses sample a real, even spectrum and normalize to unity DC gain.
 /// Quadrature kernels sample an imaginary, odd spectrum and retain zero DC gain without normalization.
 
-#include "shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
 
 #include <juce_dsp/juce_dsp.h>
 

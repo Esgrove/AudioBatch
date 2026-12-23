@@ -7,8 +7,8 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 
 #include <array>
 #include <vector>

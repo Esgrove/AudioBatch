@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

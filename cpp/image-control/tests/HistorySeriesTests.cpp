@@ -1,7 +1,7 @@
 /// Tests the shared HistorySeries and historyBins for other numbers of readings than ImageControl's two:
 /// per-reading extrema, gaps, expiry, and bins that stay fixed on the history clock.
 
-#include "shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/HistorySeries.h"
 
 #include <gtest/gtest.h>
 

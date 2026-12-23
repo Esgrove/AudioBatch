@@ -1,7 +1,7 @@
 /// Implements StereoPositionCurve: its coefficients from the midpoint and edge settings,
 /// and the position of a level difference and of a pair of channel magnitudes.
 
-#include "shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
 
 #include <juce_core/juce_core.h>
 

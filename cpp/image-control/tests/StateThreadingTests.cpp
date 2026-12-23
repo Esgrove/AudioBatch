@@ -4,8 +4,8 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "ProcessingState.h"
-#include "shared/analysis/StereoSampleFifo.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>

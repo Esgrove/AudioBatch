@@ -1,10 +1,10 @@
 /// Implements DisplayDisclosure: the always-visible line chevron, its hover tab, and the collapsed restore rows.
 /// Pointer focus stays quiet while keyboard traversal retains a neutral focus cue.
 
-#include "shared/ui/DisplayDisclosure.h"
+#include "plugin-shared/ui/DisplayDisclosure.h"
 
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>

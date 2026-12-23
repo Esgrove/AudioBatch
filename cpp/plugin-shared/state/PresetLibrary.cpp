@@ -2,10 +2,10 @@
 /// Writes publish a fully flushed sibling temporary file without deleting an existing preset first.
 /// UUID filenames keep renames atomic, while a fresh revision prevents stale selections after identical updates.
 
-#include "shared/state/PresetLibrary.h"
+#include "plugin-shared/state/PresetLibrary.h"
 
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 #include <system_error>
 
 #include <algorithm>

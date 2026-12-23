@@ -4,14 +4,14 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeEngine.h"
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeView.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/gl/ParticleRenderer.h"
-#include "shared/ui/MeterRange.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

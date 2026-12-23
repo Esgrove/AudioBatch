@@ -4,9 +4,9 @@
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
-#include "shared/state/EditableProcessor.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PeakMeter.h"
+#include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PeakMeter.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

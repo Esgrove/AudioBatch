@@ -3,9 +3,9 @@
 
 #pragma once
 
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/ui/gl/ParticleRenderer.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>

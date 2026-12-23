@@ -5,8 +5,8 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/tests/DesktopTestSupport.h"
-#include "shared/ui/RadioChoice.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/RadioChoice.h"
 #include "tests/EditorTestSupport.h"
 
 #include <gtest/gtest.h>

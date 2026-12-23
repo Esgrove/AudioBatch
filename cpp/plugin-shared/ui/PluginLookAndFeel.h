@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

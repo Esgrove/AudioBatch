@@ -3,8 +3,8 @@
 
 #include "ui/PositionProfile.h"
 
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/ParameterSupport.h"
 #include "ui/SpectrogramParticles.h"
 
 #include <algorithm>

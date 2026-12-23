@@ -2,11 +2,11 @@
 /// the band split and its band colours, the short-term correlation of the phase colours,
 /// the level ramp and the alert colour of both themes, non-finite samples, and a RapidCheck property of block splits.
 
+#include "plugin-shared/tests/ThemeTestSupport.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeSettings.h"
-#include "shared/tests/ThemeTestSupport.h"
-#include "shared/ui/gl/ParticleColours.h"
-#include "shared/ui/Theme.h"
 
 #include <gtest/gtest.h>
 

@@ -3,10 +3,10 @@
 
 #pragma once
 
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

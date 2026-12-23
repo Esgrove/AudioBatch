@@ -4,7 +4,7 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/dsp/StereoMoments.h"
+#include "plugin-shared/dsp/StereoMoments.h"
 
 #include <array>
 #include <atomic>

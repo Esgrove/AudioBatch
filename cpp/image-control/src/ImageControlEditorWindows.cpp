@@ -5,10 +5,10 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/SettingsControls.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "ui/SettingsPanel.h"
 
 #include <algorithm>

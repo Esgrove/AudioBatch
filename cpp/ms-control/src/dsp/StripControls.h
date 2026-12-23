@@ -7,7 +7,7 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/dsp/SmoothedGain.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <array>
 #include <cstddef>

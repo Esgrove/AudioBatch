@@ -2,7 +2,7 @@
 /// Correlation is invalid when either measured channel lacks power, and width when neither Mid nor Side has it,
 /// so one-sided stereo has width 1 and no correlation.
 
-#include "shared/dsp/StereoMoments.h"
+#include "plugin-shared/dsp/StereoMoments.h"
 
 #include <algorithm>
 #include <cmath>

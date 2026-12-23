@@ -1,8 +1,8 @@
 /// Implements the particle colours: the frequency palette, the phase colours, and the sRGB transfer curve.
 
-#include "shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
 
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/ParameterSupport.h"
 
 #include <algorithm>
 #include <array>

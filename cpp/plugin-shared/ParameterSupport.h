@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include <string_view>
 
 #include <juce_audio_processors/juce_audio_processors.h>

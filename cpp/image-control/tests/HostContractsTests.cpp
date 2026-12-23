@@ -5,8 +5,8 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

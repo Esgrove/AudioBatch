@@ -1,10 +1,10 @@
 /// Implements bounded local undo transactions using explicit touched-parameter deltas.
 /// No listeners observe automation, and host restore invalidation performs only an atomic increment.
 
-#include "shared/state/ParameterHistory.h"
+#include "plugin-shared/state/ParameterHistory.h"
 
-#include "shared/ParameterSupport.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <atomic>
 #include <cstddef>

@@ -9,8 +9,8 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/tests/PresetWorkflowTestSupport.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/tests/PresetWorkflowTestSupport.h"
 #include "tests/ProcessorTestSupport.h"
 #include "tests/TestSignals.h"
 

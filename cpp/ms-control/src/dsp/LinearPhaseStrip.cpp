@@ -6,8 +6,8 @@
 
 #include "dsp/StripControls.h"
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

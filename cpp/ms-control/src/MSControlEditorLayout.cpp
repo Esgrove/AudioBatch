@@ -4,10 +4,10 @@
 
 #include "MSControlEditor.h"
 #include "Parameters.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>

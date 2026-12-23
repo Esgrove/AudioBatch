@@ -1,9 +1,9 @@
 /// Implements FiniteParameter, its strict locale-independent text grammar and display formats,
 /// the parameter factories, and the gain and pan conversions that ImageControl and MS Control share.
 
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/ParameterSupport.h"
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include <string_view>
 
 #include <algorithm>

@@ -4,13 +4,13 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/ContextMenu.h"
+#include "plugin-shared/ui/ContextMenuSections.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "scope/ScopeChoices.h"
 #include "SettingsPanel.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/ContextMenu.h"
-#include "shared/ui/ContextMenuSections.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/SettingsControls.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

@@ -2,8 +2,8 @@
 /// the peaks, the correlation, the centre frequency, the gaps of silence, the clock, non-finite samples,
 /// and a RapidCheck property of block splits.
 
+#include "plugin-shared/ui/HistorySeries.h"
 #include "scope/ScopeHistory.h"
-#include "shared/ui/HistorySeries.h"
 
 #include <gtest/gtest.h>
 

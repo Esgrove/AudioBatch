@@ -2,7 +2,7 @@
 /// The coefficients come from the elliptic polyphase halfband design,
 /// evaluated with a quarter-rate frequency shift so the two paths differ by 90 degrees instead of 180.
 
-#include "shared/dsp/QuadratureAllpass.h"
+#include "plugin-shared/dsp/QuadratureAllpass.h"
 
 #include <algorithm>
 #include <array>

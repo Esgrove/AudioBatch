@@ -6,11 +6,11 @@
 
 #pragma once
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>

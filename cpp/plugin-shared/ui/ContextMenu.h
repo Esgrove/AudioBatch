@@ -5,9 +5,9 @@
 
 #pragma once
 
-#include "shared/state/EditableProcessor.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/SettingsControls.h"
+#include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsControls.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

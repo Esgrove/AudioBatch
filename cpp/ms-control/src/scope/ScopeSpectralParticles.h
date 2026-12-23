@@ -4,11 +4,11 @@
 
 #pragma once
 
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/MeterRange.h"
 
 #include <span>
 #include <vector>

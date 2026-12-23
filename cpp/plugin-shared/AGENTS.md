@@ -192,7 +192,7 @@ Add a new file to the matching list.
 Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`,
 which both plugins and `ImageControlRenderBenchmark` compile.
 Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
-shared headers by their path relative to this directory, such as `#include "shared/ui/ControlSlider.h"`,
+shared headers by their path relative to this directory, such as `#include "plugin-shared/ui/ControlSlider.h"`,
 and test helpers by their path relative to the plugin directory, such as `#include "tests/TestSignals.h"`.
 Never include with `../`.
 `.clang-format`, `.clang-tidy`, `.cmake-format.yaml`, `image-control/tests/.clang-tidy`,

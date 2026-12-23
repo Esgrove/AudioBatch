@@ -3,9 +3,9 @@
 
 #pragma once
 
+#include "plugin-shared/ui/gl/Particle.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ui/gl/Particle.h"
 
 #include <array>
 #include <cstddef>

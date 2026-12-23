@@ -5,10 +5,10 @@
 
 #pragma once
 
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/StereoMoments.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
 #include "scope/ScopeSettings.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/StereoMoments.h"
-#include "shared/ui/gl/ParticleColours.h"
 
 #include <array>
 #include <cstddef>

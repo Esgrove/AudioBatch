@@ -1,11 +1,11 @@
 /// Implements CorrelationMeter: live correlation readouts, bounded time-based history,
 /// and layered meter indicators.
 
-#include "shared/ui/CorrelationMeter.h"
+#include "plugin-shared/ui/CorrelationMeter.h"
 
-#include "shared/ParameterSupport.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>

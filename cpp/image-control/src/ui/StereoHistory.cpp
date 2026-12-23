@@ -5,8 +5,8 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
-#include "shared/dsp/StereoMoments.h"
-#include "shared/ui/HistorySeries.h"
+#include "plugin-shared/dsp/StereoMoments.h"
+#include "plugin-shared/ui/HistorySeries.h"
 
 #include <cmath>
 #include <cstddef>

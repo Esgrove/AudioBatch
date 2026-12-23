@@ -1,6 +1,6 @@
 /// Implements RadioChoice, the round radio option buttons, and the joined segments it lays out side by side.
 
-#include "shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/RadioChoice.h"
 
 #include <initializer_list>
 

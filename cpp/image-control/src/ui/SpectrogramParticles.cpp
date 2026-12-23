@@ -4,7 +4,7 @@
 #include "ui/SpectrogramParticles.h"
 
 #include "Parameters.h"
-#include "shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
 
 #include <algorithm>
 #include <array>

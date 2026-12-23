@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 #include <system_error>
 
 #include <juce_audio_processors/juce_audio_processors.h>

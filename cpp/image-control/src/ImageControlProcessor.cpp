@@ -8,13 +8,13 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlEditor.h"
 #include "Parameters.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/ui/MeterRange.h"
 #include "ProcessingState.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/ParameterSupport.h"
-#include "shared/state/EditableProcessor.h"
-#include "shared/ui/MeterRange.h"
 
 #include <algorithm>
 #include <array>

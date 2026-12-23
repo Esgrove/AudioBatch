@@ -3,9 +3,9 @@
 
 #include "scope/ScopeHistory.h"
 
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/dsp/StereoMoments.h"
-#include "shared/ui/HistorySeries.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/dsp/StereoMoments.h"
+#include "plugin-shared/ui/HistorySeries.h"
 
 #include <juce_core/juce_core.h>
 

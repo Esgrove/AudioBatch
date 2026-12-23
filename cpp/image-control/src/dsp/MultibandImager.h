@@ -10,10 +10,10 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/MinimumPhaseSplit.h"
 #include "Parameters.h"
-#include "shared/dsp/LinearPhaseBank.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/PhaseSwitch.h"
-#include "shared/dsp/SmoothedGain.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>

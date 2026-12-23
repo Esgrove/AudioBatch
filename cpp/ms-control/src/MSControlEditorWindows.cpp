@@ -3,9 +3,9 @@
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "SettingsPanel.h"
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/SettingsControls.h"
 
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>

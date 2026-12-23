@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/RadioChoice.h"
-#include "shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "ui/KeyboardShortcutsPanel.h"
 #include "ui/SettingsChoices.h"
 

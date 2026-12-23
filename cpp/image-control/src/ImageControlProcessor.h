@@ -7,8 +7,8 @@
 
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/state/EditableProcessor.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

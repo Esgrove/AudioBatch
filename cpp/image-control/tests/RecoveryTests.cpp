@@ -6,8 +6,8 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/QuadratureAllpass.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/QuadratureAllpass.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

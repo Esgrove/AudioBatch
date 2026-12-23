@@ -1,18 +1,18 @@
 /// Implements the settings pieces both plugins share: the gear icon, the settings callout,
 /// the label styles and build information footer of a settings panel, and the Interface and Processing sections.
 
-#include "shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/SettingsControls.h"
 
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/HistoryAttachments.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/RadioChoice.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/Theme.h"
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
 #include <algorithm>
 #include <cstddef>

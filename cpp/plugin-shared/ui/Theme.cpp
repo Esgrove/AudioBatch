@@ -1,6 +1,6 @@
 /// Implements the active theme of a loaded plugin and the names that save a theme.
 
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <juce_core/juce_core.h>
 

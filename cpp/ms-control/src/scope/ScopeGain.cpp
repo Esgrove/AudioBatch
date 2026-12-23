@@ -2,9 +2,9 @@
 
 #include "scope/ScopeGain.h"
 
+#include "plugin-shared/dsp/StereoMoments.h"
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
-#include "shared/dsp/StereoMoments.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>

@@ -6,7 +6,7 @@
 /// Spectra are stored split, with the real parts of all bins followed by the imaginary parts,
 /// so the multiply-add over the bins is lane-by-lane arithmetic suitable for compiler vectorization.
 
-#include "shared/dsp/PartitionedConvolver.h"
+#include "plugin-shared/dsp/PartitionedConvolver.h"
 
 #include <algorithm>
 #include <cmath>

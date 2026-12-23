@@ -3,7 +3,7 @@
 
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

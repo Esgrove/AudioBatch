@@ -6,8 +6,8 @@
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>

@@ -5,7 +5,7 @@
 #include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/ParameterSupport.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

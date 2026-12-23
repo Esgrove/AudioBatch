@@ -5,10 +5,10 @@
 
 #include "BuildInfo.h"
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "scope/ScopeSettingsSection.h"
-#include "shared/ParameterSupport.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/SettingsControls.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_data_structures/juce_data_structures.h>

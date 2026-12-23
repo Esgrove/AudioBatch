@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Parameters.h"
+#include "plugin-shared/ui/ContextMenu.h"
 #include "scope/ScopeChoices.h"
 #include "scope/ScopePlot.h"
-#include "shared/ui/ContextMenu.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

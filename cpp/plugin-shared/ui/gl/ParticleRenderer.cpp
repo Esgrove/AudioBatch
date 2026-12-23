@@ -3,13 +3,13 @@
 /// fade, particles, glow, and the tone-mapped composite into the plot.
 /// The particles add up in linear light, and the composite encodes the result as sRGB for the display.
 
-#include "shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/gl/ParticleRendererTargets.h"
+#include "plugin-shared/ui/Theme.h"
 #include "PluginShadersData.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/gl/ParticleRendererTargets.h"
-#include "shared/ui/Theme.h"
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 #include <type_traits>
 

@@ -4,9 +4,9 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/analysis/StereoPositionCurve.h"
-#include "shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 

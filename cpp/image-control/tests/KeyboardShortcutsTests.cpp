@@ -1,6 +1,6 @@
 /// Tests the nested shortcuts reference through native labels, stable identities, and responsive layout contracts.
 
-#include "shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "ui/KeyboardShortcutsPanel.h"
 

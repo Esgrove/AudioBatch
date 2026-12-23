@@ -5,11 +5,11 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/tests/PresetWorkflowTestSupport.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
 #include "ProcessingState.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/tests/PresetWorkflowTestSupport.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/ProcessingToolbarContent.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>

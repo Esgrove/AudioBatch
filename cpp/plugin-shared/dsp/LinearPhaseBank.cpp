@@ -4,10 +4,10 @@
 /// New crossovers are designed into a spare kernel slot off the audio thread,
 /// and the audio thread switches to that slot with a crossfade over one partition.
 
-#include "shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
 
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/PartitionedConvolver.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/PartitionedConvolver.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>

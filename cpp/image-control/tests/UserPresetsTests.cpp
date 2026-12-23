@@ -4,9 +4,9 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/tests/SystemErrorTestSupport.h"
 #include "ProcessingState.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/tests/SystemErrorTestSupport.h"
 #include "UserPresets.h"
 
 #include <gtest/gtest.h>

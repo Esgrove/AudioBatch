@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/ParameterSupport.h"
 
 #include <array>
 #include <atomic>

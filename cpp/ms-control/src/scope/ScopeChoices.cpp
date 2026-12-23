@@ -4,10 +4,10 @@
 #include "scope/ScopeChoices.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/SettingsChoices.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ui/HistorySeries.h"
-#include "shared/ui/SettingsChoices.h"
 
 #include <algorithm>
 #include <array>

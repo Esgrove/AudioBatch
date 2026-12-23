@@ -2,7 +2,7 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
+#include "plugin-shared/state/ParameterHistory.h"
 #include "tests/ProcessorTestSupport.h"
 #include "tests/TestSignals.h"
 

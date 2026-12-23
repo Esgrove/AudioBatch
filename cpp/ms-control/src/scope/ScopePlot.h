@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeHistory.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/MeterRange.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

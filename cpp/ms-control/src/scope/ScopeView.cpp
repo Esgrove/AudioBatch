@@ -3,13 +3,13 @@
 #include "scope/ScopeView.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ui/ContextMenu.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeChoices.h"
 #include "scope/ScopePlot.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ui/ContextMenu.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/Theme.h"
 
 #include <cstddef>
 #include <utility>

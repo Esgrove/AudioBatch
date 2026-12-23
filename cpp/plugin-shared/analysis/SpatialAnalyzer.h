@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
 
 #include <juce_dsp/juce_dsp.h>
 

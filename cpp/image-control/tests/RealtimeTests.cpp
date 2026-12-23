@@ -5,7 +5,7 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
 #include <fmt/base.h>
 #include <mach-o/dyld.h>
 #include <string_view>

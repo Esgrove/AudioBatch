@@ -3,10 +3,10 @@
 
 #include "scope/ScopeParticles.h"
 
+#include "plugin-shared/ui/gl/Particle.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeProjection.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ui/gl/Particle.h"
 
 #include <juce_core/juce_core.h>
 

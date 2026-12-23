@@ -8,11 +8,11 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinearPhaseBank.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/SmoothedGain.h"
-#include "shared/dsp/StereoMoments.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
+#include "plugin-shared/dsp/StereoMoments.h"
 
 #include <algorithm>
 #include <array>

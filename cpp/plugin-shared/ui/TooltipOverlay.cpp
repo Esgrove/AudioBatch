@@ -1,11 +1,11 @@
 /// Implements TooltipOverlay: finding the tooltip under the pointer, the rest delay,
 /// the time-based fade and slide, the placement inside the editor or in a desktop window, and the bubble painting.
 
-#include "shared/ui/TooltipOverlay.h"
+#include "plugin-shared/ui/TooltipOverlay.h"
 
-#include "shared/ui/DesktopOverlay.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>

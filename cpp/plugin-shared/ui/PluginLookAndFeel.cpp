@@ -1,11 +1,11 @@
 /// Implements PluginLookAndFeel: the colour scheme and control colours of the active theme, the themed colours,
 /// and the Roboto fonts embedded from the repository's shared assets.
 
-#include "shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
 
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/Theme.h"
 #include "PluginFontsData.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <memory>

@@ -1,6 +1,6 @@
 /// Implements the render targets of ParticleRenderer and the scoped restoration of JUCE's OpenGL bindings.
 
-#include "shared/ui/gl/ParticleRendererTargets.h"
+#include "plugin-shared/ui/gl/ParticleRendererTargets.h"
 
 #include <juce_opengl/juce_opengl.h>
 

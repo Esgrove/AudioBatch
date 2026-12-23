@@ -3,8 +3,8 @@
 
 #include "Parameters.h"
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/ParameterSupport.h"
 
 #include <algorithm>
 #include <array>

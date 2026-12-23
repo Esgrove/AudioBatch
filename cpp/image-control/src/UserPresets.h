@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "shared/state/PresetLibrary.h"
+#include "plugin-shared/state/PresetLibrary.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

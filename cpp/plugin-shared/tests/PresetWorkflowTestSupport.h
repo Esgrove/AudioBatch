@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "shared/state/PresetLibrary.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/ProcessingToolbarContent.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
 
 #include <gtest/gtest.h>
 

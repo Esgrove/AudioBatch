@@ -1,6 +1,6 @@
 /// Implements the topology-preserving-transform state variable filter and the Linkwitz-Riley band split built from it.
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 
 #include <algorithm>
 #include <array>

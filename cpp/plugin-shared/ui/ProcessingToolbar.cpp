@@ -1,15 +1,15 @@
 /// Implements A/B controls, inline preset naming, modified markers, and library feedback.
 /// Filesystem workflows live in ProcessingToolbarPresets.cpp and publish detached worker completions.
 
-#include "shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
 
-#include "shared/state/EditableProcessor.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/ProcessingToolbarContent.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
+#include "plugin-shared/ui/Theme.h"
 #include <initializer_list>
 
 #include <algorithm>

@@ -2,15 +2,15 @@
 /// the directions and places of Polar level and Position histogram, their radius and height over the meter range,
 /// their viewports, silence, their colours, and the spectral centre frequency of the Mid/Side history.
 
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/MeterRange.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeSpectralParticles.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/gl/ParticleColours.h"
-#include "shared/ui/MeterRange.h"
 
 #include <gtest/gtest.h>
 

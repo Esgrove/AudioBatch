@@ -2,7 +2,7 @@
 
 #include "ui/SplitDivider.h"
 
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <functional>
 #include <utility>

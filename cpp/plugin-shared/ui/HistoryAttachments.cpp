@@ -1,11 +1,11 @@
 /// Implements local-only slider, button, and choice history using JUCE's parameter delivery and range conversions.
 /// Host values update controls silently, so linked-control callbacks never interpret automation as user input.
 
-#include "shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/HistoryAttachments.h"
 
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/RadioChoice.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/RadioChoice.h"
 
 #include <algorithm>
 #include <cmath>

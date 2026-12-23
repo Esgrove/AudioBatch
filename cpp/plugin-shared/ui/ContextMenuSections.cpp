@@ -2,13 +2,13 @@
 /// Items of a control change it as its own pointer and key input does,
 /// so attachments, undo history, and linked controls follow.
 
-#include "shared/ui/ContextMenuSections.h"
+#include "plugin-shared/ui/ContextMenuSections.h"
 
-#include "shared/ui/ContextMenu.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/CorrelationMeter.h"
-#include "shared/ui/PeakMeter.h"
-#include "shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/ContextMenu.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/CorrelationMeter.h"
+#include "plugin-shared/ui/PeakMeter.h"
+#include "plugin-shared/ui/SettingsChoices.h"
 
 #include <algorithm>
 #include <optional>

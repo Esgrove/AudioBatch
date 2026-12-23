@@ -1,8 +1,8 @@
 /// Exercises restored provenance, explicit reconnection, optimistic revisions, and stale preset completion results.
 
 #include "Parameters.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
 #include "ProcessingState.h"
-#include "shared/ui/ProcessingToolbarContent.h"
 #include "tests/PresetWorkflowTestSupport.h"
 
 #include <gtest/gtest.h>

@@ -4,9 +4,9 @@
 #include "dsp/BandResponse.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoPositionCurve.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 

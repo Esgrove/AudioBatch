@@ -5,11 +5,11 @@
 
 #pragma once
 
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/SoundSchema.h"
+#include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/HistorySeries.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ParameterSupport.h"
-#include "shared/state/SoundSchema.h"
-#include "shared/ui/EditorScale.h"
-#include "shared/ui/HistorySeries.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

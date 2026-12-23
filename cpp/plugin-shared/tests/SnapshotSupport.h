@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "shared/ui/EditorScale.h"
+#include "plugin-shared/ui/EditorScale.h"
 #include <fmt/base.h>
 #include <string_view>
 

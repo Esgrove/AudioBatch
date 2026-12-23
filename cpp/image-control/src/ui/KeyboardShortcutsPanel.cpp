@@ -2,8 +2,8 @@
 
 #include "ui/KeyboardShortcutsPanel.h"
 
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>

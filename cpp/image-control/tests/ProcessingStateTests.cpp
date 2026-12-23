@@ -2,8 +2,8 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/state/EditableProcessor.h"
 #include "ProcessingState.h"
-#include "shared/state/EditableProcessor.h"
 
 #include <gtest/gtest.h>
 

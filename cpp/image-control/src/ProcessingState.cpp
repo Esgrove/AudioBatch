@@ -4,8 +4,8 @@
 #include "ProcessingState.h"
 
 #include "Parameters.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <cstddef>
 #include <memory>

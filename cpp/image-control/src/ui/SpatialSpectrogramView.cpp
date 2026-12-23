@@ -6,9 +6,9 @@
 
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoPositionCurve.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 #include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 

@@ -7,8 +7,8 @@
 /// and frames that depend on neither the pushed blocks nor non-finite samples.
 
 #include "Parameters.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/StereoPositionCurve.h"
 #include "tests/TestSignals.h"
 #include "ui/SpectrogramParticles.h"
 

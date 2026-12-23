@@ -3,10 +3,10 @@
 #include "scope/ScopeSettingsSection.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsControls.h"
 #include "scope/ScopeChoices.h"
-#include "shared/ui/RadioChoice.h"
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/SettingsControls.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>

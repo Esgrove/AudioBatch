@@ -4,9 +4,9 @@
 #include "ui/StereoHistoryLane.h"
 
 #include "Parameters.h"
-#include "shared/ui/HistorySeries.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 #include "ui/StereoHistory.h"
 
 #include <algorithm>

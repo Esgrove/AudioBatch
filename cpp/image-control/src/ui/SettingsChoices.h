@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include "shared/ui/SettingsChoices.h"
-#include "shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/SettingsControls.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 

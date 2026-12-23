@@ -2,7 +2,7 @@
 /// invalid-input handling, and frequency and phase colour palettes.
 
 #include "Parameters.h"
-#include "shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
 #include "ui/SpectrogramParticles.h"
 #include <initializer_list>
 

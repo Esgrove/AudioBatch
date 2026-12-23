@@ -1,7 +1,7 @@
 /// Implements the scale and position conversions for editor overlays in their own desktop windows,
 /// following the rules JUCE's popup menus use inside plugin editors.
 
-#include "shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
 
 namespace esgrove::plugin_shared
 {

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/ParameterSupport.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

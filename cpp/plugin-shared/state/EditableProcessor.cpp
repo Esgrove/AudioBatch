@@ -1,14 +1,14 @@
 /// Implements EditableProcessor: the parameter tree, local undo, A/B comparison, preset provenance,
 /// and the host state save and restore that ImageControl and MS Control share.
 
-#include "shared/state/EditableProcessor.h"
+#include "plugin-shared/state/EditableProcessor.h"
 
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/ParameterSupport.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 #include <initializer_list>
 
 #include <algorithm>

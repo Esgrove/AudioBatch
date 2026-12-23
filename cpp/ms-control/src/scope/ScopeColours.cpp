@@ -2,12 +2,12 @@
 
 #include "scope/ScopeColours.h"
 
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/StereoMoments.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeSettings.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/StereoMoments.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/gl/ParticleColours.h"
-#include "shared/ui/Theme.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>

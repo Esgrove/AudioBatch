@@ -8,9 +8,9 @@
 #include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/PhaseSwitch.h"
-#include "shared/ParameterSupport.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/ParameterSupport.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>

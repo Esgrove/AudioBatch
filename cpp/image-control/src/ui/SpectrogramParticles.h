@@ -8,9 +8,9 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
 
 #include <array>
 #include <cstddef>

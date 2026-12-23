@@ -7,7 +7,7 @@
 #include "dsp/BandCorrelation.h"
 
 #include "Parameters.h"
-#include "shared/dsp/StereoMoments.h"
+#include "plugin-shared/dsp/StereoMoments.h"
 
 #include <atomic>
 #include <cstddef>

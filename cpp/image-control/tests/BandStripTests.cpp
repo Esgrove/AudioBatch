@@ -3,8 +3,8 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/tests/DesktopTestSupport.h"
-#include "shared/ui/ControlSlider.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/ControlSlider.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
 #include <initializer_list>

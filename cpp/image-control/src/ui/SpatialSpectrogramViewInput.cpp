@@ -3,8 +3,8 @@
 /// the cursor and the hover state, and the tooltip that explains what a drag does.
 
 #include "Parameters.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/ui/ControlSlider.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/ControlSlider.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
 

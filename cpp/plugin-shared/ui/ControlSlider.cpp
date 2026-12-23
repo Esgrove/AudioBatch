@@ -1,9 +1,9 @@
 /// Implements ControlSlider's pointer gestures, keyboard nudges, and stable numeric-only value editor.
 
-#include "shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/ControlSlider.h"
 
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>

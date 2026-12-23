@@ -3,8 +3,8 @@
 #include "dsp/BandResponse.h"
 
 #include "Parameters.h"
-#include "shared/dsp/CrossoverDesign.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 
 #include <juce_core/juce_core.h>
 

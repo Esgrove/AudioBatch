@@ -6,12 +6,12 @@
 #pragma once
 
 #include "Parameters.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/CorrelationMeter.h"
-#include "shared/ui/DisplayDisclosure.h"
-#include "shared/ui/HistoryAttachments.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PeakMeter.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/CorrelationMeter.h"
+#include "plugin-shared/ui/DisplayDisclosure.h"
+#include "plugin-shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PeakMeter.h"
 #include "ui/BandStrip.h"
 #include "ui/StereoHistory.h"
 #include "ui/StereoHistoryLane.h"

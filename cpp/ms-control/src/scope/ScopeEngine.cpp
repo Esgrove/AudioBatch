@@ -2,9 +2,9 @@
 
 #include "scope/ScopeEngine.h"
 
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/ui/gl/ParticleRenderer.h"
 
 #include <optional>
 #include <utility>

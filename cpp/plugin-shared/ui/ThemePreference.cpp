@@ -1,9 +1,9 @@
 /// Implements ThemePreference: reading and writing the shared preference file, its text format,
 /// and telling the editors of this loaded plugin when the theme changed.
 
-#include "shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/ThemePreference.h"
 
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/Theme.h"
 #include <string_view>
 
 #include <juce_core/juce_core.h>

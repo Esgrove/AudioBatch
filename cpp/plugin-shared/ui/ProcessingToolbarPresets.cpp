@@ -1,12 +1,12 @@
 /// Implements explicit preset-library workflows, revision-checked worker commands, and lifetime-safe dialogs.
 /// Scans never mutate provenance. Reconnection binds a UUID-matched revision without recalling its sound.
 
-#include "shared/state/EditableProcessor.h"
-#include "shared/state/ParameterHistory.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/ProcessingToolbarContent.h"
+#include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
 
 #include <algorithm>
 #include <cstddef>

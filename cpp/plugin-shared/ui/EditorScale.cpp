@@ -1,7 +1,7 @@
 /// Implements the editor scale helpers: validating a saved scale,
 /// and converting lengths between the logical content and the scaled editor.
 
-#include "shared/ui/EditorScale.h"
+#include "plugin-shared/ui/EditorScale.h"
 
 #include <juce_core/juce_core.h>
 

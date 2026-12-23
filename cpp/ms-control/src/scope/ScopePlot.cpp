@@ -4,17 +4,17 @@
 #include "scope/ScopePlot.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/ParticleColours.h"
+#include "plugin-shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeColours.h"
 #include "scope/ScopeHistory.h"
 #include "scope/ScopeParticles.h"
 #include "scope/ScopeSettings.h"
-#include "shared/ParameterSupport.h"
-#include "shared/ui/gl/ParticleColours.h"
-#include "shared/ui/HistorySeries.h"
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
 
 #include <algorithm>
 #include <array>

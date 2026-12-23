@@ -3,8 +3,8 @@
 /// Reports raw CPU submission and asynchronous GPU elapsed samples separately from completed-frame throughput.
 
 #include "Parameters.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <string_view>

@@ -7,10 +7,10 @@
 
 #pragma once
 
-#include "shared/ui/ContextMenu.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/CorrelationMeter.h"
-#include "shared/ui/PeakMeter.h"
+#include "plugin-shared/ui/ContextMenu.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/CorrelationMeter.h"
+#include "plugin-shared/ui/PeakMeter.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

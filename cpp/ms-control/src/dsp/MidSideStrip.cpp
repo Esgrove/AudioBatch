@@ -5,8 +5,8 @@
 #include "dsp/MidSideStrip.h"
 
 #include "dsp/StripControls.h"
-#include "shared/dsp/LinkwitzRileySplitter.h"
-#include "shared/dsp/QuadratureAllpass.h"
+#include "plugin-shared/dsp/LinkwitzRileySplitter.h"
+#include "plugin-shared/dsp/QuadratureAllpass.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

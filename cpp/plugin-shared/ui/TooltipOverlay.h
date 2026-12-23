@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "shared/ui/DesktopOverlay.h"
+#include "plugin-shared/ui/DesktopOverlay.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 

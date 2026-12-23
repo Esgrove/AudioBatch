@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/RadioChoice.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

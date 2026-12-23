@@ -1,6 +1,6 @@
 /// Implements the validation of the peak meter range and its place in the editor state.
 
-#include "shared/ui/MeterRange.h"
+#include "plugin-shared/ui/MeterRange.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 

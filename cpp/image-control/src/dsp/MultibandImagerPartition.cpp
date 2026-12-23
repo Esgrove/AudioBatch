@@ -6,8 +6,8 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
-#include "shared/dsp/LinearPhaseBank.h"
-#include "shared/dsp/SmoothedGain.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <algorithm>
 #include <array>

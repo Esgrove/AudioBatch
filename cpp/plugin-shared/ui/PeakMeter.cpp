@@ -1,10 +1,10 @@
 /// Implements the peak meter ballistics, its accessible value, and the peak meter scale.
 
-#include "shared/ui/PeakMeter.h"
+#include "plugin-shared/ui/PeakMeter.h"
 
-#include "shared/ui/MeterRange.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/Theme.h"
+#include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 

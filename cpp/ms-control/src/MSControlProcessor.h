@@ -7,10 +7,10 @@
 #include "dsp/LinearPhaseStrip.h"
 #include "dsp/MidSideStrip.h"
 #include "Parameters.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/dsp/PhaseSwitch.h"
-#include "shared/dsp/StereoMoments.h"
-#include "shared/state/EditableProcessor.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/dsp/StereoMoments.h"
+#include "plugin-shared/state/EditableProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 

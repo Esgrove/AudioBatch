@@ -3,9 +3,9 @@
 
 #include "ui/SpectrogramWorker.h"
 
-#include "shared/analysis/SpatialAnalyzer.h"
-#include "shared/analysis/StereoSampleFifo.h"
-#include "shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/analysis/SpatialAnalyzer.h"
+#include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 

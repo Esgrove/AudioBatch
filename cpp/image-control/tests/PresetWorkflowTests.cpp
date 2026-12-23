@@ -1,12 +1,12 @@
 /// Exercises production preset menu, inline naming, and confirmation workflows with isolated filesystem storage.
 
 #include "Parameters.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ProcessingToolbarContent.h"
+#include "plugin-shared/ui/Theme.h"
 #include "ProcessingState.h"
-#include "shared/tests/DesktopTestSupport.h"
-#include "shared/ui/PluginLookAndFeel.h"
-#include "shared/ui/ProcessingToolbar.h"
-#include "shared/ui/ProcessingToolbarContent.h"
-#include "shared/ui/Theme.h"
 #include "tests/PresetWorkflowTestSupport.h"
 
 #include <gtest/gtest.h>

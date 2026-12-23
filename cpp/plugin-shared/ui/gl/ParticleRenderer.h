@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "shared/ParameterSupport.h"
-#include "shared/ui/gl/Particle.h"
-#include "shared/ui/gl/ParticleRendererTargets.h"
-#include "shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/Particle.h"
+#include "plugin-shared/ui/gl/ParticleRendererTargets.h"
+#include "plugin-shared/ui/PluginLookAndFeel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>

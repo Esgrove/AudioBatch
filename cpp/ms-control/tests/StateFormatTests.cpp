@@ -6,9 +6,9 @@
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
-#include "shared/state/PresetLibrary.h"
-#include "shared/state/ProcessingState.h"
-#include "shared/state/SoundSchema.h"
+#include "plugin-shared/state/PresetLibrary.h"
+#include "plugin-shared/state/ProcessingState.h"
+#include "plugin-shared/state/SoundSchema.h"
 
 #include <gtest/gtest.h>
 

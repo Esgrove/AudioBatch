@@ -4,8 +4,8 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
-#include "shared/ui/ControlSlider.h"
-#include "shared/ui/ProcessingToolbar.h"
+#include "plugin-shared/ui/ControlSlider.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "ui/BandStrip.h"
 
