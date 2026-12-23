@@ -696,7 +696,7 @@ mod tests {
         let before = [MIN_FREQUENCY, 500.0, 5000.0];
         let result = input.update(
             &arrow(false, Modifiers::default()),
-            cursor(0.0),
+            cursor(frequency_x(MIN_FREQUENCY, bounds(), FrequencyScale::Logarithmic)),
             bounds(),
             before,
             FrequencyScale::Logarithmic,

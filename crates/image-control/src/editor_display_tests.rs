@@ -750,9 +750,9 @@ fn the_editor_scale_is_a_project_setting_outside_the_sound() {
 #[test]
 fn the_position_profile_is_a_saved_editor_choice() {
     let (mut state, binding) = editor();
-    assert!(!state.plot_layout().profile);
+    assert!(!state.position_profile_shown);
     let _ = state.update(Message::PositionProfile);
-    assert!(state.plot_layout().profile);
+    assert!(state.position_profile_shown);
     assert!(state.parameters.layout.preferences().position_profile_shown);
     assert_eq!(binding.dirty_notifications.get(), 1);
     assert!(!state.parameters.with_editing(|editing, _| editing.can_undo()));
@@ -760,5 +760,5 @@ fn the_position_profile_is_a_saved_editor_choice() {
     assert!(state.parameters.layout.publish_preferences(preferences));
     assert!(state.parameters.restore(crate::params::Snapshot::default()));
     let _ = state.update(Message::Refresh);
-    assert!(!state.plot_layout().profile);
+    assert!(!state.position_profile_shown);
 }

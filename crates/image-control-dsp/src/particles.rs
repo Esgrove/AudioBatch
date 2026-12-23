@@ -6,6 +6,13 @@ use plugin_shared_dsp::{ANALYSIS_TIER_COUNT, SpectralFrameInfo, SpectralPoint};
 pub const MAXIMUM_PARTICLES: usize = 65_536;
 /// Maximum copied observations per tier and deadline, including externally supplied frames.
 pub const MAXIMUM_FRAME_POINTS: usize = 65_536;
+/// Lowest frequency of the horizontal axis, in Hz.
+/// It lies below the lowest analyzed frequency, which leaves room for the position profile at the left of the plot.
+pub const AXIS_MIN_FREQUENCY: f64 = 10.0;
+/// Lowest analyzed frequency, in Hz, where the frequency colors start.
+const MIN_FREQUENCY: f64 = 20.0;
+/// Highest analyzed frequency, in Hz, where the axis and the frequency colors end.
+const MAX_FREQUENCY: f64 = 20_000.0;
 /// Lowest auto-scale reference in tilted dB, so silence and noise floors are not scaled up to full brightness.
 const MIN_REFERENCE_DB: f32 = -80.0;
 /// Quietest point power that is displayed at all, -90 dBFS before the tilt.
@@ -366,11 +373,13 @@ impl ParticleBuilder {
                 let frequency = f64::from(point.reassigned_frequency());
                 let half_spacing = f64::from(point.spacing()) * 0.5;
                 let spacing = frequency_to_share(frequency + half_spacing, self.settings.frequency_scale)
-                    - frequency_to_share((frequency - half_spacing).max(20.0), self.settings.frequency_scale);
+                    - frequency_to_share(
+                        (frequency - half_spacing).max(MIN_FREQUENCY),
+                        self.settings.frequency_scale,
+                    );
                 let color = match self.settings.color_mode {
                     ColorMode::Frequency => {
-                        let share = frequency_to_share(f64::from(point.frequency()), FrequencyScale::Logarithmic)
-                            .clamp(0.0, 1.0);
+                        let share = frequency_color_share(f64::from(point.frequency()));
                         self.frequency_colors
                             .get((share * (PALETTE_STEPS - 1) as f64) as usize)
                             .copied()
@@ -408,7 +417,7 @@ impl ParticleBuilder {
 }
 
 impl FrequencyScale {
-    /// Projects a finite positive frequency onto the 20 Hz through 20 kHz axis without clamping.
+    /// Projects a finite positive frequency onto the 10 Hz through 20 kHz axis without clamping.
     /// This pure helper is shared by worker particles, editor overlays, and input geometry.
     #[must_use]
     pub fn normalized(self, frequency: f64) -> f64 {
@@ -426,23 +435,33 @@ impl FrequencyScale {
 #[must_use]
 pub fn frequency_to_share(frequency: f64, scale: FrequencyScale) -> f64 {
     match scale {
-        FrequencyScale::Logarithmic => (frequency / 20.0).log(1000.0),
+        FrequencyScale::Logarithmic => (frequency / AXIS_MIN_FREQUENCY).log(MAX_FREQUENCY / AXIS_MIN_FREQUENCY),
         FrequencyScale::Mel => {
-            let low = (1.0_f64 + 20.0 / 700.0).log10();
-            let high = (1.0_f64 + 20_000.0 / 700.0).log10();
+            let low = (1.0 + AXIS_MIN_FREQUENCY / 700.0).log10();
+            let high = (1.0 + MAX_FREQUENCY / 700.0).log10();
             ((1.0 + frequency / 700.0).log10() - low) / (high - low)
         }
     }
+}
+
+/// Returns the place of a frequency in the frequency colors, from zero at 20 Hz and below to one at 20 kHz.
+///
+/// The colors have a logarithmic scale of their own, so they do not depend on the axis.
+#[must_use]
+pub fn frequency_color_share(frequency: f64) -> f64 {
+    (frequency / MIN_FREQUENCY)
+        .log(MAX_FREQUENCY / MIN_FREQUENCY)
+        .clamp(0.0, 1.0)
 }
 
 /// Inverts the selected axis projection for tick placement and independent round-trip tests.
 #[must_use]
 pub fn share_to_frequency(share: f64, scale: FrequencyScale) -> f64 {
     match scale {
-        FrequencyScale::Logarithmic => 20.0 * 1000.0_f64.powf(share),
+        FrequencyScale::Logarithmic => AXIS_MIN_FREQUENCY * (MAX_FREQUENCY / AXIS_MIN_FREQUENCY).powf(share),
         FrequencyScale::Mel => {
-            let low = (1.0_f64 + 20.0 / 700.0).log10();
-            let high = (1.0_f64 + 20_000.0 / 700.0).log10();
+            let low = (1.0 + AXIS_MIN_FREQUENCY / 700.0).log10();
+            let high = (1.0 + MAX_FREQUENCY / 700.0).log10();
             700.0 * (10.0_f64.powf(share.mul_add(high - low, low)) - 1.0)
         }
     }

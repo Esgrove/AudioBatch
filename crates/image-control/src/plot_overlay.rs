@@ -28,7 +28,7 @@ use input::Interaction;
 #[path = "plot_widget_tests.rs"]
 mod widget_tests;
 
-/// Bounds shared by the logarithmic axis, hit testing, and DSP crossover controls.
+/// Bounds shared by the grid, hit testing, and DSP crossover controls. The axis itself starts an octave lower.
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const GRAB_DISTANCE: f32 = 6.0;
@@ -509,6 +509,15 @@ pub(super) fn target_at(
     input::HoverTarget::at(position, plot, crossovers, frequency_scale(mel_scale))
 }
 
+/// Returns the frequency axis for the display preference.
+pub(super) const fn frequency_scale(mel_scale: bool) -> FrequencyScale {
+    if mel_scale {
+        FrequencyScale::Mel
+    } else {
+        FrequencyScale::Logarithmic
+    }
+}
+
 /// Uses the reference tick density for each horizontal projection.
 const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
     match scale {
@@ -547,15 +556,6 @@ fn hit_test(cursor: mouse::Cursor, bounds: Rectangle, crossovers: [f64; 3], scal
         }
     }
     nearest
-}
-
-/// Returns the frequency axis for the display preference.
-const fn frequency_scale(mel_scale: bool) -> FrequencyScale {
-    if mel_scale {
-        FrequencyScale::Mel
-    } else {
-        FrequencyScale::Logarithmic
-    }
 }
 
 /// Shares annotation shaping and alignment between measured geometry and the production GPU text call.
@@ -632,7 +632,8 @@ fn width_label_bounds(left: f32, right: f32, name: Rectangle, plot: Rectangle, s
     )
 }
 
-/// Keeps both endpoints readable before admitting non-overlapping interior ticks on compressed axes.
+/// Keeps the lowest and highest analyzed frequencies readable
+/// before admitting non-overlapping interior ticks on compressed axes.
 fn frequency_labels(plot: Rectangle, outer: Rectangle, scale: FrequencyScale) -> Vec<(String, Rectangle)> {
     let mut labels = Vec::new();
     let mut occupied = Vec::new();

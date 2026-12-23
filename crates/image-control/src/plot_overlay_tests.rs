@@ -3,10 +3,7 @@
 use super::*;
 
 /// Layout of a plot that reaches close to the panel edges.
-const MAXIMIZED: PlotLayout = PlotLayout {
-    maximized: true,
-    profile: false,
-};
+const MAXIMIZED: PlotLayout = PlotLayout { maximized: true };
 
 /// Loads production font bytes into the renderer's shared shaper without a GPU or desktop window.
 pub(super) fn load_annotation_font() {
@@ -237,6 +234,23 @@ fn maximized_plot_uses_shader_padding_and_keeps_axes_inside() {
     }
     assert_eq!(grid_frequencies(FrequencyScale::Logarithmic), LOG_GRID_FREQUENCIES);
     assert_eq!(grid_frequencies(FrequencyScale::Mel), MEL_GRID_FREQUENCIES);
+}
+
+/// The axis starts an octave below the lowest crossover, which a pointer at the left edge still gives.
+#[test]
+fn the_axis_leaves_room_below_the_lowest_crossover() {
+    let bounds = Rectangle::new(Point::new(28.0, 10.0), Size::new(900.0, 300.0));
+    for (scale, room) in [
+        (FrequencyScale::Logarithmic, 900.0 / 2000.0_f32.log2()),
+        (FrequencyScale::Mel, 3.732),
+    ] {
+        let lowest = frequency_x(MIN_FREQUENCY, bounds, scale) - bounds.x;
+        assert!((lowest - room).abs() < 0.01, "{lowest}");
+        assert!((x_frequency(bounds.x, bounds, scale) - MIN_FREQUENCY).abs() < 1.0e-9);
+        let left = Point::new(bounds.x + 1.0, bounds.center_y());
+        let target = input::HoverTarget::at(left, bounds, [200.0, 500.0, 5000.0], scale);
+        assert_eq!((target.marker, target.band), (None, Some(0)));
+    }
 }
 
 #[test]

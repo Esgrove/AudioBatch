@@ -287,15 +287,26 @@ impl EditorState {
             },
             spectrogram::Spectrogram::view::<Message>,
         );
+        let mel_scale = self.shared.display_preferences().mel_scale;
+        // An empty layer in the place of the hidden profile keeps the gestures of the guides above it.
+        let profile = match &self.spectrogram {
+            Ok(spectrogram) if self.position_profile_shown => {
+                position_profile(self.plot_layout(), plot_overlay::frequency_scale(mel_scale), || {
+                    spectrogram.position_profile().shares()
+                })
+            }
+            _ => Space::new().into(),
+        };
         let mut plot = stack![
             container(plot_content)
                 .padding(self.plot_layout().padding())
                 .width(Length::Fill)
                 .height(Length::Fill),
+            profile,
             plot_overlay::PlotOverlay::new(self.crossovers(), plot_message)
                 .layout(self.plot_layout())
                 .band_responses(self.shared.sample_rate(), self.shared.phase())
-                .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
+                .display(mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
                 .enabled(!self.sound.modal_shown() && self.menu.is_none())
                 .position_curve(
@@ -303,13 +314,6 @@ impl EditorState {
                     f64::from(self.shared.display_preferences().pan_edge_db)
                 ),
         ];
-        if self.position_profile_shown
-            && let Ok(spectrogram) = &self.spectrogram
-        {
-            plot = plot.push(position_profile(self.plot_layout(), || {
-                spectrogram.position_profile().shares()
-            }));
-        }
         if let Ok(spectrogram) = &self.spectrogram
             && let Some(status) = analysis_status_text(spectrogram.status())
         {

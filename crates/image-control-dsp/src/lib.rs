@@ -32,7 +32,8 @@ pub use monitoring::{
 pub use multiband::MultibandImager;
 pub use particles::SpatialParticle;
 pub use particles::{
-    ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, contrast_curve, frequency_to_share, share_to_frequency,
+    AXIS_MIN_FREQUENCY, ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, contrast_curve,
+    frequency_color_share, frequency_to_share, share_to_frequency,
 };
 pub use plugin_shared_dsp::{
     ANALYSIS_TIER_COUNT, AnalysisError, CrossoverError, CrossoverSlope, DenormalGuard, PhaseMode, PhaseSelection,

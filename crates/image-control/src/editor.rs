@@ -602,7 +602,6 @@ impl EditorState {
     const fn plot_layout(&self) -> plot_layout::PlotLayout {
         plot_layout::PlotLayout {
             maximized: self.maximize_spectrogram,
-            profile: self.position_profile_shown,
         }
     }
 

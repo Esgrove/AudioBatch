@@ -2,7 +2,7 @@
 
 use image_control_dsp::{
     ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint,
-    frequency_to_share, share_to_frequency,
+    frequency_color_share, frequency_to_share, share_to_frequency,
 };
 
 /// Constructs independent observations without deriving expectations from analyzer output.
@@ -52,12 +52,12 @@ fn settings_and_observations_reject_invalid_inputs_before_projection() {
 #[test]
 fn logarithmic_and_htk_mel_projection_match_independent_equations() {
     for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
-        for frequency in [20.0_f64, 80.0, 1000.0, 4000.0, 20_000.0] {
+        for frequency in [10.0_f64, 20.0, 80.0, 1000.0, 4000.0, 20_000.0] {
             let expected = match scale {
-                FrequencyScale::Logarithmic => (frequency.log10() - 20.0_f64.log10()) / 3.0,
+                FrequencyScale::Logarithmic => (frequency.log10() - 1.0) / 2000.0_f64.log10(),
                 FrequencyScale::Mel => {
                     let mel = |value: f64| 2595.0 * (1.0 + value / 700.0).log10();
-                    (mel(frequency) - mel(20.0)) / (mel(20_000.0) - mel(20.0))
+                    (mel(frequency) - mel(10.0)) / (mel(20_000.0) - mel(10.0))
                 }
             };
             assert!((frequency_to_share(frequency, scale) - expected).abs() < 1.0e-14);
@@ -82,6 +82,17 @@ fn logarithmic_and_htk_mel_projection_match_independent_equations() {
             - frequency_to_share(23.4375_f64.mul_add(-0.5, 1100.0), scale))
             * 0.35;
         assert!((f64::from(particle.spread()) - expected_spread).abs() < 1.0e-8);
+    }
+}
+
+/// The colors span the analyzed frequencies from 20 Hz to 20 kHz, whatever the axis shows below them.
+#[test]
+fn frequency_colors_start_at_the_lowest_analyzed_frequency() {
+    for (frequency, share) in [(10.0, 0.0), (20.0, 0.0), (200.0, 1.0 / 3.0), (20_000.0, 1.0)] {
+        assert!(
+            (frequency_color_share(frequency) - share).abs() < 1.0e-14,
+            "{frequency}"
+        );
     }
 }
 

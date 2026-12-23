@@ -540,16 +540,13 @@ fn real_widget_draws_solo_veil_width_and_response_without_pixel_assertions() {
     );
 }
 
-/// The profile draws its background always, and builds its curve only when the shape or the size changes.
+/// The profile builds its curve only when the shape or the size changes.
 #[test]
 fn the_position_profile_rebuilds_its_curve_only_for_another_shape() {
     let shares: std::rc::Rc<std::cell::Cell<Shares>> = std::rc::Rc::new(std::cell::Cell::new([0.0; 128]));
     let source = std::rc::Rc::clone(&shares);
-    let layout = PlotLayout {
-        maximized: false,
-        profile: true,
-    };
-    let mut driver = Driver::new(position_profile(layout, move || source.get()), Size::new(932.0, 340.0));
+    let profile = position_profile(PlotLayout::default(), FrequencyScale::Logarithmic, move || source.get());
+    let mut driver = Driver::new(profile, Size::new(932.0, 340.0));
     let mut renderer = EventRenderer::default();
     let mut frame = |driver: &mut Driver| {
         driver.dispatch(
@@ -575,15 +572,15 @@ fn the_position_profile_rebuilds_its_curve_only_for_another_shape() {
             renderer.frame_builds.get(),
         )
     };
-    assert_eq!(frame(&mut driver), (1, 0, 0), "an empty profile has no curve");
+    assert_eq!(frame(&mut driver), (0, 0, 0), "an empty profile has no curve");
     let mut levels = [0.0; 128];
     levels[64] = 1.0;
     shares.set(levels);
-    assert_eq!(frame(&mut driver), (1, 1, 1));
-    assert_eq!(frame(&mut driver), (1, 1, 1), "the same shape keeps its curve");
+    assert_eq!(frame(&mut driver), (0, 1, 1));
+    assert_eq!(frame(&mut driver), (0, 1, 1), "the same shape keeps its curve");
     levels[0] = 0.5;
     shares.set(levels);
-    assert_eq!(frame(&mut driver), (1, 1, 2));
+    assert_eq!(frame(&mut driver), (0, 1, 2));
     shares.set([0.0; 128]);
-    assert_eq!(frame(&mut driver), (1, 0, 2));
+    assert_eq!(frame(&mut driver), (0, 0, 2));
 }
