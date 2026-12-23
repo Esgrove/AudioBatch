@@ -330,6 +330,27 @@ fn host_automation_during_a_preset_save_selects_the_saved_preset_as_modified() {
 }
 
 #[test]
+fn failed_operation_reports_its_own_error_after_a_slot_change() {
+    let (mut state, _binding) = editor();
+    complete(&mut state, Err("The disk is full".into()));
+    let _ = state.update(Message::Compare(1));
+    let _ = state.update(Message::Refresh);
+    assert_eq!(state.presets.error.as_deref(), Some("The disk is full"));
+}
+
+#[test]
+fn listing_is_accepted_after_a_slot_change() {
+    let directory = tempfile::tempdir().expect("isolated library");
+    let preset = preset_with_gain(&directory, 0.25);
+    let (mut state, _binding) = editor();
+    complete(&mut state, Ok(Outcome::Listed(vec![preset])));
+    let _ = state.update(Message::Compare(1));
+    let _ = state.update(Message::Refresh);
+    assert_eq!(state.presets.error, None);
+    assert_eq!(state.presets.entries.len(), 1);
+}
+
+#[test]
 fn local_edits_during_a_preset_load_reject_it_even_when_they_cancel_out() {
     let (mut state, _binding) = editor();
     let original = state.parameters.snapshot().gain;

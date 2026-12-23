@@ -198,6 +198,7 @@ impl EditorState {
     }
 
     /// Applies file completions only to their captured restore generation and slot.
+    /// Failures and listings do not depend on the project, so they are shown even after it changed.
     /// A load also needs a sound without local edits since it began, while host automation never rejects it.
     /// A saved preset becomes the baseline of its slot, so any later change shows it as modified.
     pub(super) fn poll_presets(&mut self) {
@@ -210,18 +211,18 @@ impl EditorState {
         let comparison = self
             .parameters
             .with_editing(|editing, snapshot| editing.comparison(snapshot));
-        if completion.generation != self.parameters.restore_generation()
+        let stale = completion.generation != self.parameters.restore_generation()
             || completion.epoch != self.presets.epoch
-            || completion.slot != comparison.active
-        {
-            self.presets.error = Some("The project or comparison changed while the preset operation completed".into());
-            return;
-        }
+            || completion.slot != comparison.active;
         match completion.result {
             Err(error) => self.presets.error = Some(error),
             Ok(presets::Outcome::Listed(entries)) => {
                 self.presets.entries = entries;
                 self.presets.error = None;
+            }
+            Ok(_) if stale => {
+                self.presets.error =
+                    Some("The project or comparison changed while the preset operation completed".into());
             }
             Ok(presets::Outcome::Loaded(preset)) => {
                 let revision = self.parameters.with_editing(|editing, _| editing.local_revision());
