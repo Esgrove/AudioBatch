@@ -14,9 +14,9 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [OPTIONS]
 
 Build the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
-On Windows, Visual Studio is used by default. Pass --ninja to use Ninja instead.
+On Windows, Ninja with MSVC is used by default. Pass --visual-studio to use the Visual Studio generator instead.
 Release builds go into cmake-build-release/, Debug into cmake-build-debug/,
-and other build types into cmake-build-<type>/. The Windows Ninja workspace uses cmake-build-ninja-<type>/.
+and other build types into cmake-build-<type>/. The Visual Studio workspace uses cmake-build-vs-<type>/.
 Use install.sh to install the bundles into the plugin folders.
 
 OPTIONS: All options are optional
@@ -27,7 +27,10 @@ OPTIONS: All options are optional
         Only print the paths of the VST3 bundles without building, one per line, ImageControl first.
 
     -n | --ninja
-        Use Ninja as the build system (Windows only, macOS uses Ninja by default).
+        Use Ninja as the build system, which is the default on both platforms.
+
+    -s | --visual-studio
+        Use Visual Studio as the build system (Windows only, default is Ninja).
 
     -r | --reuse
         Skip CMake generation and reuse the existing build directory.
@@ -65,7 +68,7 @@ OPTIONS: All options are optional
 parse_arguments() {
     BUILD_AUV3=false
     PRINT_ONLY=false
-    USE_NINJA=false
+    USE_NINJA=true
     REUSE_BUILD_DIR=false
     CLEAN_BUILD_DIR=false
     RUN_TESTS=false
@@ -82,9 +85,13 @@ parse_arguments() {
                 PRINT_ONLY=true
                 ;;
             -n | --ninja)
-                if [ "$BASH_PLATFORM" = "windows" ]; then
-                    USE_NINJA=true
+                USE_NINJA=true
+                ;;
+            -s | --visual-studio)
+                if [ "$BASH_PLATFORM" != "windows" ]; then
+                    print_error_and_exit "--visual-studio is only supported on Windows."
                 fi
+                USE_NINJA=false
                 ;;
             -r | --reuse)
                 REUSE_BUILD_DIR=true

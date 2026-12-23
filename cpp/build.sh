@@ -9,7 +9,7 @@ USAGE="Usage: $0 [OPTIONS]
 
 Build AudioBatch.
 On macOS, Ninja is used by default. Pass --xcode to use the Xcode generator instead.
-On Windows, Visual Studio is used by default. Pass --ninja to use Ninja instead.
+On Windows, Ninja with MSVC is used by default. Pass --visual-studio to use the Visual Studio generator instead.
 Pass --clang to use Ninja with LLVM clang-cl and LLD on Windows.
 
 OPTIONS: All options are optional
@@ -17,7 +17,10 @@ OPTIONS: All options are optional
         Display these instructions.
 
     -n | --ninja
-        Use Ninja as the build system (Windows only, macOS uses Ninja by default).
+        Use Ninja as the build system, which is the default on both platforms.
+
+    -s | --visual-studio
+        Use Visual Studio as the build system (Windows only, default is Ninja).
 
     -x | --xcode
         Use Xcode as the build system (macOS only, default is Ninja).
@@ -33,7 +36,7 @@ OPTIONS: All options are optional
         Skip CMake generation and reuse the existing build directory.
 
     -c | --clean
-        Delete the selected CMake build directory and its compilation cache before configuring.
+        Delete the selected CMake build directory before configuring. The shared compilation cache is kept.
         Cannot be used with --reuse.
 
     -b | --build-type <type>
@@ -59,6 +62,7 @@ parse_arguments() {
     USE_NINJA=false
     USE_CLANG=false
     USE_XCODE=false
+    USE_VISUAL_STUDIO=false
     OPEN_PROJECT=false
     REUSE_BUILD_DIR=false
     CLEAN_BUILD_DIR=false
@@ -78,6 +82,9 @@ parse_arguments() {
                     USE_CLANG=true
                     USE_NINJA=true
                 fi
+                ;;
+            -s | --visual-studio)
+                USE_VISUAL_STUDIO=true
                 ;;
             -x | --xcode)
                 USE_XCODE=true
@@ -133,17 +140,25 @@ parse_arguments() {
     if [ "$USE_XCODE" = true ] && [ "$USE_NINJA" = true ]; then
         print_error_and_exit "--xcode and --ninja cannot be used together."
     fi
+    if [ "$USE_VISUAL_STUDIO" = true ] && [ "$BASH_PLATFORM" != "windows" ]; then
+        print_error_and_exit "--visual-studio is only supported on Windows."
+    fi
+    if [ "$USE_VISUAL_STUDIO" = true ] && [ "$USE_NINJA" = true ]; then
+        print_error_and_exit "--visual-studio cannot be used with --ninja or --clang."
+    fi
     if [ "$OPEN_PROJECT" = true ]; then
         if [ "$USE_NINJA" = true ]; then
             print_error_and_exit "--open requires an IDE project and cannot be used with --ninja."
         fi
         if [ "$BASH_PLATFORM" = "mac" ]; then
             USE_XCODE=true
+        else
+            USE_VISUAL_STUDIO=true
         fi
     fi
 
-    # On Mac, use Ninja by default unless --xcode was specified
-    if [ "$BASH_PLATFORM" = "mac" ] && [ "$USE_XCODE" != true ]; then
+    # Use Ninja unless an IDE project was selected.
+    if [ "$USE_XCODE" != true ] && [ "$USE_VISUAL_STUDIO" != true ]; then
         USE_NINJA=true
     fi
 
@@ -172,18 +187,14 @@ parse_arguments() {
     elif [ "$BASH_PLATFORM" = "windows" ]; then
         if [ "$USE_CLANG" = true ]; then
             CMAKE_BUILD_DIR="$REPO/cmake-build-windows-clang-${BUILD_TYPE_LOWER}"
-        elif [ "$USE_NINJA" = true ]; then
-            CMAKE_BUILD_DIR="$REPO/cmake-build-windows-ninja-${BUILD_TYPE_LOWER}"
+        elif [ "$USE_VISUAL_STUDIO" = true ]; then
+            CMAKE_BUILD_DIR="$REPO/cmake-build-windows-vs-${BUILD_TYPE_LOWER}"
         else
             CMAKE_BUILD_DIR="$REPO/cmake-build-windows-${BUILD_TYPE_LOWER}"
         fi
     else
         CMAKE_BUILD_DIR="$REPO/cmake-build-${BASH_PLATFORM}-${BUILD_TYPE_LOWER}"
     fi
-
-    # Keep the compilation cache next to the build directory it belongs to,
-    # so cleaning a build directory also drops its cache.
-    export CCACHE_DIR="$CMAKE_BUILD_DIR/ccache"
 }
 
 # Resets the ccache statistics so the following build reports only its own cache use.

@@ -61,18 +61,18 @@
       }
     },
     {
-      "name": "windows-debug",
-      "displayName": "Windows Debug",
-      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-debug.",
+      "name": "windows-vs-debug",
+      "displayName": "Windows Visual Studio Debug",
+      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-vs-debug.",
       "inherits": "windows-vs2026-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-debug"
+      "binaryDir": "${sourceDir}/cmake-build-windows-vs-debug"
     },
     {
-      "name": "windows-release",
-      "displayName": "Windows Release",
-      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-release.",
+      "name": "windows-vs-release",
+      "displayName": "Windows Visual Studio Release",
+      "description": "Use Visual Studio 18 2026 with x64 output in cmake-build-windows-vs-release.",
       "inherits": "windows-vs2026-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-release"
+      "binaryDir": "${sourceDir}/cmake-build-windows-vs-release"
     },
     {
       "name": "windows-asan",
@@ -85,21 +85,21 @@
       }
     },
     {
-      "name": "windows-ninja-debug",
-      "displayName": "Windows Ninja Debug",
-      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-ninja-debug for compile_commands.json support.",
+      "name": "windows-debug",
+      "displayName": "Windows Debug",
+      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-debug.",
       "inherits": "windows-ninja-msvc-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-ninja-debug",
+      "binaryDir": "${sourceDir}/cmake-build-windows-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "windows-ninja-release",
-      "displayName": "Windows Ninja Release",
-      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-ninja-release for compile_commands.json support.",
+      "name": "windows-release",
+      "displayName": "Windows Release",
+      "description": "Use Ninja with the MSVC toolchain in cmake-build-windows-release.",
       "inherits": "windows-ninja-msvc-base",
-      "binaryDir": "${sourceDir}/cmake-build-windows-ninja-release",
+      "binaryDir": "${sourceDir}/cmake-build-windows-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -222,13 +222,13 @@
   ],
   "buildPresets": [
     {
-      "name": "windows-debug",
-      "configurePreset": "windows-debug",
+      "name": "windows-vs-debug",
+      "configurePreset": "windows-vs-debug",
       "configuration": "Debug"
     },
     {
-      "name": "windows-release",
-      "configurePreset": "windows-release",
+      "name": "windows-vs-release",
+      "configurePreset": "windows-vs-release",
       "configuration": "Release"
     },
     {
@@ -237,12 +237,12 @@
       "configuration": "RelWithDebInfo"
     },
     {
-      "name": "windows-ninja-debug",
-      "configurePreset": "windows-ninja-debug"
+      "name": "windows-debug",
+      "configurePreset": "windows-debug"
     },
     {
-      "name": "windows-ninja-release",
-      "configurePreset": "windows-ninja-release"
+      "name": "windows-release",
+      "configurePreset": "windows-release"
     },
     {
       "name": "windows-clang-debug",

@@ -89,22 +89,23 @@ plugin_au_bundle() {
 }
 
 # Prints the CMake build directory for a build type.
-# The first argument is the build type, and the second is "true" for the Windows Ninja workspace,
-# which cannot share a directory with the default Visual Studio one.
+# The first argument is the build type, and the second is "false" for the Windows Visual Studio workspace,
+# which cannot share a directory with the default Ninja one.
 plugin_build_dir() {
     local build_type_lower
     build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-    if [ "$2" = true ]; then
-        echo "$REPO/cmake-build-ninja-$build_type_lower"
+    if [ "$2" = false ] && [ "$BASH_PLATFORM" = windows ]; then
+        echo "$REPO/cmake-build-vs-$build_type_lower"
     else
         echo "$REPO/cmake-build-$build_type_lower"
     fi
 }
 
 # Configures a build directory with CMake.
-# The arguments are the directory, the build type, "true" for the Windows Ninja workspace,
+# The arguments are the directory, the build type, "false" for the Windows Visual Studio workspace,
 # and "ON" or "OFF" for building the unit tests and benchmark.
-# Ninja is used on macOS when installed, and on Windows only when requested, with the MSVC environment loaded.
+# Ninja is used on macOS when installed, and on Windows with the MSVC environment loaded.
+# cpp/cmake/CompilerCache.cmake adds ccache to both.
 plugin_configure() {
     local build_dir="$1"
     local build_type="$2"
@@ -113,25 +114,22 @@ plugin_configure() {
     shift 4
 
     local generator_args=()
-    local launcher_args=()
     if [ "$BASH_PLATFORM" = "windows" ]; then
         if [ "$use_ninja" = true ]; then
             load_msvc_environment
             generator_args=(-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
-            if [ -n "$(command -v ccache)" ]; then
-                launcher_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
-            fi
         fi
-    else
-        if [ -n "$(command -v ninja)" ]; then
-            generator_args=(-G Ninja)
-        fi
-        if [ -n "$(command -v ccache)" ]; then
-            launcher_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
-        fi
+    elif [ -n "$(command -v ninja)" ]; then
+        generator_args=(-G Ninja)
     fi
 
-    cmake -S "$REPO" -B "$build_dir" "${generator_args[@]}" "${launcher_args[@]}" \
+    # CMake cannot change the generator of an existing directory, such as a Visual Studio one from before Ninja.
+    if [ "$use_ninja" = true ] && [ -f "$build_dir/CMakeCache.txt" ] &&
+        grep -q '^CMAKE_GENERATOR:INTERNAL=Visual Studio' "$build_dir/CMakeCache.txt"; then
+        print_error_and_exit "$build_dir was configured for Visual Studio. Run build.sh with --clean to replace it."
+    fi
+
+    cmake -S "$REPO" -B "$build_dir" "${generator_args[@]}" \
         -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DIMAGE_CONTROL_BUILD_TESTS="$build_tests" "$@"
 }

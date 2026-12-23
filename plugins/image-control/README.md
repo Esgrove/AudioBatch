@@ -256,7 +256,7 @@ It takes its width from the spectrogram and band strips, widening only a window 
 Requires the JUCE submodule in `cpp/JUCE` of the repository, CMake 4.2 or newer, and a C++23 compiler.
 macOS builds require the Xcode toolchain and use Ninja when available.
 The minimum deployment target is macOS 15.
-Windows builds use Visual Studio by default, with Ninja available through `--ninja`.
+Windows builds use Ninja by default, with Visual Studio available through `--visual-studio`.
 Initialize JUCE from the repository root with `git submodule update --init cpp/JUCE`.
 Run the following commands from `plugins/`.
 
@@ -268,7 +268,7 @@ Run the following commands from `plugins/`.
 The build writes the Release bundles of ImageControl and [MS Control](../ms-control/README.md)
 under `cmake-build-release/` and prints both VST3 paths, ImageControl first.
 `--print` prints those paths without building, `--debug` selects Debug, and `--reuse` skips configuration.
-Windows Ninja builds use `cmake-build-ninja-release/` instead.
+Windows builds with `--visual-studio` use `cmake-build-vs-release/` instead.
 See `./build.sh --help` and `./install.sh --help` for other options.
 
 The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins/VST3` on macOS
@@ -363,7 +363,7 @@ cmake --build cmake-build-release --config Release --target ImageControl_pluginv
 This needs Git, the build toolchain, and network access for missing dependencies.
 The target always uses the pinned version and validates at strictness level 5.
 The scripts share its pinned build helper when pluginval is missing from `PATH`.
-Use the matching build directory if using a Windows Ninja workspace.
+Use the matching build directory if using a Visual Studio workspace.
 
 ### Benchmarks and reference signals
 

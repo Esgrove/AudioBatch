@@ -521,7 +521,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   CMake requires it for the registered shared CLI integration suite even when that tier will not run.
 - On macOS, use `cmake --preset macos-debug` then `cmake --build --preset macos-debug`.
 - On Windows, prefer `cmake --preset windows-debug` then `cmake --build --preset windows-debug`.
-- The `macos-release`, `windows-release`, `windows-ninja-*`, and `windows-clang-*` presets select the other configurations.
+- The `macos-release`, `windows-release`, `windows-vs-*`, and `windows-clang-*` presets select the other configurations.
   Each preset uses its own `cmake-build-*` directory.
 - To run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, run `./sanitize.sh`.
   It configures the `macos-asan` preset in `cmake-build-mac-asan`, builds `AudioBatchTests`, and runs `ctest -L unit`.
@@ -565,8 +565,12 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   An input that found a new crash belongs in its corpus once the bug is fixed.
   CI runs `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`,
   and uploads any crashing input as an artifact.
-- If you need Ninja and `compile_commands.json` on Windows,
-  use `cmake --preset windows-ninja-debug` then `cmake --build --preset windows-ninja-debug`.
+- The default Windows presets use Ninja, which exports `compile_commands.json` and lets ccache store the objects.
+  Run them from a developer prompt, or use the scripts, which load the Visual Studio environment themselves.
+- `cmake/CompilerCache.cmake` configures ccache for the application, the plugins, and the test plugin.
+  They share the normal user cache, across build directories and worktrees.
+  Raise its size with `ccache --max-size 10G`, because the default of 5 GB is small for all configurations.
+  Set `CCACHE_DISABLE=1` when debug information must name the sources of the current worktree.
 - Both `AudioBatch` and `AudioBatchCli` build with warnings as errors, so all warnings must be resolved.
 - On top of the JUCE recommended warning flags,
   `audiobatch_set_source_warnings` in `CMakeLists.txt` adds a stricter warning

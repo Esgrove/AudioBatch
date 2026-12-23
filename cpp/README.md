@@ -530,7 +530,7 @@ flowchart TD
 
 Built with C++23 and JUCE. Requires CMake 4.2 or newer and a supported platform toolchain.
 The macOS deployment target is 15.0, and the macOS presets use Clang.
-The Windows presets use Visual Studio 18 2026 with x64 output, or Ninja with MSVC or LLVM clang-cl.
+The Windows presets use Ninja with MSVC or LLVM clang-cl, or Visual Studio 18 2026 with x64 output.
 GCC is not a supported compiler.
 JUCE is included as a submodule.
 CMake fetches the other dependencies as needed: SQLite 3, zlib, libebur128, TagLib, {fmt} and GoogleTest (tests only).
@@ -552,7 +552,10 @@ Windows (Git Bash, with the Visual Studio toolchain):
 ./build.sh --test --debug
 ```
 
-Add `--ninja` on Windows to use MSVC with Ninja and generate a compilation database.
+Both use Ninja, which generates a compilation database.
+Install [ccache](https://ccache.dev/) to reuse compiled files between build directories and worktrees,
+and allow it more space with `ccache --max-size 10G`.
+Add `--visual-studio` on Windows to use the Visual Studio generator instead, without ccache.
 
 ### Windows dependencies
 
@@ -599,7 +602,7 @@ Use `./build.sh --clang --test` for an optimized Release build with checked LLVM
 The script loads the Visual Studio developer environment, configures the workspace, builds, and runs the tests.
 Clang's strict source warnings are enabled even though JUCE's clang-cl warning defaults follow MSVC.
 The lint script prefers the Clang Debug database when available.
-Use `--build-dir cmake-build-windows-ninja-debug` to select the MSVC database explicitly.
+Use `--build-dir cmake-build-windows-debug` to select the MSVC database explicitly.
 `./lint.sh --clang --build-type Release --check` selects the Clang Release workspace.
 Other build types, including `RelWithDebInfo` and `MinSizeRel`, use their own directories.
 If the selected compilation database is missing, older than the CMake files, or lacks a source to lint,
@@ -641,7 +644,7 @@ The build script selects Release by default:
 ./build.sh
 ```
 
-Add `--clang` for LLVM on Windows, or `--ninja` for Ninja with MSVC.
+Add `--clang` for LLVM on Windows, or `--visual-studio` for the Visual Studio generator.
 To disable host-specific targeting while retaining the platform baseline and LTO,
 set `AUDIOBATCH_NATIVE_CPU=OFF` in the selected workspace's CMake configuration through your IDE.
 Set `AUDIOBATCH_LTO=OFF` there to disable LTO independently.
@@ -707,12 +710,13 @@ The existing `-b` or `--build-type` option remains available for Debug and other
 If both options are supplied, the last build-type selection wins.
 
 On macOS, the script builds with Ninja, or with Xcode when given `--xcode`.
-On Windows, it builds with Visual Studio, or with Ninja and MSVC when given `--ninja`.
+On Windows, it builds with Ninja and MSVC, or with Visual Studio when given `--visual-studio`.
 Use `./build.sh --clang` for Ninja with LLVM clang-cl and LLD.
 For Ninja, the script loads the Visual Studio x64 developer environment when `cl` is not already on PATH,
 so it can run from plain Git Bash.
 `-l` or `--cli-only` builds only the CLI.
-Pass `-c` or `--clean` to delete the selected CMake build directory and its local compilation cache before configuring.
+Pass `-c` or `--clean` to delete the selected CMake build directory before configuring.
+The shared compilation cache is kept.
 Only the directory for the selected generator and build type is removed.
 Other build directories are kept.
 `--clean` cannot be combined with `--reuse`.
@@ -809,7 +813,7 @@ For Release tests, use `./test.sh --build-type Release`.
 Select an existing Ninja, Xcode, or Visual Studio workspace with `--build-dir` and its `--build-type`.
 For example, `./test.sh --build-dir cmake-build-windows-clang-debug` uses the Windows LLVM workspace.
 `./build.sh --test --debug` still builds and packages the applications, then invokes the same test runner.
-On Windows, add `--ninja` to `build.sh` for MSVC with Ninja, or `--clang` for LLVM.
+On Windows, add `--clang` to `build.sh` for LLVM.
 
 The tests build the `AudioBatch Test MS` VST3 in `../test-plugin/` as part of the project,
 and check its output against the expected files in `../fixtures/plugin_expected/`.

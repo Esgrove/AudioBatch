@@ -359,8 +359,8 @@ select_lint_workspace() {
                 BUILD_PRESET="windows-clang-debug"
                 BUILD_PREFIX="cmake-build-windows-clang"
             else
-                BUILD_PRESET="windows-ninja-debug"
-                BUILD_PREFIX="cmake-build-windows-ninja"
+                BUILD_PRESET="windows-debug"
+                BUILD_PREFIX="cmake-build-windows"
             fi
             ;;
         *)
@@ -384,7 +384,7 @@ select_lint_workspace() {
     elif [ "$USE_CLANG" = true ] || [ "$BUILD_TYPE_EXPLICIT" = true ]; then
         BUILD_DIR="$REPO/$BUILD_PREFIX-$BUILD_TYPE_LOWER"
     else
-        for candidate in cmake-build-mac-debug cmake-build-windows-clang-debug cmake-build-windows-ninja-debug cmake-build-mac-release cmake-build-windows-clang-release cmake-build-windows-ninja-release build; do
+        for candidate in cmake-build-mac-debug cmake-build-windows-clang-debug cmake-build-windows-debug cmake-build-mac-release cmake-build-windows-clang-release cmake-build-windows-release build; do
             if [ -f "$REPO/$candidate/compile_commands.json" ]; then
                 BUILD_DIR="$REPO/$candidate"
                 break

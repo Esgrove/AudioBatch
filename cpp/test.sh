@@ -156,7 +156,6 @@ select_test_workspace() {
     if [[ "$BUILD_DIR" != /* ]]; then
         BUILD_DIR="$REPO/$BUILD_DIR"
     fi
-    export CCACHE_DIR="$BUILD_DIR/ccache"
 
     TARGETS=(AudioBatchTests AudioBatchIntegrationTests AudioBatchCli)
     CTEST_ARGS=()
@@ -194,6 +193,8 @@ prepare_test_targets() {
             fi
             cmake -S "$REPO" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DBUILD_TESTING=ON
         else
+            # The presets use Ninja, which needs the compiler environment on Windows.
+            load_msvc_environment
             cmake --preset "$PRESET" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DBUILD_TESTING=ON
         fi
         print_magenta "Building $TIER test targets..."

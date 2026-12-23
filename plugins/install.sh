@@ -12,7 +12,7 @@ USAGE="Usage: $0 [OPTIONS]
 
 Install the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
 The plugins are built first with build.sh, which builds Release into cmake-build-release/,
-or cmake-build-ninja-release/ with --ninja on Windows.
+or cmake-build-vs-release/ with --visual-studio on Windows.
 
 The VST3s are copied into the standard VST3 folder,
 ~/Library/Audio/Plug-Ins/VST3 on macOS and C:\\Program Files\\Common Files\\VST3 on Windows,
@@ -34,7 +34,10 @@ OPTIONS: All options are optional
         Cannot be used with --reuse.
 
     -n | --ninja
-        Use Ninja as the build system (Windows only, macOS uses Ninja by default).
+        Use Ninja as the build system, which is the default on both platforms.
+
+    -s | --visual-studio
+        Use Visual Studio as the build system (Windows only, default is Ninja).
 
     -d | --debug
         Build and install the Debug build instead of Release.
@@ -81,6 +84,9 @@ parse_arguments() {
                 ;;
             -n | --ninja)
                 BUILD_OPTIONS+=(--ninja)
+                ;;
+            -s | --visual-studio)
+                BUILD_OPTIONS+=(--visual-studio)
                 ;;
             -d | --debug)
                 BUILD_OPTIONS+=(--debug)

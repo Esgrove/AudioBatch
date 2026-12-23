@@ -66,17 +66,16 @@ build_test_plugin() {
     fi
 
     GENERATOR_ARGS=()
-    if [ "$BASH_PLATFORM" != "windows" ] && [ -n "$(command -v ninja)" ]; then
+    if [ -n "$(command -v ninja)" ]; then
         GENERATOR_ARGS=(-G Ninja)
-    fi
-
-    LAUNCHER_ARGS=()
-    if [ "$BASH_PLATFORM" != "windows" ] && [ -n "$(command -v ccache)" ]; then
-        LAUNCHER_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+        if [ "$BASH_PLATFORM" = "windows" ]; then
+            load_msvc_environment
+            GENERATOR_ARGS+=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
+        fi
     fi
 
     print_magenta "Building the test plugin into $BUILD_DIR"
-    cmake -S "$DIR" -B "$BUILD_DIR" "${GENERATOR_ARGS[@]}" "${LAUNCHER_ARGS[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+    cmake -S "$DIR" -B "$BUILD_DIR" "${GENERATOR_ARGS[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
     cmake --build "$BUILD_DIR" --config "$BUILD_TYPE" --target AudioBatchTestPlugin_VST3
 
     if [ ! -d "$BUNDLE" ]; then

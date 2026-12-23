@@ -443,7 +443,8 @@ and [`../.agents/rules/comments.md`](../.agents/rules/comments.md), which cover 
 The build needs CMake 4.2 or newer, a C++23 compiler, and the JUCE submodule,
 initialized from the repository root with `git submodule update --init cpp/JUCE`.
 macOS builds use the Xcode toolchain and Ninja when available, with macOS 15 as the minimum deployment target.
-Windows builds use Visual Studio by default, or Ninja with `--ninja`.
+Windows builds use Ninja by default, or Visual Studio with `--visual-studio`.
+Both projects take ccache from `../cpp/cmake/CompilerCache.cmake` when it is installed, except with Visual Studio.
 
 ```shell
 # Build the Release VST3s, and on macOS the signed Audio Units, of both plugins into cmake-build-release/
@@ -457,7 +458,7 @@ Windows builds use Visual Studio by default, or Ninja with `--ninja`.
 
 `build.sh` also accepts `--build-type`, `--reuse`, `--clean`, `--print`, and `--validation-level <5-10>`.
 `--reuse --test` requires a workspace already configured with `IMAGE_CONTROL_BUILD_TESTS=ON`.
-Debug builds go into `cmake-build-debug/`, and Windows Ninja builds into `cmake-build-ninja-<type>/`.
+Debug builds go into `cmake-build-debug/`, and Windows builds with `--visual-studio` into `cmake-build-vs-<type>/`.
 pluginval comes from `PATH`, or is built at a pinned version in the repository's `.deps/` directory.
 `--print` prints both VST3 paths, ImageControl first.
 For the pinned validator explicitly, configure with `-DAUDIOBATCH_PLUGINVAL=ON`
@@ -519,7 +520,7 @@ They need a workspace configured with the tests, which `./build.sh --test` does:
 ```shell
 ./build.sh --test
 cmake --build cmake-build-release --config Release --target ImageControlBenchmark
-# On macOS. The Visual Studio generator writes cmake-build-release/Release/ImageControlBenchmark.exe.
+# On macOS. The Visual Studio generator writes cmake-build-vs-release/Release/ImageControlBenchmark.exe.
 ./cmake-build-release/ImageControlBenchmark --quick
 ```
 
