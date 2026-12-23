@@ -3,24 +3,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::widget::{Column, Space, container, pick_list, scrollable, text};
+use iced::widget::{Column, Space, container, scrollable, text, tooltip};
 use iced::{Element, Length};
 use iced_baseview as iced;
-use image_control_dsp::{
-    AnalysisStatus, ColourMode, DEFAULT_HISTORY_SECONDS, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces,
-    SharedState,
-};
-
+use image_control_dsp::{AnalysisStatus, DisplayPreferences, SharedState};
 use plugin_shared_ui::controls::{
-    FocusSafeSlider, control, labeled_choice, parameter_slider, radio_choice, setting_slider, settings_check,
-    settings_heading,
+    FocusSafeSlider, SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, control, drop_down_row, hint,
+    parameter_slider, radio_rows, setting_slider, settings_check, settings_heading,
 };
-use plugin_shared_ui::interface::{InterfaceValues, interface_section};
+use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
-
 use plugin_shared_ui::theme::ColorRole;
 
+use super::choices::{crossover_choices, display_choices, display_toggles, editor_choices};
 use super::{EditorState, Message, layout, theme};
 use crate::params::{
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, band_parameter_id,
@@ -137,83 +133,75 @@ pub(super) fn parameter_hint(id: u32) -> Option<&'static str> {
     }
 }
 
-/// Matches the C++ callout's preference order. Unsupported renderer settings retain disabled native controls.
+/// Builds the Settings callout with its sections in the order of the C++ one.
 pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
     let display = state.shared.display_preferences();
+    let choices = display_choices(display);
+    let toggles = display_toggles(state);
+    let action = |label, message| control(label, SETTINGS_CONTENT_WIDTH, Some(message), false, ColorRole::Accent);
     let preferences = Column::new()
-        .push(appearance_settings(display))
-        .push(Space::new().height(12.0))
+        .push(settings_heading("Processing"))
+        .push(radio_rows(crossover_choices(state)))
+        .push(section_gap())
+        .push(settings_heading("Appearance"))
+        .push(radio_rows([choices.colour, choices.frequency_scale, choices.rendering]))
+        .push(setting_slider(SettingSlider {
+            caption: "Contrast",
+            hint: "Make stronger sound stand out against quieter sound, especially in the highs. Display only.",
+            value: display.contrast,
+            range: 0.0..=1.0,
+            step: 0.01,
+            text: format!("{:.0}%", display.contrast * 100.0),
+            message: Message::Contrast,
+        }))
+        .push(section_gap())
         .push(stereo_position_settings(display))
-        .push(Space::new().height(12.0))
-        .push(correlation_settings(state, display))
-        .push(Space::new().height(12.0))
+        .push(section_gap())
+        .push(settings_heading("Correlation"))
+        .push(settings_check(toggles.band_correlation))
+        .push(settings_check(toggles.smooth_correlation))
+        .push(settings_check(toggles.history))
+        .push(drop_down_row(choices.history_span))
+        .push(radio_rows([choices.history_traces]))
+        .push(settings_check(toggles.full_band_panel))
+        .push(settings_check(toggles.full_band_history))
+        .push(section_gap())
         .push(settings_heading("Display behavior"))
-        .push(
-            text("Persistence")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.persistence_seconds,
-            0.05..=3.0,
-            0.01,
-            Message::Persistence,
-            format!("{:.2} s", display.persistence_seconds),
+        .push(setting_slider(SettingSlider {
+            caption: "Persistence",
+            hint: "Particle fade time, correlation trend smoothing, and recent correlation range duration, in seconds.",
+            value: display.persistence_seconds,
+            range: 0.05..=3.0,
+            step: 0.01,
+            text: format!("{:.2} s", display.persistence_seconds),
+            message: Message::Persistence,
+        }))
+        .push(settings_check(toggles.maximize_spectrogram))
+        .push(settings_check(toggles.hide_spectrogram))
+        .push(settings_check(toggles.stop_analysis))
+        .push(settings_check(toggles.frame_rate))
+        .push(section_gap())
+        .push(interface_section(editor_choices(state)))
+        .push(footer_gap())
+        .push(hint(
+            action("Reset display appearance", Message::ResetAppearance),
+            "Reset colours, frequency scale, rendering, contrast, display position, Persistence, \
+             frame-rate readout, smooth correlation numbers, and history span and readings. \
+             Keep sound, Link, presets, visibility, layout, and stopped analysis.",
+            tooltip::Position::Top,
         ))
-        .push(settings_check(
-            "Maximize spectrogram",
-            state.maximize_spectrogram,
-            Some(Message::MaximizeSpectrogram),
+        .push(footer_gap())
+        .push(hint(
+            action("Keyboard shortcuts", Message::Shortcuts),
+            "Open the keyboard and pointer shortcuts submenu. F1.",
+            tooltip::Position::Top,
         ))
-        .push(settings_check(
-            "Hide spectrogram",
-            state.spectrogram_hidden,
-            Some(Message::HideSpectrogram),
-        ))
-        .push(settings_check(
-            "Stop spectrogram analysis",
-            state.analysis_stopped,
-            Some(Message::StopAnalysis),
-        ))
-        .push(settings_check(
-            "Show frame rate",
-            display.show_fps,
-            Some(Message::ShowFps),
-        ))
-        .push(Space::new().height(12.0))
-        .push(interface_section(
-            InterfaceValues {
-                theme: state.theme.current(),
-                scale: state.geometry.scale(),
-                meter_range: state.peaks.borrow().range(),
-            },
-            Message::Interface,
-        ))
-        .push(Space::new().height(8.0))
-        .push(control(
-            "Reset display appearance",
-            366.0,
-            Some(Message::ResetAppearance),
-            false,
-            ColorRole::Accent,
-        ))
-        .push(Space::new().height(8.0))
-        .push(control(
-            "Keyboard shortcuts",
-            366.0,
-            Some(Message::Shortcuts),
-            false,
-            ColorRole::Accent,
-        ))
-        .push(Space::new().height(8.0))
-        .push(
-            text(build_info_text())
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .style(theme::colored(ColorRole::TextSecondary))
-                .height(16.0),
-        );
+        .push(footer_gap())
+        .push(build_info_row(
+            env!("CARGO_PKG_VERSION"),
+            env!("BUILD_TIME"),
+            env!("GIT_COMMIT"),
+        ));
     container(scrollable(container(preferences).padding(iced::Padding {
         top: 4.0,
         right: 12.0,
@@ -263,160 +251,37 @@ pub(super) fn shortcuts() -> Element<'static, Message> {
     .into()
 }
 
-/// Joins the version, build date, and commit into one compact settings footer line,
-/// such as "v1.0.0 · 2026-12-19 · 1a2b3c4d".
-/// The build script records the UTC time as "YYYY-MM-DD_HH:MM:SS", and the footer shows only its date.
-pub(super) fn build_info_text() -> String {
-    let build_time = env!("BUILD_TIME");
-    let build_date = build_time.split_once('_').map_or(build_time, |(date, _)| date);
-    format!("v{} · {build_date} · {}", env!("CARGO_PKG_VERSION"), env!("GIT_COMMIT"))
+/// Separates two sections of Settings.
+fn section_gap() -> Space {
+    Space::new().height(12.0)
 }
 
-/// Groups the correlation meters, the history lanes, and the full-band panel that repeats both for the whole output.
-fn correlation_settings(state: &EditorState, display: DisplayPreferences) -> Element<'static, Message> {
-    Column::new()
-        .push(settings_heading("Correlation"))
-        .push(settings_check(
-            "Show band correlation",
-            state.correlation_shown,
-            Some(Message::Correlation),
-        ))
-        .push(settings_check(
-            "Smooth correlation numbers",
-            display.smooth_correlation,
-            Some(Message::SmoothCorrelation),
-        ))
-        .push(settings_check(
-            "Show correlation and width history",
-            state.history_shown,
-            Some(Message::History),
-        ))
-        .push(history_span_choice(display.history_seconds))
-        .push(history_traces_choice(display.history_traces))
-        .push(settings_check(
-            "Show full band controls",
-            state.full_band_open,
-            Some(Message::FullBandPanel),
-        ))
-        .push(settings_check(
-            "Show full band history",
-            state.full_band_history_shown,
-            Some(Message::FullBandHistory),
-        ))
-        .into()
-}
-
-/// Groups appearance choices without changing their order or retained widget geometry.
-fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message> {
-    Column::new()
-        .push(settings_heading("Appearance"))
-        .push(radio_choice(
-            "Colour",
-            &[
-                ("Frequency", ColourMode::Frequency),
-                ("Phase coherence", ColourMode::Phase),
-            ],
-            display.color_mode,
-            Message::Colour,
-        ))
-        .push(radio_choice(
-            "Frequency scale",
-            &[("Logarithmic", false), ("Mel", true)],
-            display.mel_scale,
-            Message::MelScale,
-        ))
-        .push(radio_choice(
-            "Rendering",
-            &[("Particles", false), ("Solid layers", true)],
-            display.solid_rendering,
-            Message::SolidRendering,
-        ))
-        .push(
-            text("Contrast")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.contrast,
-            0.0..=1.0,
-            0.01,
-            Message::Contrast,
-            format!("{:.0}%", display.contrast * 100.0),
-        ))
-        .into()
+/// Separates the buttons below the sections of Settings.
+fn footer_gap() -> Space {
+    Space::new().height(8.0)
 }
 
 /// Keeps the two dependent stereo position controls together within the settings callout.
 fn stereo_position_settings(display: DisplayPreferences) -> Element<'static, Message> {
     Column::new()
         .push(settings_heading("Stereo position"))
-        .push(
-            text("Midpoint (50%)")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.pan_midpoint_db,
-            3.0..=24.0,
-            1.0,
-            Message::PanMidpoint,
-            format!("{:.0} dB", display.pan_midpoint_db),
-        ))
-        .push(
-            text("Edge (99%)")
-                .size(theme::LABEL_SIZE)
-                .line_height(theme::LINE_HEIGHT)
-                .height(18.0),
-        )
-        .push(setting_slider(
-            display.pan_edge_db,
-            12.0..=60.0,
-            1.0,
-            Message::PanEdge,
-            format!("{:.0} dB", display.pan_edge_db),
-        ))
+        .push(setting_slider(SettingSlider {
+            caption: "Midpoint (50%)",
+            hint: "Left/right level difference drawn halfway from centre to edge. Display only, not audio Pan.",
+            value: display.pan_midpoint_db,
+            range: 3.0..=24.0,
+            step: 1.0,
+            text: format!("{:.0} dB", display.pan_midpoint_db),
+            message: Message::PanMidpoint,
+        }))
+        .push(setting_slider(SettingSlider {
+            caption: "Edge (99%)",
+            hint: "Left/right level difference drawn 99% of the way to the edge. Display only, not audio Pan.",
+            value: display.pan_edge_db,
+            range: 12.0..=60.0,
+            step: 1.0,
+            text: format!("{:.0} dB", display.pan_edge_db),
+            message: Message::PanEdge,
+        }))
         .into()
-}
-
-/// Chooses how many seconds the history lanes show, from the fixed span choices.
-fn history_span_choice(seconds: f32) -> Element<'static, Message> {
-    let labels = HISTORY_SPAN_CHOICES.map(history_span_label);
-    let selected = HISTORY_SPAN_CHOICES
-        .iter()
-        .position(|choice| choice.to_bits() == seconds.to_bits())
-        .and_then(|index| labels.get(index).cloned());
-    labeled_choice(
-        "History span",
-        pick_list(labels, selected, |label: String| {
-            Message::HistorySeconds(
-                HISTORY_SPAN_CHOICES
-                    .into_iter()
-                    .find(|choice| history_span_label(*choice) == label)
-                    .unwrap_or(DEFAULT_HISTORY_SECONDS),
-            )
-        })
-        .text_size(theme::LABEL_SIZE)
-        .padding([3.0, 8.0])
-        .width(Length::Fill)
-        .style(theme::choice)
-        .menu_style(theme::choice_menu)
-        .into(),
-    )
-}
-
-/// Formats one history span choice, such as "10 s".
-fn history_span_label(seconds: f32) -> String {
-    format!("{seconds:.0} s")
-}
-
-/// Chooses which readings the history lanes plot.
-fn history_traces_choice(traces: HistoryTraces) -> Element<'static, Message> {
-    radio_choice(
-        "History shows",
-        &HistoryTraces::ALL.map(|traces| (traces.label(), traces)),
-        traces,
-        Message::HistoryTraces,
-    )
 }

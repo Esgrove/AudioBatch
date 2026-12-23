@@ -6,17 +6,18 @@ use iced::widget::Space;
 use iced::{Rectangle, Theme};
 use image_control_dsp::AnalysisStatus;
 
+use super::choices::{crossover_choices, display_choices, display_toggles};
+use super::controls::{BandCorrelation, analysis_status_text, parameter_hint, parameter_input};
+use super::*;
+use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 use plugin_shared_framework::{EditorScale, MeterRange};
 use plugin_shared_ui::controls::{Chrome, Direction, Symbol, control_input};
 use plugin_shared_ui::meters::{CorrelationSource, PeakMeterWidget, PeakSignal};
 use plugin_shared_ui::test_support::EventRenderer;
 use plugin_shared_ui::theme_preference::EditorTheme;
-// The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
-use super::controls::{BandCorrelation, analysis_status_text, build_info_text, parameter_hint, parameter_input};
-use super::*;
-use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
+// The radio row test needs debug assertions, so release test builds leave `radio_row` unused.
 #[cfg(debug_assertions)]
-use plugin_shared_ui::controls::radio_choice;
+use plugin_shared_ui::controls::radio_row;
 
 /// Shortcut state with every claim enabled, for checking which key combinations the editor claims.
 const CLAIMING: ShortcutState = ShortcutState {
@@ -836,15 +837,7 @@ fn click_radio_options(element: &mut iced::core::Element<'_, Message, Theme, ()>
 fn settings_radio_options_select_their_values_and_keep_the_selection() {
     let (mut state, binding) = editor();
     let before = serde_json::to_vec(&state.parameters.snapshot()).expect("sound");
-    let mut colour = radio_choice(
-        "Colour",
-        &[
-            ("Frequency", ColourMode::Frequency),
-            ("Phase coherence", ColourMode::Phase),
-        ],
-        ColourMode::Frequency,
-        Message::Colour,
-    );
+    let mut colour = radio_row(display_choices(state.shared.display_preferences()).colour, None);
     let messages = click_radio_options(&mut colour, 2);
     assert!(matches!(
         messages.as_slice(),
@@ -859,12 +852,7 @@ fn settings_radio_options_select_their_values_and_keep_the_selection() {
     assert_eq!(state.shared.display_preferences().color_mode, ColourMode::Frequency);
 
     let traces = image_control_dsp::HistoryTraces::ALL;
-    let mut shows = radio_choice(
-        "History shows",
-        &traces.map(|choice| (choice.label(), choice)),
-        image_control_dsp::HistoryTraces::Width,
-        Message::HistoryTraces,
-    );
+    let mut shows = radio_row(display_choices(state.shared.display_preferences()).history_traces, None);
     for message in click_radio_options(&mut shows, traces.len()) {
         let Message::HistoryTraces(choice) = message else {
             panic!("History shows sends its choice");
@@ -873,20 +861,22 @@ fn settings_radio_options_select_their_values_and_keep_the_selection() {
         assert_eq!(state.shared.display_preferences().history_traces, choice);
     }
 
-    for (message, read) in [
+    for (choice, read) in [
         (
-            Message::MelScale as fn(bool) -> Message,
-            (|display: image_control_dsp::DisplayPreferences| display.mel_scale) as fn(_) -> bool,
+            (|choices| choices.frequency_scale) as fn(super::choices::DisplayChoices) -> _,
+            (|display| display.mel_scale) as fn(image_control_dsp::DisplayPreferences) -> bool,
         ),
-        (Message::SolidRendering, |display| display.solid_rendering),
+        (|choices| choices.rendering, |display| display.solid_rendering),
     ] {
-        let mut choice = radio_choice("Choice", &[("Off", false), ("On", true)], true, message);
-        for message in click_radio_options(&mut choice, 2) {
+        let mut row = radio_row(choice(display_choices(state.shared.display_preferences())), None);
+        for message in click_radio_options(&mut row, 2) {
             let _ = state.update(message);
         }
         assert!(read(state.shared.display_preferences()));
         // Clicking the selected option again keeps it selected.
-        let _ = state.update(message(true));
+        for message in click_radio_options(&mut row, 2).into_iter().skip(1) {
+            let _ = state.update(message);
+        }
         assert!(read(state.shared.display_preferences()));
     }
     assert!(binding.events.borrow().is_empty());
@@ -1231,16 +1221,53 @@ fn shortcut_state_tracks_dialogs_drafts_and_hover() {
     assert!(!state.shortcut_state().sound_shortcuts_enabled);
 }
 
-/// The settings footer names the package version, the UTC build date, and the commit on one line.
+/// Phase and Slope are sound: each option writes one undoable edit, and the current one writes nothing.
+/// The slope can be chosen while linear phase leaves it without an effect.
 #[test]
-fn settings_footer_shows_version_build_date_and_commit() {
-    let text = build_info_text();
-    let fields: Vec<&str> = text.split(" · ").collect();
-    assert_eq!(fields.len(), 3, "{text}");
-    assert_eq!(fields[0], format!("v{}", env!("CARGO_PKG_VERSION")));
-    assert!(env!("BUILD_TIME").starts_with(fields[1]), "{text}");
-    assert_eq!(fields[1].len(), "YYYY-MM-DD".len(), "{text}");
-    assert_eq!(fields[2], env!("GIT_COMMIT"));
+fn the_crossover_choices_write_undoable_sound() {
+    let (mut state, binding) = editor();
+    let select = |state: &mut EditorState, row: usize, option: usize| {
+        let message = crossover_choices(state)[row].options[option].message.clone();
+        let _ = state.update(message);
+    };
+    let selected = |state: &EditorState| crossover_choices(state).map(|choice| (choice.selected, choice.active));
+    assert_eq!(selected(&state), [(Some(0), true), (Some(0), false)]);
+    select(&mut state, 0, 0);
+    assert!(binding.events.borrow().is_empty());
+    select(&mut state, 1, 1);
+    assert_eq!(selected(&state), [(Some(0), true), (Some(1), false)]);
+    select(&mut state, 0, 1);
+    assert_eq!(selected(&state), [(Some(1), true), (Some(1), true)]);
+    let _ = state.update(Message::Control(ControlMessage::Undo));
+    let _ = state.update(Message::Control(ControlMessage::Undo));
+    assert_eq!(selected(&state), [(Some(0), true), (Some(0), false)]);
+}
+
+/// Every switch that Settings shows flips the state it reads.
+#[test]
+fn the_display_toggles_flip_the_state_they_show() {
+    let (mut state, _) = editor();
+    let all = |state: &EditorState| {
+        let toggles = display_toggles(state);
+        [
+            toggles.band_correlation,
+            toggles.smooth_correlation,
+            toggles.history,
+            toggles.full_band_panel,
+            toggles.full_band_history,
+            toggles.maximize_spectrogram,
+            toggles.hide_spectrogram,
+            toggles.stop_analysis,
+            toggles.frame_rate,
+        ]
+    };
+    for index in 0..all(&state).len() {
+        let before = all(&state)[index].clone();
+        for expected in [!before.enabled, before.enabled] {
+            let _ = state.update(before.message.clone());
+            assert_eq!(all(&state)[index].enabled, expected, "{}", before.label);
+        }
+    }
 }
 
 /// The history lanes start hidden, persist their toggle, and keep the band meters requested while either display shows.

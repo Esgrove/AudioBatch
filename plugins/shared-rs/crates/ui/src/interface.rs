@@ -1,11 +1,12 @@
 //! Settings of the editor itself, which every plugin offers in the Interface section of its Settings.
 
-use iced::widget::{Column, Row, pick_list, text, tooltip};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Column, Row, text};
+use iced::{Alignment, Element};
 use iced_baseview as iced;
 use plugin_shared_framework::{EditorScale, MeterRange};
 
-use crate::controls::{RadioRow, hint, labeled_choice, settings_heading};
+use crate::controls::{drop_down, explained_row, first_column, labeled_choice, settings_heading};
+use crate::setting::SettingChoice;
 use crate::theme;
 use crate::theme_preference::EditorTheme;
 
@@ -36,9 +37,18 @@ pub struct InterfaceValues {
     pub meter_range: MeterRange,
 }
 
-/// One end of the meter range as its drop-down shows it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct MeterLevel(i16);
+/// Settings that every plugin offers, for the Interface section and the menus.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InterfaceChoices<Message> {
+    /// Dark or light theme of every editor.
+    pub theme: SettingChoice<Message>,
+    /// Scale of this instance's editor.
+    pub scale: SettingChoice<Message>,
+    /// Level at the bottom of this instance's peak meters.
+    pub meter_bottom: SettingChoice<Message>,
+    /// Level at the top of this instance's peak meters.
+    pub meter_top: SettingChoice<Message>,
+}
 
 /// One edit of the settings of an editor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,13 +61,6 @@ pub enum InterfaceChange {
     MeterBottom(i16),
     /// Selects the level at the top of the peak meters, in dBFS.
     MeterTop(i16),
-}
-
-impl std::fmt::Display for MeterLevel {
-    /// Writes the level with its sign and unit, such as "+6 dB", "0 dB", or "-48 dB".
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&meter_level_label(self.0))
-    }
 }
 
 /// Returns the text of a selectable meter level, such as "+6 dB", "0 dB", or "-48 dB".
@@ -77,42 +80,55 @@ pub const fn scale_label(scale: EditorScale) -> &'static str {
     }
 }
 
+/// Describes the settings of an editor with its current values.
+#[must_use]
+pub fn interface_choices<Message>(
+    values: InterfaceValues,
+    message: impl Fn(InterfaceChange) -> Message,
+) -> InterfaceChoices<Message> {
+    let levels = |choices: [i16; 7]| choices.map(|level| (meter_level_label(level), level));
+    InterfaceChoices {
+        theme: SettingChoice::new(
+            "Theme",
+            EditorTheme::ALL.map(|theme| (theme.label(), theme)),
+            &values.theme,
+            |theme| message(InterfaceChange::Theme(theme)),
+        )
+        .hint(THEME_HINT),
+        scale: SettingChoice::new(
+            "Editor scale",
+            EditorScale::ALL.map(|scale| (scale_label(scale), scale)),
+            &values.scale,
+            |scale| message(InterfaceChange::Scale(scale)),
+        )
+        .hint(EDITOR_SCALE_HINT),
+        meter_bottom: SettingChoice::new(
+            "Meter range",
+            levels(MeterRange::BOTTOM_CHOICES),
+            &values.meter_range.bottom(),
+            |level| message(InterfaceChange::MeterBottom(level)),
+        )
+        .title("Meter range minimum")
+        .hint(METER_BOTTOM_HINT),
+        meter_top: SettingChoice::new(
+            "Meter range",
+            levels(MeterRange::TOP_CHOICES),
+            &values.meter_range.top(),
+            |level| message(InterfaceChange::MeterTop(level)),
+        )
+        .title("Meter range maximum")
+        .hint(METER_TOP_HINT),
+    }
+}
+
 /// Builds the Interface section: the theme, the editor scale, and the range of the peak meters.
 /// The theme options take the places of the first two scale options.
 #[must_use]
-pub fn interface_section<Message: Clone + 'static>(
-    values: InterfaceValues,
-    message: fn(InterfaceChange) -> Message,
-) -> Element<'static, Message> {
-    let scales = EditorScale::ALL.map(|scale| (scale_label(scale), InterfaceChange::Scale(scale)));
-    let themes = EditorTheme::ALL.map(|theme| (theme.label(), InterfaceChange::Theme(theme)));
-    let scale_row = RadioRow::new("Editor scale", &scales, InterfaceChange::Scale(values.scale));
-    let theme_row =
-        RadioRow::new("Theme", &themes, InterfaceChange::Theme(values.theme)).column(scale_row.first_column());
-    Column::new()
-        .push(settings_heading("Interface"))
-        .push(hint(theme_row.view(message), THEME_HINT, tooltip::Position::Bottom))
-        .push(hint(
-            scale_row.view(message),
-            EDITOR_SCALE_HINT,
-            tooltip::Position::Bottom,
-        ))
-        .push(meter_range_choice(values.meter_range, message))
-        .into()
-}
-
-/// Shows both ends of the meter range as drop-downs on one row.
-fn meter_range_choice<Message: Clone + 'static>(
-    range: MeterRange,
-    message: fn(InterfaceChange) -> Message,
-) -> Element<'static, Message> {
-    let ends = Row::new()
-        .push(level_choice(
-            MeterRange::BOTTOM_CHOICES,
-            range.bottom(),
-            METER_BOTTOM_HINT,
-            move |level| message(InterfaceChange::MeterBottom(level.0)),
-        ))
+pub fn interface_section<Message: Clone + 'static>(choices: InterfaceChoices<Message>) -> Element<'static, Message> {
+    let column = first_column(&choices.scale);
+    let caption = choices.meter_bottom.caption;
+    let range = Row::new()
+        .push(drop_down(choices.meter_bottom))
         .push(
             text("to")
                 .size(theme::LABEL_SIZE)
@@ -120,45 +136,52 @@ fn meter_range_choice<Message: Clone + 'static>(
                 .width(RANGE_TO_WIDTH)
                 .align_x(iced::alignment::Horizontal::Center),
         )
-        .push(level_choice(
-            MeterRange::TOP_CHOICES,
-            range.top(),
-            METER_TOP_HINT,
-            move |level| message(InterfaceChange::MeterTop(level.0)),
-        ))
+        .push(drop_down(choices.meter_top))
         .align_y(Alignment::Center);
-    labeled_choice("Meter range", ends.into())
-}
-
-/// Shows the levels of one end of the range in a drop-down.
-fn level_choice<Message: Clone + 'static>(
-    choices: [i16; 7],
-    selected: i16,
-    explanation: &'static str,
-    message: impl Fn(MeterLevel) -> Message + 'static,
-) -> Element<'static, Message> {
-    hint(
-        pick_list(choices.map(MeterLevel), Some(MeterLevel(selected)), message)
-            .text_size(theme::LABEL_SIZE)
-            .padding([3.0, 8.0])
-            .width(Length::Fill)
-            .style(theme::choice)
-            .menu_style(theme::choice_menu),
-        explanation,
-        tooltip::Position::Bottom,
-    )
+    Column::new()
+        .push(settings_heading("Interface"))
+        .push(explained_row(choices.theme, Some(column)))
+        .push(explained_row(choices.scale, None))
+        .push(labeled_choice(caption, range.into()))
+        .into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Every choice offers its values in order, selects the current one, and sends the change of an option.
     #[test]
-    fn labels_name_every_choice() {
-        assert_eq!(EditorScale::ALL.map(scale_label), ["100%", "125%", "150%", "200%"]);
+    fn choices_name_and_select_their_values() {
+        let values = InterfaceValues {
+            theme: EditorTheme::Light,
+            scale: EditorScale::Percent150,
+            meter_range: MeterRange::default(),
+        };
+        let choices = interface_choices(values, |change| change);
+        let labels = |choice: &SettingChoice<InterfaceChange>| {
+            choice
+                .options
+                .iter()
+                .map(|option| option.label.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&choices.scale), ["100%", "125%", "150%", "200%"]);
         assert_eq!(
-            [-48, 0, 6].map(|level| MeterLevel(level).to_string()),
-            ["-48 dB", "0 dB", "+6 dB"]
+            labels(&choices.meter_top),
+            ["-24 dB", "-18 dB", "-12 dB", "-6 dB", "0 dB", "+6 dB", "+12 dB"]
         );
+        for (choice, change) in [
+            (&choices.theme, InterfaceChange::Theme(EditorTheme::Light)),
+            (&choices.scale, InterfaceChange::Scale(EditorScale::Percent150)),
+            (&choices.meter_bottom, InterfaceChange::MeterBottom(-48)),
+            (&choices.meter_top, InterfaceChange::MeterTop(6)),
+        ] {
+            let selected = choice
+                .selected
+                .and_then(|index| choice.options.get(index))
+                .map(|option| option.message);
+            assert_eq!(selected, Some(change), "{}", choice.title);
+        }
     }
 }

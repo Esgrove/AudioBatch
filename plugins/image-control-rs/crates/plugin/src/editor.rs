@@ -10,6 +10,8 @@ use iced::{Element, Point, Size, Subscription, Task, Theme};
 use iced_baseview as iced;
 use image_control_dsp::{AnalysisTap, ColourMode, SharedState};
 
+#[path = "editor_choices.rs"]
+mod choices;
 #[path = "editor_commands.rs"]
 mod commands;
 #[path = "editor_controls.rs"]

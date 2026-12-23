@@ -17,6 +17,7 @@ pub mod interface;
 mod keys;
 pub mod meters;
 pub mod particles;
+pub mod setting;
 pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;
