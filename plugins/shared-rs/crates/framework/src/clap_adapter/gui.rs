@@ -26,7 +26,7 @@ use super::{MainThread, Shared};
 use crate::binding::EditorBinding;
 use crate::deferred::Deferred;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor as _, PluginDescription};
-use crate::geometry::EditorGeometry;
+use crate::geometry::{EditorGeometry, EditorLimits};
 use crate::host_menu::{HostMenuAction, HostMenuItem};
 use crate::store::ParameterStore;
 
@@ -442,6 +442,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
         if !self.is_api_supported(configuration) || self.gui.ui.created.replace(true) {
             return Err(PluginError::Message("Unsupported or duplicate CLAP GUI creation"));
         }
+        P::prepare_editor(&self.shared.instance.parameters, &self.shared.instance.geometry);
         let (width, height) = self.shared.instance.geometry.native_size(self.gui.ui.native_scale());
         self.gui.ui.size.set(GuiSize {
             width: width as u32,
@@ -493,16 +494,17 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
         self.gui.ui.created.get().then(|| self.gui.ui.size.get())
     }
 
-    /// Both logical dimensions can change independently.
+    /// At least one dimension can change in every layout.
     fn can_resize(&self) -> bool {
         true
     }
 
-    /// No aspect-ratio restriction is needed by the shared editor layout.
+    /// Dimensions change independently, and one that the present layout fixes does not change at all.
     fn get_resize_hints(&self) -> Option<GuiResizeHints> {
+        let EditorLimits { minimum, maximum } = self.gui.ui.geometry.limits();
         Some(GuiResizeHints {
-            can_resize_horizontally: true,
-            can_resize_vertically: true,
+            can_resize_horizontally: minimum.width < maximum.width,
+            can_resize_vertically: minimum.height < maximum.height,
             strategy: AspectRatioStrategy::Disregard,
         })
     }

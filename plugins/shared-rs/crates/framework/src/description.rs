@@ -9,12 +9,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 #[cfg(feature = "editor")]
-use crate::EditorGeometry;
-#[cfg(feature = "editor")]
 use crate::binding::EditorBinding;
 #[cfg(feature = "editor")]
 use crate::geometry::LogicalSize;
-use crate::{EditorSizes, Instance, ParameterOffsets, ParameterStore, SoundSchema, StateError};
+use crate::{EditorGeometry, EditorSizes, Instance, ParameterOffsets, ParameterStore, SoundSchema, StateError};
 
 /// Names and identifiers that hosts show and store. None of them may change after a release.
 pub struct PluginIdentity {
@@ -105,11 +103,18 @@ pub trait PluginDescription: Sized + 'static {
     const BYPASS_PARAMETER: u32;
     /// Supported main bus arrangements.
     const BUS_LAYOUTS: &'static [BusLayout];
-    /// Default, smallest, and largest editor.
+    /// Default, smallest, and largest editor over all of its layouts.
     const EDITOR_SIZES: &'static EditorSizes;
 
     /// Allocates the parts of an instance before any host interface exposes it.
     fn create() -> PluginParts<Self>;
+
+    /// Gives a closed editor the size and the limits of the layout that it would open with now.
+    ///
+    /// Adapters call it on the UI thread before they read the size of an editor that a host is about to open.
+    /// A plugin whose editor height or width follows its parameters or preferences overrides this,
+    /// because those may change while no editor is open.
+    fn prepare_editor(_parameters: &Self::Parameters, _geometry: &EditorGeometry) {}
 
     /// Samples the parameters into the processing targets.
     fn publish(parameters: &Self::Parameters, shared: &Self::Shared);

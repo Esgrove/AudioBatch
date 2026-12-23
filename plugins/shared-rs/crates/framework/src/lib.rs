@@ -43,7 +43,9 @@ pub use description::{
 #[cfg(feature = "editor")]
 pub use description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor};
 pub use editing::{Command, EditingState, ParameterChange};
-pub use geometry::{EditorDimensions, EditorGeometry, EditorScale, EditorSizes, LogicalSize, NativeBounds};
+pub use geometry::{
+    EditorDimensions, EditorGeometry, EditorLimits, EditorScale, EditorSizes, LogicalSize, NativeBounds,
+};
 pub use host_menu::{HostMenuAction, HostMenuItem};
 pub use meter_range::{METER_STEP_DB, MINIMUM_METER_SPAN_DB, MeterRange};
 pub use parameter::{

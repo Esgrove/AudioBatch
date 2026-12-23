@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use plugin_shared_framework::{
-    EditorAttachment, EditorBinding, EditorDimensions, EditorGeometry, EditorScale, EditorShutdown, EditorSizes,
+    EditorAttachment, EditorBinding, EditorDimensions, EditorGeometry, EditorLimits, EditorScale, EditorShutdown,
     HostMenuAction, HostMenuItem, InitialSize, NativeDimensions, NativeEditor, ParameterStore, PluginDescription,
 };
 
@@ -115,8 +115,8 @@ struct LogicalBinding {
     native: Rc<dyn EditorBinding>,
     /// Native DPI follows the live child, rather than an unrelated host fallback or backing-pixel guess.
     window_size: iced_baseview::shell::SharedWindowSize,
-    /// Limits of a resize that the program asks for.
-    sizes: &'static EditorSizes,
+    /// Limits of a resize that the program asks for, in its present layout.
+    geometry: Arc<EditorGeometry>,
     /// Independent file-worker joins are retired without waiting for program-state destruction.
     shutdowns: Rc<RefCell<Vec<EditorShutdown>>>,
     /// Native close rejects registration even before or during reentrant host gesture cleanup.
@@ -263,7 +263,7 @@ impl<P: EditorProgram> Editor<P> {
                     let binding = Rc::new(LogicalBinding {
                         native: binding,
                         window_size: shared_window_size.clone(),
-                        sizes: P::EDITOR_SIZES,
+                        geometry: Arc::clone(&geometry),
                         shutdowns,
                         open,
                     });
@@ -487,7 +487,7 @@ impl EditorBinding for LogicalBinding {
         } else {
             f64::from(self.window_size.user_scale_factor())
         };
-        let Some((width, height)) = logical_resize_size(width, height, self.sizes, factor) else {
+        let Some((width, height)) = logical_resize_size(width, height, &self.geometry.limits(), factor) else {
             return false;
         };
         self.native.request_resize(width, height)
@@ -593,7 +593,7 @@ fn initial_window_size(size: InitialSize, scale: EditorScale, physical: bool) ->
 }
 
 /// Bounds the requested content size and converts it into native units by a factor from content to window.
-fn logical_resize_size(width: u32, height: u32, sizes: &EditorSizes, factor: f64) -> Option<(u32, u32)> {
+fn logical_resize_size(width: u32, height: u32, limits: &EditorLimits, factor: f64) -> Option<(u32, u32)> {
     if !factor.is_finite() || factor <= 0.0 || width == 0 || height == 0 {
         return None;
     }
@@ -602,8 +602,8 @@ fn logical_resize_size(width: u32, height: u32, sizes: &EditorSizes, factor: f64
         (native.round() <= f64::from(i32::MAX)).then_some(native.round() as u32)
     };
     Some((
-        convert(width, sizes.minimum.width, sizes.maximum.width)?,
-        convert(height, sizes.minimum.height, sizes.maximum.height)?,
+        convert(width, limits.minimum.width, limits.maximum.width)?,
+        convert(height, limits.minimum.height, limits.maximum.height)?,
     ))
 }
 
@@ -767,14 +767,15 @@ mod tests {
 
     #[test]
     fn logical_grip_dimensions_are_constrained_before_windows_dpi_conversion() {
-        let minimum = SIZES.minimum;
+        let limits = SIZES.limits();
+        let minimum = limits.minimum;
         for scale in [1.0, 1.25, 1.5, 2.0] {
             assert_eq!(
-                super::logical_resize_size(1000, 764, &SIZES, scale),
+                super::logical_resize_size(1000, 764, &limits, scale),
                 Some(((1000.0 * scale).round() as u32, (764.0 * scale).round() as u32))
             );
             assert_eq!(
-                super::logical_resize_size(1, 1, &SIZES, scale),
+                super::logical_resize_size(1, 1, &limits, scale),
                 Some((
                     (f64::from(minimum.width) * scale).round() as u32,
                     (f64::from(minimum.height) * scale).round() as u32
@@ -782,13 +783,13 @@ mod tests {
             );
         }
         assert_eq!(
-            super::logical_resize_size(u32::MAX, u32::MAX, &SIZES, 2.0),
+            super::logical_resize_size(u32::MAX, u32::MAX, &limits, 2.0),
             Some((8192, 8192))
         );
         for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX] {
-            assert!(super::logical_resize_size(1000, 764, &SIZES, scale).is_none());
+            assert!(super::logical_resize_size(1000, 764, &limits, scale).is_none());
         }
-        assert!(super::logical_resize_size(0, 764, &SIZES, 1.0).is_none());
+        assert!(super::logical_resize_size(0, 764, &limits, 1.0).is_none());
     }
 
     #[test]

@@ -29,6 +29,15 @@ pub struct EditorSizes {
     pub maximum: EditorDimensions,
 }
 
+/// Smallest and largest content of an editor in its present layout, inside the sizes that its plugin fixes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EditorLimits {
+    /// Smallest usable size.
+    pub minimum: EditorDimensions,
+    /// Largest useful size. A dimension equal to the smallest one cannot be resized.
+    pub maximum: EditorDimensions,
+}
+
 /// Detached logical geometry retains fractional Windows dimensions without repeated rounding.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -51,8 +60,10 @@ pub struct NativeBounds {
 /// Size and scale of an instance's editor, shared only by UI and non-audio state callbacks.
 /// Snapshots are coherent and never require GUI ownership or dispatch.
 pub struct EditorGeometry {
-    /// Limits that every published size satisfies.
+    /// Sizes of the plugin, which hold for every layout and every published size.
     sizes: &'static EditorSizes,
+    /// Limits of the present layout, which bound the native window.
+    limits: ArcSwap<EditorLimits>,
     /// Last host-accepted logical dimensions.
     size: ArcSwap<LogicalSize>,
     /// Percentage of the chosen editor scale.
@@ -75,7 +86,28 @@ pub enum EditorScale {
     Percent200,
 }
 
+impl EditorDimensions {
+    /// Moves both dimensions to the nearest ones inside the sizes of a plugin.
+    fn clamped(self, sizes: &EditorSizes) -> Self {
+        Self {
+            width: self.width.clamp(sizes.minimum.width, sizes.maximum.width),
+            height: self.height.clamp(sizes.minimum.height, sizes.maximum.height),
+        }
+    }
+}
+
 impl EditorSizes {
+    /// Returns the limits that hold for every layout of the plugin.
+    #[must_use]
+    pub const fn limits(&self) -> EditorLimits {
+        EditorLimits {
+            minimum: self.minimum,
+            maximum: self.maximum,
+        }
+    }
+}
+
+impl EditorLimits {
     /// Converts the limits into native units, rounded like a single size.
     #[must_use]
     pub fn native_bounds(&self, scale: f64) -> NativeBounds {
@@ -107,13 +139,27 @@ impl LogicalSize {
 
     /// Converts an already validated native acknowledgement, preserving exact logical geometry on repeated echoes.
     #[must_use]
-    pub fn acknowledged(self, width: i32, height: i32, scale: f64, sizes: &EditorSizes) -> Self {
+    pub fn acknowledged(self, width: i32, height: i32, scale: f64, limits: &EditorLimits) -> Self {
         if self.native(scale) == (width, height) {
             return self;
         }
         Self {
-            width: (f64::from(width) / scale).clamp(f64::from(sizes.minimum.width), f64::from(sizes.maximum.width)),
-            height: (f64::from(height) / scale).clamp(f64::from(sizes.minimum.height), f64::from(sizes.maximum.height)),
+            width: f64::from(width) / scale,
+            height: f64::from(height) / scale,
+        }
+        .clamped(limits)
+    }
+
+    /// Moves both dimensions to the nearest ones inside the limits of a layout.
+    #[must_use]
+    pub fn clamped(self, limits: &EditorLimits) -> Self {
+        Self {
+            width: self
+                .width
+                .clamp(f64::from(limits.minimum.width), f64::from(limits.maximum.width)),
+            height: self
+                .height
+                .clamp(f64::from(limits.minimum.height), f64::from(limits.maximum.height)),
         }
     }
 }
@@ -145,15 +191,34 @@ impl EditorGeometry {
     pub fn new(sizes: &'static EditorSizes) -> Self {
         Self {
             sizes,
+            limits: ArcSwap::from_pointee(sizes.limits()),
             size: ArcSwap::from_pointee(sizes.default.into()),
             scale: AtomicU32::new(EditorScale::default().percent()),
         }
     }
 
-    /// Returns the limits of the plugin.
+    /// Returns the sizes of the plugin.
     #[must_use]
     pub const fn sizes(&self) -> &'static EditorSizes {
         self.sizes
+    }
+
+    /// Returns the limits of the present layout, which are those of the plugin until an editor sets others.
+    #[must_use]
+    pub fn limits(&self) -> EditorLimits {
+        **self.limits.load()
+    }
+
+    /// Changes the limits of the present layout, moved inside the sizes of the plugin.
+    ///
+    /// The accepted size stays as it is.
+    /// An editor whose layout needs another size sets the limits first, so that the host may accept that size,
+    /// and restores the earlier ones when the host declines it.
+    pub fn set_limits(&self, limits: EditorLimits) {
+        self.limits.store(Arc::new(EditorLimits {
+            minimum: limits.minimum.clamped(self.sizes),
+            maximum: limits.maximum.clamped(self.sizes),
+        }));
     }
 
     /// Copies both dimensions from one immutable non-audio snapshot, without touching GUI ownership or dispatch.
@@ -185,17 +250,17 @@ impl EditorGeometry {
         self.snapshot().native(self.native_factor(display_scale))
     }
 
-    /// Returns the limits of the native window at a display scale.
+    /// Returns the limits of the native window at a display scale in the present layout.
     #[must_use]
     pub fn native_bounds(&self, display_scale: f64) -> NativeBounds {
-        self.sizes.native_bounds(self.native_factor(display_scale))
+        self.limits().native_bounds(self.native_factor(display_scale))
     }
 
     /// Stores the content size of a native window that the host accepted.
     pub fn acknowledge(&self, width: i32, height: i32, display_scale: f64) {
         self.publish(
             self.snapshot()
-                .acknowledged(width, height, self.native_factor(display_scale), self.sizes),
+                .acknowledged(width, height, self.native_factor(display_scale), &self.limits()),
         );
     }
 
@@ -267,14 +332,14 @@ mod tests {
 
     #[test]
     fn native_acknowledgement_and_repeated_dpi_echoes_do_not_drift() {
-        let initial = default_size().acknowledged(1501, 1201, 1.5, &EDITOR_SIZES);
+        let initial = default_size().acknowledged(1501, 1201, 1.5, &EDITOR_SIZES.limits());
         assert!(initial.is_within(&EDITOR_SIZES));
         assert_eq!(initial.native(1.5), (1501, 1201));
         let mut remembered = initial;
         for _ in 0..32 {
             for scale in [1.0, 1.25, 1.5, 2.0, 8.0] {
                 let (width, height) = remembered.native(scale);
-                remembered = remembered.acknowledged(width, height, scale, &EDITOR_SIZES);
+                remembered = remembered.acknowledged(width, height, scale, &EDITOR_SIZES.limits());
                 assert_eq!(remembered, initial);
             }
         }
@@ -317,7 +382,7 @@ mod tests {
         };
         for display in [1.0, 1.25, 1.5, 1.75, 2.0] {
             for before in EditorScale::ALL {
-                let bounds = ODD_SIZES.native_bounds(before.factor() * display);
+                let bounds = ODD_SIZES.limits().native_bounds(before.factor() * display);
                 for after in EditorScale::ALL {
                     let resized = |length: i32| {
                         let logical = f64::from(length) / (before.factor() * display);
@@ -325,6 +390,7 @@ mod tests {
                     };
                     assert!(
                         ODD_SIZES
+                            .limits()
                             .native_bounds(after.factor() * display)
                             .accepts(resized(bounds.minimum.0), resized(bounds.minimum.1)),
                         "{display} {before:?} {after:?}"
@@ -332,6 +398,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Limits of a layout with a fixed height bound the window and its accepted size, and never leave the plugin's.
+    #[test]
+    fn a_layout_narrows_the_limits_of_the_window() {
+        let geometry = EditorGeometry::new(&EDITOR_SIZES);
+        assert_eq!(geometry.limits(), EDITOR_SIZES.limits());
+        let dimensions = |width, height| EditorDimensions { width, height };
+        let layout = EditorLimits {
+            minimum: dimensions(900, 800),
+            maximum: dimensions(1100, 800),
+        };
+        geometry.set_limits(layout);
+        assert_eq!(geometry.limits(), layout);
+        assert_eq!(geometry.snapshot(), default_size());
+        let bounds = geometry.native_bounds(2.0);
+        assert_eq!((bounds.minimum, bounds.maximum), ((1800, 1600), (2200, 1600)));
+        // A scale at which the fixed height has a fraction still accepts its rounded window and keeps the height exact.
+        let (width, height) = LogicalSize::from(layout.minimum).native(1.249);
+        assert!(geometry.native_bounds(1.249).accepts(width, height));
+        geometry.acknowledge(width, height, 1.249);
+        assert_eq!(geometry.snapshot(), layout.minimum.into());
+        geometry.set_limits(EditorLimits {
+            minimum: dimensions(0, 0),
+            maximum: dimensions(u32::MAX, u32::MAX),
+        });
+        assert_eq!(geometry.limits(), EDITOR_SIZES.limits());
     }
 
     #[test]
@@ -353,7 +446,7 @@ mod tests {
 
     #[test]
     fn rounded_native_minimum_retains_valid_logical_geometry() {
-        let size = default_size().acknowledged(950, 749, 1.249, &EDITOR_SIZES);
+        let size = default_size().acknowledged(950, 749, 1.249, &EDITOR_SIZES.limits());
         assert!(size.is_within(&EDITOR_SIZES));
         assert_eq!(size.native(1.249), (950, 749));
     }

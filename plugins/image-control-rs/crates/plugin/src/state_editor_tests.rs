@@ -37,7 +37,7 @@ fn current_state_roundtrips_preferences_and_fractional_logical_geometry() {
         history_traces: image_control_dsp::HistoryTraces::Width,
     };
     assert!(shared.set_display_preferences(display));
-    let remembered = LogicalSize::from(EDITOR_SIZES.default).acknowledged(1501, 1201, 1.5, &EDITOR_SIZES);
+    let remembered = LogicalSize::from(EDITOR_SIZES.default).acknowledged(1501, 1201, 1.5, &EDITOR_SIZES.limits());
     geometry.publish(remembered);
     let bytes = save_bytes(&instance).expect("save");
     let json: serde_json::Value = serde_json::from_slice(&bytes).expect("current JSON");
