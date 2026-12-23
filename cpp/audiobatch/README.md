@@ -418,13 +418,13 @@ Options:
 
 `audiobatch completion` generates completion scripts for zsh, bash, fish, and PowerShell.
 They complete the options, their values, the subcommands, and file paths.
-`install.sh` installs them along with the CLI,
-and `completions.sh` installs them on their own for the shells of the platform:
+The installation installs them along with the CLI,
+and [`scripts/completions.sh`](../../scripts/completions.sh) installs them on their own for the shells of the platform:
 zsh on macOS, and bash and PowerShell on Windows.
 
 ```shell
 # Install the completions for the shells of this platform
-./completions.sh
+../../scripts/completions.sh
 
 # Print the completion script to stdout
 audiobatch completion zsh
@@ -648,8 +648,8 @@ A Windows baseline binary still requires AVX2.
 ### macOS signing, notarization, and `.pkg` installer
 
 The `AudioBatchSign` target signs the finished `AudioBatch.app` after every resource copy, with Ninja and Xcode alike,
-using `sign_mac_app_bundle` from the root `common.sh`, shared with the Rust build.
-The build and `install.sh` also sign the standalone `audiobatch` CLI binary with `sign_mac_cli_binary`.
+using `sign_mac_app_bundle` from the root `common.sh`.
+`cargo xtask build` also signs the standalone `audiobatch` CLI binary.
 Xcode automatic signing is disabled.
 `CODESIGN_IDENTITY` selects an installed identity, and an unset or empty value signs ad hoc.
 An invalid identity fails the build.
@@ -657,27 +657,28 @@ Building only `--target AudioBatch` skips signing, so build `AudioBatchSign` too
 The signature uses the hardened runtime,
 and the shared [`macos.entitlements`](../../assets/macos.entitlements) relaxes library validation
 and unsigned executable memory so third-party plugins load in-process.
-Pass `--notarize` to `install.sh` or `./package-macos.sh` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
+Pass `--notarize` to `cargo xtask install` or `cargo xtask package` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
 `INSTALLER_SIGN_IDENTITY`, and `APPLE_NOTARY_PROFILE` configured to notarize and staple with Apple's notary service.
-Local `install.sh --notarize` covers the GUI bundle only and rejects `--cli-only`.
+`cargo xtask install --notarize` covers the GUI bundle only and rejects `--cli-only`.
 Distributed CLIs are signed before packaging and covered by notarization of the final `.pkg`.
-`./package-macos.sh` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
+`cargo xtask package --scope cpp` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
 installer in `dist/macos/AudioBatch-<version>.pkg` with customizable Application
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 The app bundle and CLI include the third-party notices of JUCE, its bundled libraries, and the fetched dependencies.
 
 ### Windows installer
 
-`./package-windows.sh` builds `dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.
+`cargo xtask package --scope cpp` builds `dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.
 It builds in `build/app-dist` with Ninja, MSVC, the AVX2 baseline, and the static Visual C++ runtime,
 and fails if either binary still imports the runtime DLLs.
 The installer offers Application and Command-Line Tool components.
 It puts the GUI in `Program Files\AudioBatch` and the CLI in its `bin` folder, which it adds to PATH.
 For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatch` instead,
-and puts the CLI in `%USERPROFILE%\.local\bin`, where `install.sh` puts it, when PATH already lists that folder.
+and puts the CLI in `%USERPROFILE%\.local\bin`, where a local installation puts it, when PATH already lists that folder.
 An optional task installs the PowerShell and Git Bash completions,
 and the uninstaller keeps the settings and the shared analysis database.
-See `./package-windows.sh --help` for the options and the signing variables.
+See `cargo xtask package --help` for the options,
+and the [root README](../../README.md#build-and-install) for the signing variables.
 
 ```shell
 codesign --verify --deep --strict --verbose=2 build/app-debug/audiobatch/AudioBatch_artefacts/Debug/AudioBatch.app
@@ -686,7 +687,7 @@ codesign --verify --deep --strict --verbose=2 build/app-debug/audiobatch/AudioBa
 ### Building and installation
 
 The build produces `AudioBatch.app` or `AudioBatch.exe` (GUI) and `audiobatch` (CLI).
-The build command copies them into this directory, where the Windows GUI becomes `AudioBatchApp.exe`:
+The build command copies them into `build/bin/`, where the Windows GUI becomes `AudioBatchApp.exe`:
 
 ```shell
 cargo xtask build --scope cpp
@@ -711,23 +712,21 @@ cargo xtask build --scope cpp --open --debug
 ```
 
 This selects Xcode on macOS and Visual Studio on Windows.
-`--open` cannot be combined with `--ninja`.
-With `--open --test`, tests are included in the project but are not built or run.
+`--open` cannot be combined with `--generator`.
 
 To install the release build, run:
 
 ```shell
-./install.sh
+cargo xtask install --scope cpp
 ```
 
-On Windows, run this from Git Bash.
 The GUI app is installed under `%LOCALAPPDATA%\Programs\AudioBatch`,
 and a Start Menu shortcut is created for Start search.
 The CLI is installed to `~/.local/bin`, together with its shell completions.
 Use `--app-only` or `--cli-only` (`-l`) to install just one of the two.
-Pass `--reuse` to skip CMake generation and reuse the existing release build directory.
-Pass `-c` or `--clean` to remove that directory and its local compilation cache before rebuilding and installing.
-For example, `./install.sh --clean` starts with a fresh release CMake configuration.
+Pass `-c` or `--clean` to delete the release build directory before rebuilding and installing,
+or `--no-build` to install the existing build.
+`./install.sh cpp` in the repository root does the same from Git Bash.
 
 ## Development
 
@@ -747,7 +746,7 @@ and profiling setup.
 
 The plugin-linked test executable also has a standalone `--vst3-benchmark` mode.
 It does not run unit tests or change the application CLIs.
-Run the shared [VST3 benchmark runner](../../rust/scripts/vst3_benchmark.sh) from `rust/`:
+Run the shared [VST3 benchmark runner](../../scripts/vst3_benchmark.sh) from the repository root:
 
 ```shell
 ./scripts/vst3_benchmark.sh

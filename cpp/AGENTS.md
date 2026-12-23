@@ -162,8 +162,8 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       so add or change an option there instead of in any one of them.
     - `ShellCompletion.{h,cpp}` generate the zsh, bash, fish, and PowerShell completion scripts from those tables,
       and install them to the same per-user directories as the Rust CLI.
-      `completions.sh` installs them for the shells of the platform,
-      and `install.sh` installs them too after installing the CLI, through the shared `install_shell_completions`.
+      `../scripts/completions.sh` installs them for the shells of the platform,
+      and `cargo xtask install` runs it after installing the CLI.
     - `PluginListCli.{h,cpp}` implement the CLI plugin listing and rescan.
     - `PluginProcessCli.{h,cpp}` load native saved chain presets for `process --preset`,
       dispatch all plugin lifecycle work to the main JUCE event loop,
@@ -260,7 +260,7 @@ Tests:
   and each suite has a five minute time limit.
   The same executable has helper modes for benchmarks and subprocess tests:
   `--benchmark-spectrogram`, `--callback-benchmark` for `../tests/callback_benchmark.py`,
-  and `--vst3-benchmark` for `../rust/scripts/vst3_benchmark.sh`.
+  and `--vst3-benchmark` for `../scripts/vst3_benchmark.sh`.
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
 - `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `app-macos-rtsan` preset,
@@ -722,6 +722,4 @@ Example (C++ doc comment):
 - `CMakeLists.txt` in `cpp/` is the entry point of every C++ project.
   Its `CPP_PROJECT` variable selects the application, the plugins, or the test plugin for a build directory,
   because their global compiler flags differ.
-- Shell scripts live in `cpp/`.
-  Their `common.sh` sets `REPO` to `cpp/` and sources `../common.sh`, which holds the helpers shared with the other projects.
 - `CLAUDE.md` is a symlink to this file, so both point at the same guidance. Only edit `AGENTS.md` directly.

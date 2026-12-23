@@ -5,7 +5,7 @@ This repository holds two versions of it side by side, each with its own agent i
 
 - `cpp/audiobatch/`: the C++23 and JUCE application.
   Read [`cpp/AGENTS.md`](cpp/AGENTS.md) before changing it, the test plugin, or the shared files in `cpp/`.
-- `crates/`: the Rust application, with its fuzz targets in `fuzz/` and its scripts in `rust/`.
+- `crates/`: the Rust application, with its fuzz targets in `fuzz/`.
   Read [`crates/AGENTS.md`](crates/AGENTS.md) before changing them.
 
 Each version also has an `ARCHITECTURE.md`, [`cpp/audiobatch/ARCHITECTURE.md`](cpp/audiobatch/ARCHITECTURE.md) and [`crates/ARCHITECTURE.md`](crates/ARCHITECTURE.md),
@@ -17,7 +17,6 @@ The ImageControl and MS Control plugins are independent of both applications, wi
 - The crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, and `plugin-ui`: the Rust plugins.
   Read [`crates/plugin-framework/AGENTS.md`](crates/plugin-framework/AGENTS.md) before changing them.
 
-`plugins/` holds the scripts of both.
 Every build writes to `target/` or `build/` at the repository root,
 with one directory per CMake project and configuration, such as `build/app-debug/`,
 and `cargo xtask build` copies the finished applications to `build/bin/`.
@@ -105,7 +104,7 @@ These rules apply to its builder, reviewer, and estimator runs.
   Do not run the driven C++ GUI tier (`cargo xtask test --scope cpp --tier gui`),
   which takes over the pointer and keyboard focus.
   Run `tests/cli_integration.py` directly for the CLI contracts, and let CI run the GUI tier.
-  Never run an `install.sh` script, open audio devices, or use production application storage.
+  Never run `install.sh` or `cargo xtask install`, open audio devices, or use production application storage.
 - Classify changes to DSP, realtime callbacks, plugin hosting, unsafe code, file replacement, cache formats,
   or numeric parity as `thorough`, and ordinary features in both applications as `balanced`.
 - Changes to the JUCE fork or another pinned fork need a push to that fork first, so they are not factory work.
@@ -141,10 +140,9 @@ Develop on either macOS or Windows, and require only the checks that the current
 ## Shared Files
 
 - `assets/` holds the icons and fonts that both applications bundle.
-- `common.sh` holds the shell helpers shared by the scripts of all three projects,
-  such as platform detection and colored output.
-  `cpp/common.sh`, `rust/common.sh`, and `plugins/common.sh` source it
-  and add their project specific parts.
+- `common.sh` holds the shell helpers of the root scripts and of `scripts/`,
+  such as platform detection and colored output,
+  and the macOS signing that CMake calls.
 - `cargo xtask` builds, tests, formats, and lints all projects from the repository root,
   through `crates/xtask` and the tasks in `xtask.toml`.
   `cargo xtask build`, `test`, `format`, and `lint` take `--scope cpp`, `rust`, `audiobatch`, or `plugins`,
@@ -155,35 +153,37 @@ Develop on either macOS or Windows, and require only the checks that the current
   when it is missing or outdated, except in linked worktrees.
   Scripts call `run_xtask` in `common.sh`, which uses that binary when it matches the sources, and Cargo otherwise.
   A generic `xtask` on `PATH` is a different program that hands over to this one, so never replace it.
-- `install.sh` runs the install scripts of both applications,
-  or of the one named by its first argument, `cpp` or `rust`, through `run_project_scripts` in `common.sh`.
-  Without a project it also runs `plugins/install.sh` and `plugins/image-control-rs/install.sh`,
-  including with `--cli-only`.
-  A `plugins` first argument, or its `image-control` alias, runs only the two plugin scripts.
-  `install.sh plugins` does not forward root installer options,
-  so run `plugins/install.sh` or `plugins/image-control-rs/install.sh` directly for plugin-specific options.
+- `cargo xtask install` builds both applications and all plugins, or the projects of a `--scope`, and installs them.
+  It copies everything beside its destination and verifies the copy before it replaces the first file,
+  and restores the previous version after a failure.
+  `install.sh` is its wrapper that takes the project as its first argument.
 - `cargo xtask format` runs clang-format, cmake-format, cargo fmt, rsorder, shfmt, ruff, jq with two-space indentation,
   and slb in parallel, and `--check` only verifies the formatting.
   `cargo xtask lint` reports warnings without applying fixes, which `--fix` applies.
-- `package-macos.sh` builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline)
-  into `dist/macos/` through `cpp/package-macos.sh`, `rust/package-macos.sh`, and `plugins/package-macos.sh`.
-  Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
-  with optional Developer ID `--sign` and `--notarize` modes, while local builds and `install.sh` remain `native`.
-  Every app, CLI, and plugin bundle gets a generated `THIRD-PARTY-NOTICES.txt` from the notices helpers in `common.sh`.
-  The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature and jq,
+- `cargo xtask package` builds the installers of both applications and the C++ plugins in parallel,
+  into `dist/windows/` or `dist/macos/`, with the options `--scope`, `--plugin`, `--sign`, and `--no-build`.
+  Every app, CLI, and plugin gets a generated `THIRD-PARTY-NOTICES.txt` from `crates/xtask/src/notices.rs`.
+  The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature,
   configured by the root `about.toml`.
-- `package-windows.sh` builds x64 Inno Setup 7 installers into `dist/windows/`
-  through the `package-windows.sh` scripts of `cpp/`, `rust/`, and `plugins/`.
+- On Windows it compiles x64 Inno Setup 7 installers.
   Their product scripts are in `installer/windows/`, one per product, and include the shared settings in `common.iss`.
   The plugins also include their shared VST3 layout from `plugin.iss`,
   and the applications their shared App/CLI layout and PATH handling from `application.iss`.
+  The GUI and the CLI are staged in different directories,
+  because Windows ignores the case that separates `AudioBatch.exe` from `audiobatch.exe`.
   Setup installs for all users by default and offers a current-user install, follows the Windows dark mode,
   and keeps a fixed AppId per product, so newer installers upgrade in place.
   Distribution builds target AVX2 (`x86-64-v3`) with the static Visual C++ runtime,
-  and `verify_static_crt` fails the packaging when a binary imports the runtime DLLs.
-  The optional `--sign` mode signs through signtool and ISCC's sign tool.
-  The Windows helpers live in the root `common.sh`, which requires ISCC version 7,
-  because an Inno Setup 6 ISCC can come first on PATH.
+  and the packaging fails when a binary imports the runtime DLLs.
+  `--sign` signs through signtool and ISCC's sign tool.
+- On macOS it builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline).
+  Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
+  with optional Developer ID `--sign` and `--notarize` modes, while local builds and installations remain `native`.
+  `package-macos.sh` and the scripts of that name in `cpp/`, `rust/`, and `plugins/` are the previous implementation.
+  They stay only until a signed and notarized package of `cargo xtask package` has been checked on a Mac,
+  so do not extend them.
+- `scripts/` holds the benchmarks, the CLI snapshot, the shell completions, and the reset of the Audio Unit caches,
+  which remain shell and Python scripts.
 - `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `crates/xtask`.
   Each task runs a builtin of that crate or an existing project script,
   with its scope, platforms, locks, and prerequisites.
@@ -232,14 +232,14 @@ Develop on either macOS or Windows, and require only the checks that the current
   Their names and ids never carry AudioBatch branding.
   `cargo xtask build --scope plugins-cpp` builds both with the JUCE submodule in `cpp/JUCE`,
   and `cargo xtask test --scope plugins-cpp` runs their GoogleTest unit tests.
-  `plugins/install.sh` builds both and installs them into the plugin folders.
+  `cargo xtask install --scope plugins-cpp` builds both and installs them into the plugin folders.
   `crates/image-control/` and `crates/ms-control/` contain their own-wrapper VST3, CLAP,
   and Audio Unit versions in Rust with Iced and wgpu,
   and the `plugin-dsp`, `plugin-framework`, and `plugin-ui` crates what both use,
   all in the root Cargo workspace.
   `cargo xtask build --scope plugins-rust` builds both, as `ImageControl RS` and `MS Control RS`,
   without replacing the C++ plugins.
-  The scripts in `plugins/image-control-rs/` install both, and run their parity, realtime, and benchmark checks.
+  `cargo xtask install --scope plugins-rust` installs both.
   The project includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
   `cpp/image-control/benchmarks/compare_formats.py` renders files through its VST3
   and Audio Unit with the AudioBatch CLI, and compares their speed and output.
@@ -375,7 +375,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   and coverage on macOS,
   and Miri, RealtimeSanitizer, and a license audit for the Rust implementations.
   Its path filters cover the plugins, JUCE submodule, shared C++ style, optimization, and pluginval configuration,
-  native CPU detection helper, root `common.sh`, the shared realtime runner,
+  native CPU detection helper, the shared realtime runner,
   the `plugin-host-core` and `vst3-host` crates that its Rust host tests use,
   the Python configuration, and the workflow itself, excluding Markdown-only changes.
 

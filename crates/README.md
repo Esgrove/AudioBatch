@@ -96,29 +96,29 @@ Its own VST3/Iced adapter lives in `crates/image-control`, independently of this
 
 ```shell
 cargo xtask build --scope rust
-./rust/install.sh
+cargo xtask install --scope rust
 ```
 
 The build command builds the release binaries by default
-and copies `audiobatch-rs` and `AudioBatchRs` into `rust/`.
+and copies `audiobatch-rs` and `AudioBatchRs` into `build/bin/`.
 Add `--debug` or `-D` to build and copy the debug binaries instead.
 On macOS, the GUI is packaged as `AudioBatchRs.app` with the bundle id `com.esgrove.audiobatch-rs`.
-`install.sh` installs the CLI with `cargo install` into the Cargo bin directory,
+The install command installs the CLI with `cargo install` into the Cargo bin directory,
 and then installs the shell completions for it.
 On macOS, it installs the app bundle to `/Applications`.
 On Windows, it installs the GUI to `%LOCALAPPDATA%/Programs/AudioBatchRs` with a Start Menu shortcut.
 Both take `-l` or `--cli-only` to skip the slower GUI build.
-They also accept `-c` or `--clean` for the repository root scripts,
+They also accept `-c` or `--clean`,
 but leave Cargo artifacts untouched because the option only cleans the C++ CMake build directory.
 
 K-weighting coefficient calculations, the filter recurrence,
 and true-peak interpolation coefficient calculation include adaptations from ebur128 0.1.11.
 Its complete copyright and MIT license notice is in [`crates/core/licenses/ebur128.txt`](core/licenses/ebur128.txt).
-With [cargo-about](https://github.com/EmbarkStudios/cargo-about) and jq installed,
+With [cargo-about](https://github.com/EmbarkStudios/cargo-about) installed,
 `THIRD-PARTY-NOTICES.txt` adds the licenses of every compiled crate, the bundled SQLite, and the Roboto fonts.
-`package-macos.sh` requires both tools, installed as described in [Required Tools](#required-tools).
+`cargo xtask package` requires it, installed as described in [Required Tools](#required-tools).
 The build copies both files into `audiobatch-rs-licenses/` beside the loose binaries,
-and `install.sh` copies them into the same directory beside the installed CLI.
+and the installation copies them into the same directory beside the installed CLI.
 macOS app bundles include them in `Contents/Resources/licenses/`, and Windows GUI installations in `licenses/`.
 Include these notices when distributing binaries built or installed directly with Cargo too.
 
@@ -153,21 +153,19 @@ cargo build --release
 
 ### macOS signing, notarization, and `.pkg` installer
 
-The build and `install.sh` sign the finished `AudioBatchRs.app` with `sign_mac_app_bundle` from the root `common.sh`.
-The helper is shared with the C++ build.
-The build also signs its standalone CLI output.
-Local `install.sh` leaves the Cargo-installed CLI's signature unchanged.
+The build signs the finished `AudioBatchRs.app` and its standalone CLI output.
+A local installation leaves the Cargo-installed CLI's signature unchanged.
 The distribution packager signs its staged CLI with the host entitlements before creating the `.pkg`.
 `CODESIGN_IDENTITY` selects an installed identity, and an unset or empty value signs ad hoc.
 An invalid identity fails the build.
 The signature uses the hardened runtime,
 and the shared [`macos.entitlements`](../assets/macos.entitlements) relaxes library validation
 and unsigned executable memory so third-party plugins load in-process.
-Pass `--notarize` to `install.sh` or `./rust/package-macos.sh` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
+Pass `--notarize` to `cargo xtask install` or `cargo xtask package` with `APPLE_TEAM_ID`, `CODESIGN_IDENTITY`,
 `INSTALLER_SIGN_IDENTITY`, and `APPLE_NOTARY_PROFILE` configured to notarize and staple with Apple's notary service.
-Local `install.sh --notarize` covers the GUI bundle only and rejects `--cli-only`.
+`cargo xtask install --notarize` covers the GUI bundle only and rejects `--cli-only`.
 Distributed CLIs are signed before packaging and covered by notarization of the final `.pkg`.
-`./rust/package-macos.sh` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
+`cargo xtask package --scope rust` builds a non-relocatable Apple Silicon (`apple-m1`, macOS 15+)
 installer in `dist/macos/AudioBatchRs-<version>.pkg` with customizable Application
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 
@@ -177,28 +175,29 @@ codesign --verify --deep --strict --verbose=2 build/bin/AudioBatchRs.app
 
 ### Windows installer
 
-`./rust/package-windows.sh` builds `dist/windows/AudioBatchRs-<version>-x64-setup.exe` with Inno Setup 7.
+`cargo xtask package --scope rust` builds `dist/windows/AudioBatchRs-<version>-x64-setup.exe` with Inno Setup 7.
 It builds the `dist` profile for `x86_64-pc-windows-msvc` with `target-cpu=x86-64-v3` and `+crt-static`,
 and fails if either binary still imports the Visual C++ runtime DLLs.
 The installer offers Application and Command-Line Tool components.
 It puts the GUI in `Program Files\AudioBatchRs` and the CLI in its `bin` folder, which it adds to PATH.
 For a current-user install it uses `%LOCALAPPDATA%\Programs\AudioBatchRs` instead,
-and puts the CLI in `%USERPROFILE%\.local\bin`, where `install.sh` puts it, when PATH already lists that folder.
+and puts the CLI in `%USERPROFILE%\.local\bin`, where the C++ CLI is installed locally, when PATH already lists that folder.
 An optional task installs the PowerShell and Git Bash completions,
 and the uninstaller keeps the settings and the shared analysis database.
-See `./rust/package-windows.sh --help` for the options and the signing variables.
+See `cargo xtask package --help` for the options,
+and the [root README](../README.md#build-and-install) for the signing variables.
 
 ## Shell Completions
 
 `audiobatch-rs` generates shell completions with the `completion` subcommand.
-`install.sh` runs `completions.sh`, which detects the platform and installs completions for its shells:
+The installation runs `scripts/completions.sh`, which detects the platform and installs completions for its shells:
 
 - **Windows**: Bash and PowerShell
 - **macOS**: Zsh
 
 ```shell
-# Install the completions for the shells of this platform
-./rust/completions.sh
+# Install the completions of the installed CLIs for the shells of this platform
+./scripts/completions.sh
 
 # Print the completion script to stdout
 audiobatch-rs completion zsh
@@ -570,7 +569,7 @@ cargo xtask parity --release --recurse --normalize --lufs -14 fixtures/normaliza
 For repeated timing comparisons with isolated inputs, warmups, and JSON and Markdown exports:
 
 ```shell
-./rust/scripts/cli_benchmark.sh --corpus fixtures/normalization
+./scripts/cli_benchmark.sh --corpus fixtures/normalization
 ```
 
 See [Analysis performance](../docs/performance.md) for measured results and benchmark settings.
@@ -578,8 +577,8 @@ See [Analysis performance](../docs/performance.md) for measured results and benc
 For offline VST3 processing without decoding or file writes in the timed region:
 
 ```shell
-./rust/scripts/vst3_benchmark.sh
-./rust/scripts/vst3_benchmark.sh --iterations 10 --repeat 20 --no-build
+./scripts/vst3_benchmark.sh
+./scripts/vst3_benchmark.sh --iterations 10 --repeat 20 --no-build
 ```
 
 The runner builds the Release C++ test executable and the Rust `vst3_benchmark` example,
@@ -772,7 +771,7 @@ rustup toolchain install nightly --component miri,rust-src
 ```
 
 [cargo-about](https://github.com/EmbarkStudios/cargo-about) generates the crate licenses in `THIRD-PARTY-NOTICES.txt`,
-together with jq, and `package-macos.sh` requires both.
+and `cargo xtask package` requires it.
 Its binary needs the `cli` feature.
 [samply](https://github.com/mstange/samply) records sampling profiles of release or profiling builds.
 It is a development tool, not a runtime dependency.

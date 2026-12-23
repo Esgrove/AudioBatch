@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file governs the crates of the Rust version of AudioBatch, `../fuzz/`, and the scripts in `../rust/`.
+This file governs the crates of the Rust version of AudioBatch, and `../fuzz/`.
 The crates `image-control*`, `ms-control*`, and `plugin-dsp`, `plugin-framework`, and `plugin-ui` belong to the plugins,
 and follow [`plugin-framework/AGENTS.md`](plugin-framework/AGENTS.md).
 `../cpp/AGENTS.md` describes the C++ application in `../cpp/`, the other, equal implementation of AudioBatch.
@@ -193,7 +193,7 @@ and the coordinated `vst3` and Clack pins described below.
   `processing_chain.rs` the instances one processing worker renders with,
   and `scan_protocol.rs` the messages between a scan and its worker process.
   `tests/realtime.rs` holds the RealtimeSanitizer contracts of the complete preview chain.
-  The `vst3_benchmark` example measures native VST3 processing for `scripts/vst3_benchmark.sh`,
+  The `vst3_benchmark` example measures native VST3 processing for `.../scripts/vst3_benchmark.sh`,
   and the `limiter_probe` example collects the gain sweeps that `../fixtures/limiter_model.py` fits.
 - `crates/test-plugin` (`audiobatch-test-plugin`): dev-only fake VST3 plugins for the tests.
   `factory()` serves them inside the test process, and the `module` example builds them into a library
@@ -261,8 +261,7 @@ and the coordinated `vst3` and Clack pins described below.
   `demo.rs` holds the data of the `--demo-rows` stress test, and `snapshot.rs` the `snapshot` feature.
   `build_info.rs` holds the version and build metadata that the About dialog, `--version`, and the log show.
   Its `build.rs` embeds the app icon from the root `assets` directory into the Windows executable.
-  On macOS, `cargo xtask build` and `install.sh` package it
-  as `AudioBatchRs.app` through `create_mac_app_bundle` in `common.sh`.
+  On macOS, `cargo xtask build`, `install`, and `package` package it as `AudioBatchRs.app`.
 - `crates/build-info` (`build-info`): the build script helper of the CLI and the GUI.
   Its `emit` records the version, build time, git branch and commit, and compiler version as environment variables.
   The binaries read them at compile time, and `--version` and the About dialog show them.
@@ -271,9 +270,8 @@ and the coordinated `vst3` and Clack pins described below.
   `fuzz_targets/` holds one file per target, and `corpus/<target>/` its committed seeds.
 - `crates/xtask` (`audiobatch-xtask`): the repository task runner behind `cargo xtask`,
   which runs the tasks of the root `xtask.toml` and registers the builtins it refers to.
-  It is repository tooling, not part of the application, so it is outside `default-members`,
-  `APPLICATION_PACKAGE_ARGS`, coverage, and packaging.
-  The format, lint, and unit test scripts check it through `TOOLING_PACKAGE_ARGS` in `common.sh`.
+  It is repository tooling, not part of the application, so it is outside `default-members`, coverage, and packaging.
+  The format, lint, and unit test tasks check it.
 - `crates/test-fixtures`: a dev-only helper that locates the shared fixtures and lists their expected properties.
   It also locates the JUCE test VST3, lists the outputs that plugin must produce,
   and holds `null_test` in `null_test.rs`, which compares two decoded signals in 16-bit steps
@@ -428,7 +426,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
 
 ## Build And Test Commands
 
-Run the application scripts from `../rust/`. Cargo commands also work from the repository root.
+The relative paths below start from `crates/`. Cargo and `cargo xtask` commands work from any directory.
 Use explicit application packages for scoped Cargo work, because root `--workspace` includes primary ImageControl crates.
 After making code changes, always run:
 
@@ -468,9 +466,9 @@ Other commands:
 
 ```shell
 # Build the release binaries into build/bin/, or install them and the CLI shell completions.
-# On macOS, the GUI becomes AudioBatchRs.app, and install.sh puts it in /Applications.
+# On macOS, the GUI becomes AudioBatchRs.app, which is installed into /Applications.
 cargo xtask build --scope rust
-./install.sh
+cargo xtask install --scope rust
 
 # Format the Rust code, the shell scripts, and the prose, add --check to only verify them
 cargo xtask format --scope rust
@@ -501,10 +499,10 @@ cargo xtask rust-rtsan
 cargo xtask rust-rtsan-diagnostic
 
 # Compare native VST3 processing in both hosts with the real test plugin
-./scripts/vst3_benchmark.sh --iterations 30 --repeat 100
+../scripts/vst3_benchmark.sh --iterations 30 --repeat 100
 
 # Check the macOS AAC reconstruction of both CLIs against FFmpeg and afconvert
-uv run --script scripts/test_aac_reconstruction.py --cpp-cli <absolute-cpp-cli> --rust-cli <absolute-rust-cli>
+uv run --script ../scripts/test_aac_reconstruction.py --cpp-cli <absolute-cpp-cli> --rust-cli <absolute-rust-cli>
 
 # Generate the long benchmark inputs, which the file benchmarks skip when absent
 uv run ../fixtures/benchmark/generate.py
@@ -521,8 +519,8 @@ cargo build --profile profiling --bin audiobatch-rs
 samply record --save-only -o target/profile.json.gz -- ./target/profiling/audiobatch-rs --refresh --jobs 1 ../fixtures/benchmark/output/music_stereo_44100_16.wav
 
 # Save the CLI reference before an optimization, then compare without updating the reference
-./scripts/snapshot.sh save target/snapshot-before
-./scripts/snapshot.sh compare target/snapshot-before
+../scripts/snapshot.sh save target/snapshot-before
+../scripts/snapshot.sh compare target/snapshot-before
 
 # Run the CLI
 cargo run --bin audiobatch-rs -- [args]
@@ -535,15 +533,15 @@ cargo xtask parity <path>
 cargo xtask parity --recurse --normalize [--peak <dBFS> | --lufs <LUFS>] ../fixtures/normalization
 
 # Compare release CLI wall times, with isolated inputs and configuration, requires hyperfine and uv
-./scripts/cli_benchmark.sh
-./scripts/cli_benchmark.sh --corpus ../fixtures/normalization --jobs 2 --runs 3 --warmup 1
+../scripts/cli_benchmark.sh
+../scripts/cli_benchmark.sh --corpus ../fixtures/normalization --jobs 2 --runs 3 --warmup 1
 
 # Save an image of the GUI window and quit, for checking the layout without screen recording permission
 cargo build --release -p audiobatch-gui --features snapshot
 AUDIOBATCH_GUI_SNAPSHOT=/tmp/gui.png ./target/release/AudioBatchRs --autoplay ../fixtures
 ```
 
-`scripts/snapshot.sh` checks exact CLI output stability, not isolated integration behavior.
+`../scripts/snapshot.sh` checks exact CLI output stability, not isolated integration behavior.
 It uses normal application storage unless `AUDIOBATCH_DATA_ROOT` is supplied,
 and moves replaced normalization copies to the system trash.
 It does not use `--delete`, so an isolated data root does not eliminate trash side effects.
@@ -568,8 +566,7 @@ Dependencies are compiled with optimizations even in debug builds, because decod
 The root `.cargo/config.toml` compiles for the native CPU, and CI clears that tuning with an empty `RUSTFLAGS`.
 The production meter still requires AVX2 on x86 or NEON on Apple Silicon.
 Clearing native tuning does not provide an older-CPU compatibility mode.
-The shell scripts in `../rust/` source `common.sh`, which names the CLI and GUI binaries and the macOS app bundle,
-and sources `../common.sh` for the platform detection and print helpers shared with `../cpp/`.
+`xtask/src/rust.rs` names the CLI and GUI binaries and the macOS app bundle.
 Keep its binary names in step with the `[[bin]]` names in the crate manifests.
 
 ## Code Organization

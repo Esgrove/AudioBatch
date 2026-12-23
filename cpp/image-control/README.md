@@ -258,17 +258,16 @@ macOS builds require the Xcode toolchain and use Ninja when available.
 The minimum deployment target is macOS 15.
 Windows builds use Ninja by default, with Visual Studio available through `--generator visual-studio`.
 Initialize JUCE from the repository root with `git submodule update --init cpp/JUCE`.
-Run the following commands from `plugins/`.
 
 ```shell
 cargo xtask build --scope plugins-cpp
-./install.sh
+cargo xtask install --scope plugins-cpp
 ```
 
 The build writes the Release bundles of ImageControl and [MS Control](../ms-control/README.md)
 under `build/plugins-release/`, and `--debug` selects Debug.
 Windows builds with Visual Studio use `build/plugins-vs-release/` instead.
-See `cargo xtask build --help` and `./install.sh --help` for other options.
+See `cargo xtask build --help` and `cargo xtask install --help` for other options.
 
 The installer builds and copies both plugins' VST3s to `~/Library/Audio/Plug-Ins/VST3` on macOS
 or `C:\Program Files\Common Files\VST3` on Windows, requesting elevation once if needed.
@@ -277,20 +276,21 @@ Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local
 `cargo xtask bump image-control` bumps the C++ and Rust plugin versions,
 and `image-control-cpp` or `image-control-rs` only one of them.
 MS Control releases on its own version, which `cargo xtask bump ms-control` bumps.
-The packaging scripts below build one installer per plugin, or only ImageControl's with `--plugin image-control`.
-For distribution on macOS, `./package-macos.sh` builds `dist/macos/ImageControl-<version>.pkg` for Apple Silicon
+`cargo xtask package --scope plugins` builds one installer per plugin,
+or only ImageControl's with `--plugin image-control`.
+On macOS, it builds `dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`
 (`/Library/Audio/Plug-Ins/VST3`) and `ImageControl Audio Unit` (`/Library/Audio/Plug-Ins/Components`),
 plus optional `--sign` and `--notarize`.
 Both bundles include `THIRD-PARTY-NOTICES.txt` with the notices of JUCE, its bundled libraries,
 and the Roboto fonts in `Contents/Resources/licenses/`.
-On Windows, `./package-windows.sh` builds `dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
-Like `install.sh`, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
+On Windows, it builds `dist/windows/ImageControl-<version>-x64-setup.exe` with Inno Setup 7.
+Like the local installation, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
 or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
 built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
 The third-party notices go into the `licenses` folder beside its uninstaller.
 `cargo xtask test --scope plugins-cpp --release --validate` tests and validates the built VST3s with pluginval, without installing the plugin.
-`./install.sh --validate` validates the installed VST3s and, on macOS, the registered Audio Units with auval.
+`cargo xtask install --scope plugins-cpp --validate` validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 Both use pluginval from `PATH` when available.
 Otherwise they fetch and build the pinned version in the repository's `.deps/` directory and reuse it on later runs.
 This needs Git, the build toolchain, and network access for missing dependencies,
@@ -304,7 +304,7 @@ The level controls pluginval strictness. Audio Unit validation always uses auval
 `cargo xtask build --scope plugins-cpp --auv3` also builds an AUv3 on macOS,
 as an app extension inside the `ImageControl AUv3` Standalone app.
 JUCE builds AUv3 only with the Xcode generator, so it goes into a separate `build/plugins-xcode-release/` workspace.
-`./install.sh --auv3` installs the app into `~/Applications` and registers its extension,
+`cargo xtask install --scope plugins-cpp --auv3` installs the app into `~/Applications` and registers its extension,
 and `--validate` also runs strict auval on `aufx Egi3 Esgr`.
 The AUv3 has its own plugin code and appears as `ImageControl AUv3`,
 so it can be installed and compared beside the AUv2 component in Logic Pro.
@@ -313,7 +313,7 @@ Both formats share the processor and host state.
 The extension runs in the App Sandbox, so its preset library lives in the extension's container,
 separate from the library of the VST3 and AUv2.
 Preset import and export work through the file panels.
-The local build is signed ad hoc and is not part of `package-macos.sh` or CI.
+The local build is signed ad hoc and is not part of the installers or CI.
 
 ### Tests and lint
 

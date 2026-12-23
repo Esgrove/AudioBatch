@@ -317,7 +317,7 @@ which requires ffmpeg and uv.
 Then run:
 
 ```shell
-./rust/scripts/cli_benchmark.sh --corpus fixtures/normalization --jobs 14 --runs 3 --warmup 1
+./scripts/cli_benchmark.sh --corpus fixtures/normalization --jobs 14 --runs 3 --warmup 1
 ```
 
 Use the measured machine's worker count, such as 32 for the historical Windows comparison.
@@ -337,7 +337,7 @@ Do not treat these environment overrides as guaranteed application-storage isola
 With CMake, Cargo, uv, the C++ toolchain, and the JUCE submodule available, run from the repository root:
 
 ```shell
-./rust/scripts/vst3_benchmark.sh --iterations 30 --repeat 100
+./scripts/vst3_benchmark.sh --iterations 30 --repeat 100
 ```
 
 This builds the Release C++ test executable and Rust example and uses the same real test-plugin bundle in both hosts.
@@ -535,7 +535,7 @@ cargo build --release -p image-control-plugin-rs --features render-benchmark \
 cargo xtask bundle image-control --release --no-build --format vst3
 cpp="$PWD/build/plugins-release/image-control/ImageControlRenderBenchmark_artefacts/Release/ImageControlRenderBenchmark"
 rust="$PWD/target/release/examples/render_benchmark"
-evidence="$PWD/plugins/image-control-rs/target"
+evidence="$PWD/target"
 uv run --script cpp/image-control/benchmarks/render_benchmark.py \
   --cpp "$cpp" --rust "$rust" --no-build --artifacts "$evidence/render-new" \
   --runs 3 --frames 240 --warmup 32 --size 1280x720 --size 2560x1440 \

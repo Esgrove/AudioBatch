@@ -1,8 +1,7 @@
 # AGENTS.md
 
 This file governs the Rust versions of ImageControl and MS Control:
-the crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, and `plugin-ui`,
-and the scripts in `../../plugins/image-control-rs/`.
+the crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, and `plugin-ui`.
 Paths below are relative to this directory.
 The plugin and realtime contracts, naming, and testing rules in
 [`cpp/plugin-shared/AGENTS.md`](../../cpp/plugin-shared/AGENTS.md) apply too,
@@ -40,10 +39,11 @@ There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug 
 AudioBatch's application GPUI dependencies remain separate.
 Use `cargo xtask build`, `test`, `lint`, and `format --check` with `--scope plugins-rust` for both plugins
 and the shared crates.
-The scripts in `../../plugins/image-control-rs/` install them and run their benchmark.
+`cargo xtask install --scope plugins-rust` installs them,
+and `../../scripts/image_control_benchmark.sh` measures the processing of ImageControl RS.
 `cargo xtask cross-plugins-parity` compares them with the C++ versions,
 and the `plugins-rust-rtsan-*` tasks check their callbacks.
-`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one plugin.
+`--plugin image-control` or `--plugin ms-control` limits the build and the installation to one plugin.
 A change in the `plugin-*` crates affects both plugins, so test both.
 To look at an editor design by eye,
 run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,

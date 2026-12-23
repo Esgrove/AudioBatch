@@ -27,8 +27,7 @@ Both versions share the theme preference, so a theme chosen in one editor applie
 ## Build and test
 
 The crates belong to the [root Cargo workspace](../../Cargo.toml).
-`cargo xtask` builds and tests both Rust plugins, and the scripts of ImageControl RS serve both,
-so run these commands from [`plugins/image-control-rs/`](../image-control/README.md):
+`cargo xtask` builds, tests, and installs both Rust plugins:
 
 ```shell
 # Build every format for this platform in Release into target/bundled/
@@ -38,7 +37,7 @@ cargo xtask test --scope plugins-rust --validate
 # Build the C++ versions and compare both implementations of each plugin
 cargo xtask cross-plugins-parity
 # Install only this plugin
-./install.sh --plugin ms-control
+cargo xtask install --scope plugins-rust --plugin ms-control
 ```
 
 `cargo xtask plugins-rust-rtsan-ms-control` checks the audio callback with RealtimeSanitizer on macOS.

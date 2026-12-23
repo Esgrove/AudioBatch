@@ -79,7 +79,7 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
    Avoid concurrent full-core builds and benchmarks. Preserve exit codes when capturing logs.
 5. Use the existing isolated test runners. Never normalize committed fixtures in place,
    scan installed plugins, open physical audio devices, or use production application storage.
-   Do not invoke `install.sh` as part of routine checks.
+   Do not invoke `install.sh` or `cargo xtask install` as part of routine checks.
 
 ## Formatting and shared tooling
 
@@ -225,7 +225,8 @@ Run `cargo xtask cross-plugins-parity` to compare both packaged implementations 
 On macOS, also run `cargo xtask miri-plugins-rust` and the `plugins-rust-rtsan-vst3`, `plugins-rust-rtsan-clap`,
 `plugins-rust-rtsan-au`, and `plugins-rust-rtsan-ms-control` tasks.
 
-Audio Unit validation through `./install.sh --reuse --validate` installs plugins and changes the native registry.
+Audio Unit validation through `cargo xtask install --scope plugins --validate` installs plugins
+and changes the native registry.
 Do not run it without explicit permission for those side effects.
 Report it as not run unless authorized, and follow the current workflow for each build type when authorized.
 The installed-format comparison benchmark also requires installation and is not a routine check.

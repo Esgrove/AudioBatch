@@ -471,6 +471,27 @@ Example commits: `xtask: replace the coverage scripts`, `xtask: package the Wind
 - You have tested one install, upgrade, and uninstall of each product on Windows.
 - A signed and notarized macOS package has been checked on a Mac before the old macOS script is deleted.
 
+### Results
+
+- Coverage, the sanitizers, RealtimeSanitizer, fuzzing, Miri, mutation tests,
+  parity, and the version bumps are xtask builtins or subcommands,
+  and `cargo xtask install` and `cargo xtask package` replace the last scripts.
+- The version bumps made the same commits, trees, and tags as the old scripts in eight comparison runs.
+- The Windows installers are built in parallel and stage the same files as before, with one exception.
+  The old script copied the C++ GUI and CLI into one directory, where Windows ignores the case of `AudioBatch.exe`
+  and `audiobatch.exe`, so its installer contained the CLI twice and no GUI.
+  The new one stages the CLI in a directory of its own. AppIds, versions, and the other settings are unchanged.
+- The third-party notices are the same, apart from carriage returns that jq added on Windows. jq is no longer needed.
+- RealtimeSanitizer no longer accepts an explicit instrumented bundle, because it always checks the current sources.
+- `cargo xtask parity` reports one known gap on Windows.
+  The C++ CLI rejects `aiff_mono_96000_32f_1s.aifc`, because JUCE registers only `.aiff` and `.aif` there.
+  The old script failed in the same way, and CI compares the applications only on macOS.
+- Still open: `rust/` and `plugins/` hold the previous `package-macos.sh` with its helpers
+  until a signed and notarized package has been checked on a Mac.
+  Then delete `package-macos.sh` with its three project scripts, `cpp/common.sh`, `rust/`, `plugins/`,
+  and the packaging and notices helpers in `common.sh`.
+- Still open: one install, upgrade, and uninstall of each product on Windows.
+
 ## Phase 6: Compile shared C++ once
 
 This phase has the largest expected gain and the highest risk, so it starts with a prototype and a decision.

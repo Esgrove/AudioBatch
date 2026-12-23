@@ -20,7 +20,7 @@ The bundler of the task runner, [`audiobatch-xtask`](../xtask/src/bundle/mod.rs)
 packages this plugin like ImageControl RS.
 On macOS it builds the Audio Unit from the [project](../plugin-framework/au/CMakeLists.txt) that both Rust plugins share,
 with `IMAGE_CONTROL_AU_PRODUCT=ms-control`.
-The qualification host of that project covers only ImageControl RS, so only the strict auval run of `install.sh --validate` checks the component of MS Control RS.
+The qualification host of that project covers only ImageControl RS, so only the strict auval run of `cargo xtask install --validate` checks the component of MS Control RS.
 
 ## Signal flow
 

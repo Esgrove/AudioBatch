@@ -78,7 +78,7 @@ Review every automatic edit like a manual one, and run the fixers again after th
   keep visibility narrow as appropriate for library versus binary crates, and avoid nested test modules.
 - Keep headers self-contained and avoid accidental transitive includes, namespace aliases,
   static-only classes, and helpers misplaced in application or component classes.
-- Keep shell scripts in separate files, source the project `common.sh`, and handle arguments in `parse_arguments`
+- Keep shell scripts in separate files, source the root `common.sh`, and handle arguments in `parse_arguments`
   without a `main` function.
   Give options both short and long forms with the shared spellings from `AGENTS.md`, listed in help text,
   and put a brief doc comment immediately above every shell function.

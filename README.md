@@ -41,23 +41,20 @@ Select a project to run just its part, for example `./build.sh rust` or `./insta
 The build copies the finished applications to `build/bin/`.
 Use `--debug` for Debug application builds and each command's `--help` for its options.
 `cargo xtask list` shows every build, test, lint, and audit task.
-Options that `install.sh` passes to both applications must be supported by both scripts.
-On macOS,
-`./package-macos.sh` builds Apple Silicon `.pkg` distribution installers in `dist/macos/` with customizable App/CLI
+`cargo xtask package` builds the distribution installers of both applications, ImageControl, and MS Control.
+On macOS, these are Apple Silicon `.pkg` installers in `dist/macos/` with customizable App/CLI
 and VST3/Audio Unit checkboxes, supporting `--sign` and `--notarize`.
 Distribution has a fixed `apple-m1` baseline. Local builds remain native.
 Each app, CLI, and plugin includes a generated `THIRD-PARTY-NOTICES.txt` in its `licenses/` directory.
-The Rust installers need `cargo install --locked cargo-about --features cli` and jq to generate theirs.
+The Rust installers need `cargo install --locked cargo-about --features cli` to generate theirs.
 `--no-build` requires unchanged artifacts from a successful distribution build, not local build outputs.
 
-On Windows,
-`./package-windows.sh` builds x64 Inno Setup installers in
-`dist/windows/` for both applications, ImageControl, and MS Control.
+On Windows, these are x64 Inno Setup installers in `dist/windows/`.
 They install for all users or only the current user, with App/CLI components and the CLI on PATH.
 Distribution targets AVX2 (`x86-64-v3`) and links the Visual C++ runtime statically,
 so no redistributable is needed.
 It requires Inno Setup 7 (`winget install JRSoftware.InnoSetup.7`).
-The Rust installer also needs cargo-about and jq.
+The Rust installer also needs cargo-about.
 `--sign` signs the binaries, setups, and uninstallers with signtool,
 using `WINDOWS_SIGN_CERT_SHA1`, or `WINDOWS_SIGN_PFX` with `WINDOWS_SIGN_PFX_PASSWORD`.
 
@@ -78,12 +75,12 @@ Set this up once per Mac:
 
 3. Check the exact identity names with `security find-identity -v -p basic | grep "Developer ID"`,
    then copy [`.env.local.example`](.env.local.example) to the git-ignored `.env.local` and fill it in.
-   `common.sh` loads it, and variables already set in the environment override it.
+   Signing reads it, and variables already set in the environment override it.
    Set `CODESIGN_IDENTITY` and `INSTALLER_SIGN_IDENTITY`
    when the certificate names differ from `Developer ID Application: <org> (<team-id>)`
    and `Developer ID Installer: <org> (<team-id>)`.
 
-Then run `./package-macos.sh --notarize`.
+Then run `cargo xtask package --notarize`.
 
 ## Formats And Compatibility
 

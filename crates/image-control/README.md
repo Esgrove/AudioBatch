@@ -79,9 +79,9 @@ The detached codec uses `Snapshot`, `AnalysisTap`, and `DisplayPreferences` dire
 
 ## Build and test
 
-Run `cargo xtask` from any directory of the repository, and the scripts from `plugins/image-control-rs/`.
-Both cover [MS Control RS](../ms-control/README.md) together with this plugin.
-`--plugin image-control` or `--plugin ms-control` limits the build and `install.sh` to one of them.
+Run `cargo xtask` from any directory of the repository, and the other commands from its root.
+They cover [MS Control RS](../ms-control/README.md) together with this plugin.
+`--plugin image-control` or `--plugin ms-control` limits the build and the installation to one of them.
 Use the Rust toolchain declared by the [root workspace](../../Cargo.toml), a native platform build toolchain,
 and a GPU supported by wgpu's Metal or Direct3D backend.
 The Rust plugin does not require JUCE to compile.
@@ -119,7 +119,7 @@ The default artifacts are `target/bundled/ImageControl RS.vst3`, `ImageControl R
 and on macOS `ImageControl RS.component`, relative to the repository root.
 The formats of MS Control RS are next to them.
 The Windows CLAP artifact is a single file. The macOS CLAP and AU artifacts are bundles.
-With cargo-about and jq installed, the build adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
+With cargo-about installed, the build adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
 `CARGO_TARGET_DIR` overrides the artifact location, resolved from the invocation directory before scripts change directories.
 Explicit external target roots are allowed, with canonical path checks rejecting symlink escapes.
 Debug packages go to `bundled-debug` instead of `bundled`.
@@ -150,7 +150,7 @@ cargo bench -p image-control-dsp --bench dsp -- --quick
 cargo bench -p image-control-plugin-rs --features render-benchmark --bench spectrogram
 
 # Optional local packaged-processing benchmark.
-./benchmark.sh --case recover --frames 960000 --runs 5 --warmup 1
+./scripts/image_control_benchmark.sh --case recover --frames 960000 --runs 5 --warmup 1
 ```
 
 The reports go to `target/image-control-parity/`.
@@ -173,21 +173,21 @@ CI runs no benchmarks.
 Close hosts using ImageControl RS or MS Control RS before replacing the installed bundles.
 
 ```shell
-./install.sh
-./install.sh --no-build --validate
+cargo xtask install --scope plugins-rust
+cargo xtask install --scope plugins-rust --no-build --validate
 ```
 
 The default per-user VST3 destinations are `~/Library/Audio/Plug-Ins/VST3` on macOS
 and `%LOCALAPPDATA%/Programs/Common/VST3` on Windows.
 CLAP uses the sibling `CLAP` folder. The macOS Audio Unit uses `~/Library/Audio/Plug-Ins/Components`.
-Use `--destination <directory>`, `--clap-destination <directory>`, and `--au-destination <directory>`
-to select format-specific folders, and `--validation-level <5-10>` for installed validation.
+Use `--vst3-dir <directory>`, `--clap-dir <directory>`, and `--au-dir <directory>` to select format-specific folders,
+and `--validation-level <5-10>` for installed validation.
 Rescan the host and select **ImageControl RS** or **MS Control RS**.
 The installer never replaces the C++ bundles.
 Installed AU validation registers and checks the distinct `aufx / Egir / Esgr`
 and `aufx / Emsr / Esgr` components with strict auval.
 It fails when another installed component declares the same codes, and runs auval without `DYLD_*` or `LD_*` variables.
-`./reset-au-cache.sh` clears stale macOS, Logic, and REAPER Audio Unit caches during development.
+`./scripts/reset_au_cache.sh` clears stale macOS, Logic, and REAPER Audio Unit caches during development.
 Build-tree tests load the exact artifacts without installation or registrar changes.
 Local macOS signing is ad-hoc, not Developer ID signing or notarization.
 

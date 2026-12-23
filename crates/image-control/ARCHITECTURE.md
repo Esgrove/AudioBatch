@@ -414,8 +414,8 @@ Neither submission timing nor completed offscreen work establishes physical pres
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
 
-`cargo xtask` builds and checks both Rust plugins, the scripts here install them,
-and `--plugin` limits the build and `install.sh` to one.
+`cargo xtask` builds, checks, and installs both Rust plugins,
+and `--plugin` limits the build and the installation to one.
 `cargo xtask miri-plugins-rust` covers the parameter and controller contracts,
 the admission, state, and adapter contracts of the shared framework crate,
 and one bounded DSP case, not full native FIR or GPU execution.

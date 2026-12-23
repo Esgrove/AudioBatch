@@ -8,9 +8,8 @@ MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
 `plugin-shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link,
 and the OpenGL particle renderer of ImageControl's spectrogram and MS Control's stereo scope.
-This file governs these three directories and the C++ scripts in `../plugins/`.
+This file governs these three directories.
 Paths below are relative to `cpp/`, except the build directories in `build/`, which is at the repository root.
-Run the shell scripts below from `plugins/`.
 The Rust versions of the plugins follow [`crates/plugin-framework/AGENTS.md`](../../crates/plugin-framework/AGENTS.md).
 
 The plugins live in the AudioBatch repository and are mainly used from AudioBatch's plugin chain,
@@ -419,12 +418,12 @@ configured with `IMAGE_CONTROL_AUV3=ON` and without tests.
 Keep the AUv3 target on the shared source, definition, and library lists in `image-control/CMakeLists.txt`.
 The extension is sandboxed, so it has its own preset library container.
 
-`./install.sh` builds and copies both plugins into the user's plugin folders,
-and `./install.sh --validate` also validates the installed VST3s and, on macOS, the registered Audio Units with auval.
-`./install.sh --auv3` also installs the AUv3 app into `~/Applications`
+`cargo xtask install --scope plugins-cpp` builds and copies both plugins into the user's plugin folders,
+and its `--validate` option also validates the installed VST3s and, on macOS, the registered Audio Units with auval.
+Its `--auv3` option also installs the AUv3 app into `~/Applications`
 and registers it with Launch Services and PlugInKit.
-`./install.sh --help` lists the other build options and the macOS `--notarize` mode.
-Both change the installed plugins and the Audio Unit registry,
+`cargo xtask install --help` lists the other options and the macOS `--notarize` mode.
+Installations change the installed plugins and the Audio Unit registry,
 so run them only when the user asks for an installation or installed-format validation.
 
 The sanitizer, fuzzing, and coverage tasks are macOS only, and each uses its own build directory.
@@ -579,9 +578,6 @@ Example:
 
 ## Notes
 
-- Shell scripts live in `../plugins/`.
-  Their `common.sh` sets `REPO` to `plugins/` and sources `../common.sh`,
-  which holds the helpers shared with the AudioBatch projects.
 - `cargo xtask bump image-control` bumps the C++ version in `cpp/image-control/CMakeLists.txt`
   and the Rust version in `crates/image-control/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
@@ -590,8 +586,8 @@ Example:
   `ms-control` bumps only the MS Control version in `cpp/ms-control/MSControl.cmake`,
   and `ms-control-rs` only the MS Control RS version in `crates/ms-control/Cargo.toml`.
   Both release independently.
-- `package-macos.sh` and `package-windows.sh` build one installer per plugin, each with its own version,
+- `cargo xtask package --scope plugins` builds one installer per plugin, each with its own version,
   or only one with `--plugin image-control` or `--plugin ms-control`.
-  The Windows product scripts in `installer/` share their layout through `installer/plugin.iss`,
+  The Windows product scripts in `installer/windows/` share their layout through `plugin.iss`,
   and each keeps a fixed AppId of its own.
 - `CLAUDE.md` is a symlink to this file. Only edit `AGENTS.md` directly.
