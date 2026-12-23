@@ -15,7 +15,7 @@ use plugin_shared_ui::sound_editor::ControlMessage;
 use super::controls::{
     CORRELATION_HINT, HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
 };
-use super::full_band_panel::{PanelLayout, PeakMeterWidget, PeakScale, PeakSignal, RailLayout};
+use super::full_band_panel::{PanelLayout, RailLayout};
 use super::{EditorState, Message, history_lane, layout, plot_message, plot_overlay, theme};
 use crate::params::{
     BYPASS_PARAMETER, DELTA_PARAMETER, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER,
@@ -23,6 +23,7 @@ use crate::params::{
 };
 use crate::spectrogram;
 use crate::stereo_history::FULL_BAND_METER;
+use plugin_shared_ui::meters::{PeakMeterWidget, PeakScale, PeakSignal};
 
 impl EditorState {
     /// Positions retained controls with the reference section bounds.

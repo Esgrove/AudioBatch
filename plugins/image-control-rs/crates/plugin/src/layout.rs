@@ -12,7 +12,7 @@ pub const MIN_SIZE: (f32, f32) = (EDITOR_SIZES.minimum.width as f32, EDITOR_SIZE
 pub const MAX_SIZE: (f32, f32) = (EDITOR_SIZES.maximum.width as f32, EDITOR_SIZES.maximum.height as f32);
 pub const GAP: f32 = 8.0;
 pub const HEADER_HEIGHT: f32 = 28.0;
-pub const CORRELATION_HEIGHT: f32 = 48.0;
+pub const CORRELATION_HEIGHT: f32 = plugin_shared_ui::meters::CORRELATION_HEIGHT;
 /// Height of the correlation and width history lanes with their readout headers and margins.
 pub const HISTORY_HEIGHT: f32 = 72.0;
 /// Width of the open full-band panel.

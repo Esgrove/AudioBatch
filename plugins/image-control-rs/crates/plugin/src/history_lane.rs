@@ -15,10 +15,11 @@ use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme,
 use iced_baseview as iced;
 use image_control_dsp::{CorrelationSnapshot, HistoryTraces, SharedState, StereoReading};
 
+use plugin_shared_ui::drawing::{LineStyle, draw_line, is_visible};
+use plugin_shared_ui::history::HistoryBin;
+
 use super::{layout as editor_layout, theme};
-use crate::stereo_history::{
-    BAND_COUNT, HISTORY_BUCKET_SECONDS, HistoryBin, StereoHistory, StereoHistoryBucket, history_bins,
-};
+use crate::stereo_history::{BAND_COUNT, StereoHistory};
 
 /// Highest measured width the lanes plot. Wider readings sit on the top edge with an over-range marker.
 pub(super) const WIDTH_DISPLAY_MAX: f32 = 2.0;
@@ -177,13 +178,14 @@ impl LaneReadout {
         let Some(bucket) = history
             .series(meter)
             .and_then(|series| series.latest())
-            .filter(|bucket| current(bucket, history.now_seconds()))
+            .filter(|bucket| bucket.is_current(history.now_seconds()))
         else {
             return Self::default();
         };
+        let [correlation, width] = bucket.readings;
         Self {
-            correlation: bucket.correlation.map(|extent| format!("{:+.2}", extent.last)),
-            width: bucket.width.map(|extent| {
+            correlation: correlation.map(|extent| format!("{:+.2}", extent.last)),
+            width: width.map(|extent| {
                 if extent.last.is_infinite() {
                     "Side only".into()
                 } else {
@@ -237,16 +239,17 @@ impl LaneShapes {
     /// and extends the traces through its last readings at its centre,
     /// or at the current time for the newest bin that is still filling.
     /// A bin without a reading ends that trace, and a bin after a time gap starts a new run.
-    pub fn new(bins: &[HistoryBin], geometry: &LaneGeometry) -> Self {
+    pub fn new(bins: &[HistoryBin<2>], geometry: &LaneGeometry) -> Self {
         let mut shapes = Self::default();
         let mut correlation_open = false;
         let mut width_open = false;
         for bin in bins {
+            let [correlation, measured_width] = bin.readings;
             let left = geometry.x(bin.start_seconds);
             let right = geometry.x(bin.end_seconds.min(geometry.now_seconds));
             let width = (right - left).max(1.0);
             let x = geometry.x(f64::midpoint(bin.start_seconds, bin.end_seconds).min(geometry.now_seconds));
-            match bin.width.filter(|_| geometry.traces.shows_width()) {
+            match measured_width.filter(|_| geometry.traces.shows_width()) {
                 Some(extent) => {
                     if extent.maximum > extent.minimum {
                         let top = geometry.width_y(extent.maximum);
@@ -274,7 +277,7 @@ impl LaneShapes {
                 }
                 None => width_open = false,
             }
-            match bin.correlation.filter(|_| geometry.traces.shows_correlation()) {
+            match correlation.filter(|_| geometry.traces.shows_correlation()) {
                 Some(extent) => {
                     if extent.maximum > extent.minimum {
                         let top = geometry.correlation_y(extent.maximum);
@@ -326,33 +329,41 @@ impl HistoryLane {
             ..bounds
         };
         if self.traces.shows_correlation() {
-            label(
+            draw_line(
                 renderer,
                 format!("Correlation {}", readout.correlation.as_deref().unwrap_or_default()),
                 header,
-                if readout.correlation.is_some() {
-                    theme::YELLOW
-                } else {
-                    theme::GREY_MIDDLE
+                LineStyle {
+                    font: theme::MONO,
+                    size: READOUT_SIZE,
+                    color: if readout.correlation.is_some() {
+                        theme::YELLOW
+                    } else {
+                        theme::GREY_MIDDLE
+                    },
+                    alignment: text::Alignment::Left,
                 },
-                text::Alignment::Left,
                 clip,
             );
         }
         if self.traces.shows_width() {
-            label(
+            draw_line(
                 renderer,
                 format!("Width {}", readout.width.as_deref().unwrap_or_default()),
                 header,
-                if readout.width.is_some() {
-                    theme::BLUE
-                } else {
-                    theme::GREY_MIDDLE
-                },
-                if self.traces.shows_correlation() {
-                    text::Alignment::Right
-                } else {
-                    text::Alignment::Left
+                LineStyle {
+                    font: theme::MONO,
+                    size: READOUT_SIZE,
+                    color: if readout.width.is_some() {
+                        theme::BLUE
+                    } else {
+                        theme::GREY_MIDDLE
+                    },
+                    alignment: if self.traces.shows_correlation() {
+                        text::Alignment::Right
+                    } else {
+                        text::Alignment::Left
+                    },
                 },
                 clip,
             );
@@ -385,7 +396,7 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if !visible(layout.bounds(), viewport) {
+        if !is_visible(layout.bounds(), viewport) {
             return;
         }
         if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
@@ -407,7 +418,7 @@ where
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some(clip) = bounds.intersection(viewport).filter(|_| visible(bounds, viewport)) else {
+        let Some(clip) = bounds.intersection(viewport).filter(|_| is_visible(bounds, viewport)) else {
             return;
         };
         let feed = self.feed.borrow();
@@ -443,7 +454,7 @@ where
         let Some(series) = history.series(self.meter) else {
             return;
         };
-        let bins = history_bins(series, history.now_seconds(), self.span_seconds, columns);
+        let bins = series.bins(history.now_seconds(), self.span_seconds, columns);
         if bins.is_empty() {
             return;
         }
@@ -515,11 +526,6 @@ pub(super) fn plot_bounds(bounds: Rectangle) -> Rectangle {
     }
 }
 
-/// Reports whether a bucket still contains recent time on the history clock.
-fn current(bucket: &StereoHistoryBucket, now_seconds: f64) -> bool {
-    HISTORY_BUCKET_SECONDS.mul_add(2.0, bucket.start_seconds) > now_seconds
-}
-
 /// Continues a trace run to a point, or starts a new run after a gap or a bin without that reading.
 fn extend(runs: &mut Vec<Vec<Point>>, open: &mut bool, point: Point, after_gap: bool) {
     match runs.last_mut() {
@@ -527,38 +533,6 @@ fn extend(runs: &mut Vec<Vec<Point>>, open: &mut bool, point: Point, after_gap: 
         _ => runs.push(vec![point]),
     }
     *open = true;
-}
-
-/// Draws one readout in the header with the lane's monospaced font.
-fn label(
-    renderer: &mut impl text::Renderer<Font = iced::Font>,
-    content: String,
-    bounds: Rectangle,
-    color: Color,
-    alignment: text::Alignment,
-    clip: &Rectangle,
-) {
-    let x = match alignment {
-        text::Alignment::Right => bounds.x + bounds.width,
-        text::Alignment::Center => bounds.center_x(),
-        text::Alignment::Left | text::Alignment::Default | text::Alignment::Justified => bounds.x,
-    };
-    renderer.fill_text(
-        text::Text {
-            content,
-            bounds: bounds.size(),
-            size: READOUT_SIZE.into(),
-            line_height: text::LineHeight::Relative(1.3),
-            font: theme::MONO,
-            align_x: alignment,
-            align_y: iced::alignment::Vertical::Center,
-            shaping: text::Shaping::Basic,
-            wrapping: text::Wrapping::None,
-        },
-        Point::new(x, bounds.center_y()),
-        color,
-        *clip,
-    );
 }
 
 /// Builds one path of every connected run, each starting a new subpath.
@@ -585,19 +559,11 @@ fn trace_stroke(color: Color) -> Stroke<'static> {
         .with_line_join(LineJoin::Round)
 }
 
-/// Reports whether the lane has a drawable area inside the viewport.
-fn visible(bounds: Rectangle, viewport: &Rectangle) -> bool {
-    bounds.width > 0.0
-        && bounds.height > 0.0
-        && bounds
-            .intersection(viewport)
-            .is_some_and(|clip| clip.width > 0.0 && clip.height > 0.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::stereo_history::FULL_BAND_METER;
+    use plugin_shared_ui::history::HISTORY_BUCKET_SECONDS;
 
     /// Refresh step of a 144 Hz display, in seconds.
     const FRAME_SECONDS: f64 = 1.0 / 144.0;
@@ -652,7 +618,7 @@ mod tests {
         push_all(&mut history, 1.0, 0.0, 0.0);
         push_all(&mut history, -1.0, 3.0, 0.01);
         let series = history.series(0).expect("series");
-        let bins = history_bins(series, history.now_seconds(), 10.0, 200);
+        let bins = series.bins(history.now_seconds(), 10.0, 200);
         let geometry = LaneGeometry::new(bounds, history.now_seconds(), 10.0, HistoryTraces::Both);
         let shapes = LaneShapes::new(&bins, &geometry);
         let trace = geometry.trace;
@@ -684,7 +650,7 @@ mod tests {
             );
         }
         let series = history.series(2).expect("series");
-        let bins = history_bins(series, history.now_seconds(), 5.0, 300);
+        let bins = series.bins(history.now_seconds(), 5.0, 300);
         for traces in HistoryTraces::ALL {
             let geometry = LaneGeometry::new(bounds, history.now_seconds(), 5.0, traces);
             let shapes = LaneShapes::new(&bins, &geometry);
@@ -714,7 +680,7 @@ mod tests {
             push_all(&mut history, -0.5, 0.5, FRAME_SECONDS);
         }
         let series = history.series(0).expect("series");
-        let bins = history_bins(series, history.now_seconds(), 5.0, 300);
+        let bins = series.bins(history.now_seconds(), 5.0, 300);
         let geometry = LaneGeometry::new(bounds, history.now_seconds(), 5.0, HistoryTraces::Both);
         let shapes = LaneShapes::new(&bins, &geometry);
         assert_eq!(shapes.correlation.len(), 2);

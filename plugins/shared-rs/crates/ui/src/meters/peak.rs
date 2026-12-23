@@ -1,7 +1,7 @@
-//! Peak meter ballistics and scale layout of the full-band panel's Mid and Side meters.
+//! Peak meter ballistics and scale layout of the Mid and Side meters.
 //!
 //! The model runs on the UI thread from the peaks the editor takes and the elapsed seconds between frames.
-//! It holds no widget state, so the panel and its rail draw the same levels.
+//! It holds no widget state, so every meter of a signal draws the same levels.
 
 /// Lowest level on the peak meter scale, in dBFS.
 pub const PEAK_METER_MIN_DB: f32 = -48.0;
@@ -21,6 +21,7 @@ pub const PEAK_SCALE_LABEL_PRIORITY: [f32; 10] = [0.0, -48.0, 6.0, -24.0, -12.0,
 const SCALE_LABEL_SPACING: f32 = 3.0;
 
 /// Bar, peak-hold marker, and held-peak readout of one signal's peak meter.
+///
 /// The bar rises instantly and falls at [`PEAK_BAR_RELEASE_DB_PER_SECOND`].
 /// The marker holds the recent peak for [`PEAK_HOLD_SECONDS`], then falls at [`PEAK_HOLD_RELEASE_DB_PER_SECOND`].
 /// The held peak is the highest peak since the last reset.
@@ -55,6 +56,7 @@ struct ScaleLabelExtent {
 
 impl PeakBallistics {
     /// Starts silent with no held peak.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             held_peak: None,
@@ -65,27 +67,31 @@ impl PeakBallistics {
     }
 
     /// Returns the displayed bar level, in dBFS, negative infinity when silent.
+    #[must_use]
     pub const fn level(&self) -> f32 {
         self.level
     }
 
     /// Returns the peak-hold marker level, in dBFS, negative infinity when silent.
+    #[must_use]
     pub const fn hold(&self) -> f32 {
         self.hold_level
     }
 
     /// Returns the highest peak since the last reset, in dBFS.
-    #[cfg(test)]
+    #[must_use]
     pub const fn held_peak(&self) -> Option<f32> {
         self.held_peak
     }
 
     /// Reports whether the held peak is above 0 dBFS, which the readout highlights.
+    #[must_use]
     pub fn over(&self) -> bool {
         self.held_peak.is_some_and(|peak| peak > 0.0)
     }
 
     /// Returns the held peak with one decimal, signed above 0 dBFS, or "-inf" before any signal.
+    #[must_use]
     pub fn readout_text(&self) -> String {
         self.held_peak.map_or_else(
             || "-inf".into(),

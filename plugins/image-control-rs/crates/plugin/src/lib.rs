@@ -9,8 +9,6 @@
 
 pub mod benchmark_build;
 #[cfg(feature = "editor")]
-mod correlation_display;
-#[cfg(feature = "editor")]
 mod editor;
 mod editor_preferences;
 mod exports;
@@ -19,8 +17,6 @@ mod host_tests;
 #[cfg(test)]
 mod mono_tests;
 pub mod params;
-#[cfg(feature = "editor")]
-mod peak_meter;
 mod plugin;
 #[cfg(feature = "render-benchmark")]
 pub mod render_benchmark;

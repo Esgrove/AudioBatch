@@ -1,20 +1,21 @@
 //! Retained parameter widgets, settings callout, and value presentation for the Iced editor.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use iced::widget::{Column, Space, container, pick_list, scrollable, text};
 use iced::{Element, Length};
 use iced_baseview as iced;
 use image_control_dsp::{
-    AnalysisStatus, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayPreferences, HISTORY_SPAN_CHOICES,
-    HistoryTraces,
+    AnalysisStatus, ColourMode, DEFAULT_HISTORY_SECONDS, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces,
+    SharedState,
 };
 
 use plugin_shared_ui::controls::{
     FocusSafeSlider, control, labeled_choice, parameter_slider, radio_choice, setting_slider, settings_check,
     settings_heading,
 };
+use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::{Message, layout, theme};
@@ -22,10 +23,7 @@ use crate::params::{
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, band_parameter_id,
     parameter_spec,
 };
-use crate::stereo_history::METER_COUNT;
-
-#[path = "correlation_widget.rs"]
-mod correlation_widget;
+use crate::stereo_history::FULL_BAND_METER;
 
 /// Explains a correlation meter, in the band strips and the full-band panel alike.
 pub(super) const CORRELATION_HINT: &str = "Processed band correlation: -1 is anti-phase, 0 is uncorrelated, \
@@ -39,58 +37,47 @@ pub(super) const HISTORY_HINT: &str = "Recent correlation in yellow, from -1 at 
     The newest reading is on the right, wider readings are marked on the top edge, and silence leaves gaps. \
     Choose the span and the readings in Settings";
 
-/// Tracks the last observed publication on the UI thread, without audio-thread clock calls.
-pub(super) struct CorrelationObservation {
-    /// Correlations of the bands, then the full band at [`crate::stereo_history::FULL_BAND_METER`].
-    readings: [f32; METER_COUNT],
-    /// Correlation request generation of the last accepted publication.
-    generation: u64,
-    /// Publication revision last read, which advances once per audio partition.
-    revision: u64,
-    /// UI time of the last advancing revision, which expires stale readings.
-    updated: Option<Instant>,
+/// Reads one band's correlation, or the full band's at [`FULL_BAND_METER`], from the audio thread's publications.
+#[derive(Clone)]
+pub(super) struct BandCorrelation {
+    /// Publications and display preferences of the processor.
+    pub shared: Arc<SharedState>,
+    /// Index of the meter.
+    pub band: usize,
 }
 
-impl Default for CorrelationObservation {
-    /// Starts without an audio publication so inactive meters cannot fabricate a correlation reading.
-    fn default() -> Self {
-        Self {
-            readings: [f32::NAN; METER_COUNT],
-            generation: u64::MAX,
-            revision: 0,
-            updated: None,
-        }
+impl PartialEq for BandCorrelation {
+    /// Compares the processor by identity, because its readings change all the time.
+    fn eq(&self, other: &Self) -> bool {
+        self.band == other.band && Arc::ptr_eq(&self.shared, &other.shared)
     }
 }
 
-impl CorrelationObservation {
-    /// Only a fresh audio publication restarts expiry. GUI refreshes never fabricate meter activity.
-    pub(super) const fn observe(&mut self, snapshot: CorrelationSnapshot, now: Instant) {
-        if snapshot.generation != self.generation {
-            self.readings = [f32::NAN; METER_COUNT];
-            self.updated = None;
-            self.generation = snapshot.generation;
-            self.revision = snapshot.revision;
-            return;
-        }
-        if snapshot.revision != self.revision {
-            let [low, low_mid, high_mid, high] = snapshot.readings;
-            self.readings = [low, low_mid, high_mid, high, snapshot.full_band.correlation];
-            self.revision = snapshot.revision;
-            self.updated = Some(now);
+impl CorrelationSource for BandCorrelation {
+    fn publication(&self) -> CorrelationPublication {
+        let snapshot = self.shared.correlation_snapshot();
+        let correlation = if self.band == FULL_BAND_METER {
+            snapshot.full_band.correlation
+        } else {
+            snapshot.readings.get(self.band).copied().unwrap_or(f32::NAN)
+        };
+        CorrelationPublication {
+            correlation,
+            generation: snapshot.generation,
+            revision: snapshot.revision,
         }
     }
 
-    /// Returns unavailable values after two maximum host blocks, with a 250 ms minimum.
-    pub(super) fn readings(&self, now: Instant, expiry: Duration) -> [Option<f32>; METER_COUNT] {
-        if self
-            .updated
-            .is_none_or(|updated| now.saturating_duration_since(updated) >= expiry.max(Duration::from_millis(250)))
-        {
-            return [None; METER_COUNT];
-        }
-        self.readings
-            .map(|value| value.is_finite().then(|| value.clamp(-1.0, 1.0)))
+    fn expiry(&self) -> Duration {
+        Duration::from_secs_f32(self.shared.correlation_expiry_seconds())
+    }
+
+    fn persistence_seconds(&self) -> f32 {
+        self.shared.display_preferences().persistence_seconds
+    }
+
+    fn shows_smoothed_number(&self) -> bool {
+        self.shared.display_preferences().smooth_correlation
     }
 }
 
@@ -106,8 +93,8 @@ pub(super) const fn analysis_status_text(status: AnalysisStatus) -> Option<&'sta
 }
 
 /// Retains native-frame presentation locally without rebuilding ordinary controls or publishing editor messages.
-pub(super) fn correlation_meter(shared: Arc<image_control_dsp::SharedState>, band: usize) -> Element<'static, Message> {
-    correlation_widget::CorrelationMeter::new(shared, band).into()
+pub(super) fn correlation_meter(shared: Arc<SharedState>, band: usize) -> Element<'static, Message> {
+    CorrelationMeter::new(BandCorrelation { shared, band }).into()
 }
 
 /// Builds the slider of one registered parameter for production views and hardware-free event tests.

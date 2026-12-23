@@ -1,73 +1,120 @@
 //! Retained correlation meters sample atomic audio publications on native redraws without editor messages.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, text, widget::tree};
-use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, mouse};
+use iced::{Element, Event, Length, Point, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
-use image_control_dsp::SharedState;
 
-use super::super::{layout as editor_layout, theme};
-use super::CorrelationObservation;
-use crate::correlation_display::{MeterHistory, RANGE_INTENSITY_SAMPLES};
+use super::correlation_display::{MeterHistory, RANGE_INTENSITY_SAMPLES};
+use crate::drawing::{fill, is_visible};
+use crate::theme;
 
+/// Height of a correlation meter with its caption and scale, in logical pixels.
+pub const CORRELATION_HEIGHT: f32 = 48.0;
+/// Shortest time a reading stays shown after the last publication.
+const MINIMUM_EXPIRY: Duration = Duration::from_millis(250);
+/// Space above the caption row.
 const VERTICAL_PADDING: f32 = 2.0;
+/// Height of the caption row.
 const LABEL_HEIGHT: f32 = 17.0;
+/// Height of the meter track.
 const TRACK_HEIGHT: f32 = 5.0;
+/// Gap between the track and its scale.
 const SCALE_GAP: f32 = 2.0;
+/// Font size of the caption, the reading, and the scale.
 const TEXT_SIZE: f32 = 11.0;
+/// Line height of the text, relative to its size.
 const TEXT_LINE_HEIGHT: f32 = 1.3;
 
+/// Latest correlation that the audio thread published for one meter.
+#[derive(Clone, Copy, Debug)]
+pub struct CorrelationPublication {
+    /// Correlation from -1 to 1, or not a number while it is unavailable.
+    pub correlation: f32,
+    /// Generation of the measurement. A change discards the shown history.
+    pub generation: u64,
+    /// Revision of the publication, which advances only when audio was measured.
+    pub revision: u64,
+}
+
+/// Where one meter reads its correlation and its display settings from.
+///
+/// Two equal sources describe the same meter, so a rebuilt view keeps its history.
+pub trait CorrelationSource: PartialEq + Clone + 'static {
+    /// Reads the latest publication without locking audio processing.
+    fn publication(&self) -> CorrelationPublication;
+
+    /// Returns how long a reading stays shown without a new publication. The meter shows it for at least 250 ms.
+    fn expiry(&self) -> Duration;
+
+    /// Returns the time constant of the trend and the length of the range trail, in seconds.
+    fn persistence_seconds(&self) -> f32;
+
+    /// Reports whether the number shows the trend instead of the live value.
+    fn shows_smoothed_number(&self) -> bool;
+}
+
 /// Immutable view description. Presence in the retained tree controls the meter's visible lifetime.
-pub(super) struct CorrelationMeter {
-    shared: Arc<SharedState>,
-    band: usize,
+pub struct CorrelationMeter<Source> {
+    source: Source,
 }
 
 /// UI-owned, bounded presentation state survives ordinary view rebuilding and never touches audio history.
-struct MeterState {
-    shared: Arc<SharedState>,
-    band: usize,
+struct MeterState<Source> {
+    source: Source,
     observation: CorrelationObservation,
     history: MeterHistory,
     updated: Option<Instant>,
     generation: Option<u64>,
 }
 
-impl CorrelationMeter {
-    /// Retains only shared atomic publication ownership, without reading or locking mutable audio processing.
-    pub(super) const fn new(shared: Arc<SharedState>, band: usize) -> Self {
-        Self { shared, band }
+/// Tracks the last observed publication on the UI thread, without audio-thread clock calls.
+struct CorrelationObservation {
+    /// Last accepted correlation.
+    correlation: f32,
+    /// Generation of the last accepted publication.
+    generation: u64,
+    /// Publication revision last read, which advances once per audio partition.
+    revision: u64,
+    /// UI time of the last advancing revision, which expires stale readings.
+    updated: Option<Instant>,
+}
+
+impl<Source: CorrelationSource> CorrelationMeter<Source> {
+    /// Retains only the source, without reading or locking mutable audio processing.
+    pub const fn new(source: Source) -> Self {
+        Self { source }
     }
 }
 
-impl<Message, Renderer> Widget<Message, Theme, Renderer> for CorrelationMeter
+impl<Message, Renderer, Source> Widget<Message, Theme, Renderer> for CorrelationMeter<Source>
 where
+    Source: CorrelationSource,
     Renderer: text::Renderer<Font = iced::Font>,
 {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<MeterState>()
+        tree::Tag::of::<MeterState<Source>>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(MeterState::new(self))
+        tree::State::new(MeterState::new(self.source.clone()))
     }
 
-    /// Stable publication ownership and band identity preserve history, not numeric-mode preferences.
+    /// An equal source preserves history across view rebuilds.
     fn diff(&self, tree: &mut tree::Tree) {
-        let state = tree.state.downcast_mut::<MeterState>();
-        if state.band != self.band || !Arc::ptr_eq(&state.shared, &self.shared) {
-            *state = MeterState::new(self);
+        let state = tree.state.downcast_mut::<MeterState<Source>>();
+        if state.source != self.source {
+            *state = MeterState::new(self.source.clone());
         }
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fixed(editor_layout::CORRELATION_HEIGHT))
+        Size::new(Length::Fill, Length::Fixed(CORRELATION_HEIGHT))
     }
 
     fn layout(&mut self, _: &mut tree::Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
-        layout::Node::new(limits.resolve(Length::Fill, editor_layout::CORRELATION_HEIGHT, Size::ZERO))
+        layout::Node::new(limits.resolve(Length::Fill, CORRELATION_HEIGHT, Size::ZERO))
     }
 
     /// Requests the next native frame while visible, independently of plot visibility and application refreshes.
@@ -82,8 +129,8 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_mut::<MeterState>();
-        if !visible(layout.bounds(), viewport) {
+        let state = tree.state.downcast_mut::<MeterState<Source>>();
+        if !is_visible(layout.bounds(), viewport) {
             state.hide();
             return;
         }
@@ -105,10 +152,10 @@ where
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some(clip) = bounds.intersection(viewport).filter(|_| visible(bounds, viewport)) else {
+        let Some(clip) = bounds.intersection(viewport).filter(|_| is_visible(bounds, viewport)) else {
             return;
         };
-        let state = tree.state.downcast_ref::<MeterState>();
+        let state = tree.state.downcast_ref::<MeterState<Source>>();
         let reading = state.history.snapshot();
         let content = Rectangle {
             y: bounds.y + VERTICAL_PADDING,
@@ -118,7 +165,7 @@ where
             height: LABEL_HEIGHT,
             ..content
         };
-        let number = reading.value(self.shared.display_preferences().smooth_correlation);
+        let number = reading.value(self.source.shows_smoothed_number());
         label_at(
             renderer,
             "Correlation".into(),
@@ -137,11 +184,11 @@ where
         );
         let track = track_bounds(bounds);
         renderer.with_layer(clip, |renderer| {
-            quad(renderer, track, theme::GREY_MEDIUM);
+            fill(renderer, track, theme::GREY_MEDIUM);
             for (sample, intensity) in reading.range_intensity.into_iter().enumerate() {
                 let left = sample as f32 / RANGE_INTENSITY_SAMPLES as f32;
                 let right = (sample + 1) as f32 / RANGE_INTENSITY_SAMPLES as f32;
-                quad(
+                fill(
                     renderer,
                     Rectangle {
                         x: left.mul_add(track.width, track.x),
@@ -152,10 +199,10 @@ where
                 );
             }
             if let Some(value) = reading.trend {
-                quad(renderer, marker(track, value, 9.0), theme::YELLOW.scale_alpha(0.6));
+                fill(renderer, marker(track, value, 9.0), theme::YELLOW.scale_alpha(0.6));
             }
             if let Some(value) = reading.live {
-                quad(
+                fill(
                     renderer,
                     marker(track, value, 3.0),
                     if value < 0.0 { theme::ORANGE } else { theme::BLUE },
@@ -177,12 +224,11 @@ where
     }
 }
 
-impl MeterState {
+impl<Source: CorrelationSource> MeterState<Source> {
     /// Starts unavailable so a new or reinserted meter must observe actual publication progress.
-    fn new(meter: &CorrelationMeter) -> Self {
+    fn new(source: Source) -> Self {
         Self {
-            shared: Arc::clone(&meter.shared),
-            band: meter.band,
+            source,
             observation: CorrelationObservation::default(),
             history: MeterHistory::default(),
             updated: None,
@@ -200,47 +246,66 @@ impl MeterState {
 
     /// Samples partition-rate atomics on a native frame and advances display history using its actual timestamp.
     fn redraw(&mut self, now: Instant) {
-        let snapshot = self.shared.correlation_snapshot();
-        if self.generation != Some(snapshot.generation) {
+        let publication = self.source.publication();
+        if self.generation != Some(publication.generation) {
             self.history.clear();
             self.updated = None;
-            self.generation = Some(snapshot.generation);
+            self.generation = Some(publication.generation);
         }
-        self.observation.observe(snapshot, now);
-        let reading = self
-            .observation
-            .readings(now, Duration::from_secs_f32(self.shared.correlation_expiry_seconds()))
-            .get(self.band)
-            .copied()
-            .flatten();
+        self.observation.observe(publication, now);
+        let reading = self.observation.reading(now, self.source.expiry());
         let elapsed = self
             .updated
             .map_or(0.0, |updated| now.saturating_duration_since(updated).as_secs_f64());
         self.updated = Some(now);
-        self.history.update(
-            reading,
-            elapsed,
-            f64::from(self.shared.display_preferences().persistence_seconds),
-        );
+        self.history
+            .update(reading, elapsed, f64::from(self.source.persistence_seconds()));
     }
 }
 
-impl<'a, Message: 'a, Renderer> From<CorrelationMeter> for Element<'a, Message, Theme, Renderer>
+impl Default for CorrelationObservation {
+    /// Starts without an audio publication so inactive meters cannot fabricate a correlation reading.
+    fn default() -> Self {
+        Self {
+            correlation: f32::NAN,
+            generation: u64::MAX,
+            revision: 0,
+            updated: None,
+        }
+    }
+}
+
+impl CorrelationObservation {
+    /// Only a fresh audio publication restarts expiry. GUI refreshes never fabricate meter activity.
+    const fn observe(&mut self, publication: CorrelationPublication, now: Instant) {
+        if publication.generation != self.generation {
+            self.correlation = f32::NAN;
+            self.updated = None;
+            self.generation = publication.generation;
+            self.revision = publication.revision;
+        } else if publication.revision != self.revision {
+            self.correlation = publication.correlation;
+            self.revision = publication.revision;
+            self.updated = Some(now);
+        }
+    }
+
+    /// Returns no value once the publication expired, or while it is unavailable.
+    fn reading(&self, now: Instant, expiry: Duration) -> Option<f32> {
+        let updated = self.updated?;
+        (now.saturating_duration_since(updated) < expiry.max(MINIMUM_EXPIRY) && self.correlation.is_finite())
+            .then(|| self.correlation.clamp(-1.0, 1.0))
+    }
+}
+
+impl<'a, Message: 'a, Renderer, Source> From<CorrelationMeter<Source>> for Element<'a, Message, Theme, Renderer>
 where
+    Source: CorrelationSource,
     Renderer: text::Renderer<Font = iced::Font> + 'a,
 {
-    fn from(meter: CorrelationMeter) -> Self {
+    fn from(meter: CorrelationMeter<Source>) -> Self {
         Self::new(meter)
     }
-}
-
-/// Rejects empty and fully clipped meters before scheduling further native frames.
-fn visible(bounds: Rectangle, viewport: &Rectangle) -> bool {
-    bounds.width > 0.0
-        && bounds.height > 0.0
-        && bounds
-            .intersection(viewport)
-            .is_some_and(|clip| clip.width > 0.0 && clip.height > 0.0)
 }
 
 /// Returns the meter track below the label row, across the full width of the band column,
@@ -266,18 +331,7 @@ fn marker(track: Rectangle, value: f32, width: f32) -> Rectangle {
     }
 }
 
-/// Emits geometric fields into the renderer, never a CPU image or retained child widget.
-fn quad(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, color: Color) {
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds,
-            ..renderer::Quad::default()
-        },
-        color,
-    );
-}
-
-/// Uses the original correlation label fonts, line metrics, alignment anchors, and muted foreground color.
+/// Draws one muted text line from the top of its area.
 fn label_at(
     renderer: &mut impl text::Renderer<Font = iced::Font>,
     content: String,
@@ -311,21 +365,94 @@ fn label_at(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use iced::widget::{Space, container, mouse_area, pin, stack};
+
+    use super::super::correlation_display::MeterReading;
     use super::*;
 
     #[test]
     fn tracks_span_the_full_band_column() {
-        let bounds = Rectangle::new(
-            Point::new(256.0, 392.0),
-            Size::new(240.0, editor_layout::CORRELATION_HEIGHT),
-        );
+        let bounds = Rectangle::new(Point::new(256.0, 392.0), Size::new(240.0, CORRELATION_HEIGHT));
         let track = track_bounds(bounds);
         assert_eq!(track.x, bounds.x);
         assert_eq!(track.width, bounds.width);
         assert!(track.y + track.height <= bounds.y + bounds.height);
     }
-    use iced::widget::{Space, container, mouse_area, pin, stack};
-    use image_control_dsp::Imager;
+
+    /// Publications and settings of one meter, which a test changes as the audio thread and Settings would.
+    struct TestPublication {
+        latest: Cell<CorrelationPublication>,
+        expiry: Cell<Duration>,
+        smoothed: Cell<bool>,
+    }
+
+    /// Shares one meter's publications with the widget. Only the same publication is equal.
+    #[derive(Clone)]
+    struct TestSource(Rc<TestPublication>);
+
+    impl TestSource {
+        /// Starts with one publication that a new meter has not seen advance.
+        fn measured() -> Self {
+            let source = Self(Rc::new(TestPublication {
+                latest: Cell::new(CorrelationPublication {
+                    correlation: f32::NAN,
+                    generation: 1,
+                    revision: 0,
+                }),
+                expiry: Cell::new(Duration::ZERO),
+                smoothed: Cell::new(true),
+            }));
+            source.publish();
+            source
+        }
+
+        /// Publishes full correlation, as one measured audio partition does.
+        fn publish(&self) {
+            let latest = self.0.latest.get();
+            self.0.latest.set(CorrelationPublication {
+                correlation: 1.0,
+                revision: latest.revision + 1,
+                ..latest
+            });
+        }
+
+        /// Starts another generation, as a reset of the measurement does.
+        fn invalidate(&self) {
+            let latest = self.0.latest.get();
+            self.0.latest.set(CorrelationPublication {
+                correlation: f32::NAN,
+                generation: latest.generation + 1,
+                revision: latest.revision + 1,
+            });
+        }
+    }
+
+    impl PartialEq for TestSource {
+        fn eq(&self, other: &Self) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    impl CorrelationSource for TestSource {
+        fn publication(&self) -> CorrelationPublication {
+            self.0.latest.get()
+        }
+
+        fn expiry(&self) -> Duration {
+            self.0.expiry.get()
+        }
+
+        fn persistence_seconds(&self) -> f32 {
+            0.3
+        }
+
+        fn shows_smoothed_number(&self) -> bool {
+            self.0.smoothed.get()
+        }
+    }
 
     /// Records semantic primitives from the production generic widget without a GPU or pixels.
     #[derive(Default)]
@@ -370,9 +497,9 @@ mod tests {
         fn default_size(&self) -> iced::Pixels {
             TEXT_SIZE.into()
         }
-        fn fill_paragraph(&mut self, _: &Self::Paragraph, _: Point, _: Color, _: Rectangle) {}
-        fn fill_editor(&mut self, _: &Self::Editor, _: Point, _: Color, _: Rectangle) {}
-        fn fill_text(&mut self, text: text::Text, _: Point, _: Color, _: Rectangle) {
+        fn fill_paragraph(&mut self, _: &Self::Paragraph, _: Point, _: iced::Color, _: Rectangle) {}
+        fn fill_editor(&mut self, _: &Self::Editor, _: Point, _: iced::Color, _: Rectangle) {}
+        fn fill_text(&mut self, text: text::Text, _: Point, _: iced::Color, _: Rectangle) {
             self.labels.push(text.content);
         }
     }
@@ -387,9 +514,8 @@ mod tests {
 
     impl Driver {
         /// Creates the production generic widget and resolves its fill-width, fixed-height layout.
-        fn new(shared: &Arc<SharedState>) -> Self {
-            let mut element: Element<'static, (), Theme, EventRenderer> =
-                CorrelationMeter::new(Arc::clone(shared), 0).into();
+        fn new(source: &TestSource) -> Self {
+            let mut element: Element<'static, (), Theme, EventRenderer> = CorrelationMeter::new(source.clone()).into();
             let mut tree = tree::Tree::new(&element);
             let node = element.as_widget_mut().layout(
                 &mut tree,
@@ -449,42 +575,22 @@ mod tests {
         }
 
         /// Rebuilds only the immutable view description, preserving its one retained state node.
-        fn rebuild(&mut self, shared: &Arc<SharedState>, band: usize) {
-            self.element = CorrelationMeter::new(Arc::clone(shared), band).into();
+        fn rebuild(&mut self, source: &TestSource) {
+            self.element = CorrelationMeter::new(source.clone()).into();
             self.tree.diff(self.element.as_widget());
         }
 
         /// Borrows the widget-owned history used by production drawing.
-        fn state(&self) -> &MeterState {
-            self.tree.state.downcast_ref::<MeterState>()
+        fn state(&self) -> &MeterState<TestSource> {
+            self.tree.state.downcast_ref::<MeterState<TestSource>>()
         }
-    }
-
-    /// Generates actual band publications through the unchanged DSP, outside the widget event path.
-    fn publish(imager: &mut Imager, begin: usize, frames: usize) {
-        imager.begin_block();
-        for sample in begin..begin + frames {
-            let value = (sample as f32 * 0.0013)
-                .sin()
-                .mul_add(0.3, (sample as f32 * 0.13).sin() * 0.2);
-            let _ = imager.process_frame([value, value]);
-        }
-    }
-
-    /// Prepares real partition-rate measurement without an analysis worker or any hardware dependencies.
-    fn measured_imager() -> Imager {
-        let mut imager = Imager::new();
-        assert!(imager.prepare(48_000.0));
-        imager.shared().set_correlation_enabled(true);
-        publish(&mut imager, 0, 16_384);
-        imager
     }
 
     /// Establishes the generation boundary, then delivers a fresh actual publication to seed history.
-    fn seed(driver: &mut Driver, imager: &mut Imager, now: Instant) {
+    fn seed(driver: &mut Driver, source: &TestSource, now: Instant) {
         assert_eq!(driver.redraw(now), iced::window::RedrawRequest::NextFrame);
         assert_eq!(driver.state().history.live(), None);
-        publish(imager, 16_384, 512);
+        source.publish();
         assert_eq!(driver.redraw(now), iced::window::RedrawRequest::NextFrame);
         assert_eq!(driver.state().history.live(), Some(1.0));
     }
@@ -492,43 +598,39 @@ mod tests {
     #[test]
     fn native_120_and_144_hz_sample_each_frame_without_refresh_or_plot() {
         for rate in [120, 144] {
-            let mut imager = measured_imager();
-            let shared = imager.shared();
-            let mut driver = Driver::new(&shared);
+            let source = TestSource::measured();
+            let mut driver = Driver::new(&source);
             let now = Instant::now();
-            seed(&mut driver, &mut imager, now);
-            let history = &mut driver.tree.state.downcast_mut::<MeterState>().history;
+            seed(&mut driver, &source, now);
+            let history = &mut driver.tree.state.downcast_mut::<MeterState<TestSource>>().history;
             history.clear();
             history.update(Some(-1.0), 0.0, 0.3);
             let mut expected = -1.0_f64;
             let mut previous = now;
             for frame in 1..=rate {
-                publish(&mut imager, 16_896 + frame * 512, 512);
-                let time = now + Duration::from_secs_f64(frame as f64 / rate as f64);
+                source.publish();
+                let time = now + Duration::from_secs_f64(f64::from(frame) / f64::from(rate));
                 assert_eq!(driver.redraw(time), iced::window::RedrawRequest::NextFrame);
                 let snapshot = driver.state().history.snapshot();
                 assert_eq!(snapshot.live, Some(1.0));
-                assert_eq!(
-                    driver.state().observation.revision,
-                    shared.correlation_snapshot().revision
-                );
+                assert_eq!(driver.state().observation.revision, source.publication().revision);
                 let elapsed = time.saturating_duration_since(previous).as_secs_f64();
-                let weight = -(-elapsed / f64::from(shared.display_preferences().persistence_seconds)).exp_m1();
+                let weight = -(-elapsed / f64::from(source.persistence_seconds())).exp_m1();
                 expected = weight.mul_add(1.0 - expected, expected);
                 assert!((f64::from(snapshot.trend.expect("native frame has a trend")) - expected).abs() < 2.0e-6);
                 previous = time;
             }
             assert!(driver.tree.children.is_empty());
-            assert_eq!(driver.node.size(), Size::new(240.0, editor_layout::CORRELATION_HEIGHT));
+            assert_eq!(driver.node.size(), Size::new(240.0, CORRELATION_HEIGHT));
         }
     }
 
     #[test]
     fn repeated_redraws_and_other_events_do_not_keep_stopped_publications_fresh() {
-        let mut imager = measured_imager();
-        let mut driver = Driver::new(&imager.shared());
+        let source = TestSource::measured();
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
+        seed(&mut driver, &source, now);
         assert_eq!(
             driver.dispatch(&Event::Window(iced::window::Event::Focused)),
             iced::window::RedrawRequest::Wait
@@ -538,18 +640,14 @@ mod tests {
             assert_eq!(driver.state().history.live(), Some(1.0));
         }
         driver.redraw(now + Duration::from_millis(250));
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
         assert_eq!(driver.draw().labels, ["Correlation", "", "-1", "0", "+1"]);
     }
 
     /// Builds the production modal barrier beneath the same full-window dismissal shield and foreground callout.
-    fn modal_meter(shared: &Arc<SharedState>, blocked: bool) -> Element<'static, (), Theme, EventRenderer> {
-        let background: Element<'static, (), Theme, EventRenderer> =
-            CorrelationMeter::new(Arc::clone(shared), 0).into();
-        let mut content = stack![plugin_shared_ui::controls::modal_background(background, blocked)]
+    fn modal_meter(source: &TestSource, blocked: bool) -> Element<'static, (), Theme, EventRenderer> {
+        let background: Element<'static, (), Theme, EventRenderer> = CorrelationMeter::new(source.clone()).into();
+        let mut content = stack![crate::controls::modal_background(background, blocked)]
             .width(240.0)
             .height(100.0);
         if blocked {
@@ -598,11 +696,10 @@ mod tests {
 
     #[test]
     fn assembled_modal_keeps_live_meter_generation_and_expiry_advancing_without_refreshes() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
+        let source = TestSource::measured();
         let size = Size::new(240.0, 100.0);
         let mut interface = iced::runtime::UserInterface::build(
-            modal_meter(&shared, false),
+            modal_meter(&source, false),
             size,
             iced::runtime::user_interface::Cache::new(),
             &mut EventRenderer::default(),
@@ -611,23 +708,23 @@ mod tests {
         let unavailable = ["Correlation", "", "-1", "0", "+1"];
         let available = ["Correlation", "+1.00", "-1", "0", "+1"];
         assert_eq!(redraw_modal(&mut interface, now).labels, unavailable);
-        publish(&mut imager, 16_384, 512);
+        source.publish();
         assert_eq!(redraw_modal(&mut interface, now).labels, available);
 
         // Preserve the live native tree when opening the callout, just as the production editor does.
         let cache = interface.into_cache();
         let mut interface =
-            iced::runtime::UserInterface::build(modal_meter(&shared, true), size, cache, &mut EventRenderer::default());
+            iced::runtime::UserInterface::build(modal_meter(&source, true), size, cache, &mut EventRenderer::default());
         assert_eq!(
             redraw_modal(&mut interface, now + Duration::from_millis(10)).labels,
             available
         );
-        shared.invalidate_monitoring();
+        source.invalidate();
         assert_eq!(
             redraw_modal(&mut interface, now + Duration::from_millis(20)).labels,
             unavailable
         );
-        publish(&mut imager, 16_896, 512);
+        source.publish();
         assert_eq!(
             redraw_modal(&mut interface, now + Duration::from_millis(30)).labels,
             available
@@ -640,12 +737,12 @@ mod tests {
             redraw_modal(&mut interface, now + Duration::from_millis(280)).labels,
             unavailable
         );
-        publish(&mut imager, 17_408, 512);
+        source.publish();
         assert_eq!(
             redraw_modal(&mut interface, now + Duration::from_millis(290)).labels,
             available
         );
-        shared.set_correlation_enabled(false);
+        source.invalidate();
         assert_eq!(
             redraw_modal(&mut interface, now + Duration::from_millis(300)).labels,
             unavailable
@@ -654,113 +751,83 @@ mod tests {
 
     #[test]
     fn prepared_host_block_allowance_controls_expiry() {
-        let mut imager = measured_imager();
-        imager.shared().set_maximum_block_frames(24_000);
-        let mut driver = Driver::new(&imager.shared());
+        let source = TestSource::measured();
+        source.0.expiry.set(Duration::from_secs(1));
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
+        seed(&mut driver, &source, now);
         driver.redraw(now + Duration::from_millis(999));
         assert_eq!(driver.state().history.live(), Some(1.0));
         driver.redraw(now + Duration::from_secs(1));
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
     }
 
     #[test]
     fn generation_changes_clear_history_and_require_fresh_publication() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
-        let mut driver = Driver::new(&shared);
+        let source = TestSource::measured();
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
-        shared.invalidate_monitoring();
+        seed(&mut driver, &source, now);
+        source.invalidate();
         driver.redraw(now + Duration::from_millis(10));
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
-        publish(&mut imager, 16_896, 512);
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
+        source.publish();
         driver.redraw(now + Duration::from_millis(20));
         assert_eq!(driver.state().history.range(), Some((1.0, 1.0)));
-        shared.set_correlation_enabled(false);
+        source.invalidate();
         driver.redraw(now + Duration::from_millis(30));
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
     }
 
     #[test]
     fn clipped_or_removed_widgets_drop_history_and_stop_requesting_frames() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
-        let mut driver = Driver::new(&shared);
+        let source = TestSource::measured();
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
+        seed(&mut driver, &source, now);
         driver.viewport = Rectangle::new(Point::new(1000.0, 1000.0), Size::new(240.0, 48.0));
         assert_eq!(driver.redraw(now), iced::window::RedrawRequest::Wait);
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
         driver.viewport = Rectangle::with_size(driver.node.size());
         driver.redraw(now);
         assert_eq!(driver.state().history.live(), None);
-        publish(&mut imager, 16_896, 512);
+        source.publish();
         driver.redraw(now);
         assert_eq!(driver.state().history.live(), Some(1.0));
         driver.tree = tree::Tree::empty();
         driver.tree.diff(driver.element.as_widget());
         driver.redraw(now);
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
     }
 
     #[test]
-    fn rebuild_retains_history_but_band_and_instance_identity_do_not() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
-        let mut driver = Driver::new(&shared);
+    fn rebuild_retains_history_only_for_the_same_source() {
+        let source = TestSource::measured();
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
+        seed(&mut driver, &source, now);
         let before = driver.state().history.snapshot();
-        driver.rebuild(&shared, 0);
+        driver.rebuild(&source);
         assert_eq!(driver.state().history.snapshot(), before);
-        driver.rebuild(&shared, 1);
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
-        driver.rebuild(&Imager::new().shared(), 1);
-        assert_eq!(
-            driver.state().history.snapshot(),
-            crate::correlation_display::MeterReading::default()
-        );
+        driver.rebuild(&TestSource::measured());
+        assert_eq!(driver.state().history.snapshot(), MeterReading::default());
     }
 
     #[test]
     fn direct_drawing_selects_live_numeric_preference_without_resetting_history() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
-        let mut driver = Driver::new(&shared);
+        let source = TestSource::measured();
+        let mut driver = Driver::new(&source);
         let now = Instant::now();
-        seed(&mut driver, &mut imager, now);
+        seed(&mut driver, &source, now);
         driver
             .tree
             .state
-            .downcast_mut::<MeterState>()
+            .downcast_mut::<MeterState<TestSource>>()
             .history
             .update(Some(-1.0), 0.3, 0.3);
         let before = driver.state().history.snapshot();
-        let publication = shared.correlation_snapshot();
         for smooth in [false, true, false] {
-            let mut preferences = shared.display_preferences();
-            preferences.smooth_correlation = smooth;
-            assert!(shared.set_display_preferences(preferences));
+            source.0.smoothed.set(smooth);
             let output = driver.draw();
             assert_eq!(
                 output.labels,
@@ -780,29 +847,7 @@ mod tests {
                     && (quad.height - 5.0).abs() < f32::EPSILON
             }));
             assert_eq!(driver.state().history.snapshot(), before);
-            assert_eq!(shared.correlation_snapshot().revision, publication.revision);
-            assert_eq!(shared.correlation_snapshot().generation, publication.generation);
         }
         assert!(driver.tree.children.is_empty());
-    }
-
-    #[test]
-    fn redraw_and_draw_do_not_consume_or_change_audio_measurements() {
-        let mut imager = measured_imager();
-        let shared = imager.shared();
-        let before = shared.correlation_snapshot();
-        let mut driver = Driver::new(&shared);
-        let now = Instant::now();
-        driver.redraw(now);
-        publish(&mut imager, 16_384, 512);
-        let publication = shared.correlation_snapshot();
-        driver.redraw(now);
-        let _ = driver.draw();
-        driver.rebuild(&shared, 0);
-        assert!(publication.revision > before.revision);
-        let after = shared.correlation_snapshot();
-        assert_eq!(after.revision, publication.revision);
-        assert_eq!(after.generation, publication.generation);
-        assert_eq!(after.readings.map(f32::to_bits), publication.readings.map(f32::to_bits));
     }
 }

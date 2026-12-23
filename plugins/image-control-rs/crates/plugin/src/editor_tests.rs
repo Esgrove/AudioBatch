@@ -4,11 +4,12 @@ use std::cell::RefCell;
 
 use iced::widget::Space;
 use iced::{Rectangle, Theme};
-use image_control_dsp::{AnalysisStatus, CorrelationSnapshot};
+use image_control_dsp::AnalysisStatus;
 
 use plugin_shared_ui::controls::{Chrome, Symbol, control_input};
+use plugin_shared_ui::meters::{CorrelationSource, PeakMeterWidget, PeakSignal};
 // The radio row test needs debug assertions, so release test builds leave `radio_choice` unused.
-use super::controls::{analysis_status_text, build_info_text, parameter_hint, parameter_input};
+use super::controls::{BandCorrelation, analysis_status_text, build_info_text, parameter_hint, parameter_input};
 use super::*;
 use crate::params::{GAIN_PARAMETER, MONO_PARAMETER};
 #[cfg(debug_assertions)]
@@ -1059,53 +1060,43 @@ fn frame_rate_samples_encoded_composites_and_expires_when_rendering_stops() {
 }
 
 #[test]
-fn revision_expiry_and_generation_changes_remove_real_meter_readings() {
-    let now = Instant::now();
-    let mut meter = CorrelationObservation::default();
-    meter.observe(
-        CorrelationSnapshot {
-            readings: [1.0; 4],
-            widths: [f32::NAN; 4],
-            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
-            generation: 1,
-            revision: 1,
-        },
-        now,
-    );
-    assert_eq!(meter.readings(now, Duration::ZERO), [None; 5]);
-    meter.observe(
-        CorrelationSnapshot {
-            readings: [-0.5; 4],
-            widths: [f32::NAN; 4],
-            full_band: image_control_dsp::StereoReading {
-                correlation: -0.5,
-                width: f32::NAN,
-            },
-            generation: 1,
-            revision: 2,
-        },
-        now,
-    );
-    assert_eq!(meter.readings(now, Duration::ZERO), [Some(-0.5); 5]);
-    assert_eq!(
-        meter.readings(now + Duration::from_millis(250), Duration::ZERO),
-        [None; 5]
-    );
-    assert_eq!(
-        meter.readings(now + Duration::from_millis(300), Duration::from_secs(1)),
-        [Some(-0.5); 5]
-    );
-    meter.observe(
-        CorrelationSnapshot {
-            readings: [1.0; 4],
-            widths: [f32::NAN; 4],
-            full_band: image_control_dsp::StereoReading::UNAVAILABLE,
-            generation: 2,
-            revision: 3,
-        },
-        now,
-    );
-    assert_eq!(meter.readings(now, Duration::from_secs(1)), [None; 5]);
+#[expect(clippy::cast_precision_loss, reason = "Small whole sample indices")]
+fn each_correlation_meter_reads_its_own_band_and_the_last_one_the_full_band() {
+    let mut imager = image_control_dsp::Imager::new();
+    assert!(imager.prepare(48_000.0));
+    let shared = imager.shared();
+    shared.set_correlation_enabled(true);
+    imager.begin_block();
+    for sample in 0..16_384 {
+        // Only the lowest band carries power.
+        let value = (sample as f32 * 0.008).sin() * 0.25;
+        let _ = imager.process_frame([value, -value]);
+    }
+    let source = |band| BandCorrelation {
+        shared: Arc::clone(&shared),
+        band,
+    };
+    let snapshot = shared.correlation_snapshot();
+    for (band, expected) in snapshot
+        .readings
+        .into_iter()
+        .chain([snapshot.full_band.correlation])
+        .enumerate()
+    {
+        let publication = source(band).publication();
+        assert_eq!(publication.correlation.to_bits(), expected.to_bits());
+        assert_eq!(publication.revision, snapshot.revision);
+        assert_eq!(publication.generation, snapshot.generation);
+    }
+    assert!((source(4).publication().correlation + 1.0).abs() < 1.0e-3);
+    assert!(source(5).publication().correlation.is_nan());
+    assert_eq!(source(0).expiry(), Duration::from_millis(250));
+    assert!(source(1) == source(1) && source(1) != source(2));
+    let other = BandCorrelation {
+        shared: image_control_dsp::Imager::new().shared(),
+        band: 1,
+    };
+    assert!(other != source(1));
 }
 
 #[test]
@@ -1500,11 +1491,11 @@ fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
         let _ = imager.process_frame([0.5, 0.25]);
     }
     imager.begin_block();
-    let feed = Rc::new(RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(&shared))));
+    let feed = Rc::new(RefCell::new(peak_feed(Arc::clone(&shared))));
     feed.borrow_mut().advance(Instant::now());
     let bounds = layout::rect(10.0, 200.0, 240.0, 14.0);
     let mut element: iced::core::Element<'_, Message, Theme, ()> =
-        full_band_panel::PeakMeterWidget::new(Rc::clone(&feed), full_band_panel::PeakSignal::Mid, true).into();
+        PeakMeterWidget::new(Rc::clone(&feed), PeakSignal::Mid, true).into();
     let mut tree = iced::advanced::widget::Tree::new(&element);
     let node = iced::advanced::layout::Node::new(bounds.size()).move_to(bounds.position());
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -1523,12 +1514,12 @@ fn real_peak_meter_click_resets_its_hold_and_the_chevron_opens_the_panel() {
         assert_eq!(messages.len(), 0);
     };
     let held = |signal| feed.borrow().meter(signal).held_peak();
-    assert!(held(full_band_panel::PeakSignal::Mid).is_some());
+    assert!(held(PeakSignal::Mid).is_some());
     click(Point::new(100.0, 190.0));
-    assert!(held(full_band_panel::PeakSignal::Mid).is_some());
+    assert!(held(PeakSignal::Mid).is_some());
     click(Point::new(100.0, 207.0));
-    assert_eq!(held(full_band_panel::PeakSignal::Mid), None);
-    assert!(held(full_band_panel::PeakSignal::Side).is_some());
+    assert_eq!(held(PeakSignal::Mid), None);
+    assert!(held(PeakSignal::Side).is_some());
 
     let (mut state, _) = editor();
     let chevron = layout::rect(968.0, 94.0, 22.0, 22.0);

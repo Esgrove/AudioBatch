@@ -39,8 +39,8 @@ use crate::params::{
 };
 use crate::plugin::ImageControl;
 use crate::spectrogram;
-#[cfg(test)]
-use controls::CorrelationObservation;
+use full_band_panel::peak_feed;
+use plugin_shared_ui::meters::PeakFeed;
 use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
 use plugin_shared_ui::{ProgramContext, ShortcutState, theme};
 use rules::ImagerRules;
@@ -81,7 +81,7 @@ pub struct EditorState {
     /// Readings the history lanes draw, shared by the lanes that advance it from their redraws.
     history: Rc<RefCell<history_lane::HistoryFeed>>,
     /// Mid and Side peak ballistics that the full-band panel and rail draw.
-    peaks: Rc<RefCell<full_band_panel::PeakFeed>>,
+    peaks: Rc<RefCell<PeakFeed>>,
     /// Height of the band controls area, which the divider drag changes.
     band_height: f32,
     /// Origin of the divider drag between the plot and the band controls.
@@ -229,7 +229,7 @@ impl EditorState {
             history_shown: preferences.history_shown,
             full_band_open: preferences.full_band_panel_shown,
             history: Rc::new(RefCell::new(history_lane::HistoryFeed::new(Arc::clone(&shared)))),
-            peaks: Rc::new(RefCell::new(full_band_panel::PeakFeed::new(Arc::clone(&shared)))),
+            peaks: Rc::new(RefCell::new(peak_feed(Arc::clone(&shared)))),
             shared,
             band_height: preferences.band_height,
             divider_drag: None,

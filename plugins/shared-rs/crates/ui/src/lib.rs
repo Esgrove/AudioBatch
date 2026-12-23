@@ -10,8 +10,11 @@
 
 mod bridge;
 pub mod controls;
+pub mod drawing;
 pub mod executor;
+pub mod history;
 mod keys;
+pub mod meters;
 pub mod particles;
 pub mod sound_editor;
 #[cfg(test)]
