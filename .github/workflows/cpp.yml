@@ -23,6 +23,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Ninja builds on both platforms share this directory, which CompilerCache.cmake hands to every compilation.
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 750M
+
 defaults:
   run:
     shell: bash
@@ -58,6 +63,11 @@ jobs:
           mkdir -p cmake-build-mac-rtsan/realtime-artifacts
           brew install llvm ninja ccache 2>&1 | tee cmake-build-mac-rtsan/realtime-artifacts/dependencies.log
 
+      - name: Install ccache
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 10
+        run: choco install ccache --no-progress --yes
+
       - name: Set up uv
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: astral-sh/setup-uv@v10.4.2
@@ -69,21 +79,18 @@ jobs:
         timeout-minutes: 1
         run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
 
-      # One archive owns both profiles and their embedded ccache directories.
-      # Parity restores the same key and path list without saving a duplicate archive.
-      - name: Restore CMake build directories and ccache
-        id: cmake-cache
+      # Every run on main saves a fresh cache, and cache-cleanup.yml deletes the ones it supersedes.
+      - name: Restore compiler cache
+        id: ccache
         if: ${{ !cancelled() && steps.juce.outcome == 'success' }}
         uses: actions/cache/restore@v6
         timeout-minutes: 10
         with:
-          path: |
-            cpp/cmake-build-mac-debug
-            cpp/cmake-build-mac-release
-            cpp/cmake-build-windows-debug
-            cpp/cmake-build-windows-release
-          key: ${{ runner.os }}-suite-cmake-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/CMakePresets.json', 'cpp/cmake/*.cmake', 'test-plugin/CMakeLists.txt') }}
-          restore-keys: ${{ runner.os }}-suite-cmake-
+          path: .ccache
+          key: ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-
+            ${{ runner.os }}-ccache-cpp-
 
       # Independent checks run after earlier failures without making any required check non-blocking.
       - name: Build Debug GUI and CLI
@@ -154,18 +161,14 @@ jobs:
             cpp/cmake-build-*-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
-      # Save ordinary build state before audits, which can legitimately report required failures.
-      - name: Save shared CMake build cache
-        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' && steps.release-build.outcome == 'success' && steps.cmake-cache.outputs.cache-hit != 'true' }}
+      # Save the ordinary builds before audits, whose instrumented objects would push them out of the cache.
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' && steps.release-build.outcome == 'success' }}
         uses: actions/cache/save@v6
         timeout-minutes: 10
         with:
-          path: |
-            cpp/cmake-build-mac-debug
-            cpp/cmake-build-mac-release
-            cpp/cmake-build-windows-debug
-            cpp/cmake-build-windows-release
-          key: ${{ steps.cmake-cache.outputs.cache-primary-key }}
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Unit, GUI, and CLI subprocess coverage
         if: ${{ !cancelled() && runner.os == 'macOS' }}

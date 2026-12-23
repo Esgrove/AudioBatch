@@ -23,6 +23,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Ninja builds on both platforms share this directory, which CompilerCache.cmake hands to every compilation.
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 750M
+
 defaults:
   run:
     shell: bash
@@ -51,6 +56,11 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install ninja ccache
 
+      - name: Install ccache
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: choco install ccache --no-progress --yes
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
         timeout-minutes: 5
@@ -60,18 +70,17 @@ jobs:
         timeout-minutes: 1
         run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
 
-      # Restores the build directories that cpp.yml saves on main, so the key and path list must match its own.
-      - name: Restore CMake build directories and ccache
+      # Restores the newest cache that cpp.yml saved on main. Pull requests never save one.
+      - name: Restore compiler cache
+        id: ccache
         uses: actions/cache/restore@v6
         timeout-minutes: 10
         with:
-          path: |
-            cpp/cmake-build-mac-debug
-            cpp/cmake-build-mac-release
-            cpp/cmake-build-windows-debug
-            cpp/cmake-build-windows-release
-          key: ${{ runner.os }}-suite-cmake-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/CMakePresets.json', 'cpp/cmake/*.cmake', 'test-plugin/CMakeLists.txt') }}
-          restore-keys: ${{ runner.os }}-suite-cmake-
+          path: .ccache
+          key: ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-
+            ${{ runner.os }}-ccache-cpp-
 
       - name: Build Debug and run unit suites
         timeout-minutes: 40

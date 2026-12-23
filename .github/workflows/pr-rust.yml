@@ -81,8 +81,8 @@ jobs:
         timeout-minutes: 5
         with:
           path: test-plugin/cmake-build-release
-          key: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**') }}
-          restore-keys: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-
+          key: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
+          restore-keys: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-
 
       - name: Set up stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable

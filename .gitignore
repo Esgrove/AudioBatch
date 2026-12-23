@@ -50,6 +50,7 @@
 /test-plugin/cmake-build*
 /plugins/cmake-build*
 # Dependencies shared by the plugin builds, such as pluginval
+/.ccache
 /.deps
 
 # Test audio files

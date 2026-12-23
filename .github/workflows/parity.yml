@@ -28,6 +28,11 @@ env:
   # Overrides target-cpu=native from .cargo/config.toml,
   # which can cause illegal instruction errors on runners with different CPUs.
   RUSTFLAGS: ""
+  # Part of the cache key, so it must match the Rust workflow whose cache this one restores.
+  RUSTUP_TOOLCHAIN: stable
+  # Ninja builds on both platforms share this directory, which CompilerCache.cmake hands to every compilation.
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 750M
 
 permissions:
   contents: read
@@ -81,20 +86,17 @@ jobs:
         timeout-minutes: 5
         run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
 
-      # Restores the shared Debug/Release archive of the C++ platform suite.
-      # The path list must match the build job's for the cache to restore.
-      # Restore-only, since the build job owns saving it.
-      - name: Restore C++ build directory
+      # Restore-only, since the C++ workflow owns saving it.
+      - name: Restore compiler cache
+        id: ccache
         uses: actions/cache/restore@v6
         timeout-minutes: 10
         with:
-          path: |
-            cpp/cmake-build-mac-debug
-            cpp/cmake-build-mac-release
-            cpp/cmake-build-windows-debug
-            cpp/cmake-build-windows-release
-          key: ${{ runner.os }}-suite-cmake-${{ steps.juce.outputs.commit }}-${{ hashFiles('cpp/CMakeLists.txt', 'cpp/CMakePresets.json', 'cpp/cmake/*.cmake', 'test-plugin/CMakeLists.txt') }}
-          restore-keys: ${{ runner.os }}-suite-cmake-
+          path: .ccache
+          key: ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-
+            ${{ runner.os }}-ccache-cpp-
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -105,6 +107,9 @@ jobs:
         timeout-minutes: 10
         with:
           workspaces: ". -> rust/target"
+          # The Rust workflow owns this cache.
+          shared-key: rust-suite
+          save-if: false
 
       # Requires every normalization fixture represented by the golden snapshots, not an empty or partial LFS checkout.
       - name: Check exact full normalization corpus
@@ -122,7 +127,6 @@ jobs:
         timeout-minutes: 30
         working-directory: cpp
         run: |
-          export CCACHE_DIR="$PWD/cmake-build-mac-release/ccache"
           cmake -S . -B cmake-build-mac-release -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
           cmake --build cmake-build-mac-release --target AudioBatchCli AudioBatchTests

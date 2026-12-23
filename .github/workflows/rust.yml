@@ -53,7 +53,7 @@ defaults:
 jobs:
   build:
     # The Windows image is the one the C++ workflow uses,
-    # since the test plugin needs CMake 4.2 and the Visual Studio generator that comes with it.
+    # since the test plugin needs CMake 4.2 and Visual Studio 2026.
     strategy:
       matrix:
         os: [macos-latest, windows-2025-vs2026]
@@ -109,8 +109,8 @@ jobs:
         timeout-minutes: 10
         with:
           path: test-plugin/cmake-build-release
-          key: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**') }}
-          restore-keys: ${{ runner.os }}-test-plugin-${{ steps.juce.outputs.commit }}-
+          key: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-${{ hashFiles('test-plugin/CMakeLists.txt', 'test-plugin/src/**', 'cpp/cmake/CompilerCache.cmake') }}
+          restore-keys: ${{ runner.os }}-test-plugin-ninja-${{ steps.juce.outputs.commit }}-
 
       - name: Set up stable Rust toolchain
         if: ${{ !cancelled() }}
