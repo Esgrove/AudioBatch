@@ -9,6 +9,9 @@ use crate::editor_preferences::EditorPreferences;
 use crate::params::{SOUND_SCHEMA, Snapshot};
 use crate::plugin::MsControl;
 
+/// Smallest editor height of older documents, whose height followed the band count.
+const SUPERSEDED_MINIMUM_HEIGHT: f64 = 456.0;
+
 /// Everything that a project stores, detached from live editors and processing.
 /// Missing fields other than the version and the parameters take their fixed defaults.
 #[derive(Deserialize, Serialize)]
@@ -44,11 +47,12 @@ pub fn restore_bytes(instance: &Instance<MsControl>, bytes: &[u8]) -> Result<(),
     }
     let state: State = serde_json::from_slice(bytes)?;
     let recalled = SOUND_SCHEMA.recalled_sound(state.version, state.parameters.values(), state.comparison)?;
-    if !state.geometry.is_within(MsControl::EDITOR_SIZES) || !instance.parameters.editor.publish(state.editor) {
+    let geometry = opened_size(state.geometry);
+    if !geometry.is_within(MsControl::EDITOR_SIZES) || !instance.parameters.editor.publish(state.editor) {
         return Err(StateError::Invalid);
     }
     instance.parameters.recall(recalled);
-    instance.geometry.publish(state.geometry);
+    instance.geometry.publish(geometry);
     instance.geometry.set_scale(state.editor_scale);
     instance.shared.invalidate_monitoring();
     Ok(())
@@ -75,6 +79,20 @@ pub fn save_bytes(instance: &Instance<MsControl>) -> Result<Vec<u8>, StateError>
         return Err(StateError::Invalid);
     }
     Ok(bytes)
+}
+
+/// Returns the size that the editor opens at for a saved one.
+/// The heights of older documents with fewer bands are below the smallest one, and grow to it.
+fn opened_size(saved: LogicalSize) -> LogicalSize {
+    let smallest = f64::from(MsControl::EDITOR_SIZES.minimum.height);
+    if (SUPERSEDED_MINIMUM_HEIGHT..smallest).contains(&saved.height) {
+        LogicalSize {
+            height: smallest,
+            ..saved
+        }
+    } else {
+        saved
+    }
 }
 
 /// Returns the editor size of a document without one.

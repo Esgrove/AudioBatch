@@ -39,7 +39,6 @@ mod tests;
 mod view;
 #[cfg(test)]
 mod view_tests;
-mod window;
 
 use crate::editor_preferences::EditorPreferences;
 use crate::params::{DELTA_PARAMETER, LISTEN_CHOICES, LISTEN_PARAMETER, Parameters, strip_parameters};
@@ -50,15 +49,15 @@ use menus::MenuTarget;
 use meters::OutputMeterFeed;
 use observation::Observation;
 use scope::{Scope, ScopeMessage};
-use window::{WindowFollower, WindowLayout};
-
-pub use window::prepare;
 
 /// Choice of Listen that plays the plain output.
 const LISTEN_STEREO: usize = 0;
 /// Choice of Listen that plays what the Delta switch plays.
 /// Hosts and saved projects can hold it, and the editor shows it as Stereo with Delta lit.
 const LISTEN_DELTA: usize = LISTEN_CHOICES.len() - 1;
+/// Largest difference between two lengths that count as the same,
+/// because a window has whole native units and its content often has not.
+const SAME_LENGTH: f64 = 1.0;
 
 /// The program that Iced boots in the window of an instance.
 pub struct EditorProgram(ProgramContext<MsControl>);
@@ -77,15 +76,13 @@ pub struct EditorState {
     theme: Arc<ThemePreference>,
     /// Accepted size, limits, and scale of the window.
     geometry: Arc<EditorGeometry>,
-    /// Content size of the native window, absent in tests without one.
-    window_size: Option<iced::shell::SharedWindowSize>,
+    /// Reads the content size of the window.
+    window_size: Box<dyn Fn() -> Size>,
     /// Wakes the polls of the window, absent in tests without one.
     notifier: Option<iced::PollSubNotifier>,
-    /// Keeps the window at the size of its layout.
-    window: WindowFollower,
     /// Output readings that the meters draw.
     meters: OutputMeterFeed,
-    /// Stereo scope beside the controls.
+    /// Stereo scope of the output.
     scope: Scope,
     /// Open menu.
     menu: Option<ContextMenu<Message>>,
@@ -97,8 +94,8 @@ struct EditorResources {
     theme: Arc<ThemePreference>,
     /// Accepted size, limits, and scale of the window.
     geometry: Arc<EditorGeometry>,
-    /// Content size of the native window.
-    window_size: Option<iced::shell::SharedWindowSize>,
+    /// Reads the content size of the window.
+    window_size: Box<dyn Fn() -> Size>,
     /// Wakes the polls of the window.
     notifier: Option<iced::PollSubNotifier>,
 }
@@ -192,6 +189,7 @@ impl iced_program::Program for EditorProgram {
         let theme = ThemePreference::shared();
         theme.refresh();
         shared.set_metering_enabled(true);
+        let window_size = window_size.clone();
         let state = EditorState::new(
             Arc::clone(parameters),
             Arc::clone(shared),
@@ -199,7 +197,10 @@ impl iced_program::Program for EditorProgram {
             EditorResources {
                 theme,
                 geometry: Arc::clone(geometry),
-                window_size: Some(window_size.clone()),
+                window_size: Box::new(move || {
+                    let size = window_size.get().logical;
+                    Size::new(size.width as f32, size.height as f32)
+                }),
                 notifier: Some(notifier.clone()),
             },
         );
@@ -241,11 +242,12 @@ impl EditorState {
         shared: Arc<SharedState>,
         geometry: Arc<EditorGeometry>,
         binding: Rc<dyn EditorBinding>,
+        window_size: Box<dyn Fn() -> Size>,
     ) -> Self {
         let resources = EditorResources {
             theme: Arc::new(ThemePreference::in_memory()),
             geometry,
-            window_size: None,
+            window_size,
             notifier: None,
         };
         Self::new(parameters, shared, binding, resources)
@@ -266,7 +268,6 @@ impl EditorState {
         } = resources;
         let mut state = Self {
             sound: SoundEditor::new(Arc::clone(&parameters), Rc::clone(&binding), FreeRules),
-            window: WindowFollower::new(WindowLayout::of(&parameters), &geometry),
             meters: OutputMeterFeed::new(parameters.editor.snapshot().meter_range, Arc::clone(&shared)),
             parameters,
             shared,
@@ -282,14 +283,14 @@ impl EditorState {
         state
     }
 
-    /// Applies one event, and then gives the window the size and the scope the work that the result asks for.
+    /// Applies one event, and then gives the scope the work that the result asks for.
     fn update(&mut self, message: Message) -> Task<Message> {
         if self.synchronize_restore() && message.continues_edit() {
             return Task::none();
         }
         let task = self.apply(message);
         self.synchronize_restore();
-        self.follow_window();
+        self.finish_hidden_entry();
         self.follow_scope();
         task
     }
@@ -317,15 +318,11 @@ impl EditorState {
             Message::ResetPeakHold => self.meters.reset_hold(),
             Message::Refresh => {
                 self.sound.refresh();
-                self.remember_resize();
                 if let Some(notifier) = &self.notifier {
                     notifier.notify();
                 }
             }
-            Message::Resize => {
-                self.sound.interrupt();
-                self.remember_resize();
-            }
+            Message::Resize => self.sound.interrupt(),
             Message::Ignore => {}
         }
         Task::none()
@@ -337,7 +334,7 @@ impl EditorState {
             return false;
         }
         self.discard_menu();
-        self.window.restore(&self.geometry);
+        self.restore_window();
         self.meters.set_range(self.preferences().meter_range);
         true
     }
@@ -430,51 +427,40 @@ impl EditorState {
         }
     }
 
-    /// Remembers the width of the controls after the user resized the window.
-    fn remember_resize(&mut self) {
-        let saved = self.preferences().controls_width;
-        if let Some(width) = self.window.resized_controls(&self.geometry, saved) {
-            self.edit_preferences(|preferences| preferences.controls_width = width);
+    /// Asks the host for the window size of a restored project.
+    /// Nothing else resizes the window, so opening the scope works in a host that declines other sizes.
+    fn restore_window(&self) {
+        let saved = self.geometry.snapshot();
+        let window = self.size();
+        let differs = |saved: f64, shown: f32| (saved - f64::from(shown)).abs() >= SAME_LENGTH;
+        if differs(saved.width, window.width) || differs(saved.height, window.height) {
+            self.binding.request_exact_resize(saved);
         }
     }
 
-    /// Gives the window the size of the present layout. The scope stays as it is when the host declines its width.
-    fn follow_window(&mut self) {
-        let layout = WindowLayout::of(&self.parameters);
-        let accepted = self.window.follow(
-            layout,
-            self.preferences().controls_width,
-            self.size(),
-            &self.geometry,
-            &*self.binding,
-        );
-        if !accepted {
-            self.edit_preferences(|preferences| preferences.scope.shown = !layout.scope_open);
+    /// Applies the open value entry when the scope takes the place of its control.
+    fn finish_hidden_entry(&mut self) {
+        if self.content_layout().controls.is_none() {
+            self.sound.finish_numeric();
         }
     }
 
     /// Returns the content size of the window that the host accepted.
     fn size(&self) -> Size {
-        self.window_size.as_ref().map_or_else(
-            || {
-                let size = self.geometry.snapshot();
-                Size::new(size.width as f32, size.height as f32)
-            },
-            |window| {
-                let size = window.get().logical;
-                Size::new(size.width as f32, size.height as f32)
-            },
-        )
+        (self.window_size)()
     }
 
     /// Places the content in the window. A window below the smallest size shows a part of the content.
     fn content_layout(&self) -> ContentLayout {
-        let layout = WindowLayout::of(&self.parameters);
-        let smallest = layout.size(crate::editor_preferences::MINIMUM_CONTROLS_WIDTH);
+        let size = self.size();
+        let smallest = EDITOR_SIZES.minimum;
         ContentLayout::new(
-            self.size().width.max(smallest.width as f32),
-            layout.band_count,
-            layout.scope_open,
+            Size::new(
+                size.width.max(smallest.width as f32),
+                size.height.max(smallest.height as f32),
+            ),
+            self.strip().band_count,
+            self.preferences().scope.shown,
         )
     }
 

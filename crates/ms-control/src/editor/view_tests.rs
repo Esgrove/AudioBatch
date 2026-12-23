@@ -4,6 +4,7 @@ use iced::advanced::widget::{Tree, tree};
 use iced_baseview as iced;
 use ms_control_dsp::StripLayout;
 
+use super::scope::options::ScopeChange;
 use super::tests::Fixture;
 use super::*;
 use crate::params::{BAND_COUNT_PARAMETER, MID_PARAMETER, Parameters};
@@ -42,7 +43,7 @@ fn the_view_shows_the_controls_of_the_shown_bands() {
     }
 }
 
-/// Bands, dimming, and Settings come and go without taking the focus from a value entry.
+/// Bands, dimming, and the scope come and go without taking the focus from a value entry.
 #[test]
 fn changes_of_the_view_keep_the_focus() {
     let mut editor = Fixture::new(Parameters::new());
@@ -60,6 +61,25 @@ fn changes_of_the_view_keep_the_focus() {
         editor.send(Message::Refresh);
         tree.diff(editor.state.view());
         assert_eq!(focused(&tree), 1);
+    }
+    for shown in [true, false] {
+        editor.change(ScopeChange::Shown(shown));
+        tree.diff(editor.state.view());
+        assert_eq!(focused(&tree), 1);
+    }
+}
+
+/// The scope of a small window takes the place of the controls, and closing it brings them back.
+#[test]
+fn the_scope_takes_the_place_of_the_controls() {
+    let mut editor = Fixture::new(Parameters::new());
+    let mut tree = Tree::new(editor.state.view());
+    let controls = inputs(&mut tree, &mut false);
+    editor.resize(740.0, 512.0);
+    for (shown, expected) in [(true, 0), (false, controls)] {
+        editor.change(ScopeChange::Shown(shown));
+        tree.diff(editor.state.view());
+        assert_eq!(inputs(&mut tree, &mut false), expected);
     }
 }
 

@@ -3,12 +3,17 @@
 use ms_control_dsp::scope::HISTORY_SPAN_CHOICES;
 use ms_control_plugin_rs::editor_preferences::{EditorPreferences, PERSISTENCE_SECONDS};
 use ms_control_plugin_rs::{MsControl, SOUND_SCHEMA, Snapshot};
-use plugin_shared_framework::{EditorScale, MAXIMUM_STATE_BYTES, NormalizedValues, PluginDescription as _, StateError};
+use plugin_shared_framework::{
+    EditorScale, LogicalSize, MAXIMUM_STATE_BYTES, NormalizedValues, PluginDescription as _, StateError,
+};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
 /// Committed state of version 1.
 const VERSION_ONE: &[u8] = include_bytes!("../documents/state-v1.json");
+/// Committed state of version 1 that also saves the width of the controls,
+/// which the size of the window supersedes.
+const CONTROLS_WIDTH: &[u8] = include_bytes!("../documents/state-v1-controls-width.json");
 
 /// Instance of this plugin.
 type Instance = plugin_shared_framework::Instance<MsControl>;
@@ -37,6 +42,27 @@ fn the_literal_document_saves_byte_for_byte() {
     assert_eq!(String::from_utf8(save(&instance)), String::from_utf8(compact));
 }
 
+/// An older document keeps the whole width of its window, grows to the smallest height,
+/// and loses only the width that it saved for the controls.
+#[test]
+fn documents_with_the_width_of_the_controls_stay_loadable() {
+    let mut expected: Value = serde_json::from_slice(CONTROLS_WIDTH).expect("document");
+    let instance = Instance::new();
+    for (saved, opened) in [(456.0, 512.0), (484.0, 512.0), (512.0, 512.0)] {
+        let mut document = expected.clone();
+        document["geometry"]["height"] = json!(saved);
+        restore(&instance, &document).expect("older state");
+        assert_eq!(instance.geometry.snapshot().height, opened);
+    }
+    expected["editor"]
+        .as_object_mut()
+        .expect("editor")
+        .remove("controls_width");
+    assert_eq!(expected["geometry"], json!({"width": 1222.5, "height": 512.0}));
+    let saved: Value = serde_json::from_slice(&save(&instance)).expect("saved state");
+    assert_eq!(saved, expected);
+}
+
 /// The committed document differs from a new instance in every field, so no field can go missing unnoticed.
 #[test]
 fn the_literal_document_has_no_default() {
@@ -56,7 +82,6 @@ fn the_literal_document_has_no_default() {
     for field in [
         "/comparison/active",
         "/editor_scale",
-        "/editor/controls_width",
         "/editor/meter_range/bottom",
         "/editor/meter_range/top",
     ] {
@@ -96,8 +121,8 @@ fn invalid_documents_change_nothing() {
         ("/comparison/slots/0/values", json!(vec![0.5; 36])),
         ("/geometry/width", json!(1e6)),
         ("/geometry/height", json!(100.0)),
+        ("/geometry/height", json!(1200.5)),
         ("/editor_scale", json!(null)),
-        ("/editor/controls_width", json!(739)),
         ("/editor/scope/persistence_seconds", json!(3.01)),
         ("/editor/scope/history_seconds", json!(11)),
         ("/editor/scope/display", json!("Unknown")),
@@ -134,16 +159,12 @@ fn recalled_sounds_leave_the_audition_controls() {
 /// Editor choices that the editor can make.
 fn preferences() -> impl Strategy<Value = EditorPreferences> {
     (
-        740.0..=1600.0_f64,
         any::<[bool; 3]>(),
         PERSISTENCE_SECONDS,
         prop::sample::select(HISTORY_SPAN_CHOICES.to_vec()),
     )
-        .prop_map(|(width, [shown, paused, show_fps], persistence, history)| {
-            let mut preferences = EditorPreferences {
-                controls_width: width,
-                ..EditorPreferences::default()
-            };
+        .prop_map(|([shown, paused, show_fps], persistence, history)| {
+            let mut preferences = EditorPreferences::default();
             preferences.scope.shown = shown;
             preferences.scope.paused = paused;
             preferences.scope.show_fps = show_fps;
@@ -159,8 +180,8 @@ proptest! {
     fn states_round_trip(
         values in prop::collection::vec(0.0..=1.0_f64, 36),
         preferences in preferences(),
-        width in 740.0..=2022.0_f64,
-        height in 456.0..=512.0_f64,
+        width in 740.0..=2040.0_f64,
+        height in 456.0..=1200.0_f64,
     ) {
         let values: NormalizedValues = values.into_iter().collect();
         let document = json!({
@@ -173,6 +194,8 @@ proptest! {
         restore(&source, &document).expect("generated state");
         prop_assert!(source.parameters.values().has_same_bits(&values));
         prop_assert_eq!(source.parameters.editor.snapshot(), preferences);
+        let size = source.geometry.snapshot();
+        prop_assert_eq!(size, LogicalSize { width, height: height.max(512.0) });
         let saved = save(&source);
         let destination = Instance::new();
         MsControl::restore_state(&destination, &saved).expect("saved state");

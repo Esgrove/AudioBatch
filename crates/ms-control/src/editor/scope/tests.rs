@@ -11,7 +11,7 @@ use super::super::Message;
 use super::super::tests::Fixture;
 use super::options::{ScopeToggles, shown_display};
 use super::*;
-use crate::editor_preferences::{DEFAULT_CONTROLS_WIDTH, SCOPE_QUADRANT_COUNT, ScopePreferences, ScopeRendering};
+use crate::editor_preferences::{SCOPE_QUADRANT_COUNT, ScopePreferences, ScopeRendering};
 use crate::params::Parameters;
 
 impl Fixture {
@@ -47,26 +47,18 @@ fn settings_stay_outside_the_sound() {
     assert!(!editor.state.parameters.with_editing(|editing, _| editing.can_undo()));
 }
 
-/// The switch of Settings, the handle, and a restored project all open the same card, and closing it is exact.
+/// The switch of Settings, the handle, and a restored project all open the same card.
 #[test]
-fn opening_and_closing_restores_the_width() {
+fn every_switch_opens_the_same_card() {
     let mut editor = Fixture::new(Parameters::new());
-    editor.resize(873.4);
-    let closed = editor.window();
-    for _ in 0..2 {
+    for shown in [true, false, true, false] {
         let toggle = ScopeToggles::new(&editor.scope_preferences()).shown;
-        assert!(!toggle.enabled);
+        assert_eq!(toggle.enabled, !shown);
         editor.send(toggle.message);
-        assert!(editor.window()[0] > closed[0]);
-        assert!(editor.state.content_layout().scope.is_some());
-        let toggle = ScopeToggles::new(&editor.scope_preferences()).shown;
-        assert!(toggle.enabled);
-        editor.send(toggle.message);
-        assert_eq!(editor.window(), closed);
-        assert!(editor.state.content_layout().scope.is_none());
+        assert_eq!(editor.state.content_layout().scope.is_some(), shown);
     }
     editor.restore(|preferences| preferences.scope.shown = true);
-    assert!(editor.window()[0] > DEFAULT_CONTROLS_WIDTH);
+    assert!(editor.state.content_layout().scope.is_some());
 }
 
 /// In the grid every command acts on the selected quadrant, and the others keep their displays.
@@ -74,9 +66,7 @@ fn opening_and_closing_restores_the_width() {
 fn commands_act_on_the_selected_quadrant() {
     let mut editor = Fixture::new(Parameters::new());
     editor.change(ScopeChange::Shown(true));
-    let size = editor.window();
     editor.change(ScopeChange::Layout(ScopeLayout::Grid));
-    assert_eq!(editor.window(), size);
     let before = editor.scope_preferences();
     assert_eq!(
         shown_display(&before, editor.state.scope.selected_quadrant),
@@ -148,17 +138,17 @@ fn the_name_opens_the_list_of_displays() {
     assert!(editor.state.menu.is_none(), "a restored project closes the list");
 }
 
-/// The card of every band count fits its buttons and a plot of a useful size.
+/// The card fits its buttons and a plot of a useful size in every window.
 #[test]
 fn the_card_fits_its_title_row() {
     let mut editor = Fixture::new(Parameters::new());
     editor.change(ScopeChange::Shown(true));
-    for choice in [0.0, 1.0, 2.0] {
-        editor.automate(crate::params::BAND_COUNT_PARAMETER, choice);
+    for (width, height) in [(740.0, 512.0), (1026.0, 512.0), (740.0, 760.0), (2040.0, 1200.0)] {
+        editor.resize(width, height);
         let card = editor.state.content_layout().scope.expect("open scope");
         let layout = ScopeCardLayout::new(card);
-        assert!(layout.display.width >= 100.0);
-        assert!(layout.plot.width >= 300.0 && layout.plot.height >= 300.0);
+        assert!(layout.display.width >= 114.0);
+        assert!(layout.plot.width >= 300.0 && layout.plot.height >= 190.0);
         assert!(layout.plot.is_within(&card) && layout.rendering.is_within(&card));
     }
 }
@@ -185,9 +175,9 @@ fn a_scope_works_only_while_its_picture_moves() {
     assert_eq!((is_capturing(&editor), is_running(&editor)), (false, None));
 }
 
-/// The project decides whether the scope of a new editor is open, and a host that declines its width closes it.
+/// The project decides whether the scope of a new editor is open.
 #[test]
-fn the_analysis_follows_the_project_and_the_host() {
+fn the_analysis_follows_the_project() {
     let parameters = Parameters::new();
     let mut preferences = parameters.editor.snapshot();
     preferences.scope.shown = true;
@@ -197,9 +187,6 @@ fn the_analysis_follows_the_project_and_the_host() {
     editor.restore(|preferences| preferences.scope.shown = false);
     assert!(editor.state.scope.feed.is_none());
     assert!(!editor.state.shared.scope_stream().is_capturing());
-    editor.host.declines.set(true);
-    editor.change(ScopeChange::Shown(true));
-    assert!(editor.state.scope.feed.is_none() && !editor.scope_preferences().shown);
 }
 
 /// The analysis takes over the settings, the range of the meters, and the theme without a new picture.

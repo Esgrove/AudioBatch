@@ -192,11 +192,10 @@
   },
   "geometry": {
     "width": 1222.5,
-    "height": 512.0
+    "height": 640.5
   },
   "editor_scale": 150,
   "editor": {
-    "controls_width": 900.5,
     "meter_range": {
       "bottom": -60,
       "top": 0

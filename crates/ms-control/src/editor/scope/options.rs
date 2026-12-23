@@ -154,7 +154,7 @@ impl ScopeToggles {
                 "Show stereo scope",
                 preferences.shown,
                 ScopeChange::Shown(!preferences.shown).message(),
-                "Opens the stereo scope beside the controls",
+                "Opens the stereo scope inside the window",
             ),
             paused: SettingToggle::new(
                 "Pause scope",

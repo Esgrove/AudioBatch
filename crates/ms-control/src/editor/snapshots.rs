@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use iced::{Point, Rectangle, Size};
+use iced::{Point, Rectangle};
 use iced_baseview as iced;
 use ms_control_dsp::scope::{ScopeColors, ScopeDisplay};
 use ms_control_dsp::{StripLayout, StripOffsets};
@@ -57,7 +57,21 @@ const SCENES: &[Scene] = &[
         name: "four-bands-wide",
         prepare: |editor| {
             editor.automate(BAND_COUNT_PARAMETER, 2.0);
-            editor.resize(1200.0);
+            editor.resize(1600.0, 512.0);
+        },
+    },
+    Scene {
+        name: "four-bands-small",
+        prepare: |editor| {
+            editor.automate(BAND_COUNT_PARAMETER, 2.0);
+            editor.resize(740.0, 512.0);
+        },
+    },
+    Scene {
+        name: "three-bands-high",
+        prepare: |editor| {
+            editor.automate(BAND_COUNT_PARAMETER, 1.0);
+            editor.resize(900.0, 800.0);
         },
     },
     Scene {
@@ -127,6 +141,39 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "scope-in-place",
+        prepare: |editor| {
+            editor.resize(740.0, 512.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Layout(ScopeLayout::Grid));
+            editor.change(ScopeChange::FrameRate(true));
+        },
+    },
+    Scene {
+        name: "scope-beside-small",
+        prepare: |editor| {
+            editor.resize(1026.0, 512.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Display(ScopeDisplay::PositionHistogram));
+            editor.change(ScopeChange::FrameRate(true));
+        },
+    },
+    Scene {
+        name: "scope-below",
+        prepare: |editor| {
+            editor.resize(900.0, 900.0);
+            editor.change(ScopeChange::Shown(true));
+        },
+    },
+    Scene {
+        name: "scope-beside-large",
+        prepare: |editor| {
+            editor.resize(1920.0, 1080.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Layout(ScopeLayout::Grid));
+        },
+    },
+    Scene {
         name: "scope-mono",
         prepare: |editor| {
             editor.change(ScopeChange::Shown(true));
@@ -137,7 +184,7 @@ const SCENES: &[Scene] = &[
     Scene {
         name: "menu-crossover",
         prepare: |editor| {
-            let opening = opening(780.0, 312.0);
+            let opening = opening(1000.0, 330.0);
             editor.send(Message::OpenMenu(MenuTarget::Slider(CROSSOVER_PARAMETERS[0]), opening));
         },
     },
@@ -145,7 +192,7 @@ const SCENES: &[Scene] = &[
         name: "menu-scope",
         prepare: |editor| {
             editor.change(ScopeChange::Shown(true));
-            editor.send(Message::OpenMenu(MenuTarget::ScopePlot, opening(900.0, 160.0)));
+            editor.send(Message::OpenMenu(MenuTarget::ScopePlot, opening(850.0, 200.0)));
         },
     },
     Scene {
@@ -225,8 +272,7 @@ fn write_editor_snapshots() {
             editor.state.theme.select(theme).expect("theme without storage");
             editor.state.shared.set_metering_enabled(true);
             (scene.prepare)(&mut editor);
-            let [width, height] = editor.window();
-            let size = Size::new(width as f32, height as f32);
+            let size = editor.host.window.get();
             let mut draw = |editor: &Fixture| renderer.draw(editor.state.view(), &theme.iced_theme(), size, 1.0, &[]);
             // The scope collects light over several frames, and starts its queue with the first one.
             let mut signal = Signal::default();

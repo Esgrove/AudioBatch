@@ -7,7 +7,10 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 /// Committed host states of every version.
-const STATES: [&[u8]; 1] = [include_bytes!("documents/state-v1.json")];
+const STATES: [&[u8]; 2] = [
+    include_bytes!("documents/state-v1.json"),
+    include_bytes!("documents/state-v1-controls-width.json"),
+];
 /// Committed presets of every version.
 const PRESETS: [&[u8]; 1] = [include_bytes!("documents/preset-v1.json")];
 /// Malformed documents of the fuzz corpus.
@@ -72,7 +75,7 @@ proptest! {
     /// Mutated documents are restored completely or change nothing.
     #[test]
     fn mutated_documents_keep_the_fuzzed_contracts(
-        document in prop::sample::select([STATES, PRESETS].concat()),
+        document in prop::sample::select([&STATES[..], &PRESETS].concat()),
         mutations in vec(mutation(), 1..4),
     ) {
         let mut document = document.to_vec();

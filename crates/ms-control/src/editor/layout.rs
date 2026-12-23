@@ -1,8 +1,8 @@
 //! Geometry of the editor content in logical units, without any widget.
 //!
-//! The content has no part that gains from more height, so each band count has one height.
-//! The width goes to the sliders and the peak meters.
-//! The open scope stands to the right of the cards and leaves their geometry as it is.
+//! The cards share the whole window, whose size the user chooses.
+//! The width goes to the sliders and the peak meters, and most of the height to the scope or the bands.
+//! The open scope stands beside the cards, below them, or in the place of the cards with the controls.
 
 use iced::{Point, Rectangle, Size};
 use iced_baseview as iced;
@@ -18,8 +18,6 @@ const SLIDER_CARD_COUNT: usize = MAIN_CARD_COUNT - 1;
 pub const INPUT_SWITCH_COUNT: usize = 3;
 /// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
 pub const BAND_COLUMN_COUNT: usize = 4;
-/// Gap between the scope and the cards beside it.
-pub const SCOPE_GAP: f32 = CARD_GAP;
 
 /// Space around the content.
 const MARGIN: f32 = 10.0;
@@ -75,9 +73,11 @@ const BAND_HEADER_GAP: f32 = 6.0;
 const BAND_NAME_WIDTH: f32 = 54.0;
 /// Width and height of the Solo button after a band name.
 const SOLO_SIZE: f32 = 22.0;
-/// Height of a band row.
-const BAND_ROW_HEIGHT: f32 = 28.0;
-/// Height of one horizontal peak meter.
+/// Smallest height of a band row, which four bands have in the lowest window.
+const BAND_ROW_MIN_HEIGHT: f32 = 28.0;
+/// Largest height of a band row, which keeps the rows of a high window together below their captions.
+const BAND_ROW_MAX_HEIGHT: f32 = 56.0;
+/// Smallest height of one horizontal peak meter.
 const METER_ROW_HEIGHT: f32 = 14.0;
 /// Gap between the Mid and Side peak meters.
 const METER_ROW_GAP: f32 = 2.0;
@@ -93,11 +93,36 @@ const CORRELATION_SHARE: f32 = 0.3;
 const CORRELATION_MAX_WIDTH: f32 = 260.0;
 /// Height of a slider with the caption above it.
 const CAPTIONED_SLIDER_HEIGHT: f32 = CAPTION_HEIGHT + SLIDER_HEIGHT;
-/// Height of a card with the main controls: its title and two captioned sliders.
+/// Smallest height of a card with the main controls: its title and two captioned sliders.
 const MAIN_CARD_HEIGHT: f32 =
     (CARD_PADDING + CAPTIONED_SLIDER_HEIGHT).mul_add(2.0, CARD_TITLE_HEIGHT + CARD_TITLE_GAP + SLIDER_ROW_GAP);
-/// Height of the Meters card.
+/// Smallest height of the Bands card: its title row, the column captions, and the rows of all bands.
+/// Fewer bands have higher rows, so the band count moves no card.
+const BANDS_CARD_HEIGHT: f32 = BAND_ROW_MIN_HEIGHT.mul_add(
+    MAX_BANDS as f32,
+    CARD_PADDING.mul_add(2.0, BUTTON_HEIGHT + BAND_HEADER_GAP + CAPTION_HEIGHT),
+);
+/// Smallest height of the Meters card.
 const METERS_CARD_HEIGHT: f32 = CARD_PADDING.mul_add(2.0, CORRELATION_HEIGHT);
+/// Smallest height of all cards.
+const CARDS_MIN_HEIGHT: f32 = CARD_GAP.mul_add(2.0, MAIN_CARD_HEIGHT + BANDS_CARD_HEIGHT + METERS_CARD_HEIGHT);
+/// Smallest width of the cards beside the scope, which keeps the four sliders of a band row readable.
+const CARDS_MIN_WIDTH: f32 = 640.0;
+/// Smallest width of the scope beside the cards, which fits the longest display name in its title row.
+const SCOPE_MIN_WIDTH: f32 = 358.0;
+/// Smallest height of the scope below the cards.
+const SCOPE_MIN_HEIGHT: f32 = 240.0;
+/// Height that the main cards gain in a higher window.
+const MAIN_CARD_GROWTH: Growth = Growth {
+    share: 0.3,
+    largest: 60.0,
+};
+/// Height that the Meters card gains in a higher window, which makes only the peak meters a little higher.
+/// The Bands card takes the rest.
+const METERS_CARD_GROWTH: Growth = Growth {
+    share: 0.2,
+    largest: 12.0,
+};
 
 /// Band names of each band count, from the lowest band.
 const BAND_NAMES: [&[&str]; MAX_BANDS - MIN_BANDS + 1] = [
@@ -117,14 +142,21 @@ pub struct ContentLayout {
     pub scope_handle: Rectangle,
     /// Scope card, while the scope is open.
     pub scope: Option<Rectangle>,
+    /// Cards with the controls, unless the open scope takes their place.
+    pub controls: Option<ControlCards>,
+    /// Card with the output meters.
+    pub meters: MetersLayout,
+}
+
+/// Cards with the controls of the processing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlCards {
     /// Card with the switches of the input.
     pub input: InputLayout,
     /// Levels, Image, and Output cards.
     pub sliders: [SliderCardLayout; SLIDER_CARD_COUNT],
     /// Card with the bands.
     pub bands: BandsLayout,
-    /// Card with the output meters.
-    pub meters: MetersLayout,
 }
 
 /// Places in the header row.
@@ -232,35 +264,70 @@ pub struct MetersLayout {
     pub width: Rectangle,
 }
 
+/// Division of the area below the header between the cards and the scope.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sections {
+    /// Place of the shown cards.
+    cards: Rectangle,
+    /// Place of the open scope.
+    scope: Option<Rectangle>,
+    /// Whether the cards with the controls are shown, and not only the Meters card.
+    shows_controls: bool,
+}
+
 /// Rest of an area that places are cut from.
 struct Area(Rectangle);
 
+/// Part of the extra height of a window that a card takes.
+struct Growth {
+    /// Share of the extra height.
+    share: f32,
+    /// Largest height that the card gains.
+    largest: f32,
+}
+
 impl ContentLayout {
-    /// Places everything in a content width, with the open scope to the right of the cards.
+    /// Places everything in a window of a size.
     #[must_use]
-    pub fn new(width: f32, band_count: usize, scope_open: bool) -> Self {
-        let height = content_height(band_count);
-        let mut area = Area(rectangle(
-            MARGIN,
-            MARGIN,
-            MARGIN.mul_add(-2.0, width),
-            MARGIN.mul_add(-2.0, height),
-        ));
+    pub fn new(size: Size, band_count: usize, scope_open: bool) -> Self {
+        let mut area = Area(inset(Rectangle::with_size(size), MARGIN));
         let header = HeaderLayout::new(area.top(HEADER_HEIGHT));
         area.skip_top(HEADER_GAP);
         let mut toolbar = Area(area.top(TOOLBAR_HEIGHT));
         let toolbar = toolbar.left(TOOLBAR_MAX_WIDTH.min(toolbar.0.width));
         area.skip_top(CARD_GAP);
         let scope_handle = centered(
-            rectangle(width - MARGIN, area.0.y, MARGIN, area.0.height),
+            rectangle(size.width - MARGIN, area.0.y, MARGIN, area.0.height),
             Size::new(MARGIN, SCOPE_HANDLE_LENGTH),
         );
-        let scope = scope_open.then(|| {
-            let card = area.right(scope_side(band_count));
-            area.skip_right(CARD_GAP);
-            card
-        });
-        let mut main = Area(area.top(MAIN_CARD_HEIGHT));
+        let sections = Sections::new(area.0, scope_open);
+        let mut cards = Area(sections.cards);
+        let extra_height = cards.0.height - CARDS_MIN_HEIGHT;
+        let (controls, meters) = if sections.shows_controls {
+            let meters = cards.bottom(METERS_CARD_HEIGHT + METERS_CARD_GROWTH.of(extra_height));
+            cards.skip_bottom(CARD_GAP);
+            let main_height = MAIN_CARD_HEIGHT + MAIN_CARD_GROWTH.of(extra_height);
+            (Some(ControlCards::new(cards.0, main_height, band_count)), meters)
+        } else {
+            (None, cards.0)
+        };
+        Self {
+            header,
+            toolbar,
+            scope_handle,
+            scope: sections.scope,
+            controls,
+            meters: MetersLayout::new(meters),
+        }
+    }
+}
+
+impl ControlCards {
+    /// Places the main cards side by side at a height, and the Bands card in the rest of the area below them.
+    /// The Input card is as wide as its switches, and the other main cards share the rest.
+    fn new(area: Rectangle, main_height: f32, band_count: usize) -> Self {
+        let mut area = Area(area);
+        let mut main = Area(area.top(main_height));
         let input = InputLayout::new(main.left(CARD_PADDING.mul_add(2.0, INPUT_SWITCH_WIDTH)));
         let card_width =
             (CARD_GAP.mul_add(-(SLIDER_CARD_COUNT as f32), main.0.width) / SLIDER_CARD_COUNT as f32).floor();
@@ -271,17 +338,10 @@ impl ContentLayout {
             SliderCardLayout::new(main.left(if is_last { main.0.width } else { card_width }))
         });
         area.skip_top(CARD_GAP);
-        let bands = BandsLayout::new(area.top(bands_card_height(band_count)), band_count);
-        area.skip_top(CARD_GAP);
         Self {
-            header,
-            toolbar,
-            scope_handle,
-            scope,
             input,
             sliders,
-            bands,
-            meters: MetersLayout::new(area.top(METERS_CARD_HEIGHT)),
+            bands: BandsLayout::new(area.0, band_count),
         }
     }
 }
@@ -341,14 +401,18 @@ impl InputLayout {
 
 impl SliderCardLayout {
     /// Places two captioned sliders below the title.
+    /// Extra height goes equally above, between, and below them.
     fn new(card: Rectangle) -> Self {
         let mut area = Area(inset(card, CARD_PADDING));
         let title = area.top(CARD_TITLE_HEIGHT);
         area.skip_top(CARD_TITLE_GAP);
+        let extra_height = CAPTIONED_SLIDER_HEIGHT.mul_add(-2.0, area.0.height) - SLIDER_ROW_GAP;
+        let extra_gap = (extra_height / 3.0).floor();
         Self {
             card,
             title,
             rows: std::array::from_fn(|_| {
+                area.skip_top(extra_gap);
                 let row = CaptionedSlider {
                     caption: area.top(CAPTION_HEIGHT),
                     slider: area.top(SLIDER_HEIGHT),
@@ -362,6 +426,7 @@ impl SliderCardLayout {
 
 impl BandsLayout {
     /// Places the title row, the column captions, and one row per band.
+    /// The rows share the height below the captions up to their largest height.
     fn new(card: Rectangle, band_count: usize) -> Self {
         let mut area = Area(inset(card, CARD_PADDING));
         let mut header = Area(area.top(BUTTON_HEIGHT));
@@ -379,9 +444,10 @@ impl BandsLayout {
         };
         let captions = std::array::from_fn(|_| column(&mut captions));
         let bands = clamped_band_count(band_count);
+        let row_height = (area.0.height / bands as f32).floor().min(BAND_ROW_MAX_HEIGHT);
         let rows = (0..bands)
             .map(|band| {
-                let row = area.top(BAND_ROW_HEIGHT);
+                let row = area.top(row_height);
                 let mut row = Area(centered(row, Size::new(row.width, SLIDER_HEIGHT)));
                 let name = row.left(BAND_NAME_WIDTH);
                 row.skip_left(TIGHT_GAP);
@@ -412,20 +478,25 @@ impl MetersLayout {
     ///
     /// The correlation meter takes its share of the width up to its largest width,
     /// so the peak meters, whose scale gains resolution with width, take most of the card and all of a wide one.
+    /// A higher card has higher peak meters, while the correlation meter keeps its height,
+    /// so its axis labels stay at its line.
     fn new(card: Rectangle) -> Self {
         let mut area = Area(inset(card, CARD_PADDING));
+        let extra_row_height = (area.0.height - CORRELATION_HEIGHT) * 0.5;
+        let row_height = METER_ROW_HEIGHT + extra_row_height;
         let mut readout = Area(area.right(WIDTH_READOUT_WIDTH));
+        readout.skip_top(extra_row_height);
         let width_caption = readout.top(CAPTION_HEIGHT);
         let width = readout.top(SLIDER_HEIGHT);
         area.skip_right(METER_SECTION_GAP);
         let meter_width = area.0.width - METER_SECTION_GAP;
         let correlation_width = (meter_width * CORRELATION_SHARE).round().min(CORRELATION_MAX_WIDTH);
         let peaks = area.left(meter_width - correlation_width);
-        let peaks_height = METER_ROW_HEIGHT.mul_add(2.0, METER_ROW_GAP + SCALE_HEIGHT);
+        let peaks_height = row_height.mul_add(2.0, METER_ROW_GAP + SCALE_HEIGHT);
         let mut peaks = Area(centered(peaks, Size::new(peaks.width, peaks_height)));
-        let mid = peaks.top(METER_ROW_HEIGHT);
+        let mid = peaks.top(row_height);
         peaks.skip_top(METER_ROW_GAP);
-        let side = peaks.top(METER_ROW_HEIGHT);
+        let side = peaks.top(row_height);
         let levels = MeterGeometry::new(side, true).levels;
         let scale = peak_scale_bounds(rectangle(levels.x, peaks.0.y, levels.width, SCALE_HEIGHT));
         area.skip_left(METER_SECTION_GAP);
@@ -434,9 +505,56 @@ impl MetersLayout {
             mid,
             side,
             scale,
-            correlation: area.0,
+            correlation: centered(area.0, Size::new(area.0.width, CORRELATION_HEIGHT)),
             width_caption,
             width,
+        }
+    }
+}
+
+impl Sections {
+    /// Divides the area below the header.
+    ///
+    /// Beside the cards, the scope shares the width that both have beyond their smallest ones, up to a square.
+    /// Below them, it takes the full width and all the height that the cards do not need.
+    /// Where both fit, it goes where its shorter side is longer.
+    /// Where neither fits, it takes the place of all cards but the Meters card.
+    fn new(area: Rectangle, scope_open: bool) -> Self {
+        if !scope_open {
+            return Self {
+                cards: area,
+                scope: None,
+                shows_controls: true,
+            };
+        }
+        let spare_width = area.width - CARDS_MIN_WIDTH - CARD_GAP - SCOPE_MIN_WIDTH;
+        let width_beside = spare_width.mul_add(0.5, SCOPE_MIN_WIDTH).floor().min(area.height);
+        let height_below = area.height - CARDS_MIN_HEIGHT - CARD_GAP;
+        let fits_beside = spare_width >= 0.0;
+        let fits_below = height_below >= SCOPE_MIN_HEIGHT;
+        let mut rest = Area(area);
+        if fits_beside && (!fits_below || width_beside >= area.width.min(height_below)) {
+            let scope = rest.right(width_beside);
+            rest.skip_right(CARD_GAP);
+            return Self {
+                cards: rest.0,
+                scope: Some(scope),
+                shows_controls: true,
+            };
+        }
+        let cards = if fits_below {
+            let cards = rest.top(CARDS_MIN_HEIGHT);
+            rest.skip_top(CARD_GAP);
+            cards
+        } else {
+            let meters = rest.bottom(METERS_CARD_HEIGHT);
+            rest.skip_bottom(CARD_GAP);
+            meters
+        };
+        Self {
+            cards,
+            scope: Some(rest.0),
+            shows_controls: fits_below,
         }
     }
 }
@@ -466,6 +584,16 @@ impl Area {
         place
     }
 
+    /// Cuts a place from the bottom.
+    fn bottom(&mut self, height: f32) -> Rectangle {
+        self.skip_bottom(height);
+        Rectangle {
+            y: self.0.y + self.0.height,
+            height,
+            ..self.0
+        }
+    }
+
     /// Leaves out a part at the left.
     fn skip_left(&mut self, width: f32) {
         self.0.x += width;
@@ -482,21 +610,18 @@ impl Area {
         self.0.y += height;
         self.0.height -= height;
     }
+
+    /// Leaves out a part at the bottom.
+    fn skip_bottom(&mut self, height: f32) {
+        self.0.height -= height;
+    }
 }
 
-/// Returns the height of the content for a band count.
-#[must_use]
-pub fn content_height(band_count: usize) -> f32 {
-    MARGIN.mul_add(2.0, HEADER_HEIGHT + HEADER_GAP + TOOLBAR_HEIGHT)
-        + CARD_GAP.mul_add(3.0, MAIN_CARD_HEIGHT)
-        + bands_card_height(band_count)
-        + METERS_CARD_HEIGHT
-}
-
-/// Returns the side of the square scope card, from the top of the main cards to the bottom of the Meters card.
-#[must_use]
-pub fn scope_side(band_count: usize) -> f32 {
-    content_height(band_count) - MARGIN.mul_add(2.0, HEADER_HEIGHT + HEADER_GAP + TOOLBAR_HEIGHT + CARD_GAP)
+impl Growth {
+    /// Returns the height that the card gains from the extra height of the window.
+    fn of(&self, extra_height: f32) -> f32 {
+        (extra_height * self.share).round().min(self.largest)
+    }
 }
 
 /// Returns the name of a band of a band count, or an empty text for a band above it.
@@ -513,14 +638,6 @@ pub fn band_name(band_count: usize, band: usize) -> &'static str {
 #[must_use]
 pub const fn rectangle(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
     Rectangle::new(Point::new(x, y), Size::new(width, height))
-}
-
-/// Returns the height of the Bands card: its title row, the column captions, and one row per band.
-fn bands_card_height(band_count: usize) -> f32 {
-    BAND_ROW_HEIGHT.mul_add(
-        clamped_band_count(band_count) as f32,
-        CARD_PADDING.mul_add(2.0, BUTTON_HEIGHT + BAND_HEADER_GAP + CAPTION_HEIGHT),
-    )
 }
 
 /// Moves a band count into the supported range.
@@ -562,9 +679,24 @@ fn button_slot(slot: Rectangle) -> Rectangle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor_preferences::{MAXIMUM_CONTROLS_WIDTH, MINIMUM_CONTROLS_WIDTH};
     use crate::plugin::EDITOR_SIZES;
     use ms_control_dsp::CROSSOVER_COUNT;
+
+    /// Smallest window.
+    const SMALLEST: Size = Size::new(740.0, 512.0);
+    /// Window of a new instance.
+    const DEFAULT: Size = Size::new(1080.0, 512.0);
+    /// Largest window.
+    const LARGEST: Size = Size::new(2040.0, 1200.0);
+    /// Lowest window whose main cards have the sizes worked out by hand below.
+    const NARROW: Size = Size::new(800.0, 512.0);
+
+    /// Returns the cards with the controls of a window with a closed scope.
+    fn controls(size: Size, band_count: usize) -> ControlCards {
+        ContentLayout::new(size, band_count, false)
+            .controls
+            .expect("cards of a closed scope")
+    }
 
     /// Lists every place of a layout that a control or a text fills.
     fn places(layout: &ContentLayout) -> Vec<Rectangle> {
@@ -580,9 +712,6 @@ mod tests {
             header.delta,
             header.bypass,
             layout.toolbar,
-            layout.input.title,
-            layout.bands.title,
-            layout.bands.count,
             layout.meters.mid,
             layout.meters.side,
             layout.meters.scale,
@@ -591,48 +720,59 @@ mod tests {
             layout.meters.width,
         ];
         places.extend(layout.scope);
-        places.extend(layout.input.switches);
-        for card in layout.sliders {
-            places.push(card.title);
-            places.extend(card.rows.iter().flat_map(|row| [row.caption, row.slider]));
-        }
-        places.extend(layout.bands.captions);
-        for row in &layout.bands.rows {
-            places.extend([row.name, row.solo, row.mid, row.side, row.width]);
-            places.extend(row.crossover);
+        if let Some(ControlCards { input, sliders, bands }) = &layout.controls {
+            places.extend([input.title, bands.title, bands.count]);
+            places.extend(input.switches);
+            for card in sliders {
+                places.push(card.title);
+                places.extend(card.rows.iter().flat_map(|row| [row.caption, row.slider]));
+            }
+            places.extend(bands.captions);
+            for row in &bands.rows {
+                places.extend([row.name, row.solo, row.mid, row.side, row.width]);
+                places.extend(row.crossover);
+            }
         }
         places
     }
 
-    /// The heights and the sides of the scope are sums of the C++ constants, worked out by hand.
-    #[test]
-    fn heights_follow_the_band_count() {
-        for (bands, height, side) in [(2, 456.0, 358.0), (3, 484.0, 386.0), (4, 512.0, 414.0)] {
-            assert_eq!(content_height(bands), height);
-            assert_eq!(scope_side(bands), side);
+    /// Lists the cards of a layout, from the Input card to the Meters card.
+    fn cards(layout: &ContentLayout) -> Vec<Rectangle> {
+        let mut cards = Vec::new();
+        if let Some(ControlCards { input, sliders, bands }) = &layout.controls {
+            cards.push(input.card);
+            cards.extend(sliders.map(|card| card.card));
+            cards.push(bands.card);
         }
-        assert_eq!(content_height(0), content_height(MIN_BANDS));
-        assert_eq!(content_height(9), content_height(MAX_BANDS));
+        cards.push(layout.meters.card);
+        cards
     }
 
-    /// The fixed sizes of the plugin hold the smallest and the largest layout.
+    /// The smallest window has exactly the room that the cards need below both rows above them.
     #[test]
-    fn plugin_sizes_hold_every_layout() {
-        let sizes = EDITOR_SIZES;
-        assert_eq!(f64::from(sizes.minimum.width), MINIMUM_CONTROLS_WIDTH);
-        assert_eq!(sizes.minimum.height as f32, content_height(MIN_BANDS));
-        assert_eq!(sizes.default.height as f32, content_height(MIN_BANDS));
-        assert_eq!(sizes.maximum.height as f32, content_height(MAX_BANDS));
+    fn the_smallest_window_fits_the_cards() {
+        let sizes = &EDITOR_SIZES;
+        let size = |dimensions: plugin_shared_framework::EditorDimensions| {
+            Size::new(dimensions.width as f32, dimensions.height as f32)
+        };
         assert_eq!(
-            f64::from(sizes.maximum.width),
-            MAXIMUM_CONTROLS_WIDTH + f64::from(scope_side(MAX_BANDS) + SCOPE_GAP)
+            [sizes.minimum, sizes.default, sizes.maximum].map(size),
+            [SMALLEST, DEFAULT, LARGEST]
         );
+        let layout = ContentLayout::new(SMALLEST, MAX_BANDS, false);
+        assert_eq!(
+            cards(&layout).iter().map(|card| card.height).sum::<f32>(),
+            142.0_f32.mul_add(4.0, 184.0 + 72.0)
+        );
+        assert_eq!(CARDS_MIN_HEIGHT, 414.0);
+        assert_eq!(layout.meters.card.y + layout.meters.card.height, 502.0);
+        assert_eq!(controls(SMALLEST, MAX_BANDS).bands.rows[1].mid.y, 328.0);
     }
 
-    /// Header positions of the default size, worked out by hand from both margins.
+    /// Header positions of a narrow window, worked out by hand from both margins.
     #[test]
     fn the_header_starts_at_both_margins() {
-        let layout = ContentLayout::new(800.0, 2, false);
+        let layout = ContentLayout::new(NARROW, 2, false);
         assert_eq!(
             layout.header,
             HeaderLayout {
@@ -648,13 +788,13 @@ mod tests {
             }
         );
         assert_eq!(layout.toolbar, rectangle(10.0, 48.0, 552.0, 32.0));
-        assert_eq!(layout.scope_handle, rectangle(790.0, 243.0, 10.0, 48.0));
+        assert_eq!(layout.scope_handle, rectangle(790.0, 271.0, 10.0, 48.0));
     }
 
-    /// Card positions of the default size, worked out by hand. The last card takes the two left over units.
+    /// Card positions of a narrow window, worked out by hand. The last card takes the two left over units.
     #[test]
     fn the_main_cards_share_the_width() {
-        let layout = ContentLayout::new(800.0, 2, false);
+        let layout = controls(NARROW, 2);
         assert_eq!(layout.input.card, rectangle(10.0, 88.0, 112.0, 142.0));
         assert_eq!(layout.input.title, rectangle(22.0, 100.0, 88.0, 20.0));
         assert_eq!(layout.input.switches.map(|switch| switch.y), [126.0, 160.0, 194.0]);
@@ -681,11 +821,11 @@ mod tests {
         );
     }
 
-    /// Positions in the Bands card of the default size, worked out by hand.
+    /// Positions in the Bands card of a narrow window, worked out by hand. Two bands share the height of four.
     #[test]
     fn each_band_has_a_row_with_the_crossover_above_it() {
-        let bands = ContentLayout::new(800.0, 2, false).bands;
-        assert_eq!(bands.card, rectangle(10.0, 238.0, 780.0, 128.0));
+        let bands = controls(NARROW, 2).bands;
+        assert_eq!(bands.card, rectangle(10.0, 238.0, 780.0, 184.0));
         assert_eq!(bands.title, rectangle(22.0, 250.0, 52.0, 24.0));
         assert_eq!(bands.count, rectangle(74.0, 250.0, 120.0, 24.0));
         assert_eq!(
@@ -696,87 +836,136 @@ mod tests {
             bands.rows,
             [
                 BandRowLayout {
-                    name: rectangle(22.0, 300.0, 54.0, 24.0),
-                    solo: rectangle(80.0, 301.0, 22.0, 22.0),
-                    mid: rectangle(114.0, 300.0, 157.0, 24.0),
-                    side: rectangle(283.0, 300.0, 157.0, 24.0),
-                    width: rectangle(452.0, 300.0, 157.0, 24.0),
-                    crossover: Some(rectangle(621.0, 300.0, 157.0, 24.0)),
+                    name: rectangle(22.0, 314.0, 54.0, 24.0),
+                    solo: rectangle(80.0, 315.0, 22.0, 22.0),
+                    mid: rectangle(114.0, 314.0, 157.0, 24.0),
+                    side: rectangle(283.0, 314.0, 157.0, 24.0),
+                    width: rectangle(452.0, 314.0, 157.0, 24.0),
+                    crossover: Some(rectangle(621.0, 314.0, 157.0, 24.0)),
                 },
                 BandRowLayout {
-                    name: rectangle(22.0, 328.0, 54.0, 24.0),
-                    solo: rectangle(80.0, 329.0, 22.0, 22.0),
-                    mid: rectangle(114.0, 328.0, 157.0, 24.0),
-                    side: rectangle(283.0, 328.0, 157.0, 24.0),
-                    width: rectangle(452.0, 328.0, 157.0, 24.0),
+                    name: rectangle(22.0, 370.0, 54.0, 24.0),
+                    solo: rectangle(80.0, 371.0, 22.0, 22.0),
+                    mid: rectangle(114.0, 370.0, 157.0, 24.0),
+                    side: rectangle(283.0, 370.0, 157.0, 24.0),
+                    width: rectangle(452.0, 370.0, 157.0, 24.0),
                     crossover: None,
                 },
             ]
         );
         for count in MIN_BANDS..=MAX_BANDS {
-            let rows = ContentLayout::new(800.0, count, false).bands.rows;
+            let rows = controls(NARROW, count).bands.rows;
             let crossovers = rows.iter().filter(|row| row.crossover.is_some()).count();
             assert_eq!((rows.len(), crossovers), (count, count - 1));
         }
         assert_eq!(MAX_BANDS - 1, CROSSOVER_COUNT);
     }
 
-    /// Positions in the Meters card of the default size, worked out by hand.
+    /// Positions in the Meters card of a narrow window, worked out by hand.
     /// The levels of the scale start and end with those of the bars above it.
     #[test]
     fn the_scale_spans_the_levels_of_the_meters() {
-        let meters = ContentLayout::new(800.0, 2, false).meters;
-        assert_eq!(meters.card, rectangle(10.0, 374.0, 780.0, 72.0));
-        assert_eq!(meters.mid, rectangle(22.0, 388.0, 456.0, 14.0));
-        assert_eq!(meters.side, rectangle(22.0, 404.0, 456.0, 14.0));
-        assert_eq!(meters.scale.y, 418.0);
-        assert_eq!(meters.correlation, rectangle(502.0, 386.0, 196.0, 48.0));
-        assert_eq!(meters.width_caption, rectangle(722.0, 386.0, 56.0, 18.0));
-        assert_eq!(meters.width, rectangle(722.0, 404.0, 56.0, 24.0));
+        let meters = ContentLayout::new(NARROW, 2, false).meters;
+        assert_eq!(meters.card, rectangle(10.0, 430.0, 780.0, 72.0));
+        assert_eq!(meters.mid, rectangle(22.0, 444.0, 456.0, 14.0));
+        assert_eq!(meters.side, rectangle(22.0, 460.0, 456.0, 14.0));
+        assert_eq!(meters.scale.y, 474.0);
+        assert_eq!(meters.correlation, rectangle(502.0, 442.0, 196.0, 48.0));
+        assert_eq!(meters.width_caption, rectangle(722.0, 442.0, 56.0, 18.0));
+        assert_eq!(meters.width, rectangle(722.0, 460.0, 56.0, 24.0));
         let levels = MeterGeometry::new(meters.mid, true).levels;
         assert_eq!(meters.scale.center_x(), levels.center_x());
         assert!(meters.scale.width > levels.width);
-        let wide = ContentLayout::new(1600.0, 2, false).meters;
+        let wide = ContentLayout::new(LARGEST, 2, false).meters;
         assert_eq!(wide.correlation.width, 260.0);
     }
 
-    /// The open scope is a square beside cards that keep their places, and moves only what is at the right margin.
+    /// A higher window gives most of its height to the bands, keeps their rows together,
+    /// and never moves the axis labels of the correlation meter away from its line.
     #[test]
-    fn the_scope_leaves_the_cards_where_they_are() {
+    fn a_higher_window_gives_its_height_to_the_bands() {
+        let height = |card: Rectangle| card.height;
+        for (extra, main, meters) in [(100.0, 30.0, 12.0), (30.0, 9.0, 6.0), (688.0, 60.0, 12.0)] {
+            let layout = ContentLayout::new(Size::new(800.0, 512.0 + extra), 4, false);
+            let cards = cards(&layout);
+            assert_eq!(
+                cards.iter().copied().map(height).collect::<Vec<_>>(),
+                [
+                    142.0 + main,
+                    142.0 + main,
+                    142.0 + main,
+                    142.0 + main,
+                    184.0 + extra - main - meters,
+                    72.0 + meters,
+                ]
+            );
+            assert_eq!(layout.meters.correlation.height, 48.0);
+            assert_eq!(layout.meters.correlation.center_y(), layout.meters.card.center_y());
+            assert_eq!(layout.meters.mid.height, meters.mul_add(0.5, 14.0));
+        }
         for bands in MIN_BANDS..=MAX_BANDS {
-            let closed = ContentLayout::new(800.0, bands, false);
-            let open = ContentLayout::new(800.0 + scope_side(bands) + SCOPE_GAP, bands, true);
-            let scope = open.scope.expect("open scope");
-            assert_eq!(scope, rectangle(798.0, 88.0, scope_side(bands), scope_side(bands)));
-            assert_eq!(open.input, closed.input);
-            assert_eq!(open.sliders, closed.sliders);
-            assert_eq!(open.bands, closed.bands);
-            assert_eq!(open.meters, closed.meters);
-            assert_eq!(scope.y + scope.height, open.meters.card.y + open.meters.card.height);
-            assert_eq!(closed.scope, None);
+            let rows = controls(LARGEST, bands).bands.rows;
+            for pair in rows.windows(2) {
+                assert_eq!(pair[1].mid.y - pair[0].mid.y, 56.0);
+            }
+        }
+        // The sliders of the main cards stand apart by a third of the extra height.
+        let [levels, ..] = controls(Size::new(800.0, 612.0), 4).sliders;
+        assert_eq!(levels.rows.map(|row| row.caption.y), [136.0, 196.0]);
+    }
+
+    /// The scope goes beside the cards in a wide window, below them in a high one,
+    /// and in the place of all cards but the meters in a small one, for every band count.
+    /// Where it fits beside and below, it goes where it is larger.
+    #[test]
+    fn the_place_of_the_scope_follows_the_window() {
+        let size = Size::new;
+        for bands in MIN_BANDS..=MAX_BANDS {
+            for (window, scope, control_cards) in [
+                (SMALLEST, rectangle(10.0, 88.0, 720.0, 334.0), false),
+                // The cards and the scope share the 54 units beyond their smallest widths.
+                (DEFAULT, rectangle(685.0, 88.0, 385.0, 414.0), true),
+                (size(2040.0, 512.0), rectangle(1616.0, 88.0, 414.0, 414.0), true),
+                (size(740.0, 1200.0), rectangle(10.0, 510.0, 720.0, 680.0), true),
+                (size(1080.0, 1200.0), rectangle(10.0, 510.0, 1060.0, 680.0), true),
+                (LARGEST, rectangle(1165.0, 88.0, 865.0, 1102.0), true),
+            ] {
+                let layout = ContentLayout::new(window, bands, true);
+                assert_eq!(layout.scope, Some(scope), "{window:?}");
+                assert_eq!(layout.controls.is_some(), control_cards, "{window:?}");
+                let closed = ContentLayout::new(window, bands, false);
+                assert_eq!((closed.scope, closed.controls.is_some()), (None, true));
+                assert_eq!(closed.header, layout.header);
+                assert_eq!(closed.scope_handle, layout.scope_handle);
+            }
         }
     }
 
-    /// No control leaves the content or covers another one at the smallest and largest widths.
+    /// Nothing leaves the window or covers another part, at any size and place of the scope.
     #[test]
     fn controls_never_overlap() {
+        let covers = |first: &Rectangle, second: &Rectangle| {
+            first
+                .intersection(second)
+                .is_some_and(|shared| shared.width >= 0.01 && shared.height >= 0.01)
+        };
         for bands in MIN_BANDS..=MAX_BANDS {
             for scope in [false, true] {
-                let extra = if scope { scope_side(bands) + SCOPE_GAP } else { 0.0 };
-                for controls in [740.0, 741.0, 800.4, 1600.0] {
-                    let width = controls + extra;
-                    let layout = ContentLayout::new(width, bands, scope);
-                    let content = rectangle(0.0, 0.0, width, content_height(bands));
-                    let places = places(&layout);
-                    for (index, place) in places.iter().enumerate() {
-                        assert!(place.width > 0.0 && place.height > 0.0, "{place:?}");
-                        assert!(place.is_within(&content), "{place:?} in {width}");
-                        for other in places.iter().skip(index + 1) {
-                            let shared = place.intersection(other);
-                            assert!(
-                                shared.is_none_or(|shared| shared.width < 0.01 || shared.height < 0.01),
-                                "{place:?} covers {other:?} in {width}"
-                            );
+                for width in [740.0, 741.0, 800.4, 1025.0, 1026.0, 1029.5, 1080.0, 1600.3, 2040.0] {
+                    for height in [512.0, 513.0, 600.6, 759.0, 760.0, 900.2, 1200.0] {
+                        let size = Size::new(width, height);
+                        let layout = ContentLayout::new(size, bands, scope);
+                        let content = Rectangle::with_size(size);
+                        let mut areas = cards(&layout);
+                        areas.extend(layout.scope);
+                        for parts in [places(&layout), areas] {
+                            for (index, part) in parts.iter().enumerate() {
+                                assert!(part.width > 0.0 && part.height > 0.0, "{part:?}");
+                                assert!(part.is_within(&content), "{part:?} in {size:?}");
+                                for other in parts.iter().skip(index + 1) {
+                                    assert!(!covers(part, other), "{part:?} covers {other:?} in {size:?}");
+                                }
+                            }
                         }
                     }
                 }

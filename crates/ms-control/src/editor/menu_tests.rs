@@ -217,7 +217,7 @@ fn the_scope_menu_belongs_to_the_pressed_quadrant() {
     assert!(editor.is_checked("Lissajous"));
     assert!(editor.is_enabled("Scope gain") && !editor.is_enabled("Scope history span"));
     editor.choose("Grid");
-    editor.open_at(MenuTarget::ScopePlot, Some(Point::new(250.0, 150.0)));
+    editor.open_at(MenuTarget::ScopePlot, Some(Point::new(250.0, 250.0)));
     assert!(editor.is_checked("Mid/Side history") && editor.is_enabled("Scope history span"));
     editor.choose("Polar level");
     let scope = editor.scope_preferences();

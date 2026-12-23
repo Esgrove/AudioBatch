@@ -8,7 +8,7 @@ use ms_control_dsp::scope::{ScopeDisplay, ScopePane, ScopeViewport, fit_scope_di
 use plugin_shared_framework::MeterRange;
 
 use super::super::layout::rectangle;
-use super::card_layout::quadrant_area;
+use super::card_layout::quadrant_share;
 use crate::editor_preferences::{ScopeLayout, ScopePreferences};
 
 /// Size of the box that a label is centered in.
@@ -29,6 +29,7 @@ const MINIMUM_LEVEL_DISTANCE: f32 = 24.0;
 const FRAME_RATE_WIDTH: f32 = 52.0;
 /// Gap between the two lanes of the history.
 const LANE_GAP: f32 = 2.0;
+
 /// One pane at its place in the window.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneGeometry {
@@ -105,9 +106,10 @@ impl PaneGeometry {
     /// Returns the labels of the pane, which all lie inside it:
     /// the names of the channels, of Mid and Side, and of the ends of the axes,
     /// and the levels of the guides that have room for them.
+    /// A label in the covered place of the shown frame rate is left out.
     #[must_use]
-    pub fn labels(&self, range: MeterRange, history_seconds: f64) -> Vec<ScopeLabel> {
-        match self.display {
+    pub fn labels(&self, range: MeterRange, history_seconds: f64, covered: Option<Rectangle>) -> Vec<ScopeLabel> {
+        let mut labels = match self.display {
             ScopeDisplay::Lissajous => self.lissajous_labels(),
             ScopeDisplay::PolarSample => self.channel_labels(),
             ScopeDisplay::PolarLevel => {
@@ -124,7 +126,11 @@ impl PaneGeometry {
                 ]
             }
             ScopeDisplay::PositionHistogram => self.position_labels(range),
+        };
+        if let Some(covered) = covered {
+            labels.retain(|label| label.bounds.intersection(&covered).is_none());
         }
+        labels
     }
 
     /// Labels the lines of the Lissajous display beside them.
@@ -174,11 +180,12 @@ impl PaneGeometry {
     fn position_labels(&self, range: MeterRange) -> Vec<ScopeLabel> {
         let area = self.area;
         let bottom = area.y + area.height;
-        let lowest = LABEL_SIZE.height.mul_add(-2.0, bottom) - LABEL_INSET;
+        let names_top = bottom - LABEL_SIZE.height - LABEL_INSET;
+        let has_room = |y: f32| LABEL_SIZE.height.mul_add(0.5, y + LABEL_BELOW) <= names_top;
         labelled_levels(range, area.height)
             .filter_map(|decibels| {
                 let y = level_y(area, range, f32::from(decibels));
-                (y < lowest).then(|| ScopeLabel::new(decibels.to_string(), Point::new(area.x, y + LABEL_BELOW), area))
+                has_room(y).then(|| ScopeLabel::new(decibels.to_string(), Point::new(area.x, y + LABEL_BELOW), area))
             })
             .chain([
                 ScopeLabel::new("L", bottom_left(area), area),
@@ -212,7 +219,7 @@ impl ScopeLabel {
 }
 
 /// Returns the shown displays with their place in a plot of a size:
-/// one over the whole plot, or the quadrants of the grid from the top left to the bottom right.
+/// one over the whole plot, or the quadrants of the grid in their order.
 #[must_use]
 pub fn panes(preferences: &ScopePreferences, plot: Size) -> Vec<ScopePane> {
     let plot_aspect = if plot.width > 0.0 && plot.height > 0.0 {
@@ -235,7 +242,7 @@ pub fn panes(preferences: &ScopePreferences, plot: Size) -> Vec<ScopePane> {
             .into_iter()
             .enumerate()
             .map(|(quadrant, display)| {
-                let Rectangle { x, y, width, height } = quadrant_area(rectangle(0.0, 0.0, 1.0, 1.0), quadrant);
+                let Rectangle { x, y, width, height } = quadrant_share(plot, quadrant);
                 ScopePane {
                     display,
                     viewport: ScopeViewport {
@@ -309,8 +316,7 @@ const fn bottom_right(area: Rectangle) -> Point {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::layout::scope_side;
-    use super::super::card_layout::ScopeCardLayout;
+    use super::super::card_layout::{ScopeCardLayout, quadrant_area};
     use super::*;
     use crate::editor_preferences::SCOPE_QUADRANT_COUNT;
 
@@ -333,30 +339,37 @@ mod tests {
         PaneGeometry::new(panes.first().expect("one pane"), plot)
     }
 
-    /// Every label of every display stays inside its pane, even in the quadrants of the smallest card.
-    #[test]
-    fn labels_stay_inside_their_panes() {
-        let plot = ScopeCardLayout::new(rectangle(0.0, 0.0, scope_side(2), scope_side(2))).plot;
-        for display in ScopeDisplay::ALL {
-            for layout in [ScopeLayout::Single, ScopeLayout::Grid] {
-                let preferences = ScopePreferences {
-                    layout,
-                    grid_displays: [display; SCOPE_QUADRANT_COUNT],
-                    ..single(display)
-                };
-                for range in [range(), range().with_bottom(-24).with_top(0)] {
-                    for pane in panes(&preferences, plot.size()) {
-                        let geometry = PaneGeometry::new(&pane, plot);
-                        let labels = geometry.labels(range, 10.0);
-                        assert!(labels.len() >= 3, "{display:?}");
-                        for label in labels {
-                            assert!(
-                                label.bounds.is_within(&geometry.area),
-                                "{display:?} {layout:?} {label:?}"
-                            );
-                        }
+    /// Checks that every label of a display stays inside its pane, alone and in the grid.
+    fn check_labels(display: ScopeDisplay, plot: Rectangle) {
+        for layout in [ScopeLayout::Single, ScopeLayout::Grid] {
+            let preferences = ScopePreferences {
+                layout,
+                grid_displays: [display; SCOPE_QUADRANT_COUNT],
+                ..single(display)
+            };
+            for range in [range(), range().with_bottom(-24).with_top(0)] {
+                for pane in panes(&preferences, plot.size()) {
+                    let geometry = PaneGeometry::new(&pane, plot);
+                    let labels = geometry.labels(range, 10.0, None);
+                    assert!(labels.len() >= 3, "{display:?}");
+                    for label in labels {
+                        assert!(
+                            label.bounds.is_within(&geometry.area),
+                            "{display:?} {layout:?} {label:?}"
+                        );
                     }
                 }
+            }
+        }
+    }
+
+    /// Every label of every display stays inside its pane, even in the quadrants of the smallest cards.
+    #[test]
+    fn labels_stay_inside_their_panes() {
+        for (width, height) in [(358.0, 414.0), (720.0, 334.0), (720.0, 240.0), (2020.0, 240.0)] {
+            let plot = ScopeCardLayout::new(rectangle(0.0, 0.0, width, height)).plot;
+            for display in ScopeDisplay::ALL {
+                check_labels(display, plot);
             }
         }
     }
@@ -370,7 +383,7 @@ mod tests {
         assert_eq!(labelled_levels(wide, 120.0).collect::<Vec<_>>(), [-48, -36, -24, -12]);
         assert_eq!(labelled_levels(wide, 60.0).collect::<Vec<_>>(), [-48, -24]);
         let plot = rectangle(0.0, 0.0, 300.0, 300.0);
-        let labels = pane(ScopeDisplay::PositionHistogram, plot).labels(wide, 10.0);
+        let labels = pane(ScopeDisplay::PositionHistogram, plot).labels(wide, 10.0, None);
         let texts: Vec<&str> = labels.iter().map(|label| label.text.as_str()).collect();
         assert_eq!(texts, ["-48", "-36", "-24", "-12", "L", "C", "R"]);
     }
@@ -381,7 +394,7 @@ mod tests {
         let plot = rectangle(10.0, 20.0, 400.0, 400.0);
         let lissajous = pane(ScopeDisplay::Lissajous, plot);
         assert_eq!(lissajous.square(), plot);
-        let labels = lissajous.labels(range(), 10.0);
+        let labels = lissajous.labels(range(), 10.0, None);
         let bounds = |text: &str| labels.iter().find(|label| label.text == text).expect("label").bounds;
         // Each box is moved by the inset of four from the edge that it would cross.
         assert_eq!(bounds("L"), rectangle(20.0, 24.0, 36.0, 14.0));
@@ -405,15 +418,34 @@ mod tests {
         assert_eq!(lanes.mid, rectangle(5.0, 10.0, 100.0, 100.0));
         assert_eq!(lanes.side, rectangle(5.0, 112.0, 100.0, 100.0));
         let plot = rectangle(0.0, 0.0, 300.0, 300.0);
-        let labels = pane(ScopeDisplay::MidSideHistory, plot).labels(range(), 30.0);
+        let labels = pane(ScopeDisplay::MidSideHistory, plot).labels(range(), 30.0, None);
         let texts: Vec<&str> = labels.iter().map(|label| label.text.as_str()).collect();
         assert_eq!(texts, ["Mid", "Side", "30 s"]);
     }
 
-    /// The panes of the grid cover the plot in the order of the quadrants.
+    /// A label in the place of the frame rate gives way to it, and the others stay.
+    #[test]
+    fn labels_leave_the_frame_rate_free() {
+        let plot = rectangle(0.0, 0.0, 300.0, 300.0);
+        let pane = pane(ScopeDisplay::Lissajous, plot);
+        let labels = pane.labels(range(), 10.0, None);
+        assert_eq!(pane.labels(range(), 10.0, Some(frame_rate_area(plot))), labels);
+        let right = labels.iter().find(|label| label.text == "R").expect("right channel");
+        let free = pane.labels(range(), 10.0, Some(right.bounds));
+        assert_eq!(free.len(), labels.len() - 1);
+        assert!(!free.contains(right));
+    }
+
+    /// The panes of the grid cover the plot in the order of the quadrants, in one row or in two.
     #[test]
     fn panes_cover_the_plot() {
-        let plot = rectangle(10.0, 20.0, 300.0, 200.0);
+        for plot in [rectangle(10.0, 20.0, 300.0, 200.0), rectangle(10.0, 20.0, 800.0, 200.0)] {
+            panes_cover(plot);
+        }
+    }
+
+    /// Checks the panes of the grid in a plot.
+    fn panes_cover(plot: Rectangle) {
         let preferences = ScopePreferences {
             layout: ScopeLayout::Grid,
             ..ScopePreferences::default()
@@ -421,7 +453,7 @@ mod tests {
         let panes = panes(&preferences, plot.size());
         assert_eq!(panes.len(), SCOPE_QUADRANT_COUNT);
         for (quadrant, pane) in panes.iter().enumerate() {
-            assert_eq!(pane.viewport.plot_aspect, 1.5);
+            assert_eq!(pane.viewport.plot_aspect, plot.width / plot.height);
             assert_eq!(pane.display, preferences.grid_displays[quadrant]);
             let area = PaneGeometry::new(pane, plot).area;
             assert_eq!(area, quadrant_area(plot, quadrant));

@@ -1,4 +1,4 @@
-//! The stereo scope beside the controls: its picture, its card, its settings, and its commands.
+//! The stereo scope of the output: its picture, its card, its settings, and its commands.
 
 mod card;
 mod card_layout;

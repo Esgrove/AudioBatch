@@ -15,7 +15,7 @@ use plugin_shared_ui::theme::{self, ColorRole};
 
 use super::choices::listen_choice;
 use super::hints::parameter_hint;
-use super::layout::{HeaderLayout, rectangle};
+use super::layout::{ContentLayout, HeaderLayout, rectangle};
 use super::menus::{MenuTarget, with_menu};
 use super::settings::{SETTINGS_WIDTH, settings};
 use super::{EditorState, LISTEN_DELTA, Message};
@@ -27,8 +27,8 @@ use crate::params::{
 const CALLOUT_TOP: f32 = 44.0;
 /// Smallest gap between a callout and the edge of the window.
 const CALLOUT_MARGIN: f32 = 8.0;
-/// Top of the presets, below the toolbar.
-const PRESETS_TOP: f32 = 84.0;
+/// Gap between the toolbar and the presets below it.
+const PRESETS_GAP: f32 = 4.0;
 /// Width of the presets.
 const PRESETS_WIDTH: f32 = 430.0;
 
@@ -63,14 +63,13 @@ impl EditorState {
         let mut content = filling_stack()
             .push(self.header(&layout.header, effects.is_effective(MONO_PARAMETER)))
             .push(at(toolbar, layout.toolbar))
-            .push(self.main_cards(&layout, effects))
-            .push(self.bands_card(&layout.bands, effects))
+            .push(self.control_cards(layout.controls.as_ref(), effects))
             .push(self.meters_card(&layout.meters, effects))
             .push(self.scope_handle(layout.scope_handle));
         if let (Some(card), Some(feed)) = (layout.scope, &self.scope.feed) {
             content = content.push(self.scope_card(card, feed));
         }
-        self.with_callouts(content.into(), &layout.header)
+        self.with_callouts(content.into(), &layout)
     }
 
     /// Returns the explanation of a parameter's control.
@@ -204,7 +203,8 @@ impl EditorState {
     }
 
     /// Puts Settings, the presets, or the open menu over the content, which then takes no input.
-    fn with_callouts<'a>(&'a self, content: Element<'a, Message>, header: &HeaderLayout) -> Element<'a, Message> {
+    fn with_callouts<'a>(&'a self, content: Element<'a, Message>, layout: &ContentLayout) -> Element<'a, Message> {
+        let ContentLayout { header, toolbar, .. } = layout;
         let size = self.size();
         let is_covered = self.sound.modal_shown() || self.menu.is_some();
         let content = MenuArea::new(content, |opening| Message::OpenMenu(MenuTarget::Editor, opening)).outermost();
@@ -219,11 +219,12 @@ impl EditorState {
                 .push(settings_button(true, header.settings));
         }
         if self.sound.presets.shown {
+            let top = toolbar.y + toolbar.height + PRESETS_GAP;
             let bounds = rectangle(
                 (size.width - PRESETS_WIDTH).max(0.0) * 0.5,
-                PRESETS_TOP,
+                top,
                 PRESETS_WIDTH,
-                size.height - PRESETS_TOP - CALLOUT_MARGIN,
+                size.height - top - CALLOUT_MARGIN,
             );
             layers = layers
                 .push(outside(Message::Control(ControlMessage::CancelPreset)))

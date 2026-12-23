@@ -11,7 +11,7 @@ use plugin_shared_framework::MeterRange;
 use plugin_shared_ui::drawing::{LineStyle, draw_line, fill};
 use plugin_shared_ui::theme::{ANNOTATION_SIZE, MONO, PLOT};
 
-use super::geometry::{PaneGeometry, guide_levels, history_lanes, level_y};
+use super::geometry::{PaneGeometry, ScopeLabel, guide_levels, history_lanes, level_y};
 
 /// Opacity of the guide lines, which blend in linear light and so look brighter than their number.
 const GUIDE_ALPHA: f32 = 0.07;
@@ -84,12 +84,10 @@ pub fn draw_guides<Renderer: geometry::Renderer>(
     }
 }
 
-/// Draws the labels of a pane.
+/// Draws labels of a pane.
 pub fn draw_labels<Renderer: text::Renderer<Font = iced::Font>>(
     renderer: &mut Renderer,
-    pane: &PaneGeometry,
-    range: MeterRange,
-    history_seconds: f64,
+    labels: Vec<ScopeLabel>,
     clip: &Rectangle,
 ) {
     let style = LineStyle {
@@ -98,7 +96,7 @@ pub fn draw_labels<Renderer: text::Renderer<Font = iced::Font>>(
         color: PLOT.text.scale_alpha(LABEL_ALPHA),
         alignment: text::Alignment::Center,
     };
-    for label in pane.labels(range, history_seconds) {
+    for label in labels {
         draw_line(renderer, label.text, label.bounds, style, clip);
     }
 }

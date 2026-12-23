@@ -18,7 +18,7 @@ use super::choices::band_count_choice;
 use super::effects::ControlEffects;
 use super::hints::{CORRELATION_HINT, WIDTH_READOUT_HINT};
 use super::layout::{
-    BAND_COLUMN_COUNT, BandsLayout, ContentLayout, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
+    BAND_COLUMN_COUNT, BandsLayout, ControlCards, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
 };
 use super::menus::{MenuTarget, with_menu};
 use super::view::{SwitchButton, filling_stack};
@@ -96,8 +96,52 @@ struct SliderCard {
 }
 
 impl EditorState {
+    /// Builds the cards with the controls, or an empty element while the scope takes their place.
+    pub fn control_cards(&self, layout: Option<&ControlCards>, effects: ControlEffects) -> Element<'_, Message> {
+        let content = filling_stack();
+        match layout {
+            Some(cards) => content
+                .push(self.main_cards(cards, effects))
+                .push(self.bands_card(&cards.bands, effects)),
+            None => content,
+        }
+        .into()
+    }
+
+    /// Builds the card of the output meters. A mono output has neither a Side nor a stereo image.
+    pub fn meters_card(&self, layout: &MetersLayout, effects: ControlEffects) -> Element<'_, Message> {
+        let is_stereo = effects.has_stereo_output();
+        let peak = |signal: PeakSignal, is_effective: bool, bounds: Rectangle| {
+            let meter = Dimmed::new(self.meters.peak_meter(signal), !is_effective);
+            let meter = hint(meter, signal.hint(), tooltip::Position::Top);
+            at(with_menu(MenuTarget::PeakMeters, meter), bounds)
+        };
+        let scale: Element<'_, Message> = Element::new(PeakScale::new(self.preferences().meter_range));
+        let scale = with_menu(MenuTarget::PeakMeters, scale);
+        let correlation = Dimmed::new(self.meters.correlation_meter(), !is_stereo);
+        let width = Dimmed::new(self.meters.width_readout(), !is_stereo);
+        filling_stack()
+            .push(panel(layout.card))
+            .push(peak(PeakSignal::Mid, true, layout.mid))
+            .push(peak(PeakSignal::Side, is_stereo, layout.side))
+            .push(at(scale, layout.scale))
+            .push(at(
+                hint(correlation, CORRELATION_HINT, tooltip::Position::Top),
+                layout.correlation,
+            ))
+            .push(at(
+                Dimmed::new(container(caption_text("Width")).align_right(Length::Fill), !is_stereo),
+                layout.width_caption,
+            ))
+            .push(at(
+                hint(width, WIDTH_READOUT_HINT, tooltip::Position::Top),
+                layout.width,
+            ))
+            .into()
+    }
+
     /// Builds the Input, Levels, Image, and Output cards.
-    pub fn main_cards(&self, layout: &ContentLayout, effects: ControlEffects) -> Element<'_, Message> {
+    fn main_cards(&self, layout: &ControlCards, effects: ControlEffects) -> Element<'_, Message> {
         let mut content = filling_stack().push(self.input_card(&layout.input, effects));
         for (card, bounds) in SLIDER_CARDS.iter().zip(&layout.sliders) {
             content = content
@@ -114,7 +158,7 @@ impl EditorState {
     }
 
     /// Builds the card of the bands.
-    pub fn bands_card(&self, layout: &BandsLayout, effects: ControlEffects) -> Element<'_, Message> {
+    fn bands_card(&self, layout: &BandsLayout, effects: ControlEffects) -> Element<'_, Message> {
         let count = hint(
             segments(band_count_choice(self), layout.count.width),
             self.explanation(BAND_COUNT_PARAMETER),
@@ -159,38 +203,6 @@ impl EditorState {
             }
         }
         content.into()
-    }
-
-    /// Builds the card of the output meters. A mono output has neither a Side nor a stereo image.
-    pub fn meters_card(&self, layout: &MetersLayout, effects: ControlEffects) -> Element<'_, Message> {
-        let is_stereo = effects.has_stereo_output();
-        let peak = |signal: PeakSignal, is_effective: bool, bounds: Rectangle| {
-            let meter = Dimmed::new(self.meters.peak_meter(signal), !is_effective);
-            let meter = hint(meter, signal.hint(), tooltip::Position::Top);
-            at(with_menu(MenuTarget::PeakMeters, meter), bounds)
-        };
-        let scale: Element<'_, Message> = Element::new(PeakScale::new(self.preferences().meter_range));
-        let scale = with_menu(MenuTarget::PeakMeters, scale);
-        let correlation = Dimmed::new(self.meters.correlation_meter(), !is_stereo);
-        let width = Dimmed::new(self.meters.width_readout(), !is_stereo);
-        filling_stack()
-            .push(panel(layout.card))
-            .push(peak(PeakSignal::Mid, true, layout.mid))
-            .push(peak(PeakSignal::Side, is_stereo, layout.side))
-            .push(at(scale, layout.scale))
-            .push(at(
-                hint(correlation, CORRELATION_HINT, tooltip::Position::Top),
-                layout.correlation,
-            ))
-            .push(at(
-                Dimmed::new(container(caption_text("Width")).align_right(Length::Fill), !is_stereo),
-                layout.width_caption,
-            ))
-            .push(at(
-                hint(width, WIDTH_READOUT_HINT, tooltip::Position::Top),
-                layout.width,
-            ))
-            .into()
     }
 
     /// Builds the card with the switches of the input.

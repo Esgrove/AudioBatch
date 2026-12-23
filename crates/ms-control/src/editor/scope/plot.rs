@@ -17,12 +17,13 @@ use plugin_shared_ui::theme::{ANNOTATION_SIZE, CONTROL_RADIUS, MONO, PLOT};
 
 use super::super::Message;
 use super::ScopeMessage;
-use super::card_layout::{quadrant_area, quadrant_at};
+use super::card_layout::{grid_columns, quadrant_area, quadrant_at};
 use super::feed::ScopeFeed;
 use super::geometry::{PaneGeometry, frame_rate_area};
 use super::guides::{draw_guides, draw_labels};
 use super::histogram_line::draw_histogram;
 use super::history_lanes::{ReadingLook, draw_history};
+use crate::editor_preferences::SCOPE_QUADRANT_COUNT;
 
 /// Opacity of the lines between the quadrants of the grid, which blend in linear light like the guides.
 const SEPARATOR_ALPHA: f32 = 0.16;
@@ -89,18 +90,23 @@ impl ScopePlot {
     /// Draws the lines between the quadrants and a quiet outline around the selected one.
     fn draw_grid(renderer: &mut impl iced::advanced::Renderer, plot: Rectangle, selected: usize) {
         let color = PLOT.text.scale_alpha(SEPARATOR_ALPHA);
-        let vertical = Rectangle {
-            x: plot.center_x() - 0.5,
-            width: 1.0,
-            ..plot
-        };
-        let horizontal = Rectangle {
-            y: plot.center_y() - 0.5,
-            height: 1.0,
-            ..plot
-        };
-        fill(renderer, vertical, color);
-        fill(renderer, horizontal, color);
+        let columns = grid_columns(plot.size());
+        for column in 1..columns {
+            let vertical = Rectangle {
+                x: quadrant_area(plot, column).x - 0.5,
+                width: 1.0,
+                ..plot
+            };
+            fill(renderer, vertical, color);
+        }
+        for row in 1..SCOPE_QUADRANT_COUNT / columns {
+            let horizontal = Rectangle {
+                y: quadrant_area(plot, row * columns).y - 0.5,
+                height: 1.0,
+                ..plot
+            };
+            fill(renderer, horizontal, color);
+        }
         renderer.fill_quad(
             renderer::Quad {
                 bounds: quadrant_area(plot, selected).shrink(SELECTION_INSET),
@@ -204,16 +210,18 @@ where
                 self.draw_readings(renderer, pane);
             }
         }
+        let rate = self.feed.borrow().frames_per_second().filter(|_| self.shows_frame_rate);
+        let covered = rate.map(|_| frame_rate_area(plot));
         // The lines of the readings have layers of their own, which the labels have to cover.
         renderer.with_layer(clip, |renderer| {
             for pane in &panes {
-                draw_labels(renderer, pane, self.range, self.history_seconds, &clip);
+                let labels = pane.labels(self.range, self.history_seconds, covered);
+                draw_labels(renderer, labels, &clip);
             }
             if let Some(selected) = self.selected {
                 Self::draw_grid(renderer, plot, selected);
             }
-            let rate = self.feed.borrow().frames_per_second();
-            if let Some(rate) = rate.filter(|_| self.shows_frame_rate) {
+            if let Some(rate) = rate {
                 let style = LineStyle {
                     font: MONO,
                     size: ANNOTATION_SIZE,
@@ -280,19 +288,19 @@ mod tests {
     /// A press selects another quadrant once, and a second one at the same place expands it.
     #[test]
     fn presses_select_and_double_clicks_expand() {
-        // The test window is 400 by 160.
+        // The test window of 400 by 160 has the grid in one row.
         let mut driver = Driver::new(plot(Some(0)).into());
-        assert!(driver.click(Point::new(100.0, 40.0)).is_empty());
-        assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("select", 3)]);
+        assert!(driver.click(Point::new(50.0, 40.0)).is_empty());
+        assert_eq!(quadrants(&driver.click(Point::new(350.0, 120.0))), [("select", 3)]);
         driver.rebuild(plot(Some(3)).into());
-        assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("expand", 3)]);
+        assert_eq!(quadrants(&driver.click(Point::new(350.0, 120.0))), [("expand", 3)]);
     }
 
     /// A single display has no quadrant to select, and a double click returns to the grid.
     #[test]
     fn a_single_display_only_expands() {
         let mut driver = Driver::new(plot(None).into());
-        assert!(driver.click(Point::new(300.0, 40.0)).is_empty());
-        assert_eq!(quadrants(&driver.click(Point::new(300.0, 40.0))), [("expand", 1)]);
+        assert!(driver.click(Point::new(150.0, 40.0)).is_empty());
+        assert_eq!(quadrants(&driver.click(Point::new(150.0, 40.0))), [("expand", 1)]);
     }
 }

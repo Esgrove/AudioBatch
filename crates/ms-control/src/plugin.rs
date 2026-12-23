@@ -12,20 +12,20 @@ use crate::params::{BYPASS_PARAMETER, Parameters, SOUND_SCHEMA, strip_offsets};
 pub const COMPONENT_GROUPS: [u32; 4] = [0x9846_B402, 0x395D_87E2, 0x64C7_3830, 0x24EC_F704];
 /// Sizes of the editor content.
 ///
-/// The height follows the band count: 456 for two bands and 512 for four.
-/// The largest width holds the widest controls with the open scope of four bands beside them.
+/// The smallest height fits the rows of four bands, whatever the band count,
+/// and the default width has room for the open scope beside the controls.
 pub static EDITOR_SIZES: EditorSizes = EditorSizes {
     default: EditorDimensions {
-        width: 800,
-        height: 456,
+        width: 1080,
+        height: 512,
     },
     minimum: EditorDimensions {
         width: 740,
-        height: 456,
+        height: 512,
     },
     maximum: EditorDimensions {
-        width: 2022,
-        height: 512,
+        width: 2040,
+        height: 1200,
     },
 };
 
@@ -57,12 +57,6 @@ impl PluginDescription for MsControl {
     const BYPASS_PARAMETER: u32 = BYPASS_PARAMETER;
     const BUS_LAYOUTS: &'static [BusLayout] = &[BusLayout::MONO, BusLayout::STEREO, BusLayout::MONO_TO_STEREO];
     const EDITOR_SIZES: &'static EditorSizes = &EDITOR_SIZES;
-
-    /// Gives the window the size of the restored layout before a host asks for it.
-    #[cfg(feature = "editor")]
-    fn prepare_editor(parameters: &Parameters, geometry: &plugin_shared_framework::EditorGeometry) {
-        crate::editor::prepare(parameters, geometry);
-    }
 
     fn create() -> PluginParts<Self> {
         let processor = StripProcessor::new();

@@ -1,6 +1,6 @@
 //! Places of the controls and the plot in the scope card, and of the quadrants in the plot, without any widget.
 
-use iced::{Point, Rectangle};
+use iced::{Point, Rectangle, Size};
 use iced_baseview as iced;
 
 use super::super::layout::rectangle;
@@ -20,8 +20,8 @@ const GRID_WIDTH: f32 = 24.0;
 const CYCLE_WIDTH: f32 = 74.0;
 /// Gap between the controls of the title row.
 const CONTROL_GAP: f32 = 4.0;
-/// Number of quadrants in a row of the grid.
-const GRID_COLUMNS: usize = 2;
+/// Ratio of width to height above which the grid is one row, because its displays are then larger than in two rows.
+const ONE_ROW_ASPECT: f32 = 2.0;
 
 /// Places of the controls and the plot in the scope card.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,24 +70,52 @@ impl ScopeCardLayout {
     }
 }
 
+/// Returns the number of quadrants in a row of the grid. A wide, low plot has all of them in one row.
+#[must_use]
+pub fn grid_columns(plot: Size) -> usize {
+    if plot.width > plot.height * ONE_ROW_ASPECT {
+        SCOPE_QUADRANT_COUNT
+    } else {
+        SCOPE_QUADRANT_COUNT / 2
+    }
+}
+
 /// Returns the quadrant of the grid at a position, counted from the top left to the bottom right.
 #[must_use]
 pub fn quadrant_at(plot: Rectangle, position: Point) -> usize {
-    let column = usize::from(position.x >= plot.center_x());
-    let row = usize::from(position.y >= plot.center_y());
-    column + row * GRID_COLUMNS
+    let columns = grid_columns(plot.size());
+    let cell = |offset: f32, length: f32, cells: usize| {
+        let share = offset / length.max(1.0);
+        ((share * cells as f32).max(0.0) as usize).min(cells - 1)
+    };
+    cell(position.x - plot.x, plot.width, columns)
+        + cell(position.y - plot.y, plot.height, SCOPE_QUADRANT_COUNT / columns) * columns
+}
+
+/// Returns the place of a quadrant of the grid as shares of the width and the height of a plot of a size.
+#[must_use]
+pub fn quadrant_share(plot: Size, quadrant: usize) -> Rectangle {
+    let quadrant = quadrant.min(SCOPE_QUADRANT_COUNT - 1);
+    let columns = grid_columns(plot);
+    let width = 1.0 / columns as f32;
+    let height = columns as f32 / SCOPE_QUADRANT_COUNT as f32;
+    rectangle(
+        (quadrant % columns) as f32 * width,
+        (quadrant / columns) as f32 * height,
+        width,
+        height,
+    )
 }
 
 /// Returns the place of a quadrant of the grid in a plot.
 #[must_use]
 pub fn quadrant_area(plot: Rectangle, quadrant: usize) -> Rectangle {
-    let quadrant = quadrant.min(SCOPE_QUADRANT_COUNT - 1);
-    let (width, height) = (plot.width * 0.5, plot.height * 0.5);
+    let share = quadrant_share(plot.size(), quadrant);
     rectangle(
-        ((quadrant % GRID_COLUMNS) as f32).mul_add(width, plot.x),
-        ((quadrant / GRID_COLUMNS) as f32).mul_add(height, plot.y),
-        width,
-        height,
+        share.x.mul_add(plot.width, plot.x),
+        share.y.mul_add(plot.height, plot.y),
+        share.width * plot.width,
+        share.height * plot.height,
     )
 }
 
@@ -95,7 +123,7 @@ pub fn quadrant_area(plot: Rectangle, quadrant: usize) -> Rectangle {
 mod tests {
     use super::*;
 
-    /// Positions of the smallest card, added up by hand from the C++ constants.
+    /// Positions of a small card, added up by hand from the C++ constants.
     #[test]
     fn the_title_row_stands_above_the_plot() {
         let layout = ScopeCardLayout::new(rectangle(100.0, 50.0, 358.0, 358.0));
@@ -122,6 +150,14 @@ mod tests {
                 rectangle(160.0, 120.0, 150.0, 100.0),
             ]
         );
+        let row = rectangle(10.0, 20.0, 800.0, 200.0);
+        for (quadrant, x) in [10.0, 210.0, 410.0, 610.0].into_iter().enumerate() {
+            let area = quadrant_area(row, quadrant);
+            assert_eq!(area, rectangle(x, 20.0, 200.0, 200.0));
+            assert_eq!(quadrant_at(row, area.position()), quadrant);
+            assert_eq!(quadrant_at(row, area.center()), quadrant);
+        }
+        assert_eq!(quadrant_at(row, Point::new(900.0, 300.0)), 3);
         for (quadrant, area) in areas.into_iter().enumerate() {
             assert_eq!(quadrant_at(plot, area.position()), quadrant);
             assert_eq!(quadrant_at(plot, area.center()), quadrant);

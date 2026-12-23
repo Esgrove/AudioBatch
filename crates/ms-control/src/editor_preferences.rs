@@ -1,5 +1,4 @@
-//! Editor choices that a project remembers outside the sound:
-//! the width of the controls, the peak meters, and the stereo scope.
+//! Editor choices that a project remembers outside the sound: the peak meters and the stereo scope.
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -9,14 +8,8 @@ use ms_control_dsp::scope::{
     DEFAULT_HISTORY_SECONDS, HISTORY_SPAN_CHOICES, ScopeColors, ScopeDisplay, ScopeGainChoice, ScopeTrace,
 };
 use plugin_shared_framework::MeterRange;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-/// Width of the controls of a new instance in logical units, without the scope.
-pub const DEFAULT_CONTROLS_WIDTH: f64 = 800.0;
-/// Smallest width of the controls that keeps every one of them usable.
-pub const MINIMUM_CONTROLS_WIDTH: f64 = 740.0;
-/// Largest width of the controls.
-pub const MAXIMUM_CONTROLS_WIDTH: f64 = 1600.0;
 /// Number of displays in the grid layout of the scope: top left, top right, bottom left, and bottom right.
 pub const SCOPE_QUADRANT_COUNT: usize = 4;
 /// Shortest and longest time constant of the fade of the scope's picture in seconds.
@@ -25,11 +18,12 @@ pub const PERSISTENCE_SECONDS: RangeInclusive<f64> = 0.05..=3.0;
 pub const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
 
 /// Every editor choice outside the sound. Missing fields of a document take their fixed defaults.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EditorPreferences {
-    /// Width of the controls in logical units. The open scope stands beside them and is not part of it.
-    pub controls_width: f64,
+    /// Width of the controls without the scope, which older documents save next to the size of the window.
+    #[serde(rename = "controls_width", skip_serializing)]
+    superseded_width: SupersededNumber,
     /// Levels at the two ends of the peak meters.
     pub meter_range: MeterRange,
     /// Settings of the stereo scope.
@@ -74,6 +68,10 @@ pub struct PreferenceStore {
     preferences: ArcSwap<EditorPreferences>,
 }
 
+/// Number of an older document that is read and dropped, because another field holds what it meant.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct SupersededNumber;
+
 /// Arrangement of the scope's plot.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeLayout {
@@ -98,19 +96,8 @@ impl EditorPreferences {
     /// Returns whether every number is within the range or among the choices that the editor offers.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        (MINIMUM_CONTROLS_WIDTH..=MAXIMUM_CONTROLS_WIDTH).contains(&self.controls_width)
-            && PERSISTENCE_SECONDS.contains(&self.scope.persistence_seconds)
+        PERSISTENCE_SECONDS.contains(&self.scope.persistence_seconds)
             && HISTORY_SPAN_CHOICES.contains(&self.scope.history_seconds)
-    }
-}
-
-impl Default for EditorPreferences {
-    fn default() -> Self {
-        Self {
-            controls_width: DEFAULT_CONTROLS_WIDTH,
-            meter_range: MeterRange::default(),
-            scope: ScopePreferences::default(),
-        }
     }
 }
 
@@ -155,6 +142,12 @@ impl PreferenceStore {
     }
 }
 
+impl<'de> Deserialize<'de> for SupersededNumber {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        f64::deserialize(deserializer).map(|_| Self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,7 +155,7 @@ mod tests {
     /// Choices that differ from the defaults in every field.
     fn changed() -> EditorPreferences {
         EditorPreferences {
-            controls_width: 1200.5,
+            superseded_width: SupersededNumber,
             meter_range: MeterRange::default().with_top(0).with_bottom(-60),
             scope: ScopePreferences {
                 shown: true,
@@ -207,6 +200,18 @@ mod tests {
         assert_eq!(PreferenceStore::default().snapshot(), EditorPreferences::default());
     }
 
+    /// The width of older documents is read without an effect, and not written again.
+    #[test]
+    fn the_superseded_width_is_dropped() {
+        for width in ["900.5", "739", "0"] {
+            let document = format!(r#"{{"controls_width":{width}}}"#);
+            let read: EditorPreferences = serde_json::from_str(&document).expect("older preferences");
+            assert_eq!(read, EditorPreferences::default());
+        }
+        let document = serde_json::to_string(&changed()).expect("document");
+        assert!(!document.contains("width"));
+    }
+
     /// Unknown fields and names are refused with their document.
     #[test]
     fn malformed_documents_are_refused() {
@@ -232,14 +237,12 @@ mod tests {
     fn invalid_numbers_leave_the_choices_unchanged() {
         let store = PreferenceStore::default();
         assert!(store.publish(changed()));
-        for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0, 3.01, 1600.5, 739.5] {
-            let mut width = changed();
-            width.controls_width = invalid;
+        for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0, 3.01] {
             let mut persistence = changed();
             persistence.scope.persistence_seconds = invalid;
             let mut history = changed();
             history.scope.history_seconds = invalid;
-            for preferences in [width, persistence, history] {
+            for preferences in [persistence, history] {
                 assert!(!store.publish(preferences), "{invalid}");
                 assert_eq!(store.snapshot(), changed());
             }

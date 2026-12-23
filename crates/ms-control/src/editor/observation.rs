@@ -83,7 +83,7 @@ mod tests {
         assert_changed("scale");
         geometry.publish(LogicalSize {
             width: 900.0,
-            height: 456.0,
+            height: 612.0,
         });
         assert_changed("size");
         processor.set_layout(StripLayout::Mono);

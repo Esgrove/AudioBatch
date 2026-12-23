@@ -17,6 +17,8 @@ pub struct RecordingHost {
     pub gestures: RefCell<Vec<u32>>,
     /// Requested window sizes.
     pub resizes: RefCell<Vec<LogicalSize>>,
+    /// Content size of the window.
+    pub window: Cell<Size>,
     /// Whether the host declines the next sizes.
     pub declines: Cell<bool>,
     /// Number of times that the project changed outside the sound.
@@ -74,6 +76,7 @@ impl EditorBinding for RecordingHost {
         self.resizes.borrow_mut().push(size);
         if let Some(geometry) = self.geometry.as_ref().filter(|_| !self.declines.get()) {
             geometry.publish(size);
+            self.window.set(Size::new(size.width as f32, size.height as f32));
         }
         !self.declines.get()
     }
@@ -84,13 +87,21 @@ impl Fixture {
     pub fn new(parameters: Parameters) -> Self {
         let processor = StripProcessor::new();
         let geometry = Arc::new(EditorGeometry::new(&EDITOR_SIZES));
-        prepare(&parameters, &geometry);
+        let size = geometry.snapshot();
         let host = Rc::new(RecordingHost {
+            window: Cell::new(Size::new(size.width as f32, size.height as f32)),
             geometry: Some(Arc::clone(&geometry)),
             ..RecordingHost::default()
         });
         let binding: Rc<dyn EditorBinding> = host.clone();
-        let state = EditorState::without_window(Arc::new(parameters), processor.shared(), geometry, binding);
+        let window = Rc::clone(&host);
+        let state = EditorState::without_window(
+            Arc::new(parameters),
+            processor.shared(),
+            geometry,
+            binding,
+            Box::new(move || window.window.get()),
+        );
         Self { state, host, processor }
     }
 
@@ -123,17 +134,14 @@ impl Fixture {
         self.state.parameters.recall(sound);
     }
 
-    /// Lets the user resize the window to a width.
-    pub fn resize(&mut self, width: f64) {
-        let size = self.state.geometry.snapshot();
-        self.state.geometry.publish(LogicalSize { width, ..size });
+    /// Lets the user resize the window.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.state.geometry.publish(LogicalSize {
+            width: width.into(),
+            height: height.into(),
+        });
+        self.host.window.set(Size::new(width, height));
         self.send(Message::Resize);
-    }
-
-    /// Returns the size of the window as width and height.
-    pub fn window(&self) -> [f64; 2] {
-        let size = self.state.geometry.snapshot();
-        [size.width, size.height]
     }
 
     /// Returns the plain values of Delta and Listen.
@@ -181,119 +189,105 @@ fn listen_offers_three_choices() {
     assert_eq!(editor.delta_and_listen(), (false, 2));
 }
 
-/// The height follows the band count, whoever changes it, and the limits fix it.
+/// The band count changes the rows of the bands, and neither the window nor the place of any card.
 #[test]
-fn the_window_follows_the_band_count() {
+fn the_band_count_leaves_the_window_as_it_is() {
     let mut editor = Fixture::new(Parameters::new());
-    let bands = |state: &EditorState| state.strip().band_count;
-    for (choice, height) in [(0.0, 456.0), (1.0, 484.0), (2.0, 512.0)] {
+    let window = editor.host.window.get();
+    let meters = editor.state.content_layout().meters;
+    for (choice, bands) in [(1.0, 3), (2.0, 4), (0.0, 2)] {
         editor.automate(BAND_COUNT_PARAMETER, choice);
-        assert_eq!(editor.window(), [800.0, height]);
-        let limits = editor.state.geometry.limits();
-        assert_eq!(f64::from(limits.minimum.height), height);
-        assert_eq!(f64::from(limits.maximum.height), height);
-        assert_eq!([limits.minimum.width, limits.maximum.width], [740, 1600]);
-        assert_eq!(editor.state.content_layout().bands.rows.len(), bands(&editor.state));
+        let layout = editor.state.content_layout();
+        assert_eq!(layout.controls.expect("controls").bands.rows.len(), bands);
+        assert_eq!(layout.meters, meters);
     }
-    let requests = editor.host.resizes.borrow().len();
-    editor.send(Message::Refresh);
-    assert_eq!(editor.host.resizes.borrow().len(), requests);
+    assert_eq!(editor.host.window.get(), window);
+    assert!(editor.host.resizes.borrow().is_empty());
 }
 
-/// A window whose host keeps its height still shows the whole width, and asks only once.
+/// The scope opens and closes inside the window at any size, so it works in a host that keeps the size.
 #[test]
-fn a_declined_height_is_not_asked_for_again() {
+fn the_scope_opens_inside_the_window() {
     let mut editor = Fixture::new(Parameters::new());
     editor.host.declines.set(true);
-    editor.host.resizes.borrow_mut().clear();
-    editor.automate(BAND_COUNT_PARAMETER, 2.0);
-    editor.send(Message::Refresh);
-    assert_eq!(editor.host.resizes.borrow().len(), 1);
-    assert!(editor.window()[1] < 512.0);
+    for (width, height) in [
+        (740.0, 512.0),
+        (873.4, 512.0),
+        (1080.0, 512.0),
+        (800.0, 900.5),
+        (2040.0, 1200.0),
+    ] {
+        editor.resize(width, height);
+        let geometry = editor.state.geometry.snapshot();
+        let closed = editor.state.content_layout();
+        for shown in [true, false] {
+            editor
+                .state
+                .edit_preferences(|preferences| preferences.scope.shown = shown);
+            editor.send(Message::Refresh);
+            assert_eq!(editor.state.content_layout().scope.is_some(), shown);
+            assert_eq!(editor.state.preferences().scope.shown, shown);
+            assert_eq!(editor.state.geometry.snapshot(), geometry);
+        }
+        assert_eq!(editor.state.content_layout(), closed);
+    }
+    assert!(editor.host.resizes.borrow().is_empty());
 }
 
-/// The width that the user chooses belongs to the controls and to the project, and never goes beyond the limits.
+/// A window that a host makes smaller than the smallest size shows a part of the content.
 #[test]
-fn a_resized_window_sets_the_width_of_the_controls() {
-    let mut editor = Fixture::new(Parameters::new());
-    editor.resize(1000.0);
-    assert_eq!(editor.state.preferences().controls_width, 1000.0);
-    assert_eq!(editor.host.changes.get(), 1);
-    editor.resize(1000.0);
-    assert_eq!(editor.host.changes.get(), 1);
-    editor.automate(BAND_COUNT_PARAMETER, 0.0);
-    assert_eq!(editor.window()[0], 1000.0);
-    editor.resize(2000.0);
-    assert_eq!(editor.state.preferences().controls_width, 1600.0);
+fn a_window_below_the_limits_shows_a_part_of_the_content() {
+    let editor = Fixture::new(Parameters::new());
+    editor.host.window.set(Size::new(740.0, 512.0));
+    let smallest = editor.state.content_layout();
+    editor.host.window.set(Size::new(300.0, 200.0));
+    assert_eq!(editor.state.content_layout(), smallest);
 }
 
-/// An open scope adds its width beside the controls, and closing it brings back the exact earlier width.
+/// An open value entry is applied when the scope takes the place of its slider.
 #[test]
-fn the_scope_widens_the_window_and_gives_the_width_back() {
+fn a_hidden_value_entry_is_applied() {
     let mut editor = Fixture::new(Parameters::new());
-    editor.automate(BAND_COUNT_PARAMETER, 0.0);
-    editor.resize(873.4);
-    let show = |editor: &mut Fixture, shown| {
-        editor
-            .state
-            .edit_preferences(|preferences| preferences.scope.shown = shown);
-        editor.send(Message::Refresh);
-    };
-    show(&mut editor, true);
-    assert_eq!(editor.window(), [873.4 + 366.0, 456.0]);
-    assert_eq!(editor.state.geometry.limits().minimum.width, 1106);
-    editor.automate(BAND_COUNT_PARAMETER, 2.0);
-    assert_eq!(editor.window(), [873.4 + 422.0, 512.0]);
-    editor.resize(900.25 + 422.0);
-    show(&mut editor, false);
-    assert_eq!(editor.window(), [900.25, 512.0]);
-}
-
-/// A host that keeps the width keeps the scope as it is.
-#[test]
-fn a_declined_width_leaves_the_scope_closed() {
-    let mut editor = Fixture::new(Parameters::new());
-    editor.host.declines.set(true);
-    let limits = editor.state.geometry.limits();
+    editor.resize(740.0, 512.0);
+    editor.send(Message::Control(ControlMessage::NumericFocus(MID_PARAMETER)));
+    editor.send(Message::Control(ControlMessage::NumericDraft(
+        MID_PARAMETER,
+        "-6".into(),
+    )));
+    assert!(!editor.state.sound.sound_shortcuts_enabled());
     editor
         .state
         .edit_preferences(|preferences| preferences.scope.shown = true);
     editor.send(Message::Refresh);
-    assert!(!editor.state.preferences().scope.shown);
-    assert_eq!(editor.state.geometry.limits(), limits);
-    assert_eq!(editor.state.preferences().controls_width, 800.0);
+    assert!(editor.state.content_layout().controls.is_none());
+    assert!((editor.state.sound.plain(MID_PARAMETER) + 6.0).abs() < 1.0e-6);
+    assert!(editor.state.sound.sound_shortcuts_enabled());
 }
 
-/// A restored project brings its own width, which the present window is not mistaken for.
+/// A project that is restored while the editor is open brings its window size, which the host is asked for once.
 #[test]
 fn a_restored_project_sets_the_size_of_the_window() {
     let mut editor = Fixture::new(Parameters::new());
-    editor.resize(1200.0);
-    editor.restore(|preferences| {
-        preferences.controls_width = 900.0;
-        preferences.scope.shown = true;
-        preferences.meter_range = MeterRange::default().with_top(0);
-    });
-    let layout = WindowLayout::of(&editor.state.parameters);
-    let size = layout.size(900.0);
-    assert_eq!(editor.window(), [size.width, size.height]);
-    assert_eq!(editor.state.preferences().controls_width, 900.0);
+    editor.resize(1200.0, 700.0);
+    let saved = LogicalSize {
+        width: 900.25,
+        height: 600.0,
+    };
+    editor.state.geometry.publish(saved);
+    editor.restore(|preferences| preferences.meter_range = MeterRange::default().with_top(0));
+    assert_eq!(*editor.host.resizes.borrow(), [saved]);
+    assert_eq!(editor.host.window.get(), Size::new(900.25, 600.0));
     assert_eq!(editor.state.meters.range().top(), 0);
-}
-
-/// A new editor of a restored instance opens at the size of its layout.
-#[test]
-fn a_new_editor_opens_at_the_size_of_its_project() {
-    let parameters = Parameters::new();
-    let mut preferences = parameters.editor.snapshot();
-    preferences.controls_width = 1000.0;
-    preferences.scope.shown = true;
-    assert!(parameters.editor.publish(preferences));
-    let layout = WindowLayout::of(&parameters);
-    let editor = Fixture::new(parameters);
-    let size = layout.size(1000.0);
-    assert_eq!(editor.window(), [size.width, size.height]);
-    assert!(editor.host.resizes.borrow().is_empty());
+    // A project with the size of the window asks for nothing.
+    editor.restore(|_| {});
+    assert_eq!(editor.host.resizes.borrow().len(), 1);
+    // A host that declines keeps its window, whose content still fits it.
+    editor.host.declines.set(true);
+    editor.state.geometry.publish(LogicalSize { height: 900.0, ..saved });
+    editor.restore(|_| {});
+    editor.send(Message::Refresh);
+    assert_eq!(editor.host.resizes.borrow().len(), 2);
+    assert_eq!(editor.state.content_layout().meters.card.height, 72.0 + 12.0);
 }
 
 /// Settings take the keys of the sound, and Escape closes them.
