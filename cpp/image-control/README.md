@@ -208,7 +208,7 @@ as a curve in decibels below its peak over a 36 dB range.
 The profile starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
 
 The analyzer and rendering run separately from audio processing.
-The display needs OpenGL 3.3.
+The display needs Metal on macOS and OpenGL 3.3 on Windows.
 Audio processing and controls remain available without it.
 See [SpatialAnalyzer.h](../plugin-shared/analysis/SpatialAnalyzer.h)
 and [AnalyzerTests.cpp](tests/AnalyzerTests.cpp) for the analysis contract,
@@ -255,6 +255,7 @@ It takes its width from the spectrogram and band strips, widening only a window 
 
 Requires the JUCE submodule in `cpp/JUCE` of the repository, CMake 4.2 or newer, and a C++23 compiler.
 macOS builds require the Xcode toolchain and use Ninja when available.
+Xcode 26 and newer install the Metal compiler separately: `xcodebuild -downloadComponent MetalToolchain`.
 The minimum deployment target is macOS 15.
 Windows builds use Ninja by default, with Visual Studio available through `--generator visual-studio`.
 Initialize JUCE from the repository root with `git submodule update --init cpp/JUCE`.

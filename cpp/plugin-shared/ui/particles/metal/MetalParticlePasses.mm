@@ -196,7 +196,6 @@ void encodeFilter(
 /// Compiles the passes, which isReady reports on.
 MetalParticlePasses::MetalParticlePasses(id<MTLDevice> metalDevice, const ParticleRendererStyle& style) :
     device(metalDevice),
-    freeInstanceBuffers(dispatch_semaphore_create(0)),
     pipelines(makePipelines(metalDevice)),
     rendererStyle(style),
     ready(
@@ -204,13 +203,7 @@ MetalParticlePasses::MetalParticlePasses(id<MTLDevice> metalDevice, const Partic
         && pipelines.copy != nil && pipelines.downsample != nil && pipelines.fade != nil && pipelines.particle != nil
         && pipelines.upsample != nil
     )
-{
-    // A semaphore must not hold less than its initial count when it is released,
-    // so it starts from zero to allow releasing it while frames are still running.
-    for (std::size_t index = 0; index < instanceBuffers.size(); ++index) {
-        dispatch_semaphore_signal(freeInstanceBuffers);
-    }
-}
+{}
 
 /// Returns whether the device compiled every pass.
 bool MetalParticlePasses::isReady() const noexcept
@@ -268,6 +261,7 @@ bool MetalParticlePasses::resize(const int width, const int height)
 }
 
 /// Encodes one frame into a texture of the size that resize last accepted, in METAL_PARTICLE_OUTPUT_FORMAT.
+/// Without a texture it only brings the accumulated picture up to date, for a window that shows nothing.
 /// The scale is the number of physical pixels per logical pixel of the surface.
 /// Waits while the GPU still reads the particles of too many earlier frames, so the caller must commit every buffer.
 void MetalParticlePasses::encode(
@@ -277,11 +271,15 @@ void MetalParticlePasses::encode(
     id<MTLTexture> output
 )
 {
-    jassert(ready && output.width == targets.accumulation.width && output.height == targets.accumulation.height);
+    jassert(ready && targets.accumulation != nil);
     const bool solid = work.frame.mode == ParticleRenderMode::solid;
     const bool drawsParticles = solid || work.frame.mode == ParticleRenderMode::particles;
     const float scale = surfaceScale * work.frame.sizeScale;
     encodeAccumulation(commands, work, drawsParticles, scale);
+    if (output == nil) {
+        return;
+    }
+    jassert(output.width == targets.accumulation.width && output.height == targets.accumulation.height);
     if (drawsParticles) {
         encodeGlow(commands, solid);
     }
@@ -289,18 +287,16 @@ void MetalParticlePasses::encode(
 }
 
 /// Copies the particles of a frame into memory that the GPU reads, or returns nil when there are none.
-/// The memory is free again when the command buffer has finished.
+/// It reuses the memory of an earlier frame, and waits for that frame when the GPU has not finished it.
 id<MTLBuffer> MetalParticlePasses::uploadParticles(id<MTLCommandBuffer> commands, const ParticleWork& work)
 {
     if (work.particles.empty()) {
         return nil;
     }
-    dispatch_semaphore_t semaphore = freeInstanceBuffers;
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-    [commands addCompletedHandler:^(id<MTLCommandBuffer>) {
-        dispatch_semaphore_signal(semaphore);
-    }];
     auto& buffer = instanceBuffers.at(nextInstanceBuffer);
+    auto& reader = instanceBufferReaders.at(nextInstanceBuffer);
+    [reader waitUntilCompleted];
+    reader = nil;
     nextInstanceBuffer = (nextInstanceBuffer + 1) % instanceBuffers.size();
     const std::size_t bytes = work.particles.size() * sizeof(Particle);
     if (buffer == nil || buffer.length < bytes) {
@@ -312,6 +308,7 @@ id<MTLBuffer> MetalParticlePasses::uploadParticles(id<MTLCommandBuffer> commands
         }
     }
     std::memcpy(buffer.contents, work.particles.data(), bytes);
+    reader = commands;
     return buffer;
 }
 

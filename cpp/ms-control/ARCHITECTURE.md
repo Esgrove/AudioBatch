@@ -121,6 +121,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `ui/particles/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
   `ParticleRenderer` is what the editors use, and `ParticleQueue` hands the particles to the render thread.
   Each plugin gives the renderer its own Solid layer levels.
+- `ui/particles/metal/`: the Metal backend of the renderer, which draws into a layer behind the window on macOS.
 - `ui/gl/`: the OpenGL backend of the renderer with its render targets and GLSL shaders.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
 - `ParticleBackend.cmake` selects the backend with its sources, libraries, and tests.
@@ -380,7 +381,7 @@ The menu disables the others, and `ScopeSettingsSection` in Settings dims them a
 All of them are editor settings, so none enters undo, A/B, or presets.
 
 A mono output dims the card and shows an empty plot.
-Without OpenGL 3.3 the plot says that the display is unavailable,
+Without a usable graphics device the plot says that the display is unavailable,
 while the history, the histogram, and every control keep working.
 
 ## Saved state and editing

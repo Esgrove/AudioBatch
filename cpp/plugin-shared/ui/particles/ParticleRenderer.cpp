@@ -38,6 +38,13 @@ bool ParticleRenderer::isAttached() const noexcept
     return presenter != nullptr;
 }
 
+/// Returns whether the picture shows wherever the components in front of it are transparent.
+/// The plot then opens its area with openParticlePlot, and otherwise paints its own background.
+bool ParticleRenderer::isPictureShown() const
+{
+    return presenter != nullptr && !isUnavailable() && presenter->showsPicture();
+}
+
 /// Returns whether the graphics API or the textures of the plot could not be used.
 bool ParticleRenderer::isUnavailable() const noexcept
 {
@@ -79,5 +86,16 @@ void ParticleRenderer::submitFrame(const ParticleFrame& frame)
     if (presenter != nullptr) {
         presenter->place(frame);
     }
+}
+
+/// Makes the area of a plot transparent, whatever the components behind it painted there,
+/// so the picture of the renderer shows through.
+/// A component between the plot and the window that paints with an alpha below 1
+/// or through a buffered image would blend the opening away, so none of them may do that.
+void openParticlePlot(juce::Graphics& graphics, const juce::Rectangle<int> plot)
+{
+    const juce::Graphics::ScopedSaveState saved(graphics);
+    graphics.setColour(juce::Colours::transparentBlack);
+    graphics.getInternalContext().fillRect(plot, true);
 }
 }  // namespace esgrove::plugin_shared

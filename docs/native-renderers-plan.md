@@ -322,7 +322,7 @@ Left to CI and the Mac: the macOS builds and tests of the shared code, pluginval
 ## macOS tasks
 
 Start from the AudioBatch branch `native-renderers` after W3, and the JUCE branch of the same name.
-On macOS the branch still builds the OpenGL backend until M4.
+On macOS the branch builds the OpenGL backend until M3, which selects Metal.
 Work on JUCE in its own checkout, not in the submodule.
 
 ### M1: Put a layer behind JUCE's Metal layer

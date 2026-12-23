@@ -440,14 +440,9 @@ bool MSControlEditor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-/// Fills the background in the window colour of the active theme,
-/// leaving the plot of the scope unpainted so an editor-wide OpenGL picture shows through.
+/// Fills the background in the window colour of the active theme. The scope makes its plot transparent over it.
 void MSControlEditor::paint(juce::Graphics& graphics)
 {
-    if (scopeView.isVisible()) {
-        const auto& plot = scopeView.getPlot();
-        graphics.excludeClipRegion(getLocalArea(&plot, plot.getLocalBounds()));
-    }
     graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 

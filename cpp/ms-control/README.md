@@ -140,7 +140,7 @@ It is off by default. The handle at the right edge of the editor, or Show stereo
 opens and closes it inside the window, which keeps its size.
 It stands beside the controls in a wide window and below them in a high one.
 In a window too small for both it takes the place of the controls, and the header and the meters stay.
-While it is closed it copies no audio, analyzes nothing, and uses no OpenGL, so it costs nothing.
+While it is closed it copies no audio, analyzes nothing, and draws nothing on the GPU, so it costs nothing.
 
 | Display | What it shows |
 | --- | --- |
@@ -157,7 +157,8 @@ Settings and the scope's context menu offer its rendering, colours, trace, persi
 pause, and frame rate, and dim or disable the options that the shown displays do not use.
 Persistence is a slider from 0.05 to 3 seconds in Settings, and a few of its values in the context menu.
 Level colours run from dark blue for quiet samples through cyan, green, and yellow to amber, with red near full scale.
-The scope needs a stereo output, and OpenGL 3.3 for every display but the history and the histogram.
+The scope needs a stereo output,
+and Metal on macOS or OpenGL 3.3 on Windows for every display but the history and the histogram.
 
 ## Build and install
 

@@ -37,7 +37,7 @@ struct ScopeLabel final {
 
 /// Paints the guide lines and labels of the shown displays, the position histogram, the Mid/Side history,
 /// and the status text.
-/// The particle renderer draws below it, so the plot leaves its background unpainted while the renderer draws it.
+/// The particle renderer draws behind it, so the plot is transparent while the renderer shows its picture.
 /// On Windows the OpenGL context is attached to this component,
 /// so its native window covers the plot and nothing else of the card.
 /// In the grid a press selects a quadrant, which the title row and the keys of the scope then act on.
@@ -58,6 +58,7 @@ public:
     void setFramesPerSecond(std::optional<double> rate);
     void setReadings(ScopeReadings newReadings, bool moving);
     void setMeterRange(plugin_shared::MeterRange range);
+    void setPictureShown(bool shown);
     void setRendererUnavailable(bool unavailable);
     void setSettings(const ScopeViewSettings& newSettings);
 
@@ -91,7 +92,9 @@ private:
     std::size_t selectedQuadrant {0};
     /// Rounded frame rate, or empty while it is not shown.
     std::optional<int> framesPerSecond;
-    /// Whether OpenGL cannot draw the particles.
+    /// Whether the picture of the renderer is behind the window, so the plot is transparent.
+    bool pictureShown {false};
+    /// Whether the renderer cannot draw the particles.
     bool rendererUnavailable {false};
 };
 }  // namespace esgrove::ms_control

@@ -89,6 +89,10 @@ target_compile_definitions(
         JUCE_WEB_BROWSER=0
         JUCE_WIN_PER_MONITOR_DPI_AWARE=1
 )
+# The editor presents through the same renderer as ImageControl's, which can show the particles behind it.
+if(APPLE)
+    target_compile_definitions(MSControl PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
+endif()
 if(IMAGE_CONTROL_HARDENING)
     if(APPLE)
         target_compile_definitions(
@@ -112,10 +116,11 @@ target_link_libraries(
 )
 
 set(MS_CONTROL_COMPILED_SOURCES ${MS_CONTROL_SOURCES})
-list(FILTER MS_CONTROL_COMPILED_SOURCES INCLUDE REGEX "\\.cpp$")
+list(FILTER MS_CONTROL_COMPILED_SOURCES INCLUDE REGEX "\\.(cpp|mm)$")
 set_source_files_properties(
     ${MS_CONTROL_COMPILED_SOURCES} TARGET_DIRECTORY MSControl PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
 )
+plugin_particle_reference_counting(MSControl ${MS_CONTROL_COMPILED_SOURCES})
 
 # Sign both bundles with Hardened Runtime after resource and moduleinfo generation, as for ImageControl.
 if(APPLE)

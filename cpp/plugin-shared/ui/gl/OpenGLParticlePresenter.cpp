@@ -49,6 +49,12 @@ public:
     OpenGLParticlePresenter& operator=(const OpenGLParticlePresenter&) = delete;
     OpenGLParticlePresenter& operator=(OpenGLParticlePresenter&&) = delete;
 
+    /// Returns whether the context draws its picture under the components of the surface.
+    [[nodiscard]] bool showsPicture() const override
+    {
+        return context.isAttached();
+    }
+
     /// Does nothing, because the context follows its component, and the renderer takes the plot from the queue.
     void place(const ParticleFrame& /*frame*/) override {}
 

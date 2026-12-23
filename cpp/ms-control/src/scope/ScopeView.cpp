@@ -176,7 +176,7 @@ bool ScopeView::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-/// Fills the card around the plot, which stays unpainted so an editor-wide OpenGL picture shows through.
+/// Fills the card around the plot, which paints its own area or makes it transparent.
 void ScopeView::paint(juce::Graphics& graphics)
 {
     juce::Path card;

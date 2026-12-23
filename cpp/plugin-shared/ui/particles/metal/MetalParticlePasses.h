@@ -5,7 +5,6 @@
 
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
-#include <dispatch/dispatch.h>
 #import <Metal/Metal.h>
 
 #include <array>
@@ -19,7 +18,12 @@
 namespace esgrove::plugin_shared
 {
 /// Frames whose particles the GPU may still read while the next one is encoded.
+/// The benchmark encodes a whole batch without waiting for the GPU.
+#ifdef IMAGE_CONTROL_RENDER_BENCHMARK
+constexpr std::size_t METAL_PARTICLE_FRAMES_IN_FLIGHT {32};
+#else
 constexpr std::size_t METAL_PARTICLE_FRAMES_IN_FLIGHT {3};
+#endif
 /// Pixel format of the pictures that the passes draw into, which holds encoded sRGB values.
 constexpr MTLPixelFormat METAL_PARTICLE_OUTPUT_FORMAT {MTLPixelFormatBGRA8Unorm};
 
@@ -88,8 +92,6 @@ private:
     id<MTLDevice> device;
     /// The accumulated picture of the previous plot size, until the next frame scales it into the current one.
     id<MTLTexture> previousAccumulation;
-    /// Counts the instance buffers that no unfinished frame reads.
-    dispatch_semaphore_t freeInstanceBuffers;
     /// The compiled passes. Empty when one of them failed.
     MetalParticlePipelines pipelines;
     /// The look the owning plugin chose.
@@ -99,6 +101,8 @@ private:
 
     /// Memory of the particles of each frame in flight.
     std::array<id<MTLBuffer>, METAL_PARTICLE_FRAMES_IN_FLIGHT> instanceBuffers {};
+    /// The last frame that reads each of the instance buffers.
+    std::array<id<MTLCommandBuffer>, METAL_PARTICLE_FRAMES_IN_FLIGHT> instanceBufferReaders {};
     /// Physical plot size whose targets could not be created, so it is not tried again on every frame.
     std::optional<juce::Point<int>> failedSize;
     /// Instance buffer of the next frame with particles.

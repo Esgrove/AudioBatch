@@ -85,6 +85,7 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
         .running = running,
     });
     plot.setFramesPerSecond(scopeSettings.framesPerSecondShown ? scopeEngine->getFramesPerSecond() : std::nullopt);
+    plot.setPictureShown(scopeEngine->getRenderer().isPictureShown());
     plot.setRendererUnavailable(scopeEngine->getRenderer().isUnavailable());
     ScopeReadings readings;
     if (msControlProcessor.getMainBusNumOutputChannels() != 1) {
@@ -124,6 +125,7 @@ void MSControlEditor::applyScopeSettings()
         if (!scopeSettings.shown) {
             // The plot borrows the readings of the engine.
             scopeView.getPlot().setReadings({}, false);
+            scopeView.getPlot().setPictureShown(false);
             scopeEngine.reset();
         }
         scopeView.setVisible(scopeSettings.shown);

@@ -359,13 +359,9 @@ void ImageControlEditor::lookAndFeelChanged()
     configureHeaderIcons();
 }
 
-/// Fills the background, leaving the plot of the spectrogram unpainted so an editor-wide OpenGL picture shows through.
+/// Fills the background. The spectrogram makes its plot transparent over it.
 void ImageControlEditor::paint(juce::Graphics& graphics)
 {
-    if (spectrogram.isVisible()) {
-        const auto plot = getLocalArea(&spectrogram, spectrogram.getPlotBounds());
-        graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
-    }
     graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
 }
 
@@ -521,6 +517,7 @@ void ImageControlEditor::applyViewSettings()
     } else {
         spectrogram.setFrameStatistics(std::nullopt, std::nullopt);
     }
+    spectrogram.setPictureShown(spectrogramRenderer.isPictureShown());
     spectrogram.setRenderingUnavailable(spectrogramRenderer.isUnavailable());
 
     const bool bypassed = bypassButton.getToggleState();

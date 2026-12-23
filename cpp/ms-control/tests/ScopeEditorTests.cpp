@@ -44,7 +44,7 @@
 
 namespace esgrove::plugin_shared::test
 {
-/// Reports the renderer of a test as unavailable, as a context without OpenGL 3.3 does.
+/// Reports the renderer of a test as unavailable, as a machine without a usable graphics device does.
 struct ParticleRendererTestAccess {
     /// Sets the state that the render thread otherwise publishes.
     static void setUnavailable(ParticleRenderer& renderer, const bool unavailable)
@@ -213,14 +213,14 @@ std::size_t historyBuckets(const ScopeAnalysis& analysis)
     return history.has_value() ? history->get().getSeries().size() : 0;
 }
 
-/// Returns whether the editor has a scope engine with an attached OpenGL context.
-bool isContextAttached(const MSControlEditor& editor)
+/// Returns whether the editor has a scope engine whose renderer is attached to its window.
+bool isRendererAttached(const MSControlEditor& editor)
 {
     const auto engine = editor.getScopeEngine();
     return engine.has_value() && engine->get().isAttached();
 }
 
-/// Reports OpenGL as unavailable to the open scope of an editor, as a context without OpenGL 3.3 does.
+/// Reports the renderer of the open scope of an editor as unavailable, as a machine without a usable GPU does.
 void makeRendererUnavailable(const MSControlEditor& editor)
 {
     if (const auto engine = editor.getScopeEngine()) {
@@ -891,8 +891,9 @@ TEST(ScopeEditor, HiddenAncestorStopsTheTap)
     EXPECT_TRUE(processor.isScopeTapEnabled());
 }
 
-/// The context exists only while the scope is open, over repeated openings and with an editor closed over it.
-TEST(ScopeEditor, ContextExistsOnlyWhileTheScopeIsOpen)
+/// The renderer is attached and shows its picture only while the scope is open,
+/// over repeated openings and with an editor closed over it.
+TEST(ScopeEditor, PictureShowsOnlyWhileTheScopeIsOpen)
 {
     MSControlProcessor processor;
     processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
@@ -902,9 +903,11 @@ TEST(ScopeEditor, ContextExistsOnlyWhileTheScopeIsOpen)
         editor.setVisible(true);
         for (int opening = 0; opening < 3; ++opening) {
             setScopeShown(processor, true);
-            EXPECT_TRUE(isContextAttached(editor));
+            EXPECT_TRUE(isRendererAttached(editor));
             processSine(processor, 4);
             editor.updateScope(FRAME_SECONDS);
+            EXPECT_TRUE(editor.getScopeEngine()->get().getRenderer().isPictureShown());
+            EXPECT_FALSE(editor.getScopeEngine()->get().getRenderer().isUnavailable());
             setScopeShown(processor, false);
             EXPECT_FALSE(editor.getScopeEngine().has_value());
             editor.updateScope(FRAME_SECONDS);

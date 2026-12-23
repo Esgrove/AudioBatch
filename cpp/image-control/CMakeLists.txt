@@ -384,9 +384,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             JUCE_WIN_PER_MONITOR_DPI_AWARE=1
     )
 
-    # The spectrogram draws its particles with OpenGL through a context attached to the editor,
-    # which also paints the editor's components over the GL picture.
-    # On macOS, the editor also presents through JUCE's Metal layer renderer while no GL context is attached,
+    # On macOS the editor presents through JUCE's Metal layer renderer, which can show the particles behind it,
     # with Core Graphics painting each changed region into a Metal texture instead of one merged region.
     if(APPLE)
         target_compile_definitions(${plugin_target} PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
@@ -443,11 +441,12 @@ else()
     )
 endif()
 set(IMAGE_CONTROL_COMPILED_SOURCES ${IMAGE_CONTROL_SOURCES})
-list(FILTER IMAGE_CONTROL_COMPILED_SOURCES INCLUDE REGEX "\\.cpp$")
+list(FILTER IMAGE_CONTROL_COMPILED_SOURCES INCLUDE REGEX "\\.(cpp|mm)$")
 set_source_files_properties(
     ${IMAGE_CONTROL_COMPILED_SOURCES} TARGET_DIRECTORY ImageControl
     PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
 )
+plugin_particle_reference_counting(ImageControl ${IMAGE_CONTROL_COMPILED_SOURCES})
 
 # Both editors embed the same Roboto fonts as AudioBatch, from the shared assets.
 juce_add_binary_data(
@@ -817,7 +816,6 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE
             ImageControl
             ${PLUGIN_PARTICLE_LIBRARIES}
-            ${PLUGIN_PARTICLE_TEST_LIBRARIES}
             GTest::gtest
             rapidcheck
             fmt::fmt
@@ -835,14 +833,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ${IMAGE_CONTROL_TEST_SOURCES} TARGET_DIRECTORY ImageControlTests
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
-    if(PLUGIN_PARTICLE_ARC_SOURCES)
-        # JUCE's modules manage their Objective-C references by hand, so only these sources use automatic counting.
-        set_property(
-            SOURCE ${PLUGIN_PARTICLE_ARC_SOURCES} TARGET_DIRECTORY ImageControlTests
-            APPEND
-            PROPERTY COMPILE_OPTIONS -fobjc-arc
-        )
-    endif()
+    plugin_particle_reference_counting(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})
     include(GoogleTest)
     gtest_discover_tests(
         ImageControlTests
@@ -873,8 +864,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
 
-    # Isolated renderer benchmark compiles the production passes with optional Release GPU queries.
-    # Its native helper owns a real context, while explicit offscreen batches exclude swap and presentation pacing.
+    # Isolated renderer benchmark compiles the production passes of the selected backend with Release GPU timing.
+    # Its explicit offscreen batches exclude swap and presentation pacing.
     juce_add_console_app(ImageControlRenderBenchmark PRODUCT_NAME "ImageControlRenderBenchmark")
     target_sources(
         ImageControlRenderBenchmark
@@ -882,6 +873,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
             "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
             "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
             ${PLUGIN_PARTICLE_SOURCES}
+            ${PLUGIN_PARTICLE_BENCHMARK_SOURCES}
             "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
             "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     )
@@ -916,11 +908,15 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
         ${PLUGIN_PARTICLE_SOURCES}
+        ${PLUGIN_PARTICLE_BENCHMARK_SOURCES}
         "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
         "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
         TARGET_DIRECTORY
         ImageControlRenderBenchmark
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
+    )
+    plugin_particle_reference_counting(
+        ImageControlRenderBenchmark ${PLUGIN_PARTICLE_SOURCES} ${PLUGIN_PARTICLE_BENCHMARK_SOURCES}
     )
 
     # Record the selected configuration and effective native policy, not the requested cache option alone.

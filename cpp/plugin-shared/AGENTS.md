@@ -7,7 +7,7 @@ It builds as a VST3 on macOS and Windows, and as an Audio Unit on macOS, with an
 MS Control is its Mid/Side companion for single tracks, zero-latency by default,
 as a VST3 and, on macOS, an Audio Unit.
 `plugin-shared/` holds the controls, meters, spatial analysis, state, presets, and history that both plugins link,
-and the OpenGL particle renderer of ImageControl's spectrogram and MS Control's stereo scope.
+and the particle renderer of ImageControl's spectrogram and MS Control's stereo scope.
 This file governs these three directories.
 Paths below are relative to `cpp/`, except the build directories in `build/`, which is at the repository root.
 The Rust versions of the plugins follow [`crates/plugin-framework/AGENTS.md`](../../crates/plugin-framework/AGENTS.md).
@@ -38,7 +38,7 @@ Read the architecture section of the area you change before changing DSP, state,
 
 - `image-control/src/ImageControlProcessor.*` owns the host-facing lifecycle, the parameter state, the analyzer tap,
   correlation monitoring, and state synchronization.
-- `image-control/src/ImageControlEditor.*` composes the controls, the analysis worker, and the OpenGL rendering.
+- `image-control/src/ImageControlEditor.*` composes the controls, the analysis worker, and the particle rendering.
 - `image-control/src/Parameters.*` defines the stable parameter ids, version hints, ranges, defaults, display conversions,
   the crossover ordering rule, and the editor-setting property names.
   It also holds the helpers that several areas share,
@@ -70,7 +70,7 @@ Read the architecture section of the area you change before changing DSP, state,
 - `image-control/benchmarks/` holds `Benchmark.cpp` for the `ImageControlBenchmark` command,
   `CallbackBenchmarks.cpp` for processor workloads, `ComponentBenchmarks.cpp` for isolated CPU probes,
   and their shared `BenchmarkSupport.h`.
-  `RenderBenchmark.cpp` measures the OpenGL renderer for `ImageControlRenderBenchmark`,
+  `RenderBenchmark.cpp` measures the selected particle backend for `ImageControlRenderBenchmark`,
   and `render_benchmark.py` pairs its runs with the Rust renderer benchmark.
   It also holds `PresetWriter.cpp` for `ImageControlPresetWriter`,
   and `compare_formats.py`, which compares the VST3 and the Audio Unit through the AudioBatch CLI.
@@ -98,6 +98,7 @@ Read the architecture section of the area you change before changing DSP, state,
   the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
   `plugin-shared/ui/particles/` holds the particle renderer, its look, and its queue, which know no graphics API,
+  `plugin-shared/ui/particles/metal/` its Metal backend for macOS,
   and `plugin-shared/ui/gl/` its OpenGL backend with the render targets and shaders,
   and the particle type and colours, which need no OpenGL.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
@@ -263,10 +264,12 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   `SpatialAnalyzer` independent of the editor and the renderer,
   and drawing code of a graphics API in the backends of `ParticleRenderer` only.
 - Keep GLSL programs in `plugin-shared/ui/gl/shaders/` as `.vert` and `.frag` files,
-  embedded by `PluginShaders` at build time.
+  embedded by `PluginShaders` at build time,
+  and the Metal program in `plugin-shared/ui/particles/metal/particles.metal`,
+  compiled and embedded by `PluginMetalShaders`.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
-  Follow the root shader-source rules and include GLSL in the plugin's clang-format checks.
+  Follow the root shader-source rules and include GLSL and Metal in the plugin's clang-format checks.
 - Keep shared helpers in `Parameters.*` or the file of their topic rather than duplicating them in components.
 - Preserve DSP operation order, precision, and rounding when optimizing.
   Do not substitute approximate constants, reciprocals, or fast math without verification.
@@ -282,9 +285,14 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Do not declare the result of `std::ranges::find` with `auto*`, even when macOS clang-tidy suggests it.
   Prefer `std::ranges::contains` when only membership matters.
 - Review lint autofixes for assumptions about iterator representation, pointer constness, and platform APIs.
-- ImageControl's editor and MS Control's open stereo scope need OpenGL 3.3. macOS uses half-float accumulation textures
-  and Windows full-float textures.
+- ImageControl's editor and MS Control's open stereo scope need Metal on macOS and OpenGL 3.3 on Windows.
+  macOS uses half-float accumulation textures and Windows full-float textures.
   Audio processing and controls must keep working when the renderer is unavailable.
+- On macOS the particles are in a Metal layer behind everything that JUCE draws in the window.
+  The plot makes its own area transparent with `openParticlePlot` while `ParticleRenderer::isPictureShown` holds,
+  and paints its background otherwise.
+  Never give a component around the plot an alpha below 1, a component effect, or `setBufferedToImage`,
+  because each of them blends the opening away.
 - On Windows the OpenGL context covers only the spectrogram view or the plot of the scope,
   so the other components get sharp Direct2D text.
   Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
@@ -395,6 +403,8 @@ and [`../.agents/rules/comments.md`](../../.agents/rules/comments.md), which cov
 The build needs CMake 4.2 or newer, a C++23 compiler, and the JUCE submodule,
 initialized from the repository root with `git submodule update --init cpp/JUCE`.
 macOS builds use the Xcode toolchain and Ninja when available, with macOS 15 as the minimum deployment target.
+They compile the Metal shaders with the Metal Toolchain,
+which Xcode 26 and newer install separately with `xcodebuild -downloadComponent MetalToolchain`.
 Windows builds use Ninja by default, or Visual Studio with `--generator visual-studio`.
 Both projects take ccache from `cmake/CompilerCache.cmake` when it is installed, except with Visual Studio.
 
@@ -509,7 +519,7 @@ It requires both installed formats, so it is not a routine check.
   Both take comma-separated lists and write every combination, by default `medium` at `100`.
   Add a scene to the plugin's `tests/TestMain.cpp` when a new layout needs a picture.
   The pictures are a tool, not a test, so write them outside the repository and never compare them in a test.
-  The OpenGL spectrogram and the particles of the stereo scope are not captured, so their areas stay empty.
+  The particles of the spectrogram and of the stereo scope are not captured, so their areas stay empty.
 - Add tests for new DSP behaviour, parameters, state formats, and host lifecycle contracts.
   A new parameter needs tests of its host index, its default for older states,
   and its automation in real-time and offline processing.

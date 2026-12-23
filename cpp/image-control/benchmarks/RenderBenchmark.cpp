@@ -1,9 +1,8 @@
-/// Runs the production OpenGLParticleRenderer offscreen with captured, versioned particle workloads.
-/// A small native helper window owns JUCE's real context, while explicit GL-thread batches draw without presentation.
+/// Runs the production particle passes of the selected backend offscreen with captured, versioned particle workloads.
+/// Explicit batches on the thread that owns the device draw without presentation.
 /// Reports raw CPU submission and asynchronous GPU elapsed samples separately from completed-frame throughput.
 
 #include "Parameters.h"
-#include "plugin-shared/ui/gl/OpenGLParticleRenderer.h"
 #include "plugin-shared/ui/gl/Particle.h"
 #include "plugin-shared/ui/particles/ParticleBenchmark.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
@@ -17,11 +16,9 @@
 
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <juce_opengl/juce_opengl.h>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <charconv>
 #include <chrono>
@@ -41,11 +38,11 @@
 namespace esgrove::image_control::benchmark
 {
 using plugin_shared::MAX_PENDING_PARTICLES;
-using plugin_shared::OpenGLParticleRenderer;
 using plugin_shared::Particle;
 using plugin_shared::PARTICLE_BLOOM_LEVEL_COUNT;
 using plugin_shared::ParticleBenchmarkDevice;
 using plugin_shared::ParticleBenchmarkGpuSample;
+using plugin_shared::ParticleBenchmarkRenderer;
 using plugin_shared::ParticleQueue;
 using plugin_shared::ParticleRenderMode;
 using plugin_shared::ParticleStatus;
@@ -63,14 +60,10 @@ constexpr float MAX_SCALE {8.0F};
 constexpr float MAX_FRAME_STEP_SECONDS {0.1F};
 constexpr double NANOSECONDS_PER_MILLISECOND {1.0e6};
 constexpr double MILLISECONDS_PER_SECOND {1000.0};
-constexpr int POLL_INTERVAL_MILLISECONDS {20};
-constexpr auto CONTEXT_TIMEOUT {std::chrono::minutes(5)};
 constexpr std::uint64_t FNV_OFFSET {0xcbf29ce484222325ULL};
 constexpr std::uint64_t FNV_PRIME {0x100000001b3ULL};
 constexpr int MAX_FRAMES {1'000'000};
 constexpr int MAX_DIMENSION {16'384};
-/// Native helper geometry never controls the offscreen target geometry.
-constexpr int HELPER_SIZE {64};
 
 /// Parsed command-line geometry and measurement controls.
 struct Options {
@@ -108,7 +101,7 @@ struct Results {
 void printHelp()
 {
     fmt::print(
-        "ImageControlRenderBenchmark - production offscreen OpenGL throughput\n"
+        "ImageControlRenderBenchmark - production offscreen particle throughput\n"
         "Usage: ImageControlRenderBenchmark --input PATH --report PATH [OPTIONS]\n"
         "  -i, --input PATH       ICRB0001 little-endian particle workload\n"
         "  -W, --width W          Physical target width (default 1280)\n"
@@ -121,7 +114,7 @@ void printHelp()
         "  -G, --no-gpu-timing    Disable asynchronous GPU queries\n"
         "  -h, --help             Show help before any side effects\n"
         "Frames cycle through input in file order. Measurement continues after warmup,\n"
-        "retaining warmup accumulation. A visible 64x64 context helper is not the measured surface.\n"
+        "retaining warmup accumulation. The OpenGL backend opens a small helper window for its context.\n"
         "No audio processing, analyzer, overlays, readback, swap, or compositor time is measured.\n"
         "Measurements require Release with -DAUDIOBATCH_NATIVE_CPU=ON. CI builds support --help only.\n"
     );
@@ -306,7 +299,7 @@ Workload loadWorkload(const Options& options)
 /// Measures successful production submissions in bounded batches, with one completion fence per batch.
 /// All calls run on JUCE's current GL thread, without message-thread GUI access.
 Results runPhase(
-    OpenGLParticleRenderer& renderer,
+    ParticleBenchmarkRenderer& renderer,
     ParticleQueue& queue,
     const Options& options,
     const Workload& workload,
@@ -332,7 +325,7 @@ Results runPhase(
                 .fadeSeconds = static_cast<double>(workload.frameStepSeconds),
                 .persistenceSeconds = static_cast<double>(workload.persistenceSeconds),
             });
-            if (!renderer.drawBenchmarkFrame()) {
+            if (!renderer.drawFrame()) {
                 throw std::runtime_error("Production renderer did not encode a complete frame");
             }
             const auto cpuEnd = std::chrono::steady_clock::now();
@@ -340,11 +333,11 @@ Results runPhase(
                 std::chrono::duration<double, std::milli>(cpuEnd - cpuStart).count()
             );
         }
-        if (!renderer.finishBenchmarkBatch()) {
-            throw std::runtime_error("GPU completion fence failed, timed out, or OpenGL reported an error");
+        if (!renderer.finishBatch()) {
+            throw std::runtime_error("The GPU failed, timed out, or reported an error");
         }
         results.completedFrames = frame;
-        auto samples = renderer.takeBenchmarkGpuSamples();
+        auto samples = renderer.takeGpuSamples();
         results.gpuFrames.insert(results.gpuFrames.end(), samples.begin(), samples.end());
     }
     results.completedMilliseconds
@@ -352,123 +345,43 @@ Results runPhase(
     return results;
 }
 
-/// Owns the native peer, real OpenGL context, and renderer in their required destruction order.
-/// A timer only boots the context and observes completion. It never paces the measured offscreen frames.
-class BenchmarkHost final : private juce::Timer
+/// Performs allocation, warmup, and measurement on the thread that owns the device.
+/// Rethrows an error of that thread on the message thread instead of reporting fake samples.
+Results measure(const Options& options, const Workload& workload)
 {
-public:
-    /// Creates the small visible context helper on the message thread, without production editor or audio work.
-    BenchmarkHost(const Options& optionsToUse, const Workload& workloadToUse) :
-        renderer(context, queue, status, {}),
-        options(optionsToUse),
-        workload(workloadToUse)
-    {
-        component.setName("ImageControl renderer benchmark context");
-        component.setSize(HELPER_SIZE, HELPER_SIZE);
-        component.addToDesktop(juce::ComponentPeer::windowIsTemporary);
-        component.setVisible(true);
-        context.setPreferredVersion({4, 1});
-        context.setPreferredProfile(juce::OpenGLProfile::core);
-        context.setRenderer(&renderer);
-        context.setComponentPaintingEnabled(false);
-        context.setContinuousRepainting(false);
-        context.attachTo(component);
-        startTimer(POLL_INTERVAL_MILLISECONDS);
-    }
-
-    /// Joins all queued GL work and releases renderer resources before removing the native component peer.
-    ~BenchmarkHost() override
-    {
-        stopTimer();
-        context.detach();
-        component.removeFromDesktop();
-    }
-
-    BenchmarkHost(const BenchmarkHost&) = delete;
-    BenchmarkHost(BenchmarkHost&&) = delete;
-    BenchmarkHost& operator=(const BenchmarkHost&) = delete;
-    BenchmarkHost& operator=(BenchmarkHost&&) = delete;
-
-    /// Returns only fully completed results after the GL thread publishes them with release semantics.
-    Results result()
-    {
-        if (!finished.load(std::memory_order_acquire)) {
-            throw std::runtime_error("Context initialization timed out before benchmark execution");
-        }
-        if (failure != nullptr) {
-            std::rethrow_exception(failure);
-        }
-        return std::move(results);
-    }
-
-private:
-    /// Queues one explicit batch job after native attachment and keeps dispatching native lifecycle events.
-    void timerCallback() override
-    {
-        if (finished.load(std::memory_order_acquire)) {
-            stopTimer();
-            juce::MessageManager::getInstance()->stopDispatchLoop();
-            return;
-        }
-        if (!queued && context.isAttached()) {
-            queued = true;
-            context.executeOnGLThread([this](juce::OpenGLContext&) { execute(); }, false);
-        }
-        if (std::chrono::steady_clock::now() - created > CONTEXT_TIMEOUT) {
-            stopTimer();
-            juce::MessageManager::getInstance()->stopDispatchLoop();
-        }
-    }
-
-    /// Performs allocation, warmup, and measurement on the GL thread, publishing errors rather than fake samples.
-    void execute()
-    {
-        try {
-            if (!renderer.prepareBenchmark(options.width, options.height, options.scale, options.gpuTiming)) {
-                throw std::runtime_error("Cannot initialize the production offscreen renderer");
-            }
-            if (!renderer.finishBenchmarkBatch()) {
-                throw std::runtime_error("Cannot complete renderer initialization before warmup");
-            }
-            static_cast<void>(runPhase(renderer, queue, options, workload, options.warmup, 0));
-            if (!renderer.prepareBenchmark(options.width, options.height, options.scale, options.gpuTiming)) {
-                throw std::runtime_error("Cannot reset benchmark query indexing after warmup");
-            }
-            results = runPhase(
-                renderer, queue, options, workload, options.frames, static_cast<std::size_t>(options.warmup)
-            );
-            results.device = OpenGLParticleRenderer::benchmarkDevice();
-        } catch (...) {
-            failure = std::current_exception();
-        }
-        finished.store(true, std::memory_order_release);
-    }
-
-    /// Native peer outlives the context attachment, and context outlives renderer resource cleanup.
-    juce::Component component;
-    /// Owning OpenGL context attached to the helper component.
-    juce::OpenGLContext context;
-    /// Hands the workload to the renderer.
     ParticleQueue queue;
-    /// Receives the renderer's results.
     ParticleStatus status;
-    /// Production renderer under measurement.
-    OpenGLParticleRenderer renderer;
-    /// Caller-owned immutable options outlive the host and every queued job.
-    const Options& options;
-    /// Caller-owned immutable workload outlives the host and every queued job.
-    const Workload& workload;
-    /// Completed CPU/GPU timing observations written by the GL thread.
     Results results;
-    /// Captured exception thrown on the GL thread, rethrown on the message thread.
     std::exception_ptr failure;
-    /// Creation timestamp bounding context attachment wait time.
-    std::chrono::steady_clock::time_point created {std::chrono::steady_clock::now()};
-    /// Set with release semantics once the GL thread finishes warmup and measurement.
-    std::atomic<bool> finished {false};
-    /// Whether the GL batch execution callback has already been queued.
-    bool queued {false};
-};
+    const bool started
+        = plugin_shared::runParticleBenchmark(queue, status, {}, [&](ParticleBenchmarkRenderer& renderer) {
+              try {
+                  if (!renderer.prepare(options.width, options.height, options.scale, options.gpuTiming)) {
+                      throw std::runtime_error("Cannot initialize the production offscreen renderer");
+                  }
+                  if (!renderer.finishBatch()) {
+                      throw std::runtime_error("Cannot complete renderer initialization before warmup");
+                  }
+                  static_cast<void>(runPhase(renderer, queue, options, workload, options.warmup, 0));
+                  if (!renderer.prepare(options.width, options.height, options.scale, options.gpuTiming)) {
+                      throw std::runtime_error("Cannot reset benchmark query indexing after warmup");
+                  }
+                  results = runPhase(
+                      renderer, queue, options, workload, options.frames, static_cast<std::size_t>(options.warmup)
+                  );
+                  results.device = renderer.device();
+              } catch (...) {
+                  failure = std::current_exception();
+              }
+          });
+    if (!started) {
+        throw std::runtime_error("The graphics device did not start");
+    }
+    if (failure != nullptr) {
+        std::rethrow_exception(failure);
+    }
+    return results;
+}
 
 /// Creates an owned JUCE JSON object without retaining raw owning pointers at call sites.
 juce::var jsonObject()
@@ -480,12 +393,13 @@ juce::var jsonObject()
 /// Writes the versioned report outside all timing boundaries, with no invented GPU values when unavailable.
 void writeReport(const Options& options, const Workload& workload, const Results& results)
 {
+    const auto backend = plugin_shared::particleBenchmarkBackend();
     auto const report = jsonObject();
     auto& root = *report.getDynamicObject();
     root.setProperty("schema_version", 1);
     root.setProperty("implementation", "cpp");
     root.setProperty("benchmark", "image-control-renderer");
-    root.setProperty("backend", "OpenGL");
+    root.setProperty("backend", backend.name);
     root.setProperty("render_scope", "offscreen-production-renderer");
     root.setProperty("input_fnv1a64", juce::String::fromUTF8(workload.inputFnv1a64.c_str()));
     root.setProperty("gpu", results.device.gpu);
@@ -523,14 +437,10 @@ void writeReport(const Options& options, const Workload& workload, const Results
     root.setProperty("scale", static_cast<double>(options.scale));
     root.setProperty("logical_width", static_cast<double>(options.width) / static_cast<double>(options.scale));
     root.setProperty("logical_height", static_cast<double>(options.height) / static_cast<double>(options.scale));
-#if JUCE_MAC
-    root.setProperty("accumulation_format", "RGBA16F");
-#else
-    root.setProperty("accumulation_format", "RGBA32F");
-#endif
+    root.setProperty("accumulation_format", backend.accumulationFormat);
     root.setProperty("bloom_format", "RGBA16F");
     root.setProperty("solid_field_format", "RGBA16F");
-    root.setProperty("output_format", "RGBA8");
+    root.setProperty("output_format", backend.outputFormat);
     root.setProperty("bloom_levels", static_cast<int>(PARTICLE_BLOOM_LEVEL_COUNT));
     root.setProperty("batch_frames", static_cast<int>(BATCH_FRAMES));
     root.setProperty("completed_wall_ms", results.completedMilliseconds);
@@ -541,20 +451,12 @@ void writeReport(const Options& options, const Workload& workload, const Results
     root.setProperty("gpu_timing_enabled", options.gpuTiming);
     const auto* gpuStatus = results.gpuFrames.empty() ? "unavailable" : "available";
     root.setProperty("gpu_timing_status", options.gpuTiming ? gpuStatus : "disabled");
-    root.setProperty(
-        "cpu_timing_boundary",
-        "submitParticles + submitFrame + production offscreen frame encoding + GL binding restore; excludes batch "
-        "fence wait"
-    );
-    root.setProperty(
-        "gpu_timing_boundary",
-        "asynchronous GL_TIME_ELAPSED around production clear/fade/particles/bloom/solid-field/composite; excludes "
-        "target resize and output background clear"
-    );
+    root.setProperty("cpu_timing_boundary", "submitParticles + submitFrame + " + backend.cpuTimingBoundary);
+    root.setProperty("gpu_timing_boundary", backend.gpuTimingBoundary);
     root.setProperty(
         "throughput_timing_boundary",
-        "GL-thread measured phase from first submission through final batch fence completion, including query "
-        "collection; excludes context setup, allocation, warmup, JSON, swap and presentation"
+        "render-thread measured phase from first submission through the completion of the final batch, including the "
+        "collection of GPU times; excludes device setup, allocation, warmup, JSON, and presentation"
     );
     root.setProperty("measurement_history", "retains warmup accumulation and continues input sequence");
     juce::Array<juce::var> cpuSamples;
@@ -598,8 +500,8 @@ void writeReport(const Options& options, const Workload& workload, const Results
               target.getDynamicObject()->setProperty("format", format);
               targets.add(target);
           };
-    appendTarget("output", options.width, options.height, "RGBA8");
-    appendTarget("accumulation", options.width, options.height, root.getProperty("accumulation_format").toString());
+    appendTarget("output", options.width, options.height, backend.outputFormat);
+    appendTarget("accumulation", options.width, options.height, backend.accumulationFormat);
     int width = options.width;
     int height = options.height;
     for (std::size_t index = 0; index < PARTICLE_BLOOM_LEVEL_COUNT; ++index) {
@@ -642,9 +544,7 @@ int run(const std::span<char*> arguments)
         requireMeasurementBuild();
         const auto workload = loadWorkload(options);
         const juce::ScopedJuceInitialiser_GUI juce;
-        BenchmarkHost host(options, workload);
-        juce::MessageManager::getInstance()->runDispatchLoop();
-        writeReport(options, workload, host.result());
+        writeReport(options, workload, measure(options, workload));
         return 0;
     } catch (const std::exception& error) {
         fmt::print(stderr, "ImageControl renderer benchmark: {}\n", error.what());

@@ -47,6 +47,7 @@ public:
     [[nodiscard]] ParticleQueue& getQueue() noexcept;
     [[nodiscard]] std::optional<double> gpuFrameMilliseconds() const;
     [[nodiscard]] bool isAttached() const noexcept;
+    [[nodiscard]] bool isPictureShown() const;
     [[nodiscard]] bool isUnavailable() const noexcept;
     [[nodiscard]] int renderedFrameCount() const noexcept;
 
@@ -67,4 +68,6 @@ private:
     /// Draws while attached. Declared last, so its render thread ends before the queue and the status go away.
     std::unique_ptr<ParticlePresenter> presenter;
 };
+
+void openParticlePlot(juce::Graphics& graphics, juce::Rectangle<int> plot);
 }  // namespace esgrove::plugin_shared

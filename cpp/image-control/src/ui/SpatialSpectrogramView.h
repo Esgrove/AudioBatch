@@ -103,6 +103,7 @@ struct SpectrogramOverlayState {
     float positionCurveOpacity {0.0F};
     bool renderingBypassed {false};
     bool renderingUnavailable {false};
+    bool pictureShown {false};
 };
 
 /// The spatial spectrogram's box, axes, band regions, and crossover lines.
@@ -128,6 +129,7 @@ public:
     [[nodiscard]] juce::Path positionProfilePath() const;
     [[nodiscard]] juce::Rectangle<float> crossoverLabelBounds(std::size_t crossover) const;
     [[nodiscard]] juce::Rectangle<float> getPlotBounds() const;
+    [[nodiscard]] bool isPictureShown() const noexcept;
     [[nodiscard]] juce::Rectangle<float> getPositionProfileBounds() const;
     [[nodiscard]] std::optional<std::size_t> getHoveredBand() const;
     [[nodiscard]] float positionCurveOpacity() const;
@@ -145,6 +147,7 @@ public:
     void setPositionProfile(const PositionProfile& profile);
     void setPositionProfileShown(bool shown);
     void setRenderingBypassed(bool bypassed);
+    void setPictureShown(bool shown);
     void setRenderingUnavailable(bool unavailable);
 
     bool keyPressed(const juce::KeyPress& key) override;
@@ -281,8 +284,10 @@ private:
     bool dragLinked {false};
     /// Whether the particles are not drawn, while the audio keeps being processed.
     bool renderingBypassed {false};
-    /// Whether the GPU renderer could not start, such as without OpenGL 3.3.
+    /// Whether the GPU renderer could not start or could not draw the plot size.
     bool renderingUnavailable {false};
+    /// Whether the GPU picture is behind the window, so the plot is transparent.
+    bool pictureShown {false};
     /// Expands the plot to a thin panel inset and draws both axes as noninteractive overlays inside it.
     bool maximized {false};
     /// Whether the position profile strip takes the right edge of the plot.

@@ -38,6 +38,8 @@ public:
     ParticlePresenter& operator=(const ParticlePresenter&) = delete;
     ParticlePresenter& operator=(ParticlePresenter&&) = delete;
 
+    /// Returns whether the picture is behind the window's own drawing, so the plot must leave its area transparent.
+    [[nodiscard]] virtual bool showsPicture() const = 0;
     /// Follows the plot, the window, and a recreated drawing surface. Called once per display refresh.
     virtual void place(const ParticleFrame& frame) = 0;
     /// Wakes the render thread to draw the pending work.

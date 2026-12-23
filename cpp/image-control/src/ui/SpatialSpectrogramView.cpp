@@ -7,6 +7,7 @@
 #include "dsp/BandResponse.h"
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoPositionCurve.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"
 #include "ui/PositionProfile.h"
@@ -252,7 +253,8 @@ bool SpectrogramOverlayState::operator==(const SpectrogramOverlayState& other) c
         && std::ranges::equal(crossovers, other.crossovers, approximatelyEqual)
         && std::ranges::equal(bandWidths, other.bandWidths, approximatelyEqual) && mutedBands == other.mutedBands
         && juce::approximatelyEqual(positionCurveOpacity, other.positionCurveOpacity)
-        && renderingBypassed == other.renderingBypassed && renderingUnavailable == other.renderingUnavailable;
+        && renderingBypassed == other.renderingBypassed && renderingUnavailable == other.renderingUnavailable
+        && pictureShown == other.pictureShown;
 }
 
 /// Creates the view, looking up the parameters it reads and changes,
@@ -473,13 +475,26 @@ void SpatialSpectrogramView::setRenderingBypassed(const bool bypassed)
     renderingBypassed = bypassed;
 }
 
+/// Returns whether the GPU picture is behind the window, as the editor last told the view.
+bool SpatialSpectrogramView::isPictureShown() const noexcept
+{
+    return pictureShown;
+}
+
+/// Tells the view whether the GPU picture is behind the window, so the plot must be transparent.
+void SpatialSpectrogramView::setPictureShown(const bool shown)
+{
+    pictureShown = shown;
+}
+
 /// Tells the view that the GPU renderer could not start, so it can say so in the plot.
 void SpatialSpectrogramView::setRenderingUnavailable(const bool unavailable)
 {
     renderingUnavailable = unavailable;
 }
 
-/// The plot itself is left transparent, so the particles the GPU renderer draws under the view show through.
+/// Makes the plot transparent, so the particles that the GPU renderer draws behind the window show through,
+/// or fills it with the plot background while there is no such picture.
 /// The view also fills the editor's background around its rounded box,
 /// which matters where it owns the OpenGL context and the editor's own background lies behind the native window.
 void SpatialSpectrogramView::paint(juce::Graphics& graphics)
@@ -489,6 +504,12 @@ void SpatialSpectrogramView::paint(juce::Graphics& graphics)
         const juce::Graphics::ScopedSaveState background(graphics);
         graphics.excludeClipRegion(plot.getSmallestIntegerContainer());
         graphics.fillAll(juce::Colour(plugin_shared::activePalette().window));
+    }
+    if (pictureShown) {
+        plugin_shared::openParticlePlot(graphics, plot.getSmallestIntegerContainer());
+    } else {
+        graphics.setColour(juce::Colour(plugin_shared::PLOT_BACKGROUND));
+        graphics.fillRect(plot.getSmallestIntegerContainer());
     }
     juce::Path plotOutline;
     plotOutline.addRoundedRectangle(plot, SPECTROGRAM_PLOT_CORNER_RADIUS);
@@ -572,6 +593,7 @@ SpectrogramOverlayState SpatialSpectrogramView::currentOverlayState() const
         .positionCurveOpacity = positionCurveOpacity(),
         .renderingBypassed = renderingBypassed,
         .renderingUnavailable = renderingUnavailable,
+        .pictureShown = pictureShown,
     };
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         state.bandWidths.at(band) = bandWidth(band);

@@ -9,6 +9,7 @@
 #include "plugin-shared/ui/gl/ParticleColours.h"
 #include "plugin-shared/ui/HistorySeries.h"
 #include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeAnalysis.h"
@@ -381,11 +382,11 @@ std::size_t ScopePlot::quadrantAt(const juce::Point<float> position) const noexc
 }
 
 /// Returns why the plot shows no picture, or an empty string.
-/// The position histogram and the Mid/Side history need no OpenGL,
+/// The position histogram and the Mid/Side history need no renderer,
 /// so they have no status while the renderer is unavailable.
 juce::String ScopePlot::getStatusText() const
 {
-    return rendererUnavailable && usesRenderer() ? juce::String("Display unavailable: needs OpenGL 3.3")
+    return rendererUnavailable && usesRenderer() ? juce::String("Display unavailable: GPU rendering failed")
                                                  : juce::String();
 }
 
@@ -429,7 +430,16 @@ void ScopePlot::setFramesPerSecond(const std::optional<double> rate)
     }
 }
 
-/// Tells the plot whether OpenGL can draw the particles.
+/// Tells the plot whether the picture of the renderer is behind the window, so the plot must be transparent.
+void ScopePlot::setPictureShown(const bool shown)
+{
+    if (pictureShown != shown) {
+        pictureShown = shown;
+        repaint();
+    }
+}
+
+/// Tells the plot whether the renderer cannot draw the particles.
 void ScopePlot::setRendererUnavailable(const bool unavailable)
 {
     if (rendererUnavailable != unavailable) {
@@ -466,11 +476,14 @@ void ScopePlot::mouseDown(const juce::MouseEvent& event)
 
 /// Paints the guides and labels of each display, the histogram,
 /// the history, the lines of the grid, and the status text.
-/// Without the renderer it also paints the background, with the card around the rounded corners.
+/// The picture of the renderer has the background and the card around the rounded corners.
+/// Without it the plot paints both itself.
 void ScopePlot::paint(juce::Graphics& graphics)
 {
     const auto plot = getLocalBounds().toFloat();
-    if (rendererUnavailable || !usesRenderer()) {
+    if (pictureShown && usesRenderer()) {
+        plugin_shared::openParticlePlot(graphics, getLocalBounds());
+    } else {
         graphics.fillAll(juce::Colour(plugin_shared::activePalette().panel));
         graphics.setColour(juce::Colour(plugin_shared::PLOT_BACKGROUND));
         graphics.fillRoundedRectangle(plot, plugin_shared::corner_radius::PLOT);
