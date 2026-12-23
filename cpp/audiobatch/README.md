@@ -665,6 +665,10 @@ installer in `dist/macos/AudioBatch-<version>.pkg` with customizable Application
 (`/Applications`) and CLI (`/usr/local/bin`, zsh completions, and license notices) choices.
 The app bundle and CLI include the third-party notices of JUCE, its bundled libraries, and the fetched dependencies.
 
+```shell
+codesign --verify --deep --strict --verbose=2 build/bin/AudioBatch.app
+```
+
 ### Windows installer
 
 `cargo xtask package --scope cpp` builds `dist/windows/AudioBatch-<version>-x64-setup.exe` with Inno Setup 7.

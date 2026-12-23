@@ -1,6 +1,6 @@
 # Repository restructure plan
 
-Status: draft for review, nothing implemented.
+Status: all phases are implemented on `main`. [Final verification](#final-verification) lists what is still open.
 Written on 2026-12-23 against `main` at `54e2ff53`.
 Delete this file in the last commit of the work.
 
@@ -559,6 +559,23 @@ without ccache:
 3. Check that the full suites on `main` pass on both platforms, which covers the macOS-only checks.
 4. Record the baseline measurements again, and move lasting results to `docs/performance.md`.
 5. Delete this plan. Commit: `docs: remove the finished restructure plan`
+
+### Status
+
+- The documentation is audited and corrected.
+- The complete check run was stopped, because other work changed the same checkout at the same time.
+  The C++ application passed its unit tests, CLI contracts, clang-tidy, shared-cache tests,
+  and both AddressSanitizer builds after phase 6, and the plugins their parity comparison.
+  The Rust tests, the C++ plugin Debug tests, and the Rust coverage have not run since phase 6.
+- In the stopped run, one test failed in each of the two AddressSanitizer builds on the overloaded machine:
+  `CLI_argument_parsing` hung after JUCE killed two pool threads by force, and `Preview_enrichment` failed.
+  Both passed eight more runs per build. Clang-tidy and the sanitizer suites no longer run at the same time.
+- Nothing is pushed, so no workflow, macOS build, or macOS-only check has run on these changes,
+  including the macOS message dispatch of the GUI tests.
+- The driven C++ GUI tests have not run since they dispatch messages themselves.
+- The CLI speed has not been compared since phase 6, nor the ccache hit rate of a second worktree.
+- The C++ application does not read `.aifc` files on Windows, so five corpus comparisons fail there.
+- The installers, and a signed and notarized macOS package, still need the tests that phase 5 lists.
 
 ## Risks
 
