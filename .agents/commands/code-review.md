@@ -25,7 +25,7 @@ Accept these scope selectors, case-insensitively:
 - `cpp`: the C++ application and shared code, configuration, tests, and workflows that affect it.
 - `rust`: the Rust application and shared code, configuration, tests, and workflows that affect it.
 - `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
-  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`,
   and the JUCE integration, shared C++ configuration, assets, helpers, and workflows it depends on.
 
 Shared support is in scope only where it affects the selected project.

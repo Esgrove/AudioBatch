@@ -161,7 +161,7 @@ MS Control builds with ImageControl in the same CMake project, with the same req
 cargo xtask build --scope plugins-cpp
 # Run their unit tests, and validate both built VST3s with pluginval
 cargo xtask test --scope plugins-cpp --validate
-# Install both plugins into the user's plugin folders
+# Install both plugins, on macOS into the user's plugin folders and on Windows into the system-wide VST3 folder
 cargo xtask install --scope plugins-cpp
 ```
 

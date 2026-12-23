@@ -143,8 +143,8 @@ jobs:
         with:
           components: miri,rust-src
 
-      # Script validators resolve pluginval through PATH. Put only the exact pinned build first,
-      # and require that executable before invoking any script that could fall back to another validator.
+      # The validation tasks resolve pluginval through PATH. Put only the exact pinned build first,
+      # and require that executable before running any task that could fall back to another validator.
       - name: Select shared pinned pluginval path
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5

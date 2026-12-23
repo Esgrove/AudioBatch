@@ -24,7 +24,7 @@ Accept these scope selectors, case-insensitively:
 - `cpp`: the C++ application and shared support relevant to it.
 - `rust`: the Rust application and shared support relevant to it.
 - `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
-  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`,
   and the shared C++ configuration, assets, helpers, and tests relevant to it.
 
 An explicit file or directory narrows that scope.
@@ -128,20 +128,20 @@ Do not refresh fixture checksums, input identities, snapshots, tolerances, or ex
 or weaken test assertions.
 
 Review every formatter or lint autofix, especially pointer qualification and MSVC iterator assumptions.
-Use scoped formatting so unrelated files and pre-existing changes are not rewritten.
+`cargo xtask format` formats the whole repository,
+so pass the changed files to the formatters directly when unrelated changes must not be rewritten.
 In check-only mode, do not run autofixing commands.
 If a correctness bug or a risky refactor is discovered, report it separately instead of silently expanding the task.
 
 ## Proportionate verification
 
-Run commands from their project's directory and use the current project instructions for exact options.
+Run commands from the repository root and use the current project instructions for exact options.
 After edits, the required project validation still applies. A lightweight review is not an exemption from it.
 
 - Format every changed C++ source or header with `clang-format -i --style=file`.
-  Run CMake formatting for changed CMake files, then the applicable C++ or ImageControl lint script.
-  `cargo xtask format --scope plugins` formats the plugins' C++, CMake, shell, Python, and prose files.
-  Use `--check --changed` for targeted feedback where suitable,
-  but remember that header-driven lint only adds the neighboring source with the same stem.
+  Run CMake formatting for changed CMake files, then `cargo xtask lint --scope cpp` or `--scope plugins-cpp`.
+  Add `--changed` for targeted feedback where suitable,
+  but remember that a changed header only adds the neighboring source with the same stem.
   Build all affected consumers, including both GUI and CLI for shared C++ code,
   and run relevant tests after declaration, header, or organization changes.
 - For Rust code edits, follow `crates/AGENTS.md`'s clippy, format, and test-tier requirements.

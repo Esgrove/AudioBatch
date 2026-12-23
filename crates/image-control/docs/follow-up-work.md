@@ -7,7 +7,7 @@ The [evaluation](rust-evaluation.md) records the current status and qualificatio
 
 The editor reports each key's status to baseview through the pinned forks.
 A key reaches the host unless a widget captured it or the editor claims it
-as a shortcut with `claims_key` in `crates/plugin/src/editor.rs`.
+as a shortcut with `claims_key` in `crates/image-control/src/editor.rs`.
 On Windows, the [Esgrove/baseview](https://github.com/Esgrove/baseview) fork posts ignored keys to the parent window,
 which upstream baseview does not do.
 

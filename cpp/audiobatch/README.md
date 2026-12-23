@@ -597,10 +597,9 @@ Linting uses the MSVC Ninja Debug workspace.
 Other build types, including `RelWithDebInfo` and `MinSizeRel`, need their own directories.
 If its compilation database is missing or older than the CMake files, linting first configures that workspace,
 and generates the required headers.
-Existing explicit directories retain their cached toolchain and build type unless `--build-type` is supplied.
+`cargo xtask build` offers only Release and `--debug`, so configure the others with CMake.
 Visual Studio and Xcode generators cannot export compilation databases. Use a separate Ninja directory for linting.
-On macOS, `--clang` is accepted by both scripts without changing compiler selection.
-The lint script still uses Homebrew `clang-tidy` when available.
+Linting uses `clang-tidy` from `PATH`, or from Homebrew LLVM on macOS.
 
 ### CPU targeting and Release optimization
 
@@ -680,10 +679,6 @@ and the uninstaller keeps the settings and the shared analysis database.
 See `cargo xtask package --help` for the options,
 and the [root README](../../README.md#build-and-install) for the signing variables.
 
-```shell
-codesign --verify --deep --strict --verbose=2 build/app-debug/audiobatch/AudioBatch_artefacts/Debug/AudioBatch.app
-```
-
 ### Building and installation
 
 The build produces `AudioBatch.app` or `AudioBatch.exe` (GUI) and `audiobatch` (CLI).
@@ -758,12 +753,13 @@ Host mode includes a single host and input/output transfers.
 Chain mode adds the production channel adapter and finite checks.
 State restoration, loading, decoding, and sample exports are excluded from both timing boundaries.
 
-- `cargo xtask format --scope cpp` formats C++, CMake and shell scripts. `--check` verifies formatting without changes.
+- `cargo xtask format --scope cpp` formats the C++, CMake, shell, Python, JSON, and prose files.
+  `--check` verifies formatting without changes.
 - `cargo xtask lint --scope cpp` runs clang-tidy, fails on warnings, and applies fixes with `--fix`.
   Every run reports warning and error totals, counting repeated header findings only once.
   `--changed` lints only the sources changed since the last commit, and `--staged` only the staged ones.
 
-Configure, build, and run the Debug unit tests without packaging the applications:
+Configure, build, and run the Debug unit tests without copying the applications to `build/bin/`:
 
 ```shell
 cargo xtask test --scope cpp
@@ -808,15 +804,14 @@ A verified `BLOCKED` report is not a clean callback result.
 Per-case logs are in `build/app-rtsan/realtime-artifacts/`.
 Known locks in JUCE buffering, resampling, device dispatch, and native plugin hosting remain visible without suppressions.
 RTSan checks exercised unsafe calls, not audio deadlines or arbitrary third-party plugin safety.
-Lint the dedicated probes with `cargo xtask lint-cpp-realtime` after preparing that workspace.
+Lint the dedicated probes with `cargo xtask lint-cpp-realtime`, which first runs the realtime audit that builds them.
 Normal lint skips sanitizer-only sources absent from its compilation database.
 `cargo xtask coverage --scope cpp` builds and runs all CTest tiers on macOS,
 merging unit, GUI integration, and CLI profiles.
 Use `--lcov` for an LCOV report or `--open` for an HTML report.
 
 The libFuzzer harnesses in `tests/fuzz/` need the Homebrew LLVM, since Apple Clang does not ship libFuzzer.
-`cargo xtask lint-cpp-fuzz` configures and builds the harnesses when their compilation database is missing,
-then lints them with that workspace's flags.
+`cargo xtask lint-cpp-fuzz` builds the harnesses and replays the corpus, then lints them with that workspace's flags.
 Use the fuzz command to build both harnesses, replay the committed corpus, and fuzz each harness for a minute:
 
 ```shell

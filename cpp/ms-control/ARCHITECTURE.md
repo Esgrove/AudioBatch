@@ -1,7 +1,7 @@
 # Architecture
 
 MS Control is the Mid/Side companion to ImageControl, zero-latency by default,
-a second plugin target of the `plugins/` CMake project.
+a second plugin target in the CMake project of ImageControl.
 This document explains how its parts work together: the targets, the threads, the signal flow,
 the recovery and band designs, the linear-phase mode, the layouts, the stereo scope, and the saved state.
 [README.md](README.md) describes the features for users,

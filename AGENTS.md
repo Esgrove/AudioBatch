@@ -17,9 +17,10 @@ The ImageControl and MS Control plugins are independent of both applications, wi
 - The crates `image-control*`, `ms-control*`, `plugin-dsp`, `plugin-framework`, and `plugin-ui`: the Rust plugins.
   Read [`crates/plugin-framework/AGENTS.md`](crates/plugin-framework/AGENTS.md) before changing them.
 
-Every build writes to `target/` or `build/` at the repository root,
+Every build writes to `target/` or `build/` at the repository root, except the fuzz targets in `fuzz/target/`,
 with one directory per CMake project and configuration, such as `build/app-debug/`,
 and `cargo xtask build` copies the finished applications to `build/bin/`.
+Installers go to `dist/`.
 
 ## Planning
 
@@ -123,9 +124,9 @@ Never build or test the applications or plugins there.
 Develop on either macOS or Windows, and require only the checks that the current host can run.
 
 - Running a check that needs the other platform is never required to finish, commit, or review a change.
-  This includes the macOS-only audits, such as Miri, RealtimeSanitizer, ThreadSanitizer, fuzzing, and coverage,
+  This includes the macOS-only audits, such as Miri, RealtimeSanitizer, ThreadSanitizer, fuzzing, and C++ coverage,
   when working on Windows, and the MSVC builds and Windows tests when working on macOS.
-  The `platforms` of the tasks in `xtask.toml` and the scripts' `--help` tell where a check runs.
+  The `platforms` of the tasks in `xtask.toml` tell where a check runs.
 - CI covers the other platform.
   Pull requests build and run the unit tests on both, and the full suites run after the merge to `main`.
   Do not emulate the other platform, look for another machine, or hold the work until those results exist.
@@ -185,7 +186,7 @@ Develop on either macOS or Windows, and require only the checks that the current
 - `scripts/` holds the benchmarks, the CLI snapshot, the shell completions, and the reset of the Audio Unit caches,
   which remain shell and Python scripts.
 - `xtask.toml` defines the repository tasks that `cargo xtask` runs in parallel through `crates/xtask`.
-  Each task runs a builtin of that crate or an existing project script,
+  Each task runs a builtin of that crate or a command,
   with its scope, platforms, locks, and prerequisites.
   Plain `cargo xtask` runs the `check` group.
   The `test-all`, `audits`, `cross`, `coverage`, `fuzz`, `mutants`, `deny`, and `all-checks` groups select more,
@@ -270,7 +271,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
   and `cargo xtask fuzz --scope rust` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
   Change a harness input layout in both projects together.
-  The Rust-only `cache_blobs` and `decode_audio` targets have only their own seeds.
+  [`crates/README.md`](crates/README.md#fuzzing) lists the other Rust targets and their seeds.
   `cargo xtask rust-miri` checks shared host lifecycle, VST3 and in-process CLAP hosting, both dev test plugins,
   playback callback admission, and cache blob readers under Miri.
 - `.agents/rules/` holds the rules for the C++ sources of the C++ application, the test plugin, and the plugins,
@@ -306,8 +307,8 @@ Develop on either macOS or Windows, and require only the checks that the current
   and assert application results, never screenshots or pixels.
   The C++ tier drives a transparent desktop window through `cpp/audiobatch/tests/GuiDriver.*`,
   and the Rust tier uses gpui-kit's test window helpers.
-- `pyproject.toml` configures ruff and ty for the Python scripts in `fixtures/`, `tests/`, `scripts/`,
-  and `plugins/`, and pins them in `uv.lock`.
+- `pyproject.toml` configures ruff and ty for the Python scripts of the repository,
+  and pins them in `uv.lock`.
   Python scripts generate fixtures, compare or drive the real applications and plugins, and run local benchmarks.
   Do not add Python tests of the shell scripts, Python tooling, or CI configuration.
   Run Python only through [uv](https://docs.astral.sh/uv/), never a bare `python3`.
@@ -487,8 +488,8 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   Shared dependencies and Rust lints belong there. Plugin-only dependencies stay in the crate manifests of the plugins.
   Cargo commands work from the root. Scope application or plugin work with explicit packages rather than `--workspace`.
   Every crate lives in `crates/`, one level deep.
-- Run each project's own scripts, such as its sanitizer and coverage scripts, from its directory.
-  Building, testing, formatting, and linting go through `cargo xtask`, which works from any directory.
+- Building, testing, formatting, linting, sanitizers, coverage, and fuzzing go through `cargo xtask`,
+  which works from any directory.
 - First-party scripts provide both short and long forms for optional arguments whenever possible.
   Reuse the same spelling and short character for the same concept across scripts, and document both in help.
   Reserve `-h` for help and `-v` for verbosity. Do not reuse them for another option in a script without that feature.
@@ -496,12 +497,12 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   Keep positional arguments and `--` passthrough intact.
   Common pairs include `-h/--help`, `-v/--verbose`, `-d/--debug`, `-c/--check` in checkers,
   `-c/--clean` in builders, `-j/--jobs`, `-t/--test`, `-V/--validate`, `-L/--validation-level`,
-  `-N/--no-build`, `-B/--build-only`, `-A/--artifacts`, and `-R/--realtime` in sanitizer scripts.
+  `-N/--no-build`, `-B/--build-only`, and `-A/--artifacts`.
   Parameter-taking shell entry points print useful help and exit successfully
   before builds, installations, required-tool checks, or other side effects.
   Use `REPO_ROOT` from root `common.sh` for repository-level paths.
   Do not reconstruct the root through project `..` paths.
-- Stage with explicit paths, such as `git add cpp`, `git add crates`, or `git add plugins`.
+- Stage with explicit paths, such as `git add cpp` or `git add crates`.
 - Keep README updates concise and targeted, preserving existing structure and useful content.
   Do not fully rewrite or broadly condense an existing README unless explicitly requested.
   Focus additions on purpose, key capabilities, essential setup and commands, and important caveats.

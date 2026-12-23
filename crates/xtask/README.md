@@ -44,7 +44,7 @@ CI restores the binary from the Actions cache with [`setup-xtask`](../../.github
 
 ## Builtins
 
-`src/tasks.rs` lists the builtins, one for each kind of build, test, lint, format, and audit task.
+`src/tasks.rs` and `src/main.rs` list the builtins, one for each kind of build, test, lint, format, and audit task.
 Three of them only prepare the environment of other tasks:
 
 - `normalization-corpus` tells whether the Git LFS audio in `fixtures/normalization/` is downloaded.

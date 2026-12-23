@@ -328,8 +328,8 @@ Lint requires clang-tidy and the shared C++ configuration.
 It configures a Debug workspace for its compile database.
 On Windows, enable Developer Mode and `git config core.symlinks true` before checkout
 so the configuration symlinks are real links, not text placeholders.
-`cargo xtask format --scope plugins` formats the plugins' C++, CMake, shell, Python, and prose files,
-and `--check` verifies them.
+`cargo xtask format --scope plugins` runs every formatter that the plugins need,
+and `--check` verifies the formatting.
 On macOS, `cargo xtask plugins-asan` runs the plugin tests with AddressSanitizer and UndefinedBehaviorSanitizer,
 `cargo xtask plugins-tsan` uses ThreadSanitizer,
 and `cargo xtask coverage --scope plugins-cpp --lcov` reports plugin source coverage.
@@ -354,16 +354,18 @@ CI builds the console tools and checks their `--help`, but runs no benchmarks.
 
 ### Optional pluginval target
 
-For reproducible VST3 validation, enable the pinned pluginval build and explicitly run its target:
+For reproducible VST3 validation, enable the pinned pluginval build and explicitly run its target.
+
+From the repository root:
 
 ```shell
-cmake -S ../cpp -B ../build/plugins-release -DAUDIOBATCH_PLUGINVAL=ON
-cmake --build ../build/plugins-release --config Release --target ImageControl_pluginval
+cmake -S cpp -B build/plugins-release -DCPP_PROJECT=plugins -DAUDIOBATCH_PLUGINVAL=ON
+cmake --build build/plugins-release --target ImageControl_pluginval
 ```
 
 This needs Git, the build toolchain, and network access for missing dependencies.
 The target always uses the pinned version and validates at strictness level 5.
-The scripts share its pinned build helper when pluginval is missing from `PATH`.
+`cargo xtask` builds the same pinned version when pluginval is missing from `PATH`.
 Use the matching build directory if using a Visual Studio workspace.
 
 ### Benchmarks and reference signals
@@ -373,14 +375,14 @@ including recovery off, selected/all bands, crossover changes, and optional mete
 It also measures isolated imager processing and Width/Recover setters, plus separate analyzer and particle workloads.
 CPU-side overlay probes include hovered response curves, and focused callback rows cover Solo/Delta and small blocks.
 These measurements exclude GPU drawing and are available for local use only.
-After configuring tests, build the benchmark explicitly.
-`--test` does not build it:
+`cargo xtask test --scope plugins-cpp --release` configures it but does not build it,
+so build it explicitly from the repository root:
 
 ```shell
-cmake --build ../build/plugins-release --config Release --target ImageControlBenchmark
+cmake --build build/plugins-release --target ImageControlBenchmark
 ```
 
-Run `ImageControlBenchmark` from that build directory (`Release/ImageControlBenchmark.exe` on Windows).
+Run `build/plugins-release/image-control/ImageControlBenchmark`.
 Use a Release build for measurements. `--quick` shortens the full matrix, and `--help` lists workload controls.
 `IMAGE_CONTROL_HARDENING=OFF` permits a separate hardening comparison.
 

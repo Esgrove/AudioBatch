@@ -124,7 +124,7 @@ jobs:
           golden_tests::test_golden_files::every_normalization_fixture_when_downloaded
           -- --exact --nocapture
 
-      # Configures with the same arguments as cargo xtask build, so a restored build directory is reused as it is.
+      # The cpp-artifacts task looks for the executables in this build directory.
       - name: Build C++ CLI
         timeout-minutes: 30
         run: |

@@ -193,7 +193,7 @@ and the coordinated `vst3` and Clack pins described below.
   `processing_chain.rs` the instances one processing worker renders with,
   and `scan_protocol.rs` the messages between a scan and its worker process.
   `tests/realtime.rs` holds the RealtimeSanitizer contracts of the complete preview chain.
-  The `vst3_benchmark` example measures native VST3 processing for `.../scripts/vst3_benchmark.sh`,
+  The `vst3_benchmark` example measures native VST3 processing for `../scripts/vst3_benchmark.sh`,
   and the `limiter_probe` example collects the gain sweeps that `../fixtures/limiter_model.py` fits.
 - `crates/test-plugin` (`audiobatch-test-plugin`): dev-only fake VST3 plugins for the tests.
   `factory()` serves them inside the test process, and the `module` example builds them into a library
@@ -459,7 +459,8 @@ whose accepted licenses must match `about.toml`.
 and `--fix` applies the fixes that Clippy offers.
 Pull requests run lint, the unit tier, and the CLI contracts on both platforms, and the GUI tier on macOS.
 The full suite runs after a push to `main`.
-It uses one runner per platform, with the lint and format scripts and a separate macOS fuzz lint step.
+It uses one runner per platform, with one lint step that covers the fuzz crate too,
+and `format.yml` checks the formatting.
 The platform matrix runs serially, and macOS adds coverage, Miri, fuzzing, and realtime checks as independent steps.
 
 Other commands:
@@ -470,10 +471,10 @@ Other commands:
 cargo xtask build --scope rust
 cargo xtask install --scope rust
 
-# Format the Rust code, the shell scripts, and the prose, add --check to only verify them
+# Format the Rust, shell, Python, JSON, and prose files, add --check to only verify them
 cargo xtask format --scope rust
 
-# Cover workspace tests and executable CLI contracts, add --open for the HTML report
+# Cover the application tests and executable CLI contracts, add --open for the HTML report
 cargo xtask coverage --scope rust
 
 # Cover only Rust workspace tests, without the Python CLI contracts
@@ -516,11 +517,11 @@ cargo bench -p audiobatch-core --bench analysis -- meter/
 
 # Build and capture a sampling profile without opening a browser
 cargo build --profile profiling --bin audiobatch-rs
-samply record --save-only -o target/profile.json.gz -- ./target/profiling/audiobatch-rs --refresh --jobs 1 ../fixtures/benchmark/output/music_stereo_44100_16.wav
+samply record --save-only -o ../target/profile.json.gz -- ../target/profiling/audiobatch-rs --refresh --jobs 1 ../fixtures/benchmark/output/music_stereo_44100_16.wav
 
 # Save the CLI reference before an optimization, then compare without updating the reference
-../scripts/snapshot.sh save target/snapshot-before
-../scripts/snapshot.sh compare target/snapshot-before
+../scripts/snapshot.sh save ../target/snapshot-before
+../scripts/snapshot.sh compare ../target/snapshot-before
 
 # Run the CLI
 cargo run --bin audiobatch-rs -- [args]
@@ -538,7 +539,7 @@ cargo xtask parity --recurse --normalize [--peak <dBFS> | --lufs <LUFS>] ../fixt
 
 # Save an image of the GUI window and quit, for checking the layout without screen recording permission
 cargo build --release -p audiobatch-gui --features snapshot
-AUDIOBATCH_GUI_SNAPSHOT=/tmp/gui.png ./target/release/AudioBatchRs --autoplay ../fixtures
+AUDIOBATCH_GUI_SNAPSHOT=/tmp/gui.png ../target/release/AudioBatchRs --autoplay ../fixtures
 ```
 
 `../scripts/snapshot.sh` checks exact CLI output stability, not isolated integration behavior.
@@ -707,7 +708,7 @@ Mention the C++ application only when it matters for the implementation:
 - Run the driven production-view tier with `cargo nextest run -p audiobatch-gui -E 'test(integration_tests::)'`.
   The default workspace run includes these cases too.
   Build `audiobatch-rs`
-  and run the executable contracts with `uv run --script ../tests/cli_integration.py --cli target/debug/audiobatch-rs`.
+  and run the executable contracts with `uv run --script ../tests/cli_integration.py --cli ../target/debug/audiobatch-rs`.
   Both tiers preserve production workers and use isolated storage.
   Under `cfg(test)`, the normal GUI constructor owns unique temporary storage,
   disables playback, and deletes source copies.
@@ -756,24 +757,25 @@ Mention the C++ application only when it matters for the implementation:
   `../tests/callback_benchmark.py` compares paired baseline and candidate runs,
   following [`../docs/performance.md`](../docs/performance.md).
 - The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, decoding,
-  the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, and the AIFF writer.
+  the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, the AIFF writer,
+  and the state documents and theme preference of the Rust plugins.
   `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/audiobatch/tests/fuzz/`,
-  and `cargo xtask fuzz` replays the C++ corpus in place, so keep the layouts in step.
+  and `cargo xtask fuzz --scope rust` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.
   Fuzzing passes the shared dictionaries in `../cpp/audiobatch/tests/fuzz/dictionaries/` to those two targets
   and the Rust-only ones in `fuzz/dictionaries/` to the others.
-  `cargo test --manifest-path fuzz/Cargo.toml --test dictionaries` requires every long option
+  `cargo test --manifest-path ../fuzz/Cargo.toml --test dictionaries` requires every long option
   and subcommand of the CLI in the shared CLI dictionary.
   Keep overflow checking enabled, and do not suppress unexpected panics.
-  `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions` requires
+  `cargo test --manifest-path ../fuzz/Cargo.toml --test decoder_regressions` requires
   that malformed WAV files whose fields overflow are rejected without a panic.
   Targets that need a private reader call a `fuzz_support` module of its crate,
   which exists only with the crate's `fuzzing` feature and is hidden from the documentation.
   Its entry points reach the private items and assert their invariants, so those items keep their narrow visibility.
   Split a reader that takes a path into the path wrapper and a parser over bytes or text,
   so a target does no file I/O per input.
-  Run `cargo clippy --manifest-path fuzz/Cargo.toml --all-targets` for them,
-  since the workspace clippy run does not include the excluded crate, and `cargo xtask format` formats it.
+  `cargo xtask lint --scope rust` runs Clippy on them, which a plain workspace run leaves out,
+  and `cargo xtask format` formats them.
 - `cargo xtask mutants` runs cargo-mutants over the pure logic that `../.cargo/mutants.toml` lists in `examine_globs`.
   A missed mutant is a missing test, so add a test that fails against it.
   Exclude a mutant with `exclude_re` only when it cannot change any result, with a comment that says why.

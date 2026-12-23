@@ -238,22 +238,25 @@ Include project headers by their path relative to `src/`, for example `#include 
 also from within the same directory, and never with `../`.
 
 The source lists are defined in `CMakeLists.txt`.
-`AUDIOBATCH_CORE_SOURCES` holds the shared core and `AUDIOBATCH_CLI_SOURCES` the CLI front end,
-and each target adds its own entry point and target-specific files.
+`AUDIOBATCH_CORE_SOURCES`, `AUDIOBATCH_CLI_SOURCES`, and `AUDIOBATCH_GUI_SOURCES` build static libraries
+that the executables link, and each executable adds its own entry point.
+Link `AudioBatchCore` or `AudioBatchJuce`, never `juce::` modules,
+and add JUCE options only to `AUDIOBATCH_JUCE_DEFINITIONS`.
+Classes would otherwise get different layouts in the library and in its users, so the configuration fails instead.
+Do not use `AUDIOBATCH_TESTING` outside the GUI sources, because the core is the same library in the shipped programs.
 The shared core is everything in `analysis/`, `metadata/`, `normalization/`,
 and `utils/` except `ConsoleProgress`,
 plus plugin scanning, presets, chain preparation, processing, and run chains,
 and the Serato tag, tag cache, and overview files.
 Only `PluginPreviewSource.*` stays in the GUI source list.
-Add new shared files to the core list, not to each target,
-and remember that a shared file must compile cleanly for both the GUI and the CLI.
+Add new shared files to the core list.
 List sources as relative `src/...` paths,
 because the strict warning set is applied by matching that pattern.
 
 Tests:
 
-- `tests/` holds the `AudioBatchTests` executable, which links the shared core, the CLI front end,
-  and the GUI sources that need no window of their own,
+- `tests/` holds the `AudioBatchTests` executable, which links the CLI front end and the GUI with its test hooks,
+  and covers the GUI sources that need no window of their own,
   such as `BackgroundWorkController`, `AudioPreviewPlayer`, `LiveChain`, and `ResultsModel`.
   Suites are `juce::UnitTest` classes, one per file, created through the factories in `tests/TestSuites.h`.
   `TestMain.cpp` registers each suite as a GoogleTest test, so CTest discovers and filters them by name,
@@ -263,6 +266,8 @@ Tests:
   and `--vst3-benchmark` for `../scripts/vst3_benchmark.sh`.
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
+  `tests/MessagePump.*` dispatches native messages for them,
+  because JUCE's own function needs an option that would also change its dialogs.
 - `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `app-macos-rtsan` preset,
   holds the RealtimeSanitizer preview callback scenarios that `cargo xtask cpp-rtsan` runs.
 - `../fixtures/` at the repository root holds small committed audio files, shared with the Rust application:
@@ -290,7 +295,7 @@ Tests:
   and requires the output to cancel against the expected file with `nullTestFiles` from `TestHelpers.h`.
   Keep the processing in the plugin, the script, and the expected file lists of both test suites in step.
   `../fixtures/normalization/` holds a larger Git LFS collection that the C++ tests do not read.
-  The Rust parity script normalizes it with both CLIs and compares the output files.
+  `cargo xtask parity --normalize` normalizes it with both CLIs and compares the output files.
   The icons and fonts live in `../assets/` at the repository root for the same reason.
   Tests that modify files work on copies in a temporary directory.
 - `tests/fuzz/` holds the libFuzzer harnesses for the Serato tag parsers and the CLI argument parser,
@@ -517,8 +522,9 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
 
 ## Build And Verification
 
-- `cargo xtask build --scope cpp` builds Release, or Debug with `--debug`, and packages the built applications.
-  Prefer `cargo xtask test --scope cpp` for Debug validation without packaging, or the CMake debug presets
+- `cargo xtask build --scope cpp` builds Release, or Debug with `--debug`,
+  and copies the built applications to `../build/bin/`.
+  Prefer `cargo xtask test --scope cpp` for Debug validation without copying, or the CMake debug presets
   so terminal builds reuse the same build directory as the editor or IDE.
 - Install uv before configuring with `BUILD_TESTING=ON`, including unit-only and sanitizer builds.
   CMake requires it for the registered shared CLI integration suite even when that tier will not run.
@@ -572,7 +578,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   CI runs `--build-only`, then `--no-build --replay`, then `--no-build --fuzz --seconds 60`,
   and uploads any crashing input as an artifact.
 - The default Windows presets use Ninja, which exports `compile_commands.json` and lets ccache store the objects.
-  Run them from a developer prompt, or use the scripts, which load the Visual Studio environment themselves.
+  Run them from a developer prompt, or use `cargo xtask`, which loads the Visual Studio environment itself.
 - `cmake/CompilerCache.cmake` configures ccache for the application, the plugins, and the test plugin.
   They share the normal user cache, across build directories and worktrees.
   Raise its size with `ccache --max-size 10G`, because the default of 5 GB is small for all configurations.
@@ -615,7 +621,7 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   Use named constants for shared control ids and titles, never repeated string literals.
   Write each shared workflow with the same name and steps as its Rust counterpart,
   and document a remaining difference between the applications beside both tests.
-- `cargo xtask test --scope cpp` configures, builds, and runs the unit suites in Debug without packaging the applications,
+- `cargo xtask test --scope cpp` configures, builds, and runs the unit suites in Debug without copying the applications,
   and `--release` selects Release.
   `--tier cli` runs the CLI contracts, and `--tier gui` the driven GUI integration tests.
   Every tier builds the targets it needs, including the test plugin.
@@ -655,8 +661,8 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   cmake-format runs through `uvx` when it is not installed.
   The fallback uses Python 3.14 because cmakelang's token scanner is incompatible with Python 3.15.
   After changing `CMakeLists.txt`, run `cargo xtask format-cmake` or cmake-format on it.
-- `cargo xtask format --scope cpp` covers this `cpp/` directory and the sources,
-  CMake files, and scripts of `../cpp/test-plugin/`.
+- The scope selects the formatters, not directories.
+  Each formatter covers all of its files in the repository.
 - `../.pre-commit-config.yaml` at the repository root runs clang-format, cmake-format, rsorder, cargo fmt, ruff,
   shfmt, shellcheck, `slb --fix`, and basic file checks through [prek](https://prek.j178.dev).
 - CI runs `cargo xtask format --check`, which includes this directory, in `../.github/workflows/format.yml`.
@@ -669,12 +675,12 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   and builds the required headers without compiling the applications.
   Test-enabled configuration requires uv.
 - Linting the whole project takes a while,
-  so `cargo xtask lint --changed` lints only the sources changed since the last commit,
-  including untracked ones, and `cargo xtask lint --staged` only the staged ones.
+  so `cargo xtask lint --scope cpp --changed` lints only the sources changed since the last commit,
+  including untracked ones, and `--staged` only the staged ones.
   A changed header also lints the source file of the same name next to it.
 - It exits with code 1 when clang-tidy reports any warning, and `--fix` applies the offered fixes.
 - `cargo xtask lint-cpp-fuzz` lints the fuzz harnesses in `tests/fuzz/`,
-  using the `app-macos-fuzz` workspace, which it configures and builds when needed.
+  after building them in the `app-macos-fuzz` workspace and replaying their corpus.
   CI runs it on macOS with the latest Homebrew LLVM, so the build must stay free of clang-tidy warnings.
 - The RealtimeSanitizer probes in `tests/RealtimeTests.cpp` exist only in the `build/app-rtsan` database.
   Run `cargo xtask cpp-rtsan lint-cpp-realtime`, which builds that workspace first.

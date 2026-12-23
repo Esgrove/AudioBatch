@@ -418,7 +418,8 @@ configured with `IMAGE_CONTROL_AUV3=ON` and without tests.
 Keep the AUv3 target on the shared source, definition, and library lists in `image-control/CMakeLists.txt`.
 The extension is sandboxed, so it has its own preset library container.
 
-`cargo xtask install --scope plugins-cpp` builds and copies both plugins into the user's plugin folders,
+`cargo xtask install --scope plugins-cpp` builds and copies both plugins into the user's plugin folders on macOS
+and the system-wide VST3 folder on Windows,
 and its `--validate` option also validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 Its `--auv3` option also installs the AUv3 app into `~/Applications`
 and registers it with Launch Services and PlugInKit.
@@ -531,8 +532,8 @@ It requires both installed formats, so it is not a routine check.
   which moves its items into the order that `../crates/AGENTS.md` describes.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
-- `cargo xtask format --scope plugins` formats the plugins' C++ sources and headers, CMake files, shell scripts,
-  Rust crates, Python scripts with ruff, and prose with slb when installed.
+- `cargo xtask format --scope plugins` runs the formatters for C++, CMake, Rust, shell, Python, and JSON,
+  and slb for prose when it is installed, over all files of the repository.
   `--check` only verifies them, and CI runs it for the whole repository.
 - The pre-commit hooks in `../.pre-commit-config.yaml` also format the plugin's C++, CMake, Rust, and shell files,
   order its Rust items with rsorder, reflow its prose with slb,

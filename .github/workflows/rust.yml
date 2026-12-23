@@ -280,7 +280,7 @@ jobs:
         run: audiobatch-xtask fuzz --scope rust --no-build --replay
 
       # New inputs go to a scratch corpus, so the committed corpus stays as it is.
-      - name: Fuzz Serato, CLI arguments, and cache blobs (required)
+      - name: Fuzz the parser targets (required)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
         run: audiobatch-xtask fuzz --scope rust --no-build --fuzz --targets parsers --seconds 60

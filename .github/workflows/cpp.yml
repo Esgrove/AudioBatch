@@ -284,13 +284,13 @@ jobs:
         timeout-minutes: 5
         run: rm -rf build/app-rtsan
 
-      # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
+      # The app-macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
       - name: Build fuzz harnesses
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 20
         run: audiobatch-xtask fuzz --scope cpp --build-only
 
-      # The harnesses exist only in the macos-fuzz compile database.
+      # The harnesses exist only in the app-macos-fuzz compile database.
       - name: Run clang-tidy on the fuzz harnesses
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15

@@ -73,7 +73,7 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         timeout-minutes: 5
 
-      # The macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
+      # The app-macos-fuzz preset uses Homebrew LLVM's libFuzzer runtime.
       - name: Install LLVM and Ninja
         timeout-minutes: 15
         env:

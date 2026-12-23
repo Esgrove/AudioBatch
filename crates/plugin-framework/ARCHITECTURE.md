@@ -47,7 +47,7 @@ It connects them to the shared code in four places:
 4. The library exports the format symbols: the VST3 factory of `vst3_adapter`, and the `export_clap!`
    and `export_audio_unit!` macros.
 
-[`crates/plugin/src/plugin.rs`](../image-control/src/plugin.rs) of ImageControl RS is a complete example,
+[`plugin.rs`](../image-control/src/plugin.rs) of ImageControl RS is a complete example,
 and [`test_plugin.rs`](src/test_plugin.rs) a small one that the adapter tests use.
 
 Ids, names, class ids, and the sound lengths of released versions are persistence contracts.

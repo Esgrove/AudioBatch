@@ -20,8 +20,9 @@ Do not use autofixing commands in check-only mode. State the selected scope and 
 The `coverage`, `fuzz`, `mutants`, and `deny` modes add the long-running checks of the same name,
 each run through its xtask group with the selected scope, such as `cargo xtask --scope rust mutants`:
 
-- `coverage` runs the coverage of both applications and reports the summaries and report paths.
-- `fuzz` fuzzes every Rust target and C++ harness, including the decoder diagnostic campaign.
+- `coverage` runs the coverage of both applications and the C++ plugins, and reports the summaries and report paths.
+- `fuzz` fuzzes every Rust target and the C++ harnesses of the application and the plugins,
+  including the decoder diagnostic campaign.
 - `mutants` runs `cargo xtask mutants` and reports the missed and timed-out mutants.
   Without `check-only`, add tests that kill the non-equivalent missed mutants.
 - `deny` audits the Rust dependencies with cargo-deny.
@@ -48,15 +49,15 @@ Accept these scope selectors, case-insensitively:
 - `cpp`: the C++ application and shared support that affects it.
 - `rust`: the Rust application and shared support that affects it, including the JUCE test plugin.
 - `plugins`, `imagecontrol`, `image-control`, or `imagecontrol plugin`:
-  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`, and `plugins/`
+  `cpp/image-control/`, `cpp/ms-control/`, `cpp/plugin-shared/`, their crates in `crates/`,
   and the shared C++ configuration, JUCE, assets, helpers, and tests it depends on.
 
 Read root `AGENTS.md`, the selected projects' instructions and architecture documents,
-and their verification scripts and relevant `.github/workflows/` files before running commands.
+and `xtask.toml` and the relevant `.github/workflows/` files before running commands.
 For the plugins, read `cpp/plugin-shared/AGENTS.md` and `crates/plugin-framework/AGENTS.md`,
 the `README.md` and `ARCHITECTURE.md` of `cpp/image-control/`
 and `cpp/ms-control/`, and the applicable `.agents/rules/` files.
-The current scripts and workflows are authoritative if this checklist becomes stale.
+`xtask.toml` and the workflows are authoritative if this checklist becomes stale.
 Support only macOS and Windows.
 Only the checks that the current host can run are applicable.
 Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` describes.
@@ -67,7 +68,7 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
    These include the JUCE submodule, CMake, the native C++ toolchain, uv, and the Rust toolchain as applicable.
    Full macOS checks also need Homebrew LLVM and Ninja, nextest, cargo-llvm-cov, cargo-fuzz,
    nightly Rust with Miri and rust-src, and the matching Rust/LLVM runtime required by RealtimeSanitizer.
-   Inspect script help for exact requirements.
+   Inspect `cargo xtask <subcommand> --help` for the options.
    Do not silently install global tools, modify `.env.local` or other local configuration, or alter toolchain defaults.
    Initialize missing submodules or download LFS objects only when permitted, without overwriting local changes.
 3. For application checks, ensure `fixtures/normalization/` contains materialized LFS audio, not pointer files.
@@ -85,7 +86,7 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
 
 For `all`, run `cargo xtask format --check` from the repository root.
 It covers both projects, the plugins, the test plugin, shell scripts, Python, prose, and JSON in parallel.
-Add `--scope cpp`, `rust`, or `plugins` for a single project.
+`--scope cpp`, `rust`, or `plugins` runs only the formatters that project needs, still over every file they format.
 
 The format tasks can skip optional tools such as shfmt and slb when absent.
 Record those omissions explicitly.
@@ -115,7 +116,7 @@ For `all` or application scopes, also verify independent expectations from the r
 
 From the repository root, run the following for both `debug` and `release`, replacing `<type>` with the build type:
 
-1. `cargo xtask build-cpp-<type>` to build and package both GUI and CLI without installing.
+1. `cargo xtask build-cpp-<type>` to build both GUI and CLI into `build/bin/`.
 2. `cargo xtask test-cpp-<type>` to build and run the unit suites.
 3. `cargo xtask test-cpp-cli-<type>` for the executable CLI contracts.
 4. `cargo xtask test-cpp-gui-<type>` for the driven GUI contracts.
@@ -147,7 +148,7 @@ Keep sanitizer configurations separate, and retain fuzz artifacts without changi
 
 From the repository root:
 
-1. `cargo xtask build-rust-debug build-rust-release` for Debug and Release packaging without installation.
+1. `cargo xtask build-rust-debug build-rust-release` for the Debug and Release binaries in `build/bin/`.
 2. On macOS, `cargo build -p audiobatch-gui --features snapshot` for the feature omitted by ordinary builds.
 3. `cargo xtask lint-rust --scope rust`, covering the application packages and the separately excluded fuzz crate.
 4. `cargo xtask test-rust` for the unit and service tier.
@@ -192,9 +193,8 @@ Run `cargo xtask cross --scope audiobatch`, which runs these checks at the same 
   for the files both CLIs write when normalizing.
 - `cross-aac-reconstruction` on macOS.
 
-They find the newest C++ Release build,
-or the executables that `AUDIOBATCH_CPP_TESTS` and `AUDIOBATCH_CPP_CLI` name.
-The task run lists the executables it uses, so check that they are current.
+They use the C++ Release executables in `build/app-release`, which `test-cpp-release` builds,
+so run that task first or in the same run.
 
 The AAC reconstruction contracts require FFmpeg, FFprobe, and `afconvert`.
 They check Core Audio reconstruction, edit-list alignment, and PNS-disabled controls beyond ordinary parity.

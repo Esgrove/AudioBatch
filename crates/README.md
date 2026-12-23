@@ -128,8 +128,8 @@ CPAL's ASIO dependency downloads the SDK on the first build and caches it in the
 No CMake step is needed for the Rust application.
 For an existing or offline SDK, set `CPAL_ASIO_DIR` to its directory containing `common/` and `host/`.
 
-`cargo xtask format --scope rust` formats the Rust code with rustfmt, the shell scripts with shfmt when installed,
-and the prose with slb when installed,
+`cargo xtask format --scope rust` formats the Rust code with rsorder and rustfmt, the Python scripts and JSON,
+and the shell scripts with shfmt and the prose with slb when they are installed,
 and `--check` only verifies them.
 
 The app uses the same icons as the C++ application, from the root `assets` directory.
@@ -599,7 +599,8 @@ and `cargo run -p audiobatch-core --example read_tags -- <files...>` prints tags
 
 Code coverage is generated using [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)
 with [cargo-nextest](https://nexte.st/).
-`cargo xtask coverage --scope rust` runs the tests of the whole workspace with coverage and prints a per-file summary.
+`cargo xtask coverage --scope rust` runs the tests of the application crates with coverage
+and prints a per-file summary.
 It also builds and runs the executable CLI contracts with the same instrumentation.
 
 ```shell
@@ -694,10 +695,14 @@ in its own workspace because the targets build only on nightly.
 - `module_info` reads the `moduleinfo.json` file of an untrusted VST3 bundle.
 - `aiff_writer` writes short blocks through the AIFF writer with a gain,
   and requires the header and every written sample to match the independently quantized values.
+- `image_control_documents` and `ms_control_documents` read the saved state and presets of the Rust plugins,
+  and also replay the documents in `crates/image-control/tests/documents/` and `crates/ms-control/tests/documents/`.
+- `theme_preference` reads the theme preference file of the plugins,
+  with the seeds in `cpp/plugin-shared/tests/fuzz/corpus/ThemePreferenceFuzzer/`.
 
 The library crates expose the private readers that some targets need in a hidden `fuzz_support` module,
 which only the `fuzzing` feature of the fuzz crate builds.
-The seeds of each target are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
+The seeds of the other targets are in `fuzz/corpus/<target>/`, and their dictionaries in `fuzz/dictionaries/`,
 or in `cpp/audiobatch/tests/fuzz/dictionaries/` for the layouts shared with the C++ harnesses.
 `cargo xtask fuzz --scope rust` takes the options of `--scope cpp` plus `--targets all|parsers|decoder`,
 where `parsers` is every target except `decode_audio`.
@@ -758,6 +763,9 @@ Each property test runs 16 cases per mutant unless `--proptest-cases` says other
 The results go to `target/mutants/mutants.out/`, and the command exits 2 for missed and 3 for timed-out mutants.
 The weekly `mutants.yml` workflow runs every mutant in four shards and uploads what was missed.
 
+## Required Tools
+
+These tools cover all tests, checks, and packaging:
 
 ```shell
 cargo install --locked cargo-nextest

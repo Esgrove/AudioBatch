@@ -120,10 +120,9 @@ and on macOS `ImageControl RS.component`, relative to the repository root.
 The formats of MS Control RS are next to them.
 The Windows CLAP artifact is a single file. The macOS CLAP and AU artifacts are bundles.
 With cargo-about installed, the build adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
-`CARGO_TARGET_DIR` overrides the artifact location, resolved from the invocation directory before scripts change directories.
-Explicit external target roots are allowed, with canonical path checks rejecting symlink escapes.
+`CARGO_TARGET_DIR` overrides the artifact location, resolved from the current directory.
 Debug packages go to `bundled-debug` instead of `bundled`.
-Every script provides `-h` and `--help`.
+Every `cargo xtask` command provides `-h` and `--help`.
 
 The packaged realtime checks require macOS, nightly Rust, uv,
 and a Homebrew LLVM runtime with the same LLVM major.minor version as the nightly compiler.
