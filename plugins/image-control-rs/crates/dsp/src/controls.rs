@@ -281,6 +281,22 @@ impl MixRamps {
         }
     }
 
+    /// Reports whether advancing keeps every control value unchanged,
+    /// so one set of levels holds for any number of samples and the ramps need no advance.
+    #[inline]
+    pub fn steady(&self) -> bool {
+        self.bands.iter().all(BandRamps::steady)
+            && [
+                self.full_band_mid,
+                self.full_band_side,
+                self.output_gain,
+                self.output_width,
+                self.delta,
+            ]
+            .iter()
+            .all(ControlRamp::is_steady)
+    }
+
     /// Advances every ramp by one partition whose output needs no control values.
     /// Settled ramps stay unchanged. A retarget that waits for a later partition counts down its delay.
     pub fn advance_partition(&mut self) {
@@ -397,6 +413,14 @@ impl BandRamps {
             pan: self.pan.advance(),
             audible: self.audible.advance(),
         }
+    }
+
+    /// Reports whether advancing keeps every control value of the band unchanged.
+    #[inline]
+    fn steady(&self) -> bool {
+        [self.mid, self.side, self.width, self.recover, self.pan, self.audible]
+            .iter()
+            .all(ControlRamp::is_steady)
     }
 
     /// Tests the exact-neutral shortcut, ignoring controls with no contribution in mono.

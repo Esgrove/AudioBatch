@@ -186,3 +186,58 @@ fn full_band_meter_reads_the_band_sum_after_the_full_band_stage() {
     assert!((imager.full_band_correlation() + 1.0).abs() < 1.0e-5);
     assert_eq!(imager.full_band_width(), f32::INFINITY);
 }
+
+/// Constructs a settled imager with one control set in every band, metering its bands.
+fn metered(bands: [BandControls; 4], delta: bool, channels: u8) -> MultibandImager {
+    let mut imager = MultibandImager::new(48_000.0).expect("imager");
+    assert!(imager.set_channels(channels));
+    imager.set_controls(bands);
+    assert!(imager.set_output_controls(0.8, 1.1, delta));
+    imager.set_correlation_enabled(true);
+    imager.reset();
+    imager
+}
+
+/// Controls at rest use one set of levels for a whole partition.
+/// A change that waits for a far later sample makes the other imager read its ramps at every sample,
+/// and both give the same bits until that change starts.
+#[test]
+fn controls_at_rest_match_the_sample_by_sample_path_exactly() {
+    let band = |mid, side, width, recover, pan, solo| {
+        BandControls::new(mid, side, width, recover, pan, solo).expect("finite band controls")
+    };
+    let centered = [band(0.7, 1.3, 0.4, 0.9, 0.0, false); 4];
+    let mut panned = centered;
+    panned[1] = band(1.2, 0.6, 1.5, 0.0, -0.4, false);
+    let mut soloed = panned;
+    soloed[2] = band(1.0, 1.0, 1.0, 0.0, 0.25, true);
+    let waiting = ControlOffsets {
+        gain: 1_000_000,
+        ..ControlOffsets::default()
+    };
+    for (bands, delta, channels) in [
+        (centered, false, 2),
+        (panned, true, 2),
+        (soloed, true, 2),
+        (centered, true, 1),
+    ] {
+        let mut resting = metered(bands, delta, channels);
+        let mut stepped = metered(bands, delta, channels);
+        assert!(stepped.set_output_controls_at(0.1, 1.1, delta, &waiting));
+        for index in 0..resting.latency_samples() + 4 * PARTITION_SIZE {
+            let phase = index as f32;
+            let frame = [(phase * 0.21).sin() * 0.5, (phase * 0.013).cos() * 0.25];
+            let output = resting.process_frame(frame);
+            assert_eq!(output.map(f32::to_bits), stepped.process_frame(frame).map(f32::to_bits));
+            assert_eq!(
+                resting.dry_reference().map(f32::to_bits),
+                stepped.dry_reference().map(f32::to_bits)
+            );
+        }
+        assert_eq!(
+            resting.correlation_readings().map(f32::to_bits),
+            stepped.correlation_readings().map(f32::to_bits)
+        );
+        assert_eq!(resting.full_band_width().to_bits(), stepped.full_band_width().to_bits());
+    }
+}

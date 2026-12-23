@@ -95,6 +95,13 @@ impl ControlRamp {
         self.remaining == 0
     }
 
+    /// Reports whether advancing keeps the value unchanged, with neither an active ramp nor a waiting retarget.
+    #[must_use]
+    #[inline]
+    pub const fn is_steady(&self) -> bool {
+        self.remaining == 0 && self.pending.is_none()
+    }
+
     /// Ends the ramp and any waiting retarget at the final target.
     pub const fn settle(&mut self) {
         *self = Self::new(self.final_target());

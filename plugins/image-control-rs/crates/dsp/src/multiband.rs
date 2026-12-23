@@ -415,6 +415,7 @@ impl MultibandImager {
         self.bank.push_partition(&self.input, stereo);
         let plan = MixPlan::new(&self.ramps, stereo);
         let neutral = plan.output_neutral && self.ramps.bands_neutral(stereo);
+        let steady = self.ramps.steady();
         if !neutral || self.correlation_enabled {
             self.bank.compute(BankRequest {
                 lowpasses: true,
@@ -423,8 +424,15 @@ impl MultibandImager {
         }
         if self.correlation_enabled {
             let mut ramps = self.ramps;
-            for data in self.bank.partition() {
-                observe_frame(&mut self.correlation, &ramps.advance(), data, plan);
+            if steady {
+                let levels = ramps.advance();
+                for data in self.bank.partition() {
+                    observe_frame(&mut self.correlation, &levels, data, plan);
+                }
+            } else {
+                for data in self.bank.partition() {
+                    observe_frame(&mut self.correlation, &ramps.advance(), data, plan);
+                }
             }
             self.correlation.publish();
         }
@@ -439,7 +447,15 @@ impl MultibandImager {
                     reference,
                 };
             }
-            self.ramps.advance_partition();
+            if !steady {
+                self.ramps.advance_partition();
+            }
+        } else if steady {
+            let mut ramps = self.ramps;
+            let levels = ramps.advance();
+            for (frame, data) in self.output.iter_mut().zip(self.bank.partition()) {
+                *frame = mix_frame(&levels, &ramps, data, plan);
+            }
         } else {
             for (frame, data) in self.output.iter_mut().zip(self.bank.partition()) {
                 let levels = self.ramps.advance();
