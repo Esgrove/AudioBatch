@@ -52,7 +52,9 @@ endif()
 set(IMAGE_CONTROL_RUST_LIBRARY "" CACHE FILEPATH "Absolute matching-profile Rust static library exporting the AU table")
 set(IMAGE_CONTROL_VERSION "" CACHE STRING "Semantic version of the selected plugin")
 if(NOT IS_ABSOLUTE "${IMAGE_CONTROL_RUST_LIBRARY}" OR NOT EXISTS "${IMAGE_CONTROL_RUST_LIBRARY}")
-    message(FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must name an existing absolute ${IMAGE_CONTROL_AU_ARCHIVE_NAME} path")
+    message(
+        FATAL_ERROR "IMAGE_CONTROL_RUST_LIBRARY must name an existing absolute ${IMAGE_CONTROL_AU_ARCHIVE_NAME} path"
+    )
 endif()
 get_filename_component(IMAGE_CONTROL_RUST_LIBRARY_NAME "${IMAGE_CONTROL_RUST_LIBRARY}" NAME)
 if(NOT IMAGE_CONTROL_RUST_LIBRARY_NAME STREQUAL IMAGE_CONTROL_AU_ARCHIVE_NAME)
@@ -230,7 +232,9 @@ FetchContent_MakeAvailable(image_control_fmt)
 set(IMAGE_CONTROL_FMT_INCLUDE_DIR "${image_control_fmt_SOURCE_DIR}/include")
 
 # The exact path is stable for xtask and CTest. No registration service, plugin folders, or auval is involved.
-set(IMAGE_CONTROL_AU_BUNDLE "${CMAKE_BINARY_DIR}/${IMAGE_CONTROL_AU_NAME}.component" CACHE INTERNAL "Build-tree AU bundle")
+set(IMAGE_CONTROL_AU_BUNDLE "${CMAKE_BINARY_DIR}/${IMAGE_CONTROL_AU_NAME}.component" CACHE INTERNAL
+                                                                                           "Build-tree AU bundle"
+)
 message(STATUS "${IMAGE_CONTROL_AU_NAME} AU bundle: ${IMAGE_CONTROL_AU_BUNDLE}")
 message(STATUS "Rust profile must match CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
 
