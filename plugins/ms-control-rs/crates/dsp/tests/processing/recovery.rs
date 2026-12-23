@@ -4,22 +4,14 @@ use std::f64::consts::SQRT_2;
 
 use ms_control_dsp::{BandParameters, StripLayout, StripParameters};
 
-use crate::support::{GLIDE_SAMPLES, LAYOUTS, assert_identical, largest_step, noise, render, settled, sines};
+use crate::support::{
+    GLIDE_SAMPLES, LAYOUTS, Measurement, assert_identical, largest_step, measure, noise, render, settled, sines,
+};
 
 /// Frames before a measurement, which lets the allpass paths settle.
 const SETTLE_FRAMES: usize = 24_000;
 /// Frames of a measurement, a whole number of periods of every test tone.
 const MEASURE_FRAMES: usize = 4800;
-
-/// Levels of Mid and Side and how alike they are.
-struct Measurement {
-    /// Root mean square of Mid.
-    mid: f64,
-    /// Root mean square of Side.
-    side: f64,
-    /// Normalized correlation between Mid and Side.
-    correlation: f64,
-}
 
 /// Processes a pure Side tone within half of full scale through a settled strip and measures its end.
 fn measure_side_tone(parameters: &StripParameters, frequency: f64) -> Measurement {
@@ -28,19 +20,7 @@ fn measure_side_tone(parameters: &StripParameters, frequency: f64) -> Measuremen
         .map(|[left, right]| [left, -right])
         .collect();
     let output = render(&mut settled(parameters, StripLayout::Stereo), &input, 480);
-    let [mut mid_energy, mut side_energy, mut product] = [0.0_f64; 3];
-    for &[left, right] in output.iter().skip(SETTLE_FRAMES) {
-        let mid = f64::from(left).midpoint(f64::from(right));
-        let side = (f64::from(left) - f64::from(right)) * 0.5;
-        mid_energy = mid.mul_add(mid, mid_energy);
-        side_energy = side.mul_add(side, side_energy);
-        product = mid.mul_add(side, product);
-    }
-    Measurement {
-        mid: (mid_energy / MEASURE_FRAMES as f64).sqrt(),
-        side: (side_energy / MEASURE_FRAMES as f64).sqrt(),
-        correlation: product / (mid_energy * side_energy).sqrt().max(f64::MIN_POSITIVE),
-    }
+    measure(output.split_at(SETTLE_FRAMES).1)
 }
 
 /// Below Width one, Recover adds the removed share of Side to Mid at 90 degrees, and Side keeps its level.

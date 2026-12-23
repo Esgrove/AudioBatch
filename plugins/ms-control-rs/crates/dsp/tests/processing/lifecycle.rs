@@ -38,7 +38,7 @@ fn an_unprepared_processor_processes() {
 #[test]
 fn preparation_reports_no_latency() {
     for layout in LAYOUTS {
-        let prepared = StripProcessor::new().prepare(SAMPLE_RATE, layout);
+        let prepared = StripProcessor::new().prepare(SAMPLE_RATE, layout).unwrap();
         assert_eq!(
             prepared,
             PreparedProcessing {
@@ -62,7 +62,7 @@ fn an_invalid_sample_rate_falls_back() {
     let expected = render(&mut reference, &input, 64);
     for sample_rate in [0.0, -44_100.0, f64::NAN, f64::INFINITY, 1.0e12] {
         let mut processor = StripProcessor::new();
-        let _ = processor.prepare(sample_rate, StripLayout::Stereo);
+        let _ = processor.prepare(sample_rate, StripLayout::Stereo).unwrap();
         processor.shared().set_parameters(&parameters);
         assert_identical(&render(&mut processor, &input, 64), &expected);
     }
@@ -73,7 +73,7 @@ fn an_invalid_sample_rate_falls_back() {
 fn glides_take_the_same_time_at_every_rate() {
     for (sample_rate, glide) in [(44_100.0, 882), (96_000.0, 1920), (192_000.0, 3840)] {
         let mut processor = StripProcessor::new();
-        let _ = processor.prepare(sample_rate, StripLayout::Stereo);
+        let _ = processor.prepare(sample_rate, StripLayout::Stereo).unwrap();
         processor.shared().set_parameters(&StripParameters {
             mid_decibels: -60.0,
             ..StripParameters::default()
@@ -125,6 +125,28 @@ fn reset_and_layout_changes_settle_the_controls() {
     assert_identical(&render(&mut processor, &input, 64), &expected);
     processor.reset();
     assert_identical(&render(&mut processor, &input, 64), &expected);
+}
+
+/// The shared state orders the published crossovers for display as the processing does.
+#[test]
+fn applied_crossovers_are_ordered() {
+    let shared = StripProcessor::new().shared();
+    let publish = |crossovers| {
+        shared.set_parameters(&StripParameters {
+            crossovers,
+            ..StripParameters::default()
+        });
+        shared.applied_crossovers()
+    };
+    assert_eq!(
+        publish([200.0, 3000.0, 9000.0]).map(f32::to_bits),
+        [200.0_f32, 3000.0, 9000.0].map(f32::to_bits)
+    );
+    let [low, middle, high] = publish([1000.0, 900.0, 800.0]);
+    let ratio = 2.0_f32.cbrt();
+    assert_eq!(low.to_bits(), 1000.0_f32.to_bits());
+    assert!((middle / low - ratio).abs() < 1.0e-5);
+    assert!((high / middle - ratio).abs() < 1.0e-5);
 }
 
 /// Published parameters read back clamped to their ranges, and a non-finite number keeps the previous one.

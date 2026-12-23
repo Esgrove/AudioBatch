@@ -45,6 +45,8 @@ fn expected_stereo(parameters: &StripParameters, [left, right]: [f32; 2]) -> [f3
     let gain = |decibels: f32| {
         if decibels <= -60.0 {
             0.0
+        } else if decibels.abs() < 0.005 {
+            1.0
         } else {
             10.0_f64.powf(f64::from(decibels) / 20.0)
         }

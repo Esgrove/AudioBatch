@@ -3,6 +3,8 @@
 mod audition;
 mod bands;
 mod lifecycle;
+mod linear;
+mod phase;
 mod recovery;
 mod reference;
 mod strip;

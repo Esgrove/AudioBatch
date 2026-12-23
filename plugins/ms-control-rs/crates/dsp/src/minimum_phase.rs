@@ -6,7 +6,7 @@ use plugin_shared_dsp::{
 
 use crate::controls::{StripValues, is_unity, is_zero};
 use crate::parameters::{CROSSOVER_COUNT, DEFAULT_CROSSOVERS};
-use crate::stages::{BandGains, BandSource, MidSide, blend, input_stage, mono_output_stage, output_stage};
+use crate::stages::{BandGains, BandSource, InputControls, MidSide, blend, mono_output_stage, output_stage};
 
 /// The strip with recursive filters: the allpass paths of recovery and the crossovers of the bands.
 pub struct MinimumPhaseStrip {
@@ -22,6 +22,8 @@ pub struct MinimumPhaseStrip {
     four_bands: BandFilters<3>,
     /// Crossovers that the current coefficients are designed for, in hertz.
     designed: [f32; CROSSOVER_COUNT],
+    /// Slope of the crossovers.
+    slope: CrossoverSlope,
     /// Prepared sample rate in hertz.
     sample_rate: f32,
 }
@@ -74,22 +76,22 @@ impl MinimumPhaseStrip {
             three_bands: BandFilters::new(coefficients.lowest()),
             four_bands: BandFilters::new(coefficients),
             designed: DEFAULT_CROSSOVERS,
+            slope: CrossoverSlope::default(),
             sample_rate,
         }
     }
 
-    /// Clears the history of every filter.
-    pub fn reset(&mut self) {
-        self.allpasses.reset();
-        self.dry_allpasses.reset();
-        self.two_bands.reset();
-        self.three_bands.reset();
-        self.four_bands.reset();
+    /// Starts again with a slope and without history, because the filters of the two slopes share no states.
+    /// The caller changes the slope only while the output is silent.
+    pub fn restart(&mut self, slope: CrossoverSlope) {
+        self.slope = slope;
+        self.design_crossovers();
+        self.reset();
     }
 
     /// Runs the allpass paths over a stereo sample that a neutral strip returns unchanged.
     pub fn advance(&mut self, values: &StripValues, dry: [f32; 2]) {
-        let input = MidSide::from_channels(input_stage(values, dry));
+        let input = MidSide::from_channels(InputControls::new(values).apply(dry));
         let _ = self.allpasses.process(values, input);
         let _ = self.dry_allpasses.process(values, MidSide::from_channels(dry));
         self.recover_from(input);
@@ -100,7 +102,7 @@ impl MinimumPhaseStrip {
     /// Converting to Mid and Side and back is not exact, so an unsplit signal with neutral gains skips it.
     pub fn process_stereo(&mut self, values: &StripValues, dry: [f32; 2]) -> [f32; 2] {
         self.prepare_bands(values);
-        let entering = input_stage(values, dry);
+        let entering = InputControls::new(values).apply(dry);
         let input = MidSide::from_channels(entering);
         let source = self.allpasses.process(values, input);
         let dry_source = self.dry_allpasses.process(values, MidSide::from_channels(dry));
@@ -119,15 +121,20 @@ impl MinimumPhaseStrip {
     /// Processes one sample of a mono signal, which is its own Mid and has no Side.
     pub fn process_mono(&mut self, values: &StripValues, dry: f32) -> f32 {
         self.prepare_bands(values);
-        let input = if is_unity(values.left_polarity) {
-            dry
-        } else {
-            dry * values.left_polarity
-        };
+        let [input, _] = InputControls::mono(values).apply([dry; 2]);
         let processed = self.process_mono_bands(values, input);
         let reference = self.align_mono_dry(values, dry);
         self.recover_from(MidSide { mid: input, side: 0.0 });
         mono_output_stage(values, processed, reference, dry)
+    }
+
+    /// Clears the history of every filter.
+    fn reset(&mut self) {
+        self.allpasses.reset();
+        self.dry_allpasses.reset();
+        self.two_bands.reset();
+        self.three_bands.reset();
+        self.four_bands.reset();
     }
 
     /// Redesigns the crossovers when a glide has moved them,
@@ -136,15 +143,20 @@ impl MinimumPhaseStrip {
     fn prepare_bands(&mut self, values: &StripValues) {
         if !same_crossovers(values.crossovers, self.designed) {
             self.designed = values.crossovers;
-            let coefficients = SplitCoefficients::design(self.designed, self.sample_rate, CrossoverSlope::default());
-            self.two_bands.coefficients = coefficients.lowest();
-            self.three_bands.coefficients = coefficients.lowest();
-            self.four_bands.coefficients = coefficients;
+            self.design_crossovers();
         }
         let [_, two, three, four] = values.topologies;
         self.two_bands.set_audible(!is_zero(two));
         self.three_bands.set_audible(!is_zero(three));
         self.four_bands.set_audible(!is_zero(four));
+    }
+
+    /// Designs the shared coefficients of every split.
+    fn design_crossovers(&mut self) {
+        let coefficients = SplitCoefficients::design(self.designed, self.sample_rate, self.slope);
+        self.two_bands.coefficients = coefficients.lowest();
+        self.three_bands.coefficients = coefficients.lowest();
+        self.four_bands.coefficients = coefficients;
     }
 
     /// Applies the gains to the unsplit signal and to every audible split, and crossfades between them.

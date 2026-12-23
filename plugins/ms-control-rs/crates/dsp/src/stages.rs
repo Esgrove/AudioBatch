@@ -2,6 +2,17 @@
 
 use crate::controls::{BandSet, StripValues, is_unity, is_zero};
 
+/// Swap and polarities of one sample, the stage that acts before any filter.
+#[derive(Clone, Copy, Debug)]
+pub struct InputControls {
+    /// Weight of the swapped channels.
+    swap: f32,
+    /// Polarity of the left channel after the swap.
+    left_polarity: f32,
+    /// Polarity of the right channel after the swap.
+    right_polarity: f32,
+}
+
 /// One sample of the signals that a band's gains act on.
 #[derive(Clone, Copy, Debug)]
 pub struct BandSource {
@@ -33,6 +44,69 @@ pub struct MidSide {
     pub mid: f32,
     /// Half difference of the channels, positive for the left one.
     pub side: f32,
+}
+
+impl InputControls {
+    /// Takes the swap and the polarities of the current sample.
+    #[inline]
+    pub const fn new(values: &StripValues) -> Self {
+        Self {
+            swap: values.swap,
+            left_polarity: values.left_polarity,
+            right_polarity: values.right_polarity,
+        }
+    }
+
+    /// Takes only the left polarity for both channels, which is all that acts on a mono signal.
+    #[inline]
+    pub const fn mono(values: &StripValues) -> Self {
+        Self {
+            swap: 0.0,
+            left_polarity: values.left_polarity,
+            right_polarity: values.left_polarity,
+        }
+    }
+
+    /// Applies the swap and then the polarities. Settled controls move or negate the samples exactly.
+    #[inline]
+    pub fn apply(self, frame: [f32; 2]) -> [f32; 2] {
+        self.invert(self.exchange(frame))
+    }
+
+    /// Turns a frame that entered through this stage back. It is exact once the controls have settled.
+    #[inline]
+    pub fn revert(self, frame: [f32; 2]) -> [f32; 2] {
+        self.exchange(self.invert(frame))
+    }
+
+    /// Trades the channels by the weight of the swap.
+    #[inline]
+    fn exchange(self, [left, right]: [f32; 2]) -> [f32; 2] {
+        if is_zero(self.swap) {
+            [left, right]
+        } else {
+            [blend(self.swap, left, right), blend(self.swap, right, left)]
+        }
+    }
+
+    /// Applies the polarities.
+    #[inline]
+    fn invert(self, [left, right]: [f32; 2]) -> [f32; 2] {
+        let scale = |polarity: f32, sample: f32| {
+            if is_unity(polarity) { sample } else { sample * polarity }
+        };
+        [scale(self.left_polarity, left), scale(self.right_polarity, right)]
+    }
+}
+
+impl Default for InputControls {
+    fn default() -> Self {
+        Self {
+            swap: 0.0,
+            left_polarity: 1.0,
+            right_polarity: 1.0,
+        }
+    }
 }
 
 impl BandGains {
@@ -104,23 +178,6 @@ impl MidSide {
         self.mid = weight.mul_add(other.mid, self.mid);
         self.side = weight.mul_add(other.side, self.side);
     }
-}
-
-/// Applies the swap and then the polarities to the input. Settled controls move or negate the samples exactly.
-#[inline]
-pub fn input_stage(values: &StripValues, [left, right]: [f32; 2]) -> [f32; 2] {
-    let [mut left, mut right] = if is_zero(values.swap) {
-        [left, right]
-    } else {
-        [blend(values.swap, left, right), blend(values.swap, right, left)]
-    };
-    if !is_unity(values.left_polarity) {
-        left *= values.left_polarity;
-    }
-    if !is_unity(values.right_polarity) {
-        right *= values.right_polarity;
-    }
-    [left, right]
 }
 
 /// Applies Pan, the output gain, Delta, Listen, the bypass crossfade, and the mono fold to a processed stereo sample.

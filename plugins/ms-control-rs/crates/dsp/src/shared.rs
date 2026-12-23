@@ -2,9 +2,12 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
+use plugin_shared_dsp::{CrossoverSlope, PhaseMode, order_crossovers};
+
+use crate::PreparedProcessing;
 use crate::parameters::{
-    BandParameters, CROSSOVER_COUNT, CROSSOVER_MAX_HERTZ, CROSSOVER_MIN_HERTZ, GAIN_MAX_DECIBELS, GAIN_OFF_DECIBELS,
-    Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
+    BandParameters, CROSSOVER_COUNT, CROSSOVER_MAX_HERTZ, CROSSOVER_MIN_HERTZ, DEFAULT_CROSSOVERS, GAIN_MAX_DECIBELS,
+    GAIN_OFF_DECIBELS, Listen, MAX_BANDS, MIN_BANDS, OUTPUT_MAX_DECIBELS, OUTPUT_MIN_DECIBELS, PAN_MAX_PERCENT, PanLaw,
     RECOVER_MAX_PERCENT, StripParameters, WIDTH_MAX,
 };
 
@@ -31,6 +34,10 @@ pub struct SharedState {
     bands: [BandState; MAX_BANDS],
     /// Number of bands.
     band_count: AtomicU8,
+    /// Whether the bands are split with linear phase.
+    linear_phase: AtomicBool,
+    /// Whether the minimum-phase crossovers have the steeper slope.
+    steep_slope: AtomicBool,
     /// Index of the Pan law.
     pan_law: AtomicU8,
     /// Index of the Listen choice.
@@ -47,6 +54,10 @@ pub struct SharedState {
     mono: AtomicBool,
     /// Whether the output is the unprocessed input.
     bypass: AtomicBool,
+    /// Latency in samples of the linear-phase mode at the prepared rate, or zero while it is not prepared.
+    linear_latency: AtomicU32,
+    /// Tail in samples of the linear-phase mode at the prepared rate, or zero while it is not prepared.
+    linear_tail: AtomicU32,
 }
 
 /// Atomic trims of one band.
@@ -76,6 +87,8 @@ impl SharedState {
             crossovers: neutral.crossovers.map(atomic),
             bands: neutral.bands.map(|band| BandState::new(&band)),
             band_count: AtomicU8::new(neutral.band_count as u8),
+            linear_phase: AtomicBool::new(neutral.phase_mode == PhaseMode::Linear),
+            steep_slope: AtomicBool::new(neutral.slope == CrossoverSlope::Decibels48),
             pan_law: AtomicU8::new(neutral.pan_law as u8),
             listen: AtomicU8::new(neutral.listen as u8),
             swap: AtomicBool::new(neutral.swap),
@@ -84,6 +97,8 @@ impl SharedState {
             delta: AtomicBool::new(neutral.delta),
             mono: AtomicBool::new(neutral.mono),
             bypass: AtomicBool::new(neutral.bypass),
+            linear_latency: AtomicU32::new(0),
+            linear_tail: AtomicU32::new(0),
         }
     }
 
@@ -129,6 +144,10 @@ impl SharedState {
         }
         let band_count = parameters.band_count.clamp(MIN_BANDS, MAX_BANDS);
         self.band_count.store(band_count as u8, Ordering::Relaxed);
+        self.linear_phase
+            .store(parameters.phase_mode == PhaseMode::Linear, Ordering::Relaxed);
+        self.steep_slope
+            .store(parameters.slope == CrossoverSlope::Decibels48, Ordering::Relaxed);
         self.pan_law.store(parameters.pan_law as u8, Ordering::Relaxed);
         self.listen.store(parameters.listen as u8, Ordering::Relaxed);
         self.swap.store(parameters.swap, Ordering::Relaxed);
@@ -152,6 +171,12 @@ impl SharedState {
             crossovers: self.crossovers.each_ref().map(load),
             bands: self.bands.each_ref().map(BandState::parameters),
             band_count: usize::from(self.band_count.load(Ordering::Relaxed)),
+            phase_mode: self.phase_mode(),
+            slope: if self.steep_slope.load(Ordering::Relaxed) {
+                CrossoverSlope::Decibels48
+            } else {
+                CrossoverSlope::Decibels24
+            },
             pan_law: PanLaw::from_index(usize::from(self.pan_law.load(Ordering::Relaxed))),
             listen: Listen::from_index(usize::from(self.listen.load(Ordering::Relaxed))),
             swap: self.swap.load(Ordering::Relaxed),
@@ -160,6 +185,43 @@ impl SharedState {
             delta: self.delta.load(Ordering::Relaxed),
             mono: self.mono.load(Ordering::Relaxed),
             bypass: self.bypass.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Returns the latency and tail of the published phase mode at the prepared sample rate.
+    ///
+    /// They change as soon as the mode is published, ahead of the audio that fades to it,
+    /// so the host adapter can report a changed latency from the thread that publishes the parameters.
+    #[must_use]
+    pub fn prepared_processing(&self) -> PreparedProcessing {
+        match self.phase_mode() {
+            PhaseMode::Linear => PreparedProcessing {
+                latency_samples: self.linear_latency.load(Ordering::Relaxed),
+                tail_samples: self.linear_tail.load(Ordering::Relaxed),
+            },
+            PhaseMode::Minimum => PreparedProcessing::default(),
+        }
+    }
+
+    /// Returns the crossover frequencies in hertz that the published ones play at, in order and kept apart.
+    /// A change of one crossover can move the others, so an editor shows these instead of the requested ones.
+    #[must_use]
+    pub fn applied_crossovers(&self) -> [f32; CROSSOVER_COUNT] {
+        order_crossovers(self.crossovers.each_ref().map(load)).unwrap_or(DEFAULT_CROSSOVERS)
+    }
+
+    /// Publishes the latency and tail of the linear-phase mode.
+    pub(crate) fn set_linear_processing(&self, prepared: PreparedProcessing) {
+        self.linear_latency.store(prepared.latency_samples, Ordering::Relaxed);
+        self.linear_tail.store(prepared.tail_samples, Ordering::Relaxed);
+    }
+
+    /// Returns the published phase mode.
+    fn phase_mode(&self) -> PhaseMode {
+        if self.linear_phase.load(Ordering::Relaxed) {
+            PhaseMode::Linear
+        } else {
+            PhaseMode::Minimum
         }
     }
 }

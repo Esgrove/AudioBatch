@@ -1,5 +1,7 @@
 //! Plain parameter values of the strip, their automation offsets, and the conversions to linear processing units.
 
+use plugin_shared_dsp::{CrossoverSlope, PhaseMode};
+
 /// Lowest Mid and Side gain in decibels, which turns the signal off.
 pub const GAIN_OFF_DECIBELS: f32 = -60.0;
 /// Highest Mid and Side gain in decibels.
@@ -54,6 +56,10 @@ pub struct StripParameters {
     pub bands: [BandParameters; MAX_BANDS],
     /// Number of bands, from [`MIN_BANDS`] to [`MAX_BANDS`].
     pub band_count: usize,
+    /// How the bands are split. A change fades through silence.
+    pub phase_mode: PhaseMode,
+    /// Slope of the minimum-phase crossovers. A change fades through silence.
+    pub slope: CrossoverSlope,
     /// How Pan moves the signal.
     pub pan_law: PanLaw,
     /// What the output carries.
@@ -108,6 +114,10 @@ pub struct StripOffsets {
     pub bands: [BandOffsets; MAX_BANDS],
     /// Offset of the band count.
     pub band_count: u32,
+    /// Offset of the phase mode.
+    pub phase_mode: u32,
+    /// Offset of the slope.
+    pub slope: u32,
     /// Offset of the Pan law.
     pub pan_law: u32,
     /// Offset of Listen.
@@ -175,6 +185,8 @@ impl Default for StripParameters {
             crossovers: DEFAULT_CROSSOVERS,
             bands: [BandParameters::default(); MAX_BANDS],
             band_count: MIN_BANDS,
+            phase_mode: PhaseMode::Minimum,
+            slope: CrossoverSlope::default(),
             pan_law: PanLaw::default(),
             listen: Listen::default(),
             swap: false,
@@ -216,6 +228,8 @@ impl StripParameters {
             take(&mut current.solo, next.solo, offsets.solo, position);
         }
         take(&mut self.band_count, next.band_count, offsets.band_count, position);
+        take(&mut self.phase_mode, next.phase_mode, offsets.phase_mode, position);
+        take(&mut self.slope, next.slope, offsets.slope, position);
         take(&mut self.pan_law, next.pan_law, offsets.pan_law, position);
         take(&mut self.listen, next.listen, offsets.listen, position);
         take(&mut self.swap, next.swap, offsets.swap, position);
@@ -254,6 +268,8 @@ impl StripOffsets {
             self.pan,
             self.output,
             self.band_count,
+            self.phase_mode,
+            self.slope,
             self.pan_law,
             self.listen,
             self.swap,

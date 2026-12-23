@@ -6,6 +6,8 @@ use crate::support::SAMPLE_RATE;
 
 /// Quality factors of the Butterworth sections whose square is a slope of 24 dB per octave.
 pub const SLOPE_24: &[f64] = &[FRAC_1_SQRT_2];
+/// Quality factors of the Butterworth sections whose square is a slope of 48 dB per octave.
+pub const SLOPE_48: &[f64] = &[0.541_196_100_146_197, 1.306_562_964_876_376_5];
 
 /// Second-order filter with its coefficients divided by the first denominator coefficient.
 struct Biquad {

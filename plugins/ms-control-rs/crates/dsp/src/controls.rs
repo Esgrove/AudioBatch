@@ -139,7 +139,7 @@ impl BandSet<f32> {
     }
 
     /// Returns whether the band plays its part of the signal unchanged.
-    const fn is_neutral(&self) -> bool {
+    pub const fn is_neutral(&self) -> bool {
         is_unity(self.mid_gain) && is_unity(self.side_gain) && is_unity(self.width) && is_unity(self.level)
     }
 }
@@ -301,6 +301,11 @@ impl StripControls {
     /// Returns the values of the current sample.
     pub const fn values(&self) -> &StripValues {
         &self.values
+    }
+
+    /// Returns the ordered crossover frequencies that the glides end at, in hertz.
+    pub fn crossover_targets(&self) -> [f32; CROSSOVER_COUNT] {
+        self.ramps.crossovers.map(|ramp| ramp.final_target())
     }
 
     /// Returns whether every glide has settled at a value that returns the input unchanged.
