@@ -7,8 +7,9 @@ on:
   pull_request:
     types: [closed]
   # The full suites on main save a new cache on every run.
+  # GitHub reads these names as patterns and rejects the one of the C++ workflow, whose caches the daily run covers.
   workflow_run:
-    workflows: ["C++", Rust, Plugins, Parity]
+    workflows: [Rust, Plugins, Parity]
     types: [completed]
     branches: [main]
   schedule:

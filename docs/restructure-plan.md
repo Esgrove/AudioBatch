@@ -570,8 +570,9 @@ without ccache:
 - In the stopped run, one test failed in each of the two AddressSanitizer builds on the overloaded machine:
   `CLI_argument_parsing` hung after JUCE killed two pool threads by force, and `Preview_enrichment` failed.
   Both passed eight more runs per build. Clang-tidy and the sanitizer suites no longer run at the same time.
-- Nothing is pushed, so no workflow, macOS build, or macOS-only check has run on these changes,
+- The full suites were queued for `f4ab47eb` when this was written, so no macOS build or macOS-only check has finished,
   including the macOS message dispatch of the GUI tests.
+  The cache cleanup failed to start there, because of the name of the C++ workflow in its trigger, and needs a new run.
 - The driven C++ GUI tests have not run since they dispatch messages themselves.
 - The CLI speed has not been compared since phase 6, nor the ccache hit rate of a second worktree.
 - The C++ application does not read `.aifc` files on Windows, so five corpus comparisons fail there.
