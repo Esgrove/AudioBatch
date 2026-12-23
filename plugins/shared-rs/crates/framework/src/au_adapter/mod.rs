@@ -28,7 +28,7 @@ mod editor;
 mod tests;
 
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-pub const TABLE_VERSION: u32 = 3;
+pub const TABLE_VERSION: u32 = 4;
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 pub const PARAMETER_NAME_BYTES: usize = 64;
 
@@ -79,6 +79,16 @@ pub struct AuPrepared {
     pub latency_samples: u32,
     /// Ringing beyond the latency-compensated endpoint in samples.
     pub tail_samples: u32,
+}
+
+/// Channels of the main input and output of one supported arrangement.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AuBusLayout {
+    /// Number of input channels.
+    pub input_channels: u32,
+    /// Number of output channels.
+    pub output_channels: u32,
 }
 
 /// Host-facing metadata of one parameter in plain units.
@@ -156,11 +166,14 @@ pub struct AuTable {
     pub destroy: unsafe extern "C" fn(instance: *const AuHandle),
     /// Returns the instance's unique editor token, which stays invalid after `destroy`.
     pub token: unsafe extern "C" fn(instance: *const AuHandle) -> u64,
-    /// Prepares processing outside the render thread.
+    /// Writes one supported arrangement, and rejects an index past the last one.
+    pub bus_layout: unsafe extern "C" fn(index: u32, layout: *mut AuBusLayout) -> i32,
+    /// Prepares processing of a supported arrangement outside the render thread.
     pub prepare: unsafe extern "C" fn(
         instance: *const AuHandle,
         sample_rate: f64,
-        channels: u32,
+        input_channels: u32,
+        output_channels: u32,
         maximum_frames: u32,
         prepared: *mut AuPrepared,
     ) -> i32,
@@ -175,7 +188,8 @@ pub struct AuTable {
         instance: *const AuHandle,
         inputs: *const *const f32,
         outputs: *const *mut f32,
-        channels: u32,
+        input_channels: u32,
+        output_channels: u32,
         frames: u32,
         events: *const AuParameterEvent,
         event_count: u32,
@@ -227,8 +241,10 @@ struct AuInstance<P: PluginDescription> {
     offline: AtomicBool,
     /// Whether processing is prepared and renders may run.
     prepared: AtomicBool,
-    /// Prepared output channel count, mono or stereo.
-    channels: AtomicU32,
+    /// Prepared number of input channels, one or two.
+    input_channels: AtomicU32,
+    /// Prepared number of output channels, one or two.
+    output_channels: AtomicU32,
     /// Prepared largest slice length.
     maximum_frames: AtomicU32,
 }
@@ -240,14 +256,14 @@ struct AuInstance<P: PluginDescription> {
 struct AuBlock {
     /// First input channel.
     left_input: *const f32,
-    /// Second input channel, equal to the first for mono.
+    /// Second input channel, equal to the first for a mono input.
     right_input: *const f32,
     /// First output channel.
     left_output: *mut f32,
-    /// Second output channel, unused for mono.
+    /// Second output channel, unused for a mono output.
     right_output: *mut f32,
-    /// Whether the slice has two channels.
-    stereo: bool,
+    /// Whether the output has two channels.
+    stereo_output: bool,
 }
 
 impl From<PreparedProcessing> for AuPrepared {
@@ -271,7 +287,7 @@ impl BlockAudio for AuBlock {
         // SAFETY: `render` checked that the active output pointers cover the slice.
         unsafe {
             self.left_output.add(index).write(frame[0]);
-            if self.stereo {
+            if self.stereo_output {
                 self.right_output.add(index).write(frame[1]);
             }
         }
@@ -289,6 +305,7 @@ pub const fn table<P: PluginDescription>() -> AuTable {
         create: create::<P>,
         destroy: destroy::<P>,
         token: token::<P>,
+        bus_layout: bus_layout::<P>,
         prepare: prepare::<P>,
         release: release::<P>,
         reset: reset::<P>,
@@ -351,7 +368,8 @@ unsafe extern "C" fn create<P: PluginDescription>() -> *const AuHandle {
             token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
             offline: AtomicBool::new(false),
             prepared: AtomicBool::new(false),
-            channels: AtomicU32::new(0),
+            input_channels: AtomicU32::new(0),
+            output_channels: AtomicU32::new(0),
             maximum_frames: AtomicU32::new(0),
         });
         let registered: Arc<dyn Any + Send + Sync> = Arc::clone(&instance) as _;
@@ -393,11 +411,27 @@ unsafe extern "C" fn token<P: PluginDescription>(instance: *const AuHandle) -> u
     unsafe { borrow::<P>(instance) }.map_or(0, |instance| instance.token)
 }
 
-/// Prepares processing for a matching mono or stereo layout and reports latency and tail.
+/// Writes the channel counts of one of the plugin's arrangements.
+unsafe extern "C" fn bus_layout<P: PluginDescription>(index: u32, layout: *mut AuBusLayout) -> i32 {
+    let Some(supported) = P::BUS_LAYOUTS.get(index as usize).filter(|_| !layout.is_null()) else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    // SAFETY: checked non-null above, and the component owns the writable result.
+    unsafe {
+        layout.write(AuBusLayout {
+            input_channels: supported.input.channels(),
+            output_channels: supported.output.channels(),
+        });
+    }
+    STATUS_OK
+}
+
+/// Prepares processing for one of the plugin's arrangements and reports latency and tail.
 unsafe extern "C" fn prepare<P: PluginDescription>(
     instance: *const AuHandle,
     sample_rate: f64,
-    channels: u32,
+    input_channels: u32,
+    output_channels: u32,
     maximum_frames: u32,
     prepared: *mut AuPrepared,
 ) -> i32 {
@@ -409,22 +443,22 @@ unsafe extern "C" fn prepare<P: PluginDescription>(
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
-        // The component processes in place, so its buses always have the same channels.
-        let Some(layout) = ChannelLayout::from_channels(channels).map(|channels| BusLayout {
-            input: channels,
-            output: channels,
-        }) else {
+        let (Some(input), Some(output)) = (
+            ChannelLayout::from_channels(input_channels),
+            ChannelLayout::from_channels(output_channels),
+        ) else {
             return STATUS_INVALID_STATE;
         };
         let Some(report) = instance.instance.prepare(
             sample_rate,
-            layout,
+            BusLayout { input, output },
             instance.offline.load(Ordering::Relaxed),
             maximum_frames,
         ) else {
             return STATUS_INVALID_STATE;
         };
-        instance.channels.store(channels, Ordering::Relaxed);
+        instance.input_channels.store(input_channels, Ordering::Relaxed);
+        instance.output_channels.store(output_channels, Ordering::Relaxed);
         instance.maximum_frames.store(maximum_frames, Ordering::Relaxed);
         instance.prepared.store(true, Ordering::Release);
         P::set_processing_active(&instance.instance.shared, true);
@@ -502,7 +536,8 @@ unsafe extern "C" fn render<P: PluginDescription>(
     instance: *const AuHandle,
     inputs: *const *const f32,
     outputs: *const *mut f32,
-    channels: u32,
+    input_channels: u32,
+    output_channels: u32,
     frames: u32,
     events: *const AuParameterEvent,
     event_count: u32,
@@ -511,22 +546,22 @@ unsafe extern "C" fn render<P: PluginDescription>(
     let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
-    if outputs.is_null() || !(1..=2).contains(&channels) {
+    if outputs.is_null() || !(1..=2).contains(&output_channels) {
         return STATUS_INVALID_ARGUMENT;
     }
-    let stereo = channels == 2;
+    let stereo_output = output_channels == 2;
     // SAFETY: the component passes one output pointer per channel.
     let (left_output, right_output) = unsafe {
         (
             outputs.read(),
-            if stereo {
+            if stereo_output {
                 outputs.add(1).read()
             } else {
                 std::ptr::null_mut()
             },
         )
     };
-    if left_output.is_null() || (stereo && right_output.is_null()) {
+    if left_output.is_null() || (stereo_output && right_output.is_null()) {
         return STATUS_INVALID_ARGUMENT;
     }
     let mut silent = AuBlock {
@@ -534,7 +569,7 @@ unsafe extern "C" fn render<P: PluginDescription>(
         right_input: left_output,
         left_output,
         right_output,
-        stereo,
+        stereo_output,
     };
     // The component stores every value when it receives it, so a later restore or edit is never overridden here.
     // An event only places the stored value's ramp start, and only while the parameter still holds that value.
@@ -549,20 +584,29 @@ unsafe extern "C" fn render<P: PluginDescription>(
         }
     }
     let valid = instance.prepared.load(Ordering::Acquire)
-        && channels == instance.channels.load(Ordering::Relaxed)
+        && input_channels == instance.input_channels.load(Ordering::Relaxed)
+        && output_channels == instance.output_channels.load(Ordering::Relaxed)
         && frames <= instance.maximum_frames.load(Ordering::Relaxed)
         && !inputs.is_null();
     let block = valid
         .then(|| {
             // SAFETY: the component passes one input pointer per channel.
-            let (left_input, right_input) =
-                unsafe { (inputs.read(), if stereo { inputs.add(1).read() } else { inputs.read() }) };
+            let (left_input, right_input) = unsafe {
+                (
+                    inputs.read(),
+                    if input_channels == 2 {
+                        inputs.add(1).read()
+                    } else {
+                        inputs.read()
+                    },
+                )
+            };
             (!left_input.is_null() && !right_input.is_null()).then_some(AuBlock {
                 left_input,
                 right_input,
                 left_output,
                 right_output,
-                stereo,
+                stereo_output,
             })
         })
         .flatten();

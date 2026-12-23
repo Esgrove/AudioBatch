@@ -24,13 +24,31 @@ impl TestInstance {
         Self(instance)
     }
 
-    /// Prepares the instance at 48 kHz and returns the reported preparation.
+    /// Prepares the instance with matching channels at 48 kHz and returns the reported preparation.
     fn prepare(&self, channels: u32, maximum_frames: u32) -> AuPrepared {
+        let layout = AuBusLayout {
+            input_channels: channels,
+            output_channels: channels,
+        };
+        self.prepare_layout(layout, maximum_frames)
+            .expect("supported arrangement")
+    }
+
+    /// Prepares the instance at 48 kHz and returns the reported preparation, or the status of a refusal.
+    fn prepare_layout(&self, layout: AuBusLayout, maximum_frames: u32) -> Result<AuPrepared, i32> {
         let mut prepared = AuPrepared::default();
         // SAFETY: the handle is live and the output is writable.
-        let status = unsafe { (table().prepare)(self.0, 48_000.0, channels, maximum_frames, &raw mut prepared) };
-        assert_eq!(status, STATUS_OK);
-        prepared
+        let status = unsafe {
+            (table().prepare)(
+                self.0,
+                48_000.0,
+                layout.input_channels,
+                layout.output_channels,
+                maximum_frames,
+                &raw mut prepared,
+            )
+        };
+        if status == STATUS_OK { Ok(prepared) } else { Err(status) }
     }
 
     /// Renders one block through the table from channel slices and returns its status.
@@ -44,6 +62,7 @@ impl TestInstance {
                 self.0,
                 input_pointers.as_ptr(),
                 output_pointers.as_ptr(),
+                input_pointers.len() as u32,
                 output_pointers.len() as u32,
                 frames,
                 events.as_ptr(),
@@ -123,12 +142,14 @@ fn abi_layout_matches_the_c_header() {
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
     assert_eq!(table.parameter_count, PARAMETER_COUNT);
-    assert_eq!(size_of::<AuTable>(), 176);
+    assert_eq!(size_of::<AuTable>(), 184);
     assert_eq!(offset_of!(AuTable, create), 16);
-    assert_eq!(offset_of!(AuTable, render), 72);
-    assert_eq!(offset_of!(AuTable, parameter_choice), 88);
-    assert_eq!(offset_of!(AuTable, timing), 112);
-    assert_eq!(offset_of!(AuTable, editor_close), 168);
+    assert_eq!(offset_of!(AuTable, bus_layout), 40);
+    assert_eq!(offset_of!(AuTable, render), 80);
+    assert_eq!(offset_of!(AuTable, parameter_choice), 96);
+    assert_eq!(offset_of!(AuTable, timing), 120);
+    assert_eq!(offset_of!(AuTable, editor_close), 176);
+    assert_eq!(size_of::<AuBusLayout>(), 8);
     assert_eq!(size_of::<AuPrepared>(), 8);
     assert_eq!(size_of::<AuParameterInfo>(), 104);
     assert_eq!(offset_of!(AuParameterInfo, minimum), 64);
@@ -270,6 +291,58 @@ fn oversized_renders_output_silence() {
     assert!(output.iter().all(|sample| sample.to_bits() == 0));
 }
 
+/// The component lists the plugin's arrangements by index and nothing past them.
+#[test]
+fn arrangements_are_listed_by_index() {
+    let mut layout = AuBusLayout::default();
+    for (index, [input_channels, output_channels]) in [[1, 1], [2, 2], [1, 2]].into_iter().enumerate() {
+        // SAFETY: the output is writable.
+        let status = unsafe { (table().bus_layout)(index as u32, &raw mut layout) };
+        assert_eq!(status, STATUS_OK);
+        let expected = AuBusLayout {
+            input_channels,
+            output_channels,
+        };
+        assert_eq!(layout, expected);
+    }
+    // SAFETY: the missing entry and the null output are rejected before anything is written.
+    unsafe {
+        assert_eq!((table().bus_layout)(3, &raw mut layout), STATUS_INVALID_ARGUMENT);
+        assert_eq!((table().bus_layout)(0, std::ptr::null_mut()), STATUS_INVALID_ARGUMENT);
+    }
+}
+
+/// A mono input reaches both channels of a stereo output, and arrangements that the plugin lacks are refused.
+#[test]
+fn a_mono_input_fills_a_stereo_output() {
+    let instance = TestInstance::new();
+    for [input_channels, output_channels] in [[2, 1], [0, 1], [1, 3]] {
+        let unsupported = AuBusLayout {
+            input_channels,
+            output_channels,
+        };
+        assert_eq!(instance.prepare_layout(unsupported, 64), Err(STATUS_INVALID_STATE));
+    }
+    let layout = AuBusLayout {
+        input_channels: 1,
+        output_channels: 2,
+    };
+    assert!(instance.prepare_layout(layout, 600).is_ok());
+    let input: Vec<f32> = (0..600).map(|index| index as f32 / 1024.0).collect();
+    let mut left = vec![1.0_f32; 600];
+    let mut right = vec![1.0_f32; 600];
+    assert_eq!(instance.render(&[&input], &mut [&mut left, &mut right], &[]), STATUS_OK);
+    assert_eq!(left, right);
+    assert!(left[..480].iter().all(|sample| sample.to_bits() == 0));
+    assert_eq!(left[480..], input[..120]);
+    // A slice with other channels than the prepared ones is silent.
+    assert_eq!(
+        instance.render(&[&input, &input], &mut [&mut left, &mut right], &[]),
+        STATUS_INVALID_STATE
+    );
+    assert!(left.iter().chain(&right).all(|sample| sample.to_bits() == 0));
+}
+
 /// Prepared neutral stereo is the input delayed by the reported latency, bit for bit, in place.
 #[test]
 fn prepared_neutral_render_is_bit_exact_in_place() {
@@ -296,6 +369,7 @@ fn prepared_neutral_render_is_bit_exact_in_place() {
             instance.0,
             input_pointers.as_ptr(),
             output_pointers.as_ptr(),
+            2,
             2,
             1000,
             std::ptr::null(),

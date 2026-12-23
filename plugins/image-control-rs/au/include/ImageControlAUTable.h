@@ -16,7 +16,7 @@ struct Instance;
 /// Identifies the table. Spells `Egir`.
 constexpr std::uint32_t TABLE_MAGIC {0x4567'6972};
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-constexpr std::uint32_t TABLE_VERSION {3};
+constexpr std::uint32_t TABLE_VERSION {4};
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 constexpr std::size_t PARAMETER_NAME_BYTES {64};
 
@@ -48,6 +48,14 @@ struct Prepared {
     std::uint32_t latencySamples {0};
     /// Ringing beyond the latency-compensated endpoint in samples.
     std::uint32_t tailSamples {0};
+};
+
+/// Channels of the main input and output of one supported arrangement.
+struct BusLayout {
+    /// Number of input channels.
+    std::uint32_t inputChannels {0};
+    /// Number of output channels.
+    std::uint32_t outputChannels {0};
 };
 
 /// Host-facing metadata of one parameter in plain units.
@@ -116,11 +124,14 @@ struct Table {
     void (*destroy)(const Instance* instance);
     /// Returns the instance's unique editor token.
     std::uint64_t (*token)(const Instance* instance);
-    /// Prepares processing outside the render thread.
+    /// Writes one supported arrangement, and rejects an index past the last one.
+    Status (*busLayout)(std::uint32_t index, BusLayout* layout);
+    /// Prepares processing of a supported arrangement outside the render thread.
     Status (*prepare)(
         const Instance* instance,
         double sampleRate,
-        std::uint32_t channels,
+        std::uint32_t inputChannels,
+        std::uint32_t outputChannels,
         std::uint32_t maximumFrames,
         Prepared* prepared
     );
@@ -135,7 +146,8 @@ struct Table {
         const Instance* instance,
         const float* const* inputs,
         float* const* outputs,
-        std::uint32_t channels,
+        std::uint32_t inputChannels,
+        std::uint32_t outputChannels,
         std::uint32_t frames,
         const ParameterEvent* events,
         std::uint32_t eventCount
@@ -176,12 +188,14 @@ struct Table {
     void (*editorClose)(std::uint64_t token);
 };
 
-static_assert(sizeof(Table) == 176);
+static_assert(sizeof(Table) == 184);
 static_assert(offsetof(Table, create) == 16);
-static_assert(offsetof(Table, render) == 72);
-static_assert(offsetof(Table, parameterChoice) == 88);
-static_assert(offsetof(Table, timing) == 112);
-static_assert(offsetof(Table, editorClose) == 168);
+static_assert(offsetof(Table, busLayout) == 40);
+static_assert(offsetof(Table, render) == 80);
+static_assert(offsetof(Table, parameterChoice) == 96);
+static_assert(offsetof(Table, timing) == 120);
+static_assert(offsetof(Table, editorClose) == 176);
+static_assert(sizeof(BusLayout) == 8);
 static_assert(sizeof(Prepared) == 8);
 static_assert(sizeof(ParameterInfo) == 104);
 static_assert(offsetof(ParameterInfo, minimum) == 64);

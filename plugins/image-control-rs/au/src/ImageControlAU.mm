@@ -31,10 +31,10 @@ namespace
 constexpr UInt32 PARAMETER_COUNT {36};
 /// Bypass parameter, which also follows the host's bypass property so latency never changes.
 constexpr UInt32 BYPASS_PARAMETER {28};
-/// The only supported layouts: matching mono and matching stereo.
-constexpr std::array<AUChannelInfo, 2> CHANNEL_LAYOUTS {
-    {{.inChannels = 1, .outChannels = 1}, {.inChannels = 2, .outChannels = 2}}
-};
+/// Room for every pairing of a mono or stereo input with a mono or stereo output.
+constexpr UInt32 MAXIMUM_LAYOUTS {4};
+/// Highest channel count of either bus.
+constexpr UInt32 MAXIMUM_CHANNELS {2};
 
 /// Longest usual delay in seconds until a latency change on another thread reaches the host.
 constexpr CFTimeInterval TIMING_INTERVAL {0.05};
@@ -209,6 +209,10 @@ private:
     const Table& table;
     /// Rust instance, destroyed first in the destructor.
     const Instance* instance {nullptr};
+    /// Supported arrangements that the Rust table lists.
+    std::array<AUChannelInfo, MAXIMUM_LAYOUTS> layouts {};
+    /// Number of used entries of `layouts`.
+    UInt32 layoutCount {0};
     /// Whether the host selected offline rendering.
     bool offline {false};
     /// Latency in samples of the last report. Main thread only.
@@ -234,6 +238,13 @@ Component::Component(AudioComponentInstance audioUnit) :
 {
     if (instance == nullptr) {
         throw std::runtime_error("ImageControl RS could not create its Rust instance");
+    }
+    BusLayout layout {};
+    while (layoutCount < MAXIMUM_LAYOUTS && table.busLayout(layoutCount, &layout) == Status::ok) {
+        layouts[layoutCount++] = {
+            .inChannels = static_cast<SInt16>(layout.inputChannels),
+            .outChannels = static_cast<SInt16>(layout.outputChannels),
+        };
     }
     SetWantsRenderThreadID(true);
     startTimingTimer();
@@ -314,8 +325,14 @@ OSStatus Component::Initialize()
     }
     const auto& format = Output(0).GetStreamFormat();
     Prepared prepared {};
-    const auto status
-        = table.prepare(instance, format.mSampleRate, format.mChannelsPerFrame, GetMaxFramesPerSlice(), &prepared);
+    const auto status = table.prepare(
+        instance,
+        format.mSampleRate,
+        Input(0).GetStreamFormat().mChannelsPerFrame,
+        format.mChannelsPerFrame,
+        GetMaxFramesPerSlice(),
+        &prepared
+    );
     if (status != Status::ok) {
         AUEffectBase::Cleanup();
         return kAudioUnitErr_FailedInitialization;
@@ -679,16 +696,19 @@ OSStatus Component::Render(
     }
     const auto& inputList = *inputBuffers;
     const auto& outputList = *outputBuffers;
-    const auto channels = outputList.mNumberBuffers;
-    if (channels < 1 || channels > 2 || inputList.mNumberBuffers != channels) {
+    const auto inputCount = inputList.mNumberBuffers;
+    const auto outputCount = outputList.mNumberBuffers;
+    if (inputCount < 1 || inputCount > MAXIMUM_CHANNELS || outputCount < 1 || outputCount > MAXIMUM_CHANNELS) {
         return kAudio_ParamError;
     }
-    std::array<const float*, 2> inputs {};
-    std::array<float*, 2> outputs {};
-    const auto inputChannels = std::span(inputList.mBuffers, channels);
-    const auto outputChannels = std::span(outputList.mBuffers, channels);
-    for (UInt32 channel = 0; channel < channels; ++channel) {
+    std::array<const float*, MAXIMUM_CHANNELS> inputs {};
+    std::array<float*, MAXIMUM_CHANNELS> outputs {};
+    const auto inputChannels = std::span(inputList.mBuffers, inputCount);
+    const auto outputChannels = std::span(outputList.mBuffers, outputCount);
+    for (UInt32 channel = 0; channel < inputCount; ++channel) {
         inputs[channel] = static_cast<const float*>(inputChannels[channel].mData);
+    }
+    for (UInt32 channel = 0; channel < outputCount; ++channel) {
         outputs[channel] = static_cast<float*>(outputChannels[channel].mData);
     }
     std::array<ParameterEvent, PARAMETER_COUNT> events {};
@@ -701,8 +721,9 @@ OSStatus Component::Render(
             slot.pending = false;
         }
     }
-    const auto status
-        = table.render(instance, inputs.data(), outputs.data(), channels, frames, events.data(), eventCount);
+    const auto status = table.render(
+        instance, inputs.data(), outputs.data(), inputCount, outputCount, frames, events.data(), eventCount
+    );
     flags &= ~kAudioUnitRenderAction_OutputIsSilence;
     return status == Status::ok || status == Status::busy ? noErr : toOSStatus(status);
 }
@@ -732,13 +753,13 @@ bool Component::SupportsTail() noexcept AUSDK_RTSAFE
     return true;
 }
 
-/// Declares only matching mono and stereo layouts.
+/// Declares the arrangements that the Rust table lists.
 UInt32 Component::SupportedNumChannels(const AUChannelInfo** layouts)
 {
     if (layouts != nullptr) {
-        *layouts = CHANNEL_LAYOUTS.data();
+        *layouts = this->layouts.data();
     }
-    return static_cast<UInt32>(CHANNEL_LAYOUTS.size());
+    return layoutCount;
 }
 
 /// Maps the host's bypass property to the latency-preserving Bypass parameter instead of skipping processing.
