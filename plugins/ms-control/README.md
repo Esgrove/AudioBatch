@@ -7,7 +7,8 @@ ImageControl usually sits on the master bus before the limiter.
 MS Control goes on individual tracks, for a quick Mid boost, a narrowing, or a pan.
 It keeps ImageControl's control semantics for Mid, Side, Width, Recover, and Pan,
 and the same A/B comparisons, user presets, and plugin-local undo,
-without the spectrogram, the fixed four bands, or, by default, ImageControl's latency.
+without the fixed four bands or, by default, ImageControl's latency.
+An optional stereo scope takes the place of ImageControl's spectrogram.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and band designs, and the threading.
 
 ## Key features
@@ -29,6 +30,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
 - Solo for each band, to hear one or several bands alone.
 - Click-free Bypass, exposed as the host bypass parameter.
 - Mid and Side peak meters, a correlation meter, and a Side to Mid width readout of the output.
+- An optional stereo scope of the output with five displays, shown one at a time or four in a grid.
 - Mono to mono, stereo to stereo, and mono to stereo layouts.
 - Zero-latency Linkwitz-Riley crossovers at 24 or 48 dB/oct by default,
   or ImageControl's linear-phase crossovers with its latency.
@@ -101,16 +103,19 @@ The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.
 Command Z undoes, Command Shift Z or Command Y redoes, Command B toggles Bypass, Command D toggles Delta,
 and Command comma opens Settings, with Control in place of Command on Windows.
-A right click, Shift+F10, or the Windows menu key opens the menu of a control, the Bands card, or the peak meters.
+A right click, a Control-click on macOS, Shift+F10, or the Windows menu key opens the context menu of an element,
+the one under the pointer or the one with the keyboard focus.
+Every menu ends with the theme, the editor scale, and Settings.
 Sliders and switches offer a reset and the host's own items, Pan adds the Pan law,
 and the crossovers, the Bands card, and the band count add Phase and Slope.
-The meters offer a peak hold reset and their range.
-Every menu ends with the theme, the editor scale, and Settings.
+The meters offer a peak hold reset and their range, and the stereo scope its options.
 The gear opens Settings, the same panel as in ImageControl.
 Its Processing section holds the Pan law and the crossover Phase and Slope, which are sound settings with undo.
+Its Stereo scope section holds the options of the scope.
 Its Interface section chooses the theme, which every editor of both plugins shares,
 the editor scale, and the range of the peak meters, from a bottom of -60 to -24 dBFS to a top of -24 to +12 dBFS.
-The host project saves the scale and the meter range with the editor width, outside the sound settings.
+The host project saves the scale, the meter range, and the scope options with the editor width,
+outside the sound settings.
 
 A/B, presets, and undo recall every sound setting,
 including the band count, the crossovers, Phase, Slope, and the Pan law.
@@ -124,6 +129,28 @@ The library is shared by MS Control instances and formats, separately from Image
 It lives in `~/Library/Application Support/esgrove/MSControl/Presets` on macOS
 and `%APPDATA%\esgrove\MSControl\Presets` on Windows.
 Projects save their sound independently of these files.
+
+## Stereo scope
+
+The scope shows the stereo image of the final output, after Listen, Output, and Bypass.
+It is off by default. The handle at the right edge of the editor, or Show stereo scope in Settings,
+opens it beside the controls and closes it again.
+While it is closed it copies no audio, analyzes nothing, and uses no OpenGL, so it costs nothing.
+
+| Display | What it shows |
+| --- | --- |
+| Lissajous | The samples of both channels, with mono as a vertical line and inverted polarity as a horizontal one |
+| Polar sample | The same samples folded into a half disc |
+| Polar level | The level of each frequency by its direction |
+| Mid/Side history | The recent levels of Mid and Side |
+| Position histogram | The level of each frequency by its position from left to right |
+
+The Single layout shows one display, and the Grid layout four at once.
+The arrows, the name between them, and the Left and Right keys choose the display.
+In the grid they change the quadrant clicked last, and a double click shows one quadrant alone and returns to the grid.
+Settings and the scope's context menu offer its rendering, colours, trace, persistence, gain, history span,
+pause, and frame rate, and dim or disable the options that the shown displays do not use.
+The scope needs OpenGL 3.3 for every display but the history, and a stereo output.
 
 ## Build and install
 

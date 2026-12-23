@@ -76,6 +76,10 @@ Projects save their sound independently of these files.
 Shortcuts apply while the plugin editor has keyboard focus and the host forwards the keys.
 Text fields keep their own editing shortcuts instead of triggering plugin-wide commands.
 
+A right click, a Control-click on macOS, Shift+F10, or the Windows menu key opens the context menu of an element,
+the one under the pointer or the one with the keyboard focus.
+Every menu ends with the theme, the editor scale, and Settings.
+
 ### Editing and monitoring
 
 | Action | macOS | Windows |
@@ -92,7 +96,7 @@ Text fields keep their own editing shortcuts instead of triggering plugin-wide c
 | --- | --- |
 | Focus next / previous control | Tab / Shift+Tab |
 | Open Settings | Cmd+comma (macOS) / Ctrl+comma (Windows) |
-| Open the context menu of an element | Right-click, or Shift+F10 for the focused element |
+| Open the context menu of an element | Right-click, Control-click (macOS), Shift+F10, or the menu key (Windows) |
 | Open the Keyboard shortcuts submenu | F1 or Keyboard shortcuts in Settings |
 | Return from shortcuts / dismiss Settings / cancel a preset dialog | Escape |
 | Resize with the divider focused | Up / Down, 8 pixels per press |
@@ -127,7 +131,7 @@ and over a band its Solo, Link, and reset.
 | --- | --- | --- |
 | Move a crossover or band | Drag sideways | Drag sideways |
 | Reset a crossover | Double-click its line | Double-click its line |
-| Open the menu | Right-click or Control+click | Right-click |
+| Open the menu | Right-click or Control-click | Right-click |
 | Change band Mid gain | Cmd+drag vertically or Cmd+scroll | Ctrl+drag vertically or Ctrl+scroll |
 | Change band Side gain | Option+drag vertically or scroll | Alt+drag vertically or scroll |
 | Adjust band gain finely | Add Shift to a gain drag or scroll gesture | Add Shift to a gain drag or scroll gesture |

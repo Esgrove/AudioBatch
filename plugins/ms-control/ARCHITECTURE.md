@@ -3,7 +3,7 @@
 MS Control is the Mid/Side companion to ImageControl, zero-latency by default,
 a second plugin target of the `plugins/` CMake project.
 This document explains how its parts work together: the targets, the threads, the signal flow,
-the recovery and band designs, the linear-phase mode, the layouts, and the saved state.
+the recovery and band designs, the linear-phase mode, the layouts, the stereo scope, and the saved state.
 [README.md](README.md) describes the features for users,
 and [`../AGENTS.md`](../AGENTS.md) the contracts and the commands.
 
@@ -327,6 +327,13 @@ Mono output has no Side, so it is not queued.
 ## Stereo scope
 
 The scope is closed by default. A handle in the right margin opens a square card beside the controls.
+The audio thread pushes the output into the queue of the [tap](#meters),
+the message thread analyzes it and builds the particles once per display refresh,
+and the render thread of the OpenGL context draws them through `ParticleRenderer`.
+The scope needs no worker thread, because one refresh usually analyzes at most a few thousand samples.
+The queue, the `SpatialAnalyzer`, the renderer with its colours, the `HistorySeries`, and the disclosure handle
+are the shared parts that ImageControl's spectrogram and history lanes use too.
+
 The card adds its side and one gap to the editor width and to the resize limits,
 while the saved `editorWidth` stays the width of the controls, so closing it restores the exact width.
 Its side is the height from the top of the main cards to the bottom of the Meters card, 358, 386, or 414 logical pixels.
