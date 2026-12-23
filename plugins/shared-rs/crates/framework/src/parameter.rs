@@ -37,6 +37,9 @@ pub struct ParameterSpec {
     pub kind: ParameterKind,
     /// Deterministic normalized fallback for missing state properties.
     pub default_normalized: f64,
+    /// Whether hosts may record and play automation of the parameter.
+    /// A parameter that changes the latency or the filter topology is edited by hand or recalled with a sound instead.
+    pub automatable: bool,
 }
 
 /// Plain-unit mapping shared by host metadata, numeric conversion, and editor controls.
@@ -59,6 +62,8 @@ pub enum ParameterKind {
     Pan,
     /// Off/on switch changing at normalized one half.
     Switch,
+    /// One of two or more named entries, whose plain value is the index of the entry.
+    Choice(&'static [&'static str]),
 }
 
 impl ParameterSpec {
@@ -101,6 +106,31 @@ impl ParameterSpec {
                 maximum: CROSSOVER_MAXIMUM,
                 step: 0.0,
             },
+            ParameterKind::Choice(names) => ParameterRange {
+                minimum: 0.0,
+                maximum: names.len().saturating_sub(1) as f64,
+                step: 1.0,
+            },
+        }
+    }
+
+    /// Returns the names of a choice parameter in the order of their indices, or nothing for every other kind.
+    #[must_use]
+    pub const fn choices(self) -> &'static [&'static str] {
+        match self.kind {
+            ParameterKind::Choice(names) => names,
+            _ => &[],
+        }
+    }
+
+    /// Returns how many steps lead from the first to the last value of a switch or choice,
+    /// or zero for the parameters that hosts show as continuous.
+    #[must_use]
+    pub const fn step_count(self) -> u32 {
+        match self.kind {
+            ParameterKind::Switch => 1,
+            ParameterKind::Choice(names) => names.len().saturating_sub(1) as u32,
+            _ => 0,
         }
     }
 
@@ -173,15 +203,20 @@ impl ParameterSpec {
             ParameterKind::Recovery => format!("{plain:.0}%"),
             ParameterKind::Pan if plain.abs() < 0.5 => "C".to_owned(),
             ParameterKind::Pan => format!("{:.0}{}", plain.abs(), if plain < 0.0 { "L" } else { "R" }),
+            ParameterKind::Choice(names) => names.get(plain as usize).copied().unwrap_or_default().to_owned(),
         }
     }
 
     /// Parses finite double-precision text with optional units, then clamps and snaps like plain-unit conversion.
     /// Pan accepts signed percentages or L/R direction suffixes, including `35% L`. Band gain accepts `Off` as mute.
+    /// A choice accepts the name of an entry in any case, or else its whole index, and nothing outside its entries.
     /// Malformed, non-finite, overflowing, and nonzero-underflowing numeric input is rejected.
     #[must_use]
     pub fn parse(self, text: &str) -> Option<f64> {
         let text = text.trim().to_ascii_lowercase();
+        if let Some(index) = self.choices().iter().position(|name| name.eq_ignore_ascii_case(&text)) {
+            return Some(self.plain_to_normalized(index as f64));
+        }
         if (matches!(self.kind, ParameterKind::BandGain | ParameterKind::Recovery) && text == "off")
             || (self.kind == ParameterKind::Switch && matches!(text.as_str(), "off" | "false"))
         {
@@ -230,6 +265,11 @@ impl ParameterSpec {
         if scaled == 0.0 && plain != 0.0 {
             return None;
         }
+        if let ParameterKind::Choice(_) = self.kind
+            && (scaled.fract() != 0.0 || !(0.0..=self.range().maximum).contains(&scaled))
+        {
+            return None;
+        }
         scaled.is_finite().then(|| self.plain_to_normalized(scaled))
     }
 
@@ -250,6 +290,86 @@ impl ParameterSpec {
             0.0
         } else {
             snapped
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_schema::{GAIN, LISTEN, LISTEN_CHOICES, MODE, MODE_CHOICES, MONO, SCHEMA};
+
+    /// Returns one parameter of the test schema.
+    fn specification(id: u32) -> ParameterSpec {
+        SCHEMA.parameter(id).expect("stable id")
+    }
+
+    /// Every entry shows its name, and the name parses back to the same entry in any case and with outer spaces.
+    #[test]
+    fn choices_convert_their_names_both_ways() {
+        for (id, choices) in [(MODE, MODE_CHOICES), (LISTEN, LISTEN_CHOICES)] {
+            let spec = specification(id);
+            for (index, name) in choices.iter().enumerate() {
+                let normalized = spec.plain_to_normalized(index as f64);
+                assert_eq!(spec.normalized_to_plain(normalized).to_bits(), (index as f64).to_bits());
+                assert_eq!(spec.format(normalized), *name);
+                for text in [
+                    (*name).to_owned(),
+                    name.to_uppercase(),
+                    name.to_lowercase(),
+                    format!(" {name} "),
+                ] {
+                    assert_eq!(spec.parse(&text), Some(normalized), "{text}");
+                }
+            }
+        }
+    }
+
+    /// The whole index of an entry is accepted too, unless it is the name of another entry.
+    #[test]
+    fn choices_accept_whole_indices_after_names() {
+        let listen = specification(LISTEN);
+        assert_eq!(listen.parse("0"), Some(0.0));
+        assert_eq!(listen.parse("1.0"), Some(0.5));
+        assert_eq!(listen.parse("2"), Some(0.5), "the name wins over the index");
+        assert_eq!(specification(MODE).parse("1"), Some(1.0));
+    }
+
+    /// Text that names no entry is rejected instead of choosing the nearest one.
+    #[test]
+    fn choices_reject_every_other_text() {
+        for id in [MODE, LISTEN] {
+            for text in [
+                "", " ", "-1", "0.5", "3", "1e9", "1e-400", "nan", "inf", "-inf", "on", "off", "true", "Del", "1 x",
+            ] {
+                assert_eq!(specification(id).parse(text), None, "{text}");
+            }
+        }
+    }
+
+    /// Only switches and choices are stepped, and only choices have names.
+    #[test]
+    fn step_counts_and_names_follow_the_kind() {
+        assert_eq!(specification(GAIN).step_count(), 0);
+        assert_eq!(specification(MONO).step_count(), 1);
+        assert_eq!(specification(MODE).step_count(), 1);
+        assert_eq!(specification(LISTEN).step_count(), 2);
+        assert_eq!(specification(LISTEN).choices(), LISTEN_CHOICES);
+        assert_eq!(specification(MONO).choices(), [""; 0]);
+    }
+
+    proptest::proptest! {
+        /// Every normalized value of a choice settles on the nearest entry, whose text leads back to it.
+        #[test]
+        fn choice_values_settle_on_an_entry(normalized in 0.0..=1.0_f64) {
+            for id in [MODE, LISTEN] {
+                let spec = specification(id);
+                let snapped = spec.snap_normalized(normalized);
+                let half_step = 0.5 / f64::from(spec.step_count());
+                proptest::prop_assert!((snapped - normalized).abs() <= half_step + 1.0e-12);
+                proptest::prop_assert_eq!(spec.snap_normalized(snapped).to_bits(), snapped.to_bits());
+                proptest::prop_assert_eq!(spec.parse(&spec.format(normalized)), Some(snapped));
+            }
         }
     }
 }

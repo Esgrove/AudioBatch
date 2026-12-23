@@ -16,7 +16,7 @@ use clack_plugin::utils::Cookie;
 
 use super::{AudioProcessor, MainThread};
 use crate::description::PluginDescription;
-use crate::parameter::{ParameterKind, ParameterSpec};
+use crate::parameter::ParameterSpec;
 use crate::sound::MAXIMUM_STATE_BYTES;
 use crate::store::ParameterStore;
 use crate::values::{MAXIMUM_PARAMETERS, ParameterOffsets};
@@ -147,13 +147,11 @@ pub(super) fn apply_events(parameters: &ParameterStore, events: &InputEvents, fr
 
 /// Constructs metadata from the authoritative parameter registry without duplicating any parameter ranges.
 pub(super) fn info(spec: ParameterSpec, bypass: u32) -> ParamInfo<'static> {
-    let mut flags = ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::REQUIRES_PROCESS;
-    if spec.kind == ParameterKind::Switch {
-        flags |= ParamInfoFlags::IS_STEPPED;
-    }
-    if spec.id == bypass {
-        flags |= ParamInfoFlags::IS_BYPASS;
-    }
+    let mut flags = ParamInfoFlags::REQUIRES_PROCESS;
+    flags.set(ParamInfoFlags::IS_AUTOMATABLE, spec.automatable);
+    flags.set(ParamInfoFlags::IS_STEPPED, spec.step_count() > 0);
+    flags.set(ParamInfoFlags::IS_ENUM, !spec.choices().is_empty());
+    flags.set(ParamInfoFlags::IS_BYPASS, spec.id == bypass);
     ParamInfo {
         id: ClapId::new(spec.id),
         flags,
@@ -208,19 +206,25 @@ fn read_state(input: &mut impl Read) -> Result<Vec<u8>, PluginError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_schema::{ADDED_WIDTH, BYPASS, GAIN, SCHEMA};
+    use crate::parameter::ParameterKind;
+    use crate::test_schema::{ADDED_WIDTH, BYPASS, GAIN, LISTEN, MODE, SCHEMA};
 
     /// Every id's plain metadata and default come from the one stable registry.
     #[test]
-    fn metadata_is_stable_plain_units_and_switches_are_stepped() {
+    fn metadata_is_stable_plain_units_with_stepped_switches_and_choices() {
         for id in 0..SCHEMA.parameters.len() as u32 {
             let spec = SCHEMA.parameter(id).expect("stable id");
             let metadata = info(spec, BYPASS);
             assert_eq!(metadata.id.get(), id);
             assert_eq!(
                 metadata.flags.contains(ParamInfoFlags::IS_STEPPED),
-                spec.kind == ParameterKind::Switch
+                spec.kind == ParameterKind::Switch || !spec.choices().is_empty()
             );
+            assert_eq!(
+                metadata.flags.contains(ParamInfoFlags::IS_ENUM),
+                [MODE, LISTEN].contains(&id)
+            );
+            assert_eq!(metadata.flags.contains(ParamInfoFlags::IS_AUTOMATABLE), id != MODE);
             assert_eq!(metadata.flags.contains(ParamInfoFlags::IS_BYPASS), id == BYPASS);
             assert_eq!(
                 metadata.default_value.to_bits(),
@@ -232,6 +236,8 @@ mod tests {
         assert_eq!((gain.min_value, gain.max_value), (-24.0, 12.0));
         let width = info(SCHEMA.parameter(ADDED_WIDTH).expect("width"), BYPASS);
         assert_eq!((width.min_value, width.max_value), (0.0, 2.0));
+        let listen = info(SCHEMA.parameter(LISTEN).expect("listen"), BYPASS);
+        assert_eq!((listen.min_value, listen.max_value), (0.0, 2.0));
     }
 
     /// The final valid global point wins, with unsupported targets and non-finite values ignored.

@@ -136,7 +136,7 @@ impl SoundSchema {
 mod tests {
     use super::*;
     use crate::sound::PresetOrigin;
-    use crate::test_schema::{ADDED_WIDTH, CURRENT_LENGTH, FIRST_LENGTH, GAIN, SCHEMA};
+    use crate::test_schema::{ADDED_WIDTH, CURRENT_LENGTH, FIRST_LENGTH, GAIN, MODE, SCHEMA};
 
     /// A sound of the first version with values that differ from every default.
     fn first_version_sound() -> SoundSnapshot {
@@ -175,7 +175,11 @@ mod tests {
         let later = SCHEMA.sound(&values);
         assert!(SCHEMA.complete_sound(later, 1).is_err());
         assert!(SCHEMA.complete_sound(later, 2).is_ok());
-        for version in [0, 3, u32::MAX] {
+        values[MODE as usize] = 1.0;
+        let later = SCHEMA.sound(&values);
+        assert!(SCHEMA.complete_sound(later, 2).is_err());
+        assert!(SCHEMA.complete_sound(later, 3).is_ok());
+        for version in [0, SCHEMA.version() + 1, u32::MAX] {
             assert!(SCHEMA.complete_sound(later, version).is_err());
         }
         let short = SoundSnapshot {

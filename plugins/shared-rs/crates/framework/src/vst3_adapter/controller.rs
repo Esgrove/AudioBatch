@@ -21,8 +21,11 @@ use super::component::Component;
 use super::state;
 use super::text::write_utf16;
 use crate::description::PluginDescription;
-use crate::parameter::ParameterKind;
 use crate::runtime::contain_panic;
+
+#[cfg(test)]
+#[path = "controller_tests.rs"]
+mod tests;
 
 impl<P: PluginDescription> IEditControllerTrait for Component<P> {
     unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
@@ -62,15 +65,19 @@ impl<P: PluginDescription> IEditControllerTrait for Component<P> {
         write_utf16(spec.title, &mut info.title);
         write_utf16(spec.title, &mut info.shortTitle);
         write_utf16(spec.units, &mut info.units);
-        info.stepCount = i32::from(spec.kind == ParameterKind::Switch);
+        info.stepCount = spec.step_count().cast_signed();
         info.defaultNormalizedValue = spec.default_normalized;
         info.unitId = 0;
-        info.flags = ParameterFlags_::kCanAutomate
-            | if spec.id == P::BYPASS_PARAMETER {
-                ParameterFlags_::kIsBypass
-            } else {
-                0
-            };
+        info.flags = ParameterFlags_::kNoFlags;
+        for (applies, flag) in [
+            (spec.automatable, ParameterFlags_::kCanAutomate),
+            (!spec.choices().is_empty(), ParameterFlags_::kIsList),
+            (spec.id == P::BYPASS_PARAMETER, ParameterFlags_::kIsBypass),
+        ] {
+            if applies {
+                info.flags |= flag;
+            }
+        }
         kResultOk
     }
 

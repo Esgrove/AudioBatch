@@ -92,6 +92,8 @@ constexpr AudioUnitParameterUnit toUnit(ParameterKind kind)
             return kAudioUnitParameterUnit_Percent;
         case ParameterKind::toggle:
             return kAudioUnitParameterUnit_Boolean;
+        case ParameterKind::choice:
+            return kAudioUnitParameterUnit_Indexed;
     }
     return kAudioUnitParameterUnit_Generic;
 }
@@ -136,6 +138,11 @@ public:
         AudioUnitScope scope,
         AudioUnitParameterID parameterId,
         AudioUnitParameterInfo& info
+    ) override;
+    OSStatus GetParameterValueStrings(
+        AudioUnitScope scope,
+        AudioUnitParameterID parameterId,
+        CFArrayRef* strings
     ) override;
     OSStatus GetParameter(
         AudioUnitParameterID parameterId,
@@ -338,7 +345,7 @@ OSStatus Component::SetProperty(
     return AUEffectBase::SetProperty(propertyId, scope, element, data, dataSize);
 }
 
-/// Lists the stable ids 0 through 30 in the global scope only.
+/// Lists the stable ids from zero in the global scope only.
 OSStatus Component::GetParameterList(AudioUnitScope scope, AudioUnitParameterID* parameters, UInt32& count)
 {
     count = scope == kAudioUnitScope_Global ? PARAMETER_COUNT : 0;
@@ -351,6 +358,7 @@ OSStatus Component::GetParameterList(AudioUnitScope scope, AudioUnitParameterID*
 }
 
 /// Describes one parameter in plain units from the shared Rust registry.
+/// The non-realtime flag tells hosts not to automate a parameter.
 OSStatus Component::GetParameterInfo(
     AudioUnitScope scope,
     AudioUnitParameterID parameterId,
@@ -377,6 +385,37 @@ OSStatus Component::GetParameterInfo(
     if (source.kind == ParameterKind::hertz) {
         info.flags |= kAudioUnitParameterFlag_DisplayLogarithmic;
     }
+    if ((source.flags & PARAMETER_FLAG_AUTOMATABLE) == 0) {
+        info.flags |= kAudioUnitParameterFlag_NonRealTime;
+    }
+    return noErr;
+}
+
+/// Lists the names of a choice parameter in index order, and reports that the other parameters have none.
+/// The SDK passes null to ask only whether the parameter has names. Otherwise the host releases the array.
+OSStatus Component::GetParameterValueStrings(
+    AudioUnitScope scope,
+    AudioUnitParameterID parameterId,
+    CFArrayRef* strings
+)
+{
+    if (scope != kAudioUnitScope_Global) {
+        return kAudioUnitErr_InvalidScope;
+    }
+    std::array<char, PARAMETER_NAME_BYTES> name {};
+    if (table.parameterChoice(parameterId, 0, name.data()) != Status::ok) {
+        return kAudioUnitErr_InvalidProperty;
+    }
+    if (strings == nullptr) {
+        return noErr;
+    }
+    auto* const names = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
+    for (UInt32 index = 0; table.parameterChoice(parameterId, index, name.data()) == Status::ok; ++index) {
+        auto* const string = CFStringCreateWithCString(nullptr, name.data(), kCFStringEncodingUTF8);
+        CFArrayAppendValue(names, string);
+        CFRelease(string);
+    }
+    *strings = names;
     return noErr;
 }
 

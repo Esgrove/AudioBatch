@@ -573,6 +573,7 @@ pub(super) fn format_value(spec: ParameterSpec, normalized: f64) -> String {
         ParameterKind::Pan if value.round().abs() < 0.5 => "C".into(),
         ParameterKind::Pan => format!("{:.0}{}", value.abs(), if value < 0.0 { "L" } else { "R" }),
         ParameterKind::Crossover => format_frequency(value),
+        ParameterKind::Choice(_) => spec.format(normalized),
         ParameterKind::Switch => {
             if value >= 0.5 {
                 "On".into()

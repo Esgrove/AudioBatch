@@ -16,8 +16,8 @@ struct Instance;
 /// Identifies the table. Spells `Egir`.
 constexpr std::uint32_t TABLE_MAGIC {0x4567'6972};
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-constexpr std::uint32_t TABLE_VERSION {1};
-/// Fixed byte length of a parameter name, including the terminating zero.
+constexpr std::uint32_t TABLE_VERSION {2};
+/// Fixed byte length of a parameter or choice name, including the terminating zero.
 constexpr std::size_t PARAMETER_NAME_BYTES {64};
 
 /// Status codes returned by table functions.
@@ -36,7 +36,11 @@ enum class ParameterKind : std::uint32_t {
     ratio = 2,
     percent = 3,
     toggle = 4,
+    choice = 5,
 };
+
+/// Bit of `ParameterInfo::flags` that allows hosts to automate the parameter.
+constexpr std::uint32_t PARAMETER_FLAG_AUTOMATABLE {1};
 
 /// Latency and tail reported after a successful preparation.
 struct Prepared {
@@ -60,6 +64,8 @@ struct ParameterInfo {
     double step {0.0};
     /// Unit class.
     ParameterKind kind {ParameterKind::decibels};
+    /// Combination of the `PARAMETER_FLAG_*` bits.
+    std::uint32_t flags {0};
 };
 
 /// Where in the next rendered slice the component received one parameter value, which it already stored.
@@ -136,6 +142,9 @@ struct Table {
     ) noexcept [[clang::nonblocking]];
     /// Fills static metadata of one parameter.
     Status (*parameterInfo)(std::uint32_t parameter, ParameterInfo* info);
+    /// Writes the zero-terminated name of one entry of a choice parameter into `PARAMETER_NAME_BYTES` bytes.
+    /// Rejects an index past the last entry, and every index of the other parameters.
+    Status (*parameterChoice)(std::uint32_t parameter, std::uint32_t index, char* name);
     /// Reads one parameter in plain units without allocating or locking.
     Status (*getParameter)(const Instance* instance, std::uint32_t parameter, double* value) noexcept
         [[clang::nonblocking]];
@@ -164,14 +173,16 @@ struct Table {
     void (*editorClose)(std::uint64_t token);
 };
 
-static_assert(sizeof(Table) == 160);
+static_assert(sizeof(Table) == 168);
 static_assert(offsetof(Table, create) == 16);
 static_assert(offsetof(Table, render) == 72);
-static_assert(offsetof(Table, editorClose) == 152);
+static_assert(offsetof(Table, parameterChoice) == 88);
+static_assert(offsetof(Table, editorClose) == 160);
 static_assert(sizeof(Prepared) == 8);
 static_assert(sizeof(ParameterInfo) == 104);
 static_assert(offsetof(ParameterInfo, minimum) == 64);
 static_assert(offsetof(ParameterInfo, kind) == 96);
+static_assert(offsetof(ParameterInfo, flags) == 100);
 static_assert(sizeof(ParameterEvent) == 16);
 static_assert(offsetof(ParameterEvent, value) == 8);
 static_assert(sizeof(Bytes) == 16);

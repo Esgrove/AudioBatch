@@ -439,7 +439,7 @@ const fn parameter_specs() -> [ParameterSpec; PARAMETER_COUNT] {
     specs
 }
 
-/// Describes one parameter.
+/// Describes one automatable parameter.
 const fn specification(
     id: u32,
     title: &'static str,
@@ -453,6 +453,7 @@ const fn specification(
         units,
         kind,
         default_normalized,
+        automatable: true,
     }
 }
 

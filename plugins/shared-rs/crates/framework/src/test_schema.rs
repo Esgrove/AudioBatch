@@ -1,4 +1,4 @@
-//! Schema of an imaginary plugin with two sound versions, shared by the tests of this crate.
+//! Schema of an imaginary plugin with three sound versions, shared by the tests of this crate.
 
 use crate::parameter::{NEUTRAL, NEUTRAL_BAND_GAIN, NEUTRAL_GAIN, ParameterKind, ParameterSpec};
 use crate::schema::{PresetIdentity, SoundSchema};
@@ -19,12 +19,22 @@ pub const BYPASS: u32 = 5;
 pub const ADDED_TRIM: u32 = 6;
 /// Id of a width that the second version added.
 pub const ADDED_WIDTH: u32 = 7;
+/// Id of a choice that the third version added, which changes the latency and refuses automation.
+pub const MODE: u32 = 8;
+/// Id of an audition choice, which hosts may automate.
+pub const LISTEN: u32 = 9;
+/// Names of the mode's entries.
+pub const MODE_CHOICES: &[&str] = &["Delayed", "Direct"];
+/// Names of the audition choice's entries, where a name can also be the index of another entry.
+pub const LISTEN_CHOICES: &[&str] = &["Stereo", "2", "Side"];
 /// Number of sound values of the first version.
 pub const FIRST_LENGTH: usize = 4;
+/// Number of sound values of the second version.
+pub const SECOND_LENGTH: usize = 6;
 /// Number of sound values of the current version.
-pub const CURRENT_LENGTH: usize = 6;
+pub const CURRENT_LENGTH: usize = 7;
 
-/// Two versions of six sound controls and two audition controls.
+/// Three versions of seven sound controls and three audition controls.
 pub static SCHEMA: SoundSchema = SoundSchema {
     bundle_id: "com.example.test-plugin",
     parameters: &[
@@ -36,9 +46,14 @@ pub static SCHEMA: SoundSchema = SoundSchema {
         specification(BYPASS, "Bypass", ParameterKind::Switch, 0.0),
         specification(ADDED_TRIM, "Added Trim", ParameterKind::BandGain, NEUTRAL_BAND_GAIN),
         specification(ADDED_WIDTH, "Added Width", ParameterKind::Width, NEUTRAL),
+        ParameterSpec {
+            automatable: false,
+            ..specification(MODE, "Mode", ParameterKind::Choice(MODE_CHOICES), 0.0)
+        },
+        specification(LISTEN, "Listen", ParameterKind::Choice(LISTEN_CHOICES), 0.0),
     ],
-    audition: &[SOLO, BYPASS],
-    sound_lengths: &[FIRST_LENGTH, CURRENT_LENGTH],
+    audition: &[SOLO, BYPASS, LISTEN],
+    sound_lengths: &[FIRST_LENGTH, SECOND_LENGTH, CURRENT_LENGTH],
     presets: PresetIdentity {
         folder: "Test Plugin",
         lock_filename: ".test-plugin.lock",
@@ -46,7 +61,7 @@ pub static SCHEMA: SoundSchema = SoundSchema {
     },
 };
 
-/// Describes one parameter without a unit suffix.
+/// Describes one automatable parameter without a unit suffix.
 const fn specification(id: u32, title: &'static str, kind: ParameterKind, default_normalized: f64) -> ParameterSpec {
     ParameterSpec {
         id,
@@ -54,5 +69,6 @@ const fn specification(id: u32, title: &'static str, kind: ParameterKind, defaul
         units: "",
         kind,
         default_normalized,
+        automatable: true,
     }
 }

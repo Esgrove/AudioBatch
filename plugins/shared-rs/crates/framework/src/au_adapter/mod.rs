@@ -28,8 +28,8 @@ mod editor;
 mod tests;
 
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-pub const TABLE_VERSION: u32 = 1;
-/// Fixed byte length of a parameter name, including the terminating zero.
+pub const TABLE_VERSION: u32 = 2;
+/// Fixed byte length of a parameter or choice name, including the terminating zero.
 pub const PARAMETER_NAME_BYTES: usize = 64;
 
 /// Status codes returned by table functions. The component maps them to `OSStatus` values.
@@ -53,6 +53,11 @@ pub const PARAMETER_KIND_RATIO: u32 = 2;
 pub const PARAMETER_KIND_PERCENT: u32 = 3;
 /// Off/on switch.
 pub const PARAMETER_KIND_SWITCH: u32 = 4;
+/// Index of a named entry, which `parameter_choice` lists.
+pub const PARAMETER_KIND_CHOICE: u32 = 5;
+
+/// Bit of `AuParameterInfo::flags` that allows hosts to automate the parameter.
+pub const PARAMETER_FLAG_AUTOMATABLE: u32 = 1;
 
 /// Next editor token. Tokens start at one, so zero never names an instance.
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -92,6 +97,8 @@ pub struct AuParameterInfo {
     pub step: f64,
     /// Unit class, one of the `PARAMETER_KIND_*` values.
     pub kind: u32,
+    /// Combination of the `PARAMETER_FLAG_*` bits.
+    pub flags: u32,
 }
 
 /// Where in the next rendered slice the component received one parameter value, which it already stored.
@@ -175,6 +182,9 @@ pub struct AuTable {
     ) -> i32,
     /// Fills static metadata of one parameter.
     pub parameter_info: unsafe extern "C" fn(parameter: u32, info: *mut AuParameterInfo) -> i32,
+    /// Writes the zero-terminated name of one entry of a choice parameter into `PARAMETER_NAME_BYTES` bytes.
+    /// Rejects an index past the last entry, and every index of the other parameters.
+    pub parameter_choice: unsafe extern "C" fn(parameter: u32, index: u32, name: *mut c_char) -> i32,
     /// Reads one parameter in plain units without allocating or locking.
     pub get_parameter: unsafe extern "C" fn(instance: *const AuHandle, parameter: u32, value: *mut f64) -> i32,
     /// Writes one finite plain-unit parameter value without allocating or locking.
@@ -273,6 +283,7 @@ pub const fn table<P: PluginDescription>() -> AuTable {
         set_offline: set_offline::<P>,
         render: render::<P>,
         parameter_info: parameter_info::<P>,
+        parameter_choice: parameter_choice::<P>,
         get_parameter: get_parameter::<P>,
         set_parameter: set_parameter::<P>,
         save_state: save_state::<P>,
@@ -583,7 +594,17 @@ const fn kind_code(kind: ParameterKind) -> u32 {
         ParameterKind::Width => PARAMETER_KIND_RATIO,
         ParameterKind::Recovery | ParameterKind::Pan => PARAMETER_KIND_PERCENT,
         ParameterKind::Switch => PARAMETER_KIND_SWITCH,
+        ParameterKind::Choice(_) => PARAMETER_KIND_CHOICE,
     }
+}
+
+/// Copies a title or choice name into the fixed zero-terminated text field of the component.
+fn fixed_name(name: &str) -> [c_char; PARAMETER_NAME_BYTES] {
+    let mut fixed = [0; PARAMETER_NAME_BYTES];
+    for (target, byte) in fixed.iter_mut().zip(name.bytes().take(PARAMETER_NAME_BYTES - 1)) {
+        *target = byte.cast_signed();
+    }
+    fixed
 }
 
 /// Fills plain-unit metadata from the shared parameter registry.
@@ -595,24 +616,41 @@ unsafe extern "C" fn parameter_info<P: PluginDescription>(parameter: u32, info: 
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
-        let mut name = [0; PARAMETER_NAME_BYTES];
-        for (target, byte) in name.iter_mut().zip(spec.title.bytes().take(PARAMETER_NAME_BYTES - 1)) {
-            *target = byte.cast_signed();
-        }
         let range = spec.range();
         // SAFETY: checked non-null above, and the component owns the writable result.
         unsafe {
             info.write(AuParameterInfo {
-                name,
+                name: fixed_name(spec.title),
                 minimum: range.minimum,
                 maximum: range.maximum,
                 default_value: spec.normalized_to_plain(spec.default_normalized),
                 step: range.step,
                 kind: kind_code(spec.kind),
+                flags: if spec.automatable {
+                    PARAMETER_FLAG_AUTOMATABLE
+                } else {
+                    0
+                },
             });
         }
         STATUS_OK
     })
+}
+
+/// Writes the name of one entry of a choice parameter.
+unsafe extern "C" fn parameter_choice<P: PluginDescription>(parameter: u32, index: u32, name: *mut c_char) -> i32 {
+    let Some(choice) = P::SCHEMA
+        .parameter(parameter)
+        .and_then(|spec| spec.choices().get(index as usize))
+    else {
+        return STATUS_INVALID_ARGUMENT;
+    };
+    if name.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    // SAFETY: checked non-null above, and the component owns `PARAMETER_NAME_BYTES` writable bytes there.
+    unsafe { name.cast::<[c_char; PARAMETER_NAME_BYTES]>().write(fixed_name(choice)) };
+    STATUS_OK
 }
 
 /// Reads one parameter in plain units.

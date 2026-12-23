@@ -673,7 +673,7 @@ mod tests {
         assert_ne!(first.id, first.revision);
         assert_sound_bits(&first.sound, &first_sound);
         let document: serde_json::Value = serde_json::from_slice(&first.fingerprint).expect("JSON");
-        assert_eq!(document["version"], 2, "current version of the test schema");
+        assert_eq!(document["version"], 3, "current version of the test schema");
         assert_eq!(document["plugin"], SCHEMA.bundle_id);
         assert!(document.get("path").is_none());
         assert!(document.get("comparison").is_none());

@@ -4,7 +4,7 @@ use std::mem::{offset_of, size_of};
 
 use super::*;
 use crate::test_plugin::TestPlugin;
-use crate::test_schema::{BYPASS, SCHEMA};
+use crate::test_schema::{BYPASS, GAIN, LISTEN, LISTEN_CHOICES, MODE, MODE_CHOICES, SCHEMA};
 
 /// Table of the test plugin.
 static TABLE: AuTable = super::table::<TestPlugin>();
@@ -109,14 +109,16 @@ fn abi_layout_matches_the_c_header() {
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
     assert_eq!(table.parameter_count, PARAMETER_COUNT);
-    assert_eq!(size_of::<AuTable>(), 160);
+    assert_eq!(size_of::<AuTable>(), 168);
     assert_eq!(offset_of!(AuTable, create), 16);
     assert_eq!(offset_of!(AuTable, render), 72);
-    assert_eq!(offset_of!(AuTable, editor_close), 152);
+    assert_eq!(offset_of!(AuTable, parameter_choice), 88);
+    assert_eq!(offset_of!(AuTable, editor_close), 160);
     assert_eq!(size_of::<AuPrepared>(), 8);
     assert_eq!(size_of::<AuParameterInfo>(), 104);
     assert_eq!(offset_of!(AuParameterInfo, minimum), 64);
     assert_eq!(offset_of!(AuParameterInfo, kind), 96);
+    assert_eq!(offset_of!(AuParameterInfo, flags), 100);
     assert_eq!(size_of::<AuParameterEvent>(), 16);
     assert_eq!(offset_of!(AuParameterEvent, value), 8);
     assert_eq!(size_of::<AuBytes>(), 16);
@@ -133,6 +135,7 @@ fn parameter_metadata_uses_plain_units() {
         default_value: 0.0,
         step: 0.0,
         kind: u32::MAX,
+        flags: u32::MAX,
     };
     for parameter in 0..PARAMETER_COUNT {
         // SAFETY: the output is writable.
@@ -143,6 +146,12 @@ fn parameter_metadata_uses_plain_units() {
         assert_eq!(name.to_str(), Ok(spec.title));
         assert!(info.minimum < info.maximum);
         assert!((info.minimum..=info.maximum).contains(&info.default_value));
+        let automatable = if parameter == MODE {
+            0
+        } else {
+            PARAMETER_FLAG_AUTOMATABLE
+        };
+        assert_eq!(info.flags, automatable);
     }
     // SAFETY: the output is writable.
     assert_eq!(unsafe { (table().parameter_info)(0, &raw mut info) }, STATUS_OK);
@@ -151,9 +160,38 @@ fn parameter_metadata_uses_plain_units() {
     // SAFETY: the output is writable.
     assert_eq!(unsafe { (table().parameter_info)(BYPASS, &raw mut info) }, STATUS_OK);
     assert_eq!(info.kind, PARAMETER_KIND_SWITCH);
+    // SAFETY: the output is writable.
+    assert_eq!(unsafe { (table().parameter_info)(LISTEN, &raw mut info) }, STATUS_OK);
+    assert_eq!((info.minimum, info.maximum, info.step), (0.0, 2.0, 1.0));
+    assert_eq!(info.kind, PARAMETER_KIND_CHOICE);
     // SAFETY: an unknown id is rejected before the output is written.
     let status = unsafe { (table().parameter_info)(PARAMETER_COUNT, &raw mut info) };
     assert_eq!(status, STATUS_INVALID_ARGUMENT);
+}
+
+/// A choice lists the names of its entries by index and nothing past them, and other parameters list none.
+#[test]
+fn choices_list_their_names_by_index() {
+    let mut name = [c_char::MAX; PARAMETER_NAME_BYTES];
+    for (parameter, choices) in [(MODE, MODE_CHOICES), (LISTEN, LISTEN_CHOICES)] {
+        for (index, choice) in choices.iter().enumerate() {
+            // SAFETY: the output covers the fixed name length.
+            let status = unsafe { (table().parameter_choice)(parameter, index as u32, name.as_mut_ptr()) };
+            assert_eq!(status, STATUS_OK);
+            // SAFETY: `parameter_choice` writes a zero-terminated name.
+            assert_eq!(unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str(), Ok(*choice));
+        }
+    }
+    let written = name;
+    for (parameter, index) in [(MODE, 2), (LISTEN, u32::MAX), (GAIN, 0), (PARAMETER_COUNT, 0)] {
+        // SAFETY: a missing entry is rejected before the output is written.
+        let status = unsafe { (table().parameter_choice)(parameter, index, name.as_mut_ptr()) };
+        assert_eq!(status, STATUS_INVALID_ARGUMENT);
+    }
+    // SAFETY: a null output is rejected before it is written.
+    let status = unsafe { (table().parameter_choice)(MODE, 0, std::ptr::null_mut()) };
+    assert_eq!(status, STATUS_INVALID_ARGUMENT);
+    assert_eq!(name, written);
 }
 
 /// Plain values round trip, and non-finite or unknown values leave the parameter unchanged.
