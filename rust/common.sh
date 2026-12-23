@@ -184,17 +184,6 @@ find_cpp_cli() {
     fi
 }
 
-# Get all Rust executable names from the [[bin]] sections of the workspace crates
-get_rust_executable_names() {
-    local executables
-    executables=$(awk -F'=' '/\[\[bin\]\]/,/name/ {if($1 ~ /name/) print $2}' "$REPO"/crates/*/Cargo.toml | tr -d ' "')
-    if [ "$BASH_PLATFORM" = "windows" ]; then
-        # shellcheck disable=SC2001
-        executables=$(echo "$executables" | sed 's/$/.exe/')
-    fi
-    echo "$executables"
-}
-
 # Print the version from the [workspace.package] section of the workspace manifest
 get_workspace_version() {
     awk -F'"' '/^\[workspace\.package\]/ { section = 1; next } /^\[/ { section = 0 } section && /^version/ { print $2; exit }' \

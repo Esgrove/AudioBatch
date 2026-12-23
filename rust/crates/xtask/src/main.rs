@@ -5,21 +5,28 @@
 //! Only an installed generic `xtask` follows that setting to get here.
 //! `cargo xtask` runs it through the alias in `.cargo/config.toml`.
 
+mod audits;
+mod bundle;
 mod cargo;
 mod clang_tidy;
 mod cmake;
 mod commands;
+mod cpp;
 mod cpp_artifacts;
+mod cpp_plugins;
+mod digest;
 mod files;
 mod format;
 mod lint;
 mod msvc;
+mod nextest;
 mod normalization_corpus;
 mod options;
 mod paths;
 mod pool;
+mod rust;
 mod session;
-mod test_plugin;
+mod tasks;
 mod tools;
 
 use std::path::Path;
@@ -29,50 +36,11 @@ use anyhow::Result;
 use clap::Parser as _;
 use cli_tools_xtask::{ColorStyle, Runner, TaskActionResult, TaskContext, init_colors};
 
-use crate::clang_tidy::Databases;
 use crate::commands::{Cli, is_general_help};
 use crate::options::{Options, Scope};
 use crate::paths::Project;
 use crate::session::Session;
-
-/// The builtins of `xtask.toml` that only run commands, by the name the task file refers to them by.
-const TASKS: [(&str, Task); 12] = [
-    ("format-cpp", |session, options| {
-        format::cpp(session, options.write_format)
-    }),
-    ("format-cmake", |session, options| {
-        format::cmake(session, options.write_format)
-    }),
-    ("format-rust", |session, options| {
-        format::rust(session, options.write_format)
-    }),
-    ("format-shell", |session, options| {
-        format::shell(session, options.write_format)
-    }),
-    ("format-python", |session, options| {
-        format::python(session, options.write_format)
-    }),
-    ("format-json", |session, options| {
-        format::json(session, options.write_format)
-    }),
-    ("format-prose", |session, options| {
-        format::prose(session, options.write_format)
-    }),
-    ("lint-rust", lint::rust),
-    ("lint-shell", lint::shell),
-    ("lint-cpp", |session, options| {
-        clang_tidy::run(session, options, Databases::Debug)
-    }),
-    ("lint-cpp-realtime", |session, options| {
-        clang_tidy::run(session, options, Databases::Realtime)
-    }),
-    ("lint-cpp-fuzz", |session, options| {
-        clang_tidy::run(session, options, Databases::Fuzz)
-    }),
-];
-
-/// A task that runs its commands through a session.
-type Task = fn(&Session<'_>, Options) -> Result<()>;
+use crate::tasks::TASKS;
 
 /// Runs the tasks the command line selects and returns the run result as the exit status.
 fn main() -> ExitCode {
@@ -105,15 +73,23 @@ fn report(result: Result<ExitCode>) -> ExitCode {
     })
 }
 
+/// Returns how many parallel jobs the tools of one task may start.
+/// Several tasks compile at the same time, but rarely more than two at once with full use of their jobs.
+fn jobs_per_task() -> usize {
+    cores().div_ceil(2)
+}
+
+/// Returns the number of logical cores.
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 /// Builds the task runner with every project builtin that `xtask.toml` refers to.
 fn runner(options: Options) -> Runner {
-    // Several tasks compile at the same time, but rarely more than two at once with full use of their jobs.
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let jobs = cores.div_ceil(2);
+    let jobs = if options.single_task { cores() } else { jobs_per_task() };
     let mut runner = Runner::new()
         .builtin(normalization_corpus::BUILTIN_NAME, normalization_corpus::run)
-        .builtin(cpp_artifacts::BUILTIN_NAME, cpp_artifacts::run)
-        .builtin(test_plugin::BUILTIN_NAME, test_plugin::run);
+        .builtin(cpp_artifacts::BUILTIN_NAME, cpp_artifacts::run);
     for (name, task) in TASKS {
         runner = runner.builtin(name, move |context: &TaskContext, log: &Path| {
             let project = Project::native(context.repo_root.clone());
@@ -139,9 +115,20 @@ mod test_task_file {
     use crate::options::Options;
 
     /// Groups the task file defines, each of which must list at least one task.
-    const GROUPS: [&str; 12] = [
+    const GROUPS: [&str; 23] = [
         "check",
-        "test",
+        "build-debug",
+        "build-release",
+        "format",
+        "lint",
+        "test-unit-debug",
+        "test-unit-release",
+        "test-cli-debug",
+        "test-cli-release",
+        "test-gui-debug",
+        "test-gui-release",
+        "test-doc",
+        "test-all",
         "audits",
         "cross",
         "coverage",
@@ -226,15 +213,32 @@ mod test_task_file {
 
     #[test]
     fn a_scope_keeps_only_its_projects() {
-        let rust = resolve(&["--scope", "rust", "test"]);
-        assert!(rust.iter().any(|task| task.starts_with("rust-")));
-        assert!(
-            rust.iter()
-                .all(|task| !task.starts_with("cpp-") && !task.starts_with("image-control-"))
-        );
-        let audiobatch = resolve(&["--scope", "audiobatch", "test"]);
-        assert!(audiobatch.iter().any(|task| task.starts_with("cpp-")));
-        assert!(audiobatch.iter().any(|task| task.starts_with("rust-")));
-        assert!(audiobatch.iter().all(|task| !task.starts_with("image-control-")));
+        for (scope, expected) in [
+            ("rust", &["test-rust"][..]),
+            ("cpp", &["test-cpp-debug"]),
+            ("audiobatch", &["test-cpp-debug", "test-rust"]),
+            ("plugins", &["test-plugins-debug", "test-plugins-rust-debug"]),
+        ] {
+            let mut tasks = resolve(&["--scope", scope, "test-unit-debug"]);
+            tasks.retain(|task| task.starts_with("test-"));
+            tasks.sort_unstable();
+            assert_eq!(tasks, expected, "{scope}");
+        }
+    }
+
+    /// The C++ GUI tests take over the pointer and keyboard focus, so nothing that runs by default includes them.
+    #[test]
+    fn everyday_groups_leave_the_desktop_alone() {
+        for group in [
+            "check",
+            "update",
+            "test-unit-debug",
+            "test-unit-release",
+            "test-cli-debug",
+            "test-cli-release",
+        ] {
+            let tasks = resolve(&[group]);
+            assert!(!tasks.iter().any(|task| task.starts_with("test-cpp-gui")), "{group}");
+        }
     }
 }

@@ -179,6 +179,14 @@ debug-assertions = false
 inherits = "release"
 debug = true
 
+# The repository task runner only starts other tools, so it is built to compile quickly.
+[profile.xtask]
+inherits = "dev"
+debug = false
+
+[profile.xtask.package."*"]
+opt-level = 0
+
 # Mutation testing builds in its own profile, so mutant builds never replace the ordinary test artifacts.
 # It keeps the full debug information of the test profile,
 # because builds with less of it measure the macOS native AAC fixture a few ULPs away from its golden file.

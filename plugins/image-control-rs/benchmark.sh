@@ -149,7 +149,7 @@ prepare_artifacts() {
     uv run --quiet --script "$SCRIPT_DIR/benchmarks/artifacts.py" validate-bundle "$REPO_ROOT" "$BUNDLE" \
         "$([ "$BUILD" = true ] && printf building || printf existing)"
     if [ "$BUILD" = true ]; then
-        "$SCRIPT_DIR/build.sh"
+        run_xtask build --scope plugins-rust --plugin image-control
         cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --release -p image-control-plugin-rs \
             --example processing_benchmark --no-default-features --features vst3
     fi

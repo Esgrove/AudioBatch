@@ -20,6 +20,21 @@ pub const CLANG_FORMAT_LINKS: [&str; 2] = ["plugins/.clang-format", "test-plugin
 /// Manifest of the separate cargo-fuzz workspace.
 pub const FUZZ_MANIFEST: &str = "rust/fuzz/Cargo.toml";
 
+/// This crate.
+pub const XTASK_CRATE: &str = "rust/crates/xtask";
+
+/// The Rust application.
+pub const RUST: &str = "rust";
+
+/// Shell functions of the C++ application.
+pub const CPP_COMMON: &str = "common.sh";
+
+/// Shell functions of the Rust application.
+pub const RUST_COMMON: &str = "rust/common.sh";
+
+/// Shell functions of the Rust plugins.
+pub const RUST_PLUGINS_COMMON: &str = "plugins/image-control-rs/common.sh";
+
 /// The repository checkout that the tasks work on.
 #[derive(Clone, Debug)]
 pub struct Project {
@@ -27,6 +42,8 @@ pub struct Project {
     pub root: PathBuf,
     /// Platform whose commands are planned.
     pub platform: Platform,
+    /// Cargo's artifact directory, which `CARGO_TARGET_DIR` can move.
+    pub target: PathBuf,
 }
 
 /// The operating system that the tasks run on, explicit so that tests can plan the commands of both platforms.
@@ -43,18 +60,40 @@ pub enum Platform {
 /// The `CMake` projects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CppProject {
-    /// The application and CLI, with the test plugin.
+    /// The application and CLI, which also builds a copy of the test plugin for its tests.
     App,
     /// Both plugins.
     Plugins,
+    /// The `AudioBatch Test MS` VST3 that the Rust tests load.
+    TestPlugin,
+}
+
+/// The toolchain and generator of a `CMake` build directory, each of which gets a directory of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Generator {
+    /// Ninja with the native compiler of the platform.
+    #[default]
+    Ninja,
+    /// Ninja with clang-cl and LLD, on Windows.
+    #[value(name = "clang")]
+    NinjaClang,
+    /// The Visual Studio IDE, on Windows.
+    VisualStudio,
+    /// The Xcode IDE, on macOS.
+    Xcode,
 }
 
 impl Project {
-    /// Creates the project at `root` for this machine.
-    pub const fn native(root: PathBuf) -> Self {
+    /// Creates the project at `root` for this machine, honoring `CARGO_TARGET_DIR` relative to the current directory.
+    pub fn native(root: PathBuf) -> Self {
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .filter(|value| !value.is_empty())
+            .and_then(|value| std::path::absolute(value).ok())
+            .unwrap_or_else(|| root.join("rust/target"));
         Self {
             root,
             platform: Platform::native(),
+            target,
         }
     }
 
@@ -68,25 +107,41 @@ impl Project {
         self.root.join(match project {
             CppProject::App => "cpp",
             CppProject::Plugins => "plugins",
+            CppProject::TestPlugin => "test-plugin",
         })
     }
 
-    /// Returns the build directory of a `CMake` project for a build type, or for a sanitizer or fuzzer build on macOS.
-    pub fn cpp_build(&self, project: CppProject, build_type: &str) -> PathBuf {
-        let instrumented = matches!(build_type, "rtsan" | "fuzz");
+    /// Returns the build directory of a `CMake` project for a generator and build type.
+    pub fn cpp_build(&self, project: CppProject, generator: Generator, build_type: &str) -> PathBuf {
         let platform = match (project, self.platform) {
             (CppProject::App, Platform::Windows) => "windows-",
             (CppProject::App, _) => "mac-",
-            (CppProject::Plugins, _) if instrumented => "mac-",
-            (CppProject::Plugins, _) => "",
+            (CppProject::Plugins | CppProject::TestPlugin, _) => "",
         };
-        self.cpp_source(project)
-            .join(format!("cmake-build-{platform}{}", build_type.to_ascii_lowercase()))
+        let generator = match generator {
+            Generator::Ninja => "",
+            Generator::NinjaClang => "clang-",
+            Generator::VisualStudio => "vs-",
+            Generator::Xcode => "xcode-",
+        };
+        let name = format!("cmake-build-{platform}{generator}{}", build_type.to_ascii_lowercase());
+        self.cpp_source(project).join(name)
+    }
+
+    /// Returns the build directory of a project for a sanitizer or the fuzzer, which only macOS has.
+    pub fn instrumented_build(&self, project: CppProject, name: &str) -> PathBuf {
+        self.cpp_source(project).join(format!("cmake-build-mac-{name}"))
+    }
+
+    /// Returns the bundle of the test plugin.
+    pub fn test_plugin(&self) -> PathBuf {
+        self.cpp_build(CppProject::TestPlugin, Generator::Ninja, "Release")
+            .join("AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3")
     }
 }
 
 impl Platform {
-    /// Returns the platform of this process.
+    /// Returns the platform of this machine.
     pub const fn native() -> Self {
         if cfg!(target_os = "macos") {
             Self::MacOs
@@ -94,6 +149,14 @@ impl Platform {
             Self::Windows
         } else {
             Self::Other
+        }
+    }
+
+    /// Returns the executable suffix.
+    pub const fn executable_suffix(self) -> &'static str {
+        match self {
+            Self::Windows => ".exe",
+            Self::MacOs | Self::Other => "",
         }
     }
 }

@@ -2,6 +2,8 @@
 
 use std::ffi::OsString;
 
+use crate::paths::Generator;
+
 /// Every choice that the task file cannot express, shared by all tasks of a run.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
@@ -11,6 +13,38 @@ pub struct Options {
     pub write_format: bool,
     /// Choices of the lints.
     pub lint: LintOptions,
+    /// Choices of the builds.
+    pub build: BuildOptions,
+    /// Choices of the tests.
+    pub test: TestOptions,
+    /// Whether one task has the machine to itself, so that its tools can use every core.
+    pub single_task: bool,
+}
+
+/// Choices of the build subcommand.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BuildOptions {
+    /// Builds the CLI without the GUI.
+    pub cli_only: bool,
+    /// Deletes the `CMake` build directory first.
+    pub clean: bool,
+    /// Generates and opens the IDE project instead of building.
+    pub open: bool,
+    /// Generator and compiler of the C++ projects.
+    pub generator: Generator,
+    /// Also builds the `AUv3` of `ImageControl`.
+    pub auv3: bool,
+    /// The plugins to build.
+    pub plugins: PluginSelection,
+}
+
+/// Choices of the test subcommand.
+#[derive(Clone, Copy, Debug)]
+pub struct TestOptions {
+    /// Shows the window that the driven C++ GUI tests use, with a delay in milliseconds after each step.
+    pub visible: Option<u32>,
+    /// Strictness that every validated VST3 must pass.
+    pub validation_level: u8,
 }
 
 /// Choices of the lint subcommand.
@@ -20,6 +54,29 @@ pub struct LintOptions {
     pub fix: bool,
     /// Which C++ sources to lint.
     pub files: FileSelection,
+}
+
+/// The Cargo profile and `CMake` configuration of a build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildType {
+    /// Without optimizations, except in the Rust dependencies.
+    Debug,
+    /// Optimized.
+    Release,
+}
+
+/// The plugins that a command covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum PluginSelection {
+    /// Both plugins.
+    #[default]
+    All,
+    /// `ImageControl`.
+    #[value(alias = "imagecontrol")]
+    ImageControl,
+    /// `MS Control`.
+    #[value(alias = "mscontrol")]
+    MsControl,
 }
 
 /// The C++ sources that a lint covers.
@@ -46,6 +103,41 @@ pub enum Scope {
     Plugins,
 }
 
+impl Default for TestOptions {
+    fn default() -> Self {
+        Self {
+            visible: None,
+            validation_level: 5,
+        }
+    }
+}
+
+impl BuildType {
+    /// Returns the `CMake` build type.
+    pub const fn cmake_name(self) -> &'static str {
+        match self {
+            Self::Debug => "Debug",
+            Self::Release => "Release",
+        }
+    }
+
+    /// Returns the directory of the profile in Cargo's artifact directory.
+    pub const fn cargo_directory(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+        }
+    }
+
+    /// Returns the Cargo arguments that select the profile.
+    pub const fn cargo_arguments(self) -> &'static [&'static str] {
+        match self {
+            Self::Debug => &[],
+            Self::Release => &["--release"],
+        }
+    }
+}
+
 impl Scope {
     /// Returns the scope that a command line for the task runner selects.
     pub fn from_arguments(arguments: impl IntoIterator<Item = OsString>) -> Self {
@@ -70,7 +162,7 @@ impl Scope {
     fn from_name(name: &str) -> Self {
         match name {
             "cpp" | "rust" | "audiobatch" => Self::Applications,
-            "plugins" | "imagecontrol" | "image-control" => Self::Plugins,
+            "plugins" | "plugins-cpp" | "plugins-rust" | "imagecontrol" | "image-control" => Self::Plugins,
             _ => Self::All,
         }
     }

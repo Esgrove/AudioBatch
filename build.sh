@@ -5,44 +5,58 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [cpp|rust] [OPTIONS]
+USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
-Build the binaries of the C++ and Rust projects with their own build.sh scripts. Defaults to release mode.
-Name a project to build only that one.
+Build the C++ and Rust applications in Release, without installing them.
+Name cpp or rust to build only that application, or plugins to build both versions of the plugins.
+The executables are copied into cpp/ and rust/.
 
-The options are passed to the build script of each project.
-See cpp/build.sh --help and rust/build.sh --help for them.
-Building both projects accepts only the options both scripts have, such as --verbose.
-Use -c or --clean to delete the selected C++ CMake build directory before configuring.
-Rust build artifacts are not cleaned. Use -l or --cli-only to build only the CLIs.
+This installs the audiobatch-xtask task runner of this checkout with Cargo when it is missing or outdated,
+and runs its build command, which has more options. See: cargo xtask build --help
 
 OPTIONS: All options are optional
     -h | --help
         Display these instructions.
-        After a project name, display the instructions of that project's script.
 
     -d | --debug
-        Build debug binaries in both projects, or in the named project.
+        Build debug binaries.
 
     -l | --cli-only
         Build only the CLIs.
 
     -c | --clean
-        Clean the selected C++ build directory before rebuilding.
+        Delete the selected C++ build directories before rebuilding. Rust build artifacts are not cleaned.
 
     -v | --verbose
         Display commands being executed.
+
+    Any other option is passed on to cargo xtask build.
 "
 
-# Split the optional project name from the options passed on to the project scripts.
+# Translates the options, which differ for --debug because -d prints the commands of a task runner without running them.
 parse_arguments() {
-    parse_project_arguments build.sh false "$@"
+    BUILD_ARGUMENTS=()
+    case "${1:-}" in
+        cpp | rust | plugins | image-control)
+            BUILD_ARGUMENTS=(--scope "$1")
+            shift
+            ;;
+    esac
+    local argument
+    for argument in "$@"; do
+        case "$argument" in
+            -h | --help) print_usage_and_exit 0 ;;
+            -d) BUILD_ARGUMENTS+=(--debug) ;;
+            *) BUILD_ARGUMENTS+=("$argument") ;;
+        esac
+    done
 }
 
-# Dispatch only after Bash has parsed the complete entry point.
+# Builds only after Bash has parsed the complete entry point.
 build_projects() {
     parse_arguments "$@"
-    run_project_scripts build.sh "${PROJECT_ARGUMENTS[@]}"
+    install_xtask
+    run_xtask build "${BUILD_ARGUMENTS[@]}"
 }
 
 build_projects "$@"

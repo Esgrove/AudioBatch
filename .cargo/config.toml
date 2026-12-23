@@ -5,4 +5,4 @@ rustflags = ["-C", "target-cpu=native"]
 
 # Runs the repository tasks of the root xtask.toml.
 [alias]
-xtask = "run --quiet --package audiobatch-xtask --"
+xtask = "run --quiet --profile xtask --package audiobatch-xtask --"

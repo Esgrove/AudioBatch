@@ -5,13 +5,13 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=plugins/common.sh
 source "$DIR/common.sh"
 
-# Builds ImageControl and MS Control with build.sh and installs their bundles into the user's plugin folders.
+# Builds ImageControl and MS Control with xtask and installs their bundles into the user's plugin folders.
 # Optionally validates the installed plugins with pluginval and, on macOS, auval.
 
 USAGE="Usage: $0 [OPTIONS]
 
 Install the ImageControl and MS Control VST3 plugins, and on macOS their Audio Units.
-The plugins are built first with build.sh, which builds Release into cmake-build-release/,
+The plugins are built first with cargo xtask build, which builds Release into cmake-build-release/,
 or cmake-build-vs-release/ with --visual-studio on Windows.
 
 The VST3s are copied into the standard VST3 folder,
@@ -27,7 +27,7 @@ OPTIONS: All options are optional
         Display these instructions.
 
     -r | --reuse
-        Skip CMake generation and reuse the existing build directory.
+        Accepted for compatibility. The build always reuses the existing build directory.
 
     -c | --clean
         Delete the CMake build directory before rebuilding.
@@ -62,14 +62,16 @@ OPTIONS: All options are optional
     -v | --verbose
         Display commands being executed."
 
-# Parses the install options and collects the options passed on to build.sh.
+# Parses the install options and collects the options passed on to the build.
 parse_arguments() {
     INSTALL_AUV3=false
     VALIDATE=false
     VALIDATION_LEVEL=5
     NOTARIZE=false
-    # Passed on to build.sh, which validates the combinations.
-    BUILD_OPTIONS=()
+    BUILD_TYPE=Release
+    USE_NINJA=true
+    REUSE_BUILD_DIR=false
+    BUILD_OPTIONS=(--scope plugins-cpp)
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -77,18 +79,21 @@ parse_arguments() {
                 print_usage_and_exit 0
                 ;;
             -r | --reuse)
-                BUILD_OPTIONS+=(--reuse)
+                REUSE_BUILD_DIR=true
                 ;;
             -c | --clean)
                 BUILD_OPTIONS+=(--clean)
                 ;;
             -n | --ninja)
-                BUILD_OPTIONS+=(--ninja)
+                USE_NINJA=true
                 ;;
             -s | --visual-studio)
-                BUILD_OPTIONS+=(--visual-studio)
+                [ "$BASH_PLATFORM" = windows ] || print_error_and_exit "--visual-studio is only supported on Windows."
+                USE_NINJA=false
+                BUILD_OPTIONS+=(--generator visual-studio)
                 ;;
             -d | --debug)
+                BUILD_TYPE=Debug
                 BUILD_OPTIONS+=(--debug)
                 ;;
             -V | --validate)
@@ -121,6 +126,9 @@ parse_arguments() {
         shift
     done
     plugin_check_validation_level "$VALIDATION_LEVEL"
+    if [ "$REUSE_BUILD_DIR" = true ] && [[ " ${BUILD_OPTIONS[*]} " == *" --clean "* ]]; then
+        print_error_and_exit "--clean and --reuse cannot be used together."
+    fi
     if [ "$NOTARIZE" = true ] && [ "$BASH_PLATFORM" != "mac" ]; then
         print_error_and_exit "--notarize is only supported on macOS."
     fi
@@ -383,25 +391,19 @@ install_plugin() {
         require_mac_developer_signing false
     fi
 
-    print_magenta "Running build.sh ${BUILD_OPTIONS[*]}"
-    "$DIR/build.sh" "${BUILD_OPTIONS[@]}"
+    print_magenta "Building the plugins with xtask build ${BUILD_OPTIONS[*]}"
+    run_xtask build "${BUILD_OPTIONS[@]}"
 
-    # The build script resolves the VST3 bundle paths for the selected build type, in PLUGIN_PRODUCTS order.
     # Each Audio Unit is built next to its VST3 in the same artefacts folder.
-    # macOS ships bash 3.2, which has no mapfile.
     BUNDLES=()
-    local index bundle
-    while IFS= read -r bundle; do
-        BUNDLES+=("$bundle")
-    done < <("$DIR/build.sh" --print "${BUILD_OPTIONS[@]}")
-    if [ ${#BUNDLES[@]} -ne ${#PLUGIN_PRODUCTS[@]} ]; then
-        print_error_and_exit "build.sh --print listed ${#BUNDLES[@]} bundles instead of ${#PLUGIN_PRODUCTS[@]}"
-    fi
+    local index bundle build_dir
+    build_dir=$(plugin_build_dir "$BUILD_TYPE" "$USE_NINJA")
     AU_BUNDLES=()
     AU_SUBTYPES=()
     for index in "${!PLUGIN_PRODUCTS[@]}"; do
         plugin_read_product "${PLUGIN_PRODUCTS[$index]}"
-        bundle="${BUNDLES[$index]}"
+        bundle=$(plugin_vst3_bundle "$build_dir" "$BUILD_TYPE" "$PRODUCT_TARGET" "$PRODUCT_NAME")
+        BUNDLES+=("$bundle")
         AU_BUNDLES+=("$(dirname "$(dirname "$bundle")")/AU/$PRODUCT_NAME.component")
         AU_SUBTYPES+=("$PRODUCT_AU_SUBTYPE")
     done

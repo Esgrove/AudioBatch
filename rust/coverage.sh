@@ -129,7 +129,9 @@ run_cli_coverage() {
     coverage_environment=$(CARGO_TARGET_DIR="$CARGO_LLVM_COV_TARGET_DIR" cargo llvm-cov show-env --sh) || return "$?"
     eval "$coverage_environment" || return "$?"
     export LLVM_PROFILE_FILE="$CARGO_LLVM_COV_TARGET_DIR/rust-cli-integration-%m-%p.profraw"
-    CARGO_TARGET_DIR="$CARGO_LLVM_COV_TARGET_DIR" "$REPO/test.sh" --cli-integration \
+    cargo build --target-dir "$CARGO_LLVM_COV_TARGET_DIR" --bin "$CLI_BINARY_NAME" || return "$?"
+    uv run --script "$REPO_ROOT/tests/cli_integration.py" \
+        --cli "$CARGO_LLVM_COV_TARGET_DIR/debug/$(executable_name "$CLI_BINARY_NAME")" \
         --artifacts target/integration-artifacts/cli-coverage
 }
 

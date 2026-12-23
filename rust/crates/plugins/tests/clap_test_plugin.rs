@@ -1,6 +1,6 @@
 //! End-to-end CLAP fixture contracts for saved presets, offline rendering, and mixed-format preview chains.
 //!
-//! The packaged fixture is built by `test.sh --unit`, never installed or discovered in a user plugin folder.
+//! The packaged fixture is built by `cargo xtask test`, never installed or discovered in a user plugin folder.
 //! Its gain, width, mono, and compensated-latency outputs must cancel against independent expectations.
 //! They use the same `fixtures/plugin_expected/` files as the JUCE VST3 fixture.
 //! In-process cases exercise cold callback automation, bounded blocks, reset, and failure retirement.

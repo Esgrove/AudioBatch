@@ -5,6 +5,24 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use cli_tools_xtask::{CommandSpec, command_exists, find_command, require_command, run_capture};
 
+/// Returns the shell for the remaining shell helpers.
+///
+/// On Windows this is the Git Bash beside the installed Git,
+/// because `bash` on `PATH` can be the launcher of the Windows Subsystem for Linux.
+pub fn bash() -> String {
+    if cfg!(windows)
+        && let Some(git) = find_command("git")
+        && let Ok(output) = run_capture(&CommandSpec::new(git.to_string_lossy(), ".").arg("--exec-path"))
+        && let Some(root) = Path::new(output.stdout.trim()).ancestors().nth(3)
+    {
+        let bash = root.join("bin/bash.exe");
+        if bash.is_file() {
+            return bash.to_string_lossy().into_owned();
+        }
+    }
+    "bash".to_owned()
+}
+
 /// Returns the program and leading arguments of cmake-format, fetched through uvx when it is not installed.
 ///
 /// # Errors

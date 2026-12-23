@@ -1,9 +1,11 @@
 //! Explicit source-artifact validation and clean, staged packages without executing plugin code.
 
-use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::{BuildContext, MINIMUM_MACOS_VERSION, Platform, PluginFormat, Product};
+use anyhow::{Context as _, Result, bail};
+
+use super::{BuildContext, MINIMUM_MACOS_VERSION, PluginFormat, Product};
+use crate::paths::Platform;
 
 /// Checks every requested source before replacing any public package, including no-build invocations.
 ///
@@ -11,7 +13,7 @@ use crate::{BuildContext, MINIMUM_MACOS_VERSION, Platform, PluginFormat, Product
 ///
 /// Returns an error when the Rust dynamic library is missing or empty for VST3 or CLAP,
 /// when an Audio Unit is requested off macOS, or when the Audio Unit inputs are missing, mismatched, or stale.
-pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Result<(), Box<dyn Error>> {
+pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Result<()> {
     if formats
         .iter()
         .any(|format| matches!(format, PluginFormat::Vst3 | PluginFormat::Clap))
@@ -20,7 +22,7 @@ pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Resu
     }
     if formats.contains(&PluginFormat::AudioUnit) {
         if context.platform != Platform::MacOs {
-            return Err("Audio Unit packaging requires macOS".into());
+            bail!("Audio Unit packaging requires macOS");
         }
         validate_audio_unit(context)?;
     }
@@ -32,15 +34,15 @@ pub fn validate_inputs(context: &BuildContext, formats: &[PluginFormat]) -> Resu
 /// # Errors
 ///
 /// Returns an error when the path cannot be inspected, or is not a nonempty regular file.
-pub fn require_file(path: &Path, description: &str) -> Result<(), Box<dyn Error>> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+pub fn require_file(path: &Path, description: &str) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(path).with_context(|| {
         format!(
-            "{description} is missing at {}: {error}. Build the selected profile first",
+            "{description} is missing at {}. Build the selected profile first",
             path.display()
         )
     })?;
     if !metadata.is_file() || metadata.len() == 0 {
-        return Err(format!("{description} is not a nonempty regular file: {}", path.display()).into());
+        bail!("{description} is not a nonempty regular file: {}", path.display());
     }
     Ok(())
 }
@@ -51,24 +53,24 @@ pub fn require_file(path: &Path, description: &str) -> Result<(), Box<dyn Error>
 ///
 /// Returns an error when the bundle path has no parent or filename, when staging, copying,
 /// or writing the package contents fails, or when the previous package cannot be replaced.
-pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path::PathBuf, Box<dyn Error>> {
+pub fn package(context: &BuildContext, format: PluginFormat) -> Result<PathBuf> {
     let destination = context.bundle(format);
-    let parent = destination.parent().ok_or("bundle directory missing")?;
+    let parent = destination.parent().context("bundle directory missing")?;
     std::fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new().prefix(".plugin-package-").tempdir_in(parent)?;
     let staged = staging
         .path()
-        .join(destination.file_name().ok_or("bundle filename missing")?);
+        .join(destination.file_name().context("bundle filename missing")?);
     if format == PluginFormat::AudioUnit {
         copy_bundle(&context.au_bundle(), &staged)?;
     } else {
         let executable = context.executable(&staged, format)?;
-        std::fs::create_dir_all(executable.parent().ok_or("executable parent missing")?)?;
+        std::fs::create_dir_all(executable.parent().context("executable parent missing")?)?;
         std::fs::copy(context.dynamic_library(), &executable)?;
         if context.platform == Platform::MacOs {
             std::fs::write(
                 staged.join("Contents/Info.plist"),
-                info_plist(context.product, format, &context.version)?,
+                info_plist(&context.product, format, &context.version)?,
             )?;
         }
     }
@@ -84,7 +86,7 @@ pub fn package(context: &BuildContext, format: PluginFormat) -> Result<std::path
 }
 
 /// Confirms the sibling AU was configured for this exact archive, version, architecture, and profile.
-fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
+fn validate_audio_unit(context: &BuildContext) -> Result<()> {
     let archive = context.static_library();
     require_file(&archive, "matching-profile Rust static library")?;
     let cache_path = context.au_build().join("CMakeCache.txt");
@@ -92,9 +94,9 @@ fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
     let cache = std::fs::read_to_string(&cache_path)?;
     let archive_string = archive
         .to_str()
-        .ok_or("AU archive path must be UTF-8 for CMake cache validation")?;
+        .context("AU archive path must be UTF-8 for CMake cache validation")?;
     for (key, expected) in [
-        ("CMAKE_BUILD_TYPE", context.profile.cmake_name()),
+        ("CMAKE_BUILD_TYPE", context.build_type.cmake_name()),
         ("CMAKE_OSX_ARCHITECTURES", context.architecture.cmake_name()),
         ("CMAKE_OSX_DEPLOYMENT_TARGET", MINIMUM_MACOS_VERSION),
         ("IMAGE_CONTROL_AU_PRODUCT", context.product.audio_unit),
@@ -102,11 +104,10 @@ fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
         ("IMAGE_CONTROL_VERSION", context.version.as_str()),
     ] {
         if cache_value(&cache, key) != Some(expected) {
-            return Err(format!(
+            bail!(
                 "AU configuration mismatch for {key} in {}. Build the selected native profile first",
                 cache_path.display()
-            )
-            .into());
+            );
         }
     }
     let bundle = context.au_bundle();
@@ -114,11 +115,10 @@ fn validate_audio_unit(context: &BuildContext) -> Result<(), Box<dyn Error>> {
     let executable = context.executable(&bundle, PluginFormat::AudioUnit)?;
     require_file(&executable, "matching-profile AU executable")?;
     if std::fs::metadata(&executable)?.modified()? < std::fs::metadata(&archive)?.modified()? {
-        return Err(format!(
+        bail!(
             "AU executable is older than its Rust archive: {}. Build the selected native profile first",
             executable.display()
-        )
-        .into());
+        );
     }
     Ok(())
 }
@@ -136,7 +136,7 @@ fn cache_value<'a>(cache: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// Copies the native AU wrapper's metadata and resources without retaining obsolete bundle signatures.
-fn copy_bundle(source: &Path, destination: &Path) -> Result<(), Box<dyn Error>> {
+fn copy_bundle(source: &Path, destination: &Path) -> Result<()> {
     std::fs::create_dir_all(destination)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
@@ -150,18 +150,18 @@ fn copy_bundle(source: &Path, destination: &Path) -> Result<(), Box<dyn Error>> 
         } else if kind.is_file() {
             std::fs::copy(entry.path(), output)?;
         } else {
-            return Err(format!("unsupported special file in AU bundle: {}", entry.path().display()).into());
+            bail!("unsupported special file in AU bundle: {}", entry.path().display());
         }
     }
     Ok(())
 }
 
 /// Emits VST3 and CLAP bundle metadata. The AU component's `CMake` build writes its own, so packaging never opens it.
-fn info_plist(product: &Product, format: PluginFormat, version: &str) -> Result<String, Box<dyn Error>> {
+fn info_plist(product: &Product, format: PluginFormat, version: &str) -> Result<String> {
     let identifier = match format {
         PluginFormat::Vst3 => product.bundle_id.to_owned(),
         PluginFormat::Clap => format!("{}.clap", product.bundle_id),
-        PluginFormat::AudioUnit => return Err("AU metadata must come from its native component build".into()),
+        PluginFormat::AudioUnit => bail!("AU metadata must come from its native component build"),
     };
     let name = product.name;
     let version = xml_text(version);

@@ -16,6 +16,7 @@ clap.workspace = true
 cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
 serde_json.workspace = true
 tempfile.workspace = true
+toml = "1.2.3"
 
 [lints]
 workspace = true

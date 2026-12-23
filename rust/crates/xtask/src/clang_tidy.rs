@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 use crate::cmake::Workspace;
 use crate::files;
 use crate::options::{FileSelection, Options};
-use crate::paths::{CLANG_FORMAT, CLANG_FORMAT_LINKS, CLANG_TIDY, CLANG_TIDY_TESTS, CppProject, Platform, slashed};
+use crate::paths::{
+    CLANG_FORMAT, CLANG_FORMAT_LINKS, CLANG_TIDY, CLANG_TIDY_TESTS, CppProject, Generator, Platform, slashed,
+};
 use crate::pool;
 use crate::session::Session;
 use crate::tools;
@@ -62,17 +64,6 @@ enum Kind {
     Realtime,
     /// Only the fuzzer build.
     Harness,
-}
-
-impl Databases {
-    /// Returns the build type that names the build directory.
-    const fn build_type(self) -> &'static str {
-        match self {
-            Self::Debug => "Debug",
-            Self::Realtime => "rtsan",
-            Self::Fuzz => "fuzz",
-        }
-    }
 }
 
 impl Kind {
@@ -138,14 +129,15 @@ pub fn run(session: &Session<'_>, options: Options, databases: Databases) -> Res
 /// Configures the Debug builds of the selected projects with their tests and generates the headers.
 fn prepare(session: &Session<'_>, options: Options) -> Result<()> {
     if options.scope.includes_applications() {
-        let workspace = Workspace::new(session.project, CppProject::App, "Debug").define("BUILD_TESTING", "ON");
-        workspace.configure(session)?;
+        let workspace =
+            Workspace::new(session.project, CppProject::App, Generator::Ninja, "Debug").define("BUILD_TESTING", "ON");
+        workspace.configure(session, false)?;
         workspace.build(session, &APP_HEADERS)?;
     }
     if options.scope.includes_plugins() {
-        let workspace =
-            Workspace::new(session.project, CppProject::Plugins, "Debug").define("IMAGE_CONTROL_BUILD_TESTS", "ON");
-        workspace.configure(session)?;
+        let workspace = Workspace::new(session.project, CppProject::Plugins, Generator::Ninja, "Debug")
+            .define("IMAGE_CONTROL_BUILD_TESTS", "ON");
+        workspace.configure(session, false)?;
         workspace.build(session, &PLUGIN_HEADERS)?;
     }
     Ok(())
@@ -186,17 +178,22 @@ fn with_databases(
         let included = match cpp {
             CppProject::App => options.scope.includes_applications(),
             CppProject::Plugins => options.scope.includes_plugins() && databases == Databases::Debug,
+            CppProject::TestPlugin => false,
         };
         if !included {
             continue;
         }
-        let build = project.cpp_build(cpp, databases.build_type());
+        let build = match databases {
+            Databases::Debug => project.cpp_build(cpp, Generator::Ninja, "Debug"),
+            Databases::Realtime => project.instrumented_build(cpp, "rtsan"),
+            Databases::Fuzz => project.instrumented_build(cpp, "fuzz"),
+        };
         let compiled = if session.executes() {
             compiled_files(&build)?
         } else {
             BTreeSet::new()
         };
-        let realtime = project.cpp_build(cpp, Databases::Realtime.build_type());
+        let realtime = project.instrumented_build(cpp, "rtsan");
         for file in files.iter().filter(|file| project_of(file) == Some(cpp)) {
             let in_database = if session.executes() {
                 compiled.contains(&normalized(&project.root.join(file)))

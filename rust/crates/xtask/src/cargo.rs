@@ -9,10 +9,9 @@ use crate::options::Scope;
 use crate::session::Session;
 
 /// The packages of the Rust plugins. Every other workspace member belongs to the applications.
-const PLUGIN_PACKAGES: [&str; 8] = [
+pub const PLUGIN_PACKAGES: [&str; 7] = [
     "image-control-dsp",
     "image-control-plugin-rs",
-    "image-control-xtask",
     "ms-control-dsp",
     "ms-control-plugin-rs",
     "plugin-shared-dsp",

@@ -44,13 +44,13 @@ OPTIONS:
     -L | --validation-level <5-10>
         Set pluginval strictness and enable installed validation.
 
-Built formats are under repository-root rust/target/bundled/ unless CARGO_TARGET_DIR is supplied.
+Built formats are under repository-root rust/target/bundled/, or bundled-debug/ with --debug, unless CARGO_TARGET_DIR is supplied.
 The installed plugins are named ImageControl RS and MS Control RS, separate from the C++ plugins.
 macOS installation restarts the Audio Unit registry. Local builds are ad-hoc signed, not Developer ID notarized.
 "
-# Parses the install options and collects the options passed on to build.sh.
+# Parses the install options and collects the options passed on to the build.
 parse_arguments() {
-    BUILD_OPTIONS=()
+    BUILD_OPTIONS=(--scope plugins-rust)
     NO_BUILD=false
     VALIDATE=false
     VALIDATION_LEVEL=5
@@ -64,7 +64,10 @@ parse_arguments() {
                 printf '%s\n' "$USAGE"
                 exit 0
                 ;;
-            -d | --debug) BUILD_OPTIONS+=(--debug) ;;
+            -d | --debug)
+                BUILD_OPTIONS+=(--debug)
+                RUST_PLUGIN_BUNDLES=bundled-debug
+                ;;
             -N | --no-build) NO_BUILD=true ;;
             -P | --plugin)
                 [ $# -ge 2 ] || print_error_and_exit "$1 requires a plugin. See --help."
@@ -135,7 +138,7 @@ resolve_destinations() {
 # Builds the bundles unless disabled and checks that each installed path can be safely replaced.
 prepare_bundles() {
     if [ "$NO_BUILD" = false ]; then
-        "$SCRIPT_DIR/build.sh" "${BUILD_OPTIONS[@]}"
+        run_xtask build "${BUILD_OPTIONS[@]}"
     fi
     local product index source installed
     for product in "${RUST_PLUGIN_SELECTION[@]}"; do

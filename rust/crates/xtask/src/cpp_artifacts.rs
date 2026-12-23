@@ -46,7 +46,7 @@ pub fn run(context: &TaskContext, log_path: &Path) -> Result<TaskActionResult> {
     if !missing.is_empty() {
         let message = format!(
             "Skipped the cross-implementation tasks, because {} is missing. \
-             Build it with cpp/build.sh --build-type Release and cpp/test.sh --build-type Release --build-only.",
+             Build it with cargo xtask build --scope cpp and cargo xtask test --scope cpp --release.",
             missing.join(" and ")
         );
         context.add_warning(message.clone());
@@ -72,7 +72,7 @@ pub fn release_artifacts(root: &Path) -> CppArtifacts {
     )
 }
 
-/// Returns the executable paths of the Release build directory of a platform, as `cpp/build.sh` names them.
+/// Returns the executable paths of the Release build directory of a platform, as `cargo xtask build` names them.
 fn artifacts_for(root: &Path, platform: &str, executable_suffix: &str) -> CppArtifacts {
     let build = root.join("cpp").join(format!("cmake-build-{platform}-release"));
     CppArtifacts {

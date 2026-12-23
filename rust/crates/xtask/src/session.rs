@@ -1,9 +1,10 @@
 //! Runs the commands of one task, or only records them for a dry run or a test.
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::Mutex;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::{CommandSpec, TaskContext};
 
 use crate::msvc;
@@ -21,6 +22,8 @@ pub struct Session<'a> {
 
 /// The destination of the commands.
 enum Sink<'a> {
+    /// Runs them in the terminal, outside of the task runner.
+    Terminal,
     /// Runs them with their output in the task log.
     Task { context: &'a TaskContext, log: &'a Path },
     /// Collects them for a test.
@@ -35,6 +38,15 @@ impl<'a> Session<'a> {
             project,
             jobs,
             sink: Sink::Task { context, log },
+        }
+    }
+
+    /// Creates the session of a subcommand that runs in the terminal.
+    pub const fn terminal(project: &'a Project, jobs: usize) -> Self {
+        Self {
+            project,
+            jobs,
+            sink: Sink::Terminal,
         }
     }
 
@@ -53,7 +65,7 @@ impl<'a> Session<'a> {
     pub fn recorded(self) -> Vec<String> {
         let root = format!("{}/", crate::paths::slashed(&self.project.root));
         match self.sink {
-            Sink::Task { .. } => Vec::new(),
+            Sink::Terminal | Sink::Task { .. } => Vec::new(),
             Sink::Record(commands) => commands
                 .into_inner()
                 .expect("no command panicked")
@@ -66,12 +78,17 @@ impl<'a> Session<'a> {
     /// Returns whether commands really run, so that their results can be checked.
     pub const fn executes(&self) -> bool {
         match &self.sink {
+            Sink::Terminal => true,
             Sink::Task { context, .. } => !context.dry_run,
             Sink::Record(_) => false,
         }
     }
 
     /// Runs a command and requires it to succeed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command cannot start or fails.
     pub fn run(&self, command: &CommandSpec) -> Result<()> {
         match &self.sink {
             Sink::Task { context, .. } if context.dry_run => {
@@ -80,6 +97,7 @@ impl<'a> Session<'a> {
                 Ok(())
             }
             Sink::Task { context, log } => context.run_logged(command, log),
+            Sink::Terminal => run_in_terminal(command),
             Sink::Record(commands) => {
                 commands
                     .lock()
@@ -91,6 +109,10 @@ impl<'a> Session<'a> {
     }
 
     /// Runs a command that needs the MSVC compiler environment on Windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command cannot start or fails.
     pub fn run_native(&self, command: CommandSpec) -> Result<()> {
         if self.executes() && self.project.platform == Platform::Windows {
             return self.run(&msvc::with_environment(command)?);
@@ -98,11 +120,76 @@ impl<'a> Session<'a> {
         self.run(&command)
     }
 
+    /// Calls a function of a project's `common.sh`, for the packaging steps that are still shell.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the function fails.
+    pub fn run_shell_function(&self, common: &str, function: &str, arguments: &[&str]) -> Result<()> {
+        let script = format!("set -eo pipefail; source {common}; {function} \"$@\"");
+        self.run(
+            &CommandSpec::new(crate::tools::bash(), &self.project.root)
+                .args(["-c", script.as_str(), function])
+                .args(arguments.iter().copied()),
+        )
+    }
+
+    /// Returns a value that an earlier task set for the later ones.
+    pub fn variable(&self, name: &str) -> Option<String> {
+        match &self.sink {
+            Sink::Task { context, .. } => context.variable(name)?.into_iter().next(),
+            Sink::Terminal | Sink::Record(_) => None,
+        }
+    }
+
     /// Writes a line to the task log and its live output.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the note cannot be recorded.
     pub fn note(&self, message: &str) -> Result<()> {
         match &self.sink {
             Sink::Task { context, log } if !context.dry_run => context.log_note(log, message),
+            Sink::Terminal => {
+                eprintln!("{message}");
+                Ok(())
+            }
             Sink::Task { .. } | Sink::Record(_) => Ok(()),
         }
     }
+
+    /// Adds a line to the warnings at the end of the run.
+    pub fn warn(&self, message: &str) {
+        match &self.sink {
+            Sink::Terminal => eprintln!("{message}"),
+            Sink::Task { context, .. } => context.add_warning(message),
+            Sink::Record(_) => {}
+        }
+    }
+
+    /// Adds a line to the notes at the end of the run.
+    pub fn summarize(&self, message: &str) {
+        if let Sink::Task { context, .. } = &self.sink
+            && !context.dry_run
+        {
+            context.add_note(message);
+        }
+    }
+}
+
+/// Runs a command with its output in the terminal and requires it to succeed.
+fn run_in_terminal(command: &CommandSpec) -> Result<()> {
+    let mut process = Command::new(&command.program);
+    process
+        .args(&command.args)
+        .current_dir(&command.cwd)
+        .envs(&command.env_set);
+    for name in &command.env_remove {
+        process.env_remove(name);
+    }
+    let status = process
+        .status()
+        .with_context(|| format!("Failed to start {}", command.program))?;
+    ensure!(status.success(), "{} failed with {status}", command.program);
+    Ok(())
 }

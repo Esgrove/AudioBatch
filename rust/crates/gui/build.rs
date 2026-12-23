@@ -6,7 +6,7 @@
 //! On Windows it embeds the app icon from the root `assets` directory as icon resource 1,
 //! which GPUI loads for the window and the taskbar, and which Explorer shows for the executable.
 //! It also fills in the version information that Explorer and Task Manager show.
-//! macOS takes the icon from the app bundle that `build.sh` creates, so the script embeds nothing there.
+//! macOS takes the icon from the app bundle that `cargo xtask build` creates, so the script embeds nothing there.
 
 #[cfg(windows)]
 use std::path::Path;

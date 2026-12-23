@@ -83,10 +83,10 @@ fn bundle() -> Option<PathBuf> {
     if bundle.is_none() {
         assert!(
             std::env::var_os("CI").is_none(),
-            "The test plugin bundle is missing. Build it with test-plugin/build.sh or set {}",
+            "The test plugin bundle is missing. Build it with cargo xtask build-test-plugin or set {}",
             test_fixtures::TEST_PLUGIN_VARIABLE
         );
-        eprintln!("Skipping: build the test plugin with test-plugin/build.sh to run the JUCE plugin tests");
+        eprintln!("Skipping: run cargo xtask build-test-plugin to include the JUCE plugin tests");
     }
     bundle
 }

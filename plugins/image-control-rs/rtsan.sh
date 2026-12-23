@@ -173,8 +173,7 @@ build_realtime_plugin() {
 # The noninstrumented bundler only copies the explicit instrumented target/profile artifacts. It never loads them.
 package_rust_format() {
     CARGO_ENCODED_RUSTFLAGS='' RUSTFLAGS='' CARGO_TARGET_DIR="$CARGO_TARGET_DIR/$HOST" \
-        cargo +"$TOOLCHAIN" run --locked --manifest-path "$REPO_ROOT/Cargo.toml" -p image-control-xtask -- \
-        bundle image-control-plugin-rs --release --no-build --format "$CURRENT_FORMAT"
+        run_xtask bundle image-control --release --no-build --format "$CURRENT_FORMAT"
     if [ "$USE_DEFAULT_BUNDLE" = true ]; then
         BUNDLE="$CARGO_TARGET_DIR/$HOST/bundled/ImageControl RS.$CURRENT_FORMAT"
     fi

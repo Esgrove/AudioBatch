@@ -28,7 +28,7 @@ OPTIONS: All options are optional
         Install only the GUI app.
 
     -r | --reuse
-        Skip CMake generation and reuse the existing release build directory.
+        Accepted for compatibility. The build always reuses the existing release build directory.
 
     -c | --clean
         Delete the release CMake build directory and its compilation cache before rebuilding.
@@ -255,17 +255,14 @@ install_gui_app() {
 # Builds release artifacts with the installer's selected scope and workspace policy.
 build_release_artifacts() {
     print_magenta "Running release build..."
-    BUILD_OPTIONS=()
+    BUILD_OPTIONS=(--scope cpp)
     if [ "$INSTALL_APP" != true ]; then
         BUILD_OPTIONS+=(--cli-only)
-    fi
-    if [ "$REUSE_BUILD_DIR" = true ]; then
-        BUILD_OPTIONS+=(--reuse)
     fi
     if [ "$CLEAN_BUILD_DIR" = true ]; then
         BUILD_OPTIONS+=(--clean)
     fi
-    "$DIR/build.sh" -b Release "${BUILD_OPTIONS[@]}"
+    run_xtask build "${BUILD_OPTIONS[@]}"
 }
 
 # Publishes the requested CLI and GUI artifacts after a successful build.

@@ -1,0 +1,238 @@
+//! Builds the C++ plugins and the test plugin.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, ensure};
+use cli_tools_xtask::{CommandSpec, command_exists};
+
+use crate::cmake::Workspace;
+use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
+use crate::paths::{CppProject, Generator, Platform, slashed};
+use crate::session::Session;
+
+/// `CMake` target and product name of each plugin, `ImageControl` first.
+const PRODUCTS: [(PluginSelection, &str, &str); 2] = [
+    (PluginSelection::ImageControl, "ImageControl", "ImageControl"),
+    (PluginSelection::MsControl, "MSControl", "MS Control"),
+];
+
+/// Builds the plugin bundles.
+///
+/// # Errors
+///
+/// Returns an error when the build fails or a bundle is missing.
+pub fn build(session: &Session<'_>, build_type: BuildType, options: BuildOptions) -> Result<()> {
+    let build_type = build_type.cmake_name();
+    let workspace = Workspace::new(session.project, CppProject::Plugins, options.generator, build_type)
+        .define_initially("IMAGE_CONTROL_BUILD_TESTS", "OFF");
+    workspace.configure(session, options.clean)?;
+    if options.open {
+        return workspace.open(session);
+    }
+    build_formats(session, &workspace, options.plugins, &[])?;
+    if options.auv3 {
+        build_auv3(session, build_type, options.clean)?;
+    }
+    Ok(())
+}
+
+/// Builds the plugins with their unit tests and runs those.
+///
+/// # Errors
+///
+/// Returns an error when the build or a test fails.
+pub fn test(session: &Session<'_>, build_type: BuildType) -> Result<()> {
+    let workspace = Workspace::new(
+        session.project,
+        CppProject::Plugins,
+        Generator::Ninja,
+        build_type.cmake_name(),
+    )
+    .define("IMAGE_CONTROL_BUILD_TESTS", "ON");
+    workspace.configure(session, false)?;
+    let tests = ["ImageControlTests", "ImageControlParity", "MSControlTests"];
+    build_formats(session, &workspace, PluginSelection::All, &tests)?;
+    session.run(&workspace.test_command(session, &["--timeout", "180"]))
+}
+
+/// Validates the built VST3s with pluginval, without installing them.
+///
+/// # Errors
+///
+/// Returns an error when a bundle is missing or pluginval rejects it.
+pub fn validate(session: &Session<'_>, build_type: BuildType, options: TestOptions) -> Result<()> {
+    let build_type = build_type.cmake_name();
+    let directory = session
+        .project
+        .cpp_build(CppProject::Plugins, Generator::Ninja, build_type);
+    for (_, target, name) in PRODUCTS {
+        let bundle = bundle(&directory, build_type, target, "VST3", &format!("{name}.vst3"));
+        validate_vst3(session, &bundle, options)?;
+    }
+    Ok(())
+}
+
+/// Validates one VST3 with pluginval from `PATH`, or with the pinned version that `CMake` builds into `.deps/`.
+///
+/// # Errors
+///
+/// Returns an error when the bundle is missing or pluginval rejects it.
+pub fn validate_vst3(session: &Session<'_>, bundle: &Path, options: TestOptions) -> Result<()> {
+    if session.executes() {
+        ensure!(bundle.is_dir(), "Bundle to validate not found: {}", bundle.display());
+    }
+    let root = &session.project.root;
+    let level = options.validation_level.to_string();
+    let bundle = bundle.to_string_lossy();
+    if session.executes() && command_exists("pluginval") {
+        return session.run(
+            &CommandSpec::new("pluginval", root)
+                .args(["--strictness-level", &level, "--validate"])
+                .arg(bundle),
+        );
+    }
+    session.run_native(
+        CommandSpec::new("cmake", root)
+            .arg(format!("-DSTRICTNESS={level}"))
+            .arg(format!("-DPLUGIN={bundle}"))
+            .args(["-P", "cpp/cmake/RunPluginval.cmake"]),
+    )
+}
+
+/// Builds the VST3 that the tests load.
+///
+/// # Errors
+///
+/// Returns an error when the build fails or its bundle is missing.
+pub fn build_test_plugin(session: &Session<'_>, options: BuildOptions) -> Result<()> {
+    let build_type = BuildType::Release;
+    let workspace = Workspace::new(
+        session.project,
+        CppProject::TestPlugin,
+        Generator::Ninja,
+        build_type.cmake_name(),
+    );
+    workspace.configure(session, options.clean)?;
+    workspace.build(session, &["AudioBatchTestPlugin_VST3"])?;
+    require_bundle(session, &session.project.test_plugin())
+}
+
+/// Builds the bundles of the selected plugins and further targets, and checks that the bundles exist.
+fn build_formats(
+    session: &Session<'_>,
+    workspace: &Workspace,
+    plugins: PluginSelection,
+    others: &[&str],
+) -> Result<()> {
+    let mut targets = Vec::new();
+    let mut bundles = Vec::new();
+    for (_, target, name) in PRODUCTS
+        .into_iter()
+        .filter(|(plugin, ..)| plugins == PluginSelection::All || *plugin == plugins)
+    {
+        let bundle = |format: &str, extension: &str| {
+            let file = format!("{name}.{extension}");
+            bundle(&workspace.directory, &workspace.build_type, target, format, &file)
+        };
+        bundles.push(bundle("VST3", "vst3"));
+        if session.project.platform == Platform::MacOs {
+            targets.extend([format!("{target}_VST3Sign"), format!("{target}_AUSign")]);
+            bundles.push(bundle("AU", "component"));
+        } else {
+            targets.push(format!("{target}_VST3"));
+        }
+    }
+    let targets: Vec<&str> = targets
+        .iter()
+        .map(String::as_str)
+        .chain(others.iter().copied())
+        .collect();
+    workspace.build(session, &targets)?;
+    bundles.iter().try_for_each(|bundle| require_bundle(session, bundle))
+}
+
+/// Builds the standalone app that embeds the `AUv3`, which JUCE supports only with Xcode.
+fn build_auv3(session: &Session<'_>, build_type: &str, clean: bool) -> Result<()> {
+    ensure!(session.project.platform == Platform::MacOs, "The AUv3 requires macOS");
+    let workspace = Workspace::new(session.project, CppProject::Plugins, Generator::Xcode, build_type)
+        .define("IMAGE_CONTROL_BUILD_TESTS", "OFF")
+        .define("IMAGE_CONTROL_AUV3", "ON");
+    workspace.configure(session, clean)?;
+    workspace.build(session, &["ImageControlAUv3_Standalone"])?;
+    let app = bundle(
+        &workspace.directory,
+        build_type,
+        "ImageControlAUv3",
+        "Standalone",
+        "ImageControl AUv3.app",
+    );
+    require_bundle(session, &app.join("Contents/PlugIns/ImageControl AUv3.appex"))?;
+    session.run(
+        &CommandSpec::new("codesign", &session.project.root)
+            .args(["--verify", "--deep", "--strict"])
+            .arg(slashed(&app)),
+    )
+}
+
+/// Returns where JUCE writes a plugin format.
+fn bundle(directory: &Path, build_type: &str, target: &str, format: &str, file: &str) -> PathBuf {
+    directory.join(format!("{target}_artefacts/{build_type}/{format}/{file}"))
+}
+
+/// Requires a bundle after a real build and reports its path.
+fn require_bundle(session: &Session<'_>, bundle: &Path) -> Result<()> {
+    if session.executes() {
+        ensure!(
+            bundle.is_dir(),
+            "Bundle not found after the build: {}",
+            bundle.display()
+        );
+        session.summarize(&format!("Built {}", slashed(bundle)));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod test_plans {
+    use std::path::PathBuf;
+
+    use super::{BuildOptions, BuildType, PluginSelection, build, test};
+    use crate::paths::{Platform, Project};
+    use crate::session::Session;
+
+    /// Plans commands for a platform without running them.
+    fn plan(platform: Platform, task: impl FnOnce(&Session<'_>)) -> Vec<String> {
+        let project = Project {
+            root: PathBuf::from("/repo"),
+            platform,
+            target: PathBuf::from("/repo/rust/target"),
+        };
+        let session = Session::recording(&project, 4);
+        task(&session);
+        session.recorded()
+    }
+
+    #[test]
+    fn macos_builds_signed_bundles_of_both_formats() {
+        let options = BuildOptions {
+            plugins: PluginSelection::MsControl,
+            ..BuildOptions::default()
+        };
+        let commands = plan(Platform::MacOs, |session| {
+            build(session, BuildType::Release, options).unwrap();
+        });
+        assert_eq!(commands.len(), 2);
+        assert!(commands[1].ends_with("--target MSControl_VST3Sign MSControl_AUSign"));
+    }
+
+    #[test]
+    fn tests_build_the_bundles_that_they_load() {
+        let commands = plan(Platform::Windows, |session| test(session, BuildType::Debug).unwrap());
+        assert!(commands[0].contains("-B plugins/cmake-build-debug"));
+        assert!(commands[0].contains("-DIMAGE_CONTROL_BUILD_TESTS=ON"));
+        assert!(commands[1].ends_with(
+            "--target ImageControl_VST3 MSControl_VST3 ImageControlTests ImageControlParity MSControlTests"
+        ));
+        assert!(commands[2].ends_with("--timeout 180 --output-on-failure --no-tests=error"));
+    }
+}

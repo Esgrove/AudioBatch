@@ -281,7 +281,8 @@ pub fn benchmark_file(name: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Returns the `AudioBatch Test MS` VST3 bundle that `test-plugin/build.sh` builds, or `None` when it is missing.
+/// Returns the `AudioBatch Test MS` VST3 bundle that `cargo xtask build-test-plugin` builds,
+/// or `None` when it is missing.
 ///
 /// The `AUDIOBATCH_TEST_VST3` variable overrides the default location in `test-plugin/cmake-build-release`.
 /// The bundle is built with `CMake` from the JUCE submodule, so a plain `cargo test` may not have it.

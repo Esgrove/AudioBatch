@@ -870,6 +870,7 @@ dependencies = [
  "cli-tools-xtask",
  "serde_json",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -4807,14 +4808,6 @@ dependencies = [
  "vst3",
  "vst3-host",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "image-control-xtask"
-version = "0.0.0"
-dependencies = [
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

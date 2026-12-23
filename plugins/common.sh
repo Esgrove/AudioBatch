@@ -66,7 +66,7 @@ plugin_package_product() {
     esac
 }
 
-# The plugins that build.sh and install.sh handle, as CMake target, product name, and Audio Unit subtype,
+# The plugins that install.sh handles, as CMake target, product name, and Audio Unit subtype,
 # separated by vertical bars, with ImageControl first.
 PLUGIN_PRODUCTS=("ImageControl|ImageControl|Egic" "MSControl|MS Control|Egms")
 export PLUGIN_PRODUCTS
@@ -126,7 +126,7 @@ plugin_configure() {
     # CMake cannot change the generator of an existing directory, such as a Visual Studio one from before Ninja.
     if [ "$use_ninja" = true ] && [ -f "$build_dir/CMakeCache.txt" ] &&
         grep -q '^CMAKE_GENERATOR:INTERNAL=Visual Studio' "$build_dir/CMakeCache.txt"; then
-        print_error_and_exit "$build_dir was configured for Visual Studio. Run build.sh with --clean to replace it."
+        print_error_and_exit "$build_dir was configured for Visual Studio. Delete it, or build with --clean to replace it."
     fi
 
     cmake -S "$REPO" -B "$build_dir" "${generator_args[@]}" \
@@ -145,12 +145,6 @@ plugin_auv3_build_dir() {
 # Prints the built Standalone container app that embeds the AUv3 extension, for a build type.
 plugin_auv3_app() {
     echo "$(plugin_auv3_build_dir "$1")/ImageControlAUv3_artefacts/$1/Standalone/ImageControl AUv3.app"
-}
-
-# Configures the Xcode workspace that builds the AUv3 and its Standalone container app.
-# The arguments are the directory and the build type. The unit tests stay in the Ninja workspace.
-plugin_configure_auv3() {
-    cmake -S "$REPO" -B "$1" -G Xcode -DCMAKE_BUILD_TYPE="$2" -DIMAGE_CONTROL_BUILD_TESTS=OFF -DIMAGE_CONTROL_AUV3=ON
 }
 
 # Rejects malformed pluginval strictness levels before any build or install side effects.

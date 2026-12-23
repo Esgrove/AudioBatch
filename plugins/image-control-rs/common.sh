@@ -12,13 +12,16 @@ RUST_PLUGIN_PRODUCTS=(
     "ms-control|ms-control-plugin-rs|MS Control RS|Emsr"
 )
 
-# The Cargo package arguments of every Rust plugin crate, with the code that the plugins share and the bundler.
+# The Cargo package arguments of every Rust plugin crate and the code that the plugins share.
 RUST_PLUGIN_PACKAGES=(
-    -p image-control-dsp -p image-control-plugin-rs -p image-control-xtask
+    -p image-control-dsp -p image-control-plugin-rs
     -p ms-control-dsp -p ms-control-plugin-rs
     -p plugin-shared-dsp -p plugin-shared-framework -p plugin-shared-ui
 )
 export RUST_PLUGIN_PACKAGES
+
+# The directory of the packaged formats under Cargo's target directory, which is bundled-debug for Debug.
+RUST_PLUGIN_BUNDLES=bundled
 
 # Sets RUST_PLUGIN_SELECTION to the RUST_PLUGIN_PRODUCTS entries that a --plugin value selects.
 # shellcheck disable=SC2034
@@ -37,9 +40,9 @@ rust_plugin_select() {
 # shellcheck disable=SC2034
 rust_plugin_read_product() {
     IFS='|' read -r PRODUCT_KEY PRODUCT_PACKAGE PRODUCT_NAME PRODUCT_AU_SUBTYPE <<< "$1"
-    PRODUCT_VST3="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.vst3"
-    PRODUCT_CLAP="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.clap"
-    PRODUCT_AU="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.component"
+    PRODUCT_VST3="$CARGO_TARGET_DIR/$RUST_PLUGIN_BUNDLES/$PRODUCT_NAME.vst3"
+    PRODUCT_CLAP="$CARGO_TARGET_DIR/$RUST_PLUGIN_BUNDLES/$PRODUCT_NAME.clap"
+    PRODUCT_AU="$CARGO_TARGET_DIR/$RUST_PLUGIN_BUNDLES/$PRODUCT_NAME.component"
 }
 
 # Resolves Cargo's target directory before changing the caller's working directory.
@@ -79,17 +82,32 @@ write_rust_plugin_third_party_notices() {
     append_roboto_font_notices "$output"
 }
 
+# Writes the third-party notices of one Rust plugin and copies them into its bundles, before macOS signing seals those.
+# The arguments are the plugin key, the product name, the Audio Unit build directory or nothing, and the packages.
+# The Windows CLAP is a single file without a resources directory, so it carries no notices.
+add_rust_plugin_notices() {
+    local key="$1" name="$2" au_build="$3" notices artifact
+    shift 3
+    notices="$(dirname "$1")/$THIRD_PARTY_NOTICES_FILE"
+    write_rust_plugin_third_party_notices "$notices" "$key" "$name" "$au_build"
+    for artifact in "$@"; do
+        if [ -d "$artifact/Contents" ]; then
+            copy_third_party_notices_into_bundle "$notices" "$artifact"
+        fi
+    done
+}
+
 # Checks every format before testing or staging, including the single-file CLAP delivered on Windows.
 image_control_check_bundles() {
     local vst3="$1" clap="$2" audio_unit="${3:-}"
-    [ -d "$vst3/Contents" ] || print_error_and_exit "Built VST3 bundle is missing: $vst3. Run build.sh first."
+    [ -d "$vst3/Contents" ] || print_error_and_exit "Built VST3 bundle is missing: $vst3. Build it with: cargo xtask build --scope plugins-rust"
     case "$BASH_PLATFORM" in
         mac)
-            [ -d "$clap/Contents" ] || print_error_and_exit "Built CLAP bundle is missing: $clap. Run build.sh first."
-            [ -d "$audio_unit/Contents" ] || print_error_and_exit "Built Audio Unit bundle is missing: $audio_unit. Run build.sh first."
+            [ -d "$clap/Contents" ] || print_error_and_exit "Built CLAP bundle is missing: $clap. Build it with: cargo xtask build --scope plugins-rust"
+            [ -d "$audio_unit/Contents" ] || print_error_and_exit "Built Audio Unit bundle is missing: $audio_unit. Build it with: cargo xtask build --scope plugins-rust"
             ;;
         windows)
-            [ -f "$clap" ] && [ ! -L "$clap" ] || print_error_and_exit "Built CLAP file is missing: $clap. Run build.sh first."
+            [ -f "$clap" ] && [ ! -L "$clap" ] || print_error_and_exit "Built CLAP file is missing: $clap. Build it with: cargo xtask build --scope plugins-rust"
             ;;
         *) print_error_and_exit "The Rust plugins support macOS and Windows." ;;
     esac
@@ -151,7 +169,7 @@ image_control_validate_audio_unit() {
         if [ -z "${IMAGE_CONTROL_AU_BUILD_DIR:-}" ] && [ "$profile" = debug ] && [ ! -f "$directory/CMakeCache.txt" ]; then
             directory="$CARGO_TARGET_DIR/image-control-au/$architecture/release"
         fi
-        [ -f "$directory/CMakeCache.txt" ] || print_error_and_exit "Audio Unit build tree is missing: $directory. Run build.sh first."
+        [ -f "$directory/CMakeCache.txt" ] || print_error_and_exit "Audio Unit build tree is missing: $directory. Build it with: cargo xtask build --scope plugins-rust"
         cmake -S "$REPO/image-control-rs/au" -B "$directory" -DIMAGE_CONTROL_AU_BUILD_TESTS=ON
         cmake --build "$directory" --target ImageControlRSAUHost
         host="$directory/ImageControlRSAUHost"

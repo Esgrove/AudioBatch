@@ -126,6 +126,34 @@ load_msvc_environment() {
     fi
 }
 
+# Runs the repository task runner in the repository root.
+# An installed audiobatch-xtask that was built from these sources skips the check of Cargo for changes.
+run_xtask() {
+    if command -v audiobatch-xtask > /dev/null 2>&1 && (cd "$REPO_ROOT" && audiobatch-xtask is-current) 2> /dev/null; then
+        (cd "$REPO_ROOT" && audiobatch-xtask "$@")
+    else
+        (cd "$REPO_ROOT" && cargo xtask "$@")
+    fi
+}
+
+# Installs the task runner of this checkout with Cargo unless the installed one is current.
+# A linked worktree never replaces the binary of the main checkout, and a failed installation is not an error,
+# because run_xtask falls back to Cargo.
+install_xtask() {
+    require_command cargo "Cargo not found in path. Maybe install rustup?"
+    if [ "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-dir)" != \
+        "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)" ]; then
+        return
+    fi
+    if command -v audiobatch-xtask > /dev/null 2>&1 && (cd "$REPO_ROOT" && audiobatch-xtask is-current) 2> /dev/null; then
+        return
+    fi
+    print_magenta "Installing audiobatch-xtask..."
+    if ! (cd "$REPO_ROOT" && cargo install --quiet --locked --force --profile xtask --path rust/crates/xtask); then
+        print_yellow "Installing audiobatch-xtask failed, using cargo xtask instead."
+    fi
+}
+
 # Parse root wrapper scope and help once, leaving project-specific options intact for their own parsers.
 # The first two arguments select the child script and whether the wrapper exposes the independent plugin.
 # Parsed output variables are consumed by the root wrapper that sources this library.

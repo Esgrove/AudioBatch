@@ -19,6 +19,7 @@ Use -c or --clean to delete the C++ release CMake build directory before rebuild
 Rust build artifacts are not cleaned. Use -l or --cli-only to install only the CLIs.
 Only -z/--notarize and -v/--verbose are also passed to the C++ ImageControl plugin installer.
 Run plugins/install.sh or plugins/image-control-rs/install.sh directly for their other options.
+The audiobatch-xtask task runner of this checkout is installed first when it is missing or outdated.
 
 OPTIONS: All options are optional
     -h | --help
@@ -35,7 +36,7 @@ OPTIONS: All options are optional
         Clean the selected C++ build directory before rebuilding.
 
     -r | --reuse
-        Reuse the existing C++ build directory. Rust accepts this compatibility option without changing its build.
+        Accepted for compatibility. Builds always reuse the existing build directories.
 
     -z | --notarize
         Sign with Developer ID and notarize the GUI apps and C++ ImageControl bundles (macOS only).
@@ -71,6 +72,7 @@ parse_arguments() {
 # Dispatch application options separately from the plugin's independent installer interface.
 install_projects() {
     parse_arguments "$@"
+    install_xtask
     run_project_scripts install.sh "${PROJECT_ARGUMENTS[@]}"
     if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
         return

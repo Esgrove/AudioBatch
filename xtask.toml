@@ -1,12 +1,13 @@
 # Repository tasks for the xtask runner, run with `cargo xtask` or an installed generic `xtask`.
-# Every task calls an existing project script, so the scripts stay authoritative for what each check does,
-# and .agents/commands/all-checks.md stays the authoritative checklist that the all-checks group follows.
-# The audiobatch-xtask crate in rust/crates/xtask registers the builtins that this file refers to.
+# The audiobatch-xtask crate in rust/crates/xtask implements the builtins, which build, test, lint, and format,
+# and its build, test, lint, and format subcommands start the groups of this file with further options.
+# The other tasks call project scripts.
+# .agents/commands/all-checks.md is the authoritative checklist that the all-checks group follows.
 
 [settings]
 log_dir = "rust/target/xtask-logs"
 default_group = "check"
-runner = ["cargo", "run", "--quiet", "--package", "audiobatch-xtask", "--"]
+runner = ["cargo", "run", "--quiet", "--profile", "xtask", "--package", "audiobatch-xtask", "--"]
 
 # The built-in Rust tasks would run cargo directly, past the scripts and their isolation, so they stay off.
 [rust_preset]
@@ -32,6 +33,11 @@ includes = ["cpp", "rust"]
 [scopes.rust]
 
 [scopes.plugins]
+includes = ["plugins-cpp", "plugins-rust"]
+
+[scopes.plugins-cpp]
+
+[scopes.plugins-rust]
 
 # The ImageControl scope names select the same tasks as the plugins scope.
 [scopes.imagecontrol]
@@ -79,35 +85,102 @@ tasks = [
   "lint-shell",
   "lint-python",
   "lint-workflows",
-  "rust-unit",
-  "cpp-debug-build",
-  "cpp-debug-unit",
-  "plugins-debug",
+  "test-rust",
+  "test-cpp-debug",
+  "test-plugins-debug",
 ]
 
-[groups.test]
-help = "Every Rust test tier, both C++ build types with their unit and integration tiers, and the plugins"
+[groups.build-debug]
+help = "Debug builds of the applications and plugins, which the build subcommand starts"
 tasks = [
-  "rust-unit",
-  "rust-gui-integration",
-  "rust-optimized",
-  "rust-cli-integration",
-  "rust-doc",
-  "cpp-debug-build",
-  "cpp-debug-unit",
-  "cpp-debug-integration",
-  "cpp-release-build",
-  "cpp-release-unit",
-  "cpp-release-integration",
-  "plugins-debug",
-  "plugins-release",
-  "image-control-rust-test",
+  "build-cpp-debug",
+  "build-rust-debug",
+  "build-plugins-debug",
+  "build-plugins-rust-debug",
+]
+
+[groups.build-release]
+help = "Release builds of the applications and plugins, which the build subcommand starts"
+tasks = [
+  "build-cpp-release",
+  "build-rust-release",
+  "build-plugins-release",
+  "build-plugins-rust-release",
+]
+
+[groups.test-unit-debug]
+help = "Debug unit tests, which the test subcommand runs by default"
+tasks = [
+  "test-rust",
+  "test-cpp-debug",
+  "test-plugins-debug",
+  "test-plugins-rust-debug",
+]
+
+[groups.test-unit-release]
+help = "Release unit tests, for the Rust application only the ones of the core"
+tasks = [
+  "test-rust-optimized",
+  "test-cpp-release",
+  "test-plugins-release",
+  "test-plugins-rust-release",
+]
+
+[groups.test-cli-debug]
+help = "Executable-level contracts of both CLIs"
+tasks = ["test-rust-cli", "test-cpp-cli-debug"]
+
+[groups.test-cli-release]
+help = "Executable-level contracts of the C++ Release CLI"
+tasks = ["test-cpp-cli-release"]
+
+[groups.test-gui-debug]
+help = "Driven GUI tests. The C++ ones take over the pointer and keyboard focus"
+tasks = ["test-rust-gui", "test-cpp-gui-debug"]
+
+[groups.test-gui-release]
+help = "Driven C++ GUI tests of the Release build, which take over the pointer and keyboard focus"
+tasks = ["test-cpp-gui-release"]
+
+[groups.test-doc]
+help = "Rust documentation tests"
+tasks = ["test-rust-doc"]
+
+[groups.validate-debug]
+help = "Validation of the Debug plugin formats with pluginval and clap-validator"
+tasks = ["validate-plugins-debug", "validate-plugins-rust-debug"]
+
+[groups.validate-release]
+help = "Validation of the Release plugin formats with pluginval and clap-validator"
+tasks = ["validate-plugins-release", "validate-plugins-rust-release"]
+
+[groups.test-all]
+help = "Every test tier in both build types, including the C++ GUI tests that take over the pointer and keyboard focus"
+tasks = [
+  "test-rust",
+  "test-rust-gui",
+  "test-rust-optimized",
+  "test-rust-cli",
+  "test-rust-doc",
+  "test-cpp-debug",
+  "test-cpp-cli-debug",
+  "test-cpp-gui-debug",
+  "test-cpp-release",
+  "test-cpp-cli-release",
+  "test-cpp-gui-release",
+  "test-plugins-debug",
+  "test-plugins-release",
+  "validate-plugins-release",
+  "test-plugins-rust-debug",
+  "test-plugins-rust-release",
+  "test-rust-no-default-features",
 ]
 
 [groups.audits]
 help = "Miri, fuzz replay and parser fuzzing, RealtimeSanitizer, and the C++ sanitizers"
 tasks = [
   "rust-miri",
+  "miri-plugins-rust",
   "rust-fuzz-replay",
   "rust-fuzz-parsers",
   "rust-rtsan",
@@ -148,7 +221,7 @@ tasks = ["rust-mutants"]
 
 [groups.deny]
 help = "Dependency license and advisory audit"
-tasks = ["rust-deny"]
+tasks = ["deny-rust", "deny-plugins-rust"]
 
 [groups.all-checks]
 help = "Every check that .agents/commands/all-checks.md lists, without fixing anything"
@@ -167,15 +240,15 @@ tasks = [
   "lint-python",
   "lint-workflows",
   "shared-expectations",
-  "rust-package",
-  "rust-snapshot-build",
-  "rust-unit",
-  "rust-gui-integration",
-  "rust-optimized",
-  "rust-cli-integration",
-  "rust-doc",
+  "build-rust-debug",
+  "build-rust-release",
+  "test-rust",
+  "test-rust-gui",
+  "test-rust-optimized",
+  "test-rust-cli",
+  "test-rust-doc",
   "rust-decoder-regressions",
-  "rust-deny",
+  "deny-rust",
   "rust-miri",
   "rust-fuzz-replay",
   "rust-fuzz-parsers",
@@ -183,14 +256,14 @@ tasks = [
   "rust-rtsan",
   "rust-rtsan-diagnostic",
   "rust-coverage",
-  "cpp-debug-package",
-  "cpp-debug-build",
-  "cpp-debug-unit",
-  "cpp-debug-integration",
-  "cpp-release-package",
-  "cpp-release-build",
-  "cpp-release-unit",
-  "cpp-release-integration",
+  "build-cpp-debug",
+  "test-cpp-debug",
+  "test-cpp-cli-debug",
+  "test-cpp-gui-debug",
+  "build-cpp-release",
+  "test-cpp-release",
+  "test-cpp-cli-release",
+  "test-cpp-gui-release",
   "cpp-asan",
   "cpp-tsan",
   "cpp-rtsan",
@@ -207,16 +280,24 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
-  "plugins-debug",
-  "plugins-release",
+  "test-plugins-debug",
+  "validate-plugins-debug",
+  "test-plugins-release",
+  "validate-plugins-release",
   "plugins-sanitizers",
   "plugins-coverage",
-  "image-control-rust-test",
+  "test-plugins-rust-debug",
+  "validate-plugins-rust-debug",
+  "test-plugins-rust-release",
+  "validate-plugins-rust-release",
+  "test-rust-no-default-features",
+  "deny-plugins-rust",
+  "miri-plugins-rust",
 ]
 
 [groups.prerequisites]
 help = "Build the test plugin and find the normalization corpus and the C++ executables that other tasks need"
-tasks = ["normalization-corpus", "test-plugin", "cpp-artifacts"]
+tasks = ["normalization-corpus", "build-test-plugin", "cpp-artifacts"]
 
 [groups.bump]
 help = "Bump the versions of both applications and the test plugin with bump-version.sh"
@@ -238,10 +319,9 @@ tasks = [
   "lint-shell",
   "lint-python",
   "lint-workflows",
-  "rust-unit",
-  "cpp-debug-build",
-  "cpp-debug-unit",
-  "plugins-debug",
+  "test-rust",
+  "test-cpp-debug",
+  "test-plugins-debug",
 ]
 
 # Formatting, which always covers the whole repository because it takes seconds.
@@ -250,48 +330,48 @@ tasks = [
 [tasks.format-cpp]
 label = "C++ and shader formatting"
 priority = 1
-scopes = ["cpp", "plugins"]
+scopes = ["cpp", "plugins-cpp"]
 require_commands = [{ name = "clang-format", hint = "Install it with: uv tool install clang-format" }]
 builtin = "format-cpp"
 
 [tasks.format-cmake]
 label = "CMake formatting"
 priority = 1
-scopes = ["cpp", "plugins"]
+scopes = ["cpp", "plugins-cpp"]
 builtin = "format-cmake"
 
 [tasks.format-rust]
 label = "Rust formatting"
 priority = 1
-scopes = ["rust", "plugins"]
+scopes = ["rust", "plugins-rust"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 builtin = "format-rust"
 
 [tasks.format-shell]
 label = "Shell script formatting"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 skip_if_missing = { name = "shfmt", hint = "Install it from https://github.com/mvdan/sh" }
 builtin = "format-shell"
 
 [tasks.format-python]
 label = "Python formatting and lints"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
 builtin = "format-python"
 
 [tasks.format-json]
 label = "JSON formatting"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 require_commands = [{ name = "jq", hint = "Install it from https://jqlang.org" }]
 builtin = "format-json"
 
 [tasks.format-prose]
 label = "Semantic line breaks"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 after = ["format-cpp", "format-cmake", "format-rust", "format-shell", "format-python"]
 skip_if_missing = { name = "slb", hint = "Install it with: cargo install --git https://github.com/Esgrove/cli-tools" }
 builtin = "format-prose"
@@ -301,7 +381,7 @@ builtin = "format-prose"
 [tasks.lint-rust]
 label = "Rust lints"
 priority = 2
-scopes = ["rust", "plugins"]
+scopes = ["rust", "plugins-rust"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 builtin = "lint-rust"
@@ -310,7 +390,7 @@ builtin = "lint-rust"
 [tasks.lint-cpp]
 label = "C++ clang-tidy"
 priority = 2
-scopes = ["cpp", "plugins"]
+scopes = ["cpp", "plugins-cpp"]
 locks = ["cpp-debug", "plugins-debug"]
 require_commands = [{ name = "cmake", hint = "Install it from https://cmake.org" }]
 builtin = "lint-cpp"
@@ -336,14 +416,14 @@ builtin = "lint-cpp-fuzz"
 [tasks.lint-shell]
 label = "Shell script lints"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 skip_if_missing = { name = "shellcheck", hint = "Install it from https://www.shellcheck.net" }
 builtin = "lint-shell"
 
 [tasks.lint-python]
 label = "Python types"
 priority = 1
-scopes = ["shared", "cpp", "rust", "plugins"]
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
 command = ["uv", "run", "--frozen", "ty", "check"]
 
@@ -407,88 +487,328 @@ priority = 1
 scopes = ["rust"]
 builtin = "normalization-corpus"
 
-[tasks.test-plugin]
+[tasks.cpp-artifacts]
+label = "C++ Release executables"
+priority = 1
+scopes = ["audiobatch"]
+after = ["build-cpp-release", "test-cpp-release"]
+builtin = "cpp-artifacts"
+
+# Builds. They copy the executables into the project folders and install nothing.
+# The runner chooses the build directories and gives each task a share of the cores.
+
+[tasks.build-cpp-debug]
+label = "C++ Debug application and CLI"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-debug", "cpp-executables"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "build-cpp-debug"
+
+[tasks.build-rust-debug]
+label = "Rust Debug application and CLI"
+priority = 3
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "build-rust-debug"
+
+[tasks.build-plugins-debug]
+label = "C++ plugins Debug"
+priority = 3
+scopes = ["plugins-cpp"]
+locks = ["plugins-debug"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "build-plugins-debug"
+
+[tasks.build-plugins-rust-debug]
+label = "Rust plugins Debug packages"
+priority = 3
+scopes = ["plugins-rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "build-plugins-rust-debug"
+
+[tasks.build-cpp-release]
+label = "C++ Release application and CLI"
+priority = 3
+scopes = ["cpp"]
+locks = ["cpp-release", "cpp-executables"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "build-cpp-release"
+
+[tasks.build-rust-release]
+label = "Rust Release application and CLI"
+priority = 3
+scopes = ["rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "build-rust-release"
+
+[tasks.build-plugins-release]
+label = "C++ plugins Release"
+priority = 3
+scopes = ["plugins-cpp"]
+locks = ["plugins-release"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "build-plugins-release"
+
+[tasks.build-plugins-rust-release]
+label = "Rust plugins Release packages"
+priority = 3
+scopes = ["plugins-rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "build-plugins-rust-release"
+
+[tasks.build-test-plugin]
 label = "JUCE test VST3"
 priority = 2
 scopes = ["rust"]
 locks = ["test-plugin"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-notes = ["Test plugin: test-plugin/cmake-build-release"]
-builtin = "test-plugin"
+builtin = "build-test-plugin"
 
-[tasks.cpp-artifacts]
-label = "C++ Release executables"
-priority = 1
-scopes = ["audiobatch"]
-builtin = "cpp-artifacts"
-
-# Rust application
-
-[tasks.rust-package]
-label = "Rust Debug and Release packages"
-priority = 3
-scopes = ["rust"]
+# Every Debug Rust test task runs what this builds, with the same packages and features as the lints.
+# An application build replaces the CLI that the tests start, so it goes first.
+[tasks.build-rust-tests]
+label = "Rust test build"
+priority = 2
+scopes = ["rust", "plugins-rust"]
+after = ["build-rust-debug"]
 locks = ["cargo-target"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-notes = ["Rust binaries: rust/audiobatch-rs and the AudioBatchRs app or executable"]
-commands = [{ argv = ["bash", "build.sh", "--debug"], cwd = "rust" }, { argv = ["bash", "build.sh"], cwd = "rust" }]
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+builtin = "build-rust-tests"
 
-[tasks.rust-snapshot-build]
-label = "Rust GUI snapshot feature build"
-priority = 3
-scopes = ["rust"]
-platforms = ["macos"]
-locks = ["cargo-target"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-command = ["cargo", "build", "-p", "audiobatch-gui", "--features", "snapshot"]
+# Tests
 
-[tasks.rust-unit]
+[tasks.test-rust]
 label = "Rust unit tests"
 priority = 4
 scopes = ["rust"]
-deps = ["test-plugin", "normalization-corpus"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
+deps = ["build-rust-tests", "build-test-plugin", "normalization-corpus"]
 require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
-commands = [{ argv = ["bash", "test.sh", "--unit"], cwd = "rust" }]
+builtin = "test-rust"
 
-[tasks.rust-gui-integration]
-label = "Rust driven GUI integration tests"
+[tasks.test-rust-cli]
+label = "Rust CLI contracts"
 priority = 5
 scopes = ["rust"]
-deps = ["test-plugin", "normalization-corpus"]
-locks = ["cargo-target"]
-env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
-require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+deps = ["build-rust-tests"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
 notes = ["Rust integration diagnostics: rust/target/integration-artifacts"]
-commands = [{ argv = ["bash", "test.sh", "--gui-integration"], cwd = "rust" }]
+builtin = "test-rust-cli"
 
-[tasks.rust-optimized]
+[tasks.test-rust-gui]
+label = "Rust driven GUI tests"
+priority = 5
+scopes = ["rust"]
+deps = ["build-rust-tests", "build-test-plugin", "normalization-corpus"]
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+builtin = "test-rust-gui"
+
+[tasks.test-rust-optimized]
 label = "Rust optimized core tests"
 priority = 5
 scopes = ["rust"]
-deps = ["test-plugin", "normalization-corpus"]
+deps = ["build-test-plugin", "normalization-corpus"]
 locks = ["cargo-target"]
-env = { AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES = "${AUDIOBATCH_REQUIRE_NORMALIZATION_FIXTURES}" }
 require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
-commands = [{ argv = ["bash", "test.sh", "--optimized"], cwd = "rust" }]
+builtin = "test-rust-optimized"
 
-[tasks.rust-cli-integration]
-label = "Rust CLI integration contracts"
-priority = 5
-scopes = ["rust"]
-locks = ["cargo-target"]
-require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-notes = ["Rust integration diagnostics: rust/target/integration-artifacts"]
-commands = [{ argv = ["bash", "test.sh", "--cli-integration"], cwd = "rust" }]
-
-[tasks.rust-doc]
+[tasks.test-rust-doc]
 label = "Rust documentation tests"
 priority = 5
-scopes = ["rust"]
+scopes = ["rust", "plugins-rust"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [{ argv = ["bash", "test.sh", "--doc"], cwd = "rust" }]
+builtin = "test-rust-doc"
+
+[tasks.test-cpp-debug]
+label = "C++ Debug unit tests"
+priority = 4
+scopes = ["cpp"]
+after = ["build-cpp-debug"]
+locks = ["cpp-debug"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-debug"
+
+[tasks.test-cpp-cli-debug]
+label = "C++ Debug CLI contracts"
+priority = 5
+scopes = ["cpp"]
+after = ["build-cpp-debug"]
+locks = ["cpp-debug"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-cli-debug"
+
+# These take over the pointer and keyboard focus.
+[tasks.test-cpp-gui-debug]
+label = "C++ Debug driven GUI tests"
+priority = 5
+scopes = ["cpp"]
+after = ["build-cpp-debug"]
+locks = ["cpp-debug", "desktop-gui"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-gui-debug"
+
+[tasks.test-plugins-debug]
+label = "C++ plugins Debug tests"
+priority = 3
+scopes = ["plugins-cpp"]
+after = ["build-plugins-debug"]
+locks = ["plugins-debug"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "test-plugins-debug"
+
+[tasks.test-plugins-rust-debug]
+label = "Rust plugins Debug tests"
+priority = 4
+scopes = ["plugins-rust"]
+deps = ["build-rust-tests", "build-plugins-rust-debug"]
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+builtin = "test-plugins-rust-debug"
+
+[tasks.test-cpp-release]
+label = "C++ Release unit tests"
+priority = 4
+scopes = ["cpp"]
+after = ["build-cpp-release"]
+locks = ["cpp-release"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-release"
+
+[tasks.test-cpp-cli-release]
+label = "C++ Release CLI contracts"
+priority = 5
+scopes = ["cpp"]
+after = ["build-cpp-release"]
+locks = ["cpp-release"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-cli-release"
+
+# These take over the pointer and keyboard focus.
+[tasks.test-cpp-gui-release]
+label = "C++ Release driven GUI tests"
+priority = 5
+scopes = ["cpp"]
+after = ["build-cpp-release"]
+locks = ["cpp-release", "desktop-gui"]
+require_commands = [
+  { name = "cmake", hint = "Install it with: brew install cmake" },
+  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
+]
+builtin = "test-cpp-gui-release"
+
+[tasks.test-plugins-release]
+label = "C++ plugins Release tests"
+priority = 3
+scopes = ["plugins-cpp"]
+after = ["build-plugins-release"]
+locks = ["plugins-release"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "test-plugins-release"
+
+[tasks.test-plugins-rust-release]
+label = "Rust plugins Release tests"
+priority = 4
+scopes = ["plugins-rust"]
+deps = ["build-plugins-rust-release"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
+builtin = "test-plugins-rust-release"
+
+[tasks.test-rust-no-default-features]
+label = "Rust plugins without default features"
+priority = 5
+scopes = ["plugins-rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "test-rust-no-default-features"
+
+# Validation of the plugin formats, which loads the built packages without installing them
+
+[tasks.validate-plugins-debug]
+label = "C++ plugins Debug validation"
+priority = 5
+scopes = ["plugins-cpp"]
+deps = ["build-plugins-debug"]
+after = ["test-plugins-debug"]
+locks = ["plugins-debug", "validators"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "validate-plugins-debug"
+
+[tasks.validate-plugins-rust-debug]
+label = "Rust plugins Debug validation"
+priority = 5
+scopes = ["plugins-rust"]
+deps = ["build-plugins-rust-debug"]
+after = ["test-plugins-rust-debug"]
+locks = ["validators"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "validate-plugins-rust-debug"
+
+[tasks.validate-plugins-release]
+label = "C++ plugins Release validation"
+priority = 5
+scopes = ["plugins-cpp"]
+deps = ["build-plugins-release"]
+after = ["test-plugins-release"]
+locks = ["plugins-release", "validators"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "validate-plugins-release"
+
+[tasks.validate-plugins-rust-release]
+label = "Rust plugins Release validation"
+priority = 5
+scopes = ["plugins-rust"]
+deps = ["build-plugins-rust-release"]
+after = ["test-plugins-rust-release"]
+locks = ["validators"]
+require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
+builtin = "validate-plugins-rust-release"
+
+# Rust audits
+
+[tasks.deny-rust]
+label = "Rust dependency audit"
+priority = 2
+scopes = ["rust"]
+skip_if_missing = { name = "cargo-deny", hint = "Install it with: cargo install --locked cargo-deny" }
+builtin = "deny-rust"
+
+[tasks.deny-plugins-rust]
+label = "Rust plugins license audit"
+priority = 2
+scopes = ["plugins-rust"]
+skip_if_missing = { name = "cargo-deny", hint = "Install it with: cargo install --locked cargo-deny" }
+builtin = "deny-plugins-rust"
+
+[tasks.miri-plugins-rust]
+label = "Rust plugins Miri"
+priority = 6
+scopes = ["plugins-rust"]
+platforms = ["macos"]
+locks = ["rust-miri-target"]
+require_commands = [{ name = "rustup", hint = "Install nightly with: rustup toolchain install nightly --component miri,rust-src" }]
+builtin = "miri-plugins-rust"
+
+# Rust application
 
 # Cargo also links the fuzz targets for this test, and they have no entry point for the MSVC linker.
 [tasks.rust-decoder-regressions]
@@ -511,13 +831,6 @@ commands = [
     "decoder_regressions",
   ], cwd = "rust" },
 ]
-
-[tasks.rust-deny]
-label = "Rust dependency audit"
-priority = 2
-scopes = ["rust"]
-skip_if_missing = { name = "cargo-deny", hint = "Install it with: cargo install --locked cargo-deny" }
-commands = [{ argv = ["bash", "test.sh", "--audit"], cwd = "rust" }]
 
 [tasks.rust-miri]
 label = "Rust Miri"
@@ -589,7 +902,7 @@ commands = [{ argv = ["bash", "rtsan.sh", "--diagnostic"], cwd = "rust" }]
 label = "Rust coverage"
 priority = 8
 scopes = ["rust"]
-deps = ["test-plugin"]
+deps = ["build-test-plugin"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo-llvm-cov", hint = "Install it with: cargo install --locked cargo-llvm-cov" }]
 notes = ["Rust LCOV report: rust/target/llvm-cov"]
@@ -604,83 +917,6 @@ notes = ["Mutation results: rust/target/mutants/mutants.out"]
 commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
 
 # C++ application
-
-[tasks.cpp-debug-package]
-label = "C++ Debug packages"
-priority = 3
-scopes = ["cpp"]
-locks = ["cpp-debug"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--build-type", "Debug"], cwd = "cpp" }]
-
-# The package builds reconfigure the shared build directory without tests, so the test builds run after them.
-[tasks.cpp-debug-build]
-label = "C++ Debug test build"
-priority = 3
-scopes = ["cpp"]
-after = ["cpp-debug-package"]
-locks = ["cpp-debug"]
-require_commands = [
-  { name = "cmake", hint = "Install it with: brew install cmake" },
-  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
-]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--build-only"], cwd = "cpp" }]
-
-[tasks.cpp-debug-unit]
-label = "C++ Debug unit tests"
-priority = 4
-scopes = ["cpp"]
-deps = ["cpp-debug-build"]
-locks = ["cpp-debug"]
-require_commands = [{ name = "ctest", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--unit", "--no-build"], cwd = "cpp" }]
-
-[tasks.cpp-debug-integration]
-label = "C++ Debug integration tests"
-priority = 5
-scopes = ["cpp"]
-deps = ["cpp-debug-build"]
-locks = ["cpp-debug", "desktop-gui"]
-require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Debug", "--integration", "--no-build"], cwd = "cpp" }]
-
-[tasks.cpp-release-package]
-label = "C++ Release packages"
-priority = 3
-scopes = ["cpp"]
-locks = ["cpp-release"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--build-type", "Release"], cwd = "cpp" }]
-
-[tasks.cpp-release-build]
-label = "C++ Release test build"
-priority = 3
-scopes = ["cpp"]
-after = ["cpp-release-package"]
-locks = ["cpp-release"]
-require_commands = [
-  { name = "cmake", hint = "Install it with: brew install cmake" },
-  { name = "uv", hint = "Install it from https://docs.astral.sh/uv/" },
-]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--build-only"], cwd = "cpp" }]
-
-[tasks.cpp-release-unit]
-label = "C++ Release unit tests"
-priority = 4
-scopes = ["cpp"]
-deps = ["cpp-release-build"]
-locks = ["cpp-release"]
-require_commands = [{ name = "ctest", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--unit", "--no-build"], cwd = "cpp" }]
-
-[tasks.cpp-release-integration]
-label = "C++ Release integration tests"
-priority = 5
-scopes = ["cpp"]
-deps = ["cpp-release-build"]
-locks = ["cpp-release", "desktop-gui"]
-require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [{ argv = ["bash", "test.sh", "--build-type", "Release", "--integration", "--no-build"], cwd = "cpp" }]
 
 [tasks.cpp-asan]
 label = "C++ AddressSanitizer and UndefinedBehaviorSanitizer"
@@ -750,7 +986,6 @@ label = "Shared cache with the C++ tests"
 priority = 9
 scopes = ["audiobatch"]
 deps = ["cpp-artifacts"]
-after = ["cpp-release-build"]
 locks = ["cargo-target"]
 env = { AUDIOBATCH_CPP_TESTS = "${AUDIOBATCH_CPP_TESTS}" }
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
@@ -773,7 +1008,7 @@ label = "CLI parity on the fixtures"
 priority = 9
 scopes = ["audiobatch"]
 deps = ["cpp-artifacts"]
-after = ["cpp-release-package"]
+after = ["build-cpp-release"]
 locks = ["cargo-target"]
 env = { AUDIOBATCH_CPP_CLI = "${AUDIOBATCH_CPP_CLI}" }
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
@@ -867,26 +1102,10 @@ commands = [
 
 # Plugins
 
-[tasks.plugins-debug]
-label = "Plugins Debug build and tests"
-priority = 3
-scopes = ["plugins"]
-locks = ["plugins-debug"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--test", "--build-type", "Debug"], cwd = "plugins" }]
-
-[tasks.plugins-release]
-label = "Plugins Release build, tests, and pluginval"
-priority = 3
-scopes = ["plugins"]
-locks = ["plugins-release"]
-require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
-commands = [{ argv = ["bash", "build.sh", "--test", "--validate", "--build-type", "Release"], cwd = "plugins" }]
-
 [tasks.plugins-sanitizers]
 label = "Plugins sanitizers"
 priority = 6
-scopes = ["plugins"]
+scopes = ["plugins-cpp"]
 platforms = ["macos"]
 locks = ["plugins-sanitizers"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
@@ -899,7 +1118,7 @@ commands = [
 [tasks.plugins-coverage]
 label = "Plugins coverage"
 priority = 8
-scopes = ["plugins"]
+scopes = ["plugins-cpp"]
 platforms = ["macos"]
 locks = ["plugins-coverage"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
@@ -908,20 +1127,9 @@ commands = [{ argv = ["bash", "coverage.sh", "--lcov"], cwd = "plugins" }]
 [tasks.plugins-fuzz]
 label = "Plugins state codec fuzzing"
 priority = 6
-scopes = ["plugins"]
+scopes = ["plugins-cpp"]
 platforms = ["macos"]
 locks = ["plugins-fuzz"]
 require_commands = [{ name = "brew", hint = "Install Homebrew LLVM with: brew install llvm" }]
 notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
-
-[tasks.image-control-rust-test]
-label = "Rust plugins tests"
-priority = 4
-scopes = ["plugins"]
-locks = ["cargo-target"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-commands = [
-  { argv = ["bash", "build.sh", "--debug"], cwd = "plugins/image-control-rs" },
-  { argv = ["bash", "test.sh"], cwd = "plugins/image-control-rs" },
-]

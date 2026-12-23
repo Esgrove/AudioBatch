@@ -1,26 +1,25 @@
-//! Configures and builds the `CMake` projects with Ninja.
+//! Configures and builds the `CMake` projects.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::CommandSpec;
 
-use crate::paths::{CppProject, Platform, Project, slashed};
+use crate::paths::{CppProject, Generator, Platform, Project, slashed};
 use crate::session::Session;
 
-/// The only generator that the tasks use. It builds fastest, and only Ninja and Make write compile databases.
-const GENERATOR: &str = "Ninja";
-
-/// One `CMake` build directory with its settings.
+/// One `CMake` build directory with its toolchain and settings.
 #[derive(Clone, Debug)]
 pub struct Workspace {
     /// The `CMake` project.
     source: PathBuf,
     /// Its build directory.
-    directory: PathBuf,
+    pub directory: PathBuf,
     /// `CMake` build type, such as `Debug`.
-    build_type: String,
+    pub build_type: String,
+    /// Generator and compiler.
+    generator: Generator,
     /// Cache entries that must have these values, so another value configures the directory again.
     definitions: Vec<(String, String)>,
     /// Cache entries that only a new build directory gets.
@@ -29,29 +28,35 @@ pub struct Workspace {
 
 impl Workspace {
     /// Selects the standard build directory of a project.
-    pub fn new(project: &Project, cpp: CppProject, build_type: &str) -> Self {
-        let (c, cxx) = if project.platform == Platform::Windows {
-            ("cl", "cl")
-        } else {
-            ("clang", "clang++")
+    pub fn new(project: &Project, cpp: CppProject, generator: Generator, build_type: &str) -> Self {
+        let mut definitions = vec![("CMAKE_BUILD_TYPE".to_owned(), build_type.to_owned())];
+        let mut initial_definitions = vec![("CMAKE_EXPORT_COMPILE_COMMANDS".to_owned(), "ON".to_owned())];
+        let compilers = match (generator, project.platform) {
+            (Generator::Ninja, Platform::Windows) => Some(("cl", "cl")),
+            (Generator::Ninja, _) => Some(("clang", "clang++")),
+            (Generator::NinjaClang, _) => {
+                initial_definitions.push(("CMAKE_LINKER_TYPE".to_owned(), "LLD".to_owned()));
+                Some(("clang-cl", "clang-cl"))
+            }
+            (Generator::VisualStudio | Generator::Xcode, _) => None,
         };
-        let mut initial_definitions = vec![
-            ("CMAKE_EXPORT_COMPILE_COMMANDS", "ON"),
-            ("CMAKE_C_COMPILER", c),
-            ("CMAKE_CXX_COMPILER", cxx),
-        ];
-        if cpp == CppProject::App && project.platform == Platform::MacOs {
-            initial_definitions.push(("CMAKE_OSX_SYSROOT", "macosx"));
+        if let Some((c, cxx)) = compilers {
+            initial_definitions.push(("CMAKE_C_COMPILER".to_owned(), c.to_owned()));
+            initial_definitions.push(("CMAKE_CXX_COMPILER".to_owned(), cxx.to_owned()));
+            if cpp == CppProject::App && project.platform == Platform::MacOs {
+                initial_definitions.push(("CMAKE_OSX_SYSROOT".to_owned(), "macosx".to_owned()));
+            }
+        } else {
+            // The IDE generators hold every configuration, so the build type is only used when building.
+            definitions.clear();
         }
         Self {
             source: project.cpp_source(cpp),
-            directory: project.cpp_build(cpp, build_type),
+            directory: project.cpp_build(cpp, generator, build_type),
             build_type: build_type.to_owned(),
-            definitions: vec![("CMAKE_BUILD_TYPE".to_owned(), build_type.to_owned())],
-            initial_definitions: initial_definitions
-                .into_iter()
-                .map(|(name, value)| (name.to_owned(), value.to_owned()))
-                .collect(),
+            generator,
+            definitions,
+            initial_definitions,
         }
     }
 
@@ -62,52 +67,64 @@ impl Workspace {
         self
     }
 
+    /// Sets a cache entry only when the build directory is created, so a later build keeps a different value.
+    #[must_use]
+    pub fn define_initially(mut self, name: &str, value: &str) -> Self {
+        self.initial_definitions.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
     /// Configures the build directory unless it is current.
     /// The generated build files track the `CMake` files themselves.
     ///
     /// # Errors
     ///
     /// Returns an error when JUCE is missing, the directory belongs to another generator, or `CMake` fails.
-    pub fn configure(&self, session: &Session<'_>) -> Result<()> {
+    pub fn configure(&self, session: &Session<'_>, clean: bool) -> Result<()> {
         if session.executes() {
             ensure!(
                 session.project.juce().join("CMakeLists.txt").is_file(),
                 "JUCE submodule not found, run: git submodule update --init cpp/JUCE"
             );
+            if clean && self.directory.exists() {
+                session.note(&format!("Deleting {}", self.directory.display()))?;
+                std::fs::remove_dir_all(&self.directory)
+                    .with_context(|| format!("Failed to delete {}", self.directory.display()))?;
+            }
         }
         let cache = self.cache(session);
         if let Some(cached) = cache.get("CMAKE_GENERATOR") {
             ensure!(
-                cached == GENERATOR,
-                "{} was configured for {cached} instead of {GENERATOR}. Delete it, or build with --clean",
-                self.directory.display()
+                cached == self.generator_name(),
+                "{} was configured for {cached} instead of {}. Build with --clean to replace it",
+                self.directory.display(),
+                self.generator_name()
             );
         }
         // An interrupted first configuration leaves a cache without build files.
-        let is_new = cache.is_empty() || !self.directory.join("build.ninja").is_file();
-        let is_current = self
+        let generated = !matches!(self.generator, Generator::Ninja | Generator::NinjaClang)
+            || self.directory.join("build.ninja").is_file();
+        let current = self
             .definitions
             .iter()
-            .all(|(name, value)| cache.get(name) == Some(value));
-        if !is_new && is_current {
+            .all(|(name, value)| cache.get(name).is_some_and(|cached| cached == value));
+        if generated && current && !cache.is_empty() {
             return Ok(());
         }
-        let initial: &[_] = if is_new { &self.initial_definitions } else { &[] };
-        let command = CommandSpec::new("cmake", &session.project.root)
-            .args([
-                "-S",
-                &slashed(&self.source),
-                "-B",
-                &slashed(&self.directory),
-                "-G",
-                GENERATOR,
-            ])
-            .args(
-                self.definitions
-                    .iter()
-                    .chain(initial)
-                    .map(|(name, value)| format!("-D{name}={value}")),
-            );
+        let mut command = CommandSpec::new("cmake", &session.project.root)
+            .args(["-S", &slashed(&self.source), "-B", &slashed(&self.directory)])
+            .args(["-G", self.generator_name()]);
+        if self.generator == Generator::VisualStudio {
+            command = command.args(["-A", "x64"]);
+        }
+        let initial = if generated && !cache.is_empty() {
+            &[][..]
+        } else {
+            &self.initial_definitions
+        };
+        for (name, value) in self.definitions.iter().chain(initial) {
+            command = command.arg(format!("-D{name}={value}"));
+        }
         session.run_native(command)
     }
 
@@ -124,6 +141,38 @@ impl Workspace {
             command = command.arg("--target").args(targets.iter().copied());
         }
         session.run_native(command)
+    }
+
+    /// Returns the command that runs registered tests, which fails when there are none.
+    pub fn test_command(&self, session: &Session<'_>, options: &[&str]) -> CommandSpec {
+        CommandSpec::new("ctest", &session.project.root)
+            .args([
+                "--test-dir",
+                &slashed(&self.directory),
+                "--build-config",
+                &self.build_type,
+            ])
+            .args(["--parallel", &session.jobs.to_string()])
+            .args(options.iter().copied())
+            .args(["--output-on-failure", "--no-tests=error"])
+    }
+
+    /// Opens the generated project in its IDE.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `CMake` cannot open the project.
+    pub fn open(&self, session: &Session<'_>) -> Result<()> {
+        session.run(&CommandSpec::new("cmake", &session.project.root).args(["--open", &slashed(&self.directory)]))
+    }
+
+    /// Returns the name that `CMake` gives the generator.
+    const fn generator_name(&self) -> &'static str {
+        match self.generator {
+            Generator::Ninja | Generator::NinjaClang => "Ninja",
+            Generator::VisualStudio => "Visual Studio 18 2026",
+            Generator::Xcode => "Xcode",
+        }
     }
 
     /// Reads the existing cache, which is empty for a new directory and while only planning commands.

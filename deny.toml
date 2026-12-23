@@ -1,5 +1,5 @@
 # Configures cargo-deny for the dependencies of the Rust application packages.
-# `rust/test.sh --audit` runs it with the ImageControl packages excluded, which keep their own deny.toml.
+# `cargo xtask deny-rust` runs it with the ImageControl packages excluded, which keep their own deny.toml.
 
 [graph]
 # The distributed platforms, as in about.toml.
