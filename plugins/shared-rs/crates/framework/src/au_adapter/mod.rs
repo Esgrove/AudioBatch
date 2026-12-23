@@ -852,17 +852,17 @@ unsafe extern "C" fn editor_open<P: PluginDescription>(
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
+        let Some(instance) = lookup::<P>(token) else {
+            return STATUS_INVALID_STATE;
+        };
         #[cfg(feature = "editor")]
         {
-            let Some(instance) = lookup::<P>(token) else {
-                return STATUS_INVALID_STATE;
-            };
             // SAFETY: the component passes a live NSView that outlives `editor_close` for this token.
             unsafe { editor::open(&instance, parent, width, height, host) }
         }
         #[cfg(not(feature = "editor"))]
         {
-            let _ = (token, width, height, host);
+            let _ = (instance, width, height, host);
             STATUS_INVALID_STATE
         }
     })
