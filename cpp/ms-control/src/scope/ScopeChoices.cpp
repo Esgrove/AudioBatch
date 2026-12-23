@@ -4,6 +4,7 @@
 #include "scope/ScopeChoices.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/ui/HistorySeries.h"
 #include "plugin-shared/ui/SettingsChoices.h"
 #include "scope/ScopeAnalysis.h"
@@ -13,13 +14,15 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
-#include <span>
 #include <vector>
 
 namespace esgrove::ms_control
 {
 namespace
 {
+/// Persistence values a menu offers, in seconds.
+constexpr std::array PERSISTENCE_CHOICES {0.1, 0.3, 0.6, 1.0, 2.0, 3.0};
+
 /// Pairs the labels of a setting with its saved names, in the same order.
 template<std::size_t Count>
 std::vector<plugin_shared::SettingsOption> namedOptions(
@@ -35,25 +38,19 @@ std::vector<plugin_shared::SettingsOption> namedOptions(
     return options;
 }
 
-/// Returns one option for each number of seconds. A whole number has no decimal point, such as "1 s" next to "0.6 s".
-std::vector<plugin_shared::SettingsOption> secondsOptions(const std::span<const double> values)
+/// Describes the persistence values that a menu offers beside the slider in Settings.
+plugin_shared::SettingsChoice persistenceChoice()
 {
-    std::vector<plugin_shared::SettingsOption> options;
-    options.reserve(values.size());
-    for (const double seconds : values) {
-        const int whole = juce::roundToInt(seconds);
-        const auto number = juce::approximatelyEqual(seconds, static_cast<double>(whole)) ? juce::String(whole)
-                                                                                          : juce::String(seconds);
-        options.push_back({.label = number + " s", .value = seconds});
-    }
-    return options;
-}
-
-/// Returns the index of a number of seconds among the options, which contain every value scopeViewSettings returns.
-std::size_t indexOfSeconds(const std::span<const double> values, const double seconds)
-{
-    const auto matches = [seconds](const double value) { return juce::approximatelyEqual(value, seconds); };
-    return static_cast<std::size_t>(std::ranges::distance(values.begin(), std::ranges::find_if(values, matches)));
+    auto choice = plugin_shared::presetValueChoice(
+        SCOPE_PERSISTENCE_PROPERTY,
+        "Scope persistence",
+        PERSISTENCE_CHOICES,
+        " s",
+        plugin_shared::DEFAULT_PERSISTENCE_SECONDS
+    );
+    choice.caption = "Persistence";
+    choice.tooltip = "How long the picture takes to fade. The Mid/Side history does not fade";
+    return choice;
 }
 }  // namespace
 
@@ -120,17 +117,7 @@ ScopeChoices scopeChoices()
             },
             .store = {},
         },
-        .persistence = {
-            .property = SCOPE_PERSISTENCE_PROPERTY,
-            .caption = "Persistence",
-            .title = "Scope persistence",
-            .tooltip = "How long the picture takes to fade. The Mid/Side history does not fade",
-            .options = secondsOptions(SCOPE_PERSISTENCE_CHOICES),
-            .selectedIndex = [](const juce::ValueTree& state) {
-                return indexOfSeconds(SCOPE_PERSISTENCE_CHOICES, scopeViewSettings(state).persistenceSeconds);
-            },
-            .store = {},
-        },
+        .persistence = persistenceChoice(),
         .gain = {
             .property = SCOPE_GAIN_PROPERTY,
             .caption = "Gain",
@@ -147,9 +134,14 @@ ScopeChoices scopeChoices()
             .caption = "History span",
             .title = "Scope history span",
             .tooltip = "How many seconds the Mid/Side history shows",
-            .options = secondsOptions(plugin_shared::HISTORY_SPAN_CHOICES),
+            .options = plugin_shared::numberOptions(plugin_shared::HISTORY_SPAN_CHOICES, " s"),
             .selectedIndex = [](const juce::ValueTree& state) {
-                return indexOfSeconds(plugin_shared::HISTORY_SPAN_CHOICES, scopeViewSettings(state).historySeconds);
+                const double seconds = scopeViewSettings(state).historySeconds;
+                const auto matches = [seconds](const double value) { return juce::approximatelyEqual(value, seconds); };
+                const auto& spans = plugin_shared::HISTORY_SPAN_CHOICES;
+                return static_cast<std::size_t>(
+                    std::ranges::distance(spans.begin(), std::ranges::find_if(spans, matches))
+                );
             },
             .store = {},
         },

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
 #include "plugin-shared/ui/SettingsControls.h"
@@ -12,7 +13,7 @@
 
 namespace esgrove::ms_control
 {
-/// Rows of the section below its heading: seven choices and three toggles.
+/// Rows of the section below its heading: six choices, one slider, and three toggles.
 constexpr int SCOPE_SETTINGS_ROWS {10};
 /// Height of the section, its heading and rows, in pixels. It does not depend on the width.
 constexpr int SCOPE_SETTINGS_HEIGHT {
@@ -45,6 +46,7 @@ private:
         plugin_shared::RadioChoice& control,
         const plugin_shared::SettingsChoice& choice
     );
+    void addPersistence();
     void addToggle(juce::ToggleButton& control, const plugin_shared::SettingsToggle& toggle);
     void syncControls();
 
@@ -78,8 +80,9 @@ private:
     juce::ComboBox gainChoice;
     /// Selects the span of the Mid/Side history.
     juce::ComboBox historySpanChoice;
-    /// Selects how long the picture takes to fade.
-    juce::ComboBox persistenceChoice;
+
+    /// Sets how long the picture takes to fade.
+    plugin_shared::ControlSlider persistenceSlider;
 
     /// Opens and closes the scope.
     juce::ToggleButton showButton;

@@ -27,7 +27,7 @@ ScopeSettingsSection::ScopeSettingsSection(juce::ValueTree& editorState) : state
     addChoice(renderingLabel, renderingChoice, choices.rendering);
     addChoice(coloursLabel, coloursChoice, choices.colours);
     addChoice(traceLabel, traceChoice, choices.trace);
-    addChoice(persistenceLabel, persistenceChoice, choices.persistence);
+    addPersistence();
     addChoice(gainLabel, gainChoice, choices.gain);
     addChoice(historySpanLabel, historySpanChoice, choices.historySpan);
     addToggle(pauseButton, toggles.paused);
@@ -37,10 +37,12 @@ ScopeSettingsSection::ScopeSettingsSection(juce::ValueTree& editorState) : state
     setSize(plugin_shared::SETTINGS_PANEL_WIDTH, SCOPE_SETTINGS_HEIGHT);
 }
 
-/// Detaches the message-thread listener before the controls are destroyed.
+/// Detaches the message-thread listener and the slider's callbacks before the controls are destroyed.
 ScopeSettingsSection::~ScopeSettingsSection()
 {
     state.removeListener(this);
+    persistenceSlider.onValueChange = nullptr;
+    persistenceSlider.valueFromTextFunction = nullptr;
 }
 
 /// Lays out one row for each setting in the order of the scope's context menu, after the toggle that opens the scope.
@@ -56,7 +58,7 @@ void ScopeSettingsSection::resized()
              std::pair<juce::Label*, juce::Component*> {&renderingLabel, &renderingChoice},
              std::pair<juce::Label*, juce::Component*> {&coloursLabel, &coloursChoice},
              std::pair<juce::Label*, juce::Component*> {&traceLabel, &traceChoice},
-             std::pair<juce::Label*, juce::Component*> {&persistenceLabel, &persistenceChoice},
+             std::pair<juce::Label*, juce::Component*> {&persistenceLabel, &persistenceSlider},
              std::pair<juce::Label*, juce::Component*> {&gainLabel, &gainChoice},
              std::pair<juce::Label*, juce::Component*> {&historySpanLabel, &historySpanChoice},
          })
@@ -96,6 +98,22 @@ void ScopeSettingsSection::addChoice(
     addAndMakeVisible(control);
 }
 
+/// Adds the row with the Persistence slider, which writes the setting it shows.
+void ScopeSettingsSection::addPersistence()
+{
+    const auto& choice = choices.persistence;
+    plugin_shared::configureSettingsLabel(
+        persistenceLabel, choice.caption, plugin_shared::SettingsLabelStyle::rowCaption
+    );
+    plugin_shared::configurePersistenceSlider(persistenceSlider);
+    plugin_shared::identifySettingsControl(persistenceSlider, choice.property, choice.title);
+    persistenceSlider.setTooltip(choice.tooltip);
+    persistenceSlider.onValueChange
+        = [this] { state.setProperty(SCOPE_PERSISTENCE_PROPERTY, persistenceSlider.getValue(), nullptr); };
+    addAndMakeVisible(persistenceLabel);
+    addAndMakeVisible(persistenceSlider);
+}
+
 /// Adds a row with a switch.
 void ScopeSettingsSection::addToggle(juce::ToggleButton& control, const plugin_shared::SettingsToggle& toggle)
 {
@@ -118,18 +136,18 @@ void ScopeSettingsSection::syncControls()
     renderingChoice.setSelectedIndex(choices.rendering.selectedIndex(state), juce::dontSendNotification);
     coloursChoice.setSelectedIndex(choices.colours.selectedIndex(state), juce::dontSendNotification);
     traceChoice.setSelectedIndex(choices.trace.selectedIndex(state), juce::dontSendNotification);
-    select(persistenceChoice, choices.persistence);
     select(gainChoice, choices.gain);
     select(historySpanChoice, choices.historySpan);
 
     const auto settings = scopeViewSettings(state);
+    persistenceSlider.setValue(settings.persistenceSeconds, juce::dontSendNotification);
     showButton.setToggleState(settings.shown, juce::dontSendNotification);
     pauseButton.setToggleState(settings.paused, juce::dontSendNotification);
     frameRateButton.setToggleState(settings.framesPerSecondShown, juce::dontSendNotification);
 
     const auto used = usedScopeOptions(settings);
     plugin_shared::setSettingsRowActive(traceLabel, traceChoice, used.trace);
-    plugin_shared::setSettingsRowActive(persistenceLabel, persistenceChoice, used.persistence);
+    plugin_shared::setSettingsRowActive(persistenceLabel, persistenceSlider, used.persistence);
     plugin_shared::setSettingsRowActive(gainLabel, gainChoice, used.gain);
     plugin_shared::setSettingsRowActive(historySpanLabel, historySpanChoice, used.historySpan);
 }

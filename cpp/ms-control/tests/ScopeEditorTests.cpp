@@ -134,6 +134,12 @@ void doubleClickQuadrant(ScopePlot& plot, const std::size_t quadrant)
 /// Selects an option of a scope setting in Settings, as a click does.
 void selectInSettings(MSControlEditor& editor, const juce::String& property, const std::size_t index)
 {
+    if (auto* slider = settingsControl<juce::Slider>(editor, property); slider != nullptr) {
+        slider->setValue(
+            static_cast<double>(scopeChoices().persistence.options.at(index).value), juce::sendNotificationSync
+        );
+        return;
+    }
     if (auto* list = settingsControl<juce::ComboBox>(editor, property); list != nullptr) {
         list->setSelectedId(static_cast<int>(index) + 1, juce::sendNotificationSync);
         return;
@@ -146,6 +152,11 @@ void selectInSettings(MSControlEditor& editor, const juce::String& property, con
 /// Returns the selected option of a scope setting in Settings.
 std::size_t selectedInSettings(MSControlEditor& editor, const juce::String& property)
 {
+    if (const auto* slider = settingsControl<juce::Slider>(editor, property); slider != nullptr) {
+        juce::ValueTree shown("EditorState");
+        shown.setProperty(property, slider->getValue(), nullptr);
+        return scopeChoices().persistence.selectedIndex(shown);
+    }
     if (const auto* list = settingsControl<juce::ComboBox>(editor, property); list != nullptr) {
         return static_cast<std::size_t>(list->getSelectedId() - 1);
     }
@@ -230,6 +241,12 @@ TEST(ScopeEditor, SettingsFallBackToTheirDefaults)
         for (const auto* property : SCOPE_PROPERTIES) {
             state.setProperty(property, corrupt, nullptr);
         }
+        // The persistence takes any number and limits it to its range.
+        if (corrupt.isInt() || corrupt.isDouble()) {
+            const double expected = static_cast<double>(corrupt) < 0.0 ? 0.05 : 3.0;
+            EXPECT_DOUBLE_EQ(scopeViewSettings(state).persistenceSeconds, expected);
+            state.removeProperty(SCOPE_PERSISTENCE_PROPERTY, nullptr);
+        }
         expectDefaults(state);
         state.setProperty(SCOPE_COLOURS_PROPERTY, "phase", nullptr);
         EXPECT_EQ(scopeViewSettings(state).colours, ScopeColours::phase);
@@ -243,6 +260,28 @@ TEST(ScopeEditor, SettingsFallBackToTheirDefaults)
     EXPECT_EQ(scopeViewSettings(saved).gain, ScopeGainChoice::decibels12);
     EXPECT_DOUBLE_EQ(scopeViewSettings(saved).persistenceSeconds, 0.6);
     EXPECT_DOUBLE_EQ(scopeViewSettings(saved).historySeconds, 30.0);
+}
+
+/// A persistence between the values of the menu survives a saved project, and the slider in Settings shows it.
+TEST(ScopeEditor, AnyPersistenceIsSavedAndShown)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto* slider = settingsControl<juce::Slider>(editor, SCOPE_PERSISTENCE_PROPERTY);
+    ASSERT_NE(slider, nullptr);
+    EXPECT_DOUBLE_EQ(slider->getValue(), 0.3);
+    slider->setValue(0.45, juce::sendNotificationSync);
+    EXPECT_DOUBLE_EQ(scopeViewSettings(processor.getEditorState()).persistenceSeconds, 0.45);
+
+    juce::MemoryBlock saved;
+    processor.getStateInformation(saved);
+    MSControlProcessor restored;
+    MSControlEditor restoredEditor(restored);
+    restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_DOUBLE_EQ(scopeViewSettings(restored.getEditorState()).persistenceSeconds, 0.45);
+    const auto* restoredSlider = settingsControl<juce::Slider>(restoredEditor, SCOPE_PERSISTENCE_PROPERTY);
+    ASSERT_NE(restoredSlider, nullptr);
+    EXPECT_DOUBLE_EQ(restoredSlider->getValue(), 0.45);
 }
 
 /// The scope settings change neither the sound nor the history, undo leaves them alone,

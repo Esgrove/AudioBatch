@@ -93,6 +93,14 @@ double numberSetting(
     return fallback;
 }
 
+/// Reads the persistence of the scope in seconds, limited to its range. Anything but a number selects the fallback.
+double persistenceSetting(const juce::ValueTree& editorState, const double fallback)
+{
+    const auto stored = editorState.getProperty(SCOPE_PERSISTENCE_PROPERTY).toString().toStdString();
+    const auto seconds = plugin_shared::parseFiniteDouble(stored).value_or(fallback);
+    return std::clamp(seconds, plugin_shared::MIN_PERSISTENCE_SECONDS, plugin_shared::MAX_PERSISTENCE_SECONDS);
+}
+
 /// Returns the id of a per-band parameter, from band1 upwards.
 juce::String bandParameterId(const std::size_t band, const char* suffix)
 {
@@ -376,9 +384,7 @@ ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState)
         .colours = namedSetting(editorState, SCOPE_COLOURS_PROPERTY, SCOPE_COLOUR_NAMES, defaults.colours),
         .trace = namedSetting(editorState, SCOPE_TRACE_PROPERTY, SCOPE_TRACE_NAMES, defaults.trace),
         .gain = namedSetting(editorState, SCOPE_GAIN_PROPERTY, SCOPE_GAIN_NAMES, defaults.gain),
-        .persistenceSeconds = numberSetting(
-            editorState, SCOPE_PERSISTENCE_PROPERTY, SCOPE_PERSISTENCE_CHOICES, defaults.persistenceSeconds
-        ),
+        .persistenceSeconds = persistenceSetting(editorState, defaults.persistenceSeconds),
         .historySeconds = numberSetting(
             editorState, SCOPE_HISTORY_SECONDS_PROPERTY, plugin_shared::HISTORY_SPAN_CHOICES, defaults.historySeconds
         ),

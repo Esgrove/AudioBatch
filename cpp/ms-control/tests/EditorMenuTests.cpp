@@ -391,7 +391,7 @@ TEST(EditorMenus, ScopeOffersItsOptions)
     expected.addArray(submenuLines("Scope rendering", {"Particles", "Solid"}, 0));
     expected.addArray(submenuLines("Scope colours", {"Level", "Frequency", "Phase"}, 0));
     expected.addArray(submenuLines("Scope trace", {"Dots", "Connected"}, 1));
-    expected.addArray(submenuLines("Scope persistence", {"0.1 s", "0.3 s", "0.6 s", "1 s", "2 s"}, 1));
+    expected.addArray(submenuLines("Scope persistence", {"0.1 s", "0.3 s", "0.6 s", "1 s", "2 s", "3 s"}, 1));
     expected.addArray(submenuLines("Scope gain", {"Auto", "0 dB", "6 dB", "12 dB", "18 dB", "24 dB"}, 0));
     expected.addArray(submenuLines("Scope history span", {"5 s", "10 s", "30 s", "60 s"}, 1, false));
     expected.addArray({"Pause scope", "Show frame rate", "Hide scope"});

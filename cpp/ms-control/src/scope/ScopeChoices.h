@@ -24,7 +24,7 @@ struct ScopeChoices final {
     plugin_shared::SettingsChoice colours;
     /// Separate dots or connected samples.
     plugin_shared::SettingsChoice trace;
-    /// How long the picture takes to fade.
+    /// A few of the times the picture takes to fade, which Settings offers as a slider.
     plugin_shared::SettingsChoice persistence;
     /// Gain of the sample displays.
     plugin_shared::SettingsChoice gain;

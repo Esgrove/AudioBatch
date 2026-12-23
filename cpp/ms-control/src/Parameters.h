@@ -156,10 +156,6 @@ constexpr std::array<const char*, 3> SCOPE_COLOUR_NAMES {"level", "frequency", "
 constexpr std::array<const char*, 2> SCOPE_TRACE_NAMES {"dots", "connected"};
 /// Saved values of the scope gains, in the order of ScopeGainChoice. The fixed ones are decibels.
 constexpr std::array<const char*, 6> SCOPE_GAIN_NAMES {"auto", "0", "6", "12", "18", "24"};
-/// Selectable persistence of the scope's picture, in seconds.
-constexpr std::array<double, 5> SCOPE_PERSISTENCE_CHOICES {0.1, 0.3, 0.6, 1.0, 2.0};
-/// Persistence of the scope's picture in a new instance, in seconds.
-constexpr double DEFAULT_SCOPE_PERSISTENCE_SECONDS {0.3};
 
 /// The stereo scope settings of an editor state, with the defaults of a new instance.
 struct ScopeViewSettings final {
@@ -177,8 +173,8 @@ struct ScopeViewSettings final {
     ScopeTrace trace {ScopeTrace::connected};
     /// Gain of the sample displays.
     ScopeGainChoice gain {ScopeGainChoice::automatic};
-    /// Time constant of the fade of the picture, one of SCOPE_PERSISTENCE_CHOICES.
-    double persistenceSeconds {DEFAULT_SCOPE_PERSISTENCE_SECONDS};
+    /// Time constant of the fade of the picture, from MIN_PERSISTENCE_SECONDS to MAX_PERSISTENCE_SECONDS.
+    double persistenceSeconds {plugin_shared::DEFAULT_PERSISTENCE_SECONDS};
     /// Span of the Mid/Side history, one of HISTORY_SPAN_CHOICES.
     double historySeconds {plugin_shared::DEFAULT_HISTORY_SECONDS};
     /// Whether the scope is open.
