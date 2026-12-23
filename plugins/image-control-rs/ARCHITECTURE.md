@@ -415,7 +415,10 @@ Prototype presets and host state are outside this baseline and are not migrated,
 including prototype files that happen to carry the same version number.
 Rust formats share per-user application-data storage under `esgrove/ImageControl RS/Presets`, not the C++ XML library.
 The modal callout supports loading, Save/Save As, rename, delete, refresh, reconnect, and absolute-path import/export.
-Operations run off the UI/audio threads, and completion checks reject changed project, slot, or sound identities.
+Operations run off the UI/audio threads, and completion checks reject changed project or slot identities.
+A load is also rejected after a local edit of the sound, which a revision of finished edits detects.
+Host automation does not count, so automated parameters never block a load,
+and a preset saved while they move is selected with the later values as modifications.
 Mutations and export revalidate the accepted revision and exact original bytes under a fail-fast process/thread lock.
 Writes use temporary files and atomic replacement, with no silent overwrite of stale selections.
 Import creates a fresh local identity without recalling sound. Export writes accepted saved bytes, not current edits,

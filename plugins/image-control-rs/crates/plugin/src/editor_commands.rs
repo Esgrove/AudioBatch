@@ -197,7 +197,9 @@ impl EditorState {
             )
     }
 
-    /// Applies file completions only to their captured restore generation, slot, and unchanged sound.
+    /// Applies file completions only to their captured restore generation and slot.
+    /// A load also needs a sound without local edits since it began, while host automation never rejects it.
+    /// A saved preset becomes the baseline of its slot, so any later change shows it as modified.
     pub(super) fn poll_presets(&mut self) {
         if !self.binding.is_open() {
             return;
@@ -222,17 +224,15 @@ impl EditorState {
                 self.presets.error = None;
             }
             Ok(presets::Outcome::Loaded(preset)) => {
-                if completion.before == crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()) {
+                let revision = self.parameters.with_editing(|editing, _| editing.local_revision());
+                if completion.local_revision == revision {
                     self.recall_preset(preset);
                 } else {
-                    self.presets.error = Some("Sound changed before preset loading completed. Select it again".into());
+                    self.presets.error =
+                        Some("The sound was edited while the preset was being read. Select it again".into());
                 }
             }
             Ok(presets::Outcome::Saved(preset)) => {
-                if completion.before != crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()) {
-                    self.presets.error = Some("The saved preset is in the library, but sound changed before it could be selected. Refresh to select it".into());
-                    return;
-                }
                 self.parameters.with_editing(|editing, snapshot| {
                     editing.begin();
                     editing.select_preset(
@@ -444,9 +444,9 @@ impl EditorState {
         let Some(generation) = self.prepare_command() else {
             return;
         };
-        let comparison = self
+        let (comparison, local_revision) = self
             .parameters
-            .with_editing(|editing, snapshot| editing.comparison(snapshot));
+            .with_editing(|editing, snapshot| (editing.comparison(snapshot), editing.local_revision()));
         let identity = comparison
             .origins
             .get(comparison.active)
@@ -472,10 +472,13 @@ impl EditorState {
         }
         self.presets.start(
             action,
-            generation,
-            comparison.active,
-            crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()),
-            identity,
+            presets::Request {
+                generation,
+                slot: comparison.active,
+                local_revision,
+                sound: crate::editing::SoundSnapshot::capture(&self.parameters.snapshot()),
+                identity,
+            },
         );
     }
 

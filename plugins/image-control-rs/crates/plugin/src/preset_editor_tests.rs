@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Action, Completion, Outcome, PresetEditor};
+use super::{Action, Completion, Outcome, PresetEditor, Request};
 use crate::editing::SoundSnapshot;
 use crate::editor::{EditorState, Message};
 use crate::params::{EditorBinding, EditorShutdown, GAIN_PARAMETER, Parameters, Snapshot};
@@ -75,6 +75,17 @@ fn editor() -> (EditorState, Rc<Binding>) {
     (state, binding)
 }
 
+/// Captures the default sound of a new project as the input of a file operation.
+fn request() -> Request {
+    Request {
+        generation: 0,
+        slot: 0,
+        local_revision: 0,
+        sound: SoundSnapshot::capture(&Snapshot::default()),
+        identity: None,
+    }
+}
+
 #[test]
 fn independent_native_shutdown_joins_file_worker_before_retained_program_drop() {
     let binding = Rc::new(Binding::default());
@@ -92,13 +103,7 @@ fn independent_native_shutdown_joins_file_worker_before_retained_program_drop() 
     assert!(editor.worker.is_closed());
     // Permanent admission cannot reopen even if a late binding incorrectly reports itself open.
     binding.closed.set(false);
-    editor.start(
-        Action::Refresh,
-        0,
-        0,
-        SoundSnapshot::capture(&Snapshot::default()),
-        None,
-    );
+    editor.start(Action::Refresh, request());
     assert!(!editor.busy());
     assert!(
         !editor
@@ -118,13 +123,7 @@ fn registration_reentry_closes_admission_before_first_file_operation() {
     let mut editor = PresetEditor::with_binding(binding.clone());
     assert!(editor.worker.is_closed());
     binding.closed.set(false);
-    editor.start(
-        Action::Refresh,
-        0,
-        0,
-        SoundSnapshot::capture(&Snapshot::default()),
-        None,
-    );
+    editor.start(Action::Refresh, request());
     assert!(!editor.busy());
 }
 
@@ -247,7 +246,7 @@ fn saved_completion_dirty_close_cannot_spawn_followup_refresh() {
                 generation: state.parameters.restore_generation(),
                 epoch: state.presets.epoch,
                 slot: 0,
-                before: sound,
+                local_revision: 0,
                 result: Ok(Outcome::Saved(preset)),
             })
             .is_ok()
@@ -269,4 +268,95 @@ fn saved_completion_dirty_close_cannot_spawn_followup_refresh() {
             .name,
         "Saved sound"
     );
+}
+
+/// Hands a finished file operation to the editor as if its worker had just completed it.
+fn complete(state: &mut EditorState, result: Result<Outcome, String>) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (slot, local_revision) = state
+        .parameters
+        .with_editing(|editing, snapshot| (editing.comparison(snapshot).active, editing.local_revision()));
+    state.presets.receiver = Some(receiver);
+    assert!(
+        sender
+            .send(Completion {
+                generation: state.parameters.restore_generation(),
+                epoch: state.presets.epoch,
+                slot,
+                local_revision,
+                result,
+            })
+            .is_ok()
+    );
+}
+
+/// Creates a preset with the given output gain in a temporary library.
+fn preset_with_gain(directory: &tempfile::TempDir, gain: f64) -> crate::user_presets::UserPreset {
+    let sound = SoundSnapshot::capture(&Snapshot {
+        gain,
+        ..Snapshot::default()
+    });
+    crate::user_presets::PresetLibrary::new(directory.path().canonicalize().expect("physical library"))
+        .create("Library sound", sound)
+        .expect("isolated preset")
+}
+
+#[test]
+fn host_automation_during_a_preset_load_keeps_the_load() {
+    let directory = tempfile::tempdir().expect("isolated library");
+    let preset = preset_with_gain(&directory, 0.25);
+    let (mut state, _binding) = editor();
+    complete(&mut state, Ok(Outcome::Loaded(preset)));
+    assert!(state.parameters.set(GAIN_PARAMETER, 0.75));
+    let _ = state.update(Message::Refresh);
+    assert_eq!(state.presets.error, None);
+    assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
+    assert_eq!(state.preset_label(), "Library sound");
+}
+
+#[test]
+fn host_automation_during_a_preset_save_selects_the_saved_preset_as_modified() {
+    let directory = tempfile::tempdir().expect("isolated library");
+    let (mut state, binding) = editor();
+    let preset = preset_with_gain(&directory, state.parameters.snapshot().gain);
+    complete(&mut state, Ok(Outcome::Saved(preset)));
+    assert!(state.parameters.set(GAIN_PARAMETER, 0.75));
+    // Closing at the dirty notification keeps the follow-up refresh away from the user's real library.
+    binding.close_on_dirty.set(true);
+    let _ = state.update(Message::Refresh);
+    assert_eq!(state.presets.error, None);
+    assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.75));
+    assert_eq!(state.preset_label(), "Library sound *");
+}
+
+#[test]
+fn local_edits_during_a_preset_load_reject_it_even_when_they_cancel_out() {
+    let (mut state, _binding) = editor();
+    let original = state.parameters.snapshot().gain;
+    for edits in [vec![0.75], vec![0.75, original]] {
+        let directory = tempfile::tempdir().expect("isolated library");
+        let preset = preset_with_gain(&directory, 0.25);
+        complete(&mut state, Ok(Outcome::Loaded(preset)));
+        for value in &edits {
+            let _ = state.update(Message::Change(GAIN_PARAMETER, *value));
+            let _ = state.update(Message::EndGesture);
+        }
+        let _ = state.update(Message::Refresh);
+        assert!(state.presets.error.take().is_some(), "{edits:?}");
+        assert_eq!(state.parameters.get(GAIN_PARAMETER), edits.last().copied(), "{edits:?}");
+        let _ = state.update(Message::Change(GAIN_PARAMETER, original));
+        let _ = state.update(Message::EndGesture);
+    }
+}
+
+#[test]
+fn audition_edits_during_a_preset_load_keep_the_load() {
+    let directory = tempfile::tempdir().expect("isolated library");
+    let preset = preset_with_gain(&directory, 0.25);
+    let (mut state, _binding) = editor();
+    complete(&mut state, Ok(Outcome::Loaded(preset)));
+    let _ = state.update(Message::Toggle(crate::params::DELTA_PARAMETER));
+    let _ = state.update(Message::Refresh);
+    assert_eq!(state.presets.error, None);
+    assert_eq!(state.parameters.get(GAIN_PARAMETER), Some(0.25));
 }

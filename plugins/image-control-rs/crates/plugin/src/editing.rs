@@ -70,6 +70,9 @@ pub struct EditingState {
     generation: u64,
     /// Non-sound command changes invalidate retained plot origins without impersonating a host recall.
     interaction_epoch: u64,
+    /// Count of finished local commands that changed the sound, which host automation never advances.
+    #[cfg(any(feature = "editor", test))]
+    local_revision: u64,
     /// Persistent comparisons, independent of transient history.
     comparison: ComparisonState,
     /// Chronological commands including ordinary edits, A/B, copy, and preset recall.
@@ -232,6 +235,8 @@ impl EditingState {
         Self {
             generation: 0,
             interaction_epoch: 0,
+            #[cfg(any(feature = "editor", test))]
+            local_revision: 0,
             comparison: ComparisonState::from_sound(SoundSnapshot::capture(snapshot)),
             #[cfg(any(feature = "editor", test))]
             history: Vec::new(),
@@ -326,6 +331,9 @@ impl EditingState {
         if changes.is_empty() && metadata.is_none() {
             return;
         }
+        if changes.iter().any(|(id, _, _)| sound_ids().any(|sound| sound == *id)) {
+            self.local_revision = self.local_revision.wrapping_add(1);
+        }
         self.rejected_replay = None;
         self.history.truncate(self.position);
         if self.history.len() == HISTORY_CAPACITY {
@@ -392,6 +400,13 @@ impl EditingState {
         if let Some(Some(origin)) = self.comparison.origins.get_mut(self.comparison.active) {
             origin.effective = Some(sound);
         }
+    }
+
+    /// Tells a local edit of the sound apart from host automation of the same parameters since a capture.
+    /// Undo, redo, and comparison changes invalidate a pending preset operation through its epoch instead.
+    #[cfg(feature = "editor")]
+    pub const fn local_revision(&self) -> u64 {
+        self.local_revision
     }
 
     /// Captures interaction cancellation independently from stable sound and state identities.
@@ -712,5 +727,29 @@ mod tests {
         state.begin_replay(true, &snapshot).expect("undo copy");
         state.complete_replay(true, &snapshot, true);
         assert_eq!(state.comparison.slots[1], SoundSnapshot::capture(&Snapshot::default()));
+    }
+
+    #[test]
+    fn local_revision_counts_finished_sound_edits_but_not_automation_or_audition() {
+        let mut snapshot = Snapshot::default();
+        let mut state = EditingState::new(&snapshot);
+        // Host automation changes the snapshot without a command.
+        snapshot.gain = 0.25;
+        state.begin();
+        state.end(&snapshot);
+        assert_eq!(state.local_revision, 0);
+        state.begin();
+        state.touch(BYPASS_PARAMETER, snapshot.bypass);
+        snapshot.bypass = 1.0;
+        state.end(&snapshot);
+        assert_eq!(state.local_revision, 0);
+        // An edit and its reversal are two edits, although the sound ends where it began.
+        for gain in [0.75, 0.25] {
+            state.begin();
+            state.touch(0, snapshot.gain);
+            snapshot.gain = gain;
+            state.end(&snapshot);
+        }
+        assert_eq!(state.local_revision, 2);
     }
 }

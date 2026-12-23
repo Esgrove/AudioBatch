@@ -15,8 +15,22 @@ pub(super) struct Completion {
     pub(super) generation: u64,
     pub(super) epoch: u64,
     pub(super) slot: usize,
-    pub(super) before: SoundSnapshot,
+    pub(super) local_revision: u64,
     pub(super) result: Result<Outcome, String>,
+}
+
+/// Detached inputs of one file operation, captured from the project on the UI thread.
+pub(super) struct Request {
+    /// Host restore generation the operation belongs to.
+    pub(super) generation: u64,
+    /// Active comparison slot whose library preset the operation uses.
+    pub(super) slot: usize,
+    /// Local edits of the sound finished before the operation began.
+    pub(super) local_revision: u64,
+    /// Sound that a save stores.
+    pub(super) sound: SoundSnapshot,
+    /// Preset identity of the slot, which a reconnect looks up in the library.
+    pub(super) identity: Option<String>,
 }
 
 /// UI-owned transient library bindings never enter saved projects.
@@ -112,17 +126,17 @@ impl PresetEditor {
     }
 
     /// Runs filesystem work with detached values. Completion publication is checked by the editor owner.
-    pub(super) fn start(
-        &mut self,
-        action: Action,
-        generation: u64,
-        slot: usize,
-        sound: SoundSnapshot,
-        identity: Option<String>,
-    ) {
+    pub(super) fn start(&mut self, action: Action, request: Request) {
         if self.busy() || self.worker.is_closed() || self.binding.as_ref().is_some_and(|binding| !binding.is_open()) {
             return;
         }
+        let Request {
+            generation,
+            slot,
+            local_revision,
+            sound,
+            identity,
+        } = request;
         let epoch = self.epoch;
         let name = self.name.clone();
         let path = PathBuf::from(&self.path);
@@ -176,7 +190,7 @@ impl PresetEditor {
                 generation,
                 epoch,
                 slot,
-                before: sound,
+                local_revision,
                 result,
             });
         });
