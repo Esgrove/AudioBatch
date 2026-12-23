@@ -22,7 +22,7 @@ test-support = []
 [dependencies]
 arc-swap = "1.9.5"
 atomic_refcell = "0.1.14"
-clack-extensions = { workspace = true, optional = true, features = ["clack-plugin", "audio-ports", "configurable-audio-ports", "gui", "latency", "params", "render", "state", "tail"] }
+clack-extensions = { workspace = true, optional = true, features = ["clack-plugin", "audio-ports", "configurable-audio-ports", "context-menu", "gui", "latency", "params", "render", "state", "tail"] }
 clack-plugin = { workspace = true, optional = true }
 crossbeam-queue = { workspace = true, optional = true }
 dirs.workspace = true

@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
+use crate::host_menu::{HostMenuAction, HostMenuItem};
 use crate::store::ParameterStore;
 
 /// Independent non-audio worker retirement retained by the native editor binding, not the widget cache.
@@ -47,6 +48,25 @@ pub trait EditorBinding {
     fn request_resize(&self, _width: u32, _height: u32) -> bool {
         false
     }
+    /// Lists the host's own context menu items for a parameter, such as automation and controller commands,
+    /// for the editor to draw in its menu.
+    ///
+    /// Returns `None` when they are not available, because the format or the host has none.
+    /// VST3 hosts list them through `IComponentHandler3` and CLAP hosts through the context menu extension.
+    /// Both return the items as data, so an editor never needs the popup of the host.
+    /// Audio Unit version 2 has no such interface.
+    /// Listing another menu ends the previous one.
+    fn host_menu(&self, _id: u32) -> Option<Vec<HostMenuItem>> {
+        None
+    }
+    /// Invokes a command of the menu from [`host_menu`](Self::host_menu), which ends that menu.
+    /// Returns whether the host performed the command.
+    /// The host may edit parameters, restore a state, or close the editor before this returns.
+    fn invoke_host_menu(&self, _action: HostMenuAction) -> bool {
+        false
+    }
+    /// Releases the listed menu after the editor closed its own without choosing a command of the host.
+    fn dismiss_host_menu(&self) {}
 }
 
 /// Admission and join ownership outlive a borrowed editor program and cannot reopen after native removal.

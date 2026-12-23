@@ -4,6 +4,8 @@ pub mod component;
 mod controller;
 pub mod enums;
 pub mod factory;
+#[cfg(feature = "editor")]
+mod host_menu;
 mod notifications;
 mod state;
 mod text;

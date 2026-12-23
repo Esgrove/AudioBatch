@@ -8,6 +8,8 @@ mod activation;
 mod edits;
 #[cfg(feature = "editor")]
 mod gui;
+#[cfg(feature = "editor")]
+mod host_menu;
 #[cfg(test)]
 mod latency_tests;
 mod parameters;

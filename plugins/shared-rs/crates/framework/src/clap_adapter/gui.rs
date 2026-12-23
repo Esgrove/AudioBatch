@@ -21,12 +21,18 @@ use clack_plugin::prelude::*;
 
 use super::activation::Activation;
 use super::edits::{Edit, EditQueue};
+use super::host_menu::{self, ListedHostMenu};
 use super::{MainThread, Shared};
 use crate::binding::EditorBinding;
 use crate::deferred::Deferred;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor as _, PluginDescription};
 use crate::geometry::{EditorGeometry, LogicalSize};
+use crate::host_menu::{HostMenuAction, HostMenuItem};
 use crate::store::ParameterStore;
+
+#[cfg(test)]
+#[path = "gui_tests.rs"]
+mod tests;
 
 /// Borrowed instance/host references remain lifetime-checked except inside the explicitly closed UI binding.
 pub(super) struct Gui<'a, P: PluginDescription> {
@@ -50,6 +56,8 @@ struct Binding<P: PluginDescription> {
     ui: Weak<UiState<P>>,
     /// One bit owns each open host gesture, including interrupted teardown.
     gestures: Cell<u64>,
+    /// Menu of the host that the editor shows.
+    host_menu: ListedHostMenu,
     /// An old retained editor program cannot become live when another editor is created.
     open: Cell<bool>,
     /// Creation identity rejects callbacks that span a reentrant destroy/recreate.
@@ -251,6 +259,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         if !self.open.replace(false) {
             return;
         }
+        self.host_menu.release();
         let had_gestures = self.gestures.get() != 0;
         for id in 0..P::SCHEMA.parameters.len() as u32 {
             self.end_edit(id);
@@ -287,6 +296,35 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         let _ = ui.deferred.schedule();
         self.mark_dirty();
         true
+    }
+
+    /// Lists the host's items with no borrow held, and drops them when the host closed the GUI meanwhile.
+    fn host_menu(&self, id: u32) -> Option<Vec<HostMenuItem>> {
+        if !self.is_open() {
+            return None;
+        }
+        P::SCHEMA.parameter(id)?;
+        let _callback = self.ui.upgrade().map(UiCall::new);
+        let items = host_menu::list(&self.host_menu, self.host, id)?;
+        if !self.is_open() {
+            self.host_menu.release();
+            return None;
+        }
+        Some(items)
+    }
+
+    /// Performs a listed action while the GUI lifetime that listed it is open.
+    fn invoke_host_menu(&self, action: HostMenuAction) -> bool {
+        if !self.is_open() {
+            return false;
+        }
+        let _callback = self.ui.upgrade().map(UiCall::new);
+        host_menu::invoke(&self.host_menu, self.host, action)
+    }
+
+    /// Forgets the listed menu, for which a CLAP host keeps no resources.
+    fn dismiss_host_menu(&self) {
+        self.host_menu.release();
     }
 }
 
@@ -426,6 +464,7 @@ impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
             host,
             ui: Rc::downgrade(&self.gui.ui),
             gestures: Cell::new(0),
+            host_menu: ListedHostMenu::default(),
             open: Cell::new(true),
             generation: self.gui.ui.generation.get(),
         });
@@ -569,299 +608,5 @@ const fn native_api() -> GuiApiType<'static> {
         GuiApiType::COCOA
     } else {
         GuiApiType::WIN32
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clack_extensions::gui::HostGuiImpl;
-    use clack_plugin::events::event_types::{ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent};
-    use clack_plugin::events::io::EventBuffer;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use super::super::ClapPlugin;
-    use super::super::edits::EDIT_CAPACITY;
-    use crate::description::BusLayout;
-    use crate::test_plugin::TestPlugin;
-    use crate::test_schema::{MODE, SCHEMA};
-
-    /// Number of parameters of the test plugin.
-    const PARAMETER_COUNT: usize = SCHEMA.parameters.len();
-
-    /// In-process Clack host keeps transport tests independent of native windows and installed plugins.
-    struct QueueHost;
-
-    /// Counts host entry before resize rejection without creating a native window.
-    #[derive(Clone, Default)]
-    struct HostCalls {
-        /// Every extension lookup crosses the host lifetime boundary, even without a resize callback.
-        extension_queries: Arc<AtomicUsize>,
-        /// Live bindings reach the advertised GUI extension, which declines geometry changes.
-        resize_requests: Arc<AtomicUsize>,
-        /// Restarts that a changed latency asked for.
-        restarts: Arc<AtomicUsize>,
-    }
-
-    impl clack_host::host::HostHandlers for QueueHost {
-        type Shared<'a> = HostCalls;
-        type MainThread<'a> = ();
-        type AudioProcessor<'a> = ();
-
-        fn declare_extensions(builder: &mut clack_host::host::HostExtensions<Self>, shared: &Self::Shared<'_>) {
-            shared.extension_queries.fetch_add(1, Ordering::Relaxed);
-            builder.register::<HostGui>();
-        }
-    }
-
-    impl clack_host::host::SharedHandler<'_> for HostCalls {
-        fn request_restart(&self) {
-            self.restarts.fetch_add(1, Ordering::Relaxed);
-        }
-        fn request_process(&self) {}
-        fn request_callback(&self) {}
-    }
-
-    impl HostGuiImpl for HostCalls {
-        fn resize_hints_changed(&self) {}
-
-        fn request_resize(&self, _new_size: GuiSize) -> Result<(), clack_host::host::HostError> {
-            self.resize_requests.fetch_add(1, Ordering::Relaxed);
-            Err(clack_host::host::HostError::Message("test host declines resizing"))
-        }
-
-        fn request_show(&self) -> Result<(), clack_host::host::HostError> {
-            Err(clack_host::host::HostError::Message("test host has no native window"))
-        }
-
-        fn request_hide(&self) -> Result<(), clack_host::host::HostError> {
-            Err(clack_host::host::HostError::Message("test host has no native window"))
-        }
-
-        fn closed(&self, _was_destroyed: bool) {}
-    }
-
-    /// Executes the production binding with Clack-owned host lifetime and an unattached GUI.
-    fn with_binding(
-        test: impl FnOnce(&Rc<Binding<TestPlugin>>, &MainThread<'_, TestPlugin>, &Shared<TestPlugin>, &HostCalls),
-    ) {
-        let entry = clack_host::entry::PluginEntry::load_from_clack::<SinglePluginEntry<ClapPlugin<TestPlugin>>>(
-            c"plugin-queue-test",
-        )
-        .expect("in-process entry");
-        let host = clack_host::host::HostInfo::new("Queue test", "Example", "https://example.invalid", "1")
-            .expect("host metadata");
-        let calls = HostCalls::default();
-        let mut instance = clack_host::plugin::PluginInstance::<QueueHost>::new(
-            |()| calls.clone(),
-            |_| (),
-            &entry,
-            c"com.example.test-plugin",
-            &host,
-        )
-        .expect("in-process plugin");
-        let handle = instance.plugin_handle();
-        // SAFETY: This pointer belongs to the live in-process instance on its sole host thread.
-        unsafe {
-            clack_plugin::extensions::wrapper::PluginWrapper::<ClapPlugin<TestPlugin>>::handle(
-                handle.as_raw_ptr(),
-                |plugin| {
-                    let main = plugin.main_thread();
-                    main.create(GuiConfiguration {
-                        api_type: native_api(),
-                        is_floating: false,
-                    })
-                    .expect("unattached GUI lifetime");
-                    let binding = main.gui.ui.binding.borrow().clone().expect("live binding");
-                    test(&binding, main, plugin.shared(), &calls);
-                    main.destroy();
-                    Ok(())
-                },
-            )
-        }
-        .expect("valid plugin wrapper");
-    }
-
-    /// An edit of an active plugin asks for a restart at once, and a closed binding never calls the host.
-    #[test]
-    fn edits_request_a_restart_for_another_latency() {
-        with_binding(|binding, _, shared, calls| {
-            let instance = &shared.instance;
-            let prepared = instance
-                .prepare(48_000.0, BusLayout::STEREO, true, 64)
-                .expect("supported preparation");
-            shared.activation.begin(prepared.latency_samples);
-            let restarts = || calls.restarts.load(Ordering::Relaxed);
-            binding.begin_edit(MODE);
-            binding.set_value(MODE, 1.0);
-            assert_eq!(restarts(), 1);
-            binding.set_value(MODE, 1.0);
-            assert_eq!(restarts(), 1, "the same entry needs no second restart");
-            binding.end_edit(MODE);
-            assert!(instance.parameters.set(MODE, 0.0));
-            binding.close();
-            binding.mark_dirty();
-            assert_eq!(restarts(), 1);
-            shared.activation.end();
-        });
-    }
-
-    /// Retained bindings reject resize before extension lookup across close and destroy/recreate.
-    #[test]
-    fn retained_binding_resize_never_queries_host_after_close_or_recreate() {
-        with_binding(|binding, main, _, calls| {
-            // Clack keeps the host alive throughout. This checks admission, not the unsafe lifetime-erasure boundary.
-            let ui = binding.ui.upgrade().expect("owning GUI state");
-            let size = ui.size.get();
-            let initial_queries = calls.extension_queries.load(Ordering::Relaxed);
-            assert!(binding.is_open());
-            assert!(!binding.request_resize(size.width, size.height));
-            let live_queries = calls.extension_queries.load(Ordering::Relaxed);
-            assert!(live_queries > initial_queries);
-            assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 1);
-
-            binding.close();
-            assert!(ui.created.get());
-            assert!(!binding.is_open());
-            assert!(!binding.request_resize(size.width, size.height));
-            assert_eq!(calls.extension_queries.load(Ordering::Relaxed), live_queries);
-            assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 1);
-
-            main.destroy();
-            assert!(!binding.request_resize(size.width, size.height));
-            main.create(GuiConfiguration {
-                api_type: native_api(),
-                is_floating: false,
-            })
-            .expect("recreated unattached GUI");
-            let replacement = main.gui.ui.binding.borrow().clone().expect("replacement binding");
-            assert!(Rc::ptr_eq(&ui, &main.gui.ui));
-            assert_ne!(binding.generation, replacement.generation);
-            assert!(replacement.is_open());
-            assert!(!binding.is_open());
-            assert!(!binding.request_resize(size.width, size.height));
-            assert_eq!(calls.extension_queries.load(Ordering::Relaxed), live_queries);
-            assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 1);
-            assert_eq!(ui.size.get(), size);
-            assert_eq!(ui.pending_size.get(), None);
-
-            assert!(!replacement.request_resize(size.width, size.height));
-            assert!(calls.extension_queries.load(Ordering::Relaxed) > live_queries);
-            assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 2);
-        });
-    }
-
-    /// Saturation folds each parameter's newest editor value, which reaches the host just before its gesture end.
-    /// No open gesture loses its end slot, and no accepted sound change goes unreported.
-    #[test]
-    fn saturation_folds_the_newest_value_before_every_reserved_gesture_end() {
-        with_binding(|binding, _, shared, _| {
-            let parameters = &shared.instance.parameters;
-            let admission_limit = binding.edits.admission_limit;
-            for id in 0..PARAMETER_COUNT as u32 {
-                binding.begin_edit(id);
-            }
-            assert_eq!(binding.gestures.get().count_ones() as usize, PARAMETER_COUNT);
-            for _ in PARAMETER_COUNT..admission_limit {
-                assert!(binding.publish_value(parameters, 0, 0.25));
-            }
-            assert_eq!(binding.edits.queue.len(), admission_limit);
-            for id in 0..PARAMETER_COUNT as u32 {
-                assert!(binding.publish_value(parameters, id, 0.6));
-                assert!(binding.publish_value(parameters, id, 0.75));
-                binding.begin_edit(id);
-            }
-            assert_eq!(binding.edits.queue.len(), admission_limit);
-            for id in 0..PARAMETER_COUNT as u32 {
-                let spec = SCHEMA.parameter(id).expect("stable id");
-                assert_eq!(parameters.get(id), Some(spec.snap_normalized(0.75)));
-            }
-            binding.close();
-            assert_eq!(binding.gestures.get(), 0);
-            assert_eq!(binding.edits.queue.len(), EDIT_CAPACITY);
-            binding.close();
-            let mut output = EventBuffer::new();
-            binding
-                .edits
-                .flush(&mut OutputEvents::from_buffer(&mut output), parameters);
-            let input = InputEvents::from_buffer(&output);
-            assert_eq!(input.len() as usize, EDIT_CAPACITY);
-            for id in 0..PARAMETER_COUNT as u32 {
-                let begin = input
-                    .get(id)
-                    .expect("gesture begin")
-                    .as_event::<ParamGestureBeginEvent>()
-                    .expect("begin precedes values");
-                assert_eq!(begin.param_id(), Some(ClapId::new(id)));
-                let spec = SCHEMA.parameter(id).expect("stable id");
-                let folded = input
-                    .get(admission_limit as u32 + 2 * id)
-                    .expect("folded value")
-                    .as_event::<ParamValueEvent>()
-                    .expect("the folded value precedes its gesture end");
-                assert_eq!(folded.param_id(), Some(ClapId::new(id)));
-                assert_eq!(folded.value(), spec.normalized_to_plain(spec.snap_normalized(0.75)));
-                let end = input
-                    .get(admission_limit as u32 + 2 * id + 1)
-                    .expect("reserved gesture end")
-                    .as_event::<ParamGestureEndEvent>()
-                    .expect("end follows its folded value");
-                assert_eq!(end.param_id(), Some(ClapId::new(id)));
-            }
-            assert!(binding.edits.queue.is_empty());
-            assert!(binding.edits.retry.is_empty());
-        });
-    }
-
-    /// A value queued after the queue frees up supersedes an older folded value, so the host ends at the newest one.
-    #[test]
-    fn a_queued_value_supersedes_an_older_folded_value() {
-        with_binding(|binding, _, shared, _| {
-            let parameters = &shared.instance.parameters;
-            binding.begin_edit(0);
-            binding.edits.fold(0, 6.0, parameters.restore_generation());
-            binding.set_value(0, 0.25);
-            let mut output = EventBuffer::new();
-            binding
-                .edits
-                .flush(&mut OutputEvents::from_buffer(&mut output), parameters);
-            let input = InputEvents::from_buffer(&output);
-            let last = input
-                .get(input.len() - 1)
-                .expect("queued value")
-                .as_event::<ParamValueEvent>()
-                .expect("the newest value is last");
-            let spec = SCHEMA.parameter(0).expect("gain");
-            assert_eq!(last.value(), spec.normalized_to_plain(spec.snap_normalized(0.25)));
-        });
-    }
-
-    /// An edit under saturation changes the sound and reaches the host once the queue drains.
-    #[test]
-    fn a_saturated_edit_changes_the_sound_and_follows_the_drained_queue() {
-        with_binding(|binding, _, shared, _| {
-            let parameters = &shared.instance.parameters;
-            binding.begin_edit(0);
-            while binding.edits.queue.len() < binding.edits.admission_limit {
-                assert!(binding.publish_value(parameters, 0, 0.25));
-            }
-            assert!(binding.publish_value(parameters, 0, 0.75));
-            assert_eq!(parameters.get(0), Some(0.75));
-            assert_eq!(binding.edits.queue.len(), binding.edits.admission_limit);
-            let mut output = EventBuffer::new();
-            binding
-                .edits
-                .flush(&mut OutputEvents::from_buffer(&mut output), parameters);
-            let input = InputEvents::from_buffer(&output);
-            let last = input
-                .get(input.len() - 1)
-                .expect("folded value")
-                .as_event::<ParamValueEvent>()
-                .expect("the folded value follows the drained queue");
-            let spec = SCHEMA.parameter(0).expect("gain");
-            assert_eq!(last.value(), spec.normalized_to_plain(0.75));
-            binding.end_edit(0);
-            assert_eq!(binding.gestures.get(), 0);
-        });
     }
 }

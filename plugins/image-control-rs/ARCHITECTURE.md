@@ -573,6 +573,21 @@ only sets an atomic flag there and is delivered on the main thread. None of this
   and notifies the Latency and TailTime properties when they differ.
   A 50 ms timer on the main run loop finds the changes of other threads.
 
+### Host parameter menus
+
+[`EditorBinding`](../shared-rs/crates/framework/src/binding.rs) offers an editor the host's own menu items for a parameter,
+such as its automation and controller commands.
+`host_menu` lists them as plain [`HostMenuItem`](../shared-rs/crates/framework/src/host_menu.rs) rows with labels,
+check marks, disabled rows, headings, separators, and submenus,
+so the editor draws them in its own menu and needs no popup of the host.
+`invoke_host_menu` performs one of them, and `dismiss_host_menu` releases the menu without a choice.
+An action belongs to the menu that listed it and does nothing after that menu ended.
+
+- **VST3:** the items come from `IComponentHandler3::createContextMenu`,
+  and a command goes to the `IContextMenuTarget` of its item.
+- **CLAP:** the items come from the host's context menu extension, which also performs the actions.
+- **AU:** Audio Unit version 2 has no such interface, so no items are available.
+
 ### Native AU component
 
 The macOS AU is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),

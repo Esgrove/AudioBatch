@@ -25,10 +25,12 @@ use vst3::{Class, ComPtr, ComRef, ComWrapper};
 
 #[cfg(any(test, feature = "test-support"))]
 use super::component::Component;
+use super::host_menu::{self, ListedHostMenu};
 use super::notifications::{HandlerSlot, LatencyNotifications};
 use crate::binding::EditorBinding;
 use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, PluginDescription};
 use crate::geometry::{EditorGeometry, EditorSizes, LogicalSize};
+use crate::host_menu::{HostMenuAction, HostMenuItem};
 
 #[path = "view_deferred.rs"]
 mod deferred;
@@ -37,6 +39,10 @@ use deferred::ViewUpdates;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 mod view_tests;
+
+#[cfg(test)]
+#[path = "host_menu_tests.rs"]
+mod host_menu_tests;
 
 /// COM view whose native resources belong to the constructing UI thread.
 pub struct PlugView<P: PluginDescription> {
@@ -100,6 +106,8 @@ struct Binding<P: PluginDescription> {
     updates: std::rc::Weak<ViewUpdates<P>>,
     /// Fixed parameter set bounds close-time gesture balancing without borrowing editor state.
     gestures: Cell<u64>,
+    /// Menu of the host that the editor shows, released before the view.
+    host_menu: ListedHostMenu,
 }
 
 impl<P: PluginDescription> PlugView<P> {
@@ -232,6 +240,7 @@ impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
             interface: Rc::clone(&self.interface),
             updates: Rc::downgrade(&self.updates),
             gestures: Cell::new(0),
+            host_menu: ListedHostMenu::default(),
         });
         let size = if self.host_sized.get() {
             InitialSize::Native(NativeDimensions {
@@ -411,6 +420,7 @@ impl<P: PluginDescription> DetachedBinding<P> {
                 interface: Rc::new(Cell::new(std::ptr::null_mut())),
                 updates: Rc::downgrade(&updates),
                 gestures: Cell::new(0),
+                host_menu: ListedHostMenu::default(),
             }),
             _updates: updates,
         }
@@ -523,6 +533,7 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
     fn close(&self) {
         // Clear ownership before arbitrary endEdit reentry, including recursive removed calls.
         let gestures = self.gestures.replace(0);
+        self.host_menu.release();
         if let Some(handler) = self.handler() {
             for id in 0..P::SCHEMA.parameters.len() as u32 {
                 if gestures & (1_u64 << id) != 0 {
@@ -562,6 +573,38 @@ impl<P: PluginDescription> EditorBinding for Binding<P> {
         // No RefCell borrow or handler mutex spans resizeView,
         // which may synchronously reenter onSize or save state.
         unsafe { frame.resizeView(view, &raw mut size) == kResultOk && updates.active.get() }
+    }
+
+    fn host_menu(&self, id: u32) -> Option<Vec<HostMenuItem>> {
+        let updates = self.updates.upgrade().filter(|updates| updates.active.get())?;
+        P::SCHEMA.parameter(id)?;
+        let handler = self.handler()?;
+        let view = self.interface.get();
+        if view.is_null() {
+            return None;
+        }
+        let _host_call = updates.host_call();
+        // SAFETY: this UI callback retains the handler and the live view, and no borrow or mutex spans the host calls.
+        let items = unsafe { host_menu::list(&self.host_menu, &handler, view, id) }?;
+        if !updates.active.get() {
+            self.host_menu.release();
+            return None;
+        }
+        Some(items)
+    }
+
+    fn invoke_host_menu(&self, action: HostMenuAction) -> bool {
+        let Some(updates) = self.updates.upgrade().filter(|updates| updates.active.get()) else {
+            return false;
+        };
+        let _host_call = updates.host_call();
+        // SAFETY: only the UI invokes this binding, and no borrow or mutex spans the host call.
+        unsafe { host_menu::invoke(&self.host_menu, action) }
+    }
+
+    fn dismiss_host_menu(&self) {
+        let _host_call = self.updates.upgrade().map(|updates| updates.host_call());
+        self.host_menu.release();
     }
 }
 
@@ -834,6 +877,7 @@ mod tests {
             interface: Rc::new(Cell::new(view.as_ptr())),
             updates: Rc::downgrade(&updates),
             gestures: Cell::new(0),
+            host_menu: ListedHostMenu::default(),
         };
         assert!(!binding.request_resize(1200, 900));
         let scripted = ComWrapper::new(ReplyFrame(Cell::new(view.as_ptr()), Cell::new(kResultFalse)));

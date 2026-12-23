@@ -115,7 +115,7 @@ impl ReferenceHandler {
 }
 
 /// Builds production view ownership without a native child, GPU, or running application event loop.
-fn unattached_view() -> PlugView<TestPlugin> {
+pub(super) fn unattached_view() -> PlugView<TestPlugin> {
     let instance = Instance::<TestPlugin>::new();
     let logical = instance.geometry.snapshot();
     let handler = HandlerSlot::default();
@@ -228,6 +228,7 @@ fn reentrant_removal_keeps_ui_owners_live_until_the_host_callback_returns() {
         interface: Rc::clone(&wrapper.interface),
         updates: Rc::downgrade(&wrapper.updates),
         gestures: Cell::new(0),
+        host_menu: ListedHostMenu::default(),
     };
     assert!(!binding.request_resize(1200, 900));
     assert_eq!(removal.get(), Some(kResultOk));
@@ -342,6 +343,7 @@ fn handler_addref_and_release_reentry_never_execute_under_the_handler_mutex() {
         interface: Rc::new(Cell::new(std::ptr::null_mut())),
         updates: Rc::downgrade(&updates),
         gestures: Cell::new(0),
+        host_menu: ListedHostMenu::default(),
     };
     let added = host.added.get();
     binding.begin_edit(GAIN);

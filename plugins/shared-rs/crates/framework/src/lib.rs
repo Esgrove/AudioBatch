@@ -15,6 +15,9 @@ pub mod deferred;
 mod description;
 mod editing;
 mod geometry;
+mod host_menu;
+#[cfg(feature = "editor")]
+mod listed_menu;
 mod parameter;
 mod presets;
 mod runtime;
@@ -40,6 +43,7 @@ pub use description::{
 pub use description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor};
 pub use editing::{Command, EditingState, ParameterChange};
 pub use geometry::{EditorDimensions, EditorGeometry, EditorSizes, LogicalSize};
+pub use host_menu::{HostMenuAction, HostMenuItem};
 pub use parameter::{
     CROSSOVER_MAXIMUM, CROSSOVER_MINIMUM, NEUTRAL, NEUTRAL_BAND_GAIN, NEUTRAL_GAIN, ParameterKind, ParameterRange,
     ParameterSpec,
