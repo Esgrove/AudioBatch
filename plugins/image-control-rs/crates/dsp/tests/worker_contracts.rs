@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use image_control_dsp::{AnalysisTap, AnalysisWorker, DisplayPreferences, FrequencyScale, Imager};
+use image_control_dsp::{AnalysisTap, AnalysisWorker, DisplayPreferences, FrequencyScale, Imager, PositionProfile};
 
 #[test]
 fn worker_applies_projection_discontinuities_and_compatible_live_stereo_curve_edits() {
@@ -88,4 +88,82 @@ fn actual_audio_reaches_worker_projected_spatial_particles() {
             && (position - 0.5).abs() < 0.001
             && particle.color().iter().all(|value| value.is_finite() && *value >= 0.0)
     }));
+}
+
+/// Processes a stereo tone whose channels have separate amplitudes.
+fn process_tone(imager: &mut Imager, frames: usize, amplitudes: [f32; 2]) {
+    imager.begin_block();
+    for index in 0..frames {
+        let sine = (std::f32::consts::TAU * 750.0 * index as f32 / 48_000.0).sin();
+        let _ = imager.process_frame(amplitudes.map(|amplitude| sine * amplitude));
+    }
+}
+
+/// Waits for a condition of the worker's position profile, waking the worker as an open editor does.
+fn wait_for_profile(worker: &AnalysisWorker, condition: impl Fn(&PositionProfile) -> bool) -> PositionProfile {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        worker.wake();
+        let profile = worker.position_profile();
+        if condition(&profile) {
+            return profile;
+        }
+        assert!(Instant::now() < deadline, "the profile missed its deadline");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Returns the bin with the most energy.
+fn peak_bin(profile: &PositionProfile) -> Option<usize> {
+    profile
+        .levels()
+        .iter()
+        .enumerate()
+        .max_by(|(_, first), (_, second)| first.total_cmp(second))
+        .map(|(bin, _)| bin)
+}
+
+/// The profile peaks where the signal sits, and disappears at once when its stream changes or it is turned off.
+#[test]
+fn position_profile_follows_the_signal_and_its_stream() {
+    let holds_energy = |profile: &PositionProfile| *profile != PositionProfile::EMPTY;
+    for (amplitudes, expected) in [([0.5, 0.0], 0), ([0.5, 0.5], 64), ([0.0, 0.5], 127)] {
+        let mut imager = Imager::new();
+        assert!(imager.prepare(48_000.0));
+        let shared = imager.shared();
+        shared.set_analysis_tap(AnalysisTap::Pre);
+        let worker = AnalysisWorker::new(std::sync::Arc::clone(&shared)).expect("worker");
+        worker.set_position_profile_enabled(true);
+        // The worker takes the request before it drains the audio of the same pass.
+        process_tone(&mut imager, 8192, amplitudes);
+        let profile = wait_for_profile(&worker, holds_energy);
+        let peak = peak_bin(&profile).expect("bins");
+        assert!(peak.abs_diff(expected) <= 1, "bin {peak} instead of {expected}");
+        shared.set_analysis_tap(AnalysisTap::Post);
+        assert_eq!(worker.position_profile(), PositionProfile::EMPTY);
+        shared.set_analysis_tap(AnalysisTap::Pre);
+        process_tone(&mut imager, 8192, amplitudes);
+        let _ = wait_for_profile(&worker, holds_energy);
+        worker.set_position_profile_enabled(false);
+        assert_eq!(worker.position_profile(), PositionProfile::EMPTY);
+    }
+}
+
+/// Once the host stops, the profile of a quiet tone fades with Persistence until it draws nothing.
+#[test]
+fn position_profile_fades_after_the_host_stops() {
+    let mut imager = Imager::new();
+    assert!(imager.prepare(48_000.0));
+    let shared = imager.shared();
+    shared.set_analysis_tap(AnalysisTap::Pre);
+    assert!(shared.set_display_preferences(DisplayPreferences {
+        persistence_seconds: 0.05,
+        ..DisplayPreferences::default()
+    }));
+    let worker = AnalysisWorker::new(std::sync::Arc::clone(&shared)).expect("worker");
+    worker.set_position_profile_enabled(true);
+    process_tone(&mut imager, 8192, [0.001; 2]);
+    let draws = |profile: &PositionProfile| profile.shares().into_iter().any(|share| share > 0.0);
+    let _ = wait_for_profile(&worker, draws);
+    let _ = wait_for_profile(&worker, |profile| !draws(profile));
 }

@@ -11,6 +11,7 @@ mod mixer;
 mod monitoring;
 mod multiband;
 mod particles;
+mod position_profile;
 mod worker;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -37,6 +38,7 @@ pub use plugin_shared_dsp::{
     ANALYSIS_TIER_COUNT, AnalysisError, CrossoverError, CrossoverSlope, DenormalGuard, PhaseMode, PhaseSelection,
     SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve, order_crossovers,
 };
+pub use position_profile::{POSITION_PROFILE_BINS, PositionProfile};
 pub use worker::{AnalysisShutdown, AnalysisUpdate, AnalysisWorker};
 
 /// Normalized unity gain of the -60 to +12 dB band and full-band gain ranges.

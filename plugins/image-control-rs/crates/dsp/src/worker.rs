@@ -3,12 +3,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use plugin_shared_dsp::AnalysisSample;
 
 use crate::monitoring::{MonitoringConfiguration, capture_enabled};
 use crate::particles::ParticleBuilder;
+use crate::position_profile::{PositionProfile, ProfileExchange, ProfileWorker};
 use crate::{AnalysisStatus, DisplayConfiguration, SharedState, SpatialAnalyzer, SpatialParticle};
 
 /// Hard upper bound on pending instances independently of producer or refresh speed.
@@ -37,6 +38,7 @@ pub struct AnalysisUpdate {
 pub struct AnalysisWorker {
     shutdown: AnalysisShutdown,
     pending: Arc<Mutex<PendingBatch>>,
+    profile: Arc<ProfileExchange>,
 }
 
 /// Independent editor-close capability that joins even while retained GUI state is borrowed.
@@ -82,6 +84,7 @@ impl AnalysisWorker {
                 preferences: shared.monitoring.preference_snapshot(),
             },
         }));
+        let profile = Arc::new(ProfileExchange::default());
         let shutdown = AnalysisShutdown {
             state: Arc::new(AnalysisShutdownState {
                 shared: Arc::clone(&shared),
@@ -103,10 +106,11 @@ impl AnalysisWorker {
         shared.set_analysis_enabled(true);
         let worker_shared = Arc::clone(&shared);
         let worker_pending = Arc::clone(&pending);
+        let worker_profile = Arc::clone(&profile);
         let thread = thread::Builder::new()
             .name("imagecontrol-analysis".into())
             .spawn(move || {
-                run_worker(&worker_shared, &stop, &worker_pending);
+                run_worker(&worker_shared, &stop, &worker_pending, &worker_profile);
             })
             .inspect_err(|_| {
                 shared.set_analysis_enabled(false);
@@ -118,7 +122,11 @@ impl AnalysisWorker {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(thread);
         drop(shared);
-        Ok(Self { shutdown, pending })
+        Ok(Self {
+            shutdown,
+            pending,
+            profile,
+        })
     }
 
     /// Clones non-realtime teardown ownership independently of a retained editor update borrow.
@@ -138,6 +146,22 @@ impl AnalysisWorker {
         if let Some(worker) = thread.as_ref() {
             worker.thread().unpark();
         }
+    }
+
+    /// Turns the position profile on or off. It starts off, and the worker averages nothing while it is off.
+    /// Turning it off forgets the averages.
+    pub fn set_position_profile_enabled(&self, enabled: bool) {
+        self.profile.set_enabled(enabled);
+    }
+
+    /// Returns the newest position profile of the current audio stream.
+    ///
+    /// It is empty while the profile is off, before the first analyzed audio,
+    /// and after a change of the tap, the sample rate, or the projection, so it never shows an old stream.
+    /// It fades after audio stops arriving.
+    #[must_use]
+    pub fn position_profile(&self) -> PositionProfile {
+        self.profile.latest(self.shutdown.state.shared.analysis_generation())
     }
 
     /// Swaps reusable completed storage and returns its identity even when no particles exist.
@@ -192,13 +216,19 @@ impl AnalysisShutdown {
 }
 
 /// Runs FFTs only for the current source and checks cancellation between fixed-size drain chunks.
-fn run_worker(shared: &SharedState, stop: &AtomicBool, pending: &Mutex<PendingBatch>) {
+fn run_worker(
+    shared: &SharedState,
+    stop: &AtomicBool,
+    pending: &Mutex<PendingBatch>,
+    profile_exchange: &ProfileExchange,
+) {
     let mut queued: Vec<AnalysisSample> = Vec::with_capacity(CHUNK_FRAMES);
     let mut frames = Vec::with_capacity(CHUNK_FRAMES);
     let mut generation = u64::MAX;
     let mut rate_bits = 0;
     let mut analyzer: Option<SpatialAnalyzer> = None;
     let mut builder = ParticleBuilder::default();
+    let mut profile = ProfileWorker::new(Instant::now());
     let mut preferences = shared.monitoring.preference_snapshot();
     while !stop.load(Ordering::Acquire) {
         let Some(MonitoringConfiguration {
@@ -223,21 +253,17 @@ fn run_worker(shared: &SharedState, stop: &AtomicBool, pending: &Mutex<PendingBa
                 analyzer.reset();
             }
             builder.reset();
+            profile.clear();
             if !configuration_matches(shared, source, &next_preferences) {
                 continue;
             }
             apply_settings(&mut builder, analyzer.as_mut(), **next_preferences);
             preferences = next_preferences;
             generation = source;
-            let status = if !capture_enabled(source) {
-                AnalysisStatus::Disabled
-            } else if analyzer.is_none() {
-                AnalysisStatus::UnsupportedRate
-            } else {
-                AnalysisStatus::Waiting
-            };
+            let status = starting_status(source, analyzer.is_some());
             publish(shared, pending, source, &preferences, status, &[]);
         }
+        let mut received_audio = false;
         for _ in 0..CHUNKS_PER_PASS {
             if stop.load(Ordering::Acquire) {
                 break;
@@ -245,6 +271,7 @@ fn run_worker(shared: &SharedState, stop: &AtomicBool, pending: &Mutex<PendingBa
             if !refresh_settings(shared, source, &mut preferences, &mut builder, analyzer.as_mut()) {
                 break;
             }
+            profile.configure(profile_exchange.enabled(), f64::from(preferences.persistence_seconds));
             shared.drain_analysis(&mut queued);
             if queued.is_empty() {
                 break;
@@ -263,14 +290,19 @@ fn run_worker(shared: &SharedState, stop: &AtomicBool, pending: &Mutex<PendingBa
                 continue;
             };
             if analyzer
-                .push_frames(&frames, |points, info| builder.add_frame(points, info))
+                .push_frames(&frames, |points, info| {
+                    builder.add_frame(points, info);
+                    profile.add_frame(points, info);
+                })
                 .is_err()
             {
                 analyzer.reset();
                 builder.reset();
+                profile.clear();
                 publish(shared, pending, source, &preferences, AnalysisStatus::Failed, &[]);
                 break;
             }
+            received_audio = true;
             if !configuration_matches(shared, source, &preferences) {
                 break;
             }
@@ -284,7 +316,19 @@ fn run_worker(shared: &SharedState, stop: &AtomicBool, pending: &Mutex<PendingBa
             );
             builder.clear();
         }
+        profile.finish_pass(profile_exchange, source, received_audio, Instant::now());
         thread::park_timeout(POLL_INTERVAL);
+    }
+}
+
+/// Returns the status of a stream before its first analyzed audio.
+const fn starting_status(source: u64, supported_rate: bool) -> AnalysisStatus {
+    if !capture_enabled(source) {
+        AnalysisStatus::Disabled
+    } else if supported_rate {
+        AnalysisStatus::Waiting
+    } else {
+        AnalysisStatus::UnsupportedRate
     }
 }
 

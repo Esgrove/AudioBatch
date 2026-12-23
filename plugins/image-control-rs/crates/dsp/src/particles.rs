@@ -10,10 +10,11 @@ pub const MAXIMUM_FRAME_POINTS: usize = 65_536;
 const MIN_REFERENCE_DB: f32 = -80.0;
 /// Quietest point power that is displayed at all, -90 dBFS before the tilt.
 /// Quieter points draw nothing and do not move the reference, so noise never shows.
-const MIN_DISPLAY_POWER: f32 = 1.0e-9;
+pub const MIN_DISPLAY_POWER: f32 = 1.0e-9;
 const DISPLAY_RANGE_DB: f32 = 36.0;
 const RELEASE_DB_PER_SECOND: f64 = 12.0;
-const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
+/// Persistence before any preference is applied, in seconds.
+pub const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
 const FLASH_SECONDS: f64 = 0.04;
 const PALETTE_STEPS: usize = 1024;
 const MIN_PARTICLE_WEIGHT: f32 = 1.0e-4;
