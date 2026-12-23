@@ -835,7 +835,7 @@ notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
 
 [tasks.image-control-rust-lint]
-label = "ImageControl RS formatting and lints"
+label = "Rust plugins formatting and lints"
 priority = 2
 scopes = ["plugins"]
 locks = ["cargo-target"]
@@ -846,7 +846,7 @@ commands = [
 ]
 
 [tasks.image-control-rust-test]
-label = "ImageControl RS tests"
+label = "Rust plugins tests"
 priority = 4
 scopes = ["plugins"]
 locks = ["cargo-target"]

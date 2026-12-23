@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Run primary Rust ImageControl tests without physical audio devices or installed plugins.
+Run the tests of ImageControl RS, MS Control RS, and their shared code without physical audio devices or installed plugins.
 Choose at most one optional verification mode.
 
 OPTIONS:
@@ -16,10 +16,10 @@ OPTIONS:
         Display these instructions without running tests.
 
     -m | --miri
-        Check primary parameter/controller/admission contracts under nightly Miri.
+        Check the parameter, state, and controller contracts and the shared format adapters under nightly Miri.
 
     -l | --licenses
-        Audit the primary plugin's dependency licenses with cargo-deny.
+        Audit the dependency licenses of both plugins with cargo-deny.
 "
 # Parses the test mode before any build work.
 parse_arguments() {
@@ -45,14 +45,20 @@ parse_arguments() {
     done
 }
 
-# Runs the native tests and the editor lifecycle check against the built bundles.
+# Runs the native tests against the built bundles, with the packaged contracts and editor lifecycle of ImageControl RS.
 run_native_tests() {
-    local BUNDLE="${IMAGE_CONTROL_OWN_BUNDLE:-$CARGO_TARGET_DIR/bundled/ImageControl RS.vst3}"
-    local CLAP_BUNDLE="${IMAGE_CONTROL_CLAP_BUNDLE:-$CARGO_TARGET_DIR/bundled/ImageControl RS.clap}"
-    local AU_BUNDLE="${IMAGE_CONTROL_AU_BUNDLE:-$CARGO_TARGET_DIR/bundled/ImageControl RS.component}"
+    local product
+    for product in "${RUST_PLUGIN_PRODUCTS[@]:1}"; do
+        rust_plugin_read_product "$product"
+        image_control_check_bundles "$PRODUCT_VST3" "$PRODUCT_CLAP" "$PRODUCT_AU"
+    done
+    rust_plugin_read_product "${RUST_PLUGIN_PRODUCTS[0]}"
+    local BUNDLE="${IMAGE_CONTROL_OWN_BUNDLE:-$PRODUCT_VST3}"
+    local CLAP_BUNDLE="${IMAGE_CONTROL_CLAP_BUNDLE:-$PRODUCT_CLAP}"
+    local AU_BUNDLE="${IMAGE_CONTROL_AU_BUNDLE:-$PRODUCT_AU}"
     image_control_check_bundles "$BUNDLE" "$CLAP_BUNDLE" "$AU_BUNDLE"
     IMAGE_CONTROL_OWN_BUNDLE="$BUNDLE" IMAGE_CONTROL_CLAP_BUNDLE="$CLAP_BUNDLE" IMAGE_CONTROL_AU_BUNDLE="$AU_BUNDLE" \
-        cargo test --manifest-path "$ROOT_MANIFEST" "${PACKAGES[@]}" --all-features
+        cargo test --manifest-path "$ROOT_MANIFEST" "${RUST_PLUGIN_PACKAGES[@]}" --all-features
     cargo run --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --example realtime_host -- --case native-editor-lifecycle --bundle "$BUNDLE"
     if [ "$BASH_PLATFORM" = mac ]; then
         image_control_validate_audio_unit "$AU_BUNDLE"
@@ -61,29 +67,42 @@ run_native_tests() {
 
 # Runs the selected Miri tests with the nightly toolchain.
 run_miri_tests() {
-    cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --test parameters --test controller_contracts
-    cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --lib -- host::component::component_tests::admission_releases_after_nested_rejection_and_unwind
-    cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --lib -- params::tests
-    if [ "$BASH_PLATFORM" = mac ]; then
-        # The AU table's ABI, metadata, state, and silence paths. Full FIR preparation is ignored under Miri.
-        cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-plugin-rs --no-default-features --features au --lib -- au::tests
-    fi
+    local miri=(cargo +nightly miri test --manifest-path "$ROOT_MANIFEST")
+    local framework=("${miri[@]}" -p plugin-shared-framework --no-default-features --features "au,clap,test-support" --lib)
+    "${miri[@]}" -p image-control-plugin-rs --no-default-features --test parameters --test controller_contracts
+    "${miri[@]}" -p image-control-plugin-rs --no-default-features --lib -- params::tests
+    "${miri[@]}" -p ms-control-plugin-rs --no-default-features --lib -- params::tests
+    # The callback admission, parameters, state, and VST3 and AU adapters of both plugins, with a small test plugin.
+    # The property tests look up the working directory, which Miri isolates by default.
+    # The preset library works on real files, which its native tests cover.
+    MIRIFLAGS="${MIRIFLAGS:-} -Zmiri-disable-isolation" "${framework[@]}" -- --skip presets --skip clap_adapter
+    # The CLAP wrapper reaches its host data through pointers that only Tree Borrows accepts.
+    MIRIFLAGS="${MIRIFLAGS:-} -Zmiri-tree-borrows" "${framework[@]}" -- clap_adapter
     # Full partitioned FIR preparation is covered natively, not interpreted for minutes under Miri.
     cargo +nightly miri test --manifest-path "$ROOT_MANIFEST" -p image-control-dsp --lib -- test_processing::malformed_controls_and_rate_are_rejected
 }
 
+# Checks both plugins' dependencies against the license rules in this directory.
+audit_licenses() {
+    local product
+    for product in "${RUST_PLUGIN_PRODUCTS[@]}"; do
+        rust_plugin_read_product "$product"
+        cargo deny --manifest-path "$REPO/$PRODUCT_KEY-rs/crates/plugin/Cargo.toml" \
+            --config "$SCRIPT_DIR/deny.toml" check licenses
+    done
+}
+
 # Runs the selected test mode.
-test_plugin() {
+test_plugins() {
     parse_arguments "$@"
     image_control_resolve_target_directory
     cd "$SCRIPT_DIR"
     local ROOT_MANIFEST="$REPO_ROOT/Cargo.toml"
-    local PACKAGES=(-p image-control-dsp -p image-control-plugin-rs -p image-control-xtask)
     case "$MODE" in
         native) run_native_tests ;;
         miri) run_miri_tests ;;
-        licenses) cargo deny --manifest-path "$SCRIPT_DIR/crates/plugin/Cargo.toml" check licenses ;;
+        licenses) audit_licenses ;;
     esac
 }
 
-test_plugin "$@"
+test_plugins "$@"

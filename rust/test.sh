@@ -102,7 +102,7 @@ save_junit_report() {
 }
 
 # Audits the application dependencies, after checking that the audit and the notices accept the same licenses.
-# The ImageControl packages share the workspace but keep their own deny.toml.
+# The Rust plugin packages share the workspace but keep their own deny.toml in plugins/image-control-rs/.
 audit_dependencies() {
     require_command cargo-deny "cargo-deny not found in path, install it with: cargo install --locked cargo-deny"
     require_command uv "uv not found in path, it compares the accepted license lists"
@@ -118,6 +118,8 @@ if denied != accepted:
 EOF
     cd "$REPO_ROOT"
     cargo deny --workspace --exclude image-control-dsp --exclude image-control-plugin-rs --exclude image-control-xtask \
+        --exclude ms-control-dsp --exclude ms-control-plugin-rs \
+        --exclude plugin-shared-dsp --exclude plugin-shared-framework --exclude plugin-shared-ui \
         check advisories bans licenses sources
 }
 

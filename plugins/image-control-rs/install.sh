@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs only independently named Rust formats, never replacing the C++ ImageControl plugins.
+# Installs only independently named Rust formats, never replacing the C++ plugins.
 set -eo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -8,8 +8,8 @@ source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Build and install ImageControl RS VST3 and CLAP, plus Audio Unit on macOS.
-Release is the default. Close hosts using this Rust plugin before replacing an installed build.
+Build and install the VST3 and CLAP, plus Audio Unit on macOS, of ImageControl RS and MS Control RS.
+Release is the default. Close hosts using these Rust plugins before replacing an installed build.
 
 Default installation folders:
     macOS:   ~/Library/Audio/Plug-Ins/{VST3,CLAP,Components}
@@ -25,6 +25,9 @@ OPTIONS:
     -N | --no-build
         Install existing packaged formats without rebuilding.
 
+    -P | --plugin <all|image-control|ms-control>
+        Install only this plugin instead of both.
+
     -D | --destination <dir>
         Install into this VST3 directory instead of the default.
 
@@ -35,14 +38,14 @@ OPTIONS:
         Install into this Audio Unit directory instead of the default (macOS only).
 
     -V | --validate
-        Validate the installed VST3, the byte-identical build-tree CLAP with its contracts and clap-validator,
-        and on macOS the registered AU with strict auval after checking that no other component shares its codes.
+        Validate each installed VST3, the byte-identical build-tree CLAP with clap-validator,
+        the direct CLAP contracts of ImageControl RS, and on macOS the registered AU with strict auval after checking that no other component shares its codes.
 
     -L | --validation-level <5-10>
         Set pluginval strictness and enable installed validation.
 
 Built formats are under repository-root rust/target/bundled/ unless CARGO_TARGET_DIR is supplied.
-The installed plugins are named ImageControl RS, separate from C++ ImageControl.
+The installed plugins are named ImageControl RS and MS Control RS, separate from the C++ plugins.
 macOS installation restarts the Audio Unit registry. Local builds are ad-hoc signed, not Developer ID notarized.
 "
 # Parses the install options and collects the options passed on to build.sh.
@@ -54,6 +57,7 @@ parse_arguments() {
     DESTINATION=
     CLAP_DESTINATION=
     AU_DESTINATION=
+    PLUGIN=all
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help)
@@ -62,6 +66,11 @@ parse_arguments() {
                 ;;
             -d | --debug) BUILD_OPTIONS+=(--debug) ;;
             -N | --no-build) NO_BUILD=true ;;
+            -P | --plugin)
+                [ $# -ge 2 ] || print_error_and_exit "$1 requires a plugin. See --help."
+                PLUGIN="$2"
+                shift
+                ;;
             -V | --validate) VALIDATE=true ;;
             -D | --destination | -C | --clap-destination | -U | --au-destination)
                 [ $# -ge 2 ] && [ -n "$2" ] || print_error_and_exit "$1 requires a directory. See --help."
@@ -83,9 +92,12 @@ parse_arguments() {
         esac
         shift
     done
+    rust_plugin_select "$PLUGIN"
+    BUILD_OPTIONS+=(--plugin "$PLUGIN")
 }
 
-# Resolves the platform's default plugin folders for the destinations not given as options.
+# Resolves the platform's default plugin folders for the destinations not given as options,
+# and lists the packaged formats of the selected plugins with their installed paths.
 resolve_destinations() {
     case "$BASH_PLATFORM" in
         mac)
@@ -104,14 +116,20 @@ resolve_destinations() {
                 CLAP_DESTINATION="${CLAP_DESTINATION:-$common/CLAP}"
             fi
             ;;
-        *) print_error_and_exit "Rust ImageControl installation supports macOS and Windows." ;;
+        *) print_error_and_exit "Rust plugin installation supports macOS and Windows." ;;
     esac
-    SOURCES=("$BUNDLE" "$CLAP_BUNDLE")
-    INSTALLED=("$DESTINATION/ImageControl RS.vst3" "$CLAP_DESTINATION/ImageControl RS.clap")
-    if [ "$BASH_PLATFORM" = mac ]; then
-        SOURCES+=("$AU_BUNDLE")
-        INSTALLED+=("$AU_DESTINATION/ImageControl RS.component")
-    fi
+    SOURCES=()
+    INSTALLED=()
+    local product
+    for product in "${RUST_PLUGIN_SELECTION[@]}"; do
+        rust_plugin_read_product "$product"
+        SOURCES+=("$PRODUCT_VST3" "$PRODUCT_CLAP")
+        INSTALLED+=("$DESTINATION/$PRODUCT_NAME.vst3" "$CLAP_DESTINATION/$PRODUCT_NAME.clap")
+        if [ "$BASH_PLATFORM" = mac ]; then
+            SOURCES+=("$PRODUCT_AU")
+            INSTALLED+=("$AU_DESTINATION/$PRODUCT_NAME.component")
+        fi
+    done
 }
 
 # Builds the bundles unless disabled and checks that each installed path can be safely replaced.
@@ -119,8 +137,11 @@ prepare_bundles() {
     if [ "$NO_BUILD" = false ]; then
         "$SCRIPT_DIR/build.sh" "${BUILD_OPTIONS[@]}"
     fi
-    image_control_check_bundles "$BUNDLE" "$CLAP_BUNDLE" "$AU_BUNDLE"
-    local index source installed
+    local product index source installed
+    for product in "${RUST_PLUGIN_SELECTION[@]}"; do
+        rust_plugin_read_product "$product"
+        image_control_check_bundles "$PRODUCT_VST3" "$PRODUCT_CLAP" "$PRODUCT_AU"
+    done
     for ((index = 0; index < ${#SOURCES[@]}; index++)); do
         source="${SOURCES[index]}"
         installed="${INSTALLED[index]}"
@@ -221,24 +242,25 @@ publish_bundles() {
     done
 }
 
-# Fails when another installed component declares the Rust AU identity.
+# Fails when another installed component declares the AU identity of the current product.
 # Duplicate registrations make auval and hosts load an arbitrary copy, which shows up as -10875 initialization failures.
 check_duplicate_audio_units() {
     require_command jq
-    local installed="$AU_DESTINATION/ImageControl RS.component" directory component duplicates=()
+    local installed="$AU_DESTINATION/$PRODUCT_NAME.component" directory component duplicates=()
     for directory in "$HOME/Library/Audio/Plug-Ins/Components" /Library/Audio/Plug-Ins/Components "$AU_DESTINATION"; do
         for component in "$directory"/*.component; do
             [ -f "$component/Contents/Info.plist" ] || continue
             [ "$(cd "$component" && pwd -P)" != "$(cd "$installed" && pwd -P)" ] || continue
-            if plutil -convert json -o - "$component/Contents/Info.plist" 2> /dev/null | jq -e \
-                '[.AudioComponents[]? | select(.type == "aufx" and .subtype == "Egir" and .manufacturer == "Esgr")]
-                    | length > 0' > /dev/null; then
+            if plutil -convert json -o - "$component/Contents/Info.plist" 2> /dev/null |
+                jq -e --arg subtype "$PRODUCT_AU_SUBTYPE" \
+                    '[.AudioComponents[]? | select(.type == "aufx" and .subtype == $subtype and .manufacturer == "Esgr")]
+                        | length > 0' > /dev/null; then
                 duplicates+=("$component")
             fi
         done
     done
     if [ ${#duplicates[@]} -ne 0 ]; then
-        print_error_and_exit "Other installed components declare aufx Egir Esgr: ${duplicates[*]}. Remove them before validating."
+        print_error_and_exit "Other installed components declare aufx $PRODUCT_AU_SUBTYPE Esgr: ${duplicates[*]}. Remove them before validating."
     fi
 }
 
@@ -254,7 +276,7 @@ run_auval() {
     env "${unset_loader[@]}" auval "$@"
 }
 
-# Polls only the Rust component identity after publication, then requires Apple's strict validation.
+# Polls only the component identity of the current product after publication, then requires Apple's strict validation.
 validate_audio_unit() {
     require_command auval
     check_duplicate_audio_units
@@ -262,7 +284,7 @@ validate_audio_unit() {
     for ((attempt = 0; attempt < 30; attempt++)); do
         if listing=$(run_auval -a); then
             while IFS= read -r line; do
-                if [[ "$line" =~ ^[[:space:]]*aufx[[:space:]]+Egir[[:space:]]+Esgr([[:space:]]|$) ]]; then
+                if [[ "$line" =~ ^[[:space:]]*aufx[[:space:]]+${PRODUCT_AU_SUBTYPE}[[:space:]]+Esgr([[:space:]]|$) ]]; then
                     registered=true
                     break
                 fi
@@ -271,17 +293,32 @@ validate_audio_unit() {
         [ "$registered" = false ] || break
         [ "$attempt" -eq 29 ] || sleep 1
     done
-    [ "$registered" = true ] || print_error_and_exit "The Audio Unit did not register: aufx Egir Esgr"
-    run_auval -strict -v aufx Egir Esgr
+    [ "$registered" = true ] || print_error_and_exit "The Audio Unit did not register: aufx $PRODUCT_AU_SUBTYPE Esgr"
+    run_auval -strict -v aufx "$PRODUCT_AU_SUBTYPE" Esgr
 }
 
-# Builds, stages, and publishes the bundles, then validates them when requested.
-install_plugin() {
+# Validates the installed VST3 and the packaged CLAP of the current product, and its registered Audio Unit on macOS.
+validate_product() {
+    local installed
+    for installed in "${INSTALLED[@]}"; do
+        if [ "${installed##*/}" = "$PRODUCT_NAME.vst3" ]; then
+            plugin_validate_vst3 "$installed" "$VALIDATION_LEVEL"
+        fi
+    done
+    # The direct host authorizes build artifacts only. Publication verifies the installed CLAP is byte-identical.
+    if [ "$PRODUCT_KEY" = image-control ]; then
+        image_control_validate_clap "$PRODUCT_CLAP"
+    fi
+    image_control_run_clap_validator "$PRODUCT_CLAP"
+    if [ "$BASH_PLATFORM" = mac ]; then
+        validate_audio_unit
+    fi
+}
+
+# Builds, stages, and publishes the bundles of the selected plugins, then validates them when requested.
+install_plugins() {
     parse_arguments "$@"
     image_control_resolve_target_directory
-    local BUNDLE="$CARGO_TARGET_DIR/bundled/ImageControl RS.vst3"
-    local CLAP_BUNDLE="$CARGO_TARGET_DIR/bundled/ImageControl RS.clap"
-    local AU_BUNDLE="$CARGO_TARGET_DIR/bundled/ImageControl RS.component"
     resolve_destinations
     prepare_bundles
     stage_bundles
@@ -290,14 +327,12 @@ install_plugin() {
         killall -q AudioComponentRegistrar || true
     fi
     if [ "$VALIDATE" = true ]; then
-        plugin_validate_vst3 "${INSTALLED[0]}" "$VALIDATION_LEVEL"
-        # The direct host authorizes build artifacts only. Publication verifies the installed CLAP is byte-identical.
-        image_control_validate_clap "$CLAP_BUNDLE"
-        image_control_run_clap_validator "$CLAP_BUNDLE"
-        if [ "$BASH_PLATFORM" = mac ]; then
-            validate_audio_unit
-        fi
+        local product
+        for product in "${RUST_PLUGIN_SELECTION[@]}"; do
+            rust_plugin_read_product "$product"
+            validate_product
+        done
     fi
 }
 
-install_plugin "$@"
+install_plugins "$@"

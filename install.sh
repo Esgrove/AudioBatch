@@ -8,9 +8,9 @@ source "$DIR/common.sh"
 USAGE="Usage: $0 [cpp|rust|plugins] [OPTIONS]
 
 Install the CLIs, GUI apps, and shell completions of the C++ and Rust projects with their own install.sh scripts.
-The C++ and Rust ImageControl plugins are installed with plugins/install.sh
+The C++ and Rust versions of ImageControl and MS Control are installed with plugins/install.sh
 and plugins/image-control-rs/install.sh, after the applications.
-Name cpp or rust to install only that application, or plugins to install both ImageControl plugins.
+Name cpp or rust to install only that application, or plugins to install both versions of the plugins.
 
 The options are passed to the install script of each project.
 See cpp/install.sh --help and rust/install.sh --help for them.

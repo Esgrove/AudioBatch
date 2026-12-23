@@ -1,5 +1,5 @@
-# The distributed plugin's third-party dependencies must permit commercial proprietary reuse.
-# The repository's own GPL packages are named exceptions, not a relicensing of this spike.
+# The third-party dependencies of the distributed Rust plugins must permit commercial proprietary reuse.
+# The repository's own GPL packages are named exceptions, not a relicensing of the plugins.
 [graph]
 all-features = true
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]
@@ -10,13 +10,18 @@ allow = ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "Zlib", "Unicode-3.0", "BSL
 exceptions = [
     { name = "image-control-plugin-rs", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     { name = "image-control-dsp", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    { name = "ms-control-plugin-rs", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    { name = "ms-control-dsp", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    { name = "plugin-shared-dsp", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    { name = "plugin-shared-framework", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
+    { name = "plugin-shared-ui", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     # Build-time version text for the settings panel, from the repository's own build-info crate.
     { name = "build-info", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
-    # Host test support only, never a runtime dependency of the distributed effect.
+    # Host test support only, never a runtime dependency of the distributed plugins.
     { name = "audiobatch-test-plugin", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     { name = "vst3-host", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     { name = "plugin-host-core", allow = ["GPL-3.0-only", "GPL-3.0-or-later"] },
     # MPL permits larger proprietary works, but these files retain source and notice obligations.
-    # No modifications to these third-party crates are made by this spike.
+    # No modifications to these third-party crates are made for the plugins.
     { name = "option-ext", allow = ["MPL-2.0"] },
 ]

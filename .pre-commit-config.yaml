@@ -71,7 +71,7 @@ repos:
         entry: cargo fmt --all --
         types: [rust]
         language: system
-        files: ^(rust/|plugins/image-control-rs/crates/(dsp|plugin|xtask)/)
+        files: ^(rust/|plugins/(image-control-rs|ms-control-rs|shared-rs)/crates/)
         pass_filenames: false
         priority: 2
 

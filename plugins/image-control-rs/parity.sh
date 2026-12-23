@@ -8,11 +8,12 @@ source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Compare the packaged C++ and Rust ImageControl plugins without installation or audio hardware.
-Build both plugins and the ImageControlParity target first.
+Compare the packaged C++ and Rust versions of one plugin without installation or audio hardware.
+Build both versions and the ImageControlParity target first, which recognizes the plugins that it loads.
 
 OPTIONS:
     -h | --help                 Display instructions without checking tools or building.
+    -P | --plugin <name>        image-control or ms-control, defaults to image-control.
     -C | --cpp <path>           C++ build-tree VST3 bundle, required.
     -r | --rust <path>          Rust build-tree VST3 bundle, defaults to the last packaged build.
     -e | --executable <path>    Built ImageControlParity executable, required.
@@ -20,6 +21,7 @@ OPTIONS:
 
 # Parses the bundle and executable options before any comparison.
 parse_arguments() {
+    PLUGIN=image-control
     CPP_BUNDLE="${IMAGE_CONTROL_CPP_BUNDLE:-}"
     RUST_BUNDLE="${IMAGE_CONTROL_OWN_BUNDLE:-}"
     USE_DEFAULT_RUST_BUNDLE=true
@@ -30,6 +32,11 @@ parse_arguments() {
             -h | --help)
                 printf '%s\n' "$USAGE"
                 exit 0
+                ;;
+            -P | --plugin)
+                [ $# -ge 2 ] || print_error_and_exit "$1 requires a plugin. See --help."
+                PLUGIN="$2"
+                shift
                 ;;
             -C | --cpp | -r | --rust | -e | --executable)
                 [ $# -ge 2 ] || print_error_and_exit "$1 requires a path. See --help."
@@ -51,6 +58,8 @@ parse_arguments() {
         esac
         shift
     done
+    [ "$PLUGIN" != all ] || print_error_and_exit "Compare one plugin at a time. See --help."
+    rust_plugin_select "$PLUGIN"
 }
 
 # Exits with an error when a bundle or the parity executable is missing.
@@ -62,15 +71,28 @@ check_artifacts() {
     [ -f "$EXECUTABLE" ] || print_error_and_exit "Parity executable is missing: $EXECUTABLE"
 }
 
-# Resolves the bundles and runs the parity executable on the C++ and Rust plugins.
+# Runs the parity host on its own, which checks every case itself and fails when one of them does.
+compare_directly() {
+    local directory="$CARGO_TARGET_DIR/image-control-parity"
+    mkdir -p "$directory"
+    "$EXECUTABLE" --cpp "$CPP_BUNDLE" --rust "$RUST_BUNDLE" --report "$directory/$PRODUCT_KEY-parity.json"
+}
+
+# Resolves the bundles and runs the parity host on the C++ and Rust versions of the plugin.
+# The integration test of ImageControl RS runs it for that plugin, and also checks its report.
 compare_plugins() {
     parse_arguments "$@"
     image_control_resolve_target_directory
     cd "$SCRIPT_DIR"
+    rust_plugin_read_product "${RUST_PLUGIN_SELECTION[0]}"
     if [ "$USE_DEFAULT_RUST_BUNDLE" = true ]; then
-        RUST_BUNDLE="${CARGO_TARGET_DIR:-$REPO_ROOT/rust/target}/bundled/ImageControl RS.vst3"
+        RUST_BUNDLE="$PRODUCT_VST3"
     fi
     check_artifacts
+    if [ "$PRODUCT_KEY" != image-control ]; then
+        compare_directly
+        return
+    fi
     export IMAGE_CONTROL_CPP_BUNDLE="$CPP_BUNDLE"
     export IMAGE_CONTROL_OWN_BUNDLE="$RUST_BUNDLE"
     export IMAGE_CONTROL_PARITY_EXECUTABLE="$EXECUTABLE"

@@ -1,15 +1,14 @@
 #!/bin/bash
-# Formats the root-workspace Rust plugin, its scripts, and its evaluation prose.
+# Formats the root-workspace Rust plugins, their scripts, and their prose.
 set -eo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-PLUGIN_DIR=$(dirname "$SCRIPT_DIR")
-# shellcheck source=plugins/common.sh
-source "$PLUGIN_DIR/common.sh"
+# shellcheck source=plugins/image-control-rs/common.sh
+source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Format Rust ImageControl crates, local shell scripts, and evaluation prose.
+Format the crates of ImageControl RS, MS Control RS, and their shared code, the local shell scripts, and the prose.
 
 OPTIONS:
     -h | --help
@@ -34,12 +33,12 @@ parse_arguments() {
     done
 }
 
-# Formats or checks the plugin's Rust packages with cargo fmt.
+# Formats or checks the Rust plugin packages with cargo fmt.
 format_rust() {
     if [ "$CHECK" = true ]; then
-        cargo fmt --manifest-path "$REPO_ROOT/Cargo.toml" "${PACKAGES[@]}" --check
+        cargo fmt --manifest-path "$REPO_ROOT/Cargo.toml" "${RUST_PLUGIN_PACKAGES[@]}" --check
     else
-        cargo fmt --manifest-path "$REPO_ROOT/Cargo.toml" "${PACKAGES[@]}"
+        cargo fmt --manifest-path "$REPO_ROOT/Cargo.toml" "${RUST_PLUGIN_PACKAGES[@]}"
     fi
 }
 
@@ -54,13 +53,14 @@ format_shell_scripts() {
     fi
 }
 
-# Formats or checks the plugin's prose with slb when it is installed.
+# Formats or checks the prose of the Rust plugins with slb when it is installed.
 format_prose() {
+    local paths=(crates ./*.toml ./*.md docs ../ms-control-rs ../shared-rs)
     if command -v slb > /dev/null 2>&1; then
         if [ "$CHECK" = true ]; then
-            slb crates ./*.toml README.md ARCHITECTURE.md "$SCRIPT_DIR/docs/rust-evaluation.md"
+            slb "${paths[@]}"
         else
-            slb --fix crates ./*.toml README.md ARCHITECTURE.md "$SCRIPT_DIR/docs/rust-evaluation.md"
+            slb --fix "${paths[@]}"
         fi
     fi
 }
@@ -82,15 +82,14 @@ format_audio_unit_sources() {
     fi
 }
 
-# Formats or checks every file type of the Rust plugin.
-format_plugin() {
+# Formats or checks every file type of the Rust plugins.
+format_plugins() {
     parse_arguments "$@"
     cd "$SCRIPT_DIR"
-    local PACKAGES=(-p image-control-dsp -p image-control-plugin-rs -p image-control-xtask)
     format_rust
     format_shell_scripts
     format_audio_unit_sources
     format_prose
 }
 
-format_plugin "$@"
+format_plugins "$@"

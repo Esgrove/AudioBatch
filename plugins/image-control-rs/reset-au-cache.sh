@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clears stale Audio Unit registration caches during ImageControl RS AU development on macOS.
+# Clears stale Audio Unit registration caches during AU development of the Rust plugins on macOS.
 set -eo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -8,10 +8,10 @@ source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Clear the macOS, GarageBand, and Logic Audio Unit caches, remove ImageControl RS from REAPER's AU cache,
+Clear the macOS, GarageBand, and Logic Audio Unit caches, remove ImageControl RS and MS Control RS from REAPER's AU cache,
 and restart AudioComponentRegistrar.
 Hosts rescan every Audio Unit on their next launch. Quit hosts first.
-Run this only when a host or auval keeps a stale ImageControl RS registration. Builds and tests never run it.
+Run this only when a host or auval keeps a stale registration of either plugin. Builds and tests never run it.
 
 OPTIONS:
     -h | --help
@@ -49,17 +49,17 @@ remove_cache() {
     fi
 }
 
-# Removes only ImageControl RS lines from a REAPER AU cache, so REAPER rescans this plugin without forgetting others.
+# Removes only the lines of the Rust plugins from a REAPER AU cache, so REAPER rescans them without forgetting others.
 clean_reaper_cache() {
-    local cache="$1" temporary
+    local cache="$1" temporary names="ImageControl RS|MS Control RS"
     [ -f "$cache" ] || return 0
-    grep -q "ImageControl RS" "$cache" || return 0
+    grep -qE "$names" "$cache" || return 0
     if [ "$DRY_RUN" = true ]; then
-        echo "Would remove ImageControl RS entries from: $cache"
+        echo "Would remove the Rust plugin entries from: $cache"
         return
     fi
     temporary=$(mktemp "${cache}.XXXXXX")
-    grep -v "ImageControl RS" "$cache" > "$temporary" || true
+    grep -vE "$names" "$cache" > "$temporary" || true
     mv "$temporary" "$cache"
     echo "Cleaned: $cache"
 }

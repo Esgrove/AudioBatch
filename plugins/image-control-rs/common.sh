@@ -1,8 +1,46 @@
 #!/bin/bash
-# Shares Cargo artifact selection and direct packaged-format checks across Rust ImageControl entry points.
+# Shares the plugin list, Cargo artifact selection,
+# and direct packaged-format checks across the scripts of ImageControl RS and MS Control RS.
 
 # shellcheck source=plugins/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
+
+# The Rust plugins in build order, as plugin key, Cargo package, product name, and Audio Unit subtype,
+# separated by vertical bars.
+RUST_PLUGIN_PRODUCTS=(
+    "image-control|image-control-plugin-rs|ImageControl RS|Egir"
+    "ms-control|ms-control-plugin-rs|MS Control RS|Emsr"
+)
+
+# The Cargo package arguments of every Rust plugin crate, with the code that the plugins share and the bundler.
+RUST_PLUGIN_PACKAGES=(
+    -p image-control-dsp -p image-control-plugin-rs -p image-control-xtask
+    -p ms-control-dsp -p ms-control-plugin-rs
+    -p plugin-shared-dsp -p plugin-shared-framework -p plugin-shared-ui
+)
+export RUST_PLUGIN_PACKAGES
+
+# Sets RUST_PLUGIN_SELECTION to the RUST_PLUGIN_PRODUCTS entries that a --plugin value selects.
+# shellcheck disable=SC2034
+rust_plugin_select() {
+    case "$1" in
+        all) RUST_PLUGIN_SELECTION=("${RUST_PLUGIN_PRODUCTS[@]}") ;;
+        image-control | imagecontrol) RUST_PLUGIN_SELECTION=("${RUST_PLUGIN_PRODUCTS[0]}") ;;
+        ms-control | mscontrol) RUST_PLUGIN_SELECTION=("${RUST_PLUGIN_PRODUCTS[1]}") ;;
+        *) print_error_and_exit "Unknown plugin '$1' in --plugin. Expected all, image-control, or ms-control." ;;
+    esac
+}
+
+# Splits one RUST_PLUGIN_PRODUCTS entry into PRODUCT_KEY, PRODUCT_PACKAGE, PRODUCT_NAME, and PRODUCT_AU_SUBTYPE,
+# and sets PRODUCT_VST3, PRODUCT_CLAP, and PRODUCT_AU to its packaged formats for the caller.
+# Resolve the target directory first.
+# shellcheck disable=SC2034
+rust_plugin_read_product() {
+    IFS='|' read -r PRODUCT_KEY PRODUCT_PACKAGE PRODUCT_NAME PRODUCT_AU_SUBTYPE <<< "$1"
+    PRODUCT_VST3="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.vst3"
+    PRODUCT_CLAP="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.clap"
+    PRODUCT_AU="$CARGO_TARGET_DIR/bundled/$PRODUCT_NAME.component"
+}
 
 # Resolves Cargo's target directory before changing the caller's working directory.
 # Exporting an absolute path keeps nested Cargo commands and installer subprocesses on the same artifact root.
@@ -24,13 +62,14 @@ image_control_resolve_target_directory() {
     export CARGO_TARGET_DIR="$directory"
 }
 
-# Writes the third-party notices of the Rust ImageControl plugin to the given file.
-# The second argument is the Audio Unit component's CMake build directory on macOS,
+# Writes the third-party notices of one Rust plugin to the given file.
+# The arguments are the output file, the plugin key, and the product name.
+# The optional fourth one is the Audio Unit component's CMake build directory on macOS,
 # whose fetched AudioUnitSDK source supplies its license file.
-write_image_control_rs_third_party_notices() {
-    local output="$1" au_build="${2:-}"
-    start_third_party_notices "$output" "ImageControl RS"
-    append_rust_crate_notices "$output" "$REPO/image-control-rs/crates/plugin/Cargo.toml"
+write_rust_plugin_third_party_notices() {
+    local output="$1" key="$2" name="$3" au_build="${4:-}"
+    start_third_party_notices "$output" "$name"
+    append_rust_crate_notices "$output" "$REPO/$key-rs/crates/plugin/Cargo.toml"
     if [ -n "$au_build" ]; then
         local license
         license=$(find "$au_build/_deps/image_control_audio_unit_sdk-src" -maxdepth 1 -name 'LICENSE*' | head -n 1)
@@ -52,7 +91,7 @@ image_control_check_bundles() {
         windows)
             [ -f "$clap" ] && [ ! -L "$clap" ] || print_error_and_exit "Built CLAP file is missing: $clap. Run build.sh first."
             ;;
-        *) print_error_and_exit "Rust ImageControl supports macOS and Windows." ;;
+        *) print_error_and_exit "The Rust plugins support macOS and Windows." ;;
     esac
 }
 
@@ -60,7 +99,7 @@ image_control_check_bundles() {
 CLAP_VALIDATOR_REPOSITORY="https://github.com/free-audio/clap-validator"
 CLAP_VALIDATOR_COMMIT="152b9823e992d782c5c1fd33bca0295478b919aa"
 
-# Runs the native CLAP contract tier against the explicit package, never an installed-plugin search.
+# Runs the native CLAP contract tier of ImageControl RS against the explicit package, never an installed-plugin search.
 image_control_validate_clap() {
     local bundle="$1"
     shift
@@ -95,7 +134,7 @@ image_control_run_clap_validator() {
     "$validator" validate --only-failed "$clap"
 }
 
-# Loads the exact Audio Unit bundle with a direct native host, without registration or auval.
+# Loads the exact Audio Unit bundle of ImageControl RS with a direct native host, without registration or auval.
 # An explicit prebuilt host can be supplied for CI. Otherwise only the dedicated CMake host target is built.
 image_control_validate_audio_unit() {
     local bundle="$1" profile="${2:-debug}" host="${IMAGE_CONTROL_AU_HOST:-}" directory architecture
