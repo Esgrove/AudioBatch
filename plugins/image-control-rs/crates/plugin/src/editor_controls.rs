@@ -19,8 +19,9 @@ use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, Correla
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use plugin_shared_ui::theme::ColorRole;
+use plugin_shared_ui::theme_preference::EditorTheme;
 
-use super::{Message, layout, theme};
+use super::{EditorState, Message, layout, theme};
 use crate::params::{
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, band_parameter_id,
     parameter_spec,
@@ -137,15 +138,8 @@ pub(super) fn parameter_hint(id: u32) -> Option<&'static str> {
 }
 
 /// Matches the C++ callout's preference order. Unsupported renderer settings retain disabled native controls.
-pub(super) fn settings(
-    display: DisplayPreferences,
-    correlation_shown: bool,
-    history_shown: bool,
-    full_band_open: bool,
-    hidden: bool,
-    stopped: bool,
-    maximized: bool,
-) -> Element<'static, Message> {
+pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
+    let display = state.shared.display_preferences();
     let preferences = Column::new()
         .push(appearance_settings(display))
         .push(Space::new().height(12.0))
@@ -154,7 +148,7 @@ pub(super) fn settings(
         .push(settings_heading("Correlation"))
         .push(settings_check(
             "Show band correlation",
-            correlation_shown,
+            state.correlation_shown,
             Some(Message::Correlation),
         ))
         .push(settings_check(
@@ -164,14 +158,14 @@ pub(super) fn settings(
         ))
         .push(settings_check(
             "Show correlation and width history",
-            history_shown,
+            state.history_shown,
             Some(Message::History),
         ))
         .push(history_span_choice(display.history_seconds))
         .push(history_traces_choice(display.history_traces))
         .push(settings_check(
             "Show full band controls",
-            full_band_open,
+            state.full_band_open,
             Some(Message::FullBandPanel),
         ))
         .push(Space::new().height(12.0))
@@ -191,17 +185,17 @@ pub(super) fn settings(
         ))
         .push(settings_check(
             "Maximize spectrogram",
-            maximized,
+            state.maximize_spectrogram,
             Some(Message::MaximizeSpectrogram),
         ))
         .push(settings_check(
             "Hide spectrogram",
-            hidden,
+            state.spectrogram_hidden,
             Some(Message::HideSpectrogram),
         ))
         .push(settings_check(
             "Stop spectrogram analysis",
-            stopped,
+            state.analysis_stopped,
             Some(Message::StopAnalysis),
         ))
         .push(settings_check(
@@ -209,6 +203,8 @@ pub(super) fn settings(
             display.show_fps,
             Some(Message::ShowFps),
         ))
+        .push(Space::new().height(12.0))
+        .push(interface_settings(state))
         .push(Space::new().height(8.0))
         .push(control(
             "Reset display appearance",
@@ -328,6 +324,19 @@ fn appearance_settings(display: DisplayPreferences) -> Element<'static, Message>
             0.01,
             Message::Contrast,
             format!("{:.0}%", display.contrast * 100.0),
+        ))
+        .into()
+}
+
+/// Groups the settings of the editor itself, which every plugin offers.
+fn interface_settings(state: &EditorState) -> Element<'static, Message> {
+    Column::new()
+        .push(settings_heading("Interface"))
+        .push(radio_choice(
+            "Theme",
+            &EditorTheme::ALL.map(|theme| (theme.label(), theme)),
+            state.theme.current(),
+            Message::Theme,
         ))
         .into()
 }

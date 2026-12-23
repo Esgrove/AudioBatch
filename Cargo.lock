@@ -6962,6 +6962,7 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "baseview",
+ "dirs 7.0.0",
  "fragile",
  "iced_baseview",
  "iced_program",

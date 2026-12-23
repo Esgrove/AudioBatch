@@ -1593,3 +1593,28 @@ fn parameter_sliders_carry_the_cpp_tooltips() {
     );
     assert_eq!(parameter_hint(crate::params::BYPASS_PARAMETER), None);
 }
+
+/// Every editor that shares the preference shows a theme that one of them selects, without a host edit.
+#[test]
+fn a_selected_theme_reaches_every_editor_without_a_host_edit() {
+    let (mut state, binding) = editor();
+    let (mut other, _) = editor();
+    other.theme = Arc::clone(&state.theme);
+    // The first update stores the layout of the test editor.
+    let _ = state.update(Message::Ignore);
+    let dirty = binding.dirty_notifications.get();
+    for theme in [EditorTheme::Light, EditorTheme::Dark] {
+        let _ = state.update(Message::Theme(theme));
+        assert_eq!(state.theme.current(), theme);
+        assert_eq!(other.theme.current().iced_theme(), theme.iced_theme());
+        assert_eq!(
+            theme::palette(&theme.iced_theme()),
+            &match theme {
+                EditorTheme::Dark => theme::DARK,
+                EditorTheme::Light => theme::LIGHT,
+            }
+        );
+    }
+    assert!(binding.events.borrow().is_empty());
+    assert_eq!(binding.dirty_notifications.get(), dirty);
+}

@@ -424,15 +424,7 @@ impl EditorState {
                 mouse_area(if self.shortcuts_shown {
                     super::controls::shortcuts()
                 } else {
-                    settings(
-                        self.shared.display_preferences(),
-                        self.correlation_shown,
-                        self.history_shown,
-                        self.full_band_open,
-                        self.spectrogram_hidden,
-                        self.analysis_stopped,
-                        self.maximize_spectrogram,
-                    )
+                    settings(self)
                 })
                 .on_press(Message::Ignore),
                 callout,

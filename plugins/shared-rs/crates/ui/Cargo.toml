@@ -16,12 +16,14 @@ render-benchmark = []
 [dependencies]
 arc-swap = "1.9.5"
 baseview.workspace = true
+dirs.workspace = true
 fragile = "3.0.0"
 iced_baseview.workspace = true
 iced_program.workspace = true
 iced_widget.workspace = true
 plugin-shared-framework = { workspace = true, features = ["editor"] }
 raw-window-handle.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit.workspace = true
@@ -33,7 +35,6 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 
 [dev-dependencies]
 plugin-host-core = { workspace = true, features = ["editor"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

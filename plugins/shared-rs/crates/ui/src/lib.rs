@@ -20,6 +20,7 @@ pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;
 pub mod theme;
+pub mod theme_preference;
 
 pub use bridge::{Editor, EditorError, EditorProgram, ProgramContext};
 pub use keys::{SharedShortcutState, ShortcutState};

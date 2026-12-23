@@ -42,6 +42,7 @@ use crate::spectrogram;
 use full_band_panel::peak_feed;
 use plugin_shared_ui::meters::PeakFeed;
 use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
+use plugin_shared_ui::theme_preference::{EditorTheme, ThemePreference};
 use plugin_shared_ui::{ProgramContext, ShortcutState, theme};
 use rules::ImagerRules;
 
@@ -70,6 +71,8 @@ pub struct EditorState {
     window_size: Option<iced::shell::SharedWindowSize>,
     /// Wakes the native poll subscription, absent in tests without a native window.
     notifier: Option<iced::PollSubNotifier>,
+    /// Dark or light theme that every editor of the plugins shares.
+    theme: Arc<ThemePreference>,
     /// Whether the narrow-layout comparison and preset toolbar is shown.
     toolbar_shown: bool,
     /// Whether the band correlation meters are shown.
@@ -139,6 +142,8 @@ struct EditorResources {
     window_size: Option<iced::shell::SharedWindowSize>,
     /// Wakes the native poll subscription.
     notifier: Option<iced::PollSubNotifier>,
+    /// Dark or light theme that every editor of the plugins shares.
+    theme: Arc<ThemePreference>,
     /// Render timing recorder of the render benchmark.
     telemetry: Option<editor_render_telemetry::Recorder>,
 }
@@ -157,6 +162,7 @@ pub enum Message {
     PanEdge(f32),
     SmoothCorrelation,
     ShowFps,
+    Theme(EditorTheme),
     HideSpectrogram,
     MaximizeSpectrogram,
     StopAnalysis,
@@ -201,6 +207,7 @@ impl EditorState {
                 spectrogram: Err(std::io::Error::other("headless host interaction test")),
                 window_size: None,
                 notifier: None,
+                theme: Arc::new(ThemePreference::in_memory()),
                 telemetry: None,
             },
         )
@@ -224,6 +231,7 @@ impl EditorState {
             spectrogram: resources.spectrogram,
             window_size: resources.window_size,
             notifier: resources.notifier,
+            theme: resources.theme,
             toolbar_shown: preferences.toolbar_shown,
             correlation_shown: preferences.correlation_shown,
             history_shown: preferences.history_shown,
@@ -309,6 +317,8 @@ impl EditorState {
                     *value = linked;
                 }
             }
+            // A failed write still applies the theme to this process, so there is nothing to report.
+            Message::Theme(theme) => drop(self.theme.select(theme)),
             Message::Refresh => self.refresh(),
             Message::Ignore => {}
         }
@@ -579,6 +589,8 @@ impl iced_program::Program for EditorProgram {
             ..
         } = &self.0;
         notifier.notify();
+        let theme = ThemePreference::shared();
+        theme.refresh();
         let preferences = parameters.layout.preferences();
         shared.set_correlation_enabled(preferences.metering_shown());
         // The full-band rail and panel meter the final-output peaks whenever the editor shows.
@@ -602,6 +614,7 @@ impl iced_program::Program for EditorProgram {
                     spectrogram,
                     window_size: Some(window_size.clone()),
                     notifier: Some(notifier.clone()),
+                    theme,
                     telemetry: editor_render_telemetry,
                 },
             ),
@@ -622,14 +635,15 @@ impl iced_program::Program for EditorProgram {
             refresh::subscription(
                 Arc::clone(&state.parameters),
                 Arc::clone(&state.shared),
+                Arc::clone(&state.theme),
                 state.sound.has_pending_work(),
                 state.notifier.clone(),
             ),
             EditorState::subscription(),
         ])
     }
-    fn theme(&self, _: &EditorState, _: iced::window::Id) -> Option<Theme> {
-        Some(Theme::Dark)
+    fn theme(&self, state: &EditorState, _: iced::window::Id) -> Option<Theme> {
+        Some(state.theme.current().iced_theme())
     }
     fn title(&self, _: &EditorState, _: iced::window::Id) -> String {
         "ImageControl".into()
