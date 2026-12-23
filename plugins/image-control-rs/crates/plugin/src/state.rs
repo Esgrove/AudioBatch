@@ -118,7 +118,7 @@ mod tests {
     type Instance = plugin_shared_framework::Instance<ImageControl>;
 
     /// Version that the documents of these tests are written with.
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     /// Detached recall preserves every accepted normalized bit without snapping or plain-unit conversion.
     #[test]
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(
             SOUND_SCHEMA.version(),
             STATE_VERSION,
-            "current parameter and project-state format with the full-band controls"
+            "current parameter and project-state format with Phase and Slope"
         );
         let instance = Instance::new();
         let document = serde_json::json!({
@@ -315,8 +315,9 @@ mod tests {
 
     /// Version-1 documents predate the full-band controls, so they load with them neutral,
     /// including the 25-value sounds of their comparison slots and preset baselines.
+    /// Phase and Slope load as linear phase and 24 dB per octave.
     #[test]
-    fn version_one_documents_load_with_neutral_full_band_controls() {
+    fn version_one_documents_load_with_neutral_later_controls() {
         let legacy_sound: Vec<f64> = (0..25).map(|index| f64::from(index) / 32.0).collect();
         let document = serde_json::json!({
             "version": 1,
@@ -330,11 +331,12 @@ mod tests {
         let instance = restored(&document).expect("version-1 state");
         let snapshot = instance.parameters.snapshot();
         assert_eq!(snapshot.full_band, FullBandSnapshot::default());
+        assert_eq!([snapshot.phase, snapshot.slope], [0.0; 2]);
         assert_eq!(snapshot.gain.to_bits(), 0.25_f64.to_bits());
         let comparison = instance
             .parameters
             .with_editing(|editing, snapshot| editing.comparison(snapshot));
-        let neutral = [5.0 / 6.0, 5.0 / 6.0, 0.5];
+        let neutral = [5.0 / 6.0, 5.0 / 6.0, 0.5, 0.0, 0.0];
         let [inactive, active] = &comparison.slots;
         assert_eq!(inactive.values[25..], neutral);
         assert_eq!(active.values[25..], neutral);
@@ -347,7 +349,10 @@ mod tests {
             serde_json::json!({"version": 1, "parameters": {},
                 "comparison": {"slots": [{"values": vec![0.5; 28]}, {"values": legacy_sound}], "active": 0,
                                "origins": [null, null]}}),
-            serde_json::json!({"version": 3, "parameters": {}}),
+            serde_json::json!({"version": 1, "parameters": {"phase": 1.0}}),
+            serde_json::json!({"version": 2, "parameters": {"phase": 1.0}}),
+            serde_json::json!({"version": 2, "parameters": {"slope": 1.0}}),
+            serde_json::json!({"version": 4, "parameters": {}}),
             serde_json::json!({"version": 0, "parameters": {}}),
             serde_json::json!({"version": 2, "parameters": {},
                 "comparison": {"slots": [{"values": vec![0.5; 26]}, {"values": vec![0.5; 28]}], "active": 0,
@@ -357,39 +362,77 @@ mod tests {
         }
     }
 
-    /// Version-2 documents round-trip non-neutral full-band controls through the parameters and A/B slots.
+    /// Current documents round-trip the full-band controls, Phase, and Slope through the parameters and A/B slots.
     #[test]
-    fn version_two_full_band_controls_round_trip() {
+    fn later_controls_round_trip_in_the_current_version() {
         let document = serde_json::json!({
             "version": STATE_VERSION,
-            "parameters": {"full_band": {"mid": 0.25, "side": 0.75, "width": 0.875}}
+            "parameters": {"full_band": {"mid": 0.25, "side": 0.75, "width": 0.875}, "phase": 1.0, "slope": 1.0}
         });
-        let instance = restored(&document).expect("version-2 state");
+        let instance = restored(&document).expect("current state");
         let saved = save_bytes(&instance).expect("save");
         let value: serde_json::Value = serde_json::from_slice(&saved).expect("JSON");
-        assert_eq!(value["version"], 2);
-        assert_eq!(value["parameters"]["full_band"], document["parameters"]["full_band"]);
+        assert_eq!(value["version"], 3);
+        for field in ["full_band", "phase", "slope"] {
+            assert_eq!(value["parameters"][field], document["parameters"][field]);
+        }
         assert_eq!(
             value["comparison"]["slots"][0]["values"].as_array().map(Vec::len),
-            Some(28)
+            Some(30)
         );
         let reloaded = restored(&value).expect("saved state");
+        let snapshot = reloaded.parameters.snapshot();
         assert_eq!(
-            reloaded.parameters.snapshot().full_band,
+            snapshot.full_band,
             FullBandSnapshot {
                 mid: 0.25,
                 side: 0.75,
                 width: 0.875
             }
         );
+        assert_eq!([snapshot.phase, snapshot.slope], [1.0; 2]);
     }
 
-    /// The committed version-2 document fixes every persisted field and the exact bytes of a save.
+    /// Both choices reach the processor with the next publication, each with its own entry.
     #[test]
-    fn the_literal_version_two_document_saves_byte_for_byte() {
-        let document = include_bytes!("../tests/documents/state-v2.json");
+    fn restored_choices_reach_the_processor() {
+        use image_control_dsp::{CrossoverSlope, PhaseMode, PhaseSelection};
+        for (phase, slope, expected) in [
+            (0.0, 0.0, PhaseSelection::default()),
+            (
+                1.0,
+                0.0,
+                PhaseSelection {
+                    mode: PhaseMode::Minimum,
+                    slope: CrossoverSlope::Decibels24,
+                },
+            ),
+            (
+                0.0,
+                1.0,
+                PhaseSelection {
+                    mode: PhaseMode::Linear,
+                    slope: CrossoverSlope::Decibels48,
+                },
+            ),
+        ] {
+            let document = serde_json::json!({
+                "version": STATE_VERSION,
+                "parameters": {"phase": phase, "slope": slope}
+            });
+            let instance = restored(&document).expect("current state");
+            instance.parameters.publish(&instance.shared);
+            assert_eq!(instance.shared.phase(), expected);
+            assert_eq!(instance.parameters.phase_mode(), expected.mode);
+        }
+    }
+
+    /// The committed version-3 document fixes every persisted field and the exact bytes of a save.
+    #[test]
+    fn the_literal_version_three_document_saves_byte_for_byte() {
+        let document = include_bytes!("../tests/documents/state-v3.json");
         let instance = Instance::new();
-        restore_bytes(&instance, document).expect("version-2 state");
+        restore_bytes(&instance, document).expect("version-3 state");
         // The committed file is indented, and none of its strings contain whitespace.
         let compact: Vec<u8> = document
             .iter()
@@ -400,20 +443,16 @@ mod tests {
         assert_eq!(String::from_utf8(saved), String::from_utf8(compact));
     }
 
-    /// The committed version-1 document loads with every value it holds and defaults for the later fields.
-    #[test]
-    fn the_literal_version_one_document_gains_only_later_defaults() {
+    /// Restores a committed older document and compares its save with the document itself,
+    /// brought to the current version with Linear, 24 dB per octave, and the values that its sounds lack.
+    fn assert_only_later_defaults(document: &[u8], mut expected: serde_json::Value, added_values: &[f64]) {
         let instance = Instance::new();
-        restore_bytes(&instance, include_bytes!("../tests/documents/state-v1.json")).expect("version-1 state");
+        restore_bytes(&instance, document).expect("older state");
         let saved = save_bytes(&instance).expect("save");
         let saved: serde_json::Value = serde_json::from_slice(&saved).expect("saved JSON");
-        let mut expected: serde_json::Value =
-            serde_json::from_slice(include_bytes!("../tests/documents/state-v1.json")).expect("document JSON");
-        let neutral = 5.0 / 6.0;
-        expected["version"] = serde_json::json!(2);
-        expected["parameters"]["full_band"] = serde_json::json!({"mid": neutral, "side": neutral, "width": 0.5});
-        expected["display"]["history_seconds"] = serde_json::json!(10.0);
-        expected["display"]["history_traces"] = serde_json::json!("Both");
+        expected["version"] = serde_json::json!(STATE_VERSION);
+        expected["parameters"]["phase"] = serde_json::json!(0.0);
+        expected["parameters"]["slope"] = serde_json::json!(0.0);
         for pointer in [
             "/comparison/slots/0/values",
             "/comparison/slots/1/values",
@@ -423,9 +462,29 @@ mod tests {
             let values = expected.pointer_mut(pointer).and_then(serde_json::Value::as_array_mut);
             values
                 .expect("sound values")
-                .extend([neutral, neutral, 0.5].map(serde_json::Value::from));
+                .extend(added_values.iter().copied().map(serde_json::Value::from));
         }
         assert_eq!(saved, expected);
+    }
+
+    /// The committed version-1 document loads with every value it holds and defaults for the later fields.
+    #[test]
+    fn the_literal_version_one_document_gains_only_later_defaults() {
+        let document = include_bytes!("../tests/documents/state-v1.json");
+        let mut expected: serde_json::Value = serde_json::from_slice(document).expect("document JSON");
+        let neutral = 5.0 / 6.0;
+        expected["parameters"]["full_band"] = serde_json::json!({"mid": neutral, "side": neutral, "width": 0.5});
+        expected["display"]["history_seconds"] = serde_json::json!(10.0);
+        expected["display"]["history_traces"] = serde_json::json!("Both");
+        assert_only_later_defaults(document, expected, &[neutral, neutral, 0.5, 0.0, 0.0]);
+    }
+
+    /// The committed version-2 document loads with every value it holds, linear phase, and 24 dB per octave.
+    #[test]
+    fn the_literal_version_two_document_gains_only_the_choices() {
+        let document = include_bytes!("../tests/documents/state-v2.json");
+        let expected = serde_json::from_slice(document).expect("document JSON");
+        assert_only_later_defaults(document, expected, &[0.0, 0.0]);
     }
 
     /// Normalized sound values, including both endpoints.
@@ -440,12 +499,13 @@ mod tests {
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config::with_cases(64))]
 
-        /// Any valid full-band and band sound survives save and restore bit for bit.
+        /// Any valid full-band, band, Phase, and Slope sound survives save and restore bit for bit.
         #[test]
         #[cfg_attr(miri, ignore = "property sweeps run natively")]
         fn arbitrary_sounds_round_trip_exactly(
             full_band in proptest::array::uniform3(normalized()),
             band in proptest::array::uniform6(normalized()),
+            choices in proptest::array::uniform2(normalized()),
             gain in normalized(),
         ) {
             let [mid, side, width] = full_band;
@@ -455,7 +515,9 @@ mod tests {
                     "gain": gain,
                     "bands": [{"mid": band[0], "side": band[1], "width": band[2],
                                "recover": band[3], "pan": band[4], "solo": band[5]}, {}, {}, {}],
-                    "full_band": {"mid": mid, "side": side, "width": width}
+                    "full_band": {"mid": mid, "side": side, "width": width},
+                    "phase": choices[0],
+                    "slope": choices[1]
                 }
             });
             let instance = restored(&document).expect("valid state");
@@ -466,6 +528,7 @@ mod tests {
                 [snapshot.full_band.mid, snapshot.full_band.side, snapshot.full_band.width].map(f64::to_bits),
                 full_band.map(f64::to_bits)
             );
+            proptest::prop_assert_eq!([snapshot.phase, snapshot.slope].map(f64::to_bits), choices.map(f64::to_bits));
             proptest::prop_assert_eq!(snapshot.gain.to_bits(), gain.to_bits());
             proptest::prop_assert_eq!(
                 save_bytes(&reloaded).expect("stable"),
@@ -479,7 +542,7 @@ mod tests {
         fn malformed_full_band_documents_are_rejected(
             field in proptest::sample::select(vec!["mid", "side", "width"]),
             value in proptest::prop_oneof![-1.0e6..-1.0e-9_f64, 1.000_000_001..1.0e6_f64],
-            length in (0_usize..40).prop_filter("not a sound length", |length| *length != 25 && *length != 28),
+            length in (0_usize..40).prop_filter("not a sound length", |length| ![25, 28, 30].contains(length)),
         ) {
             let out_of_range = serde_json::json!({
                 "version": STATE_VERSION,
@@ -489,7 +552,7 @@ mod tests {
             let wrong_length = serde_json::json!({
                 "version": STATE_VERSION,
                 "parameters": {},
-                "comparison": {"slots": [{"values": vec![0.5; length]}, {"values": vec![0.5; 28]}],
+                "comparison": {"slots": [{"values": vec![0.5; length]}, {"values": vec![0.5; 30]}],
                                "active": 0, "origins": [null, null]}
             });
             proptest::prop_assert!(restored(&wrong_length).is_none());

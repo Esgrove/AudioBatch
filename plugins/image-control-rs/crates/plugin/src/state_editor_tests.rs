@@ -7,7 +7,7 @@ use super::{restore_bytes, save_bytes};
 use crate::plugin::{EDITOR_SIZES, ImageControl};
 
 /// Version that the documents of these tests are written with.
-const STATE_VERSION: u32 = 2;
+const STATE_VERSION: u32 = 3;
 
 /// Instance of this plugin.
 type Instance = FrameworkInstance<ImageControl>;

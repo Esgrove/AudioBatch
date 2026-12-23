@@ -11,6 +11,7 @@ use clack_extensions::configurable_audio_ports::{
     AudioPortRequest, AudioPortRequestDetails, PluginConfigurableAudioPorts,
 };
 use clack_extensions::gui::PluginGui;
+use clack_extensions::latency::PluginLatency;
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags, PluginParams};
 use clack_extensions::render::RenderMode;
 use clack_extensions::state::PluginState;
@@ -151,10 +152,10 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         ensure!(!has_gui, "headless CLAP must not advertise a native editor");
     }
     let params = handle.get_extension::<PluginParams>().context("CLAP params")?;
-    ensure!(params.count(&handle) == 34, "exact append-only 34-parameter contract");
+    ensure!(params.count(&handle) == 36, "exact append-only 36-parameter contract");
     let mut scratch = ParamInfoBuffer::new();
     let mut text = [0; 128];
-    for id in 0..34 {
+    for id in 0..36 {
         let info = params
             .get_info(&handle, id, &mut scratch)
             .context("parameter metadata")?;
@@ -176,8 +177,8 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
             "wrong plain default for {id}"
         );
         ensure!(
-            info.flags.contains(ParamInfoFlags::IS_AUTOMATABLE),
-            "parameter {id} not automatable"
+            info.flags.contains(ParamInfoFlags::IS_AUTOMATABLE) != [34, 35].contains(&id),
+            "only the Phase and Slope choices stay out of automation, not {id}"
         );
         ensure!(
             !info
@@ -223,11 +224,11 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         );
     }
     ensure!(
-        params.get_info(&handle, 34, &mut scratch).is_none(),
+        params.get_info(&handle, 36, &mut scratch).is_none(),
         "out-of-range metadata accepted"
     );
     ensure!(
-        params.get_value(&handle, ClapId::new(34)).is_none(),
+        params.get_value(&handle, ClapId::new(36)).is_none(),
         "out-of-range id accepted"
     );
     verify_plain_automation(&mut instance)?;
@@ -275,7 +276,13 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
     }
     host::flush(
         instance,
-        &[(0, f64::NAN), (6, f64::INFINITY), (33, f64::NAN), (34, 1.0)],
+        &[
+            (0, f64::NAN),
+            (6, f64::INFINITY),
+            (33, f64::NAN),
+            (34, f64::NAN),
+            (36, 1.0),
+        ],
     )?;
     let handle = instance.plugin_handle();
     ensure!(
@@ -289,6 +296,10 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
     ensure!(
         params.get_value(&handle, ClapId::new(33)) == Some(0.4),
         "non-finite automation changed the full-band width"
+    );
+    ensure!(
+        params.get_value(&handle, ClapId::new(34)) == Some(0.0),
+        "non-finite value changed the phase"
     );
     Ok(())
 }
@@ -360,6 +371,77 @@ fn packaged_neutral_latency_tail_reset_and_layouts() -> Result<()> {
     Ok(())
 }
 
+/// Processes one block with parameter events on a fresh audio thread and returns the stopped processor.
+fn process_events(stopped: host::Stopped, events: Vec<(u32, f64)>) -> Result<host::Stopped> {
+    thread::spawn(move || {
+        let mut processor = stopped
+            .start_processing()
+            .map_err(PluginInstanceError::from)
+            .expect("start CLAP processing");
+        let events: Vec<_> = events.into_iter().map(|(id, value)| host::event(id, value)).collect();
+        let result = host::Buffers::new(2).process(&mut processor, &events);
+        let stopped = processor.stop_processing();
+        result.map(|_| stopped).map_err(anyhow::Error::from)
+    })
+    .join()
+    .map_err(|_| anyhow::anyhow!("CLAP callback thread panicked"))?
+}
+
+/// Reads the latency through the native extension on the main thread.
+fn latency(instance: &mut host::Instance) -> Result<u32> {
+    let handle = instance.plugin_handle();
+    let latency = handle.get_extension::<PluginLatency>().context("CLAP latency")?;
+    Ok(latency.get(&handle))
+}
+
+/// A Phase change on the audio thread and a restored older state each request a restart, without an open editor.
+/// The latency that the host reads changes with the next activation only.
+#[test]
+#[cfg_attr(miri, ignore = "dynamically loads and processes an actual packaged CLAP")]
+fn packaged_phase_changes_request_a_restart_for_their_latency() -> Result<()> {
+    let Some(bundle) = host::selected_bundle()? else {
+        return Ok(());
+    };
+    let _deadline = host::Deadline::start()?;
+    let mut instance = host::load(&bundle)?;
+    host::configure(&mut instance, 2)?;
+    let linear = u32::try_from(host::LATENCY)?;
+    let stopped = host::activate(&mut instance)?;
+    let stopped = process_events(stopped, Vec::new())?;
+    host::service_callbacks(&mut instance);
+    ensure!(
+        !host::take_restart_request(&instance),
+        "restart without a latency change"
+    );
+    ensure!(latency(&mut instance)? == linear, "linear-phase latency");
+
+    let stopped = process_events(stopped, vec![(34, 1.0)])?;
+    host::service_callbacks(&mut instance);
+    ensure!(
+        host::take_restart_request(&instance),
+        "a phase event must request a restart"
+    );
+    ensure!(
+        latency(&mut instance)? == linear,
+        "an active plugin keeps its announced latency"
+    );
+    instance.deactivate(stopped);
+    let stopped = host::activate_with_latency(&mut instance, 0)?;
+
+    let handle = instance.plugin_handle();
+    let state = handle.get_extension::<PluginState>().context("CLAP state")?;
+    state.load(&handle, &mut br#"{"version":2,"parameters":{}}"#.as_slice())?;
+    host::service_callbacks(&mut instance);
+    ensure!(
+        host::take_restart_request(&instance),
+        "a restored linear phase must request a restart"
+    );
+    instance.deactivate(stopped);
+    let stopped = host::activate(&mut instance)?;
+    instance.deactivate(stopped);
+    Ok(())
+}
+
 /// Finite exactly represented stereo/mono samples, followed by a complete latency-plus-tail zero drain.
 fn signal(frame: usize, channel: usize) -> f32 {
     if frame >= 769 {
@@ -416,7 +498,8 @@ fn packaged_state_partial_streams_and_transactional_rejection() -> Result<()> {
         vec![b' '; 16_385],
         b"{".to_vec(),
         br#"{"version":99,"parameters":{"gain":0.75}}"#.to_vec(),
-        br#"{"version":3,"parameters":{"gain":0.75}}"#.to_vec(),
+        br#"{"version":4,"parameters":{"gain":0.75}}"#.to_vec(),
+        br#"{"version":2,"parameters":{"phase":1.0}}"#.to_vec(),
         br#"{"version":1,"parameters":{"full_band":{"side":0.5}}}"#.to_vec(),
         br#"{"version":2,"parameters":{"full_band":{"mid":1.5}}}"#.to_vec(),
         br#"{"version":1,"parameters":{"gain":1.1}}"#.to_vec(),

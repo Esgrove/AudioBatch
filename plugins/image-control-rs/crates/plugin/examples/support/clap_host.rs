@@ -310,13 +310,24 @@ pub fn set_render(instance: &mut Instance, mode: RenderMode) -> Result<()> {
     Ok(())
 }
 
-/// Prepares every plugin buffer before transferring a stopped processor to its callback thread.
+/// Prepares every plugin buffer of a linear-phase instance
+/// before transferring a stopped processor to its callback thread.
 ///
 /// # Errors
 ///
 /// Returns an error when activation fails, when the latency extension is missing,
 /// or when the reported latency differs from the expected contract.
 pub fn activate(instance: &mut Instance) -> Result<Stopped> {
+    activate_with_latency(instance, LATENCY)
+}
+
+/// Prepares an instance whose current parameters select the given latency in samples.
+///
+/// # Errors
+///
+/// Returns an error when activation fails, when the latency extension is missing,
+/// or when the reported latency differs from the expected one.
+pub fn activate_with_latency(instance: &mut Instance, expected: usize) -> Result<Stopped> {
     let processor = instance.activate(
         |_, ()| (),
         PluginAudioConfiguration {
@@ -328,8 +339,8 @@ pub fn activate(instance: &mut Instance) -> Result<Stopped> {
     let handle = instance.plugin_handle();
     let latency = handle.get_extension::<PluginLatency>().context("CLAP latency")?;
     ensure!(
-        latency.get(&handle) as usize == LATENCY,
-        "independent 4352-sample latency contract"
+        latency.get(&handle) as usize == expected,
+        "independent {expected}-sample latency contract"
     );
     Ok(processor)
 }
@@ -368,6 +379,12 @@ pub fn service_callbacks(instance: &mut Instance) {
     if instance.access_shared_handler(|shared| shared.callback.swap(false, Ordering::AcqRel)) {
         instance.call_on_main_thread_callback();
     }
+}
+
+/// Takes the deferred restart request that a plugin makes for a new latency.
+#[cfg(test)]
+pub fn take_restart_request(instance: &Instance) -> bool {
+    instance.access_shared_handler(|shared| shared.restart.swap(false, Ordering::AcqRel))
 }
 
 /// Marks the complete Clack/native process call, without signal generation, host allocation, or assertions.

@@ -42,7 +42,7 @@ constexpr UInt32 BLOCK_FRAMES {256};
 constexpr UInt32 LATENCY_FRAMES {4352};
 constexpr UInt32 SIGNAL_FRAMES {16'384};
 constexpr UInt32 TOTAL_FRAMES {SIGNAL_FRAMES + LATENCY_FRAMES};
-constexpr UInt32 PARAMETER_COUNT {34};
+constexpr UInt32 PARAMETER_COUNT {36};
 constexpr double SAMPLE_RATE {48'000.0};
 constexpr unsigned int PROCESS_TIMEOUT_SECONDS {40};
 constexpr AudioComponentDescription DESCRIPTION {
@@ -457,7 +457,7 @@ void checkNeutral(const StereoBuffers& buffers, const Input& input, UInt32 offse
 }
 
 /// Renders and drains real nonzero audio with no allocation inside the marked native call.
-/// Cold automation writes all 34 neutral targets before the first render on this fresh thread.
+/// Cold automation writes all 36 neutral targets before the first render on this fresh thread.
 void renderNeutral(AudioUnit unit, Input& input, bool automation)
 {
     std::array<std::array<float, BLOCK_FRAMES>, 2> output {};

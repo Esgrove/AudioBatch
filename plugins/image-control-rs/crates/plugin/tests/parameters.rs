@@ -4,12 +4,13 @@ use image_control_dsp::Imager;
 use image_control_plugin_rs::params::{
     BAND_CONTROL_COUNT, BAND_PARAMETER_START, BYPASS_PARAMETER, CROSSOVER_PARAMETER_START, DELTA_PARAMETER,
     EditorBinding, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER,
-    MONO_PARAMETER, NEUTRAL_GAIN, PARAMETER_COUNT, Parameters, Snapshot, band_parameter_id, parameter_spec,
+    MONO_PARAMETER, NEUTRAL_GAIN, PARAMETER_COUNT, PHASE_CHOICES, PHASE_PARAMETER, Parameters, SLOPE_CHOICES,
+    SLOPE_PARAMETER, Snapshot, band_parameter_id, parameter_spec,
 };
 
 #[test]
-fn registry_is_exactly_34_stable_parameters_with_the_full_band_stage_appended() {
-    assert_eq!(PARAMETER_COUNT, 34);
+fn registry_is_exactly_36_stable_parameters_with_later_additions_appended() {
+    assert_eq!(PARAMETER_COUNT, 36);
     assert_eq!(GAIN_PARAMETER, 0);
     assert_eq!(CROSSOVER_PARAMETER_START, 1);
     assert_eq!(BAND_PARAMETER_START, 4);
@@ -22,6 +23,7 @@ fn registry_is_exactly_34_stable_parameters_with_the_full_band_stage_appended() 
         ],
         [31, 32, 33]
     );
+    assert_eq!([PHASE_PARAMETER, SLOPE_PARAMETER], [34, 35]);
     let parameters = Parameters::new();
     for id in 0..PARAMETER_COUNT as u32 {
         let spec = parameter_spec(id).expect("declared parameter");
@@ -31,16 +33,23 @@ fn registry_is_exactly_34_stable_parameters_with_the_full_band_stage_appended() 
             spec.default_normalized.to_bits()
         );
         assert!(spec.title != "Width", "there is no global width");
+        assert_eq!(
+            spec.automatable,
+            ![PHASE_PARAMETER, SLOPE_PARAMETER].contains(&id),
+            "{id}: only the crossover choices stay out of automation"
+        );
     }
     for (id, title) in [
         (FULL_BAND_MID_PARAMETER, "Full Band: Mid"),
         (FULL_BAND_SIDE_PARAMETER, "Full Band: Side"),
         (FULL_BAND_WIDTH_PARAMETER, "Full Band: Width"),
+        (PHASE_PARAMETER, "Phase"),
+        (SLOPE_PARAMETER, "Slope"),
     ] {
-        assert_eq!(parameter_spec(id).expect("full-band parameter").title, title);
+        assert_eq!(parameter_spec(id).expect("appended parameter").title, title);
     }
-    assert!(parameter_spec(34).is_none());
-    assert!(parameters.get(34).is_none());
+    assert!(parameter_spec(36).is_none());
+    assert!(parameters.get(36).is_none());
     for band in 0..4 {
         for field in 0..BAND_CONTROL_COUNT {
             assert_eq!(band_parameter_id(band, field), Some(4 + (band * 6 + field) as u32));
@@ -102,6 +111,38 @@ fn plain_ranges_defaults_and_text_are_processing_units() {
             let parsed = spec.parse(&text).expect("formatted text parses");
             assert!((parsed - normalized).abs() < 1e-5, "{id}: {text}");
         }
+    }
+}
+
+/// The texts are the ones of the C++ plugin, so a host shows and accepts the same words for both.
+#[test]
+fn phase_and_slope_are_named_choices_with_exact_text() {
+    assert_eq!(PHASE_CHOICES, ["Linear", "Minimum"]);
+    assert_eq!(SLOPE_CHOICES, ["24 dB/oct", "48 dB/oct"]);
+    let parameters = Parameters::new();
+    for (id, entries) in [(PHASE_PARAMETER, PHASE_CHOICES), (SLOPE_PARAMETER, SLOPE_CHOICES)] {
+        let spec = parameter_spec(id).expect("choice");
+        assert_eq!(spec.units, "");
+        assert_eq!(spec.default_normalized, 0.0);
+        assert_eq!(spec.choices(), entries);
+        assert_eq!(spec.step_count(), 1);
+        for (index, entry) in entries.iter().enumerate() {
+            let normalized = index as f64;
+            assert_eq!(spec.format(normalized), *entry);
+            assert_eq!(spec.parse(entry), Some(normalized));
+            assert_eq!(spec.parse(&entry.to_uppercase()), Some(normalized));
+            assert_eq!(spec.parse(&index.to_string()), Some(normalized));
+        }
+        assert!(
+            parameters.set(id, 0.75),
+            "{id}: hosts may send values between the entries"
+        );
+        assert_eq!(parameters.get(id), Some(1.0));
+        for text in ["", "Maximum", "2", "-1", "0.5", "24 dB", "NaN"] {
+            assert!(spec.parse(text).is_none(), "{id}: {text}");
+        }
+        assert!(!parameters.set(id, f64::NAN));
+        assert_eq!(parameters.get(id), Some(1.0));
     }
 }
 

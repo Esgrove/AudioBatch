@@ -472,6 +472,9 @@ fn queue_automation(ui: &UiThread, instance: &PluginInstance, stage: usize) -> R
                 }
             }
             32 => 0.9,
+            // The phase switch glides between both crossover kinds, and the slope changes while either one runs.
+            34 => f64::from(stage % 4 >= 2),
+            35 => f64::from(!stage.is_multiple_of(2)),
             _ => {
                 if stage.is_multiple_of(2) {
                     0.3

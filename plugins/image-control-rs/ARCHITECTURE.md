@@ -45,12 +45,14 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 logical geometry, and exclusively admitted DSP used by each host adapter.
 Stopped preparation installs saved targets and allocates processing state before callbacks begin.
 [`vst3_adapter/component.rs`](../shared-rs/crates/framework/src/vst3_adapter/component.rs) implements the VST3 interfaces on one COM object.
-The 34 sound-parameter IDs, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
+The 36 parameter IDs, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
 and the conversions of their kinds in [`parameter.rs`](../shared-rs/crates/framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
 Gain steps are 0.01 dB, Width steps are 0.01, and Recover/Pan steps are one percentage point.
 Current-schema recalls preserve accepted off-grid normalized bits until explicitly edited.
+Phase and Slope are choices with the names of the C++ plugin.
+Hosts can edit and save them, but not automate them, because a Phase change also changes the latency.
 Parameter IDs remain stable, but older RS normalized-automation compatibility is not promised.
 Controller callbacks and host restores never borrow mutable DSP history.
 
@@ -422,7 +424,8 @@ Host automation never enters history or takes that mutex.
 The compound editing transaction mutex, worker join/condition-variable synchronization,
 completed-batch handoff, and preset file locks remain justified off-audio ownership boundaries.
 This is not a blanket replacement of mutexes with atomics.
-Sound snapshots contain 28 controls, including Mono but excluding Solo, Delta, and Bypass audition settings.
+Sound snapshots contain 30 controls, including Mono, Phase, and Slope
+but excluding Solo, Delta, and Bypass audition settings.
 The schema lists how many each version had, and an older sound gains the defaults of the later controls.
 A/B selection, copy, and preset recall are local history commands,
 and active-slot capture samples authoritative atomics.
@@ -495,7 +498,7 @@ and focus loss commits valid text or discards invalid text.
 Unchanged drafts and typing reverted to its starting text never overwrite newer automation.
 The editor rechecks binding lifetime after reentrant host callbacks before publishing any parameter changes.
 Units, muted gain, and centered pan use the registry domains without admitting non-finite parameter values.
-The 34 sound parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
+All parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
 Undo/Redo, A/B selection/copy, and preset commands use the shared non-audio editing service.
 Display settings expose analysis hiding/stopping, frame-rate diagnostics, and modal shortcut help.
 The top-right FPS number counts successful spectrum command encoding over a half-second window.
@@ -555,6 +558,8 @@ The latency depends on the last preparation and on the current parameters.
 [`timing.rs`](../shared-rs/crates/framework/src/timing.rs)
 derives it on every query through `PluginDescription::current_processing`,
 so no stored report can become stale.
+A preparation returns the linear-phase lengths, which apply while the Phase parameter is Linear.
+Minimum phase has neither a latency nor a tail.
 A change on the interface thread reaches the host at once.
 A change on any other thread, such as automation on the audio thread or a preparation on a worker,
 only sets an atomic flag there and is delivered on the main thread. None of this needs an open editor.
@@ -584,7 +589,7 @@ and the bundle exports only its factory.
   and a contended reset or offline switch returns an error instead of waiting.
 - **Offline rendering:** `kAudioUnitProperty_OfflineRender` switches the Rust DSP to synchronous kernel design,
   so offline bounces with crossover changes do not depend on the block size.
-- **Parameters:** the 34 shared parameters keep their ids and plain-unit ranges.
+- **Parameters:** the 36 shared parameters keep their ids and plain-unit ranges.
   `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
   and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
   The host's bypass property sets the latency-preserving Bypass parameter.

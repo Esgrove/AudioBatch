@@ -1,10 +1,10 @@
-//! Stable 34-parameter registry of `ImageControl` RS, its sound schema, and the publication of its values to DSP.
+//! Stable 36-parameter registry of `ImageControl` RS, its sound schema, and the publication of its values to DSP.
 //!
 //! Only the exclusive audio owner publishes values to DSP. State callbacks never touch mutable DSP or editor state.
 
 use std::ops::Deref;
 
-use image_control_dsp::{ControlOffsets, Parameters as DspParameters, SharedState};
+use image_control_dsp::{ControlOffsets, CrossoverSlope, Parameters as DspParameters, PhaseMode, SharedState};
 use plugin_shared_framework::{NormalizedValues, ParameterStore, PresetIdentity, SoundSchema};
 use serde::{Deserialize, Serialize};
 
@@ -31,8 +31,16 @@ pub const FULL_BAND_MID_PARAMETER: u32 = 31;
 pub const FULL_BAND_SIDE_PARAMETER: u32 = 32;
 /// Full-band Width id, an independent Side multiplier of the band sum.
 pub const FULL_BAND_WIDTH_PARAMETER: u32 = 33;
-/// Number of automatable sound controls. The full-band Width is the only Width outside the bands.
-pub const PARAMETER_COUNT: usize = 34;
+/// Phase id, the choice between linear-phase and minimum-phase crossovers, which changes the latency.
+pub const PHASE_PARAMETER: u32 = 34;
+/// Slope id, the choice of the minimum-phase crossover order.
+pub const SLOPE_PARAMETER: u32 = 35;
+/// Number of parameters. The full-band Width is the only Width outside the bands.
+pub const PARAMETER_COUNT: usize = 36;
+/// Entries of the Phase choice in normalized order.
+pub const PHASE_CHOICES: &[&str] = &["Linear", "Minimum"];
+/// Entries of the Slope choice in normalized order.
+pub const SLOPE_CHOICES: &[&str] = &["24 dB/oct", "48 dB/oct"];
 /// Fields per band, ordered Mid, Side, Width, Recover, Pan, Solo.
 pub const BAND_CONTROL_COUNT: usize = 6;
 /// Number of crossover parameters.
@@ -56,12 +64,12 @@ const AUDITION_PARAMETERS: [u32; 6] = [
 ];
 
 /// Parameters, saved sound versions, and preset library of this plugin.
-/// The first version ends before the three full-band controls.
+/// The first version ends before the three full-band controls, and the second one before Phase and Slope.
 pub static SOUND_SCHEMA: SoundSchema = SoundSchema {
     bundle_id: crate::BUNDLE_ID,
     parameters: &PARAMETERS,
     audition: &AUDITION_PARAMETERS,
-    sound_lengths: &[25, 28],
+    sound_lengths: &[25, 28, 30],
     presets: PresetIdentity {
         folder: "ImageControl RS",
         lock_filename: ".imagecontrol-rs.lock",
@@ -133,6 +141,10 @@ pub struct Snapshot {
     pub mono: f64,
     /// Full-band Mid, Side, and Width of the band sum, neutral in states saved before they existed.
     pub full_band: FullBandSnapshot,
+    /// Normalized Phase choice, linear phase in states saved before it existed.
+    pub phase: f64,
+    /// Normalized Slope choice, 24 dB per octave in states saved before it existed.
+    pub slope: f64,
 }
 
 /// Detached normalized full-band controls, independent of every live instance.
@@ -191,6 +203,7 @@ impl Snapshot {
             .chain(self.bands.into_iter().flat_map(BandSnapshot::values))
             .chain([self.bypass, self.delta, self.mono])
             .chain(self.full_band.values())
+            .chain([self.phase, self.slope])
             .collect()
     }
 }
@@ -221,6 +234,8 @@ impl From<NormalizedValues> for Snapshot {
                 side: read(FULL_BAND_SIDE_PARAMETER),
                 width: read(FULL_BAND_WIDTH_PARAMETER),
             },
+            phase: read(PHASE_PARAMETER),
+            slope: read(SLOPE_PARAMETER),
         }
     }
 }
@@ -235,6 +250,8 @@ impl Default for Snapshot {
             delta: 0.0,
             mono: 0.0,
             full_band: FullBandSnapshot::default(),
+            phase: 0.0,
+            slope: 0.0,
         }
     }
 }
@@ -286,6 +303,12 @@ impl Parameters {
         self.store.restore(&snapshot.values())
     }
 
+    /// Returns the phase mode that the current value selects, without allocating, locking, or waiting.
+    #[must_use]
+    pub fn phase_mode(&self) -> PhaseMode {
+        phase_mode(self.store.get(PHASE_PARAMETER).unwrap_or_default())
+    }
+
     /// Samples authoritative atomics into DSP targets. Call only while holding exclusive audio ownership.
     /// This performs no kernel design, allocation, locks, channels, GUI wakes, or reference-count operations.
     /// When a restore overlaps the read, the targets keep their previous block's values,
@@ -317,6 +340,12 @@ impl Parameters {
         for (field, normalized) in snapshot.full_band.values().into_iter().enumerate() {
             shared.set_full_band_parameter(field, normalized as f32);
         }
+        shared.set_phase_mode(phase_mode(snapshot.phase));
+        shared.set_crossover_slope(if snapshot.slope >= 0.5 {
+            CrossoverSlope::Decibels48
+        } else {
+            CrossoverSlope::Decibels24
+        });
         shared.set_bypass(snapshot.bypass >= 0.5);
         shared.set_delta(snapshot.delta >= 0.5);
         shared.set_mono(snapshot.mono >= 0.5);
@@ -367,6 +396,15 @@ pub fn control_offsets(offsets: &ParameterOffsets) -> ControlOffsets {
 #[must_use]
 pub fn parameter_spec(id: u32) -> Option<ParameterSpec> {
     SOUND_SCHEMA.parameter(id)
+}
+
+/// Returns the mode that a normalized Phase value selects.
+fn phase_mode(normalized: f64) -> PhaseMode {
+    if normalized >= 0.5 {
+        PhaseMode::Minimum
+    } else {
+        PhaseMode::Linear
+    }
 }
 
 /// Returns the id of a band's Solo.
@@ -430,6 +468,8 @@ const fn parameter_specs() -> [ParameterSpec; PARAMETER_COUNT] {
             ParameterKind::Width,
             NEUTRAL,
         ),
+        fixed_choice(PHASE_PARAMETER, "Phase", PHASE_CHOICES),
+        fixed_choice(SLOPE_PARAMETER, "Slope", SLOPE_CHOICES),
     ];
     index = 0;
     while index < remaining.len() {
@@ -454,6 +494,14 @@ const fn specification(
         kind,
         default_normalized,
         automatable: true,
+    }
+}
+
+/// Describes a choice that starts at its first entry and that hosts can edit and save but not automate.
+const fn fixed_choice(id: u32, title: &'static str, entries: &'static [&'static str]) -> ParameterSpec {
+    ParameterSpec {
+        automatable: false,
+        ..specification(id, title, "", ParameterKind::Choice(entries), 0.0)
     }
 }
 
@@ -482,7 +530,8 @@ mod tests {
         assert_eq!(snapshot.values(), values);
         assert_eq!(snapshot.full_band.width, 33.0 / 64.0);
         assert_eq!(Snapshot::default().values(), SOUND_SCHEMA.defaults());
-        assert_eq!(SOUND_SCHEMA.sound_ids().count(), 28);
+        assert_eq!([snapshot.phase, snapshot.slope], [34.0 / 64.0, 35.0 / 64.0]);
+        assert_eq!(SOUND_SCHEMA.sound_ids().count(), 30);
     }
 
     /// Each control starts at its own parameter's event, a later Bypass event moves every bypassed control,

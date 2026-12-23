@@ -7,8 +7,10 @@ use plugin_shared_framework::{PresetLibrary, SoundSnapshot, UserPreset};
 
 /// First committed preset, from before the full-band controls.
 const VERSION_ONE: &[u8] = include_bytes!("documents/preset-v1.json");
-/// Committed preset of the current version.
+/// Second committed preset, from before Phase and Slope.
 const VERSION_TWO: &[u8] = include_bytes!("documents/preset-v2.json");
+/// Committed preset of the current version.
+const VERSION_THREE: &[u8] = include_bytes!("documents/preset-v3.json");
 
 /// Temporary library that never touches the real one.
 struct IsolatedLibrary {
@@ -40,10 +42,15 @@ fn document(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("document JSON")
 }
 
-/// Both versions load with their identity and exact sound, and the first one gains neutral full-band controls.
+/// Every version loads with its identity and exact sound.
+/// The first one gains neutral full-band controls, and both older ones linear phase and 24 dB per octave.
 #[test]
 fn literal_preset_documents_keep_loading() {
-    for (bytes, added) in [(VERSION_ONE, &[5.0 / 6.0, 5.0 / 6.0, 0.5][..]), (VERSION_TWO, &[])] {
+    for (bytes, added) in [
+        (VERSION_ONE, &[5.0 / 6.0, 5.0 / 6.0, 0.5, 0.0, 0.0][..]),
+        (VERSION_TWO, &[0.0, 0.0]),
+        (VERSION_THREE, &[]),
+    ] {
         let isolated = IsolatedLibrary::new();
         let document = document(bytes);
         let identity = document["id"].as_str().expect("identity");
@@ -62,12 +69,12 @@ fn literal_preset_documents_keep_loading() {
 #[test]
 fn a_saved_preset_matches_the_literal_document() {
     let isolated = IsolatedLibrary::new();
-    let document = document(VERSION_TWO);
+    let document = document(VERSION_THREE);
     let sound: SoundSnapshot = serde_json::from_value(document["sound"].clone()).expect("sound");
     let saved = isolated.library.create("Pinned", sound).expect("save");
     let text = String::from_utf8(isolated.file(&saved.id)).expect("UTF-8");
     let text = text
         .replace(&saved.id, document["id"].as_str().expect("identity"))
         .replace(&saved.revision, document["revision"].as_str().expect("revision"));
-    assert_eq!(text, String::from_utf8_lossy(VERSION_TWO).replace("\r\n", "\n"));
+    assert_eq!(text, String::from_utf8_lossy(VERSION_THREE).replace("\r\n", "\n"));
 }

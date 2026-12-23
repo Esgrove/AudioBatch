@@ -20,7 +20,7 @@ use crate::host;
 /// Each state-stream progress fence must finish well inside the host's 20-second process deadline.
 const PROGRESS_TIMEOUT: Duration = Duration::from_secs(2);
 /// Independent append-only plain-unit parameter count, not derived from the loaded plugin.
-const PARAMETER_COUNT: usize = 34;
+const PARAMETER_COUNT: usize = 36;
 /// Alternating detached states prove successive recalls change the same running instance.
 const RESTORE_COUNT: usize = 4;
 
@@ -164,7 +164,7 @@ fn plain_values(instance: &mut host::Instance) -> Result<[f64; PARAMETER_COUNT]>
     let params = handle.get_extension::<PluginParams>().context("CLAP params")?;
     ensure!(
         usize::try_from(params.count(&handle))? == PARAMETER_COUNT,
-        "exact 34-parameter state contract"
+        "exact 36-parameter state contract"
     );
     let mut values = [0.0; PARAMETER_COUNT];
     for (id, value) in values.iter_mut().enumerate() {

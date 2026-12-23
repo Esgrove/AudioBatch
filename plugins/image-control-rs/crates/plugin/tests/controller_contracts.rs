@@ -7,7 +7,10 @@
 
 use std::ffi::c_void;
 
-use image_control_plugin_rs::{BYPASS_PARAMETER, COMPONENT_ID, PARAMETER_COUNT, PLUGIN_NAME, factory, parameter_spec};
+use image_control_plugin_rs::{
+    BYPASS_PARAMETER, COMPONENT_ID, PARAMETER_COUNT, PHASE_PARAMETER, PLUGIN_NAME, SLOPE_PARAMETER, factory,
+    parameter_spec,
+};
 use vst3::Steinberg::Vst::{
     IAudioProcessor, IAudioProcessorTrait as _, IEditController, IEditControllerTrait as _,
     IProcessContextRequirements, IProcessContextRequirementsTrait as _, ParameterInfo, ParameterInfo_::ParameterFlags_,
@@ -60,7 +63,7 @@ fn class_identity_and_all_parameter_metadata_match_registry() {
             PLUGIN_NAME
         );
         let controller = controller();
-        assert_eq!(controller.getParameterCount(), 34);
+        assert_eq!(controller.getParameterCount(), 36);
         for id in 0..PARAMETER_COUNT as u32 {
             let spec = parameter_spec(id).expect("registry");
             let mut info: ParameterInfo = std::mem::zeroed();
@@ -76,10 +79,15 @@ fn class_identity_and_all_parameter_metadata_match_registry() {
                 controller.getParamNormalized(id).to_bits(),
                 spec.default_normalized.to_bits()
             );
-            assert_ne!(info.flags & ParameterFlags_::kCanAutomate, 0);
+            let choice = [PHASE_PARAMETER, SLOPE_PARAMETER].contains(&id);
+            assert_eq!(info.flags & ParameterFlags_::kCanAutomate == 0, choice);
+            assert_eq!(info.flags & ParameterFlags_::kIsList != 0, choice);
+            if choice {
+                assert_eq!(info.stepCount, 1);
+            }
             assert_eq!(info.flags & ParameterFlags_::kIsBypass != 0, id == BYPASS_PARAMETER);
         }
-        assert_eq!(controller.getParameterInfo(34, std::ptr::null_mut()), kInvalidArgument);
+        assert_eq!(controller.getParameterInfo(36, std::ptr::null_mut()), kInvalidArgument);
         assert_eq!(controller.getParameterInfo(-1, std::ptr::null_mut()), kInvalidArgument);
         assert_eq!(controller.getParameterInfo(0, std::ptr::null_mut()), kInvalidArgument);
     }

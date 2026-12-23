@@ -32,7 +32,11 @@ namespace esgrove::image_control::test
 namespace
 {
 
-constexpr UInt32 PARAMETER_COUNT {34};
+constexpr UInt32 PARAMETER_COUNT {36};
+/// Phase choice, which selects the latency.
+constexpr AudioUnitParameterID PHASE_PARAMETER {34};
+/// Slope choice of the minimum-phase crossovers.
+constexpr AudioUnitParameterID SLOPE_PARAMETER {35};
 constexpr UInt32 BLOCK_FRAMES {256};
 constexpr UInt32 LATENCY_FRAMES {4352};
 constexpr UInt32 SIGNAL_FRAMES {16'384};
@@ -40,6 +44,8 @@ constexpr UInt32 SIGNAL_FRAMES {16'384};
 constexpr UInt32 CROSSOVER_CHANGE_FRAME {4096};
 /// Upper bound of the contention case, far above its expected duration.
 constexpr auto CONTENTION_DEADLINE {std::chrono::seconds(20)};
+/// Longest wait for a latency report that the component delivers from its main run loop timer.
+constexpr auto LATENCY_REPORT_DEADLINE {std::chrono::seconds(5)};
 constexpr double SAMPLE_RATE {48'000.0};
 constexpr AudioComponentDescription DESCRIPTION {
     .componentType = 0x61756678,
@@ -54,7 +60,7 @@ constexpr std::array<std::string_view, PARAMETER_COUNT> PARAMETER_NAMES {
     "Band 2 Width", "Band 2 Recover", "Band 2 Pan",      "Band 2 Solo",      "Band 3 Mid", "Band 3 Side",
     "Band 3 Width", "Band 3 Recover", "Band 3 Pan",      "Band 3 Solo",      "Band 4 Mid", "Band 4 Side",
     "Band 4 Width", "Band 4 Recover", "Band 4 Pan",      "Band 4 Solo",      "Bypass",     "Delta",
-    "Mono",         "Full Band: Mid", "Full Band: Side", "Full Band: Width",
+    "Mono",         "Full Band: Mid", "Full Band: Side", "Full Band: Width", "Phase",      "Slope",
 };
 
 /// Releases an owned Core Foundation object off the rendering path.
@@ -92,6 +98,16 @@ struct Input {
     UInt32 offset {0};
     /// Negotiated matching input and output channel count.
     UInt32 channels {0};
+};
+
+/// Latency notifications that a host received, written by the synchronous property listener.
+struct LatencyReports {
+    /// Number of notifications.
+    int count {0};
+    /// Latency in frames that the host read inside the last notification.
+    double frames {-1.0};
+    /// Whether every notification arrived on the main thread.
+    bool onMainThread {true};
 };
 
 /// Native variable-length stereo buffer list storage, owned by each synchronous host render.
@@ -239,7 +255,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &bytes, &writable),
         "ParameterList size"
     );
-    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 34 sound parameters");
+    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 36 parameters");
     std::array<AudioUnitParameterID, PARAMETER_COUNT> ids {};
     check(
         AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids.data(), &bytes),
@@ -248,7 +264,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
     std::ranges::sort(ids);
     std::array<AudioUnitParameterInfo, PARAMETER_COUNT> result {};
     for (UInt32 id = 0; id < PARAMETER_COUNT; ++id) {
-        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 33");
+        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 35");
         auto info
             = property<AudioUnitParameterInfo>(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id);
         const auto name = info.cfNameString != nullptr ? stringValue(info.cfNameString) : std::string(info.name);
@@ -321,10 +337,47 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         );
         const auto requiredFlags = kAudioUnitParameterFlag_IsReadable | kAudioUnitParameterFlag_IsWritable;
         require((info.flags & requiredFlags) == requiredFlags, "A sound parameter is not readable and writable");
+        const auto choice = id == PHASE_PARAMETER || id == SLOPE_PARAMETER;
+        require(
+            ((info.flags & kAudioUnitParameterFlag_NonRealTime) != 0) == choice,
+            fmt::format("Only the choices stay out of automation, not parameter {}", id)
+        );
         result[id] = info;
     }
-    fmt::print("PASS metadata IDs 0..33 and stable names\n");
+    fmt::print("PASS metadata IDs 0..35 and stable names\n");
     return result;
+}
+
+/// Requires both choices to list their names in index order, and a parameter without names to report none.
+void checkChoiceNames(AudioUnit unit)
+{
+    const auto names = [&](AudioUnitParameterID parameterId) {
+        const PropertyList strings(
+            property<CFArrayRef>(unit, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global, parameterId)
+        );
+        const auto* const array = static_cast<CFArrayRef>(strings.get());
+        std::vector<std::string> result;
+        for (CFIndex index = 0; index < CFArrayGetCount(array); ++index) {
+            result.push_back(stringValue(static_cast<CFStringRef>(CFArrayGetValueAtIndex(array, index))));
+        }
+        return result;
+    };
+    require(names(PHASE_PARAMETER) == std::vector<std::string> {"Linear", "Minimum"}, "Unexpected Phase names");
+    require(names(SLOPE_PARAMETER) == std::vector<std::string> {"24 dB/oct", "48 dB/oct"}, "Unexpected Slope names");
+    CFArrayRef missing = nullptr;
+    auto bytes = static_cast<UInt32>(sizeof(missing));
+    require(
+        AudioUnitGetProperty(
+            unit,
+            kAudioUnitProperty_ParameterValueStrings,
+            kAudioUnitScope_Global,
+            0,
+            static_cast<void*>(&missing),
+            &bytes
+        ) != noErr,
+        "Output Gain must not list names"
+    );
+    fmt::print("PASS Phase and Slope names\n");
 }
 
 /// Fills callback buffers from preallocated source planes, without allocation, locking, or diagnostics.
@@ -859,7 +912,67 @@ void checkSliceLimitsAndScheduledBurst(AudioComponent component)
     fmt::print("PASS oversized slice refused and scheduled burst keeps the newest value\n");
 }
 
-/// Runs independent layout instances, then the offline, contention, slice-limit, and editor lifetime cases.
+/// Records a latency notification, reading the latency as a host does inside its listener.
+void recordLatency(
+    void* context,
+    AudioUnit unit,
+    AudioUnitPropertyID /*propertyId*/,
+    AudioUnitScope /*scope*/,
+    AudioUnitElement /*element*/
+)
+{
+    auto& reports = *static_cast<LatencyReports*>(context);
+    Float64 seconds = 0.0;
+    auto bytes = static_cast<UInt32>(sizeof(seconds));
+    if (AudioUnitGetProperty(unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &seconds, &bytes) == noErr) {
+        reports.frames = seconds * SAMPLE_RATE;
+    }
+    reports.onMainThread = reports.onMainThread && CFRunLoopGetCurrent() == CFRunLoopGetMain();
+    ++reports.count;
+}
+
+/// Requires every Phase change to report its latency without an open editor.
+/// Changes and restores on the main thread report at once, and the main run loop delivers a change of another thread.
+void checkLatencyReports(AudioComponent component)
+{
+    const Unit unit(component);
+    Input input;
+    configure(unit.instance, 2, input);
+    check(AudioUnitInitialize(unit.instance), "initialize for latency reports");
+    const auto linear = saveState(unit.instance);
+    LatencyReports reports;
+    check(
+        AudioUnitAddPropertyListener(unit.instance, kAudioUnitProperty_Latency, recordLatency, &reports),
+        "latency listener"
+    );
+    const auto requireReport = [&](int count, double frames, std::string_view change) {
+        require(
+            reports.count == count && std::abs(reports.frames - frames) < 1.0e-6,
+            fmt::format("{} left {} reports, the last of {} frames", change, reports.count, reports.frames)
+        );
+    };
+    setParameter(unit.instance, SLOPE_PARAMETER, 1.0F);
+    requireReport(0, -1.0, "Slope");
+    setParameter(unit.instance, PHASE_PARAMETER, 1.0F);
+    requireReport(1, 0.0, "Minimum");
+    require(property<Float64>(unit.instance, kAudioUnitProperty_TailTime) == 0.0, "Minimum phase has no tail");
+    check(restoreStatus(unit.instance, static_cast<CFPropertyListRef>(linear.get())), "linear-phase restore");
+    requireReport(2, LATENCY_FRAMES, "A state restore");
+    std::thread([&] { setParameter(unit.instance, PHASE_PARAMETER, 1.0F); }).join();
+    const auto started = std::chrono::steady_clock::now();
+    while (reports.count < 3 && std::chrono::steady_clock::now() - started < LATENCY_REPORT_DEADLINE) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0u);
+    }
+    requireReport(3, 0.0, "A change of another thread");
+    require(reports.onMainThread, "A latency report left the main thread");
+    check(
+        AudioUnitRemovePropertyListenerWithUserData(unit.instance, kAudioUnitProperty_Latency, recordLatency, &reports),
+        "remove latency listener"
+    );
+    fmt::print("PASS Phase latency reports without an editor\n");
+}
+
+/// Runs independent layout instances, then the offline, contention, slice-limit, latency, and editor lifetime cases.
 void qualify(AudioComponent component, bool editor)
 {
     PropertyList saved;
@@ -868,6 +981,7 @@ void qualify(AudioComponent component, bool editor)
     for (UInt32 channels = 1; channels <= 2; ++channels) {
         const Unit unit(component);
         const auto parameters = metadata(unit.instance);
+        checkChoiceNames(unit.instance);
         Input input;
         configure(unit.instance, channels, input);
         if (changed != nullptr) {
@@ -906,6 +1020,7 @@ void qualify(AudioComponent component, bool editor)
     checkOfflineDeterminism(component);
     checkContention(component, static_cast<CFPropertyListRef>(changed.get()));
     checkSliceLimitsAndScheduledBurst(component);
+    checkLatencyReports(component);
     if (editor) {
         checkEditorOutlivesComponent(component);
     }

@@ -33,8 +33,8 @@ use vst3::{ComPtr, uid};
 pub use params::{
     BAND_CONTROL_COUNT, BAND_PARAMETER_START, BYPASS_PARAMETER, BandSnapshot, CROSSOVER_PARAMETER_START,
     DELTA_PARAMETER, FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, FullBandSnapshot,
-    GAIN_PARAMETER, MONO_PARAMETER, NEUTRAL_BAND_GAIN, PARAMETER_COUNT, ParameterKind, ParameterSpec, Parameters,
-    Snapshot, band_parameter_id, parameter_spec,
+    GAIN_PARAMETER, MONO_PARAMETER, NEUTRAL_BAND_GAIN, PARAMETER_COUNT, PHASE_CHOICES, PHASE_PARAMETER, ParameterKind,
+    ParameterSpec, Parameters, SLOPE_CHOICES, SLOPE_PARAMETER, Snapshot, band_parameter_id, parameter_spec,
 };
 
 /// Independent component identifier, unrelated to either experimental adapter's persisted state.

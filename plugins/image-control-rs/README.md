@@ -18,6 +18,8 @@ The C++ plugin remains the supported implementation.
 ## Features
 
 - Four complementary linear-phase FIR bands with independent Mid, Side, Width, Recover, Pan, and Solo controls.
+- A Phase parameter that replaces them with minimum-phase bands without latency,
+  and a Slope parameter that selects 24 or 48 dB per octave for those.
 - A full-band Mid, Side, and Width stage on the band sum, then output trim, latency-aligned Delta,
   latency-preserving bypass, and a final Mono fold, with 20 ms control ramps.
 - Bit-exact delayed input at settled neutral settings, with warm convolution history for processing changes.
@@ -36,10 +38,13 @@ The C++ plugin remains the supported implementation.
   over a 5–60 s span.
 - A collapsible full-band panel with its sliders, Mid and Side peak meters of the final output with C++ ballistics
   and a resettable held peak, and the full-band correlation meter and history lane.
-- Thirty-four stable automatable sound parameters and independent versioned state for sound, comparisons,
+- Thirty-six stable parameters, all automatable except Phase and Slope,
+  and independent versioned state for sound, comparisons,
   preset origins, complete editor layout, display preferences, and window geometry.
 
-At 48 kHz, processing latency is 4352 samples and the conservative tail beyond compensation is 4096 samples.
+At 48 kHz, linear-phase processing latency is 4352 samples
+and the conservative tail beyond compensation is 4096 samples.
+Minimum phase reports neither, and a change of Phase tells the host about its new latency.
 Long bass-analysis windows affect display responsiveness, not the reported audio latency.
 The spectrogram uses relative adaptive brightness and is not an absolute level meter.
 
@@ -56,8 +61,9 @@ Stale selections are rejected rather than silently overwriting another instance'
 Crossovers use a true logarithmic `f64` mapping, with useful plain-unit snapping for stepped controls,
 not JUCE float emulation. Parameter IDs remain stable, but older RS normalized automation is not promised compatibility.
 The current implementation is the first supported iteration.
-Parameter/project-state and preset schemas are at version 2, which adds the full-band controls.
-Version-1 data loads with a neutral full band.
+Parameter/project-state and preset schemas are at version 3.
+Version 2 added the full-band controls, and version 3 Phase and Slope.
+Older data loads with a neutral full band, linear phase, and 24 dB per octave.
 Prototype data has no compatibility guarantee and is not migrated.
 Before using it with existing data, move aside prototype preset files.
 Their library is `~/Library/Application Support/esgrove/ImageControl RS/Presets` on macOS

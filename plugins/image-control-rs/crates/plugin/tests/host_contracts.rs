@@ -3,7 +3,7 @@
 use image_control_plugin_rs::{
     BAND_PARAMETER_START, BYPASS_PARAMETER, COMPONENT_ID, CROSSOVER_PARAMETER_START, DELTA_PARAMETER,
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, MONO_PARAMETER,
-    PARAMETER_COUNT, factory,
+    PARAMETER_COUNT, PHASE_PARAMETER, factory,
 };
 use serde_json::Value;
 use vst3_host::{ClassId, Module, PluginInstance, PluginState, ProcessMode, ProcessorHandle, UiThread};
@@ -28,6 +28,7 @@ fn production_in_process_host_contracts() {
     geometry_roundtrips_across_components_with_fixed_missing_defaults(&ui);
     independent_multiband_automation(&ui);
     full_band_automation(&ui);
+    phase_changes_reach_the_host_and_the_audio(&ui);
     cold_callbacks_and_mono_reset(&ui);
 }
 
@@ -138,12 +139,12 @@ fn restore_json(instance: &mut PluginInstance, ui: &UiThread, json: &[u8]) -> bo
         .expect("restore result")
 }
 
-/// Captures all 34 independently edited controls and verifies defaults do not depend on destination edits.
+/// Captures all 36 independently edited controls and verifies defaults do not depend on destination edits.
 fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     for id in 0..PARAMETER_COUNT as u32 {
         instance
-            .set_parameter(ui, id, f64::from(id + 1) / 35.0)
+            .set_parameter(ui, id, f64::from(id + 1) / 37.0)
             .expect("distinct parameter edit");
     }
     for band in 0..4 {
@@ -160,7 +161,7 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
         defaults.pointer("/parameters/width").is_none(),
         "no global width in state"
     );
-    assert_eq!(defaults.get("version").expect("version"), 2);
+    assert_eq!(defaults.get("version").expect("version"), 3);
     for (field, expected) in [("mid", 5.0 / 6.0), ("side", 5.0 / 6.0), ("width", 0.5)] {
         let value = defaults
             .pointer(&format!("/parameters/full_band/{field}"))
@@ -169,6 +170,13 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
         assert!(
             (value - expected).abs() < 1e-15,
             "version-1 state loads neutral full-band {field}"
+        );
+    }
+    for choice in ["phase", "slope"] {
+        assert_eq!(
+            defaults.pointer(&format!("/parameters/{choice}")),
+            Some(&Value::from(0.0)),
+            "version-1 state loads the first {choice}"
         );
     }
     assert!(
@@ -223,7 +231,7 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     assert_eq!(partial.pointer("/parameters/bands/0/width").expect("Width"), 0.5);
 }
 
-/// Drives the production host codec with independently authored appearance state and retains all 34 sound values.
+/// Drives the production host codec with independently authored appearance state and retains all 36 sound values.
 fn display_preferences_roundtrip_without_sound_changes(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     instance.deactivate(ui).expect("stop");
@@ -283,7 +291,10 @@ fn malformed_state_is_transactional(ui: &UiThread) {
         vec![0, 0, 0, 0],
         u32::MAX.to_le_bytes().to_vec(),
         framed(br#"{"version":99,"parameters":{}}"#),
-        framed(br#"{"version":3,"parameters":{}}"#),
+        framed(br#"{"version":4,"parameters":{}}"#),
+        framed(br#"{"version":2,"parameters":{"phase":1.0}}"#),
+        framed(br#"{"version":3,"parameters":{"slope":1.5}}"#),
+        framed(br#"{"version":3,"parameters":{"phase":"Minimum"}}"#),
         framed(br#"{"version":1,"parameters":{"full_band":{"mid":0.5}}}"#),
         framed(br#"{"version":2,"parameters":{"full_band":{"width":1.5}}}"#),
         framed(br#"{"version":2,"parameters":{"full_band":{"unknown":0.5}}}"#),
@@ -501,6 +512,58 @@ fn full_band_automation(ui: &UiThread) {
             "bypass ignores the stage"
         );
     }
+}
+
+/// Returns the first output frame of an impulse after the processing settled on silence, if it arrives at all.
+fn impulse_arrival(processor: &mut ProcessorHandle) -> Option<usize> {
+    settled_constant(processor, [0.0; 2]);
+    let mut position = 0;
+    for block in 0..8 {
+        for channel in 0..2 {
+            let input = processor.input_channel_mut(channel).expect("input");
+            input.fill(0.0);
+            if block == 0 {
+                *input.first_mut().expect("first sample") = 0.5;
+            }
+        }
+        processor.process(2048).expect("impulse callback");
+        let output = processor.output_channel(0).expect("output");
+        if let Some(frame) = output.iter().take(2048).position(|sample| sample.abs() > 1e-3) {
+            return Some(position + frame);
+        }
+        position += 2048;
+    }
+    None
+}
+
+/// A Phase change reports its latency at once without an editor, and the audio then has exactly that delay.
+/// An older state brings linear phase and its latency back.
+fn phase_changes_reach_the_host_and_the_audio(ui: &UiThread) {
+    let mut instance = instance(ui, 2, ProcessMode::Offline);
+    let mut processor = instance.processor(ui).expect("processor");
+    assert_eq!(impulse_arrival(&mut processor), Some(LATENCY));
+    let _ = instance.take_restart_flags();
+    instance.set_parameter(ui, PHASE_PARAMETER, 1.0).expect("Minimum");
+    assert!(instance.take_restart_flags().latency_changed());
+    assert_eq!(instance.latency_samples(ui), 0);
+    assert_eq!(instance.tail_samples(ui), 0);
+    assert_eq!(impulse_arrival(&mut processor), Some(0));
+    drop(processor);
+    instance.deactivate(ui).expect("stop");
+    let minimum = instance.state(ui).expect("minimum-phase state");
+    assert!(restore_json(&mut instance, ui, br#"{"version":2,"parameters":{}}"#));
+    assert!(instance.take_restart_flags().latency_changed());
+    assert_eq!(instance.latency_samples(ui), LATENCY as u32);
+    assert_eq!(instance.tail_samples(ui), TAIL);
+    assert!(instance.set_state(ui, &minimum).expect("minimum-phase restore"));
+    assert!(instance.take_restart_flags().latency_changed());
+    assert_eq!(instance.latency_samples(ui), 0);
+    instance
+        .setup(ui, ProcessMode::Offline, 96_000.0, 2048)
+        .expect("rate change");
+    assert_eq!(instance.latency_samples(ui), 0);
+    instance.set_parameter(ui, PHASE_PARAMETER, 0.0).expect("Linear");
+    assert_eq!(instance.latency_samples(ui), 8448, "the new rate's linear latency");
 }
 
 /// Runs the first callback on a fresh thread, then verifies persisted +12 dB targets settle before mono output.
