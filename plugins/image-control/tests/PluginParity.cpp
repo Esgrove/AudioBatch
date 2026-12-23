@@ -23,6 +23,7 @@
 #include <exception>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -43,6 +44,11 @@ constexpr double RMS_RESIDUAL_FS {1.0e-6};
 constexpr double DRAIN_MAX_FS {1.0e-6};
 /// Independent FIR/adapter timing constants, not copied from either loaded plugin's report.
 constexpr int PARTITION_FRAMES {256};
+/// Silence after the input for the recovery filters of minimum-phase mode, whose slowest pole is above 5 Hz.
+/// It decays by more than 130 dB in this time, below the drain limit from any input here.
+constexpr double RECOVERY_RINGING_SECONDS {0.5};
+/// Length of every control glide of both plugins.
+constexpr double GLIDE_SECONDS {0.02};
 /// Deterministic broadband sequence identity, with independent state for each channel.
 constexpr std::uint32_t NOISE_SEED {0x243f6a88U};
 
@@ -203,8 +209,14 @@ std::unique_ptr<juce::AudioPluginInstance> load(
 }
 
 /// Parses the actual readback independently, including both implementations' units and muted gain spelling.
-double readPlain(const juce::String& text, const Kind kind)
+double readPlain(const juce::String& text, const ParameterSpec& spec)
 {
+    const auto kind = spec.kind;
+    if (kind == Kind::choice) {
+        const auto choice = std::ranges::find(spec.choices, text.trim().toStdString());
+        require(choice != spec.choices.end(), fmt::format("Unknown choice {}", text.toStdString()));
+        return static_cast<double>(std::ranges::distance(spec.choices.begin(), choice));
+    }
     const auto value = text.trim().toLowerCase();
     if (kind == Kind::toggle) {
         require(value == "on" || value == "off", "Invalid boolean readback");
@@ -228,28 +240,17 @@ double readPlain(const juce::String& text, const Kind kind)
     return result;
 }
 
-/// Discovers all names once per instance, asserts a one-to-one 34-control map, and retains no nullable parameters.
-/// The C++ instance also exposes Phase and Slope, and its Phase is pinned to Linear,
-/// so both implementations render the linear-phase crossovers they share.
+/// Discovers all names once per instance, asserts a one-to-one control map, and retains no nullable parameters.
 ParameterMap mapParameters(
     const juce::AudioPluginInstance& instance,
     const std::vector<ParameterSpec>& specs,
     const bool rust
 )
 {
-    const int expectedCount = rust ? PARAMETER_COUNT : PARAMETER_COUNT + CPP_ONLY_PARAMETER_COUNT;
     require(
-        instance.getParameters().size() == expectedCount,
-        fmt::format("Expected exactly {} exposed parameters", expectedCount)
+        instance.getParameters().size() == static_cast<int>(specs.size()),
+        fmt::format("Expected exactly {} exposed parameters", specs.size())
     );
-    if (!rust) {
-        for (auto* parameter : instance.getParameters()) {
-            if (parameter->getName(100) == "Phase") {
-                parameter->setValueNotifyingHost(0.0F);
-                require(parameter->getCurrentValueAsText() == "Linear", "Expected the C++ Phase pinned to Linear");
-            }
-        }
-    }
     ParameterMap result;
     for (const auto& spec : specs) {
         const auto& name = rust ? spec.rustName : spec.cppName;
@@ -270,6 +271,9 @@ juce::String targetText(const ParameterSpec& spec, const double value)
 {
     if (spec.kind == Kind::toggle) {
         return value >= 0.5 ? "On" : "Off";
+    }
+    if (spec.kind == Kind::choice) {
+        return {spec.choices.at(static_cast<std::size_t>(std::lround(value)))};
     }
     return {value, 6};
 }
@@ -294,7 +298,7 @@ void apply(
     const auto normalized = parameter.getValueForText(text);
     parameter.setValueNotifyingHost(normalized);
     const auto readback = parameter.getText(parameter.getValue(), 128);
-    const auto plain = readPlain(readback, spec.kind);
+    const auto plain = readPlain(readback, spec);
     // Host displays round frequencies. Test targets are exactly on the common display/parameter grid.
     const double tolerance = spec.kind == Kind::frequency ? 0.51 : 0.011;
     const bool accepted = std::isfinite(normalized) && std::abs(plain - setting.value) <= tolerance;
@@ -327,6 +331,62 @@ int halfLength(const double rate)
         reference *= 2.0;
     }
     return result;
+}
+
+/// Returns whether a plain value of the Phase choice selects minimum-phase mode.
+bool isMinimumPhase(const double phase)
+{
+    return phase > LINEAR_PHASE;
+}
+
+/// Computes the latency of a phase mode, the kernel half length and one partition, or none in minimum-phase mode.
+int phaseLatency(const double phase, const double rate)
+{
+    return isMinimumPhase(phase) ? 0 : halfLength(rate) + PARTITION_FRAMES;
+}
+
+/// Returns the input frame where an event takes effect.
+int eventFrame(const Event& event, const double rate)
+{
+    return event.frame + (event.afterGlide ? static_cast<int>(std::lround(rate * GLIDE_SECONDS)) : 0);
+}
+
+/// Returns the phase mode that a list of settings selects, or the current one when they leave Phase alone.
+double selectedPhase(const std::vector<Setting>& settings, const double current)
+{
+    double result = current;
+    for (const auto& setting : settings) {
+        if (setting.parameter == PHASE_PARAMETER) {
+            result = setting.value;
+        }
+    }
+    return result;
+}
+
+/// Counts the frames that hold the whole response to an input and two partitions of verified drain.
+/// The bound comes from the filter designs, so it cannot shrink when a plugin under-reports its tail.
+int renderedFrames(const Scenario& scenario, const int inputFrames, const double rate)
+{
+    double phase = selectedPhase(scenario.settings, LINEAR_PHASE);
+    for (const auto& event : scenario.events) {
+        phase = selectedPhase(event.settings, phase);
+    }
+    const int ringing = isMinimumPhase(phase) ? static_cast<int>(std::ceil(rate * RECOVERY_RINGING_SECONDS)) : 0;
+    return inputFrames + phaseLatency(LINEAR_PHASE, rate) + halfLength(rate) + ringing + 2 * PARTITION_FRAMES;
+}
+
+/// Records a reported latency that differs from the independent expectation for the selected phase mode.
+/// This host processes on the message thread, where both plugins publish a Phase change before the block returns.
+void checkLatency(const juce::AudioPluginInstance& instance, const int expectedLatency, const int frame, Render& render)
+{
+    const int latency = instance.getLatencySamples();
+    if (latency != expectedLatency) {
+        render.errors.add(
+            juce::String(
+                fmt::format("Latency {} at {} differs from independent expectation {}", latency, frame, expectedLatency)
+            )
+        );
+    }
 }
 
 /// Applies source transforms independently of production processing, without assuming recovery channel symmetry.
@@ -407,6 +467,8 @@ std::string checksum(const juce::AudioBuffer<float>& audio)
 }
 
 /// Performs a complete offline render after silent settling, with sample-identical automation boundaries and no editor.
+/// The reported latency must follow the Phase parameter after the settling,
+/// after every change, and in a new preparation.
 Render render(
     juce::AudioPluginInstance& instance,
     const ParameterMap& parameters,
@@ -419,7 +481,7 @@ Render render(
 {
     Render result;
     require(
-        scenario.events.empty() || scenario.events.back().frame < input.getNumSamples(),
+        scenario.events.empty() || eventFrame(scenario.events.back(), rate) < input.getNumSamples(),
         "Automation must stop before the independent input endpoint"
     );
     instance.releaseResources();
@@ -443,8 +505,8 @@ Render render(
     juce::AudioBuffer<float> buffer(channels, 512);
     // Text edits travel through VST3 parameter queues on process(), not prepare().
     // Warm zeros settle all 20 ms ramps and synchronous crossover replacements before recording the entire response.
-    const int expectedLatency = halfLength(rate) + PARTITION_FRAMES;
-    result.warmup = 2 * expectedLatency + static_cast<int>(std::ceil(rate * 0.025));
+    double phase = selectedPhase(scenario.settings, specs.at(PHASE_PARAMETER).neutral);
+    result.warmup = 2 * phaseLatency(LINEAR_PHASE, rate) + static_cast<int>(std::ceil(rate * 0.025));
     for (int offset = 0; offset < result.warmup; offset += 512) {
         buffer.setSize(channels, std::min(512, result.warmup - offset), false, false, true);
         buffer.clear();
@@ -452,31 +514,26 @@ Render render(
     }
     result.latency = instance.getLatencySamples();
     result.tail = instance.getTailLengthSeconds();
-    if (result.latency != expectedLatency) {
-        result.errors.add(
-            juce::String(
-                fmt::format("Latency {} differs from independent expectation {}", result.latency, expectedLatency)
-            )
-        );
-    }
-    if (!std::isfinite(result.tail) || std::abs(result.tail * rate - static_cast<double>(halfLength(rate))) > 1.0) {
+    checkLatency(instance, phaseLatency(phase, rate), -1, result);
+    const double expectedTail = isMinimumPhase(phase) ? 0.0 : static_cast<double>(halfLength(rate));
+    if (!std::isfinite(result.tail) || std::abs(result.tail * rate - expectedTail) > 1.0) {
         result.errors.add("Tail report differs from independent FIR support");
     }
-    // Independent support, plus two partitions of verified drain, cannot shrink when a plugin under-reports its tail.
-    const int total = input.getNumSamples() + expectedLatency + halfLength(rate) + 2 * PARTITION_FRAMES;
+    const int total = renderedFrames(scenario, input.getNumSamples(), rate);
     result.audio.setSize(channels, total);
     std::size_t blockIndex = 0;
     std::size_t eventIndex = 0;
     for (int offset = 0; offset < total;) {
-        if (eventIndex < scenario.events.size() && scenario.events[eventIndex].frame == offset) {
+        if (eventIndex < scenario.events.size() && eventFrame(scenario.events[eventIndex], rate) == offset) {
             for (const auto& setting : scenario.events[eventIndex].settings) {
                 apply(setting, parameters, specs, result, offset);
             }
+            phase = selectedPhase(scenario.events[eventIndex].settings, phase);
             ++eventIndex;
         }
         int count = std::min(blocks[blockIndex++ % blocks.size()], total - offset);
         if (eventIndex < scenario.events.size()) {
-            count = std::min(count, scenario.events[eventIndex].frame - offset);
+            count = std::min(count, eventFrame(scenario.events[eventIndex], rate) - offset);
         }
         require(count > 0, "Automation events must be strictly increasing");
         buffer.setSize(channels, count, false, false, true);
@@ -489,12 +546,15 @@ Render render(
         }
         midi.clear();
         instance.processBlock(buffer, midi);
-        require(instance.getLatencySamples() == result.latency, "Automation changed latency");
+        checkLatency(instance, phaseLatency(phase, rate), offset, result);
         for (int channel = 0; channel < channels; ++channel) {
             result.audio.copyFrom(channel, offset, buffer, channel, 0, count);
         }
         offset += count;
     }
+    instance.releaseResources();
+    instance.prepareToPlay(rate, 512);
+    checkLatency(instance, phaseLatency(phase, rate), total, result);
     instance.releaseResources();
     return result;
 }
@@ -644,7 +704,7 @@ Metrics measureDrain(const juce::AudioBuffer<float>& audio)
     return result;
 }
 
-/// Requires the finite FIR support to have ended even when both implementations share the same residual signal.
+/// Requires the filter response to have ended even when both implementations share the same residual signal.
 bool drainPasses(const Metrics& metrics)
 {
     return metrics.nonFinite == 0 && metrics.maximum <= DRAIN_MAX_FS && rms(metrics) <= RMS_RESIDUAL_FS;
@@ -696,8 +756,8 @@ bool checkIndependent(
     if (scenario.oracle == Oracle::none) {
         return true;
     }
-    const auto reference
-        = expected(input, first.audio.getNumSamples(), halfLength(rate) + PARTITION_FRAMES, scenario.oracle);
+    const double phase = selectedPhase(scenario.settings, LINEAR_PHASE);
+    const auto reference = expected(input, first.audio.getNumSamples(), phaseLatency(phase, rate), scenario.oracle);
     const auto cppExpected = compare(first.audio, reference);
     const auto rustExpected = compare(second.audio, reference);
     const bool exact = scenario.oracle == Oracle::delayed || scenario.oracle == Oracle::silence;
@@ -750,7 +810,7 @@ juce::var runCase(
             && independent && drainPasses(measureDrain(first.audio)) && drainPasses(measureDrain(second.audio));
         details.setProperty("input_frames", inputFrames);
         details.setProperty("rendered_frames", first.audio.getNumSamples());
-        details.setProperty("independent_drain_start_frame", inputFrames + 2 * halfLength(rate) + PARTITION_FRAMES);
+        details.setProperty("independent_drain_start_frame", first.audio.getNumSamples() - 2 * PARTITION_FRAMES);
         details.setProperty("independent_drain_frames", 2 * PARTITION_FRAMES);
         details.setProperty("input_checksum_fnv1a64_le", juce::String(checksum(input)));
         details.setProperty("cpp", renderJson(first));
@@ -774,7 +834,7 @@ juce::var runCase(
     return entry;
 }
 
-/// Exercises every selected scenario for one rate, layout, and host-block pattern.
+/// Exercises every scenario, or those of every pattern, for one rate, layout, and host-block pattern.
 void runPattern(
     const juce::AudioPluginFormatManager& formats,
     const Options& options,
@@ -788,9 +848,10 @@ void runPattern(
     juce::Array<juce::var>& results
 )
 {
-    const auto count = extended ? cases.size() : std::size_t {3};
-    for (std::size_t index = 0; index < count; ++index) {
-        results.add(runCase(formats, options, specs, cases[index], rate, channels, blocks, pattern));
+    for (const auto& scenario : cases) {
+        if (extended || scenario.everyPattern) {
+            results.add(runCase(formats, options, specs, scenario, rate, channels, blocks, pattern));
+        }
     }
 }
 
