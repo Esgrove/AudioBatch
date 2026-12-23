@@ -340,10 +340,17 @@ The palette is brightened partially towards an even Rec. 709 luminance, by a gai
 so the red bass and blue highs keep their hues without looking much fainter.
 Validated midpoint/edge level-difference preferences configure the stereo-position curve.
 
-[`spectrogram.rs`](crates/plugin/src/spectrogram.rs) owns the Iced shader primitive and per-widget GPU history.
-[`spectrogram.wgsl`](crates/plugin/src/spectrogram.wgsl) implements the rendering passes:
+[`spectrogram.rs`](crates/plugin/src/spectrogram.rs) owns the analysis worker and its waiting particles,
+and implements the `ParticleSource` trait of the renderer in `plugin-shared-ui`.
+That [renderer](../shared-rs/crates/ui/src/particles/mod.rs) owns the Iced shader widget and one GPU history per source,
+and knows neither the analyzer nor a plugin.
+A source supplies its identity, stream generation, immutable configuration, look, and particles,
+and receives a hook on every native redraw and after every encoded frame.
+A plugin's `ParticleStyle` sets the solid layer levels, corner radius, and plot background as pipeline constants.
+[`particles.wgsl`](../shared-rs/crates/ui/src/particles/particles.wgsl) implements the rendering passes:
 
-1. Clear accumulation and bloom when the stream generation changes, including empty batches.
+1. Clear accumulation and bloom when the stream generation changes or the configuration is incompatible,
+   including empty batches.
 2. On ordinary resize, resample the previous current accumulation into the replacement GPU target.
 3. Fade retained linear energy exponentially using elapsed display time and the selected persistence.
 4. Add instanced Gaussian cores and halos with spacing-aware horizontal spread and weighted energy.
@@ -357,7 +364,8 @@ Accumulation uses half-float textures and ping-pong targets.
 Zero-sized or invalid layouts allocate no history, and target dimensions are bounded by device limits and 4096 pixels.
 A device that refuses a history, such as when it is out of memory, leaves the plot empty and the editor running.
 The widget releases its old history and allocates again once its physical size changes.
-Each widget has its own stable history identity.
+Each source has its own stable identity, and its history is released with the last clone of the source.
+A paused source keeps its picture without fading and requests no further redraws. The spectrogram always runs.
 Generation is checked again at rendering so a tap or reset change after upload cannot inject old observations.
 Normal rendering neither reads pixels back nor waits synchronously for GPU completion.
 The surrounding Iced controls and plot overlays use the same GPU renderer.
@@ -366,7 +374,7 @@ The pinned `iced_baseview` shell owns the compositor, surface, and presentation-
 `iced_wgpu::window::Compositor` owns the device through its engine and translates surface acquisition errors.
 The shell reconfigures an outdated surface and recreates a lost surface, but this is not device recreation.
 Its out-of-memory branch panics.
-Plugin-owned `GpuHistory` cannot intercept that branch or qualify recovery at the upstream owner.
+The shared `ParticlePipeline` cannot intercept that branch or qualify recovery at the upstream owner.
 The existing surface branches remain unqualified by injected Windows faults.
 
 ## State and editor preferences

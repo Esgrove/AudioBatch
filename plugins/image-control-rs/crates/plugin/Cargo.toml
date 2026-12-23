@@ -17,7 +17,7 @@ au = ["plugin-shared-framework/au"]
 clap = ["plugin-shared-framework/clap"]
 editor = ["plugin-shared-framework/editor", "dep:iced_baseview", "dep:iced_program", "dep:iced_widget", "dep:plugin-shared-ui"]
 vst3 = []
-render-benchmark = ["editor", "dep:sha2"]
+render-benchmark = ["editor", "dep:sha2", "plugin-shared-ui/render-benchmark"]
 
 [[example]]
 name = "render_benchmark"

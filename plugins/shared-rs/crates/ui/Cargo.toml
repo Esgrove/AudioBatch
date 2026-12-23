@@ -9,7 +9,12 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# Exposes the production particle passes to the offscreen renderer benchmarks.
+render-benchmark = []
+
 [dependencies]
+arc-swap = "1.9.5"
 baseview.workspace = true
 fragile = "3.0.0"
 iced_baseview.workspace = true

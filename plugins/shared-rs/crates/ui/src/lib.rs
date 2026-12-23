@@ -12,6 +12,7 @@ mod bridge;
 pub mod controls;
 pub mod executor;
 mod keys;
+pub mod particles;
 pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;

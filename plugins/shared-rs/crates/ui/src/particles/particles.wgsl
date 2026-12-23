@@ -1,4 +1,15 @@
-// Reference linear-energy particles, density contours, five-level bloom, and rounded sRGB composition on the GPU.
+// Linear-energy particles, density contours, five-level bloom, and rounded sRGB composition on the GPU.
+
+// Look that the plugin chooses in its ParticleStyle.
+override solid_layer_level_0: f32;
+override solid_layer_level_1: f32;
+override solid_layer_level_2: f32;
+override solid_layer_level_3: f32;
+override corner_radius_pixels: f32;
+override background_red: f32;
+override background_green: f32;
+override background_blue: f32;
+
 struct Parameters {
     size: vec2<f32>,
     fade: f32,
@@ -18,14 +29,12 @@ const HALO_WEIGHT: f32 = 0.2;
 const HAZE_SIGMA_PIXELS: f32 = 3.5;
 const SPRITE_REACH_SIGMAS: f32 = 3.0;
 const EXPOSURE: f32 = 1.2;
-// Five additive blur levels share the reference's total glow strength of 0.8.
+// Five additive blur levels share the total glow strength of 0.8.
 const GLOW_PER_LEVEL: f32 = 0.16;
 const HIGHLIGHT_START: f32 = 2.0;
 const HIGHLIGHT_END: f32 = 8.0;
 const HIGHLIGHT_MIX: f32 = 0.6;
-const CORNER_RADIUS_PIXELS: f32 = 6.0;
 const SOLID_FIELD_GAIN: f32 = 1.5;
-const SOLID_LAYER_LEVELS = array<f32, 4>(0.06, 0.18, 0.38, 0.62);
 const SOLID_LAYER_ALPHAS = array<f32, 4>(0.16, 0.26, 0.38, 0.52);
 const SOLID_OUTLINE_STRENGTHS = array<f32, 4>(0.25, 0.4, 0.6, 0.85);
 const SOLID_OUTLINE_PIXELS: f32 = 1.25;
@@ -110,7 +119,7 @@ fn particle_fragment(input: ParticleVertex) -> @location(0) vec4<f32> {
     return vec4<f32>(input.color * weight, 0.0);
 }
 
-// The reference's normalized 13-tap downsample avoids flicker as subpixel particles move.
+// A normalized 13-tap downsample avoids flicker as subpixel particles move.
 @fragment
 fn downsample_fragment(input: ScreenVertex) -> @location(0) vec4<f32> {
     let texel = 1.0 / vec2<f32>(textureDimensions(source));
@@ -169,7 +178,7 @@ fn tone_map(energy: vec3<f32>) -> vec3<f32> {
         vec3<f32>(0.0), peak <= 0.000001);
 }
 
-// Four bilinear samples evaluate the reference's separable bicubic B-spline without bilinear contour kinks.
+// Four bilinear samples evaluate a separable bicubic B-spline without bilinear contour kinks.
 fn bicubic_field(uv: vec2<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(field));
     let position = uv * size - 0.5;
@@ -203,9 +212,10 @@ fn solid_layers(uv: vec2<f32>) -> vec3<f32> {
     // Keep derivatives outside signal-dependent control flow, including an entirely silent field.
     let field_step = max(fwidth(density), 0.00001);
     let outline_width = SOLID_OUTLINE_PIXELS * parameters.display_scale;
+    var levels = array<f32, 4>(solid_layer_level_0, solid_layer_level_1, solid_layer_level_2, solid_layer_level_3);
     var result = vec3<f32>(0.0);
     for (var layer = 0u; layer < 4u; layer += 1u) {
-        let level = SOLID_LAYER_LEVELS[layer];
+        let level = levels[layer];
         let inside = smoothstep(level - field_step, level + field_step, density);
         let shade = 0.35 + 0.65 * f32(layer) / 3.0;
         result = mix(result, hue * shade, inside * SOLID_LAYER_ALPHAS[layer]);
@@ -229,12 +239,12 @@ fn composite_fragment(input: ScreenVertex) -> @location(0) vec4<f32> {
         let layers = solid_layers(input.uv);
         mapped = min(layers + glow + sharp * smoothstep(SOLID_HIGHLIGHT_START, SOLID_HIGHLIGHT_END, sharp_peak), vec3<f32>(1.0));
     }
-    let background = srgb_to_linear(vec3<f32>(5.0, 6.0, 8.0) / 255.0);
+    let background = srgb_to_linear(vec3<f32>(background_red, background_green, background_blue));
     let linear = clamp(background + mapped * (vec3<f32>(1.0) - background), vec3<f32>(0.0), vec3<f32>(1.0));
     let noise = fract(sin(dot(input.position.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     let encoded = linear_to_srgb(linear) + (noise - 0.5) / 255.0;
     let half_size = parameters.size * 0.5;
-    let radius = CORNER_RADIUS_PIXELS * parameters.display_scale;
+    let radius = corner_radius_pixels * parameters.display_scale;
     let outside = abs(input.uv * parameters.size - half_size) - half_size + radius;
     let distance = length(max(outside, vec2<f32>(0.0))) + min(max(outside.x, outside.y), 0.0) - radius;
     return vec4<f32>(select(srgb_to_linear(encoded), encoded, parameters.encode_output > 0.5), clamp(0.5 - distance, 0.0, 1.0));

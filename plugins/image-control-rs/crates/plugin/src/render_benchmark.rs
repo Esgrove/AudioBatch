@@ -11,17 +11,16 @@ use std::time::{Duration, Instant};
 
 use iced_baseview::futures::executor::block_on;
 use iced_baseview::wgpu;
-use image_control_dsp::DisplayPreferences;
+use plugin_shared_ui::particles::{
+    BenchmarkRenderer, MAX_PARTICLES, Particle, ParticleAppearance, ParticleStyle, ParticleTargetSizes,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-
-use crate::spectrogram::BenchmarkRenderer;
 
 const MAGIC: &[u8; 8] = b"ICRB0001";
 const HEADER_BYTES: usize = 24;
 const ATTRIBUTE_COUNT: usize = 8;
 const PARTICLE_BYTES: usize = ATTRIBUTE_COUNT * 4;
-const MAX_PARTICLES: usize = 65_536;
 const MAX_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FRAMES: usize = 100_000;
 const BATCH_FRAMES: usize = 32;
@@ -62,14 +61,6 @@ pub struct Options {
     timestamps: bool,
 }
 
-/// Actual production intermediate dimensions, including floor-halved bloom levels.
-#[derive(Serialize)]
-pub(crate) struct TargetSizes {
-    pub(crate) accumulation: [u32; 2],
-    pub(crate) bloom: [[u32; 2]; 5],
-    pub(crate) solid_field: [u32; 2],
-}
-
 /// Versioned artifact retaining raw timings rather than only unstable aggregate percentiles.
 #[derive(Serialize)]
 pub struct Report {
@@ -106,7 +97,7 @@ pub struct PreparedRenderer {
 
 /// Decoded and hashed immutable workload, never parsed inside the measured frame loop.
 struct Workload {
-    frames: Vec<Vec<[f32; crate::spectrogram::PARTICLE_ATTRIBUTES]>>,
+    frames: Vec<Vec<Particle>>,
     particles_per_frame: usize,
     step_seconds: f32,
     persistence: f32,
@@ -160,7 +151,17 @@ struct TargetsReport {
     output_size: [u32; 2],
     output_format: String,
     energy_format: &'static str,
-    sizes: TargetSizes,
+    #[serde(with = "TargetSizes")]
+    sizes: ParticleTargetSizes,
+}
+
+/// Serialized form of the renderer's intermediate dimensions, including floor-halved bloom levels.
+#[derive(Serialize)]
+#[serde(remote = "ParticleTargetSizes")]
+struct TargetSizes {
+    accumulation: [u32; 2],
+    bloom: [[u32; 2]; 5],
+    solid_field: [u32; 2],
 }
 
 /// Throughput ends only after all submitted measured work and timestamp transfers complete.
@@ -394,16 +395,21 @@ impl Workload {
                     *attribute = f32::from_bits(word(&mut data)?);
                 }
                 let [x, y, spread, red, green, blue, size, emphasis] = attributes;
-                if !attributes.iter().all(|value| value.is_finite())
-                    || ![x, y, emphasis].iter().all(|value| (0.0..=1.0).contains(value))
-                    || ![spread, red, green, blue, size].iter().all(|value| *value >= 0.0)
-                {
+                // The shared ICRB0001 layout predates the haze, so its particles draw only cores and halos.
+                let particle = Particle {
+                    position: [x, y],
+                    spread,
+                    color: [red, green, blue],
+                    size,
+                    emphasis,
+                    haze: 0.0,
+                };
+                if particle.attributes().is_none() {
                     return Err(invalid(
                         "particle attributes are non-finite or outside production domains",
                     ));
                 }
-                // The shared ICRB0001 layout predates the haze, so its particles draw only cores and halos.
-                frame.push([x, y, spread, red, green, blue, size, emphasis, 0.0]);
+                frame.push(particle);
             }
             frames.push(frame);
         }
@@ -834,14 +840,13 @@ fn initialize(options: &Options, workload: &Workload) -> Result<InitializedRende
         .create_view(&wgpu::TextureViewDescriptor::default());
     let renderer = BenchmarkRenderer::new(
         &device,
-        &queue,
         OUTPUT_FORMAT,
         output_size,
         options.scale,
-        DisplayPreferences {
+        &ParticleStyle::DEFAULT,
+        ParticleAppearance {
             persistence_seconds: workload.persistence,
             solid_rendering: options.mode == "solid",
-            ..Default::default()
         },
     );
     let timestamps = if timestamp_enabled {
@@ -1037,6 +1042,7 @@ mod tests {
                 .frames
                 .first()
                 .and_then(|frame| frame.first())
+                .and_then(|particle| particle.attributes())
                 .expect("particle")
                 .map(f32::to_bits),
             [0.25_f32, 0.75, 0.01, 2.0, 3.0, 4.0, 1.5, 0.5, 0.0].map(f32::to_bits)

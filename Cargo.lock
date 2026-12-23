@@ -6959,6 +6959,7 @@ dependencies = [
 name = "plugin-shared-ui"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "baseview",
  "fragile",
  "iced_baseview",
