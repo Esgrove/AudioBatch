@@ -118,9 +118,9 @@ fn the_center_frequency_counts_octaves_alike() {
     let center = |bins: &[SpectralPoint]| spectral_center_frequency(bins);
     assert_eq!(center(&[]), None);
     let equal = [bin(100.0, 0.5, 0.1, 1.0, 0.0), bin(10_000.0, 0.5, 0.1, 1.0, 0.0)];
-    assert!((center(&equal).unwrap() - 1000.0).abs() < 0.01);
+    assert!((center(&equal).expect("a spectral center") - 1000.0).abs() < 0.01);
     let weighted = [bin(100.0, 0.5, 0.3, 1.0, 0.0), bin(1600.0, 0.5, 0.1, 1.0, 0.0)];
-    assert!((center(&weighted).unwrap() - 200.0).abs() < 0.01);
+    assert!((center(&weighted).expect("a spectral center") - 200.0).abs() < 0.01);
 }
 
 proptest! {

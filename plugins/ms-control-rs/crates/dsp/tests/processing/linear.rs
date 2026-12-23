@@ -115,7 +115,12 @@ fn latency_and_tail_follow_the_mode_and_the_rate() {
         let shared = processor.shared();
         shared.set_parameters(&neutral(2));
         assert_eq!(shared.prepared_processing(), PreparedProcessing::default());
-        assert_eq!(processor.prepare(sample_rate, StripLayout::Stereo).unwrap(), linear);
+        assert_eq!(
+            processor
+                .prepare(sample_rate, StripLayout::Stereo)
+                .expect("prepared strip"),
+            linear
+        );
         shared.set_parameters(&StripParameters::default());
         assert_eq!(shared.prepared_processing(), PreparedProcessing::default());
         assert_eq!(shared.linear_processing(), linear);
@@ -325,11 +330,11 @@ proptest! {
         let first = active(3);
         let second = StripParameters { crossovers: [crossover, 900.0, 7000.0], delta, ..with_solo(active(4), 1) };
         let mut whole = settled(&first, LAYOUTS[layout]);
-        whole.set_offline(true).unwrap();
+        whole.set_offline(true).expect("offline kernels");
         whole.shared().set_parameters(&second);
         let expected = process_block(&mut whole, &shared_offsets(change as u32), &input);
         let mut parts = settled(&first, LAYOUTS[layout]);
-        parts.set_offline(true).unwrap();
+        parts.set_offline(true).expect("offline kernels");
         let mut output = render(&mut parts, &input[..change], block_frames);
         parts.shared().set_parameters(&second);
         output.extend(render(&mut parts, &input[change..], block_frames));

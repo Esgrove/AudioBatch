@@ -48,12 +48,12 @@ fn buckets_read_their_samples() {
     for bucket in &read[..2] {
         assert_level(bucket.readings.mid_peak, 0.375_f32);
         assert_level(bucket.readings.side_peak, 0.125_f32);
-        assert!((bucket.readings.correlation.unwrap() - 1.0).abs() < 1.0e-6);
+        assert!((bucket.readings.correlation.expect("a correlation reading") - 1.0).abs() < 1.0e-6);
     }
     for bucket in &read[2..] {
         assert_eq!(bucket.readings.mid_peak, None);
         assert_level(bucket.readings.side_peak, 0.5_f32);
-        assert!((bucket.readings.correlation.unwrap() + 1.0).abs() < 1.0e-6);
+        assert!((bucket.readings.correlation.expect("a correlation reading") + 1.0).abs() < 1.0e-6);
     }
     let single = buckets(&history_of(&tone([0.5, 0.0], 1)));
     assert_eq!(single[0].readings.correlation, None);
@@ -102,7 +102,7 @@ fn invalid_samples_only_take_time() {
     let history = history_of(&signal);
     let read = buckets(&history)[0].readings;
     assert_eq!(read.mid_peak, expected.mid_peak);
-    assert!((read.correlation.unwrap() - 1.0).abs() < 1.0e-6);
+    assert!((read.correlation.expect("a correlation reading") - 1.0).abs() < 1.0e-6);
     assert!((history.now_seconds() - HISTORY_BUCKET_SECONDS).abs() < 1.0e-12);
     let invalid = history_of(&vec![[f32::NAN; 2]; BUCKET_SAMPLES]);
     assert_eq!(invalid.buckets().len(), 0);
@@ -132,15 +132,15 @@ fn old_buckets_expire() {
     for _ in 0..(70.0 * sample_rate) as usize {
         history.follow([0.5; 2]);
     }
-    let first = history.buckets().next().unwrap();
-    let last = history.buckets().next_back().unwrap();
+    let first = history.buckets().next().expect("a bucket");
+    let last = history.buckets().next_back().expect("a bucket");
     assert_eq!(last.index, 1399);
     assert!((first.start_seconds() - 10.0).abs() <= HISTORY_BUCKET_SECONDS);
     assert!(history.buckets().len() <= 1201);
     for _ in 0..(30.0 * sample_rate) as usize {
         history.follow([0.0; 2]);
     }
-    assert!(history.buckets().next().unwrap().start_seconds() > 39.9);
+    assert!(history.buckets().next().expect("a bucket").start_seconds() > 39.9);
     for _ in 0..(31.0 * sample_rate) as usize {
         history.follow([0.0; 2]);
     }
@@ -165,7 +165,7 @@ fn bins_are_fixed_on_the_clock() {
             .iter()
             .filter_map(|bucket| bucket.readings.mid_peak)
             .collect();
-        let range = bin.readings.mid_peak.unwrap();
+        let range = bin.readings.mid_peak.expect("a Mid peak");
         assert_eq!(range.minimum, peaks.iter().copied().fold(f32::INFINITY, f32::min));
         assert_eq!(range.maximum, peaks.iter().copied().fold(f32::NEG_INFINITY, f32::max));
         assert_eq!(Some(&range.last), peaks.last());

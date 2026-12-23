@@ -112,7 +112,7 @@ fn only_the_shown_displays_run() {
             play(&mut processor, &sine(1000.0, [0.5, 0.3], SAMPLE_RATE, 9600));
             let shows_history = display == ScopeDisplay::MidSideHistory;
             assert_eq!(analysis.update().is_empty(), shows_history);
-            let history = analysis.history().unwrap();
+            let history = analysis.history().expect("a running history");
             assert_eq!(history.buckets().len(), if shows_history { 4 } else { 0 });
             let centered = history
                 .buckets()
@@ -211,10 +211,10 @@ fn settings_restart_only_what_they_change() {
     resized.panes[1].viewport.height = 0.5;
     analysis.set_settings(resized.clone());
     assert_eq!(analysis.settings(), &resized);
-    assert_eq!(analysis.history().unwrap().buckets().len(), 4);
+    assert_eq!(analysis.history().expect("a running history").buckets().len(), 4);
     analysis.set_settings(columns(&[ScopeDisplay::Lissajous], ScopeColors::Level));
     analysis.set_settings(settings);
-    assert_eq!(analysis.history().unwrap().buckets().len(), 0);
+    assert_eq!(analysis.history().expect("a running history").buckets().len(), 0);
 }
 
 /// Before a preparation there is no time to measure, and a rate beyond the spectral analysis only disables that.

@@ -309,7 +309,7 @@ proptest! {
         let input = noise(seed, 1000);
         let mut processor = StripProcessor::new();
         processor.shared().set_parameters(&trimmed(4));
-        let _ = processor.prepare(sample_rate, StripLayout::Stereo).unwrap();
+        let _ = processor.prepare(sample_rate, StripLayout::Stereo).expect("prepared strip");
         for crossovers in targets {
             processor.shared().set_parameters(&StripParameters { crossovers, ..trimmed(4) });
             let output = render(&mut processor, &input, 256);

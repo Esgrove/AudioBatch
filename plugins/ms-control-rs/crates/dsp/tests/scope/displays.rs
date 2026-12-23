@@ -42,10 +42,10 @@ fn directions_follow_the_channels() {
         ([-1.0, 1.0], SCOPE_PLOT_RADIUS, 0.0),
         ([-1.0, -1.0], 0.0, -SCOPE_PLOT_RADIUS),
     ] {
-        let point = project_lissajous(sample).unwrap();
+        let point = project_lissajous(sample).expect("a finite projection");
         assert!((point.x - x).abs() < 1.0e-6 && (point.y - y).abs() < 1.0e-6);
     }
-    let folded = project_polar_sample([-1.0, 0.0]).unwrap();
+    let folded = project_polar_sample([-1.0, 0.0]).expect("a finite projection");
     assert!((folded.x + diagonal).abs() < 1.0e-6 && (folded.y - diagonal).abs() < 1.0e-6);
 }
 
@@ -163,13 +163,13 @@ proptest! {
     /// The projection is a rotation, swapping the channels mirrors it, and Polar sample only folds its lower half.
     #[test]
     fn projections_rotate(left in -4.0_f32..4.0, right in -4.0_f32..4.0) {
-        let point = project_lissajous([left, right]).unwrap();
+        let point = project_lissajous([left, right]).expect("a finite projection");
         let energy = f64::from(left).mul_add(f64::from(left), f64::from(right).powi(2));
         let projected = f64::from(point.x).mul_add(f64::from(point.x), f64::from(point.y).powi(2));
         prop_assert!((energy - projected).abs() <= 1.0e-6 * energy.max(1.0e-6));
-        let swapped = project_lissajous([right, left]).unwrap();
+        let swapped = project_lissajous([right, left]).expect("a finite projection");
         prop_assert_eq!(swapped, ScopePoint { x: -point.x, y: point.y });
-        let polar = project_polar_sample([left, right]).unwrap();
+        let polar = project_polar_sample([left, right]).expect("a finite projection");
         let sign = if point.y < 0.0 { -1.0 } else { 1.0 };
         prop_assert!(polar.y >= 0.0);
         prop_assert_eq!(polar, ScopePoint { x: sign * point.x, y: sign * point.y });

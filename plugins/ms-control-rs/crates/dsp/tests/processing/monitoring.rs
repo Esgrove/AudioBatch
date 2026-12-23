@@ -40,13 +40,13 @@ fn shifted_sines(turns: f64, frames: usize) -> Vec<[f32; 2]> {
 fn meters_measure_the_output() {
     for (turns, correlation, mid, side) in [(0.0, 1.0, 0.5, 0.0), (0.5, -1.0, 0.0, 0.5)] {
         let meters = meter(StripLayout::Stereo, &shifted_sines(turns, 48_000));
-        assert!((meters.correlation.unwrap() - correlation).abs() < 1.0e-4);
+        assert!((meters.correlation.expect("a correlation reading") - correlation).abs() < 1.0e-4);
         assert!((meters.mid_peak - mid).abs() < 1.0e-6);
         assert!((meters.side_peak - side).abs() < 1.0e-6);
     }
     let meters = meter(StripLayout::Stereo, &shifted_sines(0.25, 48_000));
-    assert!(meters.correlation.unwrap().abs() < 0.01);
-    assert!((meters.width.unwrap() - 1.0).abs() < 0.01);
+    assert!(meters.correlation.expect("a correlation reading").abs() < 0.01);
+    assert!((meters.width.expect("a width reading") - 1.0).abs() < 0.01);
     // Both Mid and Side of sines a quarter turn apart peak at the level of one of them over the square root of two.
     assert!((meters.mid_peak - 0.5 / 2.0_f32.sqrt()).abs() < 0.005);
     assert!((meters.side_peak - 0.5 / 2.0_f32.sqrt()).abs() < 0.005);
@@ -189,11 +189,15 @@ fn a_new_rate_starts_a_new_stream() {
     shared.set_scope_enabled(true);
     let mut streams = vec![shared.scope_stream()];
     for sample_rate in [44_100.0_f32, 96_000.0] {
-        let _ = processor.prepare(f64::from(sample_rate), StripLayout::Stereo).unwrap();
+        let _ = processor
+            .prepare(f64::from(sample_rate), StripLayout::Stereo)
+            .expect("prepared strip");
         streams.push(shared.scope_stream());
         assert!(shared.scope_stream().is_capturing());
         assert_eq!(shared.scope_stream().sample_rate().to_bits(), sample_rate.to_bits());
-        let _ = processor.prepare(f64::from(sample_rate), StripLayout::Stereo).unwrap();
+        let _ = processor
+            .prepare(f64::from(sample_rate), StripLayout::Stereo)
+            .expect("prepared strip");
         assert_eq!(Some(&shared.scope_stream()), streams.last());
     }
     shared.invalidate_monitoring();
