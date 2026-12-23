@@ -48,30 +48,6 @@ print_yellow() {
     printf "\e[1;49;33m%s\e[0m\n" "$1"
 }
 
-# Print each given file as "<action> [i/n] <file>", like clang-format --verbose does.
-# Paths are shown relative to the repository root.
-print_file_list() {
-    local action="$1"
-    shift
-    local total=$#
-    local index=0
-    local file relative directory prefix repository_root
-    repository_root=$(cd "$REPO_ROOT" && pwd -P)
-    for file in "$@"; do
-        index=$((index + 1))
-        relative=$(realpath "$file")
-        directory=$repository_root
-        prefix=
-        while [[ "$relative" != "$directory/"* && "$directory" != / ]]; do
-            directory=${directory%/*}
-            directory=${directory:-/}
-            prefix="../$prefix"
-        done
-        relative="$prefix${relative#"${directory%/}/"}"
-        printf '%s [%d/%d] %s\n' "$action" "$index" "$total" "${relative//\\//}"
-    done
-}
-
 # Print an error message to stderr without exiting
 print_error() {
     print_red "ERROR: $1" >&2

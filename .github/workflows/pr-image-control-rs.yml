@@ -64,7 +64,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         timeout-minutes: 10
         with:
-          components: clippy,rustfmt
+          components: clippy
 
       # Shares the cache of the full suite, which only main saves.
       - name: Restore Rust dependencies
@@ -74,10 +74,6 @@ jobs:
           workspaces: ". -> rust/target"
           shared-key: plugins-suite
           save-if: false
-
-      - name: Check formatting
-        timeout-minutes: 5
-        run: ./format.sh --check
 
       - name: Lint
         if: ${{ !cancelled() }}

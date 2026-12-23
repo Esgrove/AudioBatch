@@ -118,7 +118,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         timeout-minutes: 10
         with:
-          components: clippy,rustfmt,llvm-tools-preview
+          components: clippy,llvm-tools-preview
 
       - name: Install Rust CI tools
         id: ci-tools
@@ -198,11 +198,6 @@ jobs:
         with:
           path: test-plugin/cmake-build-release
           key: ${{ steps.test-plugin-cache.outputs.cache-primary-key }}
-
-      - name: Check formatting
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        timeout-minutes: 10
-        run: ./format.sh --check
 
       - name: Lint
         if: ${{ !cancelled() }}

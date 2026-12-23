@@ -110,7 +110,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         timeout-minutes: 10
         with:
-          components: clippy,rustfmt
+          components: clippy
 
       - name: Set up uv
         if: ${{ !cancelled() }}
@@ -309,12 +309,6 @@ jobs:
         timeout-minutes: 5
         working-directory: plugins/image-control-rs
         run: test -x "$IMAGE_CONTROL_PLUGINVAL"
-
-      - name: Check Rust formatting
-        if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
-        timeout-minutes: 10
-        working-directory: plugins/image-control-rs
-        run: ./format.sh --check
 
       - name: Check Rust lints
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}

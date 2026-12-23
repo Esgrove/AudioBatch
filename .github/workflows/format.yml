@@ -25,7 +25,7 @@ jobs:
   format:
     name: Formatting
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -52,11 +52,13 @@ jobs:
         with:
           components: rustfmt
 
+      # Building the task runner without a cache takes most of the time.
       - name: Check formatting
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           clang-format --version
           shfmt --version
           shellcheck --version
           actionlint --version
-          ./format.sh --check
+          cargo xtask format --check
+          cargo xtask shared-actionlint

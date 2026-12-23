@@ -42,18 +42,34 @@ includes = ["plugins"]
 
 [scopes.shared]
 
+[groups.format]
+help = "Formatting of every source file, which the format subcommand rewrites and every other run only checks"
+tasks = [
+  "format-cpp",
+  "format-cmake",
+  "format-rust",
+  "format-shell",
+  "format-python",
+  "format-json",
+  "format-prose",
+]
+
 [groups.check]
 help = "Format and lint checks, Rust unit tests, the C++ Debug unit tier, and the plugin tests"
 tasks = [
+  "format-cpp",
+  "format-cmake",
+  "format-rust",
+  "format-shell",
+  "format-python",
+  "format-json",
+  "format-prose",
   "shared-python",
-  "rust-format",
   "rust-lint",
   "rust-unit",
-  "cpp-format",
   "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "plugins-format",
   "plugins-lint",
   "plugins-debug",
 ]
@@ -125,10 +141,16 @@ tasks = ["rust-deny"]
 help = "Every check that .agents/commands/all-checks.md lists, without fixing anything"
 fail_fast = false
 tasks = [
+  "format-cpp",
+  "format-cmake",
+  "format-rust",
+  "format-shell",
+  "format-python",
+  "format-json",
+  "format-prose",
   "shared-python",
   "shared-actionlint",
   "shared-expectations",
-  "rust-format",
   "rust-lint",
   "rust-package",
   "rust-snapshot-build",
@@ -146,7 +168,6 @@ tasks = [
   "rust-rtsan",
   "rust-rtsan-diagnostic",
   "rust-coverage",
-  "cpp-format",
   "cpp-lint",
   "cpp-debug-package",
   "cpp-debug-build",
@@ -170,7 +191,6 @@ tasks = [
   "cross-parity-lufs-14",
   "cross-parity-lufs-23",
   "cross-aac-reconstruction",
-  "plugins-format",
   "plugins-lint",
   "plugins-debug",
   "plugins-release",
@@ -192,31 +212,83 @@ tasks = ["bump-versions"]
 help = "Update the lockfiles within the current requirements, then run the check group"
 tasks = [
   "update-lockfiles",
+  "format-cpp",
+  "format-cmake",
+  "format-rust",
+  "format-shell",
+  "format-python",
+  "format-json",
+  "format-prose",
   "shared-python",
-  "rust-format",
   "rust-lint",
   "rust-unit",
-  "cpp-format",
   "cpp-lint",
   "cpp-debug-build",
   "cpp-debug-unit",
-  "plugins-format",
   "plugins-lint",
   "plugins-debug",
 ]
 
+# Formatting, which always covers the whole repository because it takes seconds.
+# The prose task reflows the comments in the files of the others, so it runs after them.
+
+[tasks.format-cpp]
+label = "C++ and shader formatting"
+priority = 1
+scopes = ["cpp", "plugins"]
+require_commands = [{ name = "clang-format", hint = "Install it with: uv tool install clang-format" }]
+builtin = "format-cpp"
+
+[tasks.format-cmake]
+label = "CMake formatting"
+priority = 1
+scopes = ["cpp", "plugins"]
+builtin = "format-cmake"
+
+[tasks.format-rust]
+label = "Rust formatting"
+priority = 1
+scopes = ["rust", "plugins"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "format-rust"
+
+[tasks.format-shell]
+label = "Shell script formatting"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins"]
+skip_if_missing = { name = "shfmt", hint = "Install it from https://github.com/mvdan/sh" }
+builtin = "format-shell"
+
+[tasks.format-python]
+label = "Python formatting and lints"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins"]
+require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
+builtin = "format-python"
+
+[tasks.format-json]
+label = "JSON formatting"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins"]
+require_commands = [{ name = "jq", hint = "Install it from https://jqlang.org" }]
+builtin = "format-json"
+
+[tasks.format-prose]
+label = "Semantic line breaks"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins"]
+after = ["format-cpp", "format-cmake", "format-rust", "format-shell", "format-python"]
+skip_if_missing = { name = "slb", hint = "Install it with: cargo install --git https://github.com/Esgrove/cli-tools" }
+builtin = "format-prose"
+
 # Shared tooling
 
 [tasks.shared-python]
-label = "Python formatting, lints, and types"
+label = "Python types"
 priority = 1
 scopes = ["shared"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
-commands = [
-  { argv = ["uv", "run", "--frozen", "ruff", "format", "--check"] },
-  { argv = ["uv", "run", "--frozen", "ruff", "check"] },
-  { argv = ["uv", "run", "--frozen", "ty", "check"] },
-]
+command = ["uv", "run", "--frozen", "ty", "check"]
 
 [tasks.shared-actionlint]
 label = "GitHub workflow lints"
@@ -292,13 +364,6 @@ scopes = ["audiobatch"]
 builtin = "cpp-artifacts"
 
 # Rust application
-
-[tasks.rust-format]
-label = "Rust formatting"
-priority = 1
-scopes = ["rust"]
-require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
-command = ["bash", "format.sh", "rust", "--check"]
 
 [tasks.rust-lint]
 label = "Rust lints"
@@ -488,13 +553,6 @@ notes = ["Mutation results: rust/target/mutants/mutants.out"]
 commands = [{ argv = ["bash", "mutants.sh", "--jobs", "4"], cwd = "rust" }]
 
 # C++ application
-
-[tasks.cpp-format]
-label = "C++ formatting"
-priority = 1
-scopes = ["cpp"]
-require_commands = [{ name = "clang-format", hint = "Install it with: brew install clang-format" }]
-command = ["bash", "format.sh", "cpp", "--check"]
 
 [tasks.cpp-lint]
 label = "C++ clang-tidy"
@@ -770,13 +828,6 @@ commands = [
 
 # Plugins
 
-[tasks.plugins-format]
-label = "Plugins formatting"
-priority = 1
-scopes = ["plugins"]
-require_commands = [{ name = "clang-format", hint = "Install it with: brew install clang-format" }]
-command = ["bash", "format.sh", "plugins", "--check"]
-
 [tasks.plugins-lint]
 label = "Plugins lints"
 priority = 2
@@ -835,13 +886,12 @@ notes = ["Plugin fuzz findings: plugins/cmake-build-mac-fuzz/fuzz-artifacts"]
 commands = [{ argv = ["bash", "sanitize.sh", "--fuzz", "--seconds", "60"], cwd = "plugins" }]
 
 [tasks.image-control-rust-lint]
-label = "Rust plugins formatting and lints"
+label = "Rust plugins lints"
 priority = 2
 scopes = ["plugins"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 commands = [
-  { argv = ["bash", "format.sh", "--check"], cwd = "plugins/image-control-rs" },
   { argv = ["bash", "lint.sh", "--check"], cwd = "plugins/image-control-rs" },
 ]
 

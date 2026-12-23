@@ -866,6 +866,7 @@ name = "audiobatch-xtask"
 version = "2.1.3"
 dependencies = [
  "anyhow",
+ "clap",
  "cli-tools-xtask",
  "tempfile",
 ]

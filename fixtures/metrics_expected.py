@@ -164,7 +164,7 @@ def main() -> None:
     arguments = build_parser().parse_args()
     jq = shutil.which("jq")
     if jq is None:
-        message = "jq not found in path, it formats the expected JSON like format.sh"
+        message = "jq not found in path, it formats the expected JSON like the format task"
         raise SystemExit(message)
     text = subprocess.run(  # noqa: S603
         [jq, "--binary", "--indent", "2", "."],

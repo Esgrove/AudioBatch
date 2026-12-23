@@ -225,11 +225,12 @@ def jq_formatted(text: str) -> bytes:
     """
     Format JSON exactly as the repository format check does, so both checks accept the same bytes.
 
-    Python and jq print floating-point numbers differently, and format.sh rewrites every tracked JSON file with jq.
+    Python and jq print floating-point numbers differently,
+    and the format task rewrites every tracked JSON file with jq.
     """
     jq = shutil.which("jq")
     if jq is None:
-        sys.exit("jq not found in path, it formats the expected JSON like format.sh")
+        sys.exit("jq not found in path, it formats the expected JSON like the format task")
     command = [jq, "--binary", "--indent", "2", "."]
     return subprocess.run(command, input=text.encode(), capture_output=True, check=True).stdout  # noqa: S603
 
