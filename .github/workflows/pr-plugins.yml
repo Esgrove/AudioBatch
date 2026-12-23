@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pr-plugins.yml"
       - "assets/**"
       - "common.sh"
+      - "cpp/cmake/CompilerCache.cmake"
       - "cpp/cmake/DetectNativeCpu.cpp"
       - "cpp/cmake/Optimizations.cmake"
       - "cpp/JUCE"
@@ -28,6 +29,9 @@ permissions:
 
 env:
   CLICOLOR_FORCE: "1"
+  # Ninja builds on both platforms share this directory, which CompilerCache.cmake hands to every compilation.
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 750M
 
 defaults:
   run:
@@ -50,14 +54,36 @@ jobs:
         with:
           submodules: true
 
-      - name: Install Ninja
+      - name: Install Ninja and ccache
         if: runner.os == 'macOS'
         timeout-minutes: 10
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-        run: brew install ninja
+        run: brew install ninja ccache
 
-      # The hosted Windows runner needs about 21 minutes to build and run the tests serially.
+      - name: Install ccache
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: choco install ccache --no-progress --yes
+
+      - name: Get JUCE commit
+        id: juce
+        timeout-minutes: 1
+        run: echo "commit=$(git rev-parse HEAD:cpp/JUCE)" >> "$GITHUB_OUTPUT"
+
+      # Restores the newest cache that plugins.yml saved on main. Pull requests never save one.
+      - name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v6
+        timeout-minutes: 10
+        with:
+          path: .ccache
+          key: ${{ runner.os }}-ccache-plugins-${{ steps.juce.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-plugins-${{ steps.juce.outputs.commit }}-
+            ${{ runner.os }}-ccache-plugins-
+
+      # The hosted Windows runner needs about 21 minutes to build and run the tests without a compiler cache.
       - name: Build and test Debug
         id: debug
         timeout-minutes: 35
