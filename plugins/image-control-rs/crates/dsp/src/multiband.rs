@@ -3,15 +3,18 @@
 //! Construction and destruction require stopped callbacks. Real-time setters, reset, and processing never allocate,
 //! lock, wake a worker, or destroy heap-backed kernels. Explicit offline mode permits synchronous kernel design.
 
-use crate::convolver::{KernelSpectra, PartitionedConvolver};
-use crate::correlation::{BandCorrelation, FULL_BAND_METER};
-use crate::crossover::{DEFAULT_CROSSOVERS, PARTITION_SIZE, half_length, order_crossovers, same_crossovers};
-use crate::kernel_worker::{KernelWorker, design};
+use plugin_shared_dsp::{
+    BankRequest, ControlRamp, CrossoverError, LinearBank, PARTITION_SIZE, StereoMoments, order_crossovers, ramp_samples,
+};
 
-pub use crate::crossover::MultibandError;
-
-/// Linear smoothing time shared by all band controls, in seconds.
-const RAMP_SECONDS: f64 = 0.02;
+/// Crossover frequencies used before the first host request, in Hz.
+const DEFAULT_CROSSOVERS: [f32; 3] = [100.0, 500.0, 5000.0];
+/// Number of processed bands, each with its own meter.
+const BAND_COUNT: usize = 4;
+/// Index of the full-band meter, after the band meters.
+const FULL_BAND_METER: usize = BAND_COUNT;
+/// Number of independent meters: one per band and one for the full-band sum.
+const METER_COUNT: usize = BAND_COUNT + 1;
 
 /// Validated finite plain-unit controls for one band, independent of global output gain and Width.
 #[derive(Clone, Copy, Debug)]
@@ -48,18 +51,8 @@ pub struct ControlOffsets {
 
 /// Streaming audio-thread processor with fixed buffers and background crossover replacement.
 pub struct MultibandImager {
-    /// Background kernel designer that also retires replaced kernel allocations.
-    worker: KernelWorker,
-    /// Kernel spectra of the crossovers in use.
-    kernels: Box<KernelSpectra>,
-    /// Kernels designed synchronously in offline mode, installed at the next partition boundary.
-    offline_pending: Option<Box<KernelSpectra>>,
-    /// Ordered crossovers of the newest request, which the kernels in use may not match yet.
-    requested_crossovers: [f32; 3],
-    /// Convolver of the input Mid, shared by every band.
-    mid_convolver: PartitionedConvolver,
-    /// Convolver of the input Side, shared by every band and the quadrature recovery.
-    side_convolver: PartitionedConvolver,
+    /// Linear-phase crossovers with the delayed dry signal.
+    bank: LinearBank<3>,
     /// Control ramps of each band.
     controls: [BandRamps; 4],
     /// Linear Mid gain of the band sum, before output gain and Delta.
@@ -73,7 +66,7 @@ pub struct MultibandImager {
     /// Delta amount, from the heard output at zero to the processed-minus-dry difference at one.
     delta: ControlRamp,
     /// Correlation and width moments of the bands and the full band.
-    correlation: BandCorrelation,
+    correlation: StereoMoments<METER_COUNT>,
     /// Whether an editor requested correlation, which keeps convolution running at neutral settings.
     correlation_enabled: bool,
     /// Input frames collected for the next partition.
@@ -84,16 +77,8 @@ pub struct MultibandImager {
     reference: [[f32; 2]; PARTITION_SIZE],
     /// Dry reference of the most recently returned frame.
     last_reference: [f32; 2],
-    /// Ring of input frames that delays the dry signal by the kernel half-length.
-    delay: Vec<[f32; 2]>,
-    /// Per-band convolution results and the delayed dry frame of each partition sample.
-    partition: [BandSample; PARTITION_SIZE],
     /// Index of the next frame within the current partition.
     block_position: usize,
-    /// Index of the next frame within the dry delay ring.
-    delay_position: usize,
-    /// Kernel half-length in frames, the FIR part of the reported latency.
-    half_length: usize,
     /// Length of control ramps in frames at the prepared sample rate.
     ramp_samples: u32,
     /// Matching input and output channel count, one or two.
@@ -111,43 +96,6 @@ struct BandRamps {
     recover: ControlRamp,
     pan: ControlRamp,
     audible: ControlRamp,
-}
-
-/// Ordinary, quadrature, and dry values for one sample of the output partition.
-#[derive(Clone, Copy, Default)]
-struct BandSample {
-    mid: [f32; 3],
-    side: [f32; 3],
-    quadrature: [f32; 3],
-    quadrature_full: f32,
-    dry: [f32; 2],
-}
-
-/// Allocation-free retargetable ramp, advancing exactly once per computed output sample.
-/// A retarget can wait a number of samples, so a host event's ramp starts at its own sample.
-#[derive(Clone, Copy)]
-struct ControlRamp {
-    /// Value of the most recent sample.
-    current: f32,
-    /// Value the active ramp lands on exactly.
-    target: f32,
-    /// Change per sample of the active ramp.
-    step: f32,
-    /// Samples left in the active ramp.
-    remaining: u32,
-    /// Target that replaces `target` once `pending_delay` more samples have advanced.
-    pending: Option<PendingTarget>,
-}
-
-/// A retarget waiting for its start sample.
-#[derive(Clone, Copy)]
-struct PendingTarget {
-    /// New target value.
-    value: f32,
-    /// Ramp length in samples once it starts.
-    samples: u32,
-    /// Samples to advance before the ramp starts.
-    delay: u32,
 }
 
 impl BandControls {
@@ -227,35 +175,22 @@ impl MultibandImager {
     ///
     /// # Errors
     /// Rejects invalid rates, operating-system thread creation failures, and design transform errors.
-    pub fn new(sample_rate: f32) -> Result<Self, MultibandError> {
-        let half_length = half_length(sample_rate)?;
-        let kernels = design(DEFAULT_CROSSOVERS, sample_rate, half_length)?;
-        let mid_convolver = PartitionedConvolver::new(kernels.partitions());
-        let side_convolver = PartitionedConvolver::new(kernels.partitions());
+    pub fn new(sample_rate: f32) -> Result<Self, CrossoverError> {
         Ok(Self {
-            worker: KernelWorker::new(DEFAULT_CROSSOVERS, sample_rate, half_length)?,
-            kernels,
-            offline_pending: None,
-            requested_crossovers: DEFAULT_CROSSOVERS,
-            mid_convolver,
-            side_convolver,
+            bank: LinearBank::new(DEFAULT_CROSSOVERS, sample_rate)?,
             controls: [BandRamps::new(); 4],
             full_band_mid: ControlRamp::new(1.0),
             full_band_side: ControlRamp::new(1.0),
             output_gain: ControlRamp::new(1.0),
             output_width: ControlRamp::new(1.0),
             delta: ControlRamp::new(0.0),
-            correlation: BandCorrelation::new(sample_rate),
+            correlation: StereoMoments::new(sample_rate),
             correlation_enabled: false,
             input: [[0.0; 2]; PARTITION_SIZE],
             output: [[0.0; 2]; PARTITION_SIZE],
             reference: [[0.0; 2]; PARTITION_SIZE],
             last_reference: [0.0; 2],
-            delay: vec![[0.0; 2]; half_length],
-            partition: [BandSample::default(); PARTITION_SIZE],
             block_position: 0,
-            delay_position: 0,
-            half_length,
             ramp_samples: ramp_samples(sample_rate),
             channels: 2,
             offline: false,
@@ -371,27 +306,31 @@ impl MultibandImager {
     /// Reads processing-thread-owned state, independent of the analyzer tap and global Delta or Mono controls.
     #[must_use]
     pub const fn correlation_readings(&self) -> [f32; 4] {
-        self.correlation.readings()
+        let [low, low_mid, high_mid, high, _] = self.correlation.correlations();
+        [low, low_mid, high_mid, high]
     }
 
     /// Returns the latest partition's processed-band Side to Mid RMS ratios,
     /// with NaN for silence and infinity for Side alone, from the same moments as the correlations.
     #[must_use]
     pub const fn correlation_widths(&self) -> [f32; 4] {
-        self.correlation.widths()
+        let [low, low_mid, high_mid, high, _] = self.correlation.widths();
+        [low, low_mid, high_mid, high]
     }
 
     /// Returns the latest partition's full-band correlation after the full-band stage,
     /// before output gain, Delta, and Mono.
     #[must_use]
     pub const fn full_band_correlation(&self) -> f32 {
-        self.correlation.full_band_correlation()
+        let [.., full_band] = self.correlation.correlations();
+        full_band
     }
 
     /// Returns the latest partition's full-band Side to Mid RMS ratio, from the same moments.
     #[must_use]
     pub const fn full_band_width(&self) -> f32 {
-        self.correlation.full_band_width()
+        let [.., full_band] = self.correlation.widths();
+        full_band
     }
 
     /// Returns a wrapping revision advanced on each measured partition and lifecycle invalidation.
@@ -408,18 +347,7 @@ impl MultibandImager {
         let Some(ordered) = order_crossovers(crossovers) else {
             return false;
         };
-        if same_crossovers(ordered, self.requested_crossovers) {
-            return true;
-        }
-        if self.offline {
-            let Ok(kernels) = self.worker.design_offline(ordered) else {
-                return false;
-            };
-            self.offline_pending = Some(kernels);
-        }
-        self.requested_crossovers = ordered;
-        self.worker.request(ordered);
-        true
+        self.bank.set_crossovers(ordered)
     }
 
     /// Switches explicit rendering mode outside real-time callback admission.
@@ -427,17 +355,9 @@ impl MultibandImager {
     ///
     /// # Errors
     /// Returns an offline transform failure before processing uses a replacement.
-    pub fn set_offline(&mut self, offline: bool) -> Result<(), MultibandError> {
-        if self.offline == offline {
-            return Ok(());
-        }
-        self.worker.set_offline(offline);
+    pub fn set_offline(&mut self, offline: bool) -> Result<(), CrossoverError> {
+        self.bank.set_offline(offline)?;
         self.offline = offline;
-        // Mode changes run outside callback admission, so unused offline allocations can be destroyed here.
-        self.offline_pending = None;
-        if offline && !same_crossovers(self.kernels.crossovers(), self.requested_crossovers) {
-            self.offline_pending = Some(self.worker.design_offline(self.requested_crossovers)?);
-        }
         Ok(())
     }
 
@@ -461,10 +381,7 @@ impl MultibandImager {
         self.output.fill([0.0; 2]);
         self.reference.fill([0.0; 2]);
         self.last_reference = [0.0; 2];
-        self.delay.fill([0.0; 2]);
-        self.partition.fill(BandSample::default());
-        self.mid_convolver.reset();
-        self.side_convolver.reset();
+        self.bank.reset();
         self.correlation.reset();
         for ramps in &mut self.controls {
             ramps.settle();
@@ -476,10 +393,9 @@ impl MultibandImager {
             &mut self.output_width,
             &mut self.delta,
         ] {
-            *ramp = ControlRamp::new(ramp.final_target());
+            ramp.settle();
         }
         self.block_position = 0;
-        self.delay_position = 0;
     }
 
     /// Processes one frame through an arbitrary-block adapter with exactly H + 256 samples of latency.
@@ -518,25 +434,25 @@ impl MultibandImager {
     /// Returns the FIR center delay plus one adapter partition, independent of controls and crossover requests.
     #[must_use]
     pub const fn latency_samples(&self) -> usize {
-        self.half_length + PARTITION_SIZE
+        self.bank.latency_samples()
     }
 
     /// Returns the conservative FIR ringing beyond the latency-compensated endpoint.
     #[must_use]
     pub const fn tail_samples(&self) -> usize {
-        self.half_length
+        self.bank.tail_samples()
     }
 
     /// Returns the kernels most recently activated at a processing partition boundary.
     #[must_use]
-    pub fn active_crossovers(&self) -> [f32; 3] {
-        self.kernels.crossovers()
+    pub const fn active_crossovers(&self) -> [f32; 3] {
+        self.bank.active_crossovers()
     }
 
     /// Reports a background design failure without logging or formatting on the processing thread.
     #[must_use]
     pub fn kernel_worker_failed(&self) -> bool {
-        self.worker.failed()
+        self.bank.worker_failed()
     }
 
     /// Tests whether the full-band stage stays at unity through the next partition, ignoring its Side for mono input.
@@ -544,54 +460,37 @@ impl MultibandImager {
         self.full_band_mid.settled_at(1.0) && (!stereo || self.full_band_side.settled_at(1.0))
     }
 
-    /// Advances shared histories and computes the next partition with one coherent crossover handoff.
-    #[expect(
-        clippy::manual_midpoint,
-        reason = "The Mid/Side arithmetic order is part of the signal contract"
-    )]
-    fn process_partition(&mut self) {
-        let stereo = self.channels == 2;
-        let mut mid = [0.0; PARTITION_SIZE];
-        let mut side = [0.0; PARTITION_SIZE];
-        for (((&frame, data), mid), side) in self.input.iter().zip(&mut self.partition).zip(&mut mid).zip(&mut side) {
-            if let Some(delayed) = self.delay.get_mut(self.delay_position) {
-                data.dry = *delayed;
-                *delayed = frame;
-            }
-            self.delay_position = (self.delay_position + 1) % self.half_length;
-            let [left, right] = frame;
-            *mid = if stereo { (left + right) * 0.5 } else { left };
-            *side = if stereo { (left - right) * 0.5 } else { 0.0 };
-        }
-        self.mid_convolver.push_input(&mid);
-        // Keep raw Side history warm even when no recovery output is required.
-        self.side_convolver.push_input(&side);
-        let replacement = self
-            .offline_pending
-            .take()
-            .or_else(|| if self.offline { None } else { self.worker.take_ready() });
-        let neutral = self.controls.iter().all(|ramps| ramps.neutral(stereo))
-            && self.full_band_neutral(stereo)
+    /// Tests whether every stage after the bands stays neutral through the next partition,
+    /// with Delta settled fully off or fully on.
+    const fn output_neutral(&self, stereo: bool) -> bool {
+        self.full_band_neutral(stereo)
             && self.output_gain.settled_at(1.0)
             && (!stereo || self.output_width.settled_at(1.0))
-            && (self.delta.settled_at(0.0) || self.delta.settled_at(1.0));
+            && (self.delta.settled_at(0.0) || self.delta.settled_at(1.0))
+    }
+
+    /// Advances shared histories and computes the next partition with one coherent crossover handoff.
+    fn process_partition(&mut self) {
+        let stereo = self.channels == 2;
+        self.bank.push_partition(&self.input, stereo);
+        let neutral = self.controls.iter().all(|ramps| ramps.neutral(stereo)) && self.output_neutral(stereo);
         let recovering = stereo && self.controls.iter().any(BandRamps::recovering);
         if !neutral || self.correlation_enabled {
-            self.convolve_partition(replacement.as_deref(), stereo, recovering);
+            self.bank.compute(BankRequest {
+                lowpasses: true,
+                quadrature: recovering,
+            });
         }
         if self.correlation_enabled {
             self.observe_correlation(stereo, recovering);
         }
-        if let Some(replacement) = replacement {
-            let retired = std::mem::replace(&mut self.kernels, replacement);
-            if self.offline {
-                drop(retired);
-            } else {
-                self.worker.retire(retired);
-            }
-        }
+        self.bank.complete_partition();
         if neutral {
-            for ((destination, reference), data) in self.output.iter_mut().zip(&mut self.reference).zip(&self.partition)
+            for ((destination, reference), data) in self
+                .output
+                .iter_mut()
+                .zip(&mut self.reference)
+                .zip(self.bank.partition())
             {
                 let [left, right] = data.dry;
                 *reference = [left, if stereo { right } else { left }];
@@ -606,78 +505,14 @@ impl MultibandImager {
             }
             // Settled ramps stay unchanged. A retarget pending for a later partition counts down its delay.
             for _ in 0..PARTITION_SIZE {
-                self.full_band_mid.next();
-                self.full_band_side.next();
-                self.output_gain.next();
-                self.output_width.next();
-                self.delta.next();
+                self.full_band_mid.advance();
+                self.full_band_side.advance();
+                self.output_gain.advance();
+                self.output_width.advance();
+                self.delta.advance();
             }
         } else {
             self.mix_partition(stereo, recovering);
-        }
-    }
-
-    /// Evaluates all required filters using the same raw histories and replacement fade progression.
-    fn convolve_partition(&mut self, replacement: Option<&KernelSpectra>, stereo: bool, recovering: bool) {
-        let mut output = [0.0; PARTITION_SIZE];
-        let mut fade = [0.0; PARTITION_SIZE];
-        for kernel in 0..3 {
-            convolve_signal(
-                &mut self.mid_convolver,
-                &self.kernels,
-                replacement,
-                kernel,
-                &mut output,
-                &mut fade,
-            );
-            for (data, &value) in self.partition.iter_mut().zip(&output) {
-                if let Some(destination) = data.mid.get_mut(kernel) {
-                    *destination = value;
-                }
-            }
-            if stereo {
-                convolve_signal(
-                    &mut self.side_convolver,
-                    &self.kernels,
-                    replacement,
-                    kernel,
-                    &mut output,
-                    &mut fade,
-                );
-                for (data, &value) in self.partition.iter_mut().zip(&output) {
-                    if let Some(destination) = data.side.get_mut(kernel) {
-                        *destination = value;
-                    }
-                }
-            }
-            if recovering {
-                convolve_signal(
-                    &mut self.side_convolver,
-                    &self.kernels,
-                    replacement,
-                    kernel + 3,
-                    &mut output,
-                    &mut fade,
-                );
-                for (data, &value) in self.partition.iter_mut().zip(&output) {
-                    if let Some(destination) = data.quadrature.get_mut(kernel) {
-                        *destination = value;
-                    }
-                }
-            }
-        }
-        if recovering {
-            convolve_signal(
-                &mut self.side_convolver,
-                &self.kernels,
-                replacement,
-                6,
-                &mut output,
-                &mut fade,
-            );
-            for (data, &value) in self.partition.iter_mut().zip(&output) {
-                data.quadrature_full = value;
-            }
         }
     }
 
@@ -692,21 +527,21 @@ impl MultibandImager {
         let mut controls = self.controls;
         let mut full_band_mid = self.full_band_mid;
         let mut full_band_side = self.full_band_side;
-        for data in &self.partition {
-            let full_band_mid_gain = full_band_mid.next();
-            let full_band_side_gain = full_band_side.next();
+        for data in self.bank.partition() {
+            let full_band_mid_gain = full_band_mid.advance();
+            let full_band_side_gain = full_band_side.advance();
             let mut sum_left = 0.0;
             let mut sum_right = 0.0;
             let [dry_left, dry_right] = data.dry;
             let dry_mid = if stereo { (dry_left + dry_right) * 0.5 } else { dry_left };
             let dry_side = if stereo { (dry_left - dry_right) * 0.5 } else { 0.0 };
             for (band, ramps) in controls.iter_mut().enumerate() {
-                let mut mid_gain = ramps.mid.next();
-                let source_side = ramps.side.next();
-                let width = ramps.width.next();
-                let recover = ramps.recover.next();
-                let pan = ramps.pan.next();
-                let audible = ramps.audible.next();
+                let mut mid_gain = ramps.mid.advance();
+                let source_side = ramps.side.advance();
+                let width = ramps.width.advance();
+                let recover = ramps.recover.advance();
+                let pan = ramps.pan.advance();
+                let audible = ramps.audible.advance();
                 let ordinary_mid = band_sample(data.mid, dry_mid, band);
                 let ordinary_side = if stereo {
                     band_sample(data.side, dry_side, band)
@@ -766,11 +601,9 @@ impl MultibandImager {
         // while the stage stays at unity for the whole partition,
         // since converting a panned sum to Mid/Side and back is not bit-exact.
         let full_band_neutral = self.full_band_neutral(stereo);
-        let neutral_output = full_band_neutral
-            && self.output_gain.settled_at(1.0)
-            && (!stereo || self.output_width.settled_at(1.0))
-            && (self.delta.settled_at(0.0) || self.delta.settled_at(1.0));
-        for ((destination, reference), data) in self.output.iter_mut().zip(&mut self.reference).zip(&self.partition) {
+        let neutral_output = self.output_neutral(stereo);
+        let partition = self.bank.partition();
+        for ((destination, reference), data) in self.output.iter_mut().zip(&mut self.reference).zip(partition) {
             let [dry_left, dry_right] = data.dry;
             let dry_mid = if stereo { (dry_left + dry_right) * 0.5 } else { dry_left };
             let dry_side = if stereo { (dry_left - dry_right) * 0.5 } else { 0.0 };
@@ -783,12 +616,12 @@ impl MultibandImager {
             let mut reference_side = 0.0;
             let mut unsoloed = true;
             for (band, ramps) in self.controls.iter_mut().enumerate() {
-                let mut mid_gain = ramps.mid.next();
-                let source_side = ramps.side.next();
-                let width = ramps.width.next();
-                let recover = ramps.recover.next();
-                let pan = ramps.pan.next();
-                let audible = ramps.audible.next();
+                let mut mid_gain = ramps.mid.advance();
+                let source_side = ramps.side.advance();
+                let width = ramps.width.advance();
+                let recover = ramps.recover.advance();
+                let pan = ramps.pan.advance();
+                let audible = ramps.audible.advance();
                 unsoloed &= ramps.audible.settled_at(1.0);
                 let ordinary_mid = band_sample(data.mid, dry_mid, band);
                 let ordinary_side = if stereo {
@@ -825,11 +658,11 @@ impl MultibandImager {
                     right_sum += left.mul_add(to_right, right * (1.0 - to_left));
                 }
             }
-            let full_band_mid = self.full_band_mid.next();
-            let full_band_side = self.full_band_side.next();
-            let gain = self.output_gain.next();
-            let width = self.output_width.next();
-            let delta = self.delta.next();
+            let full_band_mid = self.full_band_mid.advance();
+            let full_band_side = self.full_band_side.advance();
+            let gain = self.output_gain.advance();
+            let width = self.output_width.advance();
+            let delta = self.delta.advance();
             *destination = if neutral_output && unsoloed && self.controls.iter().all(|ramps| ramps.neutral(stereo)) {
                 [dry_left, if stereo { dry_right } else { dry_left }]
             } else if !stereo {
@@ -893,7 +726,7 @@ impl BandRamps {
             &mut self.pan,
             &mut self.audible,
         ] {
-            *ramp = ControlRamp::new(ramp.final_target());
+            ramp.settle();
         }
     }
 
@@ -906,117 +739,20 @@ impl BandRamps {
 
     /// Includes current and target ramps, keeping activation and deactivation histories continuous.
     fn recovering(&self) -> bool {
-        self.width.current.min(self.width.target).min(self.width.final_target()) < 1.0
-            && self
-                .recover
-                .current
-                .max(self.recover.target)
-                .max(self.recover.final_target())
-                > 0.0
+        self.width.lowest() < 1.0 && self.recover.highest() > 0.0
     }
 
     /// Advances ineffective control ramps even when exact-neutral output needs no filter outputs.
     fn advance_partition(&mut self) {
         for _ in 0..PARTITION_SIZE {
-            self.mid.next();
-            self.side.next();
-            self.width.next();
-            self.recover.next();
-            self.pan.next();
-            self.audible.next();
+            self.mid.advance();
+            self.side.advance();
+            self.width.advance();
+            self.recover.advance();
+            self.pan.advance();
+            self.audible.advance();
         }
     }
-}
-
-impl ControlRamp {
-    /// Constructs a settled finite control value.
-    const fn new(value: f32) -> Self {
-        Self {
-            current: value,
-            target: value,
-            step: 0.0,
-            remaining: 0,
-            pending: None,
-        }
-    }
-
-    /// Returns the value the ramp ends at, including a retarget that has not started yet.
-    const fn final_target(&self) -> f32 {
-        match self.pending {
-            Some(pending) => pending.value,
-            None => self.target,
-        }
-    }
-
-    /// Retargets from the current value only when a finite block target actually changes.
-    fn set_target(&mut self, value: f32, samples: u32) {
-        self.set_target_after(value, samples, 0);
-    }
-
-    /// Retargets once `delay` more samples have advanced, replacing any retarget that has not started.
-    /// A value equal to the final target changes nothing, so an unchanged control never restarts its ramp.
-    fn set_target_after(&mut self, value: f32, samples: u32, delay: u32) {
-        if value.to_bits() == self.final_target().to_bits() {
-            return;
-        }
-        if delay == 0 {
-            self.pending = None;
-            self.start(value, samples);
-        } else {
-            self.pending = Some(PendingTarget { value, samples, delay });
-        }
-    }
-
-    /// Starts a ramp from the current value.
-    fn start(&mut self, value: f32, samples: u32) {
-        if samples == 0 {
-            *self = Self::new(value);
-            return;
-        }
-        self.target = value;
-        self.remaining = samples;
-        self.step = (value - self.current) / self.remaining as f32;
-    }
-
-    /// Advances once and lands exactly at the target to permit exact-neutral copy after settling.
-    /// A pending retarget starts on the sample its delay counts down to.
-    fn next(&mut self) -> f32 {
-        if let Some(pending) = &mut self.pending {
-            if pending.delay == 0 {
-                let PendingTarget { value, samples, .. } = *pending;
-                self.pending = None;
-                self.start(value, samples);
-            } else {
-                pending.delay -= 1;
-            }
-        }
-        if self.remaining != 0 {
-            self.remaining -= 1;
-            self.current = if self.remaining == 0 {
-                self.target
-            } else {
-                self.current + self.step
-            };
-        }
-        self.current
-    }
-
-    /// Tests exact settled identity through the next partition,
-    /// which is safe because output copies original samples rather than cancelling bands.
-    /// A retarget that starts within the next partition keeps the ramp unsettled. A later one does not,
-    /// so a block's offset event does not change how the partitions before it are processed.
-    const fn settled_at(&self, value: f32) -> bool {
-        let pending_starts_later = match self.pending {
-            Some(pending) => pending.delay >= PARTITION_SIZE as u32,
-            None => true,
-        };
-        self.remaining == 0 && pending_starts_later && self.current.to_bits() == value.to_bits()
-    }
-}
-
-/// Matches the reference smoother's double-precision floor, including rates with fractional ramp lengths.
-pub fn ramp_samples(sample_rate: f32) -> u32 {
-    (f64::from(sample_rate) * RAMP_SECONDS).floor() as u32
 }
 
 /// Accepts finite full-band gains in [0, 16] and Width in [0, 2], the ranges of the band controls.
@@ -1034,24 +770,5 @@ fn band_sample([low, low_mid, high_mid]: [f32; 3], delayed: f32, band: usize) ->
         1 => low_mid - low,
         2 => high_mid - low_mid,
         _ => delayed - high_mid,
-    }
-}
-
-/// Convolves both coherent kernel generations and crossfades over exactly one 256-sample partition.
-fn convolve_signal(
-    convolver: &mut PartitionedConvolver,
-    kernels: &KernelSpectra,
-    replacement: Option<&KernelSpectra>,
-    kernel: usize,
-    output: &mut [f32; PARTITION_SIZE],
-    scratch: &mut [f32; PARTITION_SIZE],
-) {
-    convolver.convolve(kernels, kernel, output);
-    if let Some(replacement) = replacement {
-        convolver.convolve(replacement, kernel, scratch);
-        for (index, (destination, &replacement)) in output.iter_mut().zip(scratch.iter()).enumerate() {
-            let fade = (index + 1) as f32 / PARTITION_SIZE as f32;
-            *destination = (replacement - *destination).mul_add(fade, *destination);
-        }
     }
 }

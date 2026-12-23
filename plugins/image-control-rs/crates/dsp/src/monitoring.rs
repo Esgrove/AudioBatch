@@ -94,13 +94,6 @@ pub struct MidSidePeaks {
     pub side: f32,
 }
 
-/// One copyable queue item. Source identity is captured before selecting its audio tap.
-#[derive(Clone, Copy, Debug)]
-pub struct AnalysisSample {
-    pub(crate) frame: [f32; 2],
-    pub(crate) generation: u64,
-}
-
 /// Coherent source identity and sample rate accepted by one analysis-worker pass.
 #[derive(Clone, Copy, Debug)]
 pub struct MonitoringConfiguration {

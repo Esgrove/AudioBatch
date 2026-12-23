@@ -1,0 +1,19 @@
+[package]
+name = "plugin-shared-dsp"
+description = "Crossover filters, control ramps, meters, and spatial analysis shared by the Rust audio plugins"
+workspace = "../../../.."
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+realfft.workspace = true
+rtrb.workspace = true
+rustfft = "6.4.1"
+thiserror.workspace = true
+
+[lints]
+workspace = true

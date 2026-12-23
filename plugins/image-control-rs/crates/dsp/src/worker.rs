@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::monitoring::{AnalysisSample, MonitoringConfiguration, capture_enabled};
+use plugin_shared_dsp::AnalysisSample;
+
+use crate::monitoring::{MonitoringConfiguration, capture_enabled};
 use crate::particles::ParticleBuilder;
 use crate::{AnalysisStatus, DisplayConfiguration, SharedState, SpatialAnalyzer, SpatialParticle};
 

@@ -1,6 +1,6 @@
 //! Independent DFT, calibration, phase, reassignment, and audio-time contracts for production analysis.
 
-use image_control_dsp::{SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve};
+use plugin_shared_dsp::{SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve};
 use realfft::num_complex::Complex64;
 
 const LAYOUTS: [ExpectedTier; 6] = [

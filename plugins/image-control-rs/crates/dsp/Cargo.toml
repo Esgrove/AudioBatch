@@ -11,14 +11,14 @@ publish = false
 
 [dependencies]
 arc-swap = "1.9.5"
-realfft.workspace = true
-rustfft = "6.4.1"
+plugin-shared-dsp.workspace = true
 rtrb.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+realfft.workspace = true
 
 [[bench]]
 name = "dsp"

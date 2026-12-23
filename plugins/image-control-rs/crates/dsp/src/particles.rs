@@ -1,6 +1,6 @@
 //! Framework-independent, bounded spatial-particle construction with shared audio-time adaptive level scaling.
 
-use crate::analyzer::{ANALYSIS_TIER_COUNT, SpectralFrameInfo, SpectralPoint};
+use plugin_shared_dsp::{ANALYSIS_TIER_COUNT, SpectralFrameInfo, SpectralPoint};
 
 /// Maximum retained display work. Overflow retains the newest tail instead of stale observations.
 pub const MAXIMUM_PARTICLES: usize = 65_536;

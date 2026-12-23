@@ -10,10 +10,13 @@ Older RS project-state and normalized-automation compatibility are not requireme
 ## Workspace and boundaries
 
 The [repository-root Cargo workspace](../../Cargo.toml) and lockfile own the toolchain metadata and shared dependencies.
-There is one Rust plugin implementation, divided into three packages:
+There is one Rust plugin implementation, divided into three packages of its own and one that the Rust plugins share:
 
-- [`image-control-dsp`](crates/dsp/src/lib.rs) owns processing, crossover design, correlation,
-  spatial analysis, particle projection, and bounded audio-to-editor transport.
+- [`plugin-shared-dsp`](../shared-rs/crates/dsp/src/lib.rs) owns the linear-phase crossover bank and its design worker,
+  control ramps, stereo moments, spatial analysis, the sample queue, and the denormal guard.
+  It knows no plugin parameters, state, or framework.
+- [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager, its controls and monitoring,
+  particle projection, and the analysis worker.
   It depends on neither VST3 nor a graphics or GUI framework.
 - [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the narrow VST3 and Clack CLAP adapters,
   shared instance ownership, sound-parameter registry, state codec,
@@ -54,7 +57,7 @@ so hosts never play stale or unwritten buffers.
 The block core and the VST3 state callbacks contain Rust panics instead of unwinding into the host.
 A panicking block outputs silence and poisons the instance, which outputs silence until the next successful preparation.
 The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
-The block core and kernel design hold a [`DenormalGuard`](crates/dsp/src/denormal.rs),
+The block core and kernel design hold a [`DenormalGuard`](../shared-rs/crates/dsp/src/denormal.rs),
 which flushes subnormal values to zero through FPCR on Apple Silicon and MXCSR on x86-64.
 Offline and background kernel designs therefore use the same floating-point mode.
 Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
@@ -66,7 +69,7 @@ It never acquires editor or host-handler locks, performs GPU work, signals the G
 
 ### Background work
 
-Each prepared imager owns a [kernel design worker](crates/dsp/src/kernel_worker.rs).
+Each prepared imager owns a [kernel design worker](../shared-rs/crates/dsp/src/kernel_worker.rs).
 It parks until the processing thread unparks it with a crossover request, a retirement, or a freed ready slot,
 and returns complete ordinary/quadrature kernel sets. `Thread::unpark` neither allocates nor locks.
 A 250 ms park timeout only bounds a missed wake-up.
@@ -137,9 +140,11 @@ Complete upstream widget-cache reclamation and arbitrary module unloading remain
 For stereo input, Mid is the channel sum multiplied by one half and Side is the difference multiplied by one half.
 
 Three frequency-sampled, Blackman-Harris-windowed lowpasses form four amplitude-complementary bands.
-[`crossover.rs`](crates/dsp/src/crossover.rs) orders crossover targets with at least one-third-octave spacing
+[`crossover.rs`](../shared-rs/crates/dsp/src/crossover.rs) orders crossover targets with at least one-third-octave spacing
 and designs ordinary and antisymmetric quadrature kernels.
-[`convolver.rs`](crates/dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
+[`linear_bank.rs`](../shared-rs/crates/dsp/src/linear_bank.rs) owns the shared input history
+and computes only the outputs that a partition needs.
+[`convolver.rs`](../shared-rs/crates/dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
 
 Each band's processing order is source Mid/Side trims, Width and Recover, Solo contribution, then signal-transfer Pan.
 Recover contributes the quadrature-rotated Side multiplied by the source Side trim,
@@ -192,7 +197,7 @@ That non-realtime exception may allocate and lock, and must not be selected for 
 
 ## Correlation monitoring
 
-[`correlation.rs`](crates/dsp/src/correlation.rs) maintains double-precision exponentially weighted means,
+[`moments.rs`](../shared-rs/crates/dsp/src/moments.rs) maintains double-precision exponentially weighted means,
 second moments, and cross moments with a sample-rate-derived 150 ms time constant.
 Centered covariance divided by the geometric mean of centered variances gives a bounded correlation value.
 Insufficient power in either channel produces unavailable NaN, not a zero reading.
@@ -267,7 +272,7 @@ The same worker recovers when the rate returns to its supported range.
 
 ## Six-tier spatial analysis
 
-[`analyzer.rs`](crates/dsp/src/analyzer.rs) owns independent tier plans and scratch,
+[`analyzer.rs`](../shared-rs/crates/dsp/src/analyzer.rs) owns independent tier plans and scratch,
 a common stereo history ring, and an audio-frame clock.
 Named `TierLayout` records define base-rate window lengths, hop lengths, and reported frequency ranges.
 Through 48 kHz the tiers are:

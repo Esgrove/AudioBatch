@@ -5,7 +5,7 @@ use std::sync::Arc;
 use realfft::num_complex::Complex32;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
-use crate::crossover::{MultibandError, PARTITION_SIZE};
+use crate::crossover::{CrossoverError, PARTITION_SIZE};
 
 /// Transform size for one current input partition and its preceding overlap.
 const FFT_SIZE: usize = PARTITION_SIZE * 2;
@@ -13,10 +13,10 @@ const FFT_SIZE: usize = PARTITION_SIZE * 2;
 const BINS: usize = FFT_SIZE / 2 + 1;
 
 /// Immutable partition spectra, transferred from the designer to the audio thread as one owned value.
-pub struct KernelSpectra {
+pub struct KernelSpectra<const COUNT: usize> {
     spectra: Vec<Complex32>,
     partitions: usize,
-    crossovers: [f32; 3],
+    crossovers: [f32; COUNT],
 }
 
 /// One raw signal's frequency-domain delay line, reused by every ordinary and quadrature output.
@@ -34,13 +34,13 @@ pub struct PartitionedConvolver {
     partitions: usize,
 }
 
-impl KernelSpectra {
+impl<const COUNT: usize> KernelSpectra<COUNT> {
     /// Transforms zero-padded kernel partitions outside the real-time callback.
     ///
     /// # Errors
     ///
     /// Returns a transform error when a partition FFT rejects its buffers.
-    pub fn new(kernels: &[Vec<f32>], crossovers: [f32; 3]) -> Result<Self, MultibandError> {
+    pub fn new(kernels: &[Vec<f32>], crossovers: [f32; COUNT]) -> Result<Self, CrossoverError> {
         let partitions = kernels
             .first()
             .map_or(0, |kernel| kernel.len().div_ceil(PARTITION_SIZE));
@@ -67,11 +67,13 @@ impl KernelSpectra {
     }
 
     /// Returns the immutable request that produced this coherent ordinary/quadrature publication.
-    pub const fn crossovers(&self) -> [f32; 3] {
+    #[must_use]
+    pub const fn crossovers(&self) -> [f32; COUNT] {
         self.crossovers
     }
 
     /// Returns the fixed raw-input history length required by these kernels.
+    #[must_use]
     pub const fn partitions(&self) -> usize {
         self.partitions
     }
@@ -87,6 +89,7 @@ impl KernelSpectra {
 
 impl PartitionedConvolver {
     /// Allocates every history, transform, and scratch buffer during stopped preparation.
+    #[must_use]
     pub fn new(partitions: usize) -> Self {
         let mut planner = RealFftPlanner::<f32>::new();
         let forward = planner.plan_fft_forward(FFT_SIZE);
@@ -133,7 +136,12 @@ impl PartitionedConvolver {
     }
 
     /// Computes one causal FIR output without moving history, allocating, or destroying kernel storage.
-    pub fn convolve(&mut self, kernels: &KernelSpectra, kernel: usize, output: &mut [f32; PARTITION_SIZE]) {
+    pub fn convolve<const COUNT: usize>(
+        &mut self,
+        kernels: &KernelSpectra<COUNT>,
+        kernel: usize,
+        output: &mut [f32; PARTITION_SIZE],
+    ) {
         self.accumulator.fill(Complex32::default());
         for (partition, taps) in kernels.kernel(kernel).as_chunks::<BINS>().0.iter().enumerate() {
             let slot = (self.newest + self.partitions - partition) % self.partitions;

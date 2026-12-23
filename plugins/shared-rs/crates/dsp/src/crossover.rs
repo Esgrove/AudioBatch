@@ -4,8 +4,6 @@ use realfft::RealFftPlanner;
 use realfft::num_complex::Complex32;
 use thiserror::Error;
 
-/// Crossover frequencies used before the first host request, in Hz.
-pub const DEFAULT_CROSSOVERS: [f32; 3] = [100.0, 500.0, 5000.0];
 /// Shared overlap-save partition and crossover handoff length.
 pub const PARTITION_SIZE: usize = 256;
 /// Minimum separation between crossovers, one third of an octave.
@@ -15,9 +13,9 @@ const BLACKMAN_HARRIS: [f64; 4] = [0.358_75, 0.488_29, 0.141_28, 0.011_68];
 
 /// Preparation and worker-design errors, formatted only outside real-time processing.
 #[derive(Debug, Error)]
-pub enum MultibandError {
+pub enum CrossoverError {
     /// Rates outside the supported bounded kernel geometry are rejected before allocating.
-    #[error("unsupported multiband sample rate")]
+    #[error("unsupported crossover sample rate")]
     InvalidRate,
     /// The operating system could not start the kernel designer.
     #[error("could not start crossover kernel designer: {0}")]
@@ -32,9 +30,9 @@ pub enum MultibandError {
 /// # Errors
 ///
 /// Rejects non-finite rates and rates outside 1 Hz through 2.8224 MHz.
-pub fn half_length(sample_rate: f32) -> Result<usize, MultibandError> {
+pub fn half_length(sample_rate: f32) -> Result<usize, CrossoverError> {
     if !sample_rate.is_finite() || !(1.0..=2_822_400.0).contains(&sample_rate) {
-        return Err(MultibandError::InvalidRate);
+        return Err(CrossoverError::InvalidRate);
     }
     let mut reference_rate = 48_000.0;
     let mut length = 4096;
@@ -50,13 +48,14 @@ pub fn half_length(sample_rate: f32) -> Result<usize, MultibandError> {
 
 /// Rejects non-finite requests and orders finite controls using the shared one-third-octave rule.
 #[must_use]
-pub fn order_crossovers(requested: [f32; 3]) -> Option<[f32; 3]> {
+#[expect(clippy::cast_possible_wrap, reason = "a plugin splits at a handful of crossovers")]
+pub fn order_crossovers<const COUNT: usize>(requested: [f32; COUNT]) -> Option<[f32; COUNT]> {
     if !requested.iter().all(|frequency| frequency.is_finite()) {
         return None;
     }
-    let mut ordered = [0.0; 3];
+    let mut ordered = [0.0; COUNT];
     let mut lower = 20.0;
-    for ((frequency, destination), above) in requested.into_iter().zip(&mut ordered).zip([2, 1, 0]) {
+    for ((frequency, destination), above) in requested.into_iter().zip(&mut ordered).zip((0..COUNT as i32).rev()) {
         let upper = 20_000.0 / MIN_CROSSOVER_RATIO.powi(above);
         *destination = frequency.clamp(lower, upper);
         lower = *destination * MIN_CROSSOVER_RATIO;
@@ -65,21 +64,24 @@ pub fn order_crossovers(requested: [f32; 3]) -> Option<[f32; 3]> {
 }
 
 /// Tests exact request identity without discarding small host automation changes.
-pub fn same_crossovers(first: [f32; 3], second: [f32; 3]) -> bool {
+#[must_use]
+pub fn same_crossovers<const COUNT: usize>(first: [f32; COUNT], second: [f32; COUNT]) -> bool {
     first.map(f32::to_bits) == second.map(f32::to_bits)
 }
 
 /// Designs all ordinary and quadrature kernels together, allocating only in preparation or a designer.
 ///
+/// The ordinary lowpass of every crossover comes first, then their quadrature partners, then the fullband quadrature.
+///
 /// # Errors
 ///
 /// Returns a transform error when an inverse FFT of a kernel target rejects its buffers.
-pub fn design_kernels(
-    crossovers: [f32; 3],
+pub fn design_kernels<const COUNT: usize>(
+    crossovers: [f32; COUNT],
     sample_rate: f32,
     half_length: usize,
-) -> Result<Vec<Vec<f32>>, MultibandError> {
-    let mut kernels = Vec::with_capacity(7);
+) -> Result<Vec<Vec<f32>>, CrossoverError> {
+    let mut kernels = Vec::with_capacity(COUNT * 2 + 1);
     for crossover in crossovers {
         kernels.push(design_kernel(sample_rate, half_length, Some(crossover), false)?);
     }
@@ -96,7 +98,7 @@ fn design_kernel(
     half_length: usize,
     crossover: Option<f32>,
     quadrature: bool,
-) -> Result<Vec<f32>, MultibandError> {
+) -> Result<Vec<f32>, CrossoverError> {
     let fft_size = half_length * 4;
     let inverse = RealFftPlanner::<f32>::new().plan_fft_inverse(fft_size);
     let mut spectrum = inverse.make_input_vec();

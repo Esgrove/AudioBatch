@@ -2,7 +2,7 @@
 //!
 //! Decaying FIR histories and ramps reach the subnormal range after their input stops.
 //! Flushing subnormal results and inputs to zero keeps that arithmetic at normal speed.
-//! The plugin targets only Apple Silicon on macOS and x86-64 with AVX2 on Windows.
+//! The plugins target only Apple Silicon on macOS and x86-64 with AVX2 on Windows.
 
 #![expect(
     unsafe_code,
@@ -10,7 +10,7 @@
 )]
 
 #[cfg(not(any(miri, target_arch = "aarch64", target_arch = "x86_64")))]
-compile_error!("ImageControl RS supports only aarch64 and x86_64 targets");
+compile_error!("the plugins support only aarch64 and x86_64 targets");
 
 /// FPCR flush-to-zero bit on aarch64.
 #[cfg(all(target_arch = "aarch64", not(miri)))]

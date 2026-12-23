@@ -4766,9 +4766,9 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "criterion",
+ "plugin-shared-dsp",
  "realfft",
  "rtrb",
- "rustfft",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -6916,6 +6916,16 @@ dependencies = [
  "raw-window-handle",
  "thiserror 2.0.21",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "plugin-shared-dsp"
+version = "0.0.0"
+dependencies = [
+ "realfft",
+ "rtrb",
+ "rustfft",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

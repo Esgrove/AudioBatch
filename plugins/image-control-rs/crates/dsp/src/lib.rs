@@ -3,12 +3,6 @@
 //! Complementary linear-phase bands report their real convolution latency and finite tail.
 //! Mutable processing state and the SPSC producer belong exclusively to the host's processing thread.
 
-mod analyzer;
-mod convolver;
-mod correlation;
-mod crossover;
-mod denormal;
-mod kernel_worker;
 mod monitoring;
 mod multiband;
 mod particles;
@@ -17,28 +11,26 @@ mod worker;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rtrb::{Consumer, Producer, RingBuffer};
+use plugin_shared_dsp::{ANALYSIS_QUEUE_CAPACITY, AnalysisQueue, AnalysisSample, ControlRamp, ramp_samples};
+use rtrb::{Consumer, Producer};
 use serde::Serialize;
 
-pub use analyzer::{
-    ANALYSIS_TIER_COUNT, AnalysisError, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint, StereoPositionCurve,
-};
-pub use crossover::order_crossovers;
-pub use denormal::DenormalGuard;
-use monitoring::{AnalysisSample, Monitoring};
+use monitoring::Monitoring;
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayConfiguration,
     DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, MidSidePeaks, StereoReading,
 };
-pub use multiband::{BandControls, ControlOffsets, MultibandError, MultibandImager};
+pub use multiband::{BandControls, ControlOffsets, MultibandImager};
 pub use particles::SpatialParticle;
 pub use particles::{
     ColorMode, DisplaySettings, FrequencyScale, ParticleBuilder, contrast_curve, frequency_to_share, share_to_frequency,
 };
+pub use plugin_shared_dsp::{
+    ANALYSIS_TIER_COUNT, AnalysisError, CrossoverError, DenormalGuard, SpatialAnalyzer, SpectralFrameInfo,
+    SpectralPoint, StereoPositionCurve, order_crossovers,
+};
 pub use worker::{AnalysisShutdown, AnalysisUpdate, AnalysisWorker};
 
-/// Fixed transport capacity, independent of the host's block size.
-const ANALYZER_CAPACITY: usize = 32_768;
 /// Normalized unity gain of the -60 to +12 dB band and full-band gain ranges.
 const NEUTRAL_GAIN_NORMALIZED: f32 = 60.0 / 72.0;
 /// Normalized neutral full-band Mid, Side, and Width.
@@ -89,17 +81,17 @@ pub struct Imager {
     /// Last multiband correlation revision published to the shared readings.
     correlation_revision: u64,
     /// Output gain ramp of the unprepared compatibility path.
-    gain: Ramp,
+    gain: ControlRamp,
     /// Output Side multiplier ramp of the unprepared compatibility path.
-    width: Ramp,
+    width: ControlRamp,
     /// Length of control ramps in frames at the prepared sample rate.
     ramp_samples: u32,
     /// Prepared multiband processor, absent before preparation and after release.
     multiband: Option<MultibandImager>,
     /// Delta amount, from the heard output at zero to the processed-minus-dry difference at one.
-    delta_blend: Ramp,
+    delta_blend: ControlRamp,
     /// Mono fold amount, from the unchanged output at zero to the full fold at one.
-    mono_blend: Ramp,
+    mono_blend: ControlRamp,
     /// Mid and Side peaks of this block's final output, raised into the shared atomics at the next block.
     peaks: MidSidePeaks,
     /// Whether an editor requested peaks when this block began.
@@ -108,20 +100,6 @@ pub struct Imager {
     channels: u8,
     /// Whether the host renders offline, which designs kernels synchronously and skips analysis.
     offline: bool,
-}
-
-/// One audio-thread linear ramp. Retargeting starts from the current value, not the previous target.
-struct Ramp {
-    /// Value of the most recent frame.
-    current: f32,
-    /// Value the active ramp lands on exactly.
-    target: f32,
-    /// Change per frame of the active ramp.
-    step: f32,
-    /// Frames left in the active ramp.
-    remaining: u32,
-    /// Target, ramp length, and remaining frames before a delayed retarget starts.
-    pending: Option<(f32, u32, u32)>,
 }
 
 impl Parameters {
@@ -260,7 +238,7 @@ impl SharedState {
             return;
         }
         let mut consumer = self.consumer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        for _ in 0..ANALYZER_CAPACITY {
+        for _ in 0..ANALYSIS_QUEUE_CAPACITY {
             let Ok(frame) = consumer.pop() else {
                 break;
             };
@@ -288,7 +266,7 @@ impl Imager {
     /// Allocates fixed transport storage outside the processing callback.
     #[must_use]
     pub fn new() -> Self {
-        let (producer, consumer) = RingBuffer::new(ANALYZER_CAPACITY);
+        let AnalysisQueue { producer, consumer } = AnalysisQueue::new();
         Self {
             shared: Arc::new(SharedState {
                 gain: AtomicU32::new(1.0_f32.to_bits()),
@@ -307,12 +285,12 @@ impl Imager {
             producer,
             correlation_generation: 0,
             correlation_revision: 0,
-            gain: Ramp::new(1.0),
-            width: Ramp::new(1.0),
+            gain: ControlRamp::new(1.0),
+            width: ControlRamp::new(1.0),
             ramp_samples: 960,
             multiband: None,
-            delta_blend: Ramp::new(0.0),
-            mono_blend: Ramp::new(0.0),
+            delta_blend: ControlRamp::new(0.0),
+            mono_blend: ControlRamp::new(0.0),
             peaks: MidSidePeaks::default(),
             peak_metering: false,
             channels: 2,
@@ -353,7 +331,7 @@ impl Imager {
         }
         self.multiband = Some(multiband);
         self.shared.monitoring.set_rate(sample_rate);
-        self.ramp_samples = multiband::ramp_samples(sample_rate);
+        self.ramp_samples = ramp_samples(sample_rate);
         self.begin_block();
         self.reset();
         true
@@ -363,10 +341,10 @@ impl Imager {
     pub fn reset(&mut self) {
         self.shared.invalidate_monitoring();
         self.begin_block();
-        self.gain = Ramp::new(self.gain.final_target());
-        self.width = Ramp::new(self.width.final_target());
-        self.delta_blend = Ramp::new(self.delta_blend.final_target());
-        self.mono_blend = Ramp::new(self.mono_blend.final_target());
+        self.gain.settle();
+        self.width.settle();
+        self.delta_blend.settle();
+        self.mono_blend.settle();
         if let Some(multiband) = &mut self.multiband {
             multiband.reset();
         }
@@ -440,8 +418,8 @@ impl Imager {
             imager.process_frame(frame)
         } else {
             // The unprepared compatibility path has no partition adapter or FIR latency.
-            let gain = self.gain.next();
-            let width = self.width.next();
+            let gain = self.gain.advance();
+            let width = self.width.advance();
             let mut output = if width.to_bits() == 1.0_f32.to_bits() {
                 if gain.to_bits() == 1.0_f32.to_bits() {
                     frame
@@ -454,7 +432,7 @@ impl Imager {
                 let side = (left - right) * (0.5 * width);
                 [(mid + side) * gain, (mid - side) * gain]
             };
-            let delta = self.delta_blend.next();
+            let delta = self.delta_blend.advance();
             if delta > 0.0 {
                 for (sample, dry) in output.iter_mut().zip(frame) {
                     *sample = delta.mul_add(-dry, *sample);
@@ -462,11 +440,11 @@ impl Imager {
             }
             output
         };
-        let mono = self.mono_blend.next();
+        let mono = self.mono_blend.advance();
         if mono > 0.0 {
             let [left, right] = output;
             let mid = (left + right) * 0.5;
-            if mono.to_bits() == 1.0_f32.to_bits() && self.mono_blend.remaining == 0 {
+            if mono.to_bits() == 1.0_f32.to_bits() && self.mono_blend.is_finished() {
                 output = [mid; 2];
             } else {
                 for sample in &mut output {
@@ -629,79 +607,6 @@ impl Imager {
 impl Default for Imager {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Ramp {
-    /// Constructs a settled audio-thread ramp.
-    const fn new(value: f32) -> Self {
-        Self {
-            current: value,
-            target: value,
-            step: 0.0,
-            remaining: 0,
-            pending: None,
-        }
-    }
-
-    /// Returns the value the ramp ends at, including a delayed retarget that has not started.
-    const fn final_target(&self) -> f32 {
-        match self.pending {
-            Some((value, _, _)) => value,
-            None => self.target,
-        }
-    }
-
-    /// Retargets only on an exact control change, retaining the original duration across blocks.
-    fn set_target(&mut self, value: f32, samples: u32) {
-        self.set_target_after(value, samples, 0);
-    }
-
-    /// Retargets after `delay` more frames, replacing a delayed retarget that has not started.
-    fn set_target_after(&mut self, value: f32, samples: u32, delay: u32) {
-        if self.final_target().to_bits() == value.to_bits() {
-            return;
-        }
-        if delay == 0 {
-            self.pending = None;
-            self.start(value, samples);
-        } else {
-            self.pending = Some((value, samples, delay));
-        }
-    }
-
-    /// Starts a ramp from the current value.
-    fn start(&mut self, value: f32, samples: u32) {
-        if samples == 0 {
-            *self = Self::new(value);
-            return;
-        }
-        self.target = value;
-        self.remaining = samples;
-        self.step = (value - self.current) / self.remaining as f32;
-    }
-
-    /// Advances once per frame and lands exactly on the requested target.
-    /// A delayed retarget starts on the frame its delay counts down to.
-    fn next(&mut self) -> f32 {
-        if let Some((value, samples, delay)) = &mut self.pending {
-            if *delay == 0 {
-                let (value, samples) = (*value, *samples);
-                self.pending = None;
-                self.start(value, samples);
-            } else {
-                *delay -= 1;
-            }
-        }
-        if self.remaining != 0 {
-            self.remaining -= 1;
-            self.current = if self.remaining == 0 {
-                self.target
-            } else {
-                self.current + self.step
-            };
-        }
-        self.current
     }
 }
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::convolver::KernelSpectra;
-use crate::crossover::{MultibandError, design_kernels, same_crossovers};
+use crate::crossover::{CrossoverError, design_kernels, same_crossovers};
 
 /// Bounded publications and retirements, independent of host block size and automation rate.
 const QUEUE_CAPACITY: usize = 2;
@@ -20,15 +20,15 @@ const QUEUE_CAPACITY: usize = 2;
 const SAFETY_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Processing-thread queue endpoints and a designer joined only during stopped destruction.
-pub struct KernelWorker {
+pub struct KernelWorker<const COUNT: usize> {
     /// Latest crossover request and worker control flags, shared with the design thread.
-    request: Arc<Request>,
+    request: Arc<Request<COUNT>>,
     /// Designed kernels waiting for the processing thread to swap them in.
-    ready: Consumer<Box<KernelSpectra>>,
+    ready: Consumer<Box<KernelSpectra<COUNT>>>,
     /// Replaced kernels sent back for destruction on the design thread.
-    retired: Producer<Box<KernelSpectra>>,
+    retired: Producer<Box<KernelSpectra<COUNT>>>,
     /// A replaced kernel held back while the retirement queue is full.
-    deferred_retirement: Option<Box<KernelSpectra>>,
+    deferred_retirement: Option<Box<KernelSpectra<COUNT>>>,
     /// Design thread, joined once during destruction.
     thread: Option<JoinHandle<()>>,
     /// Worker handle that the audio thread unparks after queueing work.
@@ -40,9 +40,9 @@ pub struct KernelWorker {
 }
 
 /// Shared atomic request, with one processing-thread writer and one design-thread reader.
-struct Request {
+struct Request<const COUNT: usize> {
     /// Requested crossover frequencies as `f32` bits.
-    values: [AtomicU32; 3],
+    values: [AtomicU32; COUNT],
     /// Sequence lock counter, odd while the writer updates `values`.
     sequence: AtomicU32,
     /// Incremented on every offline mode change, so the worker discards pending designs.
@@ -60,13 +60,13 @@ struct Request {
     passes: AtomicU32,
 }
 
-impl KernelWorker {
+impl<const COUNT: usize> KernelWorker<COUNT> {
     /// Starts the designer after all initial kernels exist, outside callback admission.
     ///
     /// # Errors
     ///
     /// Returns a worker error when the operating system cannot start the design thread.
-    pub fn new(crossovers: [f32; 3], sample_rate: f32, half_length: usize) -> Result<Self, MultibandError> {
+    pub fn new(crossovers: [f32; COUNT], sample_rate: f32, half_length: usize) -> Result<Self, CrossoverError> {
         let request = Arc::new(Request {
             values: crossovers.map(|value| AtomicU32::new(value.to_bits())),
             sequence: AtomicU32::new(0),
@@ -82,7 +82,7 @@ impl KernelWorker {
         let (retired, retired_consumer) = RingBuffer::new(QUEUE_CAPACITY);
         let worker_request = Arc::clone(&request);
         let thread = thread::Builder::new()
-            .name("ImageControl kernel design".into())
+            .name("Crossover kernel design".into())
             .spawn(move || {
                 run_worker(
                     &worker_request,
@@ -106,7 +106,7 @@ impl KernelWorker {
     }
 
     /// Publishes one complete request using atomics only, then unparks the worker without waiting.
-    pub fn request(&self, crossovers: [f32; 3]) {
+    pub fn request(&self, crossovers: [f32; COUNT]) {
         self.request.sequence.fetch_add(1, Ordering::SeqCst);
         for (destination, value) in self.request.values.iter().zip(crossovers) {
             destination.store(value.to_bits(), Ordering::SeqCst);
@@ -136,7 +136,7 @@ impl KernelWorker {
     }
 
     /// Returns one ready publication only when the old active allocation has guaranteed retirement capacity.
-    pub fn take_ready(&mut self) -> Option<Box<KernelSpectra>> {
+    pub fn take_ready(&mut self) -> Option<Box<KernelSpectra<COUNT>>> {
         if let Some(kernel) = self.deferred_retirement.take()
             && let Err(rtrb::PushError::Full(kernel)) = self.retired.push(kernel)
         {
@@ -155,7 +155,7 @@ impl KernelWorker {
     }
 
     /// Transfers the old allocation to its sole destruction thread, retaining it if backpressure intervenes.
-    pub fn retire(&mut self, kernel: Box<KernelSpectra>) {
+    pub fn retire(&mut self, kernel: Box<KernelSpectra<COUNT>>) {
         if let Err(rtrb::PushError::Full(kernel)) = self.retired.push(kernel) {
             // take_ready guarantees there is no outstanding deferred allocation when accepting a replacement.
             self.deferred_retirement = Some(kernel);
@@ -168,7 +168,7 @@ impl KernelWorker {
     /// # Errors
     ///
     /// Returns a transform error when kernel design or partition transforms reject their buffers.
-    pub fn design_offline(&self, crossovers: [f32; 3]) -> Result<Box<KernelSpectra>, MultibandError> {
+    pub fn design_offline(&self, crossovers: [f32; COUNT]) -> Result<Box<KernelSpectra<COUNT>>, CrossoverError> {
         design(crossovers, self.sample_rate, self.half_length)
     }
 
@@ -178,7 +178,7 @@ impl KernelWorker {
     }
 }
 
-impl Drop for KernelWorker {
+impl<const COUNT: usize> Drop for KernelWorker<COUNT> {
     fn drop(&mut self) {
         self.request.stopping.store(true, Ordering::Release);
         self.waker.unpark();
@@ -188,9 +188,9 @@ impl Drop for KernelWorker {
     }
 }
 
-impl Request {
+impl<const COUNT: usize> Request<COUNT> {
     /// Reads a coherent request in one bounded attempt. A torn read retries after the writer's unpark.
-    fn read(&self) -> Option<[f32; 3]> {
+    fn read(&self) -> Option<[f32; COUNT]> {
         let before = self.sequence.load(Ordering::SeqCst);
         if before & 1 != 0 {
             return None;
@@ -209,11 +209,11 @@ impl Request {
 /// # Errors
 ///
 /// Returns a transform error when kernel design or partition transforms reject their buffers.
-pub fn design(
-    crossovers: [f32; 3],
+pub fn design<const COUNT: usize>(
+    crossovers: [f32; COUNT],
     sample_rate: f32,
     half_length: usize,
-) -> Result<Box<KernelSpectra>, MultibandError> {
+) -> Result<Box<KernelSpectra<COUNT>>, CrossoverError> {
     let _guard = crate::denormal::DenormalGuard::new();
     let kernels = design_kernels(crossovers, sample_rate, half_length)?;
     Ok(Box::new(KernelSpectra::new(&kernels, crossovers)?))
@@ -221,11 +221,11 @@ pub fn design(
 
 /// Serves requests and destroys retired kernels exclusively on the worker thread.
 /// Parks between passes. A pending unpark makes the next park return at once, so no wake-up is lost.
-fn run_worker(
-    request: &Request,
-    mut ready: Producer<Box<KernelSpectra>>,
-    mut retired: Consumer<Box<KernelSpectra>>,
-    initial_crossovers: [f32; 3],
+fn run_worker<const COUNT: usize>(
+    request: &Request<COUNT>,
+    mut ready: Producer<Box<KernelSpectra<COUNT>>>,
+    mut retired: Consumer<Box<KernelSpectra<COUNT>>>,
+    initial_crossovers: [f32; COUNT],
     sample_rate: f32,
     half_length: usize,
 ) {
@@ -243,13 +243,13 @@ fn run_worker(
         let generation = request.mode_generation.load(Ordering::Acquire);
         if generation != mode_generation {
             mode_generation = generation;
-            designed = [0.0; 3];
+            designed = [0.0; COUNT];
             pending = None;
         }
         if request.offline.load(Ordering::Acquire) {
             pending = None;
             // A later real-time transition must publish the latest request even if it was designed offline.
-            designed = [0.0; 3];
+            designed = [0.0; COUNT];
         } else {
             if let Some(crossovers) = request.read()
                 && !same_crossovers(crossovers, designed)
@@ -281,11 +281,16 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::crossover::{DEFAULT_CROSSOVERS, half_length};
+    use crate::crossover::half_length;
 
-    /// Starts a worker with the default crossovers at 48 kHz.
-    fn worker() -> KernelWorker {
-        KernelWorker::new(DEFAULT_CROSSOVERS, 48_000.0, half_length(48_000.0).expect("valid rate")).expect("worker")
+    /// Starts a worker with three crossovers at 48 kHz.
+    fn worker() -> KernelWorker<3> {
+        KernelWorker::new(
+            [100.0, 500.0, 5000.0],
+            48_000.0,
+            half_length(48_000.0).expect("valid rate"),
+        )
+        .expect("worker")
     }
 
     /// An idle worker sleeps until it has work, instead of waking at a fixed polling rate.

@@ -1,6 +1,6 @@
 //! Analytical, cross-rate sine calibration and configurable spatial-curve contracts for every analysis tier.
 
-use image_control_dsp::{SpatialAnalyzer, StereoPositionCurve};
+use plugin_shared_dsp::{SpatialAnalyzer, StereoPositionCurve};
 
 #[test]
 fn native_bin_sines_calibrate_to_one_in_every_tier_at_44k_and_96k() {

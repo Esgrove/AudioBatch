@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["rust/crates/*", "plugins/image-control-rs/crates/*"]
+members = ["rust/crates/*", "plugins/image-control-rs/crates/*", "plugins/shared-rs/crates/*"]
 # The application and plugin crates, without the xtask task runner, which is repository tooling.
 default-members = [
   "rust/crates/build-info",
@@ -17,6 +17,7 @@ default-members = [
   "rust/crates/vst3-host",
   "plugins/image-control-rs/crates/dsp",
   "plugins/image-control-rs/crates/plugin",
+  "plugins/shared-rs/crates/dsp",
 ]
 # Nightly fuzz targets keep their own dependency graph and toolchain.
 exclude = ["rust/fuzz"]
@@ -41,6 +42,7 @@ plugin-host-core = { path = "rust/crates/plugin-host-core" }
 # The Serato tag parsers are shared with track-rename in cli-tools, pinned to a reviewed commit.
 # The C++ parser follows the same bounds and frame selection rules, so a new pin needs the matching C++ change.
 serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "bf25a3254c0d8408b42bc2c3b111c766b1e27706" }
+plugin-shared-dsp = { path = "plugins/shared-rs/crates/dsp" }
 test-fixtures = { path = "rust/crates/test-fixtures" }
 vst3-host = { path = "rust/crates/vst3-host" }
 
