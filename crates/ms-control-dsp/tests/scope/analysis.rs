@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use ms_control_dsp::scope::{
-    ScopeAnalysis, ScopeColors, ScopeDisplay, ScopeGainChoice, ScopePane, ScopeParticle, ScopeSettings, ScopeViewport,
+    HistogramBin, ScopeAnalysis, ScopeColors, ScopeDisplay, ScopeGainChoice, ScopePane, ScopeParticle, ScopeSettings,
+    ScopeViewport,
 };
 use ms_control_dsp::{StripLayout, StripOffsets, StripProcessor};
 
@@ -61,7 +62,14 @@ fn particles_per_column(particles: &[ScopeParticle]) -> [usize; 4] {
     counts
 }
 
+/// Returns the highest power of the position histogram, which exists once audio was read.
+fn histogram_peak(analysis: &ScopeAnalysis) -> f32 {
+    let histogram = analysis.histogram().expect("a running histogram");
+    histogram.bins().iter().map(|bin| bin.power).fold(0.0, f32::max)
+}
+
 /// One update runs every pane, each in its own part of the plot, and none draws outside all of them.
+/// The histogram is a line, so its part has no particles.
 #[test]
 fn every_pane_draws_in_its_place() {
     let displays = [
@@ -73,9 +81,10 @@ fn every_pane_draws_in_its_place() {
     let mut processor = playing(SAMPLE_RATE);
     let mut analysis = ScopeAnalysis::new(processor.shared(), columns(&displays, ScopeColors::Level));
     play(&mut processor, &sine(1000.0, [0.5, 0.3], SAMPLE_RATE, 9600));
-    let counts = particles_per_column(analysis.update());
-    assert!(counts.iter().all(|count| *count > 0));
-    assert_eq!(analysis.update().len(), 0);
+    let counts = particles_per_column(analysis.update(0.0));
+    assert!(counts[..3].iter().all(|count| *count > 0));
+    assert_eq!(counts[3], 0);
+    assert_eq!(analysis.update(0.0).len(), 0);
 }
 
 /// Audio in one channel draws on its own side of every display.
@@ -93,7 +102,7 @@ fn channels_keep_their_side() {
             };
             assert!(
                 analysis
-                    .update()
+                    .update(0.0)
                     .iter()
                     .all(|particle| drawn_side(particle) * side >= -1.0e-6)
             );
@@ -113,7 +122,7 @@ fn a_long_persistence_draws_lighter_particles() {
             };
             let mut analysis = ScopeAnalysis::new(processor.shared(), settings);
             play(&mut processor, &sine(1000.0, [0.5; 2], SAMPLE_RATE, 9600));
-            total_weight(analysis.update())[2]
+            total_weight(analysis.update(0.0))[2]
         };
         let normal = weight(0.3);
         assert!((weight(1.2) / normal - 0.5).abs() < 1.0e-3);
@@ -121,7 +130,7 @@ fn a_long_persistence_draws_lighter_particles() {
     }
 }
 
-/// Each display alone gives its particles, and only the history follows the audio when it is shown.
+/// Each display alone gives its particles, and the histogram and the history follow the audio only when shown.
 #[test]
 fn only_the_shown_displays_run() {
     for display in ScopeDisplay::ALL {
@@ -131,7 +140,11 @@ fn only_the_shown_displays_run() {
             assert!(analysis.history().is_none());
             play(&mut processor, &sine(1000.0, [0.5, 0.3], SAMPLE_RATE, 9600));
             let shows_history = display == ScopeDisplay::MidSideHistory;
-            assert_eq!(analysis.update().is_empty(), shows_history);
+            assert_eq!(analysis.update(0.0).is_empty(), !display.draws_particles());
+            assert_eq!(
+                histogram_peak(&analysis) > 0.0,
+                display == ScopeDisplay::PositionHistogram
+            );
             let history = analysis.history().expect("a running history");
             assert_eq!(history.buckets().len(), if shows_history { 4 } else { 0 });
             let centered = history
@@ -149,6 +162,27 @@ fn only_the_shown_displays_run() {
     }
 }
 
+/// The histogram keeps its level between two host blocks, and fades with the display when the host stops.
+/// It starts empty when it is shown again.
+#[test]
+fn the_histogram_fades_without_audio() {
+    let mut processor = playing(SAMPLE_RATE);
+    let settings = columns(&[ScopeDisplay::PositionHistogram], ScopeColors::Level);
+    let mut analysis = ScopeAnalysis::new(processor.shared(), settings.clone());
+    play(&mut processor, &sine(1000.0, [0.5; 2], SAMPLE_RATE, 9600));
+    let _ = analysis.update(0.02);
+    let level = histogram_peak(&analysis);
+    let _ = analysis.update(0.2);
+    assert_eq!(histogram_peak(&analysis), level);
+    // The host now counts as stopped, and a persistence of 0.3 seconds passes.
+    let _ = analysis.update(0.3);
+    assert!((histogram_peak(&analysis) / level - (-1.0_f32).exp()).abs() < 1.0e-4);
+    analysis.set_settings(columns(&[ScopeDisplay::Lissajous], ScopeColors::Level));
+    analysis.set_settings(settings);
+    let bins = analysis.histogram().expect("a running histogram").bins();
+    assert!(bins.iter().all(|bin| *bin == HistogramBin::default()));
+}
+
 /// The picture does not depend on how often the scope reads the queue within the blocks that it reads.
 #[test]
 fn refreshes_do_not_change_the_picture() {
@@ -162,13 +196,13 @@ fn refreshes_do_not_change_the_picture() {
     let mut whole = playing(SAMPLE_RATE);
     let mut whole_analysis = ScopeAnalysis::new(whole.shared(), settings.clone());
     play(&mut whole, &signal);
-    let expected = whole_analysis.update().to_vec();
+    let expected = whole_analysis.update(0.0).to_vec();
     let mut parts = playing(SAMPLE_RATE);
     let mut parts_analysis = ScopeAnalysis::new(parts.shared(), settings);
     let mut particles = Vec::new();
     for block in signal.chunks(1024) {
         play(&mut parts, block);
-        particles.extend_from_slice(parts_analysis.update());
+        particles.extend_from_slice(parts_analysis.update(0.0));
     }
     assert_eq!(particles, expected);
     let [whole, parts] = [&whole_analysis, &parts_analysis].map(|analysis| {
@@ -191,22 +225,22 @@ fn a_new_stream_restarts_the_analysis() {
     let mut analysis = ScopeAnalysis::new(Arc::clone(&shared), settings);
     let signal = sine(1000.0, [0.5; 2], SAMPLE_RATE, 9600);
     play(&mut processor, &signal);
-    let _ = analysis.update();
+    let _ = analysis.update(0.0);
     let buckets = |analysis: &ScopeAnalysis| analysis.history().map(|history| history.buckets().len());
     assert_eq!(buckets(&analysis), Some(4));
     shared.set_scope_enabled(false);
     play(&mut processor, &signal);
-    assert_eq!(analysis.update().len(), 0);
+    assert_eq!(analysis.update(0.0).len(), 0);
     assert_eq!(buckets(&analysis), Some(4));
     shared.set_scope_enabled(true);
-    let _ = analysis.update();
+    let _ = analysis.update(0.0);
     assert_eq!(buckets(&analysis), Some(0));
     play(&mut processor, &signal);
-    let _ = analysis.update();
+    let _ = analysis.update(0.0);
     assert_eq!(buckets(&analysis), Some(4));
     assert!(processor.prepare(96_000.0, StripLayout::Stereo).is_ok());
     play(&mut processor, &signal);
-    let _ = analysis.update();
+    let _ = analysis.update(0.0);
     // The same number of frames lasts half as long at twice the sample rate.
     assert_eq!(buckets(&analysis), Some(2));
     assert_eq!(
@@ -225,7 +259,7 @@ fn settings_restart_only_what_they_change() {
     );
     let mut analysis = ScopeAnalysis::new(processor.shared(), settings.clone());
     play(&mut processor, &sine(1000.0, [0.5; 2], SAMPLE_RATE, 9600));
-    let _ = analysis.update();
+    let _ = analysis.update(0.0);
     let mut resized = settings.clone();
     resized.gain = ScopeGainChoice::Decibels24;
     resized.panes[1].viewport.height = 0.5;
@@ -246,9 +280,9 @@ fn unusual_rates_are_safe() {
     processor.shared().set_scope_enabled(true);
     let mut analysis = ScopeAnalysis::new(processor.shared(), columns(&displays, ScopeColors::Level));
     play(&mut processor, &signal);
-    assert_eq!(analysis.update().len(), 0);
+    assert_eq!(analysis.update(0.0).len(), 0);
     assert!(processor.prepare(1_536_000.0, StripLayout::Stereo).is_ok());
     play(&mut processor, &signal);
-    let drawn = analysis.update();
+    let drawn = analysis.update(0.0);
     assert!(!drawn.is_empty() && drawn.iter().all(|particle| particle.position[0] < 0.5));
 }

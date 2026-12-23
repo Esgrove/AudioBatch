@@ -1,4 +1,4 @@
-//! The whole analysis of the scope, from the queue of the processor to particles and the history.
+//! The whole analysis of the scope, from the queue of the processor to particles, the histogram, and the history.
 
 use std::sync::Arc;
 
@@ -7,6 +7,7 @@ use plugin_shared_dsp::{ANALYSIS_QUEUE_CAPACITY, AnalysisLayout, SpatialAnalyzer
 use super::ScopeDisplay;
 use super::colors::{DEFAULT_ALERT_COLOR, ScopeColors};
 use super::gain::{ScopeGain, ScopeGainChoice};
+use super::histogram::ScopeHistogram;
 use super::history::{ScopeHistory, spectral_center_frequency};
 use super::particles::{ScopeDrawing, ScopeParticle, ScopeParticleBuilder, ScopeTrace};
 use super::projection::{ScopeViewport, project_lissajous};
@@ -17,6 +18,8 @@ use crate::{ScopeStream, SharedState};
 const BLOCK_FRAMES: usize = 512;
 /// Persistence in seconds at which the particles have their named weights.
 const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
+/// Time without audio after which the host counts as stopped, longer than the gap between two large host blocks.
+const STOPPED_SECONDS: f64 = 0.25;
 
 /// One display and the part of the plot that it draws in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -46,9 +49,10 @@ pub struct ScopeSettings {
     pub persistence_seconds: f64,
 }
 
-/// Reads the scope queue and runs only what the shown panes need:
-/// the gain and the particles of each sample display, one spectral analysis for all displays that use it,
-/// and one Mid/Side history.
+/// Reads the scope queue and runs only what the shown panes need.
+///
+/// That is the gain and the particles of each sample display, one spectral analysis for all displays that use it,
+/// one position histogram, and one Mid/Side history.
 ///
 /// It belongs to one non-audio thread and must be the only reader of its queue.
 pub struct ScopeAnalysis {
@@ -64,6 +68,8 @@ pub struct ScopeAnalysis {
     particles: Vec<ScopeParticle>,
     /// Frames of the block being read.
     frames: Vec<[f32; 2]>,
+    /// Display time since the last audio.
+    seconds_without_audio: f64,
 }
 
 /// Calculations that restart with every stream.
@@ -72,6 +78,8 @@ struct StreamState {
     sample_rate: f32,
     /// Automatic gain of the sample displays.
     gain: ScopeGain,
+    /// Level over the stereo position.
+    histogram: ScopeHistogram,
     /// Mid/Side history.
     history: ScopeHistory,
     /// Spectral analysis with one window length, which is enough for displays without a frequency axis.
@@ -102,17 +110,15 @@ impl ScopeSettings {
         self.panes.iter().any(|pane| pane.display.shows_samples())
     }
 
-    /// Returns whether a pane shows the Mid/Side history.
-    fn needs_history(&self) -> bool {
-        self.panes
-            .iter()
-            .any(|pane| pane.display == ScopeDisplay::MidSideHistory)
+    /// Returns whether a pane shows a display.
+    fn shows(&self, display: ScopeDisplay) -> bool {
+        self.panes.iter().any(|pane| pane.display == display)
     }
 
-    /// Returns whether a pane draws analyzed bins or colors the history by its center frequency.
+    /// Returns whether a pane shows analyzed bins or colors the history by its center frequency.
     fn needs_spectrum(&self) -> bool {
         self.panes.iter().any(|pane| pane.display.shows_spectrum())
-            || (self.needs_history() && self.colors == ScopeColors::Frequency)
+            || (self.shows(ScopeDisplay::MidSideHistory) && self.colors == ScopeColors::Frequency)
     }
 
     /// Returns the factor of the particle weights for the persistence.
@@ -143,6 +149,7 @@ impl ScopeAnalysis {
             state: None,
             particles: Vec::new(),
             frames: Vec::with_capacity(BLOCK_FRAMES),
+            seconds_without_audio: 0.0,
         }
     }
 
@@ -158,39 +165,40 @@ impl ScopeAnalysis {
         self.stream
     }
 
+    /// Returns the position histogram, which is empty while no pane shows it, or nothing before the first stream.
+    #[must_use]
+    pub fn histogram(&self) -> Option<&ScopeHistogram> {
+        self.state.as_ref().map(|state| &state.histogram)
+    }
+
     /// Returns the Mid/Side history, or nothing before the first stream.
     #[must_use]
     pub fn history(&self) -> Option<&ScopeHistory> {
         self.state.as_ref().map(|state| &state.history)
     }
 
-    /// Reads the audio queued since the last call and returns its particles.
+    /// Reads the audio queued since the last call, which was `elapsed_seconds` ago, and returns its particles.
+    /// The histogram averages over audio time, so it fades by the display time when a stopped host sends no audio.
     ///
     /// Frames of an earlier stream are dropped, and a new stream restarts every calculation.
-    /// While the scope queue is switched off, the history stays as it is and there are no particles.
+    /// While the scope queue is switched off, the histogram and the history stay as they are,
+    /// and there are no particles.
     /// One call reads at most one full queue, so a fast producer cannot hold the thread.
-    pub fn update(&mut self) -> &[ScopeParticle] {
+    pub fn update(&mut self, elapsed_seconds: f64) -> &[ScopeParticle] {
         self.particles.clear();
         let stream = self.shared.scope_stream();
         if !stream.is_capturing() {
             return &self.particles;
         }
-        if self.stream != Some(stream) {
-            self.stream = Some(stream);
-            // Without a preparation there is no sample rate to measure time with.
-            self.state = (stream.sample_rate() > 0.0).then(|| StreamState::new(stream.sample_rate(), &self.settings));
+        if self.read_queue(stream) {
+            self.seconds_without_audio = 0.0;
+            return &self.particles;
         }
-        let mut remaining = ANALYSIS_QUEUE_CAPACITY;
-        while remaining > 0 {
-            let limit = remaining.min(BLOCK_FRAMES);
-            let taken = self.shared.read_scope_frames(stream, limit, &mut self.frames);
-            if let Some(state) = &mut self.state {
-                state.process(&self.frames, &self.settings, &mut self.particles);
-            }
-            if taken < limit {
-                break;
-            }
-            remaining -= taken;
+        self.seconds_without_audio += elapsed_seconds;
+        if self.seconds_without_audio >= STOPPED_SECONDS
+            && let Some(state) = &mut self.state
+        {
+            state.histogram.decay(elapsed_seconds);
         }
         &self.particles
     }
@@ -208,13 +216,41 @@ impl ScopeAnalysis {
         for builder in &mut state.builders {
             builder.set_alert_color(self.settings.alert_color);
         }
-        if self.settings.needs_history() && !previous.needs_history() {
+        state.histogram.set_persistence(self.settings.persistence_seconds);
+        if !self.settings.shows(ScopeDisplay::PositionHistogram) {
+            state.histogram.clear();
+        }
+        if self.settings.shows(ScopeDisplay::MidSideHistory) && !previous.shows(ScopeDisplay::MidSideHistory) {
             state.history.clear();
         }
         if self.settings.needs_spectrum() != previous.needs_spectrum() {
             state.create_analyzer(&self.settings);
             state.history.set_center_frequency(None);
         }
+    }
+
+    /// Processes the queued audio of a stream, and returns whether there was any.
+    fn read_queue(&mut self, stream: ScopeStream) -> bool {
+        if self.stream != Some(stream) {
+            self.stream = Some(stream);
+            // Without a preparation there is no sample rate to measure time with.
+            self.state = (stream.sample_rate() > 0.0).then(|| StreamState::new(stream.sample_rate(), &self.settings));
+        }
+        let mut has_audio = false;
+        let mut remaining = ANALYSIS_QUEUE_CAPACITY;
+        while remaining > 0 {
+            let limit = remaining.min(BLOCK_FRAMES);
+            let taken = self.shared.read_scope_frames(stream, limit, &mut self.frames);
+            has_audio |= taken > 0;
+            if let Some(state) = &mut self.state {
+                state.process(&self.frames, &self.settings, &mut self.particles);
+            }
+            if taken < limit {
+                break;
+            }
+            remaining -= taken;
+        }
+        has_audio
     }
 }
 
@@ -224,10 +260,12 @@ impl StreamState {
         let mut state = Self {
             sample_rate,
             gain: ScopeGain::new(f64::from(sample_rate)),
+            histogram: ScopeHistogram::default(),
             history: ScopeHistory::new(f64::from(sample_rate)),
             analyzer: None,
             builders: Vec::new(),
         };
+        state.histogram.set_persistence(settings.persistence_seconds);
         state.create_builders(settings);
         state.create_analyzer(settings);
         state
@@ -258,7 +296,7 @@ impl StreamState {
             self.append_samples(frames, settings, particles);
         }
         self.append_spectrum(frames, settings, particles);
-        if settings.needs_history() {
+        if settings.shows(ScopeDisplay::MidSideHistory) {
             for &frame in frames {
                 self.history.follow(frame);
             }
@@ -286,24 +324,29 @@ impl StreamState {
         }
     }
 
-    /// Analyzes the block once for every spectral display, and gives the center frequency to the history.
+    /// Analyzes the block once for every Polar level display and the histogram,
+    /// and gives the center frequency to the history.
     fn append_spectrum(&mut self, frames: &[[f32; 2]], settings: &ScopeSettings, particles: &mut Vec<ScopeParticle>) {
         let Some(analyzer) = &mut self.analyzer else {
             return;
         };
-        let history = &mut self.history;
+        let (histogram, history) = (&mut self.histogram, &mut self.history);
+        let shows_histogram = settings.shows(ScopeDisplay::PositionHistogram);
         // The streaming interface reports no errors after a successful construction.
         let _ = analyzer.push_frames(frames, |points, frame| {
-            for pane in settings.panes.iter().filter(|pane| pane.display.shows_spectrum()) {
+            let polar = |pane: &&ScopePane| pane.display == ScopeDisplay::PolarLevel;
+            for pane in settings.panes.iter().filter(polar) {
                 let drawing = ScopeSpectralDrawing {
                     viewport: pane.viewport,
-                    display: pane.display,
                     colors: settings.colors,
                     alert_color: settings.alert_color,
                     level_range: settings.level_range,
                     weight: settings.persistence_weight(),
                 };
                 append_spectral_particles(points, frame.frame_seconds, &drawing, particles);
+            }
+            if shows_histogram {
+                histogram.add_frame(points, frame.frame_seconds);
             }
             history.set_center_frequency(spectral_center_frequency(points));
         });

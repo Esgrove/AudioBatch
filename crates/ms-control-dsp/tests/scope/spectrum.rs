@@ -1,7 +1,7 @@
-//! Particles of the spectral displays and the center frequency.
+//! Particles of the Polar level display and the center frequency.
 
 use ms_control_dsp::scope::{
-    LevelRange, SCOPE_BIN_WEIGHT_PER_SECOND, ScopeColors, ScopeDisplay, ScopeParticle, ScopeSpectralDrawing,
+    LevelRange, SCOPE_BIN_WEIGHT_PER_SECOND, ScopeColors, ScopeParticle, ScopeSpectralDrawing,
     append_spectral_particles, frequency_color, level_color, phase_color, spectral_center_frequency,
 };
 use plugin_shared_dsp::SpectralPoint;
@@ -60,7 +60,7 @@ fn polar_level_splits_centered_anti_phase_bins() {
     }
 }
 
-/// The Position histogram places a bin at its position from left to right and at its level in the range.
+/// The level of a bin in the range is its distance from the origin.
 /// Bins below the range draw nothing, and bins above it sit at the edge.
 #[test]
 fn levels_follow_the_range() {
@@ -69,27 +69,15 @@ fn levels_follow_the_range() {
         maximum_decibels: 0.0,
     };
     let drawing = ScopeSpectralDrawing {
-        display: ScopeDisplay::PositionHistogram,
         level_range,
         ..ScopeSpectralDrawing::default()
     };
-    for (position, power, height) in [(0.0, 1.0, 0.0), (1.0, 0.1, 0.25), (0.25, 0.01, 0.5), (0.5, 100.0, 0.0)] {
-        assert_place(
-            draw(bin(1000.0, position, power, 1.0, 0.0), &drawing)[0].position,
-            [position, height],
-            1.0e-6,
-        );
+    // Mono content stands above the origin at three quarters of the height, up to the radius of a half.
+    for (power, height) in [(1.0, 0.25), (0.1, 0.375), (0.01, 0.5), (100.0, 0.25)] {
+        let particles = draw(bin(1000.0, 0.5, power, 1.0, 0.0), &drawing);
+        assert_place(particles[0].position, [0.5, height], 1.0e-6);
     }
     assert_eq!(draw(bin(1000.0, 0.5, 0.99e-4, 1.0, 0.0), &drawing).len(), 0);
-    let polar = ScopeSpectralDrawing {
-        display: ScopeDisplay::PolarLevel,
-        ..drawing
-    };
-    assert_place(
-        draw(bin(1000.0, 0.5, 0.01, 1.0, 0.0), &polar)[0].position,
-        [0.5, 0.5],
-        1.0e-6,
-    );
 }
 
 /// Each scheme colors a bin from its own property, weighted by the audio time of the frame.
@@ -130,7 +118,6 @@ proptest! {
     #[test]
     fn particles_stay_in_their_viewport(
         viewport in viewports(),
-        histogram in any::<bool>(),
         minimum in -60.0_f32..-24.0,
         span in 12.0_f32..72.0,
         position in 0.0_f32..=1.0,
@@ -140,7 +127,6 @@ proptest! {
     ) {
         let drawing = ScopeSpectralDrawing {
             viewport,
-            display: if histogram { ScopeDisplay::PositionHistogram } else { ScopeDisplay::PolarLevel },
             level_range: LevelRange { minimum_decibels: minimum, maximum_decibels: minimum + span },
             ..ScopeSpectralDrawing::default()
         };

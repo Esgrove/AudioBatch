@@ -1,12 +1,13 @@
 //! Analysis of the final output for the stereo scope, which knows nothing about its window or renderer.
 //!
 //! [`ScopeAnalysis`] reads the queue of the processor on the editor's thread
-//! and turns it into plain particles and a history of readings.
+//! and turns it into plain particles, a histogram of positions, and a history of readings.
 //! The parts it consists of are public, so an editor can draw matching guides, labels, and legends.
 
 mod analysis;
 mod colors;
 mod gain;
+mod histogram;
 mod history;
 mod moments;
 mod particles;
@@ -21,6 +22,7 @@ pub use colors::{
     linear_from_srgb, phase_color,
 };
 pub use gain::{ScopeGain, ScopeGainChoice};
+pub use histogram::{HISTOGRAM_BIN_COUNT, HistogramBin, ScopeHistogram};
 pub use history::{
     DEFAULT_HISTORY_SECONDS, HISTORY_BUCKET_SECONDS, HISTORY_SPAN_CHOICES, HistoryBin, HistoryBucket, HistoryRange,
     HistoryReadings, ScopeHistory, spectral_center_frequency,
@@ -40,6 +42,7 @@ pub use spectral_particles::{
 ///
 /// Lissajous, Polar sample, and the Mid/Side history follow the samples over time.
 /// Polar level and the Position histogram show the analyzed frequency bins.
+/// The history and the histogram are lines, and the other displays consist of particles.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeDisplay {
     /// The samples in the plane of both channels, with Mid upwards.
@@ -51,7 +54,7 @@ pub enum ScopeDisplay {
     PolarLevel,
     /// The peaks of Mid and Side and the correlation over time.
     MidSideHistory,
-    /// The stereo position of every frequency bin with its level as the height.
+    /// The averaged level at every stereo position.
     PositionHistogram,
 }
 
@@ -65,13 +68,19 @@ impl ScopeDisplay {
         Self::PositionHistogram,
     ];
 
+    /// Returns whether the display consists of particles.
+    #[must_use]
+    pub const fn draws_particles(self) -> bool {
+        matches!(self, Self::Lissajous | Self::PolarSample | Self::PolarLevel)
+    }
+
     /// Returns whether the display draws the samples themselves.
     #[must_use]
     pub const fn shows_samples(self) -> bool {
         matches!(self, Self::Lissajous | Self::PolarSample)
     }
 
-    /// Returns whether the display draws analyzed frequency bins.
+    /// Returns whether the display shows analyzed frequency bins.
     #[must_use]
     pub const fn shows_spectrum(self) -> bool {
         matches!(self, Self::PolarLevel | Self::PositionHistogram)

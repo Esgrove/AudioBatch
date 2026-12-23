@@ -1,4 +1,4 @@
-//! Particles of the Polar level and Position histogram displays, one or two for each analyzed frequency bin.
+//! Particles of the Polar level display, one or two for each analyzed frequency bin.
 
 use std::f64::consts::FRAC_PI_2;
 
@@ -33,13 +33,11 @@ pub struct LevelRange {
 pub struct ScopeSpectralDrawing {
     /// The rectangle that receives the particles.
     pub viewport: ScopeViewport,
-    /// Position histogram, or otherwise Polar level.
-    pub display: ScopeDisplay,
     /// The property of a bin that colors its particle.
     pub colors: ScopeColors,
     /// Color of the loudest bins in linear light.
     pub alert_color: [f32; 3],
-    /// The levels at the two ends of the radius or the height.
+    /// The levels at the two ends of the radius.
     pub level_range: LevelRange,
     /// Factor of the particle weights, 1 for the default persistence.
     pub weight: f64,
@@ -68,7 +66,6 @@ impl Default for ScopeSpectralDrawing {
     fn default() -> Self {
         Self {
             viewport: ScopeViewport::default(),
-            display: ScopeDisplay::PolarLevel,
             colors: ScopeColors::default(),
             alert_color: DEFAULT_ALERT_COLOR,
             level_range: LevelRange::default(),
@@ -79,17 +76,15 @@ impl Default for ScopeSpectralDrawing {
 
 /// Appends the particles of one analyzed frame, whose hop is `frame_seconds` of audio.
 ///
-/// A bin's level in the range is the radius of Polar level and the height of the Position histogram.
+/// A bin's level in the range is its radius.
 /// Bins below the range draw nothing, and bins above it sit at the edge.
 ///
-/// Polar level is a half disc fitted to the viewport.
+/// The display is a half disc fitted to the viewport.
 /// With balance `b` and coherence `c`, a bin's angle from the vertical, positive to the left,
 /// is `atan2(b, c * sqrt(1 - b * b)) / 2`.
 /// That puts mono on the vertical, a single channel on its 45 degree line,
 /// and anti-phase content on the horizontal, as Polar sample does.
 /// A centered anti-phase bin points both ways, so it draws half its weight on each side.
-///
-/// The Position histogram fills the viewport, with full left at its left edge.
 pub fn append_spectral_particles(
     points: &[SpectralPoint],
     frame_seconds: f64,
@@ -97,9 +92,9 @@ pub fn append_spectral_particles(
     particles: &mut Vec<ScopeParticle>,
 ) {
     let viewport = &drawing.viewport;
-    let fit = fit_scope_display(viewport, drawing.display);
+    let fit = fit_scope_display(viewport, ScopeDisplay::PolarLevel);
     // The bins draw separate dots rather than a dense cloud, so their brightness follows the size and not the area.
-    let scale = drawing.weight * viewport.size_ratio(drawing.display);
+    let scale = drawing.weight * viewport.size_ratio(ScopeDisplay::PolarLevel);
     let weight = (SCOPE_BIN_WEIGHT_PER_SECOND * scale * frame_seconds) as f32;
     for point in points {
         let decibels = 10.0 * point.power().log10();
@@ -115,14 +110,6 @@ pub fn append_spectral_particles(
                 color: color.map(|channel| channel * weight),
             });
         };
-        if drawing.display == ScopeDisplay::PositionHistogram {
-            let position = [
-                viewport.width.mul_add(point.position(), viewport.x),
-                viewport.height.mul_add(1.0 - proportion, viewport.y),
-            ];
-            append(position, weight);
-            continue;
-        }
         let radius = fit.radius * f64::from(proportion);
         let place = |angle: f64| {
             let (sine, cosine) = angle.sin_cos();

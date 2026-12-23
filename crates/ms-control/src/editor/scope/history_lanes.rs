@@ -17,24 +17,24 @@ use plugin_shared_ui::theme::PLOT;
 use super::geometry::{HistoryLanes, history_lanes, level_y};
 
 /// Stroke width of the traces.
-const TRACE_THICKNESS: f32 = 1.5;
+pub const TRACE_THICKNESS: f32 = 1.5;
 /// Opacity of the level range behind the traces.
 const ENVELOPE_ALPHA: f32 = 0.28;
 /// Share of the color of the trace in a filled lane, over the background of the picture.
-const FILL_SHARE: f32 = 0.7;
+pub const FILL_SHARE: f32 = 0.7;
 
-/// How the lanes of a history look.
+/// How the lanes of a history and the line of the position histogram look.
 #[derive(Clone, Copy, Debug)]
-pub struct HistoryLook {
-    /// Seconds between the edges of a lane.
+pub struct ReadingLook {
+    /// Seconds between the edges of a lane of the history.
     pub span_seconds: f64,
-    /// Levels at the bottom and the top of a lane.
+    /// Levels at the bottom and the top.
     pub range: MeterRange,
     /// What the colors show.
     pub colors: ScopeColors,
     /// Color of levels above full scale in linear light.
     pub alert_color: [f32; 3],
-    /// Whether the lanes are filled up to the peaks.
+    /// Whether the area below the levels is filled densely.
     pub is_solid: bool,
 }
 
@@ -45,7 +45,7 @@ struct Lane<'a> {
     /// Time at the right edge in seconds.
     now_seconds: f64,
     /// Look of the lane.
-    look: &'a HistoryLook,
+    look: &'a ReadingLook,
     /// Selects the level that the lane shows.
     level: fn(&HistoryReadings<Option<HistoryRange>>) -> Option<HistoryRange>,
 }
@@ -162,7 +162,7 @@ pub fn draw_history<Renderer: geometry::Renderer>(
     renderer: &mut Renderer,
     history: &ScopeHistory,
     area: Rectangle,
-    look: &HistoryLook,
+    look: &ReadingLook,
 ) {
     let HistoryLanes { mid, side } = history_lanes(area);
     let bins = history.bins(look.span_seconds, mid.width.round() as usize);
@@ -206,8 +206,8 @@ mod tests {
     };
 
     /// Returns the look of the tests, which shows ten seconds from -48 to 6 dB.
-    fn look(colors: ScopeColors, is_solid: bool) -> HistoryLook {
-        HistoryLook {
+    fn look(colors: ScopeColors, is_solid: bool) -> ReadingLook {
+        ReadingLook {
             span_seconds: 10.0,
             range: MeterRange::default(),
             colors,
@@ -217,7 +217,7 @@ mod tests {
     }
 
     /// Returns the shapes of the Mid lane at the time of 20 seconds.
-    fn shapes(look: &HistoryLook, bins: &[HistoryBin]) -> LaneShapes {
+    fn shapes(look: &ReadingLook, bins: &[HistoryBin]) -> LaneShapes {
         let lane = Lane {
             area: AREA,
             now_seconds: 20.0,

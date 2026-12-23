@@ -3,6 +3,7 @@
 mod analysis;
 mod colors;
 mod displays;
+mod histogram;
 mod history;
 mod particles;
 mod spectrum;

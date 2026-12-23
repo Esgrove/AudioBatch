@@ -21,7 +21,8 @@ use super::card_layout::{quadrant_area, quadrant_at};
 use super::feed::ScopeFeed;
 use super::geometry::{PaneGeometry, frame_rate_area};
 use super::guides::{draw_guides, draw_labels};
-use super::history_lanes::{HistoryLook, draw_history};
+use super::histogram_line::draw_histogram;
+use super::history_lanes::{ReadingLook, draw_history};
 
 /// Opacity of the lines between the quadrants of the grid, which blend in linear light like the guides.
 const SEPARATOR_ALPHA: f32 = 0.16;
@@ -40,9 +41,9 @@ pub struct ScopePlot {
     pub range: MeterRange,
     /// Seconds that the history shows.
     pub history_seconds: f64,
-    /// Whether the lanes of the history are filled.
+    /// Whether the area below the lines is filled densely.
     pub is_solid: bool,
-    /// Whether the output has a history to show. A mono output has none.
+    /// Whether the output has readings to show. A mono output has none.
     pub has_image: bool,
     /// Whether the plot shows the frame rate.
     pub shows_frame_rate: bool,
@@ -58,20 +59,30 @@ struct PlotState {
 }
 
 impl ScopePlot {
-    /// Draws the history of the open scope, which is empty before the first audio.
-    fn draw_history(&self, renderer: &mut impl geometry::Renderer, area: Rectangle) {
+    /// Draws the lines of a display without particles, which are empty before the first audio.
+    fn draw_readings(&self, renderer: &mut impl geometry::Renderer, pane: &PaneGeometry) {
         let feed = self.feed.borrow();
         let analysis = feed.analysis();
-        if let Some(history) = analysis.history() {
-            let settings = analysis.settings();
-            let look = HistoryLook {
-                span_seconds: self.history_seconds,
-                range: self.range,
-                colors: settings.colors,
-                alert_color: settings.alert_color,
-                is_solid: self.is_solid,
-            };
-            draw_history(renderer, history, area, &look);
+        let settings = analysis.settings();
+        let look = ReadingLook {
+            span_seconds: self.history_seconds,
+            range: self.range,
+            colors: settings.colors,
+            alert_color: settings.alert_color,
+            is_solid: self.is_solid,
+        };
+        match pane.display {
+            ScopeDisplay::MidSideHistory => {
+                if let Some(history) = analysis.history() {
+                    draw_history(renderer, history, pane.area, &look);
+                }
+            }
+            ScopeDisplay::PositionHistogram => {
+                if let Some(histogram) = analysis.histogram() {
+                    draw_histogram(renderer, &histogram.bins(), pane.area, &look);
+                }
+            }
+            ScopeDisplay::Lissajous | ScopeDisplay::PolarSample | ScopeDisplay::PolarLevel => {}
         }
     }
 
@@ -189,11 +200,11 @@ where
         let panes: Vec<_> = self.panes.iter().map(|pane| PaneGeometry::new(pane, plot)).collect();
         for pane in &panes {
             draw_guides(renderer, pane, plot, self.range);
-            if pane.display == ScopeDisplay::MidSideHistory && self.has_image {
-                self.draw_history(renderer, pane.area);
+            if self.has_image {
+                self.draw_readings(renderer, pane);
             }
         }
-        // The lanes of the history have layers of their own, which the labels have to cover.
+        // The lines of the readings have layers of their own, which the labels have to cover.
         renderer.with_layer(clip, |renderer| {
             for pane in &panes {
                 draw_labels(renderer, pane, self.range, self.history_seconds, &clip);

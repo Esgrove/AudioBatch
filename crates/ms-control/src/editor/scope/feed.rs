@@ -4,10 +4,10 @@
 //! Everything else happens on the thread of the editor, so a closed scope costs nothing.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ms_control_dsp::SharedState;
-use ms_control_dsp::scope::{ScopeAnalysis, ScopeDisplay, ScopeSettings};
+use ms_control_dsp::scope::{ScopeAnalysis, ScopeSettings};
 use plugin_shared_ui::particles::ParticleAppearance;
 
 use super::picture::{PictureConfiguration, ScopePicture};
@@ -29,7 +29,7 @@ pub struct FeedSettings {
 pub struct ScopeFeed {
     /// State of the processor whose queue the feed switches on.
     shared: Arc<SharedState>,
-    /// Particles and history of the final output.
+    /// Particles, histogram, and history of the final output.
     analysis: ScopeAnalysis,
     /// Particles that wait for the renderer.
     picture: ScopePicture,
@@ -97,22 +97,25 @@ impl ScopeFeed {
         if !self.running || self.updated == Some(now) {
             return;
         }
-        self.updated = Some(now);
+        let elapsed = self
+            .updated
+            .replace(now)
+            .map_or(Duration::ZERO, |updated| now.saturating_duration_since(updated));
         self.frame_rate.count(now);
         let draws_particles = self.draws_particles();
-        let particles = self.analysis.update();
+        let particles = self.analysis.update(elapsed.as_secs_f64());
         if draws_particles {
             self.picture.queue(particles);
         }
     }
 
-    /// Returns whether a shown display draws particles, which the history does not.
+    /// Returns whether a shown display consists of particles.
     pub fn draws_particles(&self) -> bool {
         let panes = &self.analysis.settings().panes;
-        panes.iter().any(|pane| pane.display != ScopeDisplay::MidSideHistory)
+        panes.iter().any(|pane| pane.display.draws_particles())
     }
 
-    /// Returns the analysis with its settings and its history.
+    /// Returns the analysis with its settings and its readings.
     pub const fn analysis(&self) -> &ScopeAnalysis {
         &self.analysis
     }
@@ -162,9 +165,7 @@ fn picture_configuration(settings: &ScopeSettings, appearance: ParticleAppearanc
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use ms_control_dsp::scope::{ScopePane, ScopeViewport};
+    use ms_control_dsp::scope::{ScopeDisplay, ScopePane, ScopeViewport};
     use ms_control_dsp::{StripLayout, StripOffsets, StripProcessor};
     use plugin_shared_ui::particles::{ParticleSource, ParticleUpload};
 
@@ -290,6 +291,26 @@ mod tests {
         }
         let history = playback.feed.analysis().history().expect("history of the stream");
         assert!(history.now_seconds() > 0.15);
+    }
+
+    /// The histogram collects the output without any particles, and fades when the host stops.
+    #[test]
+    fn the_histogram_needs_no_particles() {
+        let mut playback = Playback::new(ScopeDisplay::PositionHistogram);
+        playback.follow(ScopeDisplay::PositionHistogram, true);
+        assert!(!playback.feed.draws_particles());
+        for _ in 0..12 {
+            assert_eq!(playback.draw(), 0);
+        }
+        let peak = |playback: &Playback| {
+            let histogram = playback.feed.analysis().histogram().expect("histogram of the stream");
+            histogram.bins().iter().map(|bin| bin.power).fold(0.0, f32::max)
+        };
+        let level = peak(&playback);
+        assert!(level > 0.0);
+        playback.now += Duration::from_millis(300);
+        playback.feed.advance(playback.now);
+        assert!((peak(&playback) / level - (-1.0_f32).exp()).abs() < 1.0e-4);
     }
 
     /// The frame rate is the average over half a second, and a pause forgets it.
