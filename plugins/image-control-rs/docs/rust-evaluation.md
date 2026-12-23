@@ -8,15 +8,21 @@ The Rust implementation has functional DSP, a native Iced/wgpu editor, independe
 and bounded packaged-plugin verification on both platforms. It is not yet qualified as a complete replacement.
 The open platform, editor, renderer, and lifecycle gates are listed below.
 
+[MS Control RS](../../ms-control-rs/README.md) uses the same stack through shared crates.
+The gates of the editor bridge, the renderer, and the formats below apply to it too.
+Its Audio Unit has no direct native host checks, only the strict AU validation of the installed component.
+
 ## Implementation and selected stack
 
-The implementation has three production crates and one macOS AU build:
+The implementation has three crates of its own, three that it shares with MS Control RS, and one macOS AU build:
 
-- [`image-control-dsp`](../crates/dsp/src/lib.rs) implements the processing, kernel design, correlation,
-  spatial analysis, particle projection, and bounded audio-to-editor transport.
-- [`image-control-plugin-rs`](../crates/plugin/src/lib.rs) owns the VST3 and CLAP adapters,
-  shared instance state, Iced editor, native window bridge, and wgpu rendering.
-- [`image-control-xtask`](../crates/xtask/src/main.rs) packages VST3 and CLAP bundles
+- [`image-control-dsp`](../crates/dsp/src/lib.rs) implements the imager, correlation, particle projection,
+  the position profile, and the analysis worker.
+- [`image-control-plugin-rs`](../crates/plugin/src/lib.rs) owns the parameters, the state document,
+  and the Iced editor.
+- The [shared crates](../../shared-rs/README.md) hold the crossover filters and spatial analysis,
+  the instance runtime with its VST3, CLAP, and AU adapters, the native window bridge, and the wgpu renderer.
+- [`image-control-xtask`](../crates/xtask/src/main.rs) packages the VST3 and CLAP bundles of both Rust plugins
   and invokes the AU build on macOS.
 - [`au/`](../au/CMakeLists.txt) builds the native AudioUnitSDK AUv2 component and its isolated native hosts.
 
@@ -70,6 +76,7 @@ Four complementary linear-phase bands use 256-sample overlap-save partitions.
 Each band has Mid, Side, Width, Recover, Pan, and Solo controls.
 Output trim, latency-aligned Delta, bypass, and final Mono processing are separate stages.
 At settled neutral settings, output is the delayed input copied bit-for-bit.
+Minimum-phase Linkwitz-Riley bands of 24 or 48 dB per octave replace them without latency when Phase is Minimum.
 
 Crossover kernels are designed on a worker and exchanged at partition boundaries.
 Old kernels are retired away from the processing callback.
@@ -83,7 +90,8 @@ See the [architecture](../ARCHITECTURE.md) for signal flow, ownership, and detai
 
 ### State and user data
 
-Rust host state and presets use independent version-2 JSON schemas, which load version-1 data with a neutral full band.
+Rust host state and presets use independent version-3 JSON schemas.
+They load older data with a neutral full band, linear phase, and 24 dB per octave.
 They do not import C++ XML or promise compatibility with prototype Rust state or normalized automation.
 The detached state codec validates the full document before publishing values.
 Invalid or unsupported state is rejected without partially changing the live instance.
@@ -119,7 +127,7 @@ The tested VST3 passes the repository-pinned pluginval at strictness 10.
 Packaged C++/Rust parity runs against independent plain-unit expectations.
 Native CLAP editor and AU editor checks run in macOS CI.
 VST3 and CLAP have required-clean RealtimeSanitizer scenarios, with detector controls checked separately.
-Miri covers bounded controller, state, callback-admission, and AU table contracts.
+Miri covers bounded controller, state, callback-admission, VST3, CLAP, and AU table contracts.
 
 The AUv2 is a native AudioUnitSDK 1.4.0 component that calls the Rust library through a versioned callback table.
 It does not inherit VST3 or direct CLAP qualification.
@@ -184,10 +192,10 @@ It also validates the pinned VST3 with pluginval, validates the Audio Unit on ma
 and runs clang-tidy, AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer,
 RealtimeSanitizer, and coverage for the C++ implementation.
 
-The Rust CI jobs format, lint, build, and test Debug and Release packages on macOS and Windows.
-They validate VST3 with pinned pluginval strictness 10, exercise CLAP host scenarios,
+The Rust CI jobs format, lint, build, and test Debug and Release packages of both Rust plugins on macOS and Windows.
+They validate VST3 with pinned pluginval strictness 10 and CLAP with pinned clap-validator, exercise CLAP host scenarios,
 check packaged C++/Rust parity, run Miri and RealtimeSanitizer, and audit licenses with cargo-deny.
-macOS CI also exercises native CLAP and AU editors and validates the installed Audio Unit.
+macOS CI also exercises the native CLAP and AU editors of ImageControl RS and validates both installed Audio Units.
 CI runs no benchmarks. They are available for local measurement only.
 
 Run the Rust scripts from `plugins/image-control-rs/`:
@@ -201,6 +209,7 @@ Run the Rust scripts from `plugins/image-control-rs/`:
 ./test.sh --miri
 ./test.sh --licenses
 ./rtsan.sh
+./rtsan.sh --plugin ms-control
 ```
 
 The build scripts package the supported native formats without installation.
@@ -212,9 +221,9 @@ AU diagnostic mode verifies known dependency reports as `BLOCKED`, not clean cal
 ### Cross-implementation and performance evidence
 
 The separate `ImageControlParity` host loads explicit C++ and Rust build-tree VST3 bundles.
-Its deterministic matrix covers formats, sample rates, block sizes, every shared control including the full band,
-automation,
-latency, and full tail drains. The test compares outputs against independent expectations.
+Its deterministic matrix covers formats, sample rates, block sizes, both phase modes,
+every shared control including the full band, automation, latency, and full tail drains.
+It also compares MS Control and MS Control RS. The test compares outputs against independent expectations.
 Peak residual is bounded by `1e-5` full scale and RMS residual by `1e-6` full scale.
 Exact neutral and silent-Delta expectations remain exact.
 These limits apply to the tested matrix, not every signal or host.

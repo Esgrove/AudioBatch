@@ -19,7 +19,7 @@ The bundler of ImageControl RS, [`image-control-xtask`](../image-control-rs/crat
 also packages this plugin, as `ms-control-plugin-rs`.
 On macOS it builds the Audio Unit from the [project](../image-control-rs/au/CMakeLists.txt) that both Rust plugins share,
 with `IMAGE_CONTROL_AU_PRODUCT=ms-control`.
-The qualification host of that project covers only ImageControl RS, so the component of MS Control RS has no test of its own.
+The qualification host of that project covers only ImageControl RS, so only the strict auval run of `install.sh --validate` checks the component of MS Control RS.
 
 ## Signal flow
 
@@ -126,7 +126,8 @@ The history needs no particles, so a plot that shows it alone has no particle pa
   and the presets against literal expectations, and drives the VST3 and CLAP interfaces in every layout.
 - [`tests/realtime.rs`](crates/plugin/tests/realtime.rs) counts the heap calls inside the audio callback in every layout
   and phase mode, through every transition, and with a drained and a full scope queue.
-  A build with `--cfg audiobatch_rtsan` marks the same callbacks for RealtimeSanitizer.
+  A build with `--cfg audiobatch_rtsan` marks the same callbacks for RealtimeSanitizer,
+  which [`rtsan.sh --plugin ms-control`](../image-control-rs/rtsan.sh) runs after an allocation control.
 - The tests beside the editor drive its messages with a recording host and without a window or a GPU.
   The ignored test in [`snapshots.rs`](crates/plugin/src/editor/snapshots.rs)
   writes pictures of the editor for looking at them.

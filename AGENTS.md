@@ -178,7 +178,7 @@ It also checks the GitHub workflows with actionlint when it is installed.
   a patch by default, or `--major` or `--minor`.
   It refreshes the root `Cargo.lock` and the application packages pinned in `rust/fuzz/Cargo.lock`.
   `--commit` commits only the version files and adds an annotated `vX.Y.Z` tag.
-  ImageControl and MS Control keep their own versions, which `plugins/bump-version.sh` bumps.
+  ImageControl, MS Control, and the Rust plugins each have a version of their own, which `plugins/bump-version.sh` bumps.
 - `fixtures/` holds the committed audio fixtures that both test suites read in place,
   and `fixtures/README.md` lists them with what each one tests.
   `fixtures/generate.sh` regenerates the ordinary audio with ffmpeg and the plugin expected outputs,
@@ -207,15 +207,17 @@ It also checks the GitHub workflows with actionlint when it is installed.
   as a VST3 and, on macOS, an Audio Unit, described in `plugins/ms-control/README.md`,
   and `plugins/shared/`, the controls, state, presets, history, and particle renderer that both plugins link.
   They are real plugins for processing audio, mainly from AudioBatch's plugin chain, and not part of either application.
-  Their C++ implementations and the independent Rust VST3 experiment are outside the application feature scope
+  Their C++ and independent Rust implementations are outside the application feature scope
   and behavioral parity rules.
   Their names and ids never carry AudioBatch branding.
   `plugins/build.sh` builds both with the JUCE submodule in `cpp/JUCE`,
   and runs their GoogleTest unit tests with `--test`.
   `plugins/install.sh` builds both with `build.sh` and installs them into the plugin folders.
-  `plugins/image-control-rs/` contains one own-wrapper VST3/Iced/wgpu implementation in `crates/plugin`,
-  with shared processing in `crates/dsp` and packaging in `crates/xtask`, all in the root Cargo workspace.
-  Its scripts run from that directory and produce `ImageControl RS`, without replacing C++ `ImageControl`.
+  `plugins/image-control-rs/` and `plugins/ms-control-rs/` contain their own-wrapper VST3, CLAP,
+  and Audio Unit versions in Rust with Iced and wgpu, and `plugins/shared-rs/` the crates that both use,
+  all in the root Cargo workspace.
+  The scripts in `plugins/image-control-rs/` build and check both, and produce `ImageControl RS` and `MS Control RS`,
+  without replacing the C++ plugins.
   `plugins/format.sh` formats the plugins,
   and `plugins/lint.sh` checks them with the C++ clang-tidy configuration.
   The project includes `cpp/cmake/Optimizations.cmake`, so it targets the same CPUs and optimizations as AudioBatch.
@@ -344,11 +346,11 @@ It also checks the GitHub workflows with actionlint when it is installed.
   It also runs the shared-cache tests in both directions.
   `plugins.yml` builds and tests ImageControl and MS Control in Debug and Release on macOS and Windows,
   validates their VST3s with the pinned pluginval, and validates their Audio Units on macOS.
-  It builds, tests, and validates the Rust implementation's formats on both platforms,
-  and compares both packaged implementations.
+  It builds, tests, and validates the formats of the Rust implementations on both platforms,
+  and compares both packaged versions of each plugin.
   It also runs clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
   and coverage on macOS,
-  and Miri, RealtimeSanitizer, and a license audit for the Rust implementation.
+  and Miri, RealtimeSanitizer, and a license audit for the Rust implementations.
   Its path filters cover the plugins, JUCE submodule, shared C++ style, optimization, and pluginval configuration,
   native CPU detection helper, root `common.sh`, the shared realtime runner,
   the `plugin-host-core` and `vst3-host` crates that its Rust host tests use,
@@ -458,10 +460,11 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   Fix those and the `rsorder` warnings, such as missing docstrings and `# Errors` sections, by hand.
   The prek hooks run the same tools on every commit.
 - The repository-root `Cargo.toml` and `Cargo.lock` define the shared Rust workspace for AudioBatch
-  and primary ImageControl.
-  Shared dependencies and Rust lints belong there. ImageControl-only dependencies stay in its own crate manifests.
+  and the Rust plugins.
+  Shared dependencies and Rust lints belong there. Plugin-only dependencies stay in the crate manifests of the plugins.
   Cargo commands work from the root. Scope application or plugin work with explicit packages rather than `--workspace`.
-  ImageControl has one Rust implementation: `crates/dsp`, `crates/plugin`, and `crates/xtask` under its Rust directory.
+  The Rust plugin crates live in the `crates/` directories of `plugins/image-control-rs/`, `plugins/ms-control-rs/`,
+  and `plugins/shared-rs/`.
 - Run each project's build, format, lint, and test scripts from its own directory.
   The root `lint.sh` lints the C++ project, the Rust project, and ImageControl in one go,
   and `lint.sh --check` reports warnings without applying fixes.

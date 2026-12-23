@@ -34,6 +34,10 @@ The C++ plugin remains the supported implementation.
 - An embedded resize grip with host-approved logical window sizes retained across close/reopen and saved projects.
 - Pre/Post analysis, persistence and contrast, correlation trends and fading range fields,
   hide/stop analysis controls, frame-rate diagnostics, and shortcut help with the C++ tooltips.
+- Dark and light themes that follow the shared preference of every ImageControl and MS Control editor,
+  an editor scale of 100 to 200%, a selectable meter range, and an optional position profile beside the plot.
+- Context menus on the controls, bands, plot, meters, and background,
+  with the host's own parameter items in VST3 and CLAP.
 - Per-band and full-band history lanes of correlation, measured Side to Mid width, or both,
   over a 5–60 s span.
 - A collapsible full-band panel with its sliders, Mid and Side peak meters of the final output with C++ ballistics
@@ -76,6 +80,8 @@ The detached codec uses `Snapshot`, `AnalysisTap`, and `DisplayPreferences` dire
 ## Build and test
 
 Run scripts from this directory.
+They build, test, and install [MS Control RS](../ms-control-rs/README.md) together with this plugin.
+`--plugin image-control` or `--plugin ms-control` limits `build.sh` and `install.sh` to one of them.
 Use the Rust toolchain declared by the [root workspace](../../Cargo.toml), a native platform build toolchain,
 and a GPU supported by wgpu's Metal or Direct3D backend.
 The Rust plugin does not require JUCE to compile.
@@ -94,6 +100,9 @@ Build-tree validation can build the repository-pinned pluginval and clap-validat
 # Release build and tests.
 ./build.sh --test
 
+# Only ImageControl RS.
+./build.sh --plugin image-control
+
 # Full native contracts, including packaged editor open/close/reopen.
 ./test.sh
 
@@ -105,10 +114,12 @@ Build-tree validation can build the repository-pinned pluginval and clap-validat
 ./rtsan.sh
 ./rtsan.sh --format clap
 ./rtsan.sh --format au
+./rtsan.sh --plugin ms-control
 ```
 
 The default artifacts are `rust/target/bundled/ImageControl RS.vst3`, `ImageControl RS.clap`,
 and on macOS `ImageControl RS.component`, relative to the repository root, not this directory's ignored `target/`.
+The formats of MS Control RS are next to them.
 The Windows CLAP artifact is a single file. The macOS CLAP and AU artifacts are bundles.
 With cargo-about and jq installed, `build.sh` adds `THIRD-PARTY-NOTICES.txt` to `Contents/Resources/licenses/` of each bundle.
 `CARGO_TARGET_DIR` overrides the artifact location, resolved from the invocation directory before scripts change directories.
@@ -129,6 +140,7 @@ gain, pan, mono, latency, and tail expectations.
 It uses plain-unit parameter mappings, not shared normalized IDs or project-state migration.
 Peak residual must stay below `1e-5` full scale and RMS residual below `1e-6`, with exact neutral checks retained.
 Parity runs on the build-tree packages and does not install either plugin.
+The same host compares MS Control and MS Control RS with `--plugin ms-control`.
 
 ```shell
 # Build C++ once with tests, then its independent packaged-plugin comparison host.
@@ -136,6 +148,8 @@ Parity runs on the build-tree packages and does not install either plugin.
 cmake --build ../cmake-build-release --config Release --target ImageControlParity
 ./build.sh
 ./parity.sh --cpp "$PWD/../cmake-build-release/ImageControl_artefacts/Release/VST3/ImageControl.vst3" \
+    --executable "$PWD/../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
+./parity.sh --plugin ms-control --cpp "$PWD/../cmake-build-release/MSControl_artefacts/Release/VST3/MS Control.vst3" \
     --executable "$PWD/../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity"
 
 # Optional local DSP benchmark.
@@ -149,21 +163,23 @@ cargo bench -p image-control-plugin-rs --features render-benchmark --bench spect
 ```
 
 Use the `.exe` parity host on Windows.
+The saved state and preset formats have fuzz targets in [`rust/fuzz.sh`](../../rust/fuzz.sh),
+and ordinary tests run the same contracts on every platform.
 The benchmarks are local measurement tools, not correctness checks.
 Use Release builds and a matched baseline, and treat DSP, GPU completion, and complete-process timings separately.
 
 ## CI verification
 
-Pull requests lint, build, and test the Rust plugin in Debug on macOS and Windows.
-On `main`, CI builds and tests it in Debug and Release on both.
+Pull requests lint, build, and test both Rust plugins in Debug on macOS and Windows.
+On `main`, CI builds and tests them in Debug and Release on both.
 It validates VST3 with pinned pluginval strictness 10 and CLAP with pinned clap-validator, exercises CLAP host scenarios,
 checks packaged C++/Rust parity, and runs Miri, RealtimeSanitizer, and the cargo-deny license audit.
-macOS CI also checks native CLAP and AU editors and validates the installed Audio Unit.
+macOS CI also checks the native CLAP and AU editors of ImageControl RS and validates both installed Audio Units.
 CI runs no benchmarks.
 
 ## Install
 
-Close hosts using ImageControl RS before replacing its installed bundle.
+Close hosts using ImageControl RS or MS Control RS before replacing the installed bundles.
 
 ```shell
 ./install.sh
@@ -175,9 +191,10 @@ and `%LOCALAPPDATA%/Programs/Common/VST3` on Windows.
 CLAP uses the sibling `CLAP` folder. The macOS Audio Unit uses `~/Library/Audio/Plug-Ins/Components`.
 Use `--destination <directory>`, `--clap-destination <directory>`, and `--au-destination <directory>`
 to select format-specific folders, and `--validation-level <5-10>` for installed validation.
-Rescan the host and select **ImageControl RS**.
-The installer never replaces the C++ ImageControl bundles.
-Installed AU validation registers and checks the distinct `aufx / Egir / Esgr` component with strict auval.
+Rescan the host and select **ImageControl RS** or **MS Control RS**.
+The installer never replaces the C++ bundles.
+Installed AU validation registers and checks the distinct `aufx / Egir / Esgr`
+and `aufx / Emsr / Esgr` components with strict auval.
 It fails when another installed component declares the same codes, and runs auval without `DYLD_*` or `LD_*` variables.
 `./reset-au-cache.sh` clears stale macOS, Logic, and REAPER Audio Unit caches during development.
 Build-tree tests load the exact artifacts without installation or registrar changes.

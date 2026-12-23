@@ -10,7 +10,7 @@ Older RS project-state and normalized-automation compatibility are not requireme
 ## Workspace and boundaries
 
 The [repository-root Cargo workspace](../../Cargo.toml) and lockfile own the toolchain metadata and shared dependencies.
-There is one Rust plugin implementation, divided into three packages of its own.
+ImageControl RS is divided into three packages of its own.
 It builds on three crates that it shares with MS Control RS:
 `plugin-shared-dsp`, `plugin-shared-framework`, and `plugin-shared-ui`.
 The [shared architecture](../shared-rs/ARCHITECTURE.md) describes them,
@@ -24,10 +24,11 @@ This document covers what ImageControl RS adds.
   It depends on neither VST3 nor a graphics or GUI framework.
 - [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the plugin's [description](crates/plugin/src/plugin.rs),
   the parameter table with its sound schema, the state document, the exported format symbols, and the Iced editor.
-- [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP and orchestrates the macOS AU CMake build.
+- [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP of both Rust plugins
+  and orchestrates their macOS AU CMake builds.
   Packaging does not load the plugin or install it.
 - [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
-  and the isolated native contract hosts.
+  and the isolated native contract hosts of ImageControl RS. MS Control RS builds its component from the same project.
   The component statically links the Rust library and reaches it only through the
   [versioned callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs), with no separately installed-plugin dependency.
 
@@ -378,131 +379,6 @@ A state restore closes an open menu.
 The top-right FPS number counts successful spectrum command encoding over a half-second window.
 It is neither GPU-completion timing nor physical presentation evidence.
 
-## State and editor preferences
-
-[`state.rs`](crates/plugin/src/state.rs) validates and serializes detached JSON independently of host transport.
-[`vst3_adapter/state.rs`](../shared-rs/crates/framework/src/vst3_adapter/state.rs) provides VST3 stream transport,
-with a four-byte little-endian payload length preceding at most 16 KiB.
-CLAP streams use the same bounded codec.
-The AU stores the same bytes under one key of the SDK's class-info dictionary.
-Save and restore work before initialization, and a rejected restore returns an error.
-State saved by clap-wrapper builds of this AU does not load.
-Parameter and project-state persistence is at schema 2, which adds the full-band controls.
-Schema-1 documents load with a neutral full band, including the sounds of their comparison slots and preset origins.
-Its detached envelope uses `Snapshot` for normalized parameters,
-`AnalysisTap` for Pre/Post, and `DisplayPreferences` directly, without duplicate mirrors or migration codecs.
-It also stores A/B sounds and preset origins, complete layout preferences, and host-accepted logical window dimensions.
-Layout includes Link, toolbar/correlation/history/full-band panel visibility,
-compact bands, retained band height, spectrogram hiding,
-the independent stop-analysis choice, and maximized plot geometry.
-Maximizing uses the two-unit panel inset with inside-axis labels,
-without changing control visibility or window dimensions.
-Display includes persistence, contrast, palette, Mel/solid modes, stereo-position curve,
-correlation numeric smoothing, history span and readings, and frame-rate visibility.
-Absent current-schema fields use fixed defaults rather than the current instance's choices.
-Unsupported schemas, malformed fields, invalid values, and impossible stream progress are rejected.
-The complete detached document, including comparisons and origins, is validated before publishing live values.
-Rejected restores leave parameters, preferences, geometry, comparisons, and restore identity unchanged.
-
-State save/restore belongs off the audio thread and does not dispatch to or wait for the GUI.
-Publication does not mutate convolution history and is not sample-atomic across concurrent parameter automation.
-A restore is atomic per block: a sequence counter marks a block's parameter read that overlapped a restore,
-and that block keeps its previous targets, so the next block applies the whole restored state.
-Display preferences, layout preferences, and logical geometry use full immutable `ArcSwap` snapshots,
-not read-mostly mutexes. Snapshot loads, replacement allocation, and retired-owner drops all stay off audio.
-The records are individually coherent, not one aggregate transaction across every setting.
-Component-owned geometry survives native view destruction and is captured without waiting for GUI work.
-New views use that logical size for host negotiation and attachment, with explicit host dimensions taking precedence.
-Rejected resize requests do not change it.
-Restoring state affects subsequent views without synchronously resizing an open editor.
-Unrelated new instances retain the fixed default size.
-Live analyzer history, particles, GPU energy, correlation history, and Undo/Redo history are not serialized.
-[`editing.rs`](../shared-rs/crates/framework/src/editing.rs) owns bounded chronological local history
-and persistent A/B metadata behind a short non-audio mutex.
-Host automation never enters history or takes that mutex.
-The compound editing transaction mutex, worker join/condition-variable synchronization,
-completed-batch handoff, and preset file locks remain justified off-audio ownership boundaries.
-This is not a blanket replacement of mutexes with atomics.
-Sound snapshots contain 30 controls, including Mono, Phase, and Slope
-but excluding Solo, Delta, and Bypass audition settings.
-The schema lists how many each version had, and an older sound gains the defaults of the later controls.
-A/B selection, copy, and preset recall are local history commands,
-and active-slot capture samples authoritative atomics.
-Each preset origin stores identity, name, and the recalled sound baseline, not a filesystem path or accepted revision.
-Successful sound restores advance a generation observed by open editors and clear transient history/library bindings.
-Pending numeric drafts and gesture participants are cancelled, with generation checks after every reentrant host callback.
-A continuing UI operation cannot overwrite a newer recall, including a restore invoked by `beginEdit` or `performEdit`.
-The independent state format does not imply C++ project migration.
-
-[`presets.rs`](../shared-rs/crates/framework/src/presets.rs) owns the independent,
-bounded RS JSON preset codec and library.
-Preset schema 2 stores the current logarithmic parameter mapping with the full-band controls,
-and schema-1 presets load with a neutral full band.
-Prototype presets and host state are outside this baseline and are not migrated,
-including prototype files that happen to carry the same version number.
-Rust formats share per-user application-data storage under `esgrove/ImageControl RS/Presets`, not the C++ XML library.
-The modal callout supports loading, Save/Save As, rename, delete, refresh, reconnect, and absolute-path import/export.
-Operations run off the UI/audio threads, and completion checks reject changed project or slot identities.
-A load is also rejected after a local edit of the sound, which a revision of finished edits detects.
-Host automation does not count, so automated parameters never block a load,
-and a preset saved while they move is selected with the later values as modifications.
-Mutations and export revalidate the accepted revision and exact original bytes under a fail-fast process/thread lock.
-Writes use temporary files and atomic replacement, with no silent overwrite of stale selections.
-Import creates a fresh local identity without recalling sound. Export writes accepted saved bytes, not current edits,
-and refuses an existing destination.
-Project origins grant no mutation permission.
-Reconnect explicitly accepts a current library revision without recalling sound or replacing the project's baseline.
-No preset files are read during host state restore.
-
-[`editor.rs`](crates/plugin/src/editor.rs) composes ordinary controls
-and observes external changes through [`editor_refresh.rs`](crates/plugin/src/editor_refresh.rs).
-Ordinary polling emits application updates only for changed values, active preset/gesture work, or diagnostic windows.
-The retained spectrogram drains completed analysis directly on native redraws,
-and retained correlation widgets sample publications and advance history without rebuilding the control tree.
-The worker wakes from the display cadence with bounded fallback draining when frames pause.
-The pinned Iced/baseview integration forwards redraw requests to baseview's native frame source on both platforms.
-Polling and resize request native frames rather than presenting through a competing timer.
-On macOS, that source is the view-bound display link.
-On Windows, the pinned baseview fork waits on `DwmFlush` in a per-window worker
-and invalidates the editor child once per desktop composition,
-so its `WM_PAINT` handler renders at the display refresh rate on the UI thread.
-Baseview stops that worker before it destroys the child.
-CI exercises dedicated spectrogram resource, invalidation, resize, and multi-widget contracts without timing samples.
-Benchmark executables and Criterion targets may be compiled there, but all performance execution remains local.
-Whole-pixel header allocation matches the C++ compression order and anchors monitoring and Output to the right.
-The comparison/preset toolbar moves into available header space without changing its saved narrow-layout visibility choice.
-All frequency ranges share the band-title row only when every measured heading fits, otherwise all use a second row.
-Antialiased vector paths draw response guides, continuous under-curve fills, and control icons.
-Response geometry is cached by plot bounds, scale, and crossovers, with tessellation retained for hover choices.
-Hover disclosures, a separate controls margin, and compact band values preserve quiet interaction targets.
-Settings appears as a modal callout without reallocating the plot or moving the parameter controls.
-The complete background widget tree is excluded from focus operations and pointer, wheel, keyboard, and touch input
-while it is open.
-Ordinary Iced sliders synthesize their own release on window focus loss, clearing native drag capture before return.
-Pre/Post and appearance settings are functional without creating host sound-parameter gestures.
-Embedded Regular, SemiBold, Bold, and Mono faces provide deterministic typography with explicit Iced line metrics.
-Band headings and value fields share consistent insets and alignment, and Solo artwork retains its larger click target.
-Expanded values and Output use ordinary Iced text inputs beside sliders.
-Compact values open an exact-value overlay through right-click, Enter on a focused control, or value double-click.
-Slider and crossover double-clicks reset their controls.
-Plot interaction supports individual crossovers, proportional whole-band movement, modifier gain drags and wheel edits,
-with linked source trims and fine adjustment.
-Shortcut help documents Undo/Redo, bypass/Delta, hover Solo, and navigation.
-Custom chrome exposes retained Tab focus and keyboard activation, including divider arrow adjustment.
-Keys that a widget captures or that `claims_key` claims as editor shortcuts stay in the editor,
-and the window reports every other key as ignored so that baseview passes it to the host.
-These input contracts do not establish native accessibility qualification.
-Drafts remain local during typing and incoming automation. Enter commits one balanced host gesture, Escape cancels,
-and focus loss commits valid text or discards invalid text.
-Unchanged drafts and typing reverted to its starting text never overwrite newer automation.
-The editor rechecks binding lifetime after reentrant host callbacks before publishing any parameter changes.
-Units, muted gain, and centered pan use the registry domains without admitting non-finite parameter values.
-All parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
-Undo/Redo, A/B selection/copy, and preset commands use the shared non-audio editing service.
-Display settings expose analysis hiding/stopping, frame-rate diagnostics, and modal shortcut help.
-The top-right FPS number counts successful spectrum command encoding over a half-second window.
-It is neither GPU-completion timing nor physical presentation evidence.
-
 ## Verification and limits
 
 The test suites exercise the production DSP, plugin adapters, editor, state codec, and GPU resource contracts.
@@ -533,15 +409,17 @@ Neither submission timing nor completed offscreen work establishes physical pres
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
 
-`./test.sh --miri` covers the parameter and controller contracts and one bounded DSP case,
-not full native FIR or GPU execution.
-The admission and adapter contracts are tests of the shared framework crate,
-which [its own commands](../shared-rs/README.md) run.
+The scripts here build, check, and install both Rust plugins, and `--plugin` limits `build.sh` and `install.sh` to one.
+`./test.sh --miri` covers the parameter and controller contracts,
+the admission, state, and adapter contracts of the shared framework crate,
+and one bounded DSP case, not full native FIR or GPU execution.
 `./rtsan.sh` separates positive detector controls from required-clean packaged callbacks,
 including cold automation, reset, concurrent state restore, and two-editor lifecycle with live monitoring.
 On macOS, the lifecycle case also clicks the Pre and Post header buttons through AppKit,
 except under `CI`, where the desktop session makes fixed-position synthetic clicks unreliable.
-The license audit checks the resolved dependency graph with cargo-deny.
+`./rtsan.sh --plugin ms-control` checks the marked [callback tests](../ms-control-rs/crates/plugin/tests/realtime.rs)
+of MS Control RS instead, which run in process.
+The license audit checks the resolved dependency graph of both plugins with cargo-deny.
 Build-tree pluginval and clap-validator checks validate the exact packaged VST3 and CLAP.
 Windows package and parity checks do not establish broad native GUI or playback qualification.
 
@@ -586,12 +464,13 @@ Minimum phase has neither a latency nor a tail, so a change of Phase makes every
 
 ### Native AU component
 
-The macOS AU is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),
+The macOS AU of both Rust plugins is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),
 built on Apple's [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) 1.4.0.
 The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
 Parameters, state, processing, and the editor stay in Rust
 behind the [callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs).
 The table's first words carry a magic number, a version, and its size, and the component checks them before creating an instance.
+`IMAGE_CONTROL_AU_PRODUCT` selects the plugin, with its identity, table function, and state key.
 The AU identity `aufx / Egir / Esgr` is distinct from C++ `aufx / Egic / Esgr`,
 and the bundle exports only its factory.
 
@@ -601,7 +480,7 @@ and the bundle exports only its factory.
   and a contended reset or offline switch returns an error instead of waiting.
 - **Offline rendering:** `kAudioUnitProperty_OfflineRender` switches the Rust DSP to synchronous kernel design,
   so offline bounces with crossover changes do not depend on the block size.
-- **Parameters:** the 36 shared parameters keep their ids and plain-unit ranges.
+- **Parameters:** the parameters of the Rust table, 36 in ImageControl RS, keep their ids and plain-unit ranges.
   `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
   and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
   The host's bypass property sets the latency-preserving Bypass parameter.
@@ -614,7 +493,8 @@ and the bundle exports only its factory.
   A grip resize sets the container's frame, which hosts follow.
 
 [`au/tests/audit_upstream.py`](au/tests/audit_upstream.py) checks the pinned SDK paths that these overrides rely on.
-[`au/tests/AUHost.mm`](au/tests/AUHost.mm) loads the exact build-tree component and checks metadata, neutral output,
+[`au/tests/AUHost.mm`](au/tests/AUHost.mm) loads the exact build-tree component of ImageControl RS
+and checks metadata, neutral output,
 state before initialization, rejected states, offline determinism, contention, slice limits, scheduled bursts,
 and editor lifetime.
 `./rtsan.sh --format au` requires clean cold automation, reset, state interaction, and scheduled-burst callbacks.

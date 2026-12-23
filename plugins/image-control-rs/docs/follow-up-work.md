@@ -1,6 +1,6 @@
 # Follow-up work
 
-This document lists the planned ImageControl RS work that is not implemented yet.
+This document lists the planned work on ImageControl RS and MS Control RS that is not implemented yet.
 The [evaluation](rust-evaluation.md) records the current status and qualification gates.
 
 ## Windows keyboard qualification
@@ -25,6 +25,14 @@ Windows still needs the same check:
 The `key_forwarding` unit tests in the baseview fork run only on Windows.
 They need GitHub Actions enabled on the fork, or a local run on Windows.
 Send the baseview and iced_baseview changes upstream, and move the pins once upstream releases them.
+
+## Audio Unit checks of MS Control RS
+
+The [native AU hosts](../au/tests/AUHost.mm) expect the parameters and the latency of ImageControl RS.
+MS Control RS builds its component from the same project, and only strict auval of the installed component checks it.
+Give the qualification and realtime hosts the parameter ids, bus layouts,
+and latencies of the selected `IMAGE_CONTROL_AU_PRODUCT`,
+and run them for both plugins in `build.sh`, `test.sh`, and `rtsan.sh`.
 
 ## AUv3
 

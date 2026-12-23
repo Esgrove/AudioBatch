@@ -456,6 +456,7 @@ The existing surface branches remain unqualified by injected Windows faults.
 The crates have their own unit and property tests, which need no installed plugin or audio device.
 The adapter tests run against the small test plugin, so most of them are also cheap enough for Miri.
 The CLAP adapter needs `-Zmiri-tree-borrows` there, because Clack does not satisfy the stacked borrows model.
+[`test.sh --miri`](../image-control-rs/test.sh) of the plugins runs them.
 The plugins test the same code again through their own hosts and packaged bundles.
 
 ### Fuzz contracts
@@ -464,8 +465,9 @@ The plugins test the same code again through their own hosts and packaged bundle
 A rejected state changes nothing,
 and an accepted one saves to a document that another instance restores and saves to the same bytes.
 An accepted preset encodes to a document that reads the same, and a written theme reads back in front of any other text.
-The targets `image_control_documents` and `theme_preference` in [`rust/fuzz`](../../rust/fuzz/Cargo.toml) call them.
-The second replays the seed corpus of the C++ `ThemePreferenceFuzzer`.
+The targets `image_control_documents`, `ms_control_documents`, and `theme_preference` in
+[`rust/fuzz`](../../rust/fuzz/Cargo.toml) call them.
+The last one replays the seed corpus of the C++ `ThemePreferenceFuzzer`.
 A plugin runs the same contracts on its committed documents and on mutations of them in an ordinary test,
 because cargo-fuzz does not run on Windows.
 

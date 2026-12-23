@@ -26,8 +26,8 @@ See [Performance](docs/performance.md) for dated measurements and reproduction i
 ## Build And Install
 
 Follow each project's README for prerequisites.
-The root wrappers build both applications and install them alongside C++ ImageControl, MS Control,
-and Rust ImageControl RS:
+The root wrappers build both applications and install them alongside ImageControl
+and MS Control in their C++ and Rust versions:
 
 ```shell
 ./build.sh

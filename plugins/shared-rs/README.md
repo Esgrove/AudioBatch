@@ -21,6 +21,7 @@ cargo clippy -p plugin-shared-dsp -p plugin-shared-framework -p plugin-shared-ui
 
 The tests need no audio device, installed plugin, or host.
 Some tests of the particle renderer need a GPU that wgpu supports through Metal or Direct3D 12.
-A change here affects both plugins, so run the tests of
-[`image-control-rs`](../image-control-rs/README.md) and `ms-control-rs` too.
+A change here affects both plugins, so run the tests of [`image-control-rs`](../image-control-rs/README.md)
+and [`ms-control-rs`](../ms-control-rs/README.md) too.
+The scripts in `image-control-rs/` run all of them.
 [`plugins/AGENTS.md`](../AGENTS.md) governs development.

@@ -18,8 +18,9 @@ A named dependency without a version selects its latest release.
 The dependencies live in these manifests and lockfiles:
 
 - Rust: `[workspace.dependencies]` in the root `Cargo.toml` and the root `Cargo.lock`,
-  shared by `rust/crates/*` and `plugins/image-control-rs/crates/*`.
-  ImageControl-only dependencies stay in its own crate manifests.
+  shared by `rust/crates/*` and the `crates/*` of `plugins/image-control-rs/`, `plugins/ms-control-rs/`,
+  and `plugins/shared-rs/`.
+  Plugin-only dependencies stay in their own crate manifests.
   The nightly fuzz crate in `rust/fuzz/` is excluded from the workspace and has its own `rust/fuzz/Cargo.lock`.
 - Python: `pyproject.toml` and `uv.lock` for the repository scripts and tooling.
   Standalone `uv run --script` files declare their own inline dependencies.

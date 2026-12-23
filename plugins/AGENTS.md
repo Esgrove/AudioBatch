@@ -33,28 +33,43 @@ and [ms-control/ARCHITECTURE.md](ms-control/ARCHITECTURE.md) explain ownership,
 signal flow, threading, and the numerical contracts. The MS Control one also describes the shared code.
 Read the architecture section of the area you change before changing DSP, state, threading, or rendering code.
 
-## Rust experiment
+## Rust implementations
 
-`image-control-rs/` contains one independent DSP/editor implementation in the repository-root Cargo workspace.
-It exports VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
-`image-control-rs/crates/dsp` owns framework-independent processing,
-`image-control-rs/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
-and `image-control-rs/crates/xtask` the bundler.
-`image-control-rs/au/` owns the native AU build and isolated qualification host.
+`image-control-rs/` and `ms-control-rs/` contain independent Rust
+versions of the plugins in the repository-root Cargo workspace.
+They export VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 on macOS.
+`shared-rs/` holds what both use, described in [`shared-rs/ARCHITECTURE.md`](shared-rs/ARCHITECTURE.md):
+`shared-rs/crates/dsp` the crossover filters, ramps, and spatial analysis,
+`shared-rs/crates/framework` the parameters, state, presets, and VST3, CLAP, and AU adapters,
+and `shared-rs/crates/ui` the native window bridge, controls, menus, themes, and particle renderer.
+These crates know neither plugin. A difference comes in through `PluginDescription` and the static tables.
+`image-control-rs/crates/dsp` owns the imager and its display analysis,
+`image-control-rs/crates/plugin` its identity, parameters, state, and editor,
+and `image-control-rs/crates/xtask` the bundler of both plugins.
+`image-control-rs/au/` owns the native AU build of both plugins and the isolated qualification host of ImageControl RS.
 The AU component calls Rust through the versioned table in `shared-rs/crates/framework/src/au_adapter/mod.rs`,
-with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
+with distinct `aufx / Egir / Esgr` and `aufx / Emsr / Esgr` identities, never C++ `Egic` or `Egms`.
 Keep that table and `image-control-rs/au/include/ImageControlAUTable.h` in lockstep,
 and bump its version on any layout change.
 Do not generalize VST3 or CLAP realtime evidence to the AU.
 `ms-control-rs/crates/dsp` owns the strip and the scope analysis of MS Control RS,
 and `ms-control-rs/crates/plugin` its identity, parameters, bus layouts, state, and editor.
-Its AU identity is `aufx / Emsr / Esgr`. It exports the AU callback table, and has no native AU component.
 `ms-control-rs/crates/plugin/tests/contracts/table.rs` pins its parameter table in the host order of the C++ plugin,
-and `ms-control-rs/crates/plugin/tests/documents/` its saved formats.
+and `ms-control-rs/crates/plugin/tests/documents/` its saved formats,
+as `image-control-rs/crates/plugin/tests/documents/` does for ImageControl RS.
+Add a document there when a saved format changes, and keep the older ones.
+Each plugin's `fuzz_contracts.rs` runs the contracts of the `../rust/fuzz/` targets over them on every platform.
 The package and plugin identities are stable across directory renames.
 There is no plugin-local GPUI workspace, vendored embedding patch, or nice-plug runtime.
 AudioBatch's application GPUI dependencies remain separate.
-Run `build.sh`, `test.sh`, `lint.sh --check`, and `format.sh --check` from `image-control-rs/` for this experiment.
+The scripts in `image-control-rs/` build, test, lint, format, and install both plugins with the shared crates.
+Run `build.sh`, `test.sh`, `lint.sh --check`, and `format.sh --check` from there.
+`--plugin image-control` or `--plugin ms-control` limits `build.sh` and `install.sh` to one plugin,
+and selects the plugin that `parity.sh` and `rtsan.sh` check.
+A change in `shared-rs/` affects both plugins, so test both.
+To look at an editor design by eye,
+run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,
+such as `cargo test -p ms-control-plugin-rs --lib editor::snapshots -- --ignored`.
 Use root Rust lints and formatting, narrow documented unsafe ABI boundaries, and the plugin realtime contracts below.
 For all Rust plugin code, including test helpers, benchmarks, and examples,
 return domain-specific structs with named fields for values with distinct meanings instead of raw tuples,
@@ -101,7 +116,8 @@ The C++-specific organization, JUCE, and OpenGL instructions below apply to the 
   and `HistorySeriesTests.cpp` tests the shared history series with other numbers of readings.
   Compact band geometry and input, compact editing workflows, processor state, and preset results have separate files,
   with shared test support headers for helpers used across those files.
-  `PluginParity.cpp` hosts cross-implementation workloads from `PluginParityScenarios.*`.
+  `PluginParity.cpp` hosts cross-implementation workloads from `PluginParityScenarios.*`,
+  and those of MS Control from `MSControlParityScenarios.*`.
 - `image-control/benchmarks/` holds `Benchmark.cpp` for the `ImageControlBenchmark` command,
   `CallbackBenchmarks.cpp` for processor workloads, `ComponentBenchmarks.cpp` for isolated CPU probes,
   and their shared `BenchmarkSupport.h`.
@@ -547,18 +563,18 @@ It requires both installed formats, so it is not a routine check.
 - The tests' `.clang-tidy` links disable `readability-magic-numbers`, since tests compare against literal expected values.
 - Pull requests run `../.github/workflows/pr-plugins.yml`: Debug builds and tests on macOS and Windows,
   and the console tools on macOS.
-  `pr-image-control-rs.yml` checks the Rust implementation the same way, with Clippy.
+  `pr-image-control-rs.yml` checks the Rust implementations the same way, with Clippy.
 - Pushes to `main` run the full suite in `../.github/workflows/plugins.yml`:
   Debug and Release builds and tests on macOS and Windows, pinned pluginval, Audio Unit validation on macOS,
   and, on macOS only, clang-tidy, AddressSanitizer, ThreadSanitizer, RealtimeSanitizer, state codec fuzzing,
   and coverage.
   It builds the parity host and the console tools, and checks the tools' `--help`, but runs no benchmarks.
-  It also builds, tests, and validates the Rust implementation and compares both packaged implementations.
+  It also builds, tests, and validates the Rust implementations and compares both packaged versions of each plugin.
 
 ## Formatting
 
 - After changing any C++ source or header, run `clang-format -i --style=file` on each changed file.
-- After changing Rust code under `image-control-rs/`, run `rsorder --fix` on it,
+- After changing Rust code under `image-control-rs/`, `ms-control-rs/`, or `shared-rs/`, run `rsorder --fix` on it,
   which moves its items into the order that `../rust/AGENTS.md` describes.
 - After changing code or prose, run `slb --fix` on the changed files to reflow their comments, docstrings, and Markdown.
   It lists the violations it cannot fix, which need fixing by hand.
@@ -619,7 +635,9 @@ Example:
   and the Rust version in `image-control-rs/crates/plugin/Cargo.toml`,
   each from its own current value, a patch by default, or `--major` or `--minor`.
   `--cpp` or `--rust` bumps only one of them, and `--commit` commits the version files and tags each bumped version.
-  `--ms-control` bumps only the MS Control version in `ms-control/MSControl.cmake`, which releases independently.
+  `--ms-control` bumps only the MS Control version in `ms-control/MSControl.cmake`,
+  and `--ms-control-rs` only the MS Control RS version in `ms-control-rs/crates/plugin/Cargo.toml`.
+  Both release independently.
 - `package-macos.sh` and `package-windows.sh` build one installer per plugin, each with its own version,
   or only one with `--plugin image-control` or `--plugin ms-control`.
   The Windows product scripts in `installer/` share their layout through `installer/plugin.iss`,

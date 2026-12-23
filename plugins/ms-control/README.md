@@ -176,4 +176,4 @@ and `./bump-version.sh --ms-control` bumps its own version.
 - A Side high-pass that removes stereo low end without enabling bands.
 - A level match readout with a button that sets Output.
 - Factory presets as host programs.
-- A Rust implementation and an AUv3 build.
+- An AUv3 build.

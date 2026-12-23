@@ -26,19 +26,21 @@ Both versions share the theme preference, so a theme chosen in one editor applie
 ## Build and test
 
 The crates belong to the [root Cargo workspace](../../Cargo.toml).
-Run the commands from anywhere in the repository:
+The scripts of ImageControl RS serve both Rust plugins,
+so run them from [`../image-control-rs/`](../image-control-rs/README.md):
 
 ```shell
-# Build every format for this platform in Release into rust/target/bundled/
-cargo run -p image-control-xtask -- bundle ms-control-plugin-rs --release
-# Test the processing and the plugin
-cargo test -p ms-control-dsp -p ms-control-plugin-rs --all-features
-# Compare it with the built C++ VST3, after building the ImageControlParity target of the C++ project,
-# which recognizes both plugins
-../cmake-build-release/ImageControlParity_artefacts/Release/ImageControlParity --cpp <absolute path> --rust <absolute path>
+# Build every format for this platform in Release into rust/target/bundled/, and validate the VST3 and CLAP
+./build.sh --plugin ms-control --validate
+# Also run the tests of this plugin and the shared crates
+./build.sh --plugin ms-control --test
+# Compare it with the built C++ VST3, after building the ImageControlParity target of the C++ project
+./parity.sh --plugin ms-control --cpp <absolute path> --executable <absolute path>
+# Install only this plugin
+./install.sh --plugin ms-control
 ```
 
-The last command runs from `plugins/ms-control-rs/`, and its executable ends in `.exe` on Windows.
+`./rtsan.sh --plugin ms-control` checks the audio callback with RealtimeSanitizer on macOS.
 The tests need no audio device, installed plugin, or host.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, state, and verification,
