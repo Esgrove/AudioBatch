@@ -20,6 +20,7 @@ project(
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ImageControl keeps its sources, tests, benchmarks, and Rust experiment in its own directory.
@@ -32,6 +33,9 @@ option(IMAGE_CONTROL_HARDENING "Enable standard library hardening, as the AudioB
 option(
     IMAGE_CONTROL_AUV3 "Also build the AUv3 app extension in its Standalone container app (macOS, Xcode generator)" OFF
 )
+
+# The same compilation cache setup as AudioBatch, which must be set before any targets are added.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/CompilerCache.cmake")
 
 # Plugin-only sanitizer and coverage flags must be set before JUCE or any other targets are added.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Verification.cmake")

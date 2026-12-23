@@ -153,18 +153,7 @@ if(APPLE)
     set(ICON_COMPOSER_BUNDLE "${AUDIOBATCH_ASSETS_DIR}/icon_mac.icon")
 endif()
 
-# Use ccache for compilation caching when available.
-# Must be set before any targets are created so it also covers JUCE and the fetched dependencies.
-# Only enabled for Ninja and Makefile generators,
-# since Xcode and Visual Studio generators need special setup that is not worth the complexity here.
-if(CMAKE_GENERATOR MATCHES "Ninja|Unix Makefiles" AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
-    find_program(CCACHE_PROGRAM ccache)
-    if(CCACHE_PROGRAM)
-        message(STATUS "Using ccache: ${CCACHE_PROGRAM}")
-        set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-        set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-    endif()
-endif()
+include(cmake/CompilerCache.cmake)
 
 # Comma separated sanitizer list such as "address,undefined", empty to disable.
 # The flags are global so JUCE and the fetched dependencies are instrumented the same way as project code.
