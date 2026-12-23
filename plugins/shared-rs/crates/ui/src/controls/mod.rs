@@ -21,7 +21,7 @@ mod settings;
 mod slider;
 mod values;
 
-pub use self::button::{control, control_button, control_input};
+pub use self::button::{control, control_button, control_input, segments};
 pub use self::slider::{FocusSafeSlider, modal_background};
 pub use chrome::{Chrome, Direction, Symbol};
 pub use dimmed::{DIMMED_OPACITY, Dimmed};
