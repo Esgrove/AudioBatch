@@ -16,6 +16,9 @@ mod choices;
 mod commands;
 #[path = "editor_controls.rs"]
 mod controls;
+#[cfg(test)]
+#[path = "editor_display_tests.rs"]
+mod display_tests;
 #[path = "editor_render_telemetry.rs"]
 pub mod editor_render_telemetry;
 #[path = "full_band_panel.rs"]
