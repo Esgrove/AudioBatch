@@ -22,11 +22,14 @@ use crate::tools;
 /// The configuration step writes the other ones.
 const APP_HEADERS: [&str; 1] = ["audiobatch/juce_binarydata_Assets/JuceLibraryCode/BinaryData.h"];
 
-/// Generated headers of the plugins.
+/// Generated headers of the plugins. The backend of the particle renderer names its shader headers itself.
 const PLUGIN_HEADERS: [&str; 2] = [
     "image-control/juce_binarydata_PluginFonts/JuceLibraryCode/PluginFontsData.h",
-    "image-control/juce_binarydata_PluginShaders/JuceLibraryCode/PluginShadersData.h",
+    "PluginParticleShaderHeaders",
 ];
+
+/// Graphics APIs of the particle renderer, as the names of the sources that use only one of them contain them.
+const GRAPHICS_APIS: [&str; 3] = ["Direct3D", "Metal", "OpenGL"];
 
 /// One source with its compile database.
 #[derive(Debug)]
@@ -57,6 +60,8 @@ enum Kind {
     Realtime,
     /// Only the fuzzer build.
     Harness,
+    /// Only the builds that draw the particles of the plugins with one graphics API.
+    Graphics,
 }
 
 impl Kind {
@@ -66,6 +71,8 @@ impl Kind {
             Self::Harness
         } else if file.ends_with("/RealtimeTests.cpp") {
             Self::Realtime
+        } else if project_of(file) == Some(CppProject::Plugins) && uses_one_graphics_api(file) {
+            Self::Graphics
         } else {
             Self::Ordinary
         }
@@ -187,7 +194,7 @@ fn with_databases(
             let in_database = if session.executes() {
                 compiled.contains(&normalized(&project.root.join(file)))
             } else {
-                Kind::of(file) == Kind::Ordinary
+                matches!(Kind::of(file), Kind::Ordinary | Kind::Graphics)
             };
             let selected = match (databases, Kind::of(file)) {
                 (Databases::Fuzz, Kind::Harness) | (Databases::Realtime | Databases::Debug, _) if in_database => &build,
@@ -201,6 +208,12 @@ fn with_databases(
                     if cpp == CppProject::Plugins && realtime.join("compile_commands.json").is_file() =>
                 {
                     &realtime
+                }
+                (Databases::Debug, Kind::Graphics) => {
+                    session.note(&format!(
+                        "Skipped {file}, which this build does not draw the particles with"
+                    ))?;
+                    continue;
                 }
                 (Databases::Debug, Kind::Harness | Kind::Realtime) => {
                     session.note(&format!(
@@ -226,6 +239,13 @@ fn project_of(file: &str) -> Option<CppProject> {
         "image-control" | "ms-control" | "plugin-shared" => Some(CppProject::Plugins),
         _ => None,
     }
+}
+
+/// Returns whether only one backend of the particle renderer compiles a source.
+fn uses_one_graphics_api(file: &str) -> bool {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    // The render benchmark draws with OpenGL.
+    name == "RenderBenchmark.cpp" || GRAPHICS_APIS.iter().any(|api| name.contains(api))
 }
 
 /// Returns the configuration of a source, explicitly because a link to it can be a text file on Windows.
@@ -372,6 +392,30 @@ mod test_sources {
             "cpp/audiobatch/tests/.clang-tidy"
         );
         assert_eq!(config_file("cpp/plugin-shared/dsp/Filter.cpp"), "cpp/.clang-tidy");
+    }
+}
+
+#[cfg(test)]
+mod test_kinds {
+    use super::Kind;
+
+    #[test]
+    fn only_sources_of_one_graphics_api_can_be_missing_from_an_ordinary_build() {
+        for file in [
+            "cpp/plugin-shared/ui/gl/OpenGLParticleRenderer.cpp",
+            "cpp/plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.cpp",
+            "cpp/image-control/tests/Direct3DParticleTests.cpp",
+        ] {
+            assert_eq!(Kind::of(file), Kind::Graphics, "{file}");
+        }
+        for file in [
+            "cpp/plugin-shared/ui/particles/ParticleRenderer.cpp",
+            "cpp/audiobatch/src/gui/OpenGLView.cpp",
+        ] {
+            assert_eq!(Kind::of(file), Kind::Ordinary, "{file}");
+        }
+        assert_eq!(Kind::of("cpp/ms-control/tests/RealtimeTests.cpp"), Kind::Realtime);
+        assert_eq!(Kind::of("cpp/ms-control/tests/fuzz/Fuzzer.cpp"), Kind::Harness);
     }
 }
 
