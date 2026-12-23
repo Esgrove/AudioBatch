@@ -117,6 +117,8 @@ pub enum ControlMessage {
     Toggle(u32),
     /// Selects a normalized value as one complete host gesture, such as an entry of a choice.
     Select(u32, f64),
+    /// Restores the default of a parameter as one complete host gesture, which moves a linked one with it.
+    Reset(u32),
     /// Opens the exact value entry of a parameter.
     NumericFocus(u32),
     /// Stores uncommitted text of a value entry.
@@ -186,6 +188,7 @@ where
             ControlMessage::Hold => self.input_held = true,
             ControlMessage::Toggle(id) => self.toggle_parameter(id),
             ControlMessage::Select(id, value) => self.select_value(id, value),
+            ControlMessage::Reset(id) => self.reset_parameter(id),
             ControlMessage::NumericFocus(id) => self.focus_numeric(id),
             ControlMessage::NumericDraft(id, text) => self.edit_numeric(id, text),
             ControlMessage::NumericCommit(id) => self.commit_numeric(id, false),
@@ -332,6 +335,21 @@ where
             .is_some_and(|current| current.to_bits() != value.to_bits())
         {
             self.write_complete(id, |_| value);
+        }
+    }
+
+    /// Restores the default of a parameter as one complete host gesture.
+    /// A linked parameter moves by the same amount, and a parameter at its default writes nothing.
+    pub fn reset_parameter(&mut self, id: u32) {
+        if self.prepare_command().is_none() {
+            return;
+        }
+        self.input_cancelled = false;
+        if let Some(default) = self.specification(id).map(|spec| spec.default_normalized)
+            && self.normalized(id).to_bits() != default.to_bits()
+        {
+            self.change_parameter(id, default);
+            self.end_gesture();
         }
     }
 

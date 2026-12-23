@@ -1,6 +1,6 @@
 //! Settings of the editor, described once for the Settings callout and the context menus.
 
-use image_control_dsp::{ColourMode, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, PhaseMode};
+use image_control_dsp::{AnalysisTap, ColourMode, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, PhaseMode};
 use plugin_shared_ui::interface::{InterfaceChoices, InterfaceValues, interface_choices};
 use plugin_shared_ui::setting::{SettingChoice, SettingToggle, parameter_choice};
 
@@ -108,6 +108,50 @@ pub(super) fn display_choices(display: DisplayPreferences) -> DisplayChoices {
     }
 }
 
+/// Describes a few of the persistence times that Settings offers as a slider.
+pub(super) fn persistence_choice(display: DisplayPreferences) -> SettingChoice<Message> {
+    hundredths_choice(
+        "Persistence",
+        [
+            ("0.1 s", 10),
+            ("0.3 s", 30),
+            ("0.6 s", 60),
+            ("1 s", 100),
+            ("2 s", 200),
+            ("3 s", 300),
+        ],
+        display.persistence_seconds,
+        Message::Persistence,
+    )
+}
+
+/// Describes a few of the contrasts that Settings offers as a slider.
+pub(super) fn contrast_choice(display: DisplayPreferences) -> SettingChoice<Message> {
+    hundredths_choice(
+        "Contrast",
+        [
+            ("0%", 0),
+            ("20%", 20),
+            ("40%", 40),
+            ("60%", 60),
+            ("80%", 80),
+            ("100%", 100),
+        ],
+        display.contrast,
+        Message::Contrast,
+    )
+}
+
+/// Describes the signal that the spectrogram analyzes.
+pub(super) fn analysis_choice(tap: AnalysisTap) -> SettingChoice<Message> {
+    SettingChoice::new(
+        "Analyze",
+        [("Input", AnalysisTap::Pre), ("Output", AnalysisTap::Post)],
+        &tap,
+        Message::Tap,
+    )
+}
+
 /// Describes the switches of the displays and the layout.
 pub(super) fn display_toggles(state: &EditorState) -> DisplayToggles {
     let display = state.shared.display_preferences();
@@ -184,4 +228,16 @@ pub(super) fn editor_choices(state: &EditorState) -> InterfaceChoices<Message> {
         },
         Message::Interface,
     )
+}
+
+/// Describes a few values of a setting that takes any hundredth in its range.
+/// No option is selected for a value between them.
+fn hundredths_choice(
+    caption: &'static str,
+    values: [(&'static str, u16); 6],
+    current: f32,
+    message: fn(f32) -> Message,
+) -> SettingChoice<Message> {
+    let current = (current * 100.0).round() as u16;
+    SettingChoice::new(caption, values, &current, |value| message(f32::from(value) / 100.0))
 }

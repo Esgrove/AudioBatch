@@ -24,6 +24,8 @@ mod full_band_panel;
 mod history_lane;
 #[path = "layout.rs"]
 mod layout;
+#[path = "editor_menus.rs"]
+mod menus;
 #[path = "plot_overlay.rs"]
 mod plot_overlay;
 #[path = "editor_refresh.rs"]
@@ -42,9 +44,10 @@ use crate::params::{
 use crate::plugin::ImageControl;
 use crate::spectrogram;
 use full_band_panel::peak_feed;
-use plugin_shared_framework::{EditorGeometry, EditorScale};
+use plugin_shared_framework::{EditorGeometry, EditorScale, HostMenuAction};
 use plugin_shared_ui::interface::InterfaceChange;
-use plugin_shared_ui::meters::PeakFeed;
+use plugin_shared_ui::menu::{ContextMenu, MenuEvent, MenuOpening, menu_uses_key, opens_menu};
+use plugin_shared_ui::meters::{PeakFeed, PeakSignal};
 use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
 use plugin_shared_ui::theme_preference::ThemePreference;
 use plugin_shared_ui::{ProgramContext, ShortcutState, theme};
@@ -109,6 +112,8 @@ pub struct EditorState {
     analysis_stopped: bool,
     /// Whether the shortcut help is shown.
     shortcuts_shown: bool,
+    /// Open context menu.
+    menu: Option<ContextMenu<Message>>,
     /// Band under the pointer in the plot.
     plot_band: Option<usize>,
     /// Origin of the latest vertical trim drag in the plot, which applies while its gesture is open.
@@ -199,6 +204,12 @@ pub enum Message {
     CompactBands,
     CloseSettings,
     ResetAppearance,
+    OpenMenu(menus::MenuTarget, MenuOpening),
+    Menu(Box<MenuEvent<Self>>),
+    HostMenu(HostMenuAction),
+    ResetPeakHold,
+    ResetBand(usize),
+    ResetStripHeight,
     Ignore,
 }
 
@@ -261,6 +272,7 @@ impl EditorState {
             maximize_spectrogram: preferences.maximize_spectrogram,
             analysis_stopped: preferences.analysis_stopped,
             shortcuts_shown: false,
+            menu: None,
             plot_band: None,
             plot_gain: None,
             refresh_rate: 0.0,
@@ -333,6 +345,18 @@ impl EditorState {
                 }
             }
             Message::Interface(change) => self.change_interface(change),
+            Message::OpenMenu(target, opening) => self.open_menu(target, opening),
+            Message::Menu(event) => return self.finish_menu(*event),
+            Message::HostMenu(action) => {
+                self.binding.invoke_host_menu(action);
+            }
+            Message::ResetPeakHold => {
+                let mut peaks = self.peaks.borrow_mut();
+                peaks.reset_hold(PeakSignal::Mid);
+                peaks.reset_hold(PeakSignal::Side);
+            }
+            Message::ResetBand(band) => self.reset_band(band),
+            Message::ResetStripHeight => self.band_height = crate::editor_preferences::DEFAULT_BAND_HEIGHT,
             Message::Refresh => self.refresh(),
             Message::Ignore => {}
         }
@@ -372,6 +396,7 @@ impl EditorState {
             sound_shortcuts_enabled: self.sound.sound_shortcuts_enabled(),
             modal_shown: self.sound.modal_shown() || self.shortcuts_shown,
             band_hovered: self.plot_band.is_some(),
+            menu_shown: self.menu.is_some(),
         }
     }
 
@@ -452,6 +477,7 @@ impl EditorState {
         if !self.sound.synchronize_restore() {
             return false;
         }
+        self.discard_menu();
         let preferences = self.parameters.layout.preferences();
         self.sound.rules.linked = preferences.linked;
         self.toolbar_shown = preferences.toolbar_shown;
@@ -746,8 +772,15 @@ impl plugin_shared_ui::EditorProgram for ImageControl {
 /// It reads the same table as the shortcut subscription,
 /// with Tab for focus navigation and Escape while a dialog or overlay can close.
 /// Solo needs a hovered band, and sound commands follow their dialog and draft suppression.
+/// An open context menu alone takes its keys, and otherwise the keys that open one belong to the editor.
 /// Keys that a focused widget captures, such as digits in a numeric field, stay in the editor without a claim.
 pub fn claims_key(key: &Key, modifiers: iced::keyboard::Modifiers, state: ShortcutState) -> bool {
+    if state.menu_shown {
+        return menu_uses_key(key);
+    }
+    if opens_menu(key, modifiers) {
+        return !state.modal_shown;
+    }
     match key {
         Key::Named(Named::Tab) => true,
         Key::Named(Named::Escape) => state.modal_shown,

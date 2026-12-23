@@ -15,6 +15,7 @@ pub mod executor;
 pub mod history;
 pub mod interface;
 mod keys;
+pub mod menu;
 pub mod meters;
 pub mod particles;
 pub mod setting;

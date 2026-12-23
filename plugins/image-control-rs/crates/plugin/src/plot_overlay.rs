@@ -120,11 +120,7 @@ impl<Message> PlotOverlay<Message> {
     /// Projects every guide and gesture on the particle axis and reads independent Width and Solo targets.
     /// Snapshot crossovers are normalized and are deliberately not used in place of new's plain-Hz readback.
     pub(super) fn display(mut self, mel_scale: bool, snapshot: &Snapshot) -> Self {
-        self.scale = if mel_scale {
-            FrequencyScale::Mel
-        } else {
-            FrequencyScale::Logarithmic
-        };
+        self.scale = frequency_scale(mel_scale);
         self.widths = std::array::from_fn(|band| {
             band_parameter_id(band, 2)
                 .and_then(parameter_spec)
@@ -513,6 +509,18 @@ pub(super) const fn plot_padding(maximized: bool) -> iced::Padding {
     }
 }
 
+/// Returns the crossover line at a position, or else the band there, inside the plot of an overlay with these bounds.
+pub(super) fn target_at(
+    position: Point,
+    bounds: Rectangle,
+    maximized: bool,
+    crossovers: [f64; 3],
+    mel_scale: bool,
+) -> input::HoverTarget {
+    let plot = plot_bounds_with_layout(bounds, maximized);
+    input::HoverTarget::at(position, plot, crossovers, frequency_scale(mel_scale))
+}
+
 /// Uses the reference tick density for each horizontal projection.
 const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
     match scale {
@@ -562,6 +570,15 @@ fn hit_test(cursor: mouse::Cursor, bounds: Rectangle, crossovers: [f64; 3], scal
         }
     }
     nearest
+}
+
+/// Returns the frequency axis for the display preference.
+const fn frequency_scale(mel_scale: bool) -> FrequencyScale {
+    if mel_scale {
+        FrequencyScale::Mel
+    } else {
+        FrequencyScale::Logarithmic
+    }
 }
 
 /// Shares annotation shaping and alignment between measured geometry and the production GPU text call.

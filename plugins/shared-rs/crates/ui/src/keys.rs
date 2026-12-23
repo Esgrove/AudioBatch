@@ -8,6 +8,8 @@ const SOUND_SHORTCUTS_BIT: u8 = 1;
 const MODAL_SHOWN_BIT: u8 = 2;
 /// Bit of [`ShortcutState::band_hovered`] in [`SharedShortcutState`].
 const BAND_HOVERED_BIT: u8 = 4;
+/// Bit of [`ShortcutState::menu_shown`] in [`SharedShortcutState`].
+const MENU_SHOWN_BIT: u8 = 8;
 
 /// Editor state that decides which keys the editor claims from the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +20,8 @@ pub struct ShortcutState {
     pub modal_shown: bool,
     /// The pointer is over a band, so Solo has a target.
     pub band_hovered: bool,
+    /// A context menu is open, so it alone handles the keys.
+    pub menu_shown: bool,
 }
 
 /// Publishes the editor's latest [`ShortcutState`] to the window's key claim,
@@ -35,6 +39,7 @@ impl Default for ShortcutState {
             sound_shortcuts_enabled: true,
             modal_shown: false,
             band_hovered: false,
+            menu_shown: false,
         }
     }
 }
@@ -57,6 +62,7 @@ impl SharedShortcutState {
             sound_shortcuts_enabled: bits & SOUND_SHORTCUTS_BIT != 0,
             modal_shown: bits & MODAL_SHOWN_BIT != 0,
             band_hovered: bits & BAND_HOVERED_BIT != 0,
+            menu_shown: bits & MENU_SHOWN_BIT != 0,
         }
     }
 
@@ -64,7 +70,8 @@ impl SharedShortcutState {
     pub fn store(&self, state: ShortcutState) {
         let bits = (u8::from(state.sound_shortcuts_enabled) * SOUND_SHORTCUTS_BIT)
             | (u8::from(state.modal_shown) * MODAL_SHOWN_BIT)
-            | (u8::from(state.band_hovered) * BAND_HOVERED_BIT);
+            | (u8::from(state.band_hovered) * BAND_HOVERED_BIT)
+            | (u8::from(state.menu_shown) * MENU_SHOWN_BIT);
         self.0.store(bits, Ordering::Relaxed);
     }
 }
@@ -77,11 +84,12 @@ mod tests {
     fn shared_state_starts_like_a_fresh_editor_and_keeps_every_flag() {
         let shared = SharedShortcutState::default();
         assert_eq!(shared.load(), ShortcutState::default());
-        for bits in 0..8_u8 {
+        for bits in 0..16_u8 {
             let state = ShortcutState {
                 sound_shortcuts_enabled: bits & 1 != 0,
                 modal_shown: bits & 2 != 0,
                 band_hovered: bits & 4 != 0,
+                menu_shown: bits & 8 != 0,
             };
             shared.store(state);
             assert_eq!(shared.load(), state);

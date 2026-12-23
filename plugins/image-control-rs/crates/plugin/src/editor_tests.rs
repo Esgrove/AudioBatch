@@ -24,6 +24,7 @@ const CLAIMING: ShortcutState = ShortcutState {
     sound_shortcuts_enabled: true,
     modal_shown: false,
     band_hovered: true,
+    menu_shown: false,
 };
 
 /// Records the real editor's host callbacks without creating a native host or GPU device.

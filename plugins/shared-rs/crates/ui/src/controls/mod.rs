@@ -33,7 +33,7 @@ pub(crate) use settings::{explained_row, first_column};
 pub use values::{compact_text_width, format_compact_value, format_frequency, format_value};
 
 /// Builds the slider of one parameter in its normalized domain.
-/// A double click resets it, Shift moves it finely, and a right click or Enter opens its exact value entry.
+/// A double click resets it, Shift moves it finely, and Enter opens its exact value entry.
 #[must_use]
 pub fn parameter_slider(spec: ParameterSpec, value: f64, height: f32) -> FocusSafeSlider<'static, f64, ControlMessage> {
     let id = spec.id;

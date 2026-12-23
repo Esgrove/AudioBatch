@@ -78,7 +78,7 @@ impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a
         self
     }
 
-    /// Publishes a message that opens the exact value entry on a right click, Enter, or Space.
+    /// Publishes a message that opens the exact value entry on Enter or Space.
     #[must_use]
     pub fn on_numeric(mut self, message: Message) -> Self {
         self.on_numeric = Some(message);
@@ -432,9 +432,6 @@ impl SliderInteraction {
                     }
                 }
             }
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if hovered && numeric_enabled => {
-                dispatch.numeric = true;
-            }
             Event::Mouse(mouse::Event::ButtonPressed(_)) => self.unfocus(),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
@@ -743,12 +740,6 @@ mod tests {
                 [ControlMessage::NumericFocus(GAIN)]
             ));
         }
-        assert!(matches!(
-            driver
-                .send(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)), cursor)
-                .as_slice(),
-            [ControlMessage::NumericFocus(GAIN)]
-        ));
     }
 
     #[test]

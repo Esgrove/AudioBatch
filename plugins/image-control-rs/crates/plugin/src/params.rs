@@ -50,7 +50,7 @@ pub const CROSSOVER_PARAMETERS: [u32; CROSSOVER_COUNT] = [1, 2, 3];
 /// Number of bands.
 const BAND_COUNT: usize = 4;
 /// Position of Solo within a band's fields.
-const SOLO_FIELD: usize = 5;
+pub const SOLO_FIELD: usize = 5;
 /// Specification of every parameter, where each one's position is its id.
 const PARAMETERS: [ParameterSpec; PARAMETER_COUNT] = parameter_specs();
 /// Bypass, Delta, and the band solos, which stay out of sounds.

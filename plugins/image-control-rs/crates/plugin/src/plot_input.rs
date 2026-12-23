@@ -30,9 +30,9 @@ pub(super) struct Interaction {
 
 /// Crossover marker or whole band owning hover, including a retained drag beyond the plot.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct HoverTarget {
-    pub(super) marker: Option<usize>,
-    pub(super) band: Option<usize>,
+pub(in super::super) struct HoverTarget {
+    pub(in super::super) marker: Option<usize>,
+    pub(in super::super) band: Option<usize>,
 }
 
 /// Separates hover notifications from capture, so passive motion does not block global shortcuts.
@@ -163,18 +163,9 @@ impl Interaction {
                 },
             };
         }
-        let crossover = hit_test(cursor, bounds, crossovers, scale);
-        let band = if crossover.is_none() {
-            cursor
-                .position()
-                .and_then(|point| band_at(point, bounds, crossovers, scale))
-        } else {
-            None
-        };
-        HoverTarget {
-            marker: crossover,
-            band,
-        }
+        cursor.position().map_or_else(HoverTarget::default, |position| {
+            HoverTarget::at(position, bounds, crossovers, scale)
+        })
     }
 
     /// Mirrors reference cursor priority: marker resize, gain resize, then whole-band hand.
@@ -420,6 +411,20 @@ impl Interaction {
         let steps = self.wheel_remainder.trunc();
         self.wheel_remainder -= steps;
         steps
+    }
+}
+
+impl HoverTarget {
+    /// Returns the crossover marker at a position, or else the band there.
+    pub(super) fn at(position: Point, bounds: Rectangle, crossovers: [f64; 3], scale: FrequencyScale) -> Self {
+        let marker = hit_test(mouse::Cursor::Available(position), bounds, crossovers, scale);
+        Self {
+            marker,
+            band: marker
+                .is_none()
+                .then(|| band_at(position, bounds, crossovers, scale))
+                .flatten(),
+        }
     }
 }
 

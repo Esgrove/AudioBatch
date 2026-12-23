@@ -10,12 +10,14 @@ use plugin_shared_ui::controls::{
     format_frequency, format_value, hint, modal_background, numeric_input, preset_panel, processing_toolbar,
     shortcut_modifier,
 };
+use plugin_shared_ui::menu::{MenuArea, context_menu};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::controls::{
     CORRELATION_HINT, HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
 };
 use super::full_band_panel::{PanelLayout, RailLayout};
+use super::menus::{MenuTarget, with_menu};
 use plugin_shared_ui::theme::ColorRole;
 
 use super::{EditorState, Message, history_lane, layout, plot_message, plot_overlay, theme};
@@ -26,6 +28,10 @@ use crate::params::{
 use crate::spectrogram;
 use crate::stereo_history::FULL_BAND_METER;
 use plugin_shared_ui::meters::{PeakMeterWidget, PeakScale, PeakSignal};
+
+#[cfg(test)]
+#[path = "editor_view_tests.rs"]
+mod tests;
 
 impl EditorState {
     /// Positions retained controls with the reference section bounds.
@@ -38,7 +44,7 @@ impl EditorState {
         let sections = sections.with_band_headings(headings);
         let mut content = stack![
             at(self.header(size.width), layout::rect(0.0, 0.0, size.width, 36.0)),
-            at(self.plot_section(), sections.plot),
+            at(with_menu(MenuTarget::Spectrogram, self.plot_section()), sections.plot),
         ]
         .width(Length::Fill)
         .height(Length::Fill);
@@ -56,16 +62,19 @@ impl EditorState {
         } else {
             Space::new().into()
         };
-        content = content.push(at(toolbar, toolbar_bounds));
+        content = content.push(at(with_menu(MenuTarget::Toolbar, toolbar), toolbar_bounds));
         if !self.compact_bands && !self.spectrogram_hidden {
             content = content.push(at(
-                Chrome::handle(
-                    Symbol::Divider,
-                    sections.divider.size(),
-                    Message::DividerStart,
-                    Message::Control(ControlMessage::EndGesture),
-                )
-                .on_nudge(Message::DividerNudge),
+                with_menu(
+                    MenuTarget::Toolbar,
+                    Chrome::handle(
+                        Symbol::Divider,
+                        sections.divider.size(),
+                        Message::DividerStart,
+                        Message::Control(ControlMessage::EndGesture),
+                    )
+                    .on_nudge(Message::DividerNudge),
+                ),
                 sections.divider,
             ));
         }
@@ -74,10 +83,13 @@ impl EditorState {
             let x = (band as f32).mul_add(sections.strip_width + layout::GAP, sections.bands.x);
             if self.correlation_shown {
                 content = content.push(at(
-                    hint(
-                        correlation_meter(std::sync::Arc::clone(&self.shared), band),
-                        CORRELATION_HINT,
-                        tooltip::Position::Bottom,
+                    with_menu(
+                        MenuTarget::Correlation,
+                        hint(
+                            correlation_meter(std::sync::Arc::clone(&self.shared), band),
+                            CORRELATION_HINT,
+                            tooltip::Position::Bottom,
+                        ),
                     ),
                     layout::rect(
                         x,
@@ -89,15 +101,18 @@ impl EditorState {
             }
             if self.history_shown {
                 content = content.push(at(
-                    hint(
-                        history_lane::HistoryLane::new(
-                            std::rc::Rc::clone(&self.history),
-                            band,
-                            display.history_traces,
-                            f64::from(display.history_seconds),
+                    with_menu(
+                        MenuTarget::History,
+                        hint(
+                            history_lane::HistoryLane::new(
+                                std::rc::Rc::clone(&self.history),
+                                band,
+                                display.history_traces,
+                                f64::from(display.history_seconds),
+                            ),
+                            HISTORY_HINT,
+                            tooltip::Position::Bottom,
                         ),
-                        HISTORY_HINT,
-                        tooltip::Position::Bottom,
                     ),
                     layout::rect(x, sections.history.y, sections.strip_width, sections.history.height),
                 ));
@@ -107,7 +122,13 @@ impl EditorState {
                 layout::rect(x, sections.bands.y, sections.strip_width, sections.band),
             ));
         }
-        content = content.push(at(self.full_band_panel(sections.full_band.size()), sections.full_band));
+        content = content.push(at(
+            with_menu(
+                MenuTarget::FullBandPanel,
+                self.full_band_panel(sections.full_band.size()),
+            ),
+            sections.full_band,
+        ));
         self.with_settings(self.with_disclosures(content, size, sections).into(), size)
     }
 
@@ -134,10 +155,13 @@ impl EditorState {
         };
         let meter = |signal, readout, bounds| {
             at(
-                hint(
-                    PeakMeterWidget::new(std::rc::Rc::clone(&self.peaks), signal, readout),
-                    PeakSignal::hint(signal),
-                    tooltip::Position::Left,
+                with_menu(
+                    MenuTarget::PeakMeters,
+                    hint(
+                        PeakMeterWidget::new(std::rc::Rc::clone(&self.peaks), signal, readout),
+                        PeakSignal::hint(signal),
+                        tooltip::Position::Left,
+                    ),
                 ),
                 bounds,
             )
@@ -151,7 +175,7 @@ impl EditorState {
                     .push(chevron(rail.chevron))
                     .push(meter(PeakSignal::Mid, false, rail.mid_meter))
                     .push(meter(PeakSignal::Side, false, rail.side_meter))
-                    .push(at(PeakScale::new(range), rail.scale)),
+                    .push(at(with_menu(MenuTarget::PeakMeters, PeakScale::new(range)), rail.scale)),
             )
             .style(theme::panel)
             .into();
@@ -190,7 +214,10 @@ impl EditorState {
         panel = panel
             .push(meter(PeakSignal::Mid, true, areas.mid_meter))
             .push(meter(PeakSignal::Side, true, areas.side_meter))
-            .push(at(PeakScale::new(range), areas.scale));
+            .push(at(
+                with_menu(MenuTarget::PeakMeters, PeakScale::new(range)),
+                areas.scale,
+            ));
         container(self.full_band_stereo_meters(panel, areas))
             .style(theme::panel)
             .into()
@@ -200,10 +227,13 @@ impl EditorState {
     fn full_band_stereo_meters<'a>(&'a self, mut panel: Stack<'a, Message>, areas: PanelLayout) -> Stack<'a, Message> {
         if let Some(bounds) = areas.correlation {
             panel = panel.push(at(
-                hint(
-                    correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
-                    CORRELATION_HINT,
-                    tooltip::Position::Left,
+                with_menu(
+                    MenuTarget::Correlation,
+                    hint(
+                        correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
+                        CORRELATION_HINT,
+                        tooltip::Position::Left,
+                    ),
                 ),
                 bounds,
             ));
@@ -211,15 +241,18 @@ impl EditorState {
         if let Some(bounds) = areas.history {
             let display = self.shared.display_preferences();
             panel = panel.push(at(
-                hint(
-                    history_lane::HistoryLane::new(
-                        std::rc::Rc::clone(&self.history),
-                        FULL_BAND_METER,
-                        display.history_traces,
-                        f64::from(display.history_seconds),
+                with_menu(
+                    MenuTarget::FullBandHistory,
+                    hint(
+                        history_lane::HistoryLane::new(
+                            std::rc::Rc::clone(&self.history),
+                            FULL_BAND_METER,
+                            display.history_traces,
+                            f64::from(display.history_seconds),
+                        ),
+                        HISTORY_HINT,
+                        tooltip::Position::Left,
                     ),
-                    HISTORY_HINT,
-                    tooltip::Position::Left,
                 ),
                 bounds,
             ));
@@ -262,7 +295,7 @@ impl EditorState {
                 .band_responses(self.shared.sample_rate(), self.shared.phase())
                 .display(self.shared.display_preferences().mel_scale, &self.parameters.snapshot())
                 .interaction_epoch(self.parameters.with_editing(|editing, _| editing.interaction_epoch()))
-                .enabled(!self.sound.modal_shown())
+                .enabled(!self.sound.modal_shown() && self.menu.is_none())
                 .position_curve(
                     f64::from(self.shared.display_preferences().pan_midpoint_db),
                     f64::from(self.shared.display_preferences().pan_edge_db)
@@ -386,7 +419,9 @@ impl EditorState {
 
     /// Blocks underlying controls while retaining the release-driven Settings opener as the one exception.
     fn with_settings<'a>(&'a self, content: Element<'a, Message>, size: Size) -> Element<'a, Message> {
-        let mut content = stack![modal_background(content, self.sound.modal_shown())]
+        let content = MenuArea::new(content, |opening| Message::OpenMenu(MenuTarget::Editor, opening)).outermost();
+        let blocked = self.sound.modal_shown() || self.menu.is_some();
+        let mut content = stack![modal_background(content, blocked)]
             .width(Length::Fill)
             .height(Length::Fill);
         if self.sound.settings_shown {
@@ -433,6 +468,9 @@ impl EditorState {
                     (size.height - 100.0).max(100.0),
                 ),
             ));
+        }
+        if let Some(menu) = &self.menu {
+            content = content.push(context_menu(menu, |event| Message::Menu(Box::new(event))));
         }
         container(content)
             .width(Length::Fill)
@@ -733,16 +771,19 @@ impl EditorState {
     /// Gives Solo a larger vector target and measures Link independently from the smaller frequency annotation.
     fn band_heading_actions(&self, band: usize, solo: u32, link_width: f32) -> Element<'_, Message> {
         Row::new()
-            .push(chrome_action(
-                Chrome::new(
-                    Symbol::Headphones,
-                    Size::new(layout::BAND_SOLO_SIZE, layout::BAND_SOLO_SIZE),
-                    Some(Message::Control(ControlMessage::Toggle(solo))),
-                    self.parameters.get(solo).is_some_and(|value| value >= 0.5),
-                )
-                .id(format!("band-{band}-solo")),
-                "Solo: listen to this band only. Solo several bands to hear them together. \
-                 Press S over a band to toggle it",
+            .push(with_menu(
+                MenuTarget::Button(solo),
+                chrome_action(
+                    Chrome::new(
+                        Symbol::Headphones,
+                        Size::new(layout::BAND_SOLO_SIZE, layout::BAND_SOLO_SIZE),
+                        Some(Message::Control(ControlMessage::Toggle(solo))),
+                        self.parameters.get(solo).is_some_and(|value| value >= 0.5),
+                    )
+                    .id(format!("band-{band}-solo")),
+                    "Solo: listen to this band only. Solo several bands to hear them together. \
+                     Press S over a band to toggle it",
+                ),
             ))
             .push(Space::new().width(layout::BAND_HEADING_GAP))
             .push(hint(
@@ -830,7 +871,7 @@ impl EditorState {
                     .map(Message::Control)
                 },
             );
-            values = values.push(field);
+            values = values.push(with_menu(MenuTarget::Slider(id), field));
         }
         container(values)
             .padding(2.0)
@@ -857,7 +898,7 @@ impl EditorState {
             Some(explanation) => hint(input, explanation, tooltip::Position::Top),
             None => input.into(),
         };
-        Row::new()
+        let row = Row::new()
             .push(slider)
             .push({
                 let formatted = format_value(spec, value);
@@ -873,18 +914,21 @@ impl EditorState {
                 .map(Message::Control)
             })
             .height(height)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+        with_menu(MenuTarget::Slider(id), row)
     }
 
     /// Retains native button order and selection colors while sending one complete host gesture per click.
     fn toggle<'a>(&self, label: &'a str, id: u32, width: f32, accent: ColorRole) -> Element<'a, Message> {
-        control(
-            label,
-            width,
-            Some(Message::Control(ControlMessage::Toggle(id))),
-            self.parameters.get(id).is_some_and(|value| value >= 0.5),
-            accent,
+        with_menu(
+            MenuTarget::Button(id),
+            control(
+                label,
+                width,
+                Some(Message::Control(ControlMessage::Toggle(id))),
+                self.parameters.get(id).is_some_and(|value| value >= 0.5),
+                accent,
+            ),
         )
     }
 }
@@ -936,212 +980,4 @@ fn section_handle(
 /// Names custom vector actions without changing their retained focus or pointer behavior.
 fn chrome_action(chrome: Chrome<Message>, action: impl Into<String>) -> Element<'static, Message> {
     hint(chrome, action, tooltip::Position::Bottom)
-}
-
-#[cfg(test)]
-mod responsive_tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use std::sync::Arc;
-
-    use iced::advanced::widget::{Tree, tree};
-
-    use super::*;
-    use crate::params::{EditorBinding, Parameters};
-
-    /// Counts any accidental host edit while responsive view trees are reconciled.
-    #[derive(Default)]
-    struct Binding {
-        edits: Cell<usize>,
-    }
-
-    impl EditorBinding for Binding {
-        fn begin_edit(&self, _: u32) {
-            self.edits.set(self.edits.get() + 1);
-        }
-        fn set_value(&self, _: u32, _: f64) {
-            self.edits.set(self.edits.get() + 1);
-        }
-        fn end_edit(&self, _: u32) {
-            self.edits.set(self.edits.get() + 1);
-        }
-    }
-
-    /// Iced's native text input state, matched by tree tag to focus fields directly.
-    type NativeInputState =
-        iced::widget::text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
-
-    /// Focuses native fields directly, without a device or replacing production widget state.
-    fn focus_native_inputs(tree: &mut Tree) -> usize {
-        let own = usize::from(tree.tag == tree::Tag::of::<NativeInputState>());
-        if own > 0 {
-            tree.state.downcast_mut::<NativeInputState>().focus();
-        }
-        own + tree.children.iter_mut().map(focus_native_inputs).sum::<usize>()
-    }
-
-    /// Counts retained native focus after Iced reconciles a breakpoint-dependent production view.
-    fn focused_native_inputs(tree: &Tree) -> usize {
-        let own = usize::from(
-            tree.tag == tree::Tag::of::<NativeInputState>()
-                && tree.state.downcast_ref::<NativeInputState>().is_focused(),
-        );
-        own + tree.children.iter().map(focused_native_inputs).sum::<usize>()
-    }
-
-    #[test]
-    fn responsive_header_retains_output_focus_and_the_saved_toolbar_preference() {
-        let binding = Rc::new(Binding::default());
-        let mut state = EditorState::for_host_test(
-            Arc::new(Parameters::default()),
-            image_control_dsp::Imager::new().shared(),
-            binding.clone(),
-        );
-        state.toolbar_shown = false;
-        let _ = state.update(Message::Control(ControlMessage::NumericDraft(
-            GAIN_PARAMETER,
-            "6 dB".into(),
-        )));
-        let mut tree = Tree::new(state.header(1000.0).as_widget());
-        assert_eq!(focus_native_inputs(&mut tree), 1);
-        for width in [1600.0, 760.0, 4096.0, 1000.0] {
-            tree.diff(state.header(width).as_widget());
-            assert_eq!(focused_native_inputs(&tree), 1, "header width {width}");
-            assert!(!state.toolbar_shown);
-        }
-        let _ = state.update(Message::Resize);
-        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "6 dB");
-        assert_eq!(binding.edits.get(), 0);
-    }
-
-    #[test]
-    fn responsive_band_heading_retains_native_fields_when_width_and_crossovers_change() {
-        {
-            let mut system = iced::advanced::graphics::text::font_system()
-                .write()
-                .expect("font system");
-            for bytes in [theme::ROBOTO, theme::ROBOTO_SEMIBOLD] {
-                system.load_font(bytes.into());
-            }
-        }
-        let binding = Rc::new(Binding::default());
-        let mut state = EditorState::for_host_test(
-            Arc::new(Parameters::default()),
-            image_control_dsp::Imager::new().shared(),
-            binding.clone(),
-        );
-        let id = band_parameter_id(0, 0).expect("band Mid");
-        let _ = state.update(Message::Control(ControlMessage::NumericDraft(id, "6 dB".into())));
-        let ranges = state.band_frequency_ranges();
-        let sections = state.sections(Size::new(1000.0, 764.0));
-        let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
-        assert!(!headings.inline);
-        let mut tree = Tree::new(
-            state
-                .band_strip(
-                    0,
-                    sections.with_band_headings(headings),
-                    headings,
-                    ranges.first().expect("first band range"),
-                )
-                .as_widget(),
-        );
-        assert_eq!(focus_native_inputs(&mut tree), 5);
-        for width in [1600.0, 760.0, 4096.0, 1000.0] {
-            let sections = state.sections(Size::new(width, 764.0));
-            let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
-            tree.diff(
-                state
-                    .band_strip(
-                        0,
-                        sections.with_band_headings(headings),
-                        headings,
-                        ranges.first().expect("first band range"),
-                    )
-                    .as_widget(),
-            );
-            assert_eq!(focused_native_inputs(&tree), 5, "band width {width}");
-        }
-        let threshold = (760..=4096)
-            .find(|width| {
-                let sections = state.sections(Size::new(*width as f32, 764.0));
-                layout::BandHeadings::new(sections.strip_width, &ranges).inline
-            })
-            .expect("headings fit a supported width");
-        let sections = state.sections(Size::new(threshold as f32, 764.0));
-        let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
-        assert!(headings.inline);
-        tree.diff(
-            state
-                .band_strip(
-                    0,
-                    sections.with_band_headings(headings),
-                    headings,
-                    ranges.first().expect("first band range"),
-                )
-                .as_widget(),
-        );
-        for (id, frequency) in crate::params::CROSSOVER_PARAMETERS
-            .into_iter()
-            .zip([1000.0, 4000.0, 15_000.0])
-        {
-            let spec = parameter_spec(id).expect("crossover");
-            state.parameters.set(id, spec.plain_to_normalized(frequency));
-        }
-        let ranges = state.band_frequency_ranges();
-        let sections = state.sections(Size::new(threshold as f32, 764.0));
-        let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
-        assert!(!headings.inline);
-        tree.diff(
-            state
-                .band_strip(
-                    0,
-                    sections.with_band_headings(headings),
-                    headings,
-                    ranges.first().expect("first band range"),
-                )
-                .as_widget(),
-        );
-        assert_eq!(focused_native_inputs(&tree), 5);
-        let _ = state.update(Message::Refresh);
-        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "6 dB");
-        assert_eq!(binding.edits.get(), 0);
-    }
-
-    #[test]
-    fn resizing_compact_bands_and_the_full_band_panel_keeps_the_numeric_entry_open() {
-        let binding = Rc::new(Binding::default());
-        let mut state = EditorState::for_host_test(
-            Arc::new(Parameters::default()),
-            image_control_dsp::Imager::new().shared(),
-            binding.clone(),
-        );
-        let id = band_parameter_id(0, 0).expect("band Mid");
-        let _ = state.update(Message::Control(ControlMessage::NumericDraft(id, "6 dB".into())));
-        // The narrow strip shows short names, and the wide one full names beside the open entry.
-        let mut tree = Tree::new(state.compact_band(0, 180.0).as_widget());
-        assert_eq!(focus_native_inputs(&mut tree), 1);
-        for width in [600.0, 180.0, 1000.0, 240.0] {
-            tree.diff(state.compact_band(0, width).as_widget());
-            assert_eq!(focused_native_inputs(&tree), 1, "compact band width {width}");
-        }
-
-        let _ = state.update(Message::Control(ControlMessage::NumericDraft(
-            FULL_BAND_MID_PARAMETER,
-            "3 dB".into(),
-        )));
-        let edits = binding.edits.get();
-        state.full_band_open = true;
-        let mut tree = Tree::new(state.full_band_panel(Size::new(260.0, 700.0)).as_widget());
-        let fields = focus_native_inputs(&mut tree);
-        assert_eq!(fields, 3);
-        // A short panel drops its correlation meter and history, which must not replace the value fields.
-        for height in [200.0, 1200.0, 300.0, 700.0] {
-            tree.diff(state.full_band_panel(Size::new(260.0, height)).as_widget());
-            assert_eq!(focused_native_inputs(&tree), fields, "panel height {height}");
-        }
-        let _ = state.update(Message::Resize);
-        assert_eq!(state.sound.numeric_draft().expect("retained draft").text, "3 dB");
-        assert_eq!(binding.edits.get(), edits);
-    }
 }
