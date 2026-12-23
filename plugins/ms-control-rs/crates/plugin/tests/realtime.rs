@@ -51,9 +51,6 @@ thread_local! {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-#[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
-
 /// Instance of this plugin.
 type Instance = plugin_shared_framework::Instance<MsControl>;
 
@@ -66,22 +63,6 @@ struct Block {
     inputs: Vec<[f32; 2]>,
     /// Output frames.
     outputs: Vec<[f32; 2]>,
-    /// Whether the input has two channels.
-    stereo_input: bool,
-}
-
-/// Instance of this plugin.
-type Instance = plugin_shared_framework::Instance<MsControl>;
-
-/// Forwards to the system allocator, and counts the calls inside a callback.
-struct CountingAllocator;
-
-/// Preallocated channels of one host block. Both sides have two channels, and a layout uses the first ones.
-struct Block {
-    /// Input channels.
-    inputs: [Vec<f32>; 2],
-    /// Output channels.
-    outputs: [Vec<f32>; 2],
     /// Whether the input has two channels.
     stereo_input: bool,
 }
