@@ -25,7 +25,7 @@ import numpy as np
 FIXTURES = Path(__file__).resolve().parent
 OUTPUT_DIRECTORY = FIXTURES / "plugin_expected"
 
-PCM_SCALE = np.float32(32768.0)
+PCM_SCALE = np.float32(32_768.0)
 HALF = np.float32(0.5)
 SAMPLE_WIDTH_BYTES = 2
 STEREO_CHANNELS = 2
@@ -78,7 +78,7 @@ def process(samples: np.ndarray, gain: float, width: float, latency: int) -> np.
 
     output = compensate_latency(delay(output, latency), latency)
     scaled = output.astype(np.float32) * PCM_SCALE
-    limited = np.clip(scaled, np.float32(-32768.0), np.float32(32767.0))
+    limited = np.clip(scaled, np.float32(-32_768.0), np.float32(32_767.0))
     return np.floor(limited).astype(np.int16)
 
 

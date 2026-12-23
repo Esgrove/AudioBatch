@@ -191,9 +191,9 @@ def overview_info(data: bytes) -> dict:
         message = "Unexpected Overview header or partial raster"
         raise ValueError(message)
     count = len(cells) // 16
-    checksum = 14695981039346656037
+    checksum = 14_695_981_039_346_656_037
     for byte in cells:
-        checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+        checksum = ((checksum ^ byte) * 1_099_511_628_211) & ((1 << 64) - 1)
     samples = []
     for index in (0, 1, count // 4, count // 2, 3 * count // 4, count - 1):
         row = list(cells[index * 16 : (index + 1) * 16])

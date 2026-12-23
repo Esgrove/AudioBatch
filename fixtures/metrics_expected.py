@@ -131,7 +131,7 @@ def expected() -> dict:
                 message = "Expected PCM16 fixture"
                 raise ValueError(message)
             pcm = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2")
-            samples = (pcm.astype(np.float32) / 32768.0).reshape(-1, source.getnchannels())
+            samples = (pcm.astype(np.float32) / 32_768.0).reshape(-1, source.getnchannels())
             rate = source.getframerate()
         cases.append({"fixture": name, **statistics(samples), **loudness_ratios(samples, rate)})
     left = np.array([-1.25, -1.0, -0.5, 0.0, 0.5, 1.0, 1.25, 0.25], dtype=np.float32)

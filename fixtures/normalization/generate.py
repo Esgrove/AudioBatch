@@ -404,10 +404,10 @@ NO_ID3 = ["-id3v2_version", "0", "-write_id3v1", "0"]
 
 FIXTURES = [
     # WAV
-    Fixture("wav_stereo_44100_16_untagged_5s.wav", 44100, 2, 5, WAV_16, gain_db=-6),
+    Fixture("wav_stereo_44100_16_untagged_5s.wav", 44_100, 2, 5, WAV_16, gain_db=-6),
     Fixture(
         "wav_stereo_48000_24_id3v24_6s.wav",
-        48000,
+        48_000,
         2,
         6,
         WAV_24,
@@ -416,20 +416,20 @@ FIXTURES = [
     ),
     Fixture(
         "wav_stereo_96000_24_riff_info_3s.wav",
-        96000,
+        96_000,
         2,
         3,
         WAV_24,
         gain_db=-4,
         metadata={"title": "RIFF INFO Title", "artist": "AudioBatch", "comment": "RIFF INFO comment", "genre": "Test"},
     ),
-    Fixture("wav_stereo_44100_32f_above_full_scale_4s.wav", 44100, 2, 4, WAV_32F, gain_db=4),
-    Fixture("wav_stereo_96000_32f_2s.wav", 96000, 2, 2, WAV_32F, gain_db=-12),
-    Fixture("wav_mono_48000_16_quiet_8s.wav", 48000, 1, 8, WAV_16, gain_db=-30),
+    Fixture("wav_stereo_44100_32f_above_full_scale_4s.wav", 44_100, 2, 4, WAV_32F, gain_db=4),
+    Fixture("wav_stereo_96000_32f_2s.wav", 96_000, 2, 2, WAV_32F, gain_db=-12),
+    Fixture("wav_mono_48000_16_quiet_8s.wav", 48_000, 1, 8, WAV_16, gain_db=-30),
     # AIFF
     Fixture(
         "aiff_stereo_44100_16_id3v23_unicode_6s.aif",
-        44100,
+        44_100,
         2,
         6,
         AIFF_16,
@@ -438,29 +438,29 @@ FIXTURES = [
     ),
     Fixture(
         "aiff_stereo_48000_24_serato_8s.aif",
-        48000,
+        48_000,
         2,
         8,
         AIFF_24,
         gain_db=-5,
         tags=id3_tagger(4, "AIFF Serato", serato=True),
     ),
-    Fixture("aiff_stereo_96000_24_untagged_2s.aif", 96000, 2, 2, AIFF_24, gain_db=-10),
+    Fixture("aiff_stereo_96000_24_untagged_2s.aif", 96_000, 2, 2, AIFF_24, gain_db=-10),
     Fixture(
         "aiff_stereo_44100_32f_tagged_6s.aif",
-        44100,
+        44_100,
         2,
         6,
         AIFF_32F,
         gain_db=-8,
         tags=id3_tagger(4, "AIFC Float Tags", pictures=False),
     ),
-    Fixture("aiff_mono_96000_32f_1s.aifc", 96000, 1, 1, AIFF_32F, gain_db=-2),
-    Fixture("aiff_mono_44100_24_full_scale_3s.aif", 44100, 1, 3, AIFF_24, signal="clipped", gain_db=0),
+    Fixture("aiff_mono_96000_32f_1s.aifc", 96_000, 1, 1, AIFF_32F, gain_db=-2),
+    Fixture("aiff_mono_44100_24_full_scale_3s.aif", 44_100, 1, 3, AIFF_24, signal="clipped", gain_db=0),
     # FLAC
     Fixture(
         "flac_stereo_44100_16_vorbis_pictures_30s.flac",
-        44100,
+        44_100,
         2,
         30,
         FLAC_16,
@@ -469,28 +469,28 @@ FIXTURES = [
     ),
     Fixture(
         "flac_stereo_48000_24_native_serato_12s.flac",
-        48000,
+        48_000,
         2,
         12,
         FLAC_24,
         gain_db=-4,
         tags=flac_tagger("FLAC Native Serato", serato=True),
     ),
-    Fixture("flac_stereo_96000_24_untagged_5s.flac", 96000, 2, 5, FLAC_24, gain_db=-11),
+    Fixture("flac_stereo_96000_24_untagged_5s.flac", 96_000, 2, 5, FLAC_24, gain_db=-11),
     Fixture(
         "flac_mono_44100_16_unicode_10s.flac",
-        44100,
+        44_100,
         1,
         10,
         FLAC_16,
         gain_db=-14,
         tags=flac_tagger(UNICODE_TITLE, pictures=False),
     ),
-    Fixture("flac_stereo_48000_24_intersample_4s.flac", 48000, 2, 4, FLAC_24, signal="intersample", gain_db=-1),
+    Fixture("flac_stereo_48000_24_intersample_4s.flac", 48_000, 2, 4, FLAC_24, signal="intersample", gain_db=-1),
     # MP3
     Fixture(
         "mp3_stereo_44100_320k_id3v24_serato_30s.mp3",
-        44100,
+        44_100,
         2,
         30,
         [*NO_ID3, "-c:a", "libmp3lame", "-b:a", "320k"],
@@ -499,7 +499,7 @@ FIXTURES = [
     ),
     Fixture(
         "mp3_stereo_48000_vbr_id3v23_v1_20s.mp3",
-        48000,
+        48_000,
         2,
         20,
         [*NO_ID3, "-c:a", "libmp3lame", "-q:a", "2"],
@@ -508,7 +508,7 @@ FIXTURES = [
     ),
     Fixture(
         "mp3_mono_44100_128k_untagged_3s.mp3",
-        44100,
+        44_100,
         1,
         3,
         [*NO_ID3, "-c:a", "libmp3lame", "-b:a", "128k"],
@@ -516,7 +516,7 @@ FIXTURES = [
     ),
     Fixture(
         "mp3_stereo_44100_192k_no_xing_header_5s.mp3",
-        44100,
+        44_100,
         2,
         5,
         [*NO_ID3, "-write_xing", "0", "-c:a", "libmp3lame", "-b:a", "192k"],
@@ -525,7 +525,7 @@ FIXTURES = [
     # M4A
     Fixture(
         "m4a_stereo_44100_aac_256k_tagged_20s.m4a",
-        44100,
+        44_100,
         2,
         20,
         ["-c:a", "aac", "-b:a", "256k"],
@@ -534,7 +534,7 @@ FIXTURES = [
     ),
     Fixture(
         "m4a_stereo_48000_alac_24_tagged_6s.m4a",
-        48000,
+        48_000,
         2,
         6,
         ["-c:a", "alac", "-sample_fmt", "s32p"],
@@ -542,13 +542,13 @@ FIXTURES = [
         tags=mp4_tagger("M4A ALAC Tags"),
     ),
     # Edge cases
-    Fixture("edge_silence_stereo_44100_16_3s.wav", 44100, 2, 3, WAV_16, signal="silence"),
-    Fixture("edge_gain_above_limit_stereo_44100_16_2s.wav", 44100, 2, 2, WAV_16, gain_db=-48),
-    Fixture("edge_short_stereo_44100_16_0.2s.wav", 44100, 2, 0.2, WAV_16, gain_db=-6),
-    Fixture("edge_loud_clipped_stereo_44100_16_5s.wav", 44100, 2, 5, WAV_16, signal="clipped", gain_db=0),
-    Fixture("edge_ääni_ö_stereo_48000_16_4s.flac", 48000, 2, 4, FLAC_16, gain_db=-9),
-    Fixture("edge_shared_output_44100_16_2s.wav", 44100, 2, 2, WAV_16, gain_db=-6),
-    Fixture("edge_shared_output_44100_16_2s.flac", 44100, 2, 2, FLAC_16, gain_db=-8),
+    Fixture("edge_silence_stereo_44100_16_3s.wav", 44_100, 2, 3, WAV_16, signal="silence"),
+    Fixture("edge_gain_above_limit_stereo_44100_16_2s.wav", 44_100, 2, 2, WAV_16, gain_db=-48),
+    Fixture("edge_short_stereo_44100_16_0.2s.wav", 44_100, 2, 0.2, WAV_16, gain_db=-6),
+    Fixture("edge_loud_clipped_stereo_44100_16_5s.wav", 44_100, 2, 5, WAV_16, signal="clipped", gain_db=0),
+    Fixture("edge_ääni_ö_stereo_48000_16_4s.flac", 48_000, 2, 4, FLAC_16, gain_db=-9),
+    Fixture("edge_shared_output_44100_16_2s.wav", 44_100, 2, 2, WAV_16, gain_db=-6),
+    Fixture("edge_shared_output_44100_16_2s.flac", 44_100, 2, 2, FLAC_16, gain_db=-8),
 ]
 
 

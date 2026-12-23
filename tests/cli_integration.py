@@ -324,8 +324,8 @@ class CliIntegration(unittest.TestCase):
                             16,
                             3,
                             2,
-                            44100,
-                            44100 * 8,
+                            44_100,
+                            44_100 * 8,
                             8,
                             32,
                             b"data",
@@ -644,7 +644,7 @@ class CliIntegration(unittest.TestCase):
         by_name = {record["name"]: record for record in records}
         assert by_name[tone.name]["status"] == "analyzed"
         assert by_name[tone.name]["peakDbfs"] == -6.02
-        assert by_name[tone.name]["sampleRate"] == 44100
+        assert by_name[tone.name]["sampleRate"] == 44_100
         assert by_name[broken.name]["status"] == "failed"
         assert by_name[broken.name]["error"]
         assert broken.name in str(self.invocations[-1]["stderr"])
@@ -747,8 +747,8 @@ class CliIntegration(unittest.TestCase):
         assert not silent.with_suffix(".aif").exists()
         quiet = self.audio / "near-silent.wav"
         with wave.open(str(quiet), "wb") as audio:
-            audio.setparams((2, 2, 44100, 44100, "NONE", "not compressed"))
-            audio.writeframes(struct.pack("<hhhh", 1, 1, -1, -1) * 22050)
+            audio.setparams((2, 2, 44_100, 44_100, "NONE", "not compressed"))
+            audio.writeframes(struct.pack("<hhhh", 1, 1, -1, -1) * 22_050)
         result = self.invoke("--normalize", "--delete", "--output", "json", quiet, expected=2)
         assert "40 dB" in str(json.loads(result.stdout)[0]["error"])
         assert quiet.exists()
@@ -857,7 +857,7 @@ class CliIntegration(unittest.TestCase):
     def long_source(self) -> Path:
         """Create a sparse thirty-second PCM input so cancellation cannot race a one-second decode."""
         source = self.audio / "interrupt.wav"
-        rate = 96000
+        rate = 96_000
         frames = rate * 30
         size = frames * 4
         with source.open("wb") as audio:
@@ -879,9 +879,9 @@ class CliIntegration(unittest.TestCase):
                     size,
                 )
             )
-            audio.write(struct.pack("<hh", 16384, -16384) * rate)
+            audio.write(struct.pack("<hh", 16_384, -16_384) * rate)
             audio.seek(44 + size - 4)
-            audio.write(struct.pack("<hh", 16384, -16384))
+            audio.write(struct.pack("<hh", 16_384, -16_384))
         return source
 
     def interrupt_run(  # noqa: PLR0913 - Independent subprocess controls keep each cancellation boundary explicit.

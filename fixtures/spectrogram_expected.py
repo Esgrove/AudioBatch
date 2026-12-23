@@ -34,18 +34,18 @@ HOP_SIZE = 1024
 MEL_ROWS = 512
 MEL_SCALE = 2595.0
 MEL_BREAK_HZ = 700.0
-SAMPLE_RATES = (44100, 48000, 96000)
+SAMPLE_RATES = (44_100, 48_000, 96_000)
 DURATION_DENOMINATOR = 5
-PCM_SCALE = 32768.0
+PCM_SCALE = 32_768.0
 SAMPLE_WIDTH_BYTES = 2
 AUDIO_ARRAY_DIMENSIONS = 2
 TONE_BIN = 85
 SECOND_TONE_BIN = 341
 NOISE_SEED = 20261103
 NOISE_PEAK = 0.75
-FILTER_CUTOFFS_HZ = (16000, 18000)
-PROBE_FREQUENCIES_HZ = (1000, 8000, 15900, 16000, 16100, 17900, 18000, 18100, 20000, 22000)
-MEL_LANDMARKS_HZ = (0.0, 100.0, 700.0, 1000.0, 8000.0, 16000.0, 18000.0)
+FILTER_CUTOFFS_HZ = (16_000, 18_000)
+PROBE_FREQUENCIES_HZ = (1000, 8000, 15_900, 16_000, 16_100, 17_900, 18_000, 18_100, 20_000, 22_000)
+MEL_LANDMARKS_HZ = (0.0, 100.0, 700.0, 1000.0, 8000.0, 16_000.0, 18_000.0)
 WINDOW = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(FFT_SIZE, dtype=np.float64) / (FFT_SIZE - 1))
 WINDOW_SUM = float(WINDOW.sum())
 
@@ -64,7 +64,7 @@ def periodic_noise(frame_count: int, sample_rate: int, cutoff_hz: float) -> np.n
     """Build seeded periodic broadband noise, ideally filtered before float32 conversion."""
     generator = np.random.Generator(np.random.PCG64(NOISE_SEED))
     # Integer draws avoid relying on a library-specific normal-distribution transform.
-    components = generator.integers(-32768, 32768, size=(2, frame_count // 2 + 1))
+    components = generator.integers(-32_768, 32_768, size=(2, frame_count // 2 + 1))
     spectrum = components[0].astype(np.float64) + 1j * components[1].astype(np.float64)
     spectrum[0] = 0.0
     spectrum[-1] = spectrum[-1].real
