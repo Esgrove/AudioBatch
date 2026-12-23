@@ -16,6 +16,7 @@
 #include "shared/state/ParameterHistory.h"
 #include "shared/state/ProcessingState.h"
 #include "shared/tests/ContextMenuTestSupport.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/gl/Particle.h"
@@ -765,7 +766,7 @@ TEST(ScopeOptions, HideClosesTheScopeAndPauseKeepsTheCard)
         menus.push_back(std::move(menu));
     });
     const auto size = editor.getBounds();
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     setScopeShown(processor, true);
     editor.updateScope(FRAME_SECONDS);
@@ -793,7 +794,7 @@ TEST(ScopeOptions, FrameRateAveragesTheRefreshes)
     setScopeShown(processor, true);
     processor.getEditorState().setProperty(SCOPE_MODE_PROPERTY, "midSideHistory", nullptr);
     MSControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     editor.updateScope(0.125);
     EXPECT_FALSE(frameRate(editor).has_value());
@@ -811,7 +812,7 @@ TEST(ScopeEditor, TapRunsOnlyWhileThePictureMoves)
     MSControlProcessor processor;
     {
         MSControlEditor editor(processor);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         editor.updateScope(FRAME_SECONDS);
         EXPECT_FALSE(processor.isScopeTapEnabled());
@@ -862,7 +863,7 @@ TEST(ScopeEditor, HiddenAncestorStopsTheTap)
     MSControlEditor editor(processor);
     host.setSize(editor.getWidth(), editor.getHeight());
     host.addAndMakeVisible(editor);
-    host.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(host);
     host.setVisible(true);
     EXPECT_TRUE(processor.isScopeTapEnabled());
     host.setVisible(false);
@@ -878,7 +879,7 @@ TEST(ScopeEditor, ContextExistsOnlyWhileTheScopeIsOpen)
     processor.prepareToPlay(SAMPLE_RATE, BLOCK_FRAMES);
     for (int editorIndex = 0; editorIndex < 2; ++editorIndex) {
         MSControlEditor editor(processor);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         for (int opening = 0; opening < 3; ++opening) {
             setScopeShown(processor, true);

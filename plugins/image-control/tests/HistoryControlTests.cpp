@@ -4,6 +4,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "tests/ControlLayoutTestSupport.h"
@@ -280,7 +281,7 @@ TEST(HistoryControls, SliderDiscreteInputPathsAreCompleteCommands)
         auto& history = processor.getHistory();
         plugin_shared::ControlSlider slider;
         slider.setSize(240, 26);
-        slider.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(slider);
         const plugin_shared::HistorySliderAttachment attachment(
             processor.getParameters(), recoverParameterId(0), slider, history
         );
@@ -391,7 +392,7 @@ TEST(HistoryControls, ToggleClickAndAccessibilityAreUndoable)
     auto& history = processor.getHistory();
     juce::ToggleButton button("Mono");
     button.setClickingTogglesState(true);
-    button.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(button);
     const plugin_shared::HistoryButtonAttachment attachment(processor.getParameters(), MONO_ID, button, history);
     button.setToggleState(true, juce::sendNotificationSync);
     EXPECT_NEAR(historyValue(processor, MONO_ID), 1.0F, 0.001F);
@@ -416,7 +417,7 @@ TEST(HistoryControls, LinkedBandSliderInputsShareOneCommand)
         processor.getEditorState().setProperty(linkPropertyName(0), true, nullptr);
         BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-        strip.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(strip);
         auto* mid = historyControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
         if (input == 0) {

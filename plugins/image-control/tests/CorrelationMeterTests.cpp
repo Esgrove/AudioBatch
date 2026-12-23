@@ -4,6 +4,7 @@
 /// Invalid measurements and timing must clear or reseed history without leaving stale display state.
 
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "ui/BandStrip.h"
 
@@ -639,7 +640,7 @@ TEST(CorrelationMeter, ExposesNamedReadOnlyValuesAndSilenceIsUnavailable)
 {
     plugin_shared::CorrelationMeter meter("High Mid");
     meter.setSize(200, BAND_CORRELATION_HEIGHT);
-    meter.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(meter);
     auto* handler = meter.getAccessibilityHandler();
     ASSERT_NE(handler, nullptr);
     EXPECT_EQ(handler->getTitle(), "High Mid correlation");
@@ -660,7 +661,7 @@ TEST(CorrelationMeter, AccessibleValueUsesTheSmoothedDefaultAndCanSwitchToLive)
 {
     constexpr double persistenceSeconds {0.6};
     plugin_shared::CorrelationMeter meter("Low");
-    meter.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(meter);
     auto* handler = meter.getAccessibilityHandler();
     ASSERT_NE(handler, nullptr);
     auto* value = handler->getValueInterface();

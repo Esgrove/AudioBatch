@@ -10,6 +10,7 @@
 #include "Parameters.h"
 #include "SettingsPanel.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/EditorScale.h"
 #include "shared/ui/RadioChoice.h"
@@ -167,7 +168,7 @@ TEST(Settings, ProcessingChoicesEditTheirParametersWithUndo)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* panLaw = settingsControl<plugin_shared::RadioChoice>(editor, PAN_LAW_ID);
     auto* phase = settingsControl<plugin_shared::RadioChoice>(editor, PHASE_ID);

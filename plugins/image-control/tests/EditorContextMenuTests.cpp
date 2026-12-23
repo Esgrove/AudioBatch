@@ -9,6 +9,7 @@
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/tests/ContextMenuTestSupport.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/PeakMeter.h"
@@ -853,7 +854,7 @@ TEST(EditorContextMenu, MenuKeysOpenTheMenuOfTheFocusedElement)
     ImageControlEditor editor(processor);
     EditorContextMenuTestAccess access(editor);
     const juce::KeyPress shiftF10(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     editor.toFront(true);
     auto& slider = dynamic_cast<juce::Slider&>(element(editor, "Output gain"));

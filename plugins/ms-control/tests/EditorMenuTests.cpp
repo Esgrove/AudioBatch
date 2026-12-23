@@ -10,6 +10,7 @@
 #include "scope/ScopeView.h"
 #include "shared/state/ParameterHistory.h"
 #include "shared/tests/ContextMenuTestSupport.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ContextMenu.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PeakMeter.h"
@@ -545,7 +546,7 @@ TEST(EditorMenus, ShiftF10OpensTheMenuOfTheFocusedControl)
 {
     MenuFixture fixture;
     auto& editor = fixture.editor;
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* peer = editor.getPeer();
     ASSERT_NE(peer, nullptr);

@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -352,7 +353,7 @@ TEST(EditingWorkflow, SettingsExpandsToAvailableBottomBeforeScrolling)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* settings = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(settings, nullptr);
@@ -404,7 +405,7 @@ TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
@@ -483,7 +484,7 @@ TEST(EditingWorkflow, HidingTheEditorClosesSettings)
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
@@ -505,7 +506,7 @@ TEST(EditingWorkflow, SettingsFooterAndBackPreserveOwnedCalloutAndPreferences)
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* button = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(button, nullptr);
@@ -552,7 +553,7 @@ TEST(EditingWorkflow, SettingsDismissalPreservesNewControlFocus)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     ASSERT_NE(toolbar, nullptr);
@@ -581,7 +582,7 @@ TEST(EditingWorkflow, OpenSettingsAndShortcutsTearDownSynchronouslyWithEditor)
         juce::Component::SafePointer<juce::Component> reference;
         auto processor = std::make_unique<ImageControlProcessor>();
         auto editor = std::make_unique<ImageControlEditor>(*processor);
-        editor->addToDesktop(0);
+        plugin_shared::test::showOnDesktop(*editor);
         editor->setVisible(true);
         const auto key = submenu ? juce::KeyPress(juce::KeyPress::F1Key)
                                  : juce::KeyPress(',', juce::ModifierKeys::commandModifier, 0);
@@ -609,7 +610,7 @@ TEST(EditingWorkflow, SpectrogramDisclosureFollowsTheOpenGLSurface)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* view = editingChild<SpatialSpectrogramView>(editor);
     auto* spectrum = dynamic_cast<DisplayDisclosure*>(editingControl(editor, "spectrogram-disclosure"));

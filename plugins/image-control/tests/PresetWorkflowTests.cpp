@@ -2,6 +2,7 @@
 
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "shared/ui/ProcessingToolbarContent.h"
@@ -91,7 +92,7 @@ TEST_F(PresetWorkflowTest, PresetMenuOrdersCommandsAndReflectsSaveAdmission)
 TEST_F(PresetWorkflowTest, ActiveComparisonAccessibilityToggleRestoresExclusiveSelection)
 {
     openToolbar();
-    toolbar->addToDesktop(0);
+    plugin_shared::test::showOnDesktop(*toolbar);
     toolbar->setVisible(true);
     const auto& content = PresetWorkflowTestAccess(*toolbar).content();
     auto* slotA = dynamic_cast<juce::Button*>(content.findChildWithID("comparison-a"));

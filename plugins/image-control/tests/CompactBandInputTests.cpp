@@ -4,6 +4,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -65,7 +66,7 @@ TEST(CompactBands, ResponsiveHeadingPreservesNumericDraftAndLinkedGestures)
     ASSERT_NE(mid, nullptr);
     const int threshold = bandHeadingInlineWidth(*name, *range, 0);
     strip.setSize(threshold, BAND_STRIP_MIN_HEIGHT + 80);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     const CompactGestureCounter midGestures(*processor.getParameters().getParameter(midGainParameterId(0)));
     const CompactGestureCounter sideGestures(*processor.getParameters().getParameter(sideGainParameterId(0)));
@@ -161,7 +162,7 @@ TEST(CompactBands, WideResizePreservesNumericEditorAndActivePanGesture)
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     auto* pan = compactControl<plugin_shared::ControlSlider>(strip, "Low Pan");
     ASSERT_NE(pan, nullptr);
@@ -298,7 +299,7 @@ TEST(CompactBands, LinkedInputPathsShareOneHistoryCommandAndBalancedHostGestures
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(true);
         strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-        strip.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(strip);
         strip.setVisible(true);
         auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
@@ -409,7 +410,7 @@ TEST(CompactBands, FocusMovesFromHiddenControlsAndRetainedValuesKeepFocus)
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     strip.toFront(true);
     auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
@@ -443,7 +444,7 @@ TEST(CompactBands, AccessibilityKeepsFullNamesUnitsAndEditing)
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
         auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
         ASSERT_NE(slider, nullptr);
@@ -479,7 +480,7 @@ TEST(CompactBands, DisclosureFocusOptOutLeavesOrdinaryButtonOutlinesEnabled)
     disclosure.setHasFocusOutline(false);
     ordinary.setBounds(0, 40, 100, 28);
     ordinary.setHasFocusOutline(false);
-    root.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(root);
     root.setVisible(true);
     root.toFront(true);
     disclosure.grabKeyboardFocus();

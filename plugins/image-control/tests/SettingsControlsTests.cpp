@@ -6,6 +6,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/MeterRange.h"
 #include "shared/ui/RadioChoice.h"
@@ -120,7 +121,7 @@ TEST(SettingsControls, EditorOpensTheSharedCalloutWithTheInterfaceSection)
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
     MeterDisplayTestAccess(editor).disableDisplayCallbacks();
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* settings = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "display-settings"));
     ASSERT_NE(settings, nullptr);
@@ -189,7 +190,7 @@ TEST(SettingsControls, PhaseAndSlopeChoicesEditTheirParametersAndDimSlopeInLinea
     ImageControlEditor editor(processor);
     MeterDisplayTestAccess access(editor);
     access.disableDisplayCallbacks();
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* settings = dynamic_cast<juce::DrawableButton*>(editingControl(editor, "display-settings"));
     ASSERT_NE(settings, nullptr);
@@ -237,7 +238,7 @@ TEST(SettingsControls, SlopeChoiceIsActiveWhenSettingsOpenInMinimumPhaseMode)
     minimumPhase.getParameters().getParameter(PHASE_ID)->setValueNotifyingHost(1.0F);
     ImageControlEditor minimumEditor(minimumPhase);
     MeterDisplayTestAccess(minimumEditor).disableDisplayCallbacks();
-    minimumEditor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(minimumEditor);
     minimumEditor.setVisible(true);
     auto* minimumSettings = dynamic_cast<juce::DrawableButton*>(editingControl(minimumEditor, "display-settings"));
     ASSERT_NE(minimumSettings, nullptr);

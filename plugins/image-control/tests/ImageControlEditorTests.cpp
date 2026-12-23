@@ -9,6 +9,7 @@
 #include "shared/analysis/StereoPositionCurve.h"
 #include "shared/analysis/StereoSampleFifo.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DesktopOverlay.h"
@@ -479,7 +480,7 @@ TEST(ImageControlEditorLifecycle, VisibilityDisablesAndReenablesAnalysisWithoutD
     EXPECT_EQ(access.pendingParticles(), 0U);
 
     juce::Component host;
-    host.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(host);
     host.setVisible(true);
     host.addAndMakeVisible(editor);
     ASSERT_TRUE(editor.isShowing());
@@ -535,7 +536,7 @@ TEST(ImageControlEditorLifecycle, VisibilityCannotOverrideHiddenOrBypassedAnalys
         ImageControlEditorTestAccess access(editor);
         access.disableDisplayCallbacks();
         editor.setVisible(false);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         EXPECT_TRUE(editor.isShowing());
         EXPECT_FALSE(access.analyzes());
@@ -682,7 +683,7 @@ TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAn
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     SpatialSpectrogramView* view = nullptr;
     for (auto* child : editor.getContent().getChildren()) {
@@ -743,7 +744,7 @@ TEST(ImageControlEditor, CoreProfileRequested)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* view = childOfType<SpatialSpectrogramView>(editor);
     ASSERT_NE(view, nullptr);
@@ -780,7 +781,7 @@ TEST(ImageControlEditor, MonoIsComposedBeforeDeltaAndBypassAtMinimumWidthAndReta
                 EXPECT_FALSE(mono->getBounds().intersects(child->getBounds()));
             }
         }
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         auto* handler = mono->getAccessibilityHandler();
         ASSERT_NE(handler, nullptr);
         parameter.addListener(&gestures);
@@ -858,7 +859,7 @@ TEST(ImageControlEditor, SmoothCorrelationNumbersPropagatesToEveryMeterAndRestor
     auto& state = processor.getEditorState();
     {
         ImageControlEditor editor(processor);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         const SettingsPanel settings(processor.getParameters(), processor.getHistory(), state);
         auto* smooth = buttonWithText(settings, "Smooth correlation numbers");
@@ -928,7 +929,7 @@ TEST(ImageControlEditor, HiddenAndClosedMetersStopPublishingMeasurements)
     };
     {
         ImageControlEditor editor(processor);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         render();
         EXPECT_NEAR(processor.getBandCorrelations().back(), 1.0F, 1.0e-6F);
@@ -1005,7 +1006,7 @@ TEST(ImageControlEditorLifecycle, PositionProfileIsOptionalAndNeverStale)
     ImageControlEditorTestAccess access(editor);
     access.disableDisplayCallbacks();
     juce::Component host;
-    host.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(host);
     host.setVisible(true);
     host.addAndMakeVisible(editor);
     auto* view = childOfType<SpatialSpectrogramView>(editor);

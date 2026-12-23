@@ -6,6 +6,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "shared/ui/DisplayDisclosure.h"
 #include "shared/ui/HistorySeries.h"
@@ -536,7 +537,7 @@ TEST(StereoHistoryEditor, LanesAloneKeepMeteringAndClearWhenHidden)
         ImageControlEditor editor(processor);
         MeterDisplayTestAccess access(editor);
         access.disableDisplayCallbacks();
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         access.refresh(0.0);
         renderHighBand(processor);

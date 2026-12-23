@@ -3,6 +3,7 @@
 
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "tests/ViewInteractionTestSupport.h"
 #include "ui/BandStrip.h"
@@ -121,7 +122,7 @@ TEST(BandStrip, WidthAndRecoverExposeIndependentAccessibleValuesAndTextAttachmen
     setParameterInGesture(*processor.getParameters().getParameter(midGainParameterId(0)), -12.0F);
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     for (const bool recovering : {false, true}) {
         auto* slider = dynamic_cast<plugin_shared::ControlSlider*>(
             childWithTitle(strip, recovering ? "Low Recover" : "Low Width")

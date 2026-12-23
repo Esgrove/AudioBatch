@@ -4,6 +4,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/HistoryAttachments.h"
 #include "shared/ui/PluginLookAndFeel.h"
@@ -72,7 +73,7 @@ TEST(CompactBands, PanDirectionsAndNumericEntryUseExistingParameterParser)
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     auto* pan = compactControl<plugin_shared::ControlSlider>(strip, "Low Pan");
     ASSERT_NE(pan, nullptr);
@@ -108,7 +109,7 @@ TEST(CompactBands, ReturnNumericEntryUsesFullParameterParserAndPreservesMalforme
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
         auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
@@ -142,7 +143,7 @@ TEST(CompactBands, ModeSwitchFinishesNumericEntrySafely)
             strip.setLookAndFeel(&lookAndFeel);
             strip.setCompact(initiallyCompact);
             strip.setSize(240, initiallyCompact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-            strip.addToDesktop(0);
+            plugin_shared::test::showOnDesktop(strip);
             strip.setVisible(true);
             auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
             ASSERT_NE(mid, nullptr);
@@ -177,7 +178,7 @@ TEST(CompactBands, TeardownWithFocusedNumericEditorDoesNotCommitOrLeakGestures)
             strip.setLookAndFeel(&lookAndFeel);
             strip.setCompact(compact);
             strip.setSize(240, compact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-            strip.addToDesktop(0);
+            plugin_shared::test::showOnDesktop(strip);
             strip.setVisible(true);
             auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
             ASSERT_NE(mid, nullptr);
@@ -206,7 +207,7 @@ TEST(CompactBands, NumericEditorKeepsFieldPresentationAndNoneditableSuffixes)
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(compact);
         strip.setSize(240, compact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-        strip.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(strip);
         strip.setVisible(true);
         for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan", "Low Recover"}) {
             auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
@@ -272,7 +273,7 @@ TEST(CompactBands, MinimumWidthSemiboldValuesFitNumericEditorsAndSuffixes)
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     const auto font = plugin_shared::semiboldMonoFont(12.0F);
     for (const auto* title : {"Low Mid", "Low Side", "Low Width", "Low Pan"}) {
@@ -320,7 +321,7 @@ TEST(CompactBands, EditorRecoveryLabelClickKeepsPercentFixedAndArrowGesturesInde
         const CompactGestureCounter midGestures(*processor.getParameters().getParameter(midGainParameterId(0)));
         const CompactGestureCounter sideGestures(*processor.getParameters().getParameter(sideGainParameterId(0)));
         ImageControlEditor editor(processor);
-        editor.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+        plugin_shared::test::showOnDesktop(editor, juce::ComponentPeer::windowIsTemporary);
         editor.setAlwaysOnTop(true);
         editor.setVisible(true);
         editor.setTopLeftPosition(80, 100);
@@ -392,7 +393,7 @@ TEST(CompactBands, NumericEditorKeepsLongDraftCaretVisibleWithoutCoveringUnit)
     strip.setLookAndFeel(&lookAndFeel);
     strip.setCompact(true);
     strip.setSize(180, BAND_STRIP_COMPACT_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
@@ -425,7 +426,7 @@ TEST(CompactBands, FrequencyEditorKeepsHertzAndKilohertzFixedWithoutChangingHost
         processor.getParameters(), crossoverParameterId(1), slider, processor.getHistory()
     );
     slider.setSize(240, 24);
-    slider.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(slider);
     slider.setVisible(true);
     auto& parameter = *processor.getParameters().getParameter(crossoverParameterId(1));
     for (const auto& [value, number, suffix, entry, expected] :
@@ -463,7 +464,7 @@ TEST(CompactBands, NumericEditorPreservesUntouchedPrecisionAndRecoveryOff)
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     for (const auto* title : {"Low Mid", "Low Pan", "Low Recover"}) {
         auto* slider = compactControl<plugin_shared::ControlSlider>(strip, title);
@@ -531,7 +532,7 @@ TEST(CompactBands, NumericEditorArrowsReuseSliderNudgesAndLinkedHistory)
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(compact);
         strip.setSize(240, compact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-        strip.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(strip);
         strip.setVisible(true);
         auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
         ASSERT_NE(mid, nullptr);
@@ -589,7 +590,7 @@ TEST(CompactBands, FocusedNumericEditorWheelUsesSliderStepsAndLinkedHistory)
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(compact);
         strip.setSize(240, compact ? BAND_STRIP_COMPACT_HEIGHT : BAND_STRIP_MIN_HEIGHT);
-        strip.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+        plugin_shared::test::showOnDesktop(strip, juce::ComponentPeer::windowIsTemporary);
         strip.setAlwaysOnTop(true);
         strip.setTopLeftPosition(80, 100);
         strip.setVisible(true);
@@ -652,7 +653,7 @@ TEST(CompactBands, NumericEditorWheelPreservesDraftForSubstepsAndClamps)
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, processor.getHistory());
     strip.setLookAndFeel(&lookAndFeel);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     auto* recovery = compactControl<plugin_shared::ControlSlider>(strip, "Low Recover");
     ASSERT_NE(recovery, nullptr);
@@ -704,7 +705,7 @@ TEST(CompactBands, NumericEditorCancelFocusLossAndAutomationPreserveNativeLifecy
     BandStrip strip(processor.getParameters(), processor.getEditorState(), 0, history);
     strip.setLookAndFeel(&lookAndFeel);
     strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
-    strip.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(strip);
     strip.setVisible(true);
     auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     auto* side = compactControl<plugin_shared::ControlSlider>(strip, "Low Side");

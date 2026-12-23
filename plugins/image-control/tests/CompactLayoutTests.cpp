@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
 #include "tests/ControlLayoutTestSupport.h"
@@ -302,7 +303,7 @@ TEST(CompactLayout, ModeChangingHostRestoreDiscardsUnchangedParameterText)
     source.getStateInformation(saved);
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* strip = compactChild<BandStrip>(editor);
     ASSERT_NE(strip, nullptr);
@@ -343,7 +344,7 @@ TEST(CompactLayout, ConciseControlsStaySingleRowAcrossEditorHeights)
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(COMPACT_BAND_CONTROLS_PROPERTY, true, nullptr);
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     editor.setSize(760, 799);
     auto* strip = compactChild<BandStrip>(editor);
@@ -376,7 +377,7 @@ TEST(CompactLayout, InlineNamesDoNotCommitOrDismissNumericEntry)
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(COMPACT_BAND_CONTROLS_PROPERTY, true, nullptr);
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     editor.setSize(760, 799);
     auto* strip = compactChild<BandStrip>(editor);

@@ -4,6 +4,7 @@
 
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PeakMeter.h"
@@ -396,7 +397,7 @@ TEST(Theme, SettingsChoiceSelectsAndShowsTheTheme)
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
     MeterDisplayTestAccess(editor).disableDisplayCallbacks();
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* settings = dynamic_cast<juce::Button*>(editingControl(editor, "display-settings"));
     ASSERT_NE(settings, nullptr);

@@ -28,6 +28,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${MS_CONTROL_DIR}/tests/TestSignals.h"
     "${MS_CONTROL_DIR}/tests/TestMain.cpp"
     "${PLUGIN_SHARED_DIR}/tests/ContextMenuTestSupport.h"
+    "${PLUGIN_SHARED_DIR}/tests/DesktopTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"

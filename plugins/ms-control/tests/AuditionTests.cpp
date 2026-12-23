@@ -5,6 +5,7 @@
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/RadioChoice.h"
 #include "tests/EditorTestSupport.h"
 
@@ -161,7 +162,7 @@ TEST(Audition, BandRowsHaveSoloButtons)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     for (const int bands : {2, 3, 4}) {
         setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));

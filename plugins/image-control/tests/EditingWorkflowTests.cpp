@@ -6,6 +6,7 @@
 #include "Parameters.h"
 #include "ProcessingState.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/ProcessingToolbar.h"
 #include "tests/CompactBandTestSupport.h"
@@ -448,7 +449,7 @@ TEST(EditingWorkflow, InlinePresetThresholdKeepsControlsContainedAndFocusIntact)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);
     auto* slotA = editingControl(editor, "comparison-a");
@@ -715,7 +716,7 @@ TEST(EditingWorkflow, HeaderSymbolsExposeAccessibleNamesAndActions)
 {
     ImageControlProcessor processor;
     ImageControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     for (const auto& [identifier, title] :
          std::vector<std::pair<juce::String, juce::String>> {
              {"processing-undo", "Undo processing edit"},
@@ -800,7 +801,7 @@ TEST(EditingWorkflow, HostRestoreDiscardsUnchangedOutputText)
         ImageControlProcessor processor;
         processor.getEditorState().setProperty(HIDE_SPECTROGRAM_PROPERTY, true, nullptr);
         ImageControlEditor editor(processor);
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         auto* output = editingChild<plugin_shared::ControlSlider>(editor);
         auto* toolbar = editingChild<plugin_shared::ProcessingToolbar>(editor);

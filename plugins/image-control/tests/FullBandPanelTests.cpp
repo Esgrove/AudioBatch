@@ -7,6 +7,7 @@
 #include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/CorrelationMeter.h"
@@ -838,7 +839,7 @@ TEST(FullBandPanel, PeaksAndFullBandReadingsFlowOnlyWhileShowing)
         ImageControlEditor editor(processor);
         MeterDisplayTestAccess access(editor);
         access.disableDisplayCallbacks();
-        editor.addToDesktop(0);
+        plugin_shared::test::showOnDesktop(editor);
         editor.setVisible(true);
         access.refresh(0.0);
         renderMidOnly(processor);

@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "ProcessingState.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PluginLookAndFeel.h"
 #include "shared/ui/RadioChoice.h"
@@ -162,7 +163,7 @@ TEST(SettingsPanel, ControlsAreNamedAndExplicitChoicesFollowLiveState)
         "resetDisplayAppearance",
         "showKeyboardShortcuts",
     };
-    panel.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(panel);
     for (const auto* identifier : ids) {
         SCOPED_TRACE(identifier);
         auto* control = settingsControl<juce::Component>(panel, identifier);
@@ -286,7 +287,7 @@ TEST(RadioChoice, SegmentsFillTheRowAsJoinedRadioButtons)
     std::vector<std::size_t> selections;
     choice.onChange = [&selections](const std::size_t index) { selections.push_back(index); };
     choice.setSize(180, 24);
-    choice.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(choice);
     ASSERT_EQ(choice.optionCount(), 3U);
     for (std::size_t index = 0; index < 3; ++index) {
         SCOPED_TRACE(index);
@@ -719,7 +720,7 @@ TEST(SettingsPanel, FocusedControlsScrollIntoView)
 {
     ImageControlProcessor processor;
     SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState(), 240);
-    panel.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(panel);
     panel.setVisible(true);
     panel.toFront(true);
     auto* viewport = childOfType<juce::Viewport>(panel);

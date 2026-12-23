@@ -151,7 +151,7 @@ juce_add_plugin(
 )
 
 # The AUv3 is an app extension inside a Standalone container app, built from the same sources.
-# JUCE builds AUv3 only with the Xcode generator, so build.sh --auv3 uses a separate Xcode workspace.
+# JUCE builds AUv3 only with the Xcode generator, so cargo xtask build --auv3 uses a separate Xcode workspace.
 # The AUv3 has its own plugin code, so it can be installed and compared beside the AUv2 component,
 # which has the same manufacturer code. Logic and auval cannot tell apart two components with the same codes.
 # JUCE always sandboxes the macOS AUv3 extension.
@@ -800,6 +800,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/PresetResultTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/PresetWorkflowTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/ContextMenuTestSupport.h"
+        "${PLUGIN_SHARED_DIR}/tests/DesktopTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/PresetWorkflowTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/ControlLayoutTests.cpp"

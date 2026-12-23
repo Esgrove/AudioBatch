@@ -7,6 +7,7 @@
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "shared/state/ParameterHistory.h"
+#include "shared/tests/DesktopTestSupport.h"
 #include "shared/tests/ThemeTestSupport.h"
 #include "shared/ui/ControlSlider.h"
 #include "shared/ui/PeakMeter.h"
@@ -99,7 +100,7 @@ TEST(Editor, ControlsHaveAccessibleNamesAndRoles)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     const std::vector<ExpectedControl> expected {
         {.id = "settings", .title = "Settings", .role = juce::AccessibilityRole::button, .checkable = false},
@@ -484,7 +485,7 @@ TEST(Editor, SliderGesturesAndNumericEntryAreUndoable)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    editor.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(editor);
     editor.setVisible(true);
     auto* mid = control<plugin_shared::ControlSlider>(editor, MID_ID);
     ASSERT_NE(mid, nullptr);

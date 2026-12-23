@@ -1,5 +1,6 @@
 /// Tests the nested shortcuts reference through native labels, stable identities, and responsive layout contracts.
 
+#include "shared/tests/DesktopTestSupport.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "ui/KeyboardShortcutsPanel.h"
 
@@ -53,7 +54,7 @@ juce::Viewport* shortcutViewport(const KeyboardShortcutsPanel& panel)
 TEST(KeyboardShortcutsPanel, GroupsHaveMeaningfulNativeLabelsAndStableIdentities)
 {
     KeyboardShortcutsPanel panel;
-    panel.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(panel);
     EXPECT_EQ(panel.getComponentID(), "keyboardShortcuts");
     EXPECT_EQ(panel.getTitle(), "Keyboard shortcuts");
     const std::array groups {
@@ -91,7 +92,7 @@ TEST(KeyboardShortcutsPanel, GroupsHaveMeaningfulNativeLabelsAndStableIdentities
 TEST(KeyboardShortcutsPanel, RowsNameActualEditorActionsInTwoColumns)
 {
     KeyboardShortcutsPanel panel;
-    panel.addToDesktop(0);
+    plugin_shared::test::showOnDesktop(panel);
     const std::array identifiers {
         "undo",        "redo",   "audioBypass", "delta", "solo",  "focus", "settings", "help", "close",    "divider",
         "contextMenu", "adjust", "enter",       "fine",  "reset", "move",  "mid",      "side", "fineGain",
