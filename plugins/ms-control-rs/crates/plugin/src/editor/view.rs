@@ -66,8 +66,8 @@ impl EditorState {
             .push(self.bands_card(&layout.bands, effects))
             .push(self.meters_card(&layout.meters, effects))
             .push(self.scope_handle(layout.scope_handle));
-        if let Some(card) = layout.scope {
-            content = content.push(self.scope_card(card));
+        if let (Some(card), Some(feed)) = (layout.scope, &self.scope.feed) {
+            content = content.push(self.scope_card(card, feed));
         }
         self.with_callouts(content.into(), &layout.header)
     }

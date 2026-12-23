@@ -1,7 +1,11 @@
 //! Tests of the scope's commands, its settings, and its place in the window, without a window or a GPU.
 
+use ms_control_dsp::StripLayout;
 use ms_control_dsp::scope::{ScopeColors, ScopeDisplay};
+use plugin_shared_ui::interface::InterfaceChange;
 use plugin_shared_ui::menu::{MenuEvent, MenuItem};
+use plugin_shared_ui::particles::ParticleSource;
+use plugin_shared_ui::theme_preference::EditorTheme;
 
 use super::super::Message;
 use super::super::tests::Fixture;
@@ -157,4 +161,68 @@ fn the_card_fits_its_title_row() {
         assert!(layout.plot.width >= 300.0 && layout.plot.height >= 300.0);
         assert!(layout.plot.is_within(&card) && layout.rendering.is_within(&card));
     }
+}
+
+/// The audio thread copies its output only while an open scope moves, and the analysis exists only while it is open.
+#[test]
+fn a_scope_works_only_while_its_picture_moves() {
+    let mut editor = Fixture::new(Parameters::new());
+    let is_capturing = |editor: &Fixture| editor.state.shared.scope_stream().is_capturing();
+    let is_running = |editor: &Fixture| editor.state.scope.feed.as_ref().map(|feed| feed.borrow().is_running());
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (false, None));
+    editor.change(ScopeChange::Shown(true));
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (true, Some(true)));
+    editor.change(ScopeChange::Paused(true));
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (false, Some(false)));
+    editor.change(ScopeChange::Paused(false));
+    editor.processor.set_layout(StripLayout::Mono);
+    editor.send(Message::Refresh);
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (false, Some(false)));
+    editor.processor.set_layout(StripLayout::MonoToStereo);
+    editor.send(Message::Refresh);
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (true, Some(true)));
+    editor.change(ScopeChange::Shown(false));
+    assert_eq!((is_capturing(&editor), is_running(&editor)), (false, None));
+}
+
+/// The project decides whether the scope of a new editor is open, and a host that declines its width closes it.
+#[test]
+fn the_analysis_follows_the_project_and_the_host() {
+    let parameters = Parameters::new();
+    let mut preferences = parameters.editor.snapshot();
+    preferences.scope.shown = true;
+    assert!(parameters.editor.publish(preferences));
+    let mut editor = Fixture::new(parameters);
+    assert!(editor.state.shared.scope_stream().is_capturing());
+    editor.restore(|preferences| preferences.scope.shown = false);
+    assert!(editor.state.scope.feed.is_none());
+    assert!(!editor.state.shared.scope_stream().is_capturing());
+    editor.host.declines.set(true);
+    editor.change(ScopeChange::Shown(true));
+    assert!(editor.state.scope.feed.is_none() && !editor.scope_preferences().shown);
+}
+
+/// The analysis takes over the settings, the range of the meters, and the theme without a new picture.
+#[test]
+fn the_analysis_follows_the_settings() {
+    let mut editor = Fixture::new(Parameters::new());
+    editor.change(ScopeChange::Shown(true));
+    let feed = Rc::clone(editor.state.scope.feed.as_ref().expect("open scope"));
+    let settings = || feed.borrow().analysis().settings().clone();
+    let dark = settings();
+    assert_eq!(dark.panes.len(), 1);
+    editor.change(ScopeChange::Layout(ScopeLayout::Grid));
+    editor.change(ScopeChange::Colors(ScopeColors::Frequency));
+    editor.send(Message::Interface(InterfaceChange::MeterTop(0)));
+    editor.send(Message::Interface(InterfaceChange::Theme(EditorTheme::Light)));
+    let light = settings();
+    assert_eq!(light.panes.len(), SCOPE_QUADRANT_COUNT);
+    assert_eq!(light.colors, ScopeColors::Frequency);
+    assert_eq!(light.level_range.maximum_decibels.to_bits(), 0.0_f32.to_bits());
+    assert_ne!(light.alert_color, dark.alert_color);
+    editor.change(ScopeChange::Rendering(ScopeRendering::Solid));
+    editor.change(ScopeChange::Persistence(2.0));
+    let picture = feed.borrow().picture().configuration();
+    assert!(picture.appearance.solid_rendering);
+    assert_eq!(picture.appearance.persistence_seconds.to_bits(), 2.0_f32.to_bits());
 }

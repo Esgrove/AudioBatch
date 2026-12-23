@@ -1,25 +1,46 @@
-//! The plot of the scope as a widget: the lines of its grid, and the pointer that selects and expands a quadrant.
+//! Everything over the picture of the scope as one widget:
+//! the guides and labels of the displays, the grid, and the pointer that selects and expands a quadrant.
+//! It also runs the analysis once for every frame, whether or not a display draws particles.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use iced::advanced::graphics::geometry;
 use iced::advanced::widget::tree;
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse::Click, mouse::click, renderer};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse::Click, mouse::click, renderer, text};
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
-use plugin_shared_ui::drawing::fill;
-use plugin_shared_ui::theme::{CONTROL_RADIUS, PLOT};
+use ms_control_dsp::scope::ScopePane;
+use plugin_shared_framework::MeterRange;
+use plugin_shared_ui::drawing::{LineStyle, draw_line, fill};
+use plugin_shared_ui::theme::{ANNOTATION_SIZE, CONTROL_RADIUS, MONO, PLOT};
 
 use super::super::Message;
 use super::ScopeMessage;
 use super::card_layout::{quadrant_area, quadrant_at};
+use super::feed::ScopeFeed;
+use super::geometry::{PaneGeometry, frame_rate_area};
+use super::guides::{draw_guides, draw_labels};
 
-/// Opacity of the lines between the quadrants of the grid.
-const SEPARATOR_ALPHA: f32 = 0.4;
+/// Opacity of the lines between the quadrants of the grid, which blend in linear light like the guides.
+const SEPARATOR_ALPHA: f32 = 0.16;
 /// Opacity of the outline of the selected quadrant.
-const SELECTION_ALPHA: f32 = 0.35;
+const SELECTION_ALPHA: f32 = 0.12;
 /// Distance of the outline from the edges of the selected quadrant.
 const SELECTION_INSET: f32 = 2.0;
 
 /// Draws everything over the picture of the scope, and turns presses into messages.
 pub struct ScopePlot {
+    /// Analysis of the open scope.
+    pub feed: Rc<RefCell<ScopeFeed>>,
+    /// Shown displays with their places.
+    pub panes: Vec<ScopePane>,
+    /// Levels at the ends of the level displays.
+    pub range: MeterRange,
+    /// Seconds that the history shows.
+    pub history_seconds: f64,
+    /// Whether the plot shows the frame rate.
+    pub shows_frame_rate: bool,
     /// Selected quadrant of the grid, or nothing for a single display.
     pub selected: Option<usize>,
 }
@@ -62,7 +83,10 @@ impl ScopePlot {
     }
 }
 
-impl<Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer> for ScopePlot {
+impl<Renderer> Widget<Message, Theme, Renderer> for ScopePlot
+where
+    Renderer: geometry::Renderer + text::Renderer<Font = iced::Font>,
+{
     /// Identifies the input state of a plot.
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<PlotState>()
@@ -83,6 +107,7 @@ impl<Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer> for Sc
         layout::atomic(limits, Length::Fill, Length::Fill)
     }
 
+    /// Analyzes the audio of a frame, and requests the next frame only while the picture moves.
     /// Selects the quadrant below a press, and shows the display below a double click alone, or the grid again.
     /// The press stays free, so the card around the plot takes the focus.
     fn update(
@@ -96,8 +121,17 @@ impl<Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer> for Sc
         shell: &mut Shell<'_, Message>,
         _: &Rectangle,
     ) {
-        if !matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
-            return;
+        match event {
+            Event::Window(iced::window::Event::RedrawRequested(now)) => {
+                let mut feed = self.feed.borrow_mut();
+                feed.advance(*now);
+                if feed.is_running() {
+                    shell.request_redraw();
+                }
+                return;
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {}
+            _ => return,
         }
         let state = tree.state.downcast_mut::<PlotState>();
         let Some(position) = cursor.position_over(layout.bounds()) else {
@@ -124,15 +158,37 @@ impl<Renderer: iced::advanced::Renderer> Widget<Message, Theme, Renderer> for Sc
         _: &renderer::Style,
         layout: Layout<'_>,
         _: mouse::Cursor,
-        _: &Rectangle,
+        viewport: &Rectangle,
     ) {
+        let plot = layout.bounds();
+        let Some(clip) = plot.intersection(viewport) else {
+            return;
+        };
+        for pane in &self.panes {
+            let pane = PaneGeometry::new(pane, plot);
+            draw_guides(renderer, &pane, plot, self.range);
+            draw_labels(renderer, &pane, self.range, self.history_seconds, &clip);
+        }
         if let Some(selected) = self.selected {
-            Self::draw_grid(renderer, layout.bounds(), selected);
+            Self::draw_grid(renderer, plot, selected);
+        }
+        let rate = self.feed.borrow().frames_per_second();
+        if let Some(rate) = rate.filter(|_| self.shows_frame_rate) {
+            let style = LineStyle {
+                font: MONO,
+                size: ANNOTATION_SIZE,
+                color: PLOT.text,
+                alignment: text::Alignment::Right,
+            };
+            draw_line(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), style, &clip);
         }
     }
 }
 
-impl<'a, Renderer: iced::advanced::Renderer + 'a> From<ScopePlot> for Element<'a, Message, Theme, Renderer> {
+impl<'a, Renderer> From<ScopePlot> for Element<'a, Message, Theme, Renderer>
+where
+    Renderer: geometry::Renderer + text::Renderer<Font = iced::Font> + 'a,
+{
     /// Converts for any renderer, including the event-only one of the tests.
     fn from(plot: ScopePlot) -> Self {
         Self::new(plot)
@@ -142,9 +198,29 @@ impl<'a, Renderer: iced::advanced::Renderer + 'a> From<ScopePlot> for Element<'a
 #[cfg(test)]
 mod tests {
     use iced::Point;
+    use ms_control_dsp::StripProcessor;
+    use ms_control_dsp::scope::ScopeSettings;
+    use plugin_shared_ui::particles::ParticleAppearance;
     use plugin_shared_ui::test_support::Driver;
 
     use super::*;
+
+    /// Returns a plot of a stopped scope with a selected quadrant.
+    fn plot(selected: Option<usize>) -> ScopePlot {
+        let appearance = ParticleAppearance {
+            persistence_seconds: 0.3,
+            solid_rendering: false,
+        };
+        let feed = ScopeFeed::new(StripProcessor::new().shared(), ScopeSettings::default(), appearance);
+        ScopePlot {
+            feed: Rc::new(RefCell::new(feed)),
+            panes: Vec::new(),
+            range: MeterRange::default(),
+            history_seconds: 10.0,
+            shows_frame_rate: false,
+            selected,
+        }
+    }
 
     /// Returns the quadrant of every selection and expansion among messages.
     fn quadrants(messages: &[Message]) -> Vec<(&'static str, usize)> {
@@ -162,17 +238,17 @@ mod tests {
     #[test]
     fn presses_select_and_double_clicks_expand() {
         // The test window is 400 by 160.
-        let mut driver = Driver::new(ScopePlot { selected: Some(0) }.into());
+        let mut driver = Driver::new(plot(Some(0)).into());
         assert!(driver.click(Point::new(100.0, 40.0)).is_empty());
         assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("select", 3)]);
-        driver.rebuild(ScopePlot { selected: Some(3) }.into());
+        driver.rebuild(plot(Some(3)).into());
         assert_eq!(quadrants(&driver.click(Point::new(300.0, 120.0))), [("expand", 3)]);
     }
 
     /// A single display has no quadrant to select, and a double click returns to the grid.
     #[test]
     fn a_single_display_only_expands() {
-        let mut driver = Driver::new(ScopePlot { selected: None }.into());
+        let mut driver = Driver::new(plot(None).into());
         assert!(driver.click(Point::new(300.0, 40.0)).is_empty());
         assert_eq!(quadrants(&driver.click(Point::new(300.0, 40.0))), [("expand", 1)]);
     }

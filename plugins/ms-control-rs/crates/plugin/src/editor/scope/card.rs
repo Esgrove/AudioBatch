@@ -1,16 +1,23 @@
 //! The card of the scope with its title row, and the handle that opens and closes it.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use iced::widget::{Space, Stack, container, tooltip};
 use iced::{Element, Length, Rectangle, Size};
 use iced_baseview as iced;
 use plugin_shared_ui::controls::{Chrome, Dimmed, Direction, Symbol, at, control, hint};
+use plugin_shared_ui::particles::particle_view;
 use plugin_shared_ui::theme::{self, ColorRole};
 
 use super::super::cards::panel;
+use super::super::layout::rectangle;
 use super::super::view::{filling_stack, icon_button};
 use super::super::{EditorState, Message};
 use super::ScopeMessage;
 use super::card_layout::ScopeCardLayout;
+use super::feed::ScopeFeed;
+use super::geometry::panes;
 use super::options::{ScopeChange, ScopeChoices, colors_name, display_name, rendering_name, shown_display, stepped};
 use super::plot::ScopePlot;
 use super::step_area::{StepArea, StepMessages};
@@ -36,13 +43,15 @@ impl EditorState {
     }
 
     /// Builds the card of the open scope. A mono output has no stereo image, so its card is dimmed.
-    pub fn scope_card(&self, card: Rectangle) -> Element<'_, Message> {
-        let layout = ScopeCardLayout::new(card);
+    pub fn scope_card(&self, card: Rectangle, feed: &Rc<RefCell<ScopeFeed>>) -> Element<'_, Message> {
+        // The places are relative to the card, so its focus and its veil end at its edges.
+        let layout = ScopeCardLayout::new(rectangle(0.0, 0.0, card.width, card.height));
         let preferences = self.preferences().scope;
         let quadrant = self.scope.selected_quadrant;
         let choices = ScopeChoices::new(&preferences, quadrant);
         let previous = stepped(&choices.display, true);
         let next = stepped(&choices.display, false);
+        let has_image = self.effects().has_stereo_output();
         let is_grid = preferences.layout == ScopeLayout::Grid;
         let value = |label, message, explanation: &'static str, bounds: Rectangle| {
             let button = control(label, bounds.width, message, false, ColorRole::Accent);
@@ -93,21 +102,43 @@ impl EditorState {
                 choices.rendering.hint,
                 layout.rendering,
             ))
-            .push(at(Self::scope_plot(is_grid.then_some(quadrant)), layout.plot));
-        let has_image = self.effects().has_stereo_output();
+            .push(at(
+                scope_plot(
+                    ScopePlot {
+                        feed: Rc::clone(feed),
+                        panes: panes(&preferences, layout.plot.size()),
+                        range: self.preferences().meter_range,
+                        history_seconds: preferences.history_seconds,
+                        shows_frame_rate: preferences.show_fps,
+                        selected: is_grid.then_some(quadrant),
+                    },
+                    has_image,
+                ),
+                layout.plot,
+            ));
         let steps = StepMessages {
             left: previous,
             right: next,
         };
-        StepArea::new(Dimmed::new(content, !has_image), steps).into()
+        at(StepArea::new(Dimmed::new(content, !has_image), steps), card)
     }
+}
 
-    /// Builds the plot: its background and what is drawn over it.
-    fn scope_plot(selected: Option<usize>) -> Element<'static, Message> {
-        let background = container(Space::new())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(theme::plot);
-        Stack::new().push(background).push(ScopePlot { selected }).into()
-    }
+/// Builds the plot: the picture, or a plain background where no particles are drawn, and everything over it.
+fn scope_plot(plot: ScopePlot, has_image: bool) -> Element<'static, Message> {
+    let picture = {
+        let feed = plot.feed.borrow();
+        (has_image && feed.draws_particles()).then(|| feed.picture().clone())
+    };
+    let background: Element<'static, Message> = picture.map_or_else(
+        || {
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(theme::plot)
+                .into()
+        },
+        |picture| particle_view(picture).into(),
+    );
+    Stack::new().push(background).push(plot).into()
 }

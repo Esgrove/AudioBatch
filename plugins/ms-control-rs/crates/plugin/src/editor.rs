@@ -255,7 +255,7 @@ impl EditorState {
             window_size,
             notifier,
         } = resources;
-        Self {
+        let mut state = Self {
             sound: SoundEditor::new(Arc::clone(&parameters), Rc::clone(&binding), FreeRules),
             window: WindowFollower::new(WindowLayout::of(&parameters), &geometry),
             meters: OutputMeterFeed::new(parameters.editor.snapshot().meter_range, Arc::clone(&shared)),
@@ -268,10 +268,12 @@ impl EditorState {
             notifier,
             scope: Scope::default(),
             menu: None,
-        }
+        };
+        state.follow_scope();
+        state
     }
 
-    /// Applies one event, and then gives the window the size that the result asks for.
+    /// Applies one event, and then gives the window the size and the scope the work that the result asks for.
     fn update(&mut self, message: Message) -> Task<Message> {
         if self.synchronize_restore() && message.continues_edit() {
             return Task::none();
@@ -279,6 +281,7 @@ impl EditorState {
         let task = self.apply(message);
         self.synchronize_restore();
         self.follow_window();
+        self.follow_scope();
         task
     }
 
