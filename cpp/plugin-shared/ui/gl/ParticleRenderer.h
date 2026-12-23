@@ -141,6 +141,16 @@ struct ParticleCompositeUniforms {
 struct ParticleRendererStyle {
     /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
     std::array<float, PARTICLE_SOLID_LAYER_COUNT> solidLayerLevels {0.06F, 0.18F, 0.38F, 0.62F};
+    /// Scale from the accumulated particle energy to the tone curve.
+    float exposure {1.2F};
+    /// Strength of the glow around dense content relative to the sharp particles.
+    float glowStrength {0.8F};
+    /// Brightness of the halo of the most emphasised particles relative to the core.
+    /// The halo scales with the particle's emphasis, so faint particles draw only their cores.
+    float haloWeight {0.2F};
+    /// Share of white mixed into the brightest colours, so dense clusters get white-hot cores.
+    /// Single dots stay coloured.
+    float highlightMix {0.6F};
     /// Corner radius of the plot in logical pixels.
     float plotCornerRadius {corner_radius::PLOT};
 };

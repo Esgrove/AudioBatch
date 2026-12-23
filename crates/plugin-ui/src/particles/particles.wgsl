@@ -5,6 +5,10 @@ override solid_layer_level_0: f32;
 override solid_layer_level_1: f32;
 override solid_layer_level_2: f32;
 override solid_layer_level_3: f32;
+override exposure: f32;
+override glow_strength: f32;
+override halo_weight: f32;
+override highlight_mix: f32;
 override corner_radius_pixels: f32;
 override background_red: f32;
 override background_green: f32;
@@ -23,17 +27,14 @@ struct Parameters {
 const CORE_SIGMA_PIXELS: f32 = 1.3;
 const MAX_SIGMA_PIXELS: f32 = 6.0;
 const HALO_SIGMA_PIXELS: f32 = 4.0;
-const HALO_WEIGHT: f32 = 0.2;
 // Spread of the haze of content below the display range, wide and coreless,
 // so faint content shows as a dim cloud rather than as dots.
 const HAZE_SIGMA_PIXELS: f32 = 3.5;
 const SPRITE_REACH_SIGMAS: f32 = 3.0;
-const EXPOSURE: f32 = 1.2;
-// Five additive blur levels share the total glow strength of 0.8.
-const GLOW_PER_LEVEL: f32 = 0.16;
+// Additive blur levels that share the glow strength.
+const GLOW_LEVEL_COUNT: f32 = 5.0;
 const HIGHLIGHT_START: f32 = 2.0;
 const HIGHLIGHT_END: f32 = 8.0;
-const HIGHLIGHT_MIX: f32 = 0.6;
 const SOLID_FIELD_GAIN: f32 = 1.5;
 const SOLID_LAYER_ALPHAS = array<f32, 4>(0.16, 0.26, 0.38, 0.52);
 const SOLID_OUTLINE_STRENGTHS = array<f32, 4>(0.25, 0.4, 0.6, 0.85);
@@ -113,7 +114,7 @@ fn particle_fragment(input: ParticleVertex) -> @location(0) vec4<f32> {
     let core = input.offset / input.core;
     let halo = input.offset / input.halo;
     let haze = input.offset / input.haze_spread;
-    let sprite = exp(-0.5 * dot(core, core)) + HALO_WEIGHT * input.emphasis * exp(-0.5 * dot(halo, halo));
+    let sprite = exp(-0.5 * dot(core, core)) + halo_weight * input.emphasis * exp(-0.5 * dot(halo, halo));
     // The haze share of the weight draws as a wide, coreless Gaussian instead of the core and halo.
     let weight = mix(sprite, exp(-0.5 * dot(haze, haze)), input.haze);
     return vec4<f32>(input.color * weight, 0.0);
@@ -174,7 +175,7 @@ fn tone_map(energy: vec3<f32>) -> vec3<f32> {
     let peak = max(max(energy.r, energy.g), energy.b);
     let toned = 1.0 - exp(-peak);
     let mapped = energy * (toned / max(peak, 0.000001));
-    return select(mix(mapped, vec3<f32>(toned), smoothstep(HIGHLIGHT_START, HIGHLIGHT_END, peak) * HIGHLIGHT_MIX),
+    return select(mix(mapped, vec3<f32>(toned), smoothstep(HIGHLIGHT_START, HIGHLIGHT_END, peak) * highlight_mix),
         vec3<f32>(0.0), peak <= 0.000001);
 }
 
@@ -205,7 +206,7 @@ fn bicubic_field(uv: vec2<f32>) -> vec3<f32> {
 
 // The copied quarter-size field excludes the broad energy added by the glow upsample passes.
 fn solid_layers(uv: vec2<f32>) -> vec3<f32> {
-    let energy = EXPOSURE * SOLID_FIELD_GAIN * max(bicubic_field(uv), vec3<f32>(0.0));
+    let energy = exposure * SOLID_FIELD_GAIN * max(bicubic_field(uv), vec3<f32>(0.0));
     let peak = max(max(energy.r, energy.g), energy.b);
     let hue = energy / max(peak, 0.000001);
     let density = 1.0 - exp(-peak);
@@ -229,13 +230,13 @@ fn solid_layers(uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn composite_fragment(input: ScreenVertex) -> @location(0) vec4<f32> {
     let sharp_energy = textureSample(source, linear_sampler, input.uv).rgb;
-    let glow_energy = GLOW_PER_LEVEL * textureSample(bloom, linear_sampler, input.uv).rgb;
+    let glow_energy = glow_strength / GLOW_LEVEL_COUNT * textureSample(bloom, linear_sampler, input.uv).rgb;
     // Exposure also controls highlight whitening, not only the exponential tone curve.
-    var mapped = tone_map(EXPOSURE * (sharp_energy + glow_energy));
+    var mapped = tone_map(exposure * (sharp_energy + glow_energy));
     if parameters.solid_rendering > 0.5 {
-        let sharp = tone_map(EXPOSURE * sharp_energy);
+        let sharp = tone_map(exposure * sharp_energy);
         let sharp_peak = max(max(sharp.r, sharp.g), sharp.b);
-        let glow = tone_map(EXPOSURE * SOLID_GLOW_SHARE * glow_energy);
+        let glow = tone_map(exposure * SOLID_GLOW_SHARE * glow_energy);
         let layers = solid_layers(input.uv);
         mapped = min(layers + glow + sharp * smoothstep(SOLID_HIGHLIGHT_START, SOLID_HIGHLIGHT_END, sharp_peak), vec3<f32>(1.0));
     }

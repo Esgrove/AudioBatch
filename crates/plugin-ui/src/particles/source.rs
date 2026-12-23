@@ -18,6 +18,14 @@ static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 pub struct ParticleStyle {
     /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
     pub solid_layer_levels: [f32; SOLID_LAYER_COUNT],
+    /// Scale from the accumulated energy of the particles to the tone curve.
+    pub exposure: f32,
+    /// Strength of the glow around dense content relative to the sharp particles.
+    pub glow_strength: f32,
+    /// Brightness of the halo of the most emphasized particles relative to their cores.
+    pub halo_weight: f32,
+    /// Share of white that is mixed into the brightest colors.
+    pub highlight_mix: f32,
     /// Corner radius of the plot in logical units.
     pub corner_radius: f32,
     /// Opaque plot background behind the particles, whose alpha is ignored.
@@ -101,6 +109,10 @@ impl ParticleStyle {
     /// Look that suits a sparse picture in a plot with the default corners.
     pub const DEFAULT: Self = Self {
         solid_layer_levels: [0.06, 0.18, 0.38, 0.62],
+        exposure: 1.2,
+        glow_strength: 0.8,
+        halo_weight: 0.2,
+        highlight_mix: 0.6,
         corner_radius: 6.0,
         background: Color {
             r: 5.0 / 255.0,
@@ -111,13 +123,17 @@ impl ParticleStyle {
     };
 
     /// Returns the values of the shader's overridable constants. Every `f32` converts exactly.
-    pub(super) fn shader_constants(&self) -> [(&'static str, f64); 8] {
+    pub(super) fn shader_constants(&self) -> [(&'static str, f64); 12] {
         let [first, second, third, fourth] = self.solid_layer_levels;
         [
             ("solid_layer_level_0", first),
             ("solid_layer_level_1", second),
             ("solid_layer_level_2", third),
             ("solid_layer_level_3", fourth),
+            ("exposure", self.exposure),
+            ("glow_strength", self.glow_strength),
+            ("halo_weight", self.halo_weight),
+            ("highlight_mix", self.highlight_mix),
             ("corner_radius_pixels", self.corner_radius),
             ("background_red", self.background.r),
             ("background_green", self.background.g),

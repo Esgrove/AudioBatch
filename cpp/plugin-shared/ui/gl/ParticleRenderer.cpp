@@ -44,25 +44,15 @@ constexpr float MAX_SIGMA_PIXELS {6.0F};
 /// Spread of the faint halo around the loudest particles, in logical pixels,
 /// so neighbouring dots join softly without losing their sharp cores.
 constexpr float HALO_SIGMA_PIXELS {4.0F};
-/// Brightness of the halo of the most emphasised particles relative to the core.
-/// The halo scales with the particle's emphasis, so faint particles draw only their cores.
-constexpr float HALO_WEIGHT {0.2F};
 /// Spread of the haze of content below the display range, in logical pixels,
 /// wide and coreless so faint content shows as a dim cloud rather than as dots.
 constexpr float HAZE_SIGMA_PIXELS {3.5F};
 /// How many spreads a sprite reaches before it is cut off.
 constexpr float SPRITE_REACH_SIGMAS {3.0F};
-/// Scale from the accumulated particle energy to the tone curve.
-constexpr float EXPOSURE {1.2F};
-/// Strength of the glow relative to the sharp particles, for a soft bloom around dense content.
-constexpr float GLOW_STRENGTH {0.8F};
 /// Exposed energy where the brightest colours start to lighten towards white.
 constexpr float HIGHLIGHT_START {2.0F};
 /// Exposed energy where the lightening towards white is complete.
 constexpr float HIGHLIGHT_END {8.0F};
-/// Share of white mixed into the brightest colours, so dense clusters get white-hot cores.
-/// Single dots stay coloured.
-constexpr float HIGHLIGHT_MIX {0.6F};
 /// Spread of the tent filter of the glow upsampling, in source texels.
 constexpr float UPSAMPLE_RADIUS {1.0F};
 /// Longest pending fade, in seconds. A longer fade leaves nothing visible anyway.
@@ -436,7 +426,7 @@ bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::
     const juce::Rectangle<int> plotViewport(
         plot.getX(), viewport[3] - plot.getBottom(), plot.getWidth(), plot.getHeight()
     );
-    drawComposite(plotViewport, drawingParticles ? EXPOSURE : 0.0F, solid, sizeScale);
+    drawComposite(plotViewport, drawingParticles ? rendererStyle.exposure : 0.0F, solid, sizeScale);
     measureGpuTimeEnd();
     renderedFrames.fetch_add(1, std::memory_order_relaxed);
     return true;
@@ -486,7 +476,7 @@ bool ParticleRenderer::createPrograms()
 
     particleProgram->use();
     particleUniforms->reach.set(SPRITE_REACH_SIGMAS);
-    particleUniforms->haloWeight.set(HALO_WEIGHT);
+    particleUniforms->haloWeight.set(rendererStyle.haloWeight);
     downsampleProgram->use();
     downsampleUniforms->source.set(0);
     upsampleProgram->use();
@@ -498,7 +488,7 @@ bool ParticleRenderer::createPrograms()
     compositeUniforms->bloom.set(1);
     compositeUniforms->field.set(2);
     compositeUniforms->fieldGain.set(SOLID_FIELD_GAIN);
-    compositeUniforms->highlight.set(HIGHLIGHT_START, HIGHLIGHT_END, HIGHLIGHT_MIX);
+    compositeUniforms->highlight.set(HIGHLIGHT_START, HIGHLIGHT_END, rendererStyle.highlightMix);
     const auto& layerLevels = rendererStyle.solidLayerLevels;
     compositeUniforms->layerLevels.set(layerLevels[0], layerLevels[1], layerLevels[2], layerLevels[3]);
     compositeUniforms->layerAlphas.set(
@@ -639,7 +629,7 @@ void ParticleRenderer::drawComposite(
     compositeUniforms->cornerRadius.set(rendererStyle.plotCornerRadius * scale);
     compositeUniforms->exposure.set(exposure);
     // The glow chain adds up one blurred copy per level, so its strength is shared between them.
-    constexpr float glowPerLevel {GLOW_STRENGTH / static_cast<float>(PARTICLE_BLOOM_LEVEL_COUNT)};
+    const float glowPerLevel = rendererStyle.glowStrength / static_cast<float>(PARTICLE_BLOOM_LEVEL_COUNT);
     compositeUniforms->glowStrength.set(solid ? glowPerLevel * SOLID_GLOW_SHARE : glowPerLevel);
     compositeUniforms->solid.set(solid ? 1.0F : 0.0F);
     compositeUniforms->fieldSize.set(static_cast<float>(field.width), static_cast<float>(field.height));
