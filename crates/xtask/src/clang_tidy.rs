@@ -31,6 +31,9 @@ const PLUGIN_HEADERS: [&str; 2] = [
 /// Graphics APIs of the particle renderer, as the names of the sources that use only one of them contain them.
 const GRAPHICS_APIS: [&str; 3] = ["Direct3D", "Metal", "OpenGL"];
 
+/// Tests of the particle picture and its window, which only the Metal backend compiles.
+const METAL_TESTS: [&str; 2] = ["ParticlePictureTests.cpp", "ParticlePresenterTests.cpp"];
+
 /// One source with its compile database.
 #[derive(Debug)]
 struct Source {
@@ -244,7 +247,7 @@ fn project_of(file: &str) -> Option<CppProject> {
 /// Returns whether only one backend of the particle renderer compiles a source.
 fn uses_one_graphics_api(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
-    GRAPHICS_APIS.iter().any(|api| name.contains(api))
+    METAL_TESTS.contains(&name) || GRAPHICS_APIS.iter().any(|api| name.contains(api))
 }
 
 /// Returns the configuration of a source, explicitly because a link to it can be a text file on Windows.
@@ -404,6 +407,8 @@ mod test_kinds {
             "cpp/plugin-shared/ui/gl/OpenGLParticleRenderer.cpp",
             "cpp/plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.cpp",
             "cpp/image-control/tests/Direct3DParticleTests.cpp",
+            "cpp/image-control/tests/ParticlePictureTests.cpp",
+            "cpp/image-control/tests/ParticlePresenterTests.cpp",
         ] {
             assert_eq!(Kind::of(file), Kind::Graphics, "{file}");
         }
