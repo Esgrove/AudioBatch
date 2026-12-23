@@ -990,6 +990,54 @@ mod test_audio_file_decoder {
         assert!(error.to_string().contains("Unsupported"), "{error}");
     }
 
+    /// Writes a WAV file with the given 16-bit format fields and one byte pair of audio, and requires its rejection.
+    fn assert_wav_format_is_unsupported(format: u16, channels: u16, extension: &[u8]) {
+        let mut body = Vec::from(b"WAVEfmt ");
+        body.extend_from_slice(&(16 + u32::try_from(extension.len()).expect("small extension")).to_le_bytes());
+        body.extend_from_slice(&format.to_le_bytes());
+        body.extend_from_slice(&channels.to_le_bytes());
+        body.extend_from_slice(&8000_u32.to_le_bytes());
+        body.extend_from_slice(&16_000_u32.to_le_bytes());
+        body.extend_from_slice(&2_u16.to_le_bytes());
+        body.extend_from_slice(&16_u16.to_le_bytes());
+        body.extend_from_slice(extension);
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&2_u32.to_le_bytes());
+        body.extend_from_slice(&[0; 2]);
+        let mut file = Vec::from(b"RIFF");
+        file.extend_from_slice(&u32::try_from(body.len()).expect("small RIFF body").to_le_bytes());
+        file.extend_from_slice(&body);
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("malformed.wav");
+        std::fs::write(&path, file).expect("writes the WAV file");
+
+        let error = AudioFileDecoder::open(&path)
+            .err()
+            .expect("the malformed format is rejected");
+        assert_eq!(error.analysis_kind(), AnalysisError::Unsupported);
+    }
+
+    /// The channel mask has 32 bits, so no mask can name a position for each of 33 channels.
+    /// Repairing the mask for them must fail as unsupported audio instead of overflowing a shift.
+    #[test]
+    fn a_wav_with_more_channels_than_its_mask_can_hold_is_unsupported() {
+        let mut extension = Vec::from(22_u16.to_le_bytes());
+        extension.extend_from_slice(&16_u16.to_le_bytes());
+        extension.extend_from_slice(&0_u32.to_le_bytes());
+        // The GUID of the PCM subformat.
+        extension.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]);
+        assert_wav_format_is_unsupported(0xfffe, 33, &extension);
+    }
+
+    /// The channel count times the sample width of these files does not fit the 16 bits of the block alignment.
+    /// Comparing the two must reject the channel count instead of overflowing the product.
+    #[test]
+    fn a_wav_whose_frame_width_exceeds_16_bits_is_unsupported() {
+        for channels in [u16::MAX / 2 + 1, u16::MAX] {
+            assert_wav_format_is_unsupported(1, channels, &[]);
+        }
+    }
+
     #[test]
     fn decodes_full_length() {
         let mut decoder =

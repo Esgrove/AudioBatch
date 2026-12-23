@@ -517,6 +517,17 @@ mod test_damaged_files {
         "sine_stereo_44100_320k.mp3",
     ];
 
+    /// A panic inside the pass, as a defect in a third-party decoder raises it, must become a failed record.
+    #[test]
+    fn a_panic_during_the_pass_becomes_a_failed_record() {
+        let path = test_fixtures::fixture("sine_stereo_44100_16.wav");
+        let record = analyze_file_catching_panics(&path, &|| false, &mut |_| panic!("decoder defect"));
+        assert_eq!(record.path, path);
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert_eq!(record.error, Some(AnalysisError::Panicked));
+        assert_eq!(record.error_message, "Analysis failed unexpectedly");
+    }
+
     #[test]
     fn a_truncated_file_is_measured_up_to_where_it_ends() {
         let directory = TempDir::new().expect("temp dir");

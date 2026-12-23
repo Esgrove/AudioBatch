@@ -1,99 +1,36 @@
-//! Checked arithmetic regressions and subprocess checks for exact-input production unwind allowances.
-
-use std::path::Path;
-use std::process::{Command, Output};
+//! Regression tests for malformed WAV files whose fields overflow the arithmetic of the container reader.
+//!
+//! The crate builds them with overflow checks, as cargo-fuzz builds the `decode_audio` target,
+//! so an unchecked product or shift panics here instead of wrapping silently.
+//! Every file must open or fail as an ordinary decoder error.
 
 use audiobatch_core::analysis::analyze_file_catching_panics;
 use audiobatch_core::decode::{AudioFileDecoder, DecodeError};
-use audiobatch_core::record::AnalysisError;
-use audiobatch_fuzz::{DecoderRegression, check_decoder_production_boundary, install_decoder_regression_hook};
+use audiobatch_core::record::{AnalysisError, AnalysisStatus};
 
-/// Runs an isolated test process so panic hooks never change another test's behavior.
-fn child(mode: &str) -> Output {
-    Command::new(std::env::current_exe().expect("test executable"))
-        .args(["--exact", "regression_child", "--nocapture"])
-        .env("AUDIOBATCH_FUZZ_REGRESSION", mode)
-        .output()
-        .expect("runs regression child")
+/// Committed `decode_audio` inputs whose frame width overflows 16 bits, including their extension selector.
+const OVERFLOWING_INPUTS: [&[u8]; 2] = [
+    include_bytes!("../corpus/decode_audio/wav-block-align-overflow"),
+    include_bytes!("../corpus/decode_audio/wav-block-align-overflow-short"),
+];
+
+/// Writes the file to a temporary folder and opens it with the production decoder.
+fn open(file: &[u8]) -> Result<AudioFileDecoder, DecodeError> {
+    let directory = tempfile::tempdir().expect("temporary folder");
+    let path = directory.path().join("input.wav");
+    std::fs::write(&path, file).expect("writes the input");
+    AudioFileDecoder::open(&path)
 }
 
-/// Requires the scenario to complete, including any assertions on the production failure record.
-fn succeeds(mode: &str) {
-    let output = child(mode);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+/// Requires the file to be rejected as unsupported audio.
+fn assert_unsupported(file: &[u8]) {
+    let error = open(file).err().expect("malformed input is rejected");
+    assert_eq!(error.analysis_kind(), AnalysisError::Unsupported);
 }
 
-/// Requires an unallowed panic to terminate the child, not silently become an ordinary decoder error.
-fn aborts(mode: &str, message: &str) {
-    let output = child(mode);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains(message));
-}
-
-#[test]
-fn production_boundary_catches_the_exact_wav_overflow() {
-    succeeds("wav-production");
-}
-
-#[test]
-fn raw_wav_overflow_still_aborts() {
-    aborts("wav-raw", "attempt to multiply with overflow");
-}
-
-#[test]
-fn a_mutated_regression_is_not_allowlisted() {
-    aborts("wav-mutated", "attempt to multiply with overflow");
-}
-
-#[test]
-fn the_wrong_dependency_location_aborts_inside_production() {
-    aborts("wav-wrong-location", "attempt to shift left with overflow");
-}
-
-#[test]
-fn the_fuzz_discovered_wav_variant_remains_a_visible_failure() {
-    aborts("wav-unallowlisted", "attempt to multiply with overflow");
-}
-
-#[test]
-fn prefixed_wav_overflow_still_aborts() {
-    aborts("wav-prefixed", "attempt to multiply with overflow");
-}
-
-#[test]
-fn oversized_extensible_channel_count_still_aborts() {
-    aborts("wav-extensible", "attempt to shift left with overflow");
-}
-
-#[test]
-fn wav_declared_chunk_end_can_differ_from_the_next_parsed_header() {
-    aborts("wav-chunk-cursor", "attempt to multiply with overflow");
-}
-
-#[test]
-fn wav_block_alignment_limit_is_checked_before_channel_rejection() {
-    succeeds("wav-alignment-limit");
-    aborts("wav-alignment-overflow", "attempt to multiply with overflow");
-}
-
-#[test]
-fn nearby_valid_streams_need_no_allowance() {
-    succeeds("wav-valid");
-}
-
-#[test]
-fn nearby_invalid_parameters_return_structured_errors() {
-    succeeds("wav-invalid-channels");
-}
-
-#[test]
-fn unrelated_panics_still_abort_even_inside_a_catch_unwind() {
-    aborts("unrelated", "unrelated harness failure");
-}
-
-#[test]
-fn normal_decoder_errors_need_no_panic_allowance() {
-    succeeds("error");
+/// Returns the file of a fuzz input, without the byte that selects its extension.
+fn input_file(input: &[u8]) -> &[u8] {
+    input.get(1..).expect("selector byte")
 }
 
 /// Builds a minimal WAVE container from format fields without depending on either decoder.
@@ -136,7 +73,7 @@ fn wave_with_divergent_cursor() -> Vec<u8> {
     file
 }
 
-/// Builds valid extensible PCM fields with a channel count that overflows channel-mask repair.
+/// Builds valid extensible PCM fields with more channels than the 32 bits of a channel mask can name.
 fn wave_with_oversized_channel_mask() -> Vec<u8> {
     let mut extension = Vec::from(22_u16.to_le_bytes());
     extension.extend_from_slice(&16_u16.to_le_bytes());
@@ -145,95 +82,62 @@ fn wave_with_oversized_channel_mask() -> Vec<u8> {
     wave(0xfffe, 33, 16, &extension)
 }
 
-/// Checks the nearest representable and overflowing products without admitting any panic allowance.
-fn arithmetic_boundary(path: &Path, mode: &str) {
-    let at_limit = mode.ends_with("-limit");
-    // A 16-bit sample occupies two bytes, so this tests the u16 frame-width product.
-    let input = wave(1, u16::MAX / 2 + u16::from(!at_limit), 16, &[]);
-    std::fs::write(path, input).expect("writes arithmetic boundary input");
-    let error = AudioFileDecoder::open(path).err().expect("unsupported boundary input");
-    assert!(at_limit, "above-limit input must retain its checked panic");
-    assert!(matches!(error, DecodeError::Probe(_) | DecodeError::Codec(_)));
+#[test]
+fn committed_overflowing_inputs_are_unsupported() {
+    for input in OVERFLOWING_INPUTS {
+        assert_unsupported(input_file(input));
+    }
 }
 
-/// Executes one scenario with a libFuzzer-like aborting panic hook in its own process.
 #[test]
-fn regression_child() {
-    let Ok(mode) = std::env::var("AUDIOBATCH_FUZZ_REGRESSION") else {
-        return;
-    };
-    std::panic::set_hook(Box::new(|information| {
-        eprintln!("{information}");
-        std::process::abort();
-    }));
-    install_decoder_regression_hook();
-    let seed: &[u8] = include_bytes!("../corpus/decode_audio/wav-block-align-overflow");
-    let regression = DecoderRegression::from_input(seed).expect("exact committed regression");
-    assert!(DecoderRegression::from_input(b"not a WAV").is_none());
-    let (_, file) = seed.split_first().expect("selector");
-    let directory = tempfile::tempdir().expect("temporary folder");
-    let path = directory.path().join("input.wav");
-    std::fs::write(&path, file).expect("writes regression input");
-    match mode.as_str() {
-        "wav-production" => check_decoder_production_boundary(&path, regression),
-        "wav-prefixed" => {
-            let mut prefixed = Vec::from(b"junk before the probed container");
-            prefixed.extend_from_slice(file);
-            std::fs::write(&path, prefixed).expect("writes prefixed input");
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-chunk-cursor" => {
-            std::fs::write(&path, wave_with_divergent_cursor()).expect("writes mismatched chunk body");
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-extensible" => {
-            std::fs::write(&path, wave_with_oversized_channel_mask()).expect("writes extensible WAV");
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-alignment-limit" | "wav-alignment-overflow" => arithmetic_boundary(&path, &mode),
-        "wav-valid" => {
-            std::fs::write(&path, wave(1, 1, 16, &[])).expect("writes valid boundary input");
-            let mut decoder = AudioFileDecoder::open(&path).expect("valid input opens");
-            assert_eq!(decoder.info().channels, 1);
-            assert_eq!(decoder.info().sample_rate, 8000);
-            assert!(decoder.next_chunk().expect("decodes silent sample").is_some());
-        }
-        "wav-invalid-channels" => {
-            std::fs::write(&path, wave(1, 0, 16, &[])).expect("writes malformed boundary input");
-            let error = AudioFileDecoder::open(&path).err().expect("structured decoding error");
-            assert!(matches!(error, DecodeError::Probe(_) | DecodeError::Codec(_)));
-            assert_eq!(error.analysis_kind(), AnalysisError::Unsupported);
-        }
-        "wav-raw" => {
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-unallowlisted" => {
-            let variant = include_bytes!("wav-overflow-unallowlisted");
-            assert!(DecoderRegression::from_input(variant).is_none());
-            std::fs::write(&path, variant.get(1..).expect("payload")).expect("writes captured fuzz finding");
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-mutated" => {
-            let mut mutated = seed.to_vec();
-            mutated.push(0);
-            assert!(DecoderRegression::from_input(&mutated).is_none());
-            std::fs::write(&path, mutated.get(1..).expect("payload")).expect("writes mutated regression");
-            let _ = AudioFileDecoder::open(&path);
-        }
-        "wav-wrong-location" => {
-            // The channel-mask overflow is in another dependency location, so the allowance must not apply.
-            std::fs::write(&path, wave_with_oversized_channel_mask()).expect("writes extensible WAV");
-            check_decoder_production_boundary(&path, regression);
-        }
-        "unrelated" => {
-            let _ = std::panic::catch_unwind(|| panic!("unrelated harness failure"));
-        }
-        "error" => {
-            std::fs::write(&path, b"not a WAV").expect("writes malformed input");
-            assert!(AudioFileDecoder::open(&path).is_err());
-            let record = analyze_file_catching_panics(&path, &|| true, &mut |_| {});
-            assert_eq!(record.error, Some(AnalysisError::Unsupported));
-        }
-        _ => unreachable!("unknown subprocess mode"),
+fn an_overflowing_container_after_junk_is_unsupported() {
+    for input in OVERFLOWING_INPUTS {
+        let mut prefixed = Vec::from(b"junk before the probed container");
+        prefixed.extend_from_slice(input_file(input));
+        assert_unsupported(&prefixed);
+    }
+}
+
+#[test]
+fn a_frame_width_beyond_16_bits_is_unsupported() {
+    // A 16-bit sample occupies two bytes, so the first count is the largest whose frame width fits 16 bits.
+    for channels in [u16::MAX / 2, u16::MAX / 2 + 1, u16::MAX] {
+        assert_unsupported(&wave(1, channels, 16, &[]));
+    }
+}
+
+#[test]
+fn an_oversized_extensible_channel_count_is_unsupported() {
+    assert_unsupported(&wave_with_oversized_channel_mask());
+}
+
+#[test]
+fn an_overflowing_format_inside_another_chunk_never_panics() {
+    // The reader may skip the inner chunk or reject it, and neither may overflow.
+    let _ = open(&wave_with_divergent_cursor());
+}
+
+#[test]
+fn a_zero_channel_count_is_unsupported() {
+    assert_unsupported(&wave(1, 0, 16, &[]));
+}
+
+#[test]
+fn a_valid_file_decodes() {
+    let mut decoder = open(&wave(1, 1, 16, &[])).expect("valid input opens");
+    assert_eq!(decoder.info().channels, 1);
+    assert_eq!(decoder.info().sample_rate, 8000);
+    assert!(decoder.next_chunk().expect("decodes silent sample").is_some());
+}
+
+#[test]
+fn the_analysis_records_an_overflowing_file_as_unsupported() {
+    for input in OVERFLOWING_INPUTS {
+        let directory = tempfile::tempdir().expect("temporary folder");
+        let path = directory.path().join("input.wav");
+        std::fs::write(&path, input_file(input)).expect("writes the input");
+        let record = analyze_file_catching_panics(&path, &|| false, &mut |_| {});
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert_eq!(record.error, Some(AnalysisError::Unsupported));
     }
 }

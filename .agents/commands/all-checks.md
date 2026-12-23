@@ -169,7 +169,7 @@ On macOS, also run:
 - `./fuzz.sh --build-only`, then `./fuzz.sh --no-build --replay`.
 - `./fuzz.sh --no-build --fuzz --targets parsers --seconds 60` for required mutation coverage.
 - `./fuzz.sh --no-build --fuzz --targets decoder --seconds 60` as a separately reported diagnostic campaign.
-  Known decoder dependency defects do not turn a failed campaign into a clean result.
+  A finding in a third-party decoder does not turn a failed campaign into a clean result.
 - `./rtsan.sh --skip-native --artifacts target/rtsan/artifacts/first-party`.
 - `./rtsan.sh --diagnostic` for native and ownership audits with their documented blockers.
 - `./coverage.sh --lcov`, without opening a browser.

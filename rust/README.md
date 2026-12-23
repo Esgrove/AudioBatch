@@ -716,24 +716,22 @@ and a reduced ASan quarantine keeps the sanitizer's own memory under that limit.
 
 Add an input that found a bug to the corpus of its target, so the replay keeps checking it.
 
-### Known Symphonia findings
+### Decoder findings
 
-Symphonia 0.6.1 panics on checked arithmetic overflow while opening some malformed WAV files,
-and no newer release fixes it.
-The committed input `wav-block-align-overflow` replays through the production `analyze_file_catching_panics` entry point,
-which must turn exactly that panic into a failed record.
-Any other panic, including mutations of those inputs, stays a fuzz finding.
-`fuzz/tests/decoder_regressions.rs` checks these rules in subprocesses:
+The workspace pins the [Esgrove/Symphonia](https://github.com/Esgrove/Symphonia) fork,
+which rejects malformed WAV files whose frame width or channel mask overflows in the upstream reader.
+Every decoder panic is a fuzz finding.
+`fuzz/tests/decoder_regressions.rs` opens such files with overflow checks and requires ordinary decoder errors:
 
 ```shell
 cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions
 ```
 
-Decoder mutation fuzzing keeps finding variants of the same overflows,
+Decoder mutation fuzzing can find new defects in the third-party readers and codecs,
 so CI runs it in non-blocking steps that upload their log and inputs as `rust-decoder-fuzz-diagnostics`.
 The required fuzz steps run the regression tests, replay every corpus, and fuzz the parser targets,
 uploading crashing inputs as `rust-fuzz-artifacts`.
-Preview decoding calls the decoder directly, so one of these files can end its decode thread.
+Preview decoding calls the decoder directly, so a file that makes it panic ends its decode thread.
 
 ## Mutation Testing
 

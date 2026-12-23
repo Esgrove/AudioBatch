@@ -94,6 +94,9 @@ and the coordinated `vst3` and Clack pins described below.
     `benches/spectrogram.rs` isolates spectral setup, streaming, finalization, merging, and codec costs.
     The longer inputs come from `../fixtures/benchmark/generate.py` and are generated locally, not committed.
   - `decode.rs` wraps Symphonia: probing, the decode loop, and the read failure rules.
+    Symphonia comes from one revision of the `Esgrove/Symphonia` fork,
+    pinned in the root `Cargo.toml` and `fuzz/Cargo.toml`.
+    Keep both revisions equal, and fix decoder bugs in the fork.
     Isolated packet failures become silence with a notice, and three counted consecutive failures fail the pass.
     Early EOF can instead produce a successful measurement of available audio with a truncation notice.
     On macOS, `decode/native_aac.rs` uses Core Audio for single-track mono/stereo AAC-LC MP4,
@@ -761,8 +764,8 @@ Mention the C++ application only when it matters for the implementation:
   `cargo test --manifest-path fuzz/Cargo.toml --test dictionaries` requires every long option
   and subcommand of the CLI in the shared CLI dictionary.
   Keep overflow checking enabled, and do not suppress unexpected panics.
-  Only the committed Symphonia WAV overflow input, described in the README, may panic,
-  and `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions` checks that allowance.
+  `cargo test --manifest-path fuzz/Cargo.toml --test decoder_regressions` requires
+  that malformed WAV files whose fields overflow are rejected without a panic.
   Targets that need a private reader call a `fuzz_support` module of its crate,
   which exists only with the crate's `fuzzing` feature and is hidden from the documentation.
   Its entry points reach the private items and assert their invariants, so those items keep their narrow visibility.

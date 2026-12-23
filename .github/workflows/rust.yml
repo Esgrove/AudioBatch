@@ -277,7 +277,7 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/audiobatch-miri-target"
 
       # Keep nightly explicit, matching the fuzz harness toolchain rather than the stable job default.
-      - name: Check exact decoder panic regressions with overflow checks
+      - name: Check the decoder overflow regressions
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
         run: cargo +nightly test --manifest-path fuzz/Cargo.toml --target-dir fuzz/target --test decoder_regressions
@@ -366,7 +366,7 @@ jobs:
         timeout-minutes: 5
         run: rm -rf target/llvm-cov-target
 
-      # Known Symphonia arithmetic defects remain visible without making any required check optional.
+      # Findings in the third-party decoders stay visible without making any required check optional.
       - name: Build decoder diagnostic target
         id: decoder-build
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -400,9 +400,8 @@ jobs:
             printf '## Decoder mutation fuzz, non-blocking diagnostics\n\n'
             printf 'Nightly setup: %s. CI tool setup: %s. Decoder build: %s. Mutation campaign: %s.\n\n' \
               "$NIGHTLY_OUTCOME" "$TOOLS_OUTCOME" "$BUILD_OUTCOME" "$MUTATION_OUTCOME"
-            printf 'Known Symphonia 0.6.1 WAV arithmetic defects remain unfixed.\n'
             printf 'A failed or incomplete campaign is not a clean fuzz result. See the step outcomes and diagnostic artifacts.\n'
-            printf 'Checked decoder regressions, every corpus replay, parser/cache mutations, and Miri remain required.\n'
+            printf 'The decoder regressions, every corpus replay, parser/cache mutations, and Miri remain required.\n'
           } | tee fuzz/artifacts/decoder-diagnostic-outcome.md >> "$GITHUB_STEP_SUMMARY"
           if [ "$NIGHTLY_OUTCOME" != success ] || [ "$TOOLS_OUTCOME" != success ] || \
              [ "$BUILD_OUTCOME" != success ] || [ "$MUTATION_OUTCOME" != success ]; then

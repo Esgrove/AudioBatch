@@ -51,4 +51,5 @@ allow-git = [
   "https://github.com/Esgrove/cli-tools",
   "https://github.com/Esgrove/cpal",
   "https://github.com/Esgrove/lofty-rs",
+  "https://github.com/Esgrove/Symphonia",
 ]

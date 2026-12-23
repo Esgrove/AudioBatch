@@ -140,7 +140,7 @@ jobs:
           ./fuzz.sh --no-build --fuzz --seconds "$FUZZ_SECONDS" --jobs "$FUZZ_JOBS" \
             --corpus "$RUNNER_TEMP/corpus/cpp" --minimize
 
-      # Mutations keep finding variants of the known Symphonia overflows that rust/README.md describes,
+      # Mutations can find new defects in the third-party decoders, as rust/README.md describes,
       # so this step reports its outcome without failing the campaign.
       - name: Fuzz the Rust decoder (non-blocking)
         id: decoder

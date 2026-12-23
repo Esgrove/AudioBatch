@@ -92,6 +92,9 @@ lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
 clack-common = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
+# The same Symphonia fork and revision as the root workspace.
+symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "88d4a0e6febf29503ed85531b04aeec5af964cda" }
+symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "88d4a0e6febf29503ed85531b04aeec5af964cda" }
 
 # Regression tests exercise exactly the arithmetic checks used by cargo-fuzz.
 [profile.dev]

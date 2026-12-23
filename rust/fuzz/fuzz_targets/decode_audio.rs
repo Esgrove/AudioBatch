@@ -5,8 +5,7 @@
 //! Input size, accepted stream dimensions, chunk calls, and decoded frames have separate bounds.
 //! Probe and codec allocations happen before chunk checks, so fuzz.sh also enforces libFuzzer allocation,
 //! RSS, and per-input time limits. Exceeding those limits is a finding, not an ordinary decoder error.
-//! Only the exact committed WAV regression checks the production panic boundary.
-//! All other panics remain findings, including mutations that hit the same upstream defect.
+//! Every panic is a finding, including one inside a third-party container reader or codec.
 
 #![no_main]
 
@@ -14,7 +13,6 @@ use std::io::Write as _;
 use std::sync::OnceLock;
 
 use audiobatch_core::decode::AudioFileDecoder;
-use audiobatch_fuzz::{DecoderRegression, check_decoder_production_boundary, install_decoder_regression_hook};
 use libfuzzer_sys::fuzz_target;
 use tempfile::TempDir;
 
@@ -39,7 +37,7 @@ const EXTENSIONS: [&str; 6] = ["wav", "aiff", "flac", "mp3", "m4a", "aac"];
 /// The folder that holds the file of the current input, removed when the process exits normally.
 static FOLDER: OnceLock<TempDir> = OnceLock::new();
 
-fuzz_target!(init: install_decoder_regression_hook(), |input: &[u8]| {
+fuzz_target!(|input: &[u8]| {
     let Some((&selector, file)) = input.split_first() else {
         return;
     };
@@ -56,10 +54,6 @@ fuzz_target!(init: install_decoder_regression_hook(), |input: &[u8]| {
     output.write_all(file).expect("writes the fuzz input file");
     drop(output);
 
-    if let Some(regression) = DecoderRegression::from_input(input) {
-        check_decoder_production_boundary(&path, regression);
-        return;
-    }
     let Ok(mut decoder) = AudioFileDecoder::open(&path) else {
         return;
     };

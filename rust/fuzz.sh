@@ -131,7 +131,7 @@ parse_arguments() {
         shift
     done
 
-    # Every target except the decoder, whose known upstream findings keep its CI step non-blocking.
+    # Every target except the decoder, whose CI step is non-blocking because third-party code can hold new findings.
     PARSER_TARGETS=(serato_tags cli_arguments cache_blobs geob_frames plugin_data scan_protocol module_info aiff_writer)
     case "$TARGET_GROUP" in
         all) TARGETS=("${PARSER_TARGETS[@]}" decode_audio) ;;

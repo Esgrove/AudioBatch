@@ -376,7 +376,7 @@ commands = [{ argv = ["bash", "test.sh", "--doc"], cwd = "rust" }]
 
 # Cargo also links the fuzz targets for this test, and they have no entry point for the MSVC linker.
 [tasks.rust-decoder-regressions]
-label = "Rust decoder panic regressions"
+label = "Rust decoder overflow regressions"
 priority = 5
 scopes = ["rust"]
 platforms = ["macos"]
@@ -445,7 +445,7 @@ deps = ["rust-fuzz-replay"]
 after = ["rust-fuzz-parsers"]
 locks = ["rust-fuzz-target"]
 require_commands = [{ name = "cargo-fuzz", hint = "Install it with: cargo install --locked cargo-fuzz" }]
-notes = ["Known Symphonia findings make this a diagnostic, see the rust/README.md fuzzing section"]
+notes = ["Findings in third-party decoders make this a diagnostic, see the rust/README.md fuzzing section"]
 commands = [{ argv = ["bash", "fuzz.sh", "--no-build", "--fuzz", "--targets", "decoder", "--seconds", "60"], cwd = "rust" }]
 
 [tasks.rust-rtsan]
