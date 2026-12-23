@@ -48,12 +48,12 @@ public:
     [[nodiscard]] std::optional<juce::Range<float>> recentRange() const;
     [[nodiscard]] std::optional<float> trendValue() const;
     void clearHistory();
-    void setSmoothedReadout(bool smoothed);
     void setCorrelation(
         float value,
         double elapsedSeconds = 0.0,
         double persistenceSeconds = DEFAULT_PERSISTENCE_SECONDS
     );
+    void setSmoothedReadout(bool smoothed);
 
     [[nodiscard]] std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     void paint(juce::Graphics& graphics) override;

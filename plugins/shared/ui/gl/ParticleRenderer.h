@@ -265,8 +265,8 @@ private:
     friend struct test::ParticleRendererTestAccess;
 
     [[nodiscard]] bool createPrograms();
-    [[nodiscard]] bool resizeTargets(int width, int height);
     [[nodiscard]] bool renderFrame(float scale, std::optional<juce::Rectangle<int>> physicalPlot);
+    [[nodiscard]] bool resizeTargets(int width, int height);
 
     void drawBloom(bool solid);
     void drawComposite(juce::Rectangle<int> plotViewport, float exposure, bool solid, float scale);

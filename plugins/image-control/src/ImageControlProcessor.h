@@ -127,9 +127,9 @@ private:
     [[nodiscard]] juce::AudioProcessorEditor* createEditor() override;
 
     void applyMono(juce::AudioBuffer<float>& buffer);
-    void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void processWithBypass(juce::AudioBuffer<float>& buffer, bool bypassed);
     void pushToAnalyzer(const juce::AudioBuffer<float>& buffer, plugin_shared::AnalyzerEpoch epoch);
+    void updateMidSidePeaks(const juce::AudioBuffer<float>& buffer) noexcept;
     void updateProcessingTargets(bool bypassed);
 
     /// The audio processing.

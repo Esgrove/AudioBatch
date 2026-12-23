@@ -70,8 +70,8 @@ public:
     [[nodiscard]] juce::Button& getSoloButton() noexcept;
     [[nodiscard]] bool canFitInlineRange();
     void discardPendingEdits();
-    void setHeaderDisclosureInset(int inset);
     void setCompact(bool compact);
+    void setHeaderDisclosureInset(int inset);
     void setRangeOnSecondRow(bool secondRow);
     void setRangeText(const juce::String& text);
 

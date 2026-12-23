@@ -30,17 +30,18 @@ constexpr int STEP_WIDTH {22};
 constexpr int CYCLE_WIDTH {74};
 /// Gap between the controls of the title row.
 constexpr int CONTROL_GAP {4};
-/// Size of the arrow of a step button.
+/// Width of the arrow of a step button.
 constexpr float ARROW_WIDTH {5.0F};
+/// Height of the arrow of a step button.
 constexpr float ARROW_HEIGHT {10.0F};
+/// Stroke width of the arrow of a step button.
+constexpr float ARROW_STROKE_WIDTH {1.5F};
 /// Width of the grid button.
 constexpr int GRID_WIDTH {24};
 /// Size of the icon of the grid button.
 constexpr float GRID_ICON_SIZE {12.0F};
 /// Gap between the quadrants of the grid icon.
 constexpr float GRID_ICON_GAP {2.0F};
-/// Stroke width of the arrow of a step button.
-constexpr float ARROW_STROKE_WIDTH {1.5F};
 
 /// Gives a control its stable id and its place among the tab stops.
 void identify(juce::Button& button, const juce::String& componentId, juce::Component& parent)

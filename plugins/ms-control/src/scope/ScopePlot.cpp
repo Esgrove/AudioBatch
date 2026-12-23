@@ -39,8 +39,9 @@ constexpr float STATUS_ALPHA {0.8F};
 constexpr float LABEL_FONT_HEIGHT {11.0F};
 /// Height of the status text.
 constexpr float STATUS_FONT_HEIGHT {14.0F};
-/// Size of the box a label is centred in.
+/// Width of the box a label is centred in.
 constexpr float LABEL_WIDTH {36.0F};
+/// Height of the box a label is centred in.
 constexpr float LABEL_HEIGHT {14.0F};
 /// Distance of a label from the edge of the plot or from the guide it names.
 constexpr float LABEL_INSET {4.0F};
@@ -77,6 +78,14 @@ constexpr float ENVELOPE_ALPHA {0.28F};
 /// Share of the trace colour in the filled lanes of Solid layers, over the background of the plot.
 constexpr float FILL_SHARE {0.7F};
 
+/// The two lanes of the Mid/Side history in its pane.
+struct HistoryLanes final {
+    /// The upper lane.
+    juce::Rectangle<float> mid;
+    /// The lower lane.
+    juce::Rectangle<float> side;
+};
+
 /// Returns a palette colour of the plot, which is dark in every theme.
 juce::Colour plotColour(const juce::uint32 colour, const float alpha)
 {
@@ -89,14 +98,6 @@ juce::Colour screenColour(const plugin_shared::LinearColour& colour)
     const auto encoded = plugin_shared::toSrgb(colour);
     return juce::Colour::fromFloatRGBA(encoded.red, encoded.green, encoded.blue, 1.0F);
 }
-
-/// The two lanes of the Mid/Side history in its pane.
-struct HistoryLanes final {
-    /// The upper lane.
-    juce::Rectangle<float> mid;
-    /// The lower lane.
-    juce::Rectangle<float> side;
-};
 
 /// Splits a pane into the lanes of the history.
 HistoryLanes historyLanes(juce::Rectangle<float> area)

@@ -113,9 +113,9 @@ public:
     ContextMenuRouter& operator=(const ContextMenuRouter&) = delete;
     ContextMenuRouter& operator=(ContextMenuRouter&&) = delete;
 
-    void addSection(juce::Component& element, ContextMenuSection section);
     [[nodiscard]] bool keyPressed(const juce::KeyPress& key, juce::Component* focused);
     [[nodiscard]] bool keyStateChanged(bool isKeyDown, juce::Component* focused);
+    void addSection(juce::Component& element, ContextMenuSection section);
 
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;

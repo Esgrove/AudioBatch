@@ -183,9 +183,9 @@ private:
     void chooseExport();
     void chooseImport();
     void commitNameEdit();
+    void configureDialogPresentation();
     void confirmDelete();
     void confirmReconnect();
-    void configureDialogPresentation();
     void finishDialog(int result);
     void handleMenuAction(int action);
     void loadSelectedPreset();

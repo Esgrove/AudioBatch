@@ -128,8 +128,8 @@ public:
     SpatialSpectrogramView& operator=(const SpatialSpectrogramView&) = delete;
     SpatialSpectrogramView& operator=(SpatialSpectrogramView&&) = delete;
 
-    [[nodiscard]] juce::Rectangle<float> crossoverLabelBounds(std::size_t crossover) const;
     [[nodiscard]] juce::Path positionProfilePath() const;
+    [[nodiscard]] juce::Rectangle<float> crossoverLabelBounds(std::size_t crossover) const;
     [[nodiscard]] juce::Rectangle<float> getPlotBounds() const;
     [[nodiscard]] juce::Rectangle<float> getPositionProfileBounds() const;
     [[nodiscard]] std::optional<std::size_t> getHoveredBand() const;
@@ -170,8 +170,8 @@ private:
     [[nodiscard]] Crossovers currentCrossovers() const;
     [[nodiscard]] SpectrogramOverlayState currentOverlayState() const;
     [[nodiscard]] juce::Rectangle<float> framesPerSecondArea() const;
-    [[nodiscard]] juce::Rectangle<float> plotAreaBounds() const;
     [[nodiscard]] juce::Rectangle<float> frequencyAxisLabelBounds(double frequency) const;
+    [[nodiscard]] juce::Rectangle<float> plotAreaBounds() const;
     [[nodiscard]] juce::Rectangle<float> positionAxisLabelBounds(double position) const;
     [[nodiscard]] juce::Rectangle<float> positionCurveLabelBounds(float difference, bool leftChannel) const;
     [[nodiscard]] juce::Point<float> positionCurvePoint(float difference, bool leftChannel) const;

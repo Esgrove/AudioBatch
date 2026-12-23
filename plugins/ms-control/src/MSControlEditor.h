@@ -184,12 +184,12 @@ private:
     [[nodiscard]] bool isScopeRunning() const;
     [[nodiscard]] bool isSlopeAudible() const;
     void addCrossoverChoices(plugin_shared::ContextMenuBuilder& builder) const;
+    void addScopeItems(plugin_shared::ContextMenuBuilder& builder, std::size_t quadrant);
     void configureBands();
     void configureContextMenus();
     void configureHeader();
     void configureMainControls();
     void configureMeters();
-    void addScopeItems(plugin_shared::ContextMenuBuilder& builder, std::size_t quadrant);
     void configureScope();
     void layoutBands(juce::Rectangle<int> card);
     void layoutContent();

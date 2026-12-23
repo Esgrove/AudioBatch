@@ -44,8 +44,8 @@ public:
 
     [[nodiscard]] juce::Button& option(std::size_t index) const;
     [[nodiscard]] int naturalOptionWidth(std::size_t index) const;
-    [[nodiscard]] std::size_t optionCount() const noexcept;
     [[nodiscard]] int preferredColumnWidth() const;
+    [[nodiscard]] std::size_t optionCount() const noexcept;
     [[nodiscard]] std::size_t selectedIndex() const noexcept;
     void setColumnWidth(int width);
     void setSelectedIndex(std::size_t index, juce::NotificationType notification);

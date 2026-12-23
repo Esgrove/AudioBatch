@@ -85,11 +85,12 @@ public:
 private:
     friend struct test::ImageControlEditorTestAccess;
 
-    void analyzeCurrentEpoch(std::size_t frames, plugin_shared::AnalyzerEpoch epoch);
     [[nodiscard]] std::size_t drainQueuedAudio(bool analyze, plugin_shared::AnalyzerEpoch epoch);
+    void analyzeCurrentEpoch(std::size_t frames, plugin_shared::AnalyzerEpoch epoch);
     void clearPositionProfile();
-    void publishPositionProfile(std::size_t drained);
     void processQueuedAudio();
+    void publishPositionProfile(std::size_t drained);
+
     void run() override;
 
     /// The processor's analyzer ring, which outlives the worker. The worker is its only consumer.
