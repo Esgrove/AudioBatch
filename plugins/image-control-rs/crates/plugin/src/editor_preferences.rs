@@ -196,6 +196,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "editor")]
     #[test]
     fn either_correlation_display_requests_metering() {
         for shown in 0..8_u8 {

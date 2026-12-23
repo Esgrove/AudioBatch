@@ -1,4 +1,9 @@
 //! Event-only renderer and retained interface for the interaction tests of the controls and the editors.
+//!
+//! The module needs no feature.
+//! A development dependency
+//! that selected one would also turn on the editor parts of the framework in the test builds of a plugin
+//! without its editor.
 
 use iced::advanced::widget::{Operation, operation};
 use iced::advanced::{renderer, text};

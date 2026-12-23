@@ -20,7 +20,7 @@ pub mod particles;
 pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub mod test_support;
 pub mod theme;
 pub mod theme_preference;

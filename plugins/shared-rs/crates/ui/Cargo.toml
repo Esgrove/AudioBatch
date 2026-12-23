@@ -12,8 +12,6 @@ publish = false
 [features]
 # Exposes the production particle passes to the offscreen renderer benchmarks.
 render-benchmark = []
-# Exposes the event-only renderer to the editor tests of the plugins.
-test-support = []
 
 [dependencies]
 arc-swap = "1.9.5"
