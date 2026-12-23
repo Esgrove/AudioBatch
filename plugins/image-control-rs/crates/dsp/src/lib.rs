@@ -3,6 +3,7 @@
 //! Complementary linear-phase bands report their real convolution latency and finite tail.
 //! Mutable processing state and the SPSC producer belong exclusively to the host's processing thread.
 
+mod minimum_phase;
 mod monitoring;
 mod multiband;
 mod particles;
@@ -15,6 +16,7 @@ use plugin_shared_dsp::{ANALYSIS_QUEUE_CAPACITY, AnalysisQueue, AnalysisSample, 
 use rtrb::{Consumer, Producer};
 use serde::Serialize;
 
+pub use minimum_phase::MinimumPhaseSplit;
 use monitoring::Monitoring;
 pub use monitoring::{
     AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayConfiguration,
