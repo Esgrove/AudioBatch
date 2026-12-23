@@ -197,7 +197,7 @@ impl AnalysisPreview {
     /// Revalidates the stronger captured source identity before foreground adoption.
     #[must_use]
     pub fn matches_file_on_disk(&self) -> bool {
-        self.source_identity.validate(&self.path).is_ok()
+        self.source_identity.owns(&self.path)
     }
 }
 
@@ -262,7 +262,9 @@ impl AnalysisCoordinator {
             let selected = slot.selected.as_ref()?;
             if preview.path != selected.path
                 || preview.generation != selected.generation
-                || preview.source_identity != selected.source_identity
+                || !preview
+                    .source_identity
+                    .same_object_and_content(&selected.source_identity)
                 || !self.is_current(preview.run_id)
             {
                 return None;
@@ -353,7 +355,10 @@ impl RunContext {
             let Some(selected) = slot.selected.as_ref().filter(|selected| selected.path == path) else {
                 return;
             };
-            if progress.source_identity.as_ref() != Some(&selected.source_identity)
+            if !progress
+                .source_identity
+                .as_ref()
+                .is_some_and(|source| source.same_object_and_content(&selected.source_identity))
                 || progress.last_preview.as_ref().is_some_and(|(generation, time)| {
                     *generation == selected.generation && time.elapsed() < PREVIEW_INTERVAL
                 })
@@ -362,7 +367,7 @@ impl RunContext {
             }
             selected.clone()
         };
-        if selected.source_identity.validate(path).is_err() {
+        if !selected.source_identity.owns(path) {
             return;
         }
         let preview = AnalysisPreview {

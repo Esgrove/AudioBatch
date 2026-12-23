@@ -200,7 +200,7 @@ pub fn measure_gained_loudness(
     if is_cancelled() {
         return Err(GainLoudnessError::Cancelled);
     }
-    if SourceIdentity::capture(path)? != identity {
+    if !identity.owns(path) {
         return Err(GainLoudnessError::SourceChanged);
     }
     Ok(meter.finish())

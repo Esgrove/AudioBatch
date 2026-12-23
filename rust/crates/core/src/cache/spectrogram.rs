@@ -111,8 +111,7 @@ impl AnalysisCache {
             })
             .ok()
             .flatten();
-        identity.validate(path).ok()?;
-        result
+        identity.owns(path).then_some(result).flatten()
     }
 
     /// Publishes a spectral artifact without modifying gains, measurement provenance, or required histories.
@@ -134,11 +133,11 @@ impl AnalysisCache {
         };
         self.with_connection(|connection| {
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if !record.matches_file_on_disk() || identity.validate(&record.path).is_err() {
+            if !record.matches_file_on_disk() || !identity.owns(&record.path) {
                 return Ok(false);
             }
             let stored = store_encoded(&transaction, record, data, &bytes)?;
-            if !stored || !record.matches_file_on_disk() || identity.validate(&record.path).is_err() {
+            if !stored || !record.matches_file_on_disk() || !identity.owns(&record.path) {
                 return Ok(false);
             }
             transaction.commit()?;

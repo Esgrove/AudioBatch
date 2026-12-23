@@ -428,7 +428,7 @@ impl EnrichmentRequest {
             && self
                 .source_identity
                 .as_ref()
-                .is_some_and(|source| source.validate(&self.identity.path).is_ok())
+                .is_some_and(|source| source.owns(&self.identity.path))
     }
 
     /// Checks runtime cancellation and the original filesystem object at every stage boundary.
@@ -868,12 +868,12 @@ fn build_audio_artifacts(
             builder.push(planes);
         }
     }
-    if !running() || !record.matches_file_on_disk() || source_identity.validate(&record.path).is_err() {
+    if !running() || !record.matches_file_on_disk() || !source_identity.owns(&record.path) {
         return Ok(AudioArtifacts::default());
     }
     let length_in_frames = decoder.position();
     let spectrogram = spectrogram.and_then(SpectrogramBuilder::finish);
-    if !running() || !record.matches_file_on_disk() || source_identity.validate(&record.path).is_err() {
+    if !running() || !record.matches_file_on_disk() || !source_identity.owns(&record.path) {
         return Ok(AudioArtifacts::default());
     }
     Ok(AudioArtifacts {

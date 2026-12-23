@@ -263,7 +263,7 @@ impl AnalysisRecord {
             && self
                 .source_identity
                 .as_ref()
-                .is_none_or(|identity| identity.validate(&self.path).is_ok())
+                .is_none_or(|identity| identity.owns(&self.path))
     }
 
     /// Returns the path as a display string.
@@ -371,6 +371,22 @@ mod test_record {
         assert!(record.modified_time_ms > 0);
         assert!(record.matches_file_on_disk());
         assert_eq!(record.status, AnalysisStatus::Pending);
+    }
+
+    /// Indexing and backup tools change the status time of a file without touching its content.
+    #[test]
+    fn changed_status_time_alone_keeps_a_captured_record_valid() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let path = directory.path().join("song.wav");
+        std::fs::write(&path, b"audio").expect("writes file");
+        let mut record = AnalysisRecord::from_path(&path);
+        assert!(record.capture_source_identity());
+
+        let link = directory.path().join("link.wav");
+        std::fs::hard_link(&path, &link).expect("links file");
+        std::fs::remove_file(&link).expect("removes link");
+
+        assert!(record.matches_file_on_disk());
     }
 
     #[test]

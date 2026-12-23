@@ -190,13 +190,17 @@ impl SourceIdentity {
         }
     }
 
-    /// Compares object identity and content stats after a link or rename changed its status time.
-    pub(crate) fn owns(&self, path: &Path) -> bool {
+    /// Returns true while the path still names the captured object with the same content stats.
+    /// Readers of a file use this, because indexing and backup tools change its status time, as links and renames do.
+    /// Use `validate` before replacing or disposing of a source, which also rejects a changed status time.
+    #[must_use]
+    pub fn owns(&self, path: &Path) -> bool {
         Self::capture(path).is_ok_and(|actual| self.same_object_and_content(&actual))
     }
 
     /// Compares stable file-object identity and content stats without rename-sensitive status time.
-    fn same_object_and_content(&self, actual: &Self) -> bool {
+    #[must_use]
+    pub fn same_object_and_content(&self, actual: &Self) -> bool {
         self.length == actual.length && self.modified == actual.modified && {
             #[cfg(unix)]
             {
@@ -747,6 +751,22 @@ mod test_commit_temporary_output {
             temporary.path().extension().and_then(|extension| extension.to_str()),
             Some("aif")
         );
+    }
+
+    /// Readers accept a changed status time, but a source is never replaced or disposed of after one.
+    #[cfg(unix)]
+    #[test]
+    fn changed_status_time_is_owned_but_not_valid_for_replacement() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let source = directory.path().join("song.wav");
+        fs::write(&source, b"source").expect("writes");
+        let identity = SourceIdentity::capture(&source).expect("captures identity");
+        let link = directory.path().join("link.wav");
+        fs::hard_link(&source, &link).expect("links file");
+        fs::remove_file(&link).expect("removes link");
+
+        assert!(identity.owns(&source));
+        assert!(matches!(identity.validate(&source), Err(OutputError::SourceChanged)));
     }
 
     #[test]

@@ -110,7 +110,7 @@ impl AppView {
                     && worker_key
                         .source
                         .as_ref()
-                        .is_none_or(|source| SourceIdentity::capture(&worker_key.path).ok().as_ref() == Some(source))
+                        .is_none_or(|source| source.owns(&worker_key.path))
             };
             if cancelled() || !current() {
                 return None;
