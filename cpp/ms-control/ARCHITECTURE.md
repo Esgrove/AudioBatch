@@ -40,7 +40,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `src/dsp/LinearPhaseStrip.*` holds the linear-phase processing with the shared `LinearPhaseBank`,
   and `src/dsp/StripControls.*` the control glides both strips share.
   They use no components and no parameter tree, so tests drive them directly.
-- `src/scope/` holds the stereo scope. Its calculations use no components or OpenGL:
+- `src/scope/` holds the stereo scope. Its calculations use no components or graphics API:
   its choices, the projections and the gain of its sample displays, the colour of each sample in `ScopeColours.*`,
   and the Mid/Side history on the shared `HistorySeries` in `ScopeHistory.*`.
   Each advances per sample on one thread, so no result depends on the block split.
@@ -91,7 +91,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`,
   `RadioChoice` with its round indicators or joined segments, the headphone `SoloButton` helpers,
   the history attachments, the processing toolbar with its A/B and preset workflows and the undo and redo arrows,
-  `TooltipOverlay`, the `DesktopOverlay` placement helpers, `EditorScale`, and `PluginLookAndFeel`.
+  `TooltipOverlay`, `EditorScale`, and `PluginLookAndFeel`.
   `SettingsControls.*` holds the gear button, the `SettingsCallout`,
   and the Processing and Interface sections that each plugin's Settings panel composes.
   `SettingsChoices.*` describes each editor setting with a few options, or on and off, once,
@@ -121,8 +121,9 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - `ui/particles/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
   `ParticleRenderer` is what the editors use, and `ParticleQueue` hands the particles to the render thread.
   Each plugin gives the renderer its own Solid layer levels.
-- `ui/particles/metal/`: the Metal backend of the renderer, which draws into a layer behind the window on macOS.
-- `ui/gl/`: the OpenGL backend of the renderer with its render targets and GLSL shaders.
+- `ui/particles/direct3d/`: the Direct3D 11 backend of the renderer, which Windows uses, with its HLSL shaders.
+- `ui/particles/metal/`: the Metal backend of the renderer, which macOS uses, with its Metal shaders.
+- `ui/gl/`: the OpenGL backend of the renderer for comparison, with its render targets and GLSL shaders.
   The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
 - `ParticleBackend.cmake` selects the backend with its sources, libraries, and tests.
 - `tests/`: test support that both plugins' suites include,
@@ -355,9 +356,9 @@ and `scopeGridModes` stays as it is, so another double click restores the same g
 
 Opening the scope creates a `ScopeEngine`, and closing it or the editor destroys it,
 which detaches the renderer and stops its render thread before the component it is attached to goes away.
-On macOS the context covers the editor, whose paint leaves the plot free for the picture.
-On Windows it covers only the plot, whose native window would hide the overlays above it,
-so while the scope is open the tooltip bubble and Settings open as desktop windows.
+The picture lies below everything that JUCE draws in the editor, whose paint leaves the plot free for it,
+so the tooltip bubble and Settings show over the plot as children of the editor.
+ImageControl's [particle rendering](../image-control/ARCHITECTURE.md#particle-rendering) explains how.
 
 Every display refresh runs `MSControlEditor::updateScope` on the message thread:
 
@@ -368,7 +369,7 @@ Every display refresh runs `MSControlEditor::updateScope` on the message thread:
    Only what the shown displays need runs, once for all of them:
    the gain and the sample particles, the single tier `SpatialAnalyzer`, the histogram on its frames,
    or the history, which needs the analyzer only for its frequency colours.
-3. The particles and the elapsed time go to the renderer, and the context is asked for one frame.
+3. The particles and the elapsed time go to the renderer, and the renderer is asked for one frame.
    The plot repaints itself only for the moving history and the histogram, which the CPU draws.
 
 A paused scope keeps its picture and requests no frames.
@@ -416,7 +417,7 @@ An older state holds `editorWidth`, the width of the controls without an open sc
 It opens at the whole width that its window had, at the smallest height.
 
 Settings open in the shared `SettingsCallout`, which scales and closes with the editor.
-It is a child of the content, or a desktop window while the scope is open on Windows.
+It is a child of the content.
 The panel takes its natural height, or the height below the gear when that is less, and then scrolls.
 It keeps the control with the keyboard focus in view.
 The Pan law, Phase, and Slope bind through `HistoryChoiceAttachment` there like the choices of the main editor,

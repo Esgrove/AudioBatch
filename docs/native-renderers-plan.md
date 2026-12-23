@@ -1,7 +1,9 @@
 # Native renderers plan
 
 Replace OpenGL in the C++ plugins with Direct3D 11 on Windows and Metal on macOS.
-Status: the JUCE branch is pushed, and the Windows work starts in the worktree `.worktrees/native-renderers`.
+Status on 2026-12-24: the Windows tasks W1 to W8 are done, except the checks by hand in a real host.
+The macOS tasks M1 to M4 are committed. M5, the Metal measurements, and M6, removing OpenGL, are open.
+Windows draws with Direct3D and macOS with Metal, and both can still build the OpenGL backend for comparison.
 Written on 2026-12-23 against `main` at `bf2a942c`.
 Delete this file in the last commit of the work.
 
@@ -391,9 +393,9 @@ Work on JUCE in its own checkout, not in the submodule.
 
 ## Merging
 
-The branch can merge into `main` after W8, before the Mac work is done:
-Windows then draws with Direct3D, and macOS with OpenGL as before.
-The macOS checks of the pull request must pass first, since W3 also changes the code that runs there.
+The branch can merge into `main` before M5 and M6 are done:
+Windows then draws with Direct3D, and macOS with Metal.
+The checks of the pull request must pass on both platforms first.
 
 ## Risks
 

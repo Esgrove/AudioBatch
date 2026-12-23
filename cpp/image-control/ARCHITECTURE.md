@@ -15,7 +15,8 @@ This document explains ownership, signal flow, concurrency, and the numerical co
 [CMakeLists.txt](CMakeLists.txt) defines the source lists and JUCE wrapper targets.
 
 - `ImageControl` is the shared plugin code built by `juce_add_plugin`.
-  It links JUCE audio processing, audio utilities, DSP, the graphics API of the particle backend, and embedded fonts.
+  It links JUCE audio processing, audio utilities, DSP, embedded fonts,
+  and the libraries of the particle backend, Direct3D 11 on Windows and Metal on macOS.
 - `ImageControl_VST3` and `ImageControl_AU` contain JUCE's format-specific client wrappers around the same processor.
   The Audio Unit is an effect, and the VST3 categories are `Fx` and `Spatial`.
   Neither format accepts or produces MIDI.
@@ -46,29 +47,36 @@ The code is divided by responsibility rather than by plugin format:
   the Linkwitz-Riley splitter, the quadrature allpass pair, and the faded phase switch are shared in `../plugin-shared/dsp/`.
   The audio-to-editor SPSC queue, the spatial spectral analysis that it feeds,
   and the stereo position curve are shared in [`../plugin-shared/analysis/`](../plugin-shared/analysis/SpatialAnalyzer.h).
-- [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and the particle rendering.
+- [`ImageControlEditor.*`](src/ImageControlEditor.h) composes controls, the analysis worker, and the particle renderer.
   [`ImageControlEditorMenus.cpp`](src/ImageControlEditorMenus.cpp)
   registers each element's context menu section with the shared `ContextMenuRouter`, which the editor owns.
   A popup press starts no spectrogram or divider drag, also as a Control click on macOS.
   The spectrogram's section takes the crossover or band at the press position, so its items keep that target.
   [`ui/`](src/ui/BandStrip.h) contains reusable controls, gestures, and display algorithms.
 
-The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or OpenGL.
+The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or a graphics API.
 `SpatialAnalyzer` knows neither the editor nor the renderer.
 `SpectrogramParticleBuilder` converts analysis into graphics data without a component or graphics context.
 `ParticleRenderer` in [`../plugin-shared/ui/particles/`](../plugin-shared/ui/particles/ParticleRenderer.h)
 hides the graphics API from the editor.
 It owns the `ParticleQueue` that takes the particles and the frame settings,
-and the `ParticlePresenter` of the backend that the CMake option `PLUGIN_PARTICLE_BACKEND` selects.
-The Metal backend, the default on macOS, is in `../plugin-shared/ui/particles/metal/`:
+and the `ParticlePresenter` of the backend that the CMake option `PLUGIN_PARTICLE_BACKEND` selects,
+`direct3d` by default on Windows and `metal` on macOS.
+Both platforms also build the OpenGL backend, for comparison.
+The Direct3D backend is in
+[`../plugin-shared/ui/particles/direct3d/`](../plugin-shared/ui/particles/direct3d/Direct3DParticlePresenter.h):
+`Direct3DParticlePresenter.*` owns the device and the swap chain, `Direct3DParticlePasses.*` draws the passes,
+and `Direct3DParticleTimer.*` measures their GPU time.
+Its HLSL programs are in `shaders/` next to them.
+`Direct3DShaders.cmake` compiles them with fxc during the build and embeds the bytecode.
+The Metal backend is in `../plugin-shared/ui/particles/metal/`:
 `MetalParticlePresenter.mm` owns the layer behind the window and the render thread,
 and `MetalParticlePasses.*` draws the passes with the program in `particles.metal`.
 `PluginMetalShaders` compiles that program during the build and embeds the library.
-The OpenGL backend, the default on Windows,
-is in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/OpenGLParticleRenderer.h):
+The OpenGL backend is in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/OpenGLParticleRenderer.h):
 `OpenGLParticlePresenter.cpp` owns the context, `OpenGLParticleRenderer.*` draws the passes,
 and `OpenGLParticleTargets.*` holds the render targets and the binding restoration.
-The `Particle` type and `ParticleColours.*` next to them need no OpenGL.
+The `Particle` type and `ParticleColours.*` next to them need no OpenGL, and every backend uses them.
 The GLSL programs live in `../plugin-shared/ui/gl/shaders/` with stage-specific extensions.
 `PluginShaders` embeds those files during the build, so the renderer needs no runtime shader files.
 A `ParticleRendererStyle` given at construction holds the solid layer levels and the plot corner radius.
@@ -100,8 +108,9 @@ The main execution domains are:
   It is the only consumer of the audio FIFO, submits completed particles to the renderer,
   and publishes the position profile.
 - **Particle render thread.** Owns shaders, GPU buffers, render targets, and frame execution.
-  With Metal it is a `ParticleRenderThread`, which sleeps until a frame is requested,
-  and with OpenGL it is JUCE's OpenGL thread, which also paints the editor's components over the result.
+  With Direct3D and Metal it is the `ParticleRenderThread` of the presenter, which sleeps until a frame is requested,
+  and with OpenGL the thread of JUCE's context.
+  The editor's components show over its picture.
 - **Host state threads.** May save and restore state without being the message thread.
   They use detached snapshots and APVTS's state API, never the live bound editor tree.
 
@@ -109,7 +118,7 @@ Preparation allocates the processing buffers and initial kernels before callback
 The host must serialize preparation, reset, release, and destruction against processing as required by JUCE.
 Reset is allocation-free and clears signal history without resetting the user's parameters.
 Release joins the design thread, and editor destruction joins analysis before detaching the particle renderer.
-The context remains alive while the renderer releases its GL resources.
+Detaching ends the render thread before the graphics resources go away.
 Neither worker uses timeout-based forcible termination.
 
 ## Host parameters and controls
@@ -749,7 +758,6 @@ and the editor shows none while analysis is disabled.
 When no audio has arrived for 250 ms, such as after the host stops processing,
 the worker fades it in real time with the same time constant.
 `SpatialSpectrogramView` paints it on the CPU as a translucent filled curve, in decibels below its peak over 36 dB.
-The curve is part of that view, so the native OpenGL window on Windows does not cover it.
 
 ### Message-thread refresh and overlays
 
@@ -874,14 +882,14 @@ validates numeric tokens, and scopes appearance reset separately from sound, vis
 Choices with two or three options are `RadioChoice` rows of radio buttons, so every option stays visible.
 The modal Settings callout admits pointer events only to its opener,
 so a repeat click completes the ordinary release-driven close action without reopening.
-On Windows it opens in its own window and follows the editor, as the particle passes describe.
+It is a child of the editor's content, like the tooltip bubble, and shows over the particles.
 Its Keyboard shortcuts button and F1 enter a shortcuts submenu inside the same callout.
 Below it, a footer line shows the version, the UTC date, and the short commit of the build,
 from the `BuildInfo.h` that CMake generates when it configures, and reconfigures when the commit changes.
 Back or Escape returns to preferences without losing their scroll position or changing sound.
 The stereo-position overlay starts at the plot's right edge, leaving the centre-to-edge mapping visible beside Settings.
 
-### Particle passes
+### Particle rendering
 
 [`ParticleQueue`](../plugin-shared/ui/particles/ParticleQueue.h) receives particles from the worker
 and frame settings from the message thread.
@@ -889,41 +897,43 @@ A mutex protects pending work, never the audio callback.
 Particles accumulate in a bounded queue, and elapsed fade is bounded until the render thread consumes it.
 The renderer swaps vector storage for reuse instead of copying the whole queue each frame.
 
-On macOS, JUCE's own Metal renderer draws the editor's components on the GPU,
-set by `JUCE_METAL_RENDERER` in [`ParticleBackend.cmake`](../plugin-shared/ParticleBackend.cmake).
-With Metal, `MetalParticlePresenter` puts a `CAMetalLayer` behind the layer that JUCE draws into,
-with `ComponentPeer::setNativeUnderlay` of the JUCE fork.
+The renderer is attached to the whole editor and receives the plot in the editor's coordinates.
+The picture lies below everything that JUCE draws in the window, so any component can show over it.
+No backend includes the editor scale, which transforms only the content, in its own scale,
+so the editor passes the scale to the renderer to multiply the particle sizes, the corner radius, and the outline width.
+
+With Direct3D and Metal the picture is a layer of its own that the system composes behind JUCE's drawing.
+`ComponentPeer::setNativeUnderlay` of the JUCE fork puts it there,
+and `SpatialSpectrogramView` makes its plot transparent with `openParticlePlot` before it paints the overlays.
+It does so only while `ParticleRenderer::isPictureShown` holds, and paints the plot background otherwise.
+This has two requirements:
+
+- The editor is opaque, because a window with transparency has no place behind its surface.
+- No component that contains the plot is translucent or buffered to an image,
+  because JUCE would then blend the opening with what is behind that component.
+
+The message thread places the layer once per display refresh, and the render thread draws into it.
+A slow frame delays the picture instead of the editor, and the work of skipped frames adds up in the queue.
+
+With Direct3D the layer is a swap chain behind JUCE's Direct2D surface.
+The swap chain holds at most one frame and signals when it takes the next one.
+The renderer needs a graphics card with Direct3D feature level 11.0, because the processor is too slow for the particles.
+A lost device, such as after a driver update, is replaced at the next frame, and the picture starts empty.
+A window that JUCE does not draw with Direct2D cannot hold the swap chain, so the plot says that it is unavailable.
+
+With Metal the layer is a `CAMetalLayer` behind the one that JUCE's own Metal renderer draws into,
+which `JUCE_METAL_RENDERER` in [`ParticleBackend.cmake`](../plugin-shared/ParticleBackend.cmake) enables.
 Both layers are tagged as sRGB, so the panel around the rounded plot corners has one colour in both.
-The spectrogram makes its plot transparent only while the layer is there, and fills the plot background otherwise.
-At each display refresh the message thread places the layer over the plot in physical pixels,
-and moves it to another window when the editor gets one.
-It publishes the size, the scale, and whether macOS shows any part of the window.
+The message thread also moves the layer to another window when the editor gets one,
+and publishes the size, the scale, and whether macOS shows any part of the window.
 The render thread waits for the next picture of the layer before it takes the pending particles,
 so a frame shows the newest ones.
 While the window is covered it draws only the accumulated picture, so the trails are complete when it shows again.
 Closing the editor removes the layer, joins the render thread, and waits for the last frame on the GPU.
 
-With OpenGL, the context requests OpenGL 4.1, and the shaders require 3.3.
-`OPENGL_SURFACE` in [`DesktopOverlay.h`](../plugin-shared/ui/DesktopOverlay.h)
-chooses the component the context is attached to.
-On macOS it is the whole editor, and JUCE paints every component in the context over the plot.
-On Windows it is `SpatialSpectrogramView` alone.
-JUCE's OpenGL renderer fills unhinted glyph outlines,
-while its native Direct2D renderer draws grid-fitted DirectWrite text,
-so the header, toolbar, strips, meters, and panel paint natively and stay sharp there.
-The spectrogram's own axis and overlay text still goes through the OpenGL renderer.
-The native OpenGL child window covers sibling components,
-so the shown spectrogram hide action becomes a child of the view,
-and the view fills the editor background around its rounded box.
-For the same reason the tooltip bubble and the Settings callout open as desktop windows owned by the host window.
-The Settings callout takes the editor's look and feel explicitly, since a desktop window has no parent to inherit it from.
-They draw at the editor content's scale, combining its transforms with the ratio of both windows'
-native scales as JUCE's popup menus do.
-An editor without a window keeps its callout as a child, since there is no native OpenGL window to avoid.
-The renderer receives the plot in the coordinates of the component the context is attached to.
-On macOS that rendering scale leaves out the editor scale, which transforms only the content,
-so the editor passes the scale to the renderer to multiply the particle sizes, the corner radius, and the outline width.
-On Windows the spectrogram's rendering scale already includes it.
+With OpenGL, JUCE's context covers the editor, and JUCE paints every component in it over the plot.
+The context requests OpenGL 4.1, and the shaders require 3.3.
+
 The frame pipeline is:
 
 1. Size the accumulation target in physical display pixels and retain its image across a successful resize.
@@ -933,15 +943,20 @@ The frame pipeline is:
 4. Downsample into five glow levels and upsample additively to build bloom.
 5. In solid mode, retain a smooth density field for translucent layers and contour treatment.
 6. Composite accumulated energy and glow with exposure, tone mapping, background, and rounded plot edges.
-7. With OpenGL, restore the surrounding GL state needed by JUCE's subsequent component painting.
 
-macOS uses half-float accumulation textures, while Windows uses full-float textures.
-Shader or framebuffer failure marks rendering unavailable, leaving processing and ordinary controls usable.
-A framebuffer failure frees only the render targets and is retried once the plot changes size,
+The OpenGL backend then restores the GL state that JUCE's component painting needs.
+
+macOS uses half-float accumulation textures.
+Windows uses full-float textures, or half-float ones on a graphics card that cannot blend full floats.
+A failed shader or render target marks rendering unavailable, leaving processing and ordinary controls usable.
+A failed OpenGL render target is retried once the plot changes size,
 so a size that fits restores the spectrogram without a new context.
-Context creation and closure own GL allocation and destruction.
-Debug builds report the GPU time, from the finished Metal command buffer
-or from OpenGL timer queries read several frames later, avoiding a synchronous GPU completion wait for timing.
+Debug builds report the GPU time of a frame, from the finished Metal command buffer
+or from Direct3D and OpenGL queries read several frames later, so the timing never waits for the GPU.
+
+Every backend draws the same picture from the same particles.
+`ImageControlRenderBenchmark --picture` and `benchmarks/compare_pictures.py` compare Direct3D
+and OpenGL on a Windows computer.
 No production DSP depends on a successful graphics context.
 
 ## Saved state and host threading

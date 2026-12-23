@@ -38,7 +38,7 @@ Read the architecture section of the area you change before changing DSP, state,
 
 - `image-control/src/ImageControlProcessor.*` owns the host-facing lifecycle, the parameter state, the analyzer tap,
   correlation monitoring, and state synchronization.
-- `image-control/src/ImageControlEditor.*` composes the controls, the analysis worker, and the particle rendering.
+- `image-control/src/ImageControlEditor.*` composes the controls, the analysis worker, and the particle renderer.
 - `image-control/src/Parameters.*` defines the stable parameter ids, version hints, ranges, defaults, display conversions,
   the crossover ordering rule, and the editor-setting property names.
   It also holds the helpers that several areas share,
@@ -49,7 +49,7 @@ Read the architecture section of the area you change before changing DSP, state,
   The local undo history is the shared `plugin-shared/state/ParameterHistory.*`.
 - `image-control/src/dsp/` holds the imager, the minimum-phase band split, the realized band responses,
   and the band correlation.
-  It uses no components or OpenGL.
+  It uses no components or graphics API.
 - `image-control/src/ui/` holds the reusable controls, gestures, and display algorithms.
   `SettingsChoices.*` there describes ImageControl's choices and toggles, and resets the display appearance.
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
@@ -71,7 +71,9 @@ Read the architecture section of the area you change before changing DSP, state,
   `CallbackBenchmarks.cpp` for processor workloads, `ComponentBenchmarks.cpp` for isolated CPU probes,
   and their shared `BenchmarkSupport.h`.
   `RenderBenchmark.cpp` measures the selected particle backend for `ImageControlRenderBenchmark`,
+  through the interface in `plugin-shared/ui/particles/ParticleBenchmark.h` that each backend implements,
   and `render_benchmark.py` pairs its runs with the Rust renderer benchmark.
+  `compare_pictures.py` compares the pictures that it writes with two backends.
   It also holds `PresetWriter.cpp` for `ImageControlPresetWriter`,
   and `compare_formats.py`, which compares the VST3 and the Audio Unit through the AudioBatch CLI.
   `render_workload.py` generates the shared GPU workload, and `render_compare.py` compares saved render captures.
@@ -91,7 +93,7 @@ Read the architecture section of the area you change before changing DSP, state,
   and `plugin-shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
   the history attachments, the meters and their range, the toolbar,
   the section handle in `DisplayDisclosure.*`, the history graphs' bucket ring, binning, and spans in `HistorySeries.h`,
-  the tooltip bubble, the desktop overlay helpers, the editor scale, the look and feel,
+  the tooltip bubble, the editor scale, the look and feel,
   the gear button, callout, number slider, and Processing and Interface sections of Settings in `SettingsControls.*`,
   the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,
   the context menu router and item builders in `ContextMenu.*`,
@@ -101,7 +103,7 @@ Read the architecture section of the area you change before changing DSP, state,
   `plugin-shared/ui/particles/metal/` its Metal backend for macOS,
   and `plugin-shared/ui/gl/` its OpenGL backend with the render targets and shaders,
   and the particle type and colours, which need no OpenGL.
-  `plugin-shared/ui/particles/direct3d/` holds the Direct3D 11 passes and their HLSL shaders,
+  `plugin-shared/ui/particles/direct3d/` holds the Direct3D 11 backend, which Windows uses, and its HLSL shaders,
   which `plugin-shared/Direct3DShaders.cmake` compiles with fxc at build time.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
@@ -115,7 +117,7 @@ Read the architecture section of the area you change before changing DSP, state,
   with the minimum-phase and linear-phase processing in `ms-control/src/dsp/`.
   `ms-control/src/scope/` holds the stereo scope's choices,
   its sample projections, colours, gain, and particles, its Mid/Side history, and its position histogram,
-  which `ScopeAnalysis.*` runs for the shown displays, all without components or OpenGL.
+  which `ScopeAnalysis.*` runs for the shown displays, all without components or a graphics API.
   `ScopeEngine.*` there owns the particle renderer while the scope is open,
   `ScopePlot.*` paints the guides, labels, history, and histogram, `ScopeView.*` is the card with its title row,
   `ScopeChoices.*` describes the scope settings, and `ScopeSettingsSection.*` is their section of Settings.
@@ -262,16 +264,18 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - Prefer modern C++23 idioms.
   Use concepts and `requires` clauses when they express a meaningful type requirement,
   instead of SFINAE or `std::enable_if`.
-- Keep the DSP independent of components and OpenGL,
+- Keep the DSP independent of components and graphics APIs,
   `SpatialAnalyzer` independent of the editor and the renderer,
   and drawing code of a graphics API in the backends of `ParticleRenderer` only.
 - Keep GLSL programs in `plugin-shared/ui/gl/shaders/` as `.vert` and `.frag` files,
   embedded by `PluginShaders` at build time,
+  HLSL programs in `plugin-shared/ui/particles/direct3d/shaders/`, compiled by `PluginDirect3DShaders`,
   and the Metal program in `plugin-shared/ui/particles/metal/particles.metal`,
   compiled and embedded by `PluginMetalShaders`.
+  A change of the picture belongs in all of them, checked with `compare_pictures.py` on Windows.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
   Never maintain shader programs as inline C++ or Rust strings or read them from disk at runtime.
-  Follow the root shader-source rules and include GLSL and Metal in the plugin's clang-format checks.
+  Follow the root shader-source rules and include GLSL, HLSL, and Metal in the plugin's clang-format checks.
 - Keep shared helpers in `Parameters.*` or the file of their topic rather than duplicating them in components.
 - Preserve DSP operation order, precision, and rounding when optimizing.
   Do not substitute approximate constants, reciprocals, or fast math without verification.
@@ -287,23 +291,18 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   Do not declare the result of `std::ranges::find` with `auto*`, even when macOS clang-tidy suggests it.
   Prefer `std::ranges::contains` when only membership matters.
 - Review lint autofixes for assumptions about iterator representation, pointer constness, and platform APIs.
-- ImageControl's editor and MS Control's open stereo scope need Metal on macOS and OpenGL 3.3 on Windows.
+- ImageControl's spectrogram and MS Control's open stereo scope need Direct3D 11 on Windows and Metal on macOS.
+  The CMake option `PLUGIN_PARTICLE_BACKEND` selects the backend, and both platforms also build `opengl` for comparison.
   macOS uses half-float accumulation textures and Windows full-float textures.
   Audio processing and controls must keep working when the renderer is unavailable.
-- On macOS the particles are in a Metal layer behind everything that JUCE draws in the window.
+- The particles lie below everything that JUCE draws in the window, on both platforms,
+  so an overlay over the spectrogram or the plot is an ordinary child of the editor.
   The plot makes its own area transparent with `openParticlePlot` while `ParticleRenderer::isPictureShown` holds,
   and paints its background otherwise.
-  Never give a component around the plot an alpha below 1, a component effect, or `setBufferedToImage`,
-  because each of them blends the opening away.
-- On Windows the OpenGL context covers only the spectrogram view or the plot of the scope,
-  so the other components get sharp Direct2D text.
-  Its native window covers sibling components, so the tooltip bubble and the Settings callout open as desktop windows.
-  Place a new overlay
-  that can reach over the spectrogram or the plot with `OVERLAY_PLACEMENT` from `plugin-shared/ui/DesktopOverlay.h`,
-  or make it a child of that view.
-  MS Control uses that placement only while its scope is open, through `MSControlEditor::overlayPlacement`.
-- MS Control creates the scope's context when the scope opens and destroys it when the scope closes,
-  so a closed scope has no context, no render thread, and no audio copy.
+  Keep both editors opaque, and never give a component that contains the plot an alpha below 1,
+  a component effect, or `setBufferedToImage`, because each of them blends the opening away.
+- MS Control attaches the scope's renderer when the scope opens and destroys it when the scope closes,
+  so a closed scope has no graphics device, no render thread, and no audio copy.
 - If only macOS validation is possible, state that limit rather than claiming both platforms were verified.
 
 ## Code Style
@@ -368,7 +367,7 @@ Prefer a value or a reference, then a smart pointer, and a raw pointer only at a
 - Keep a pointer to a component that may be destroyed first as a `juce::Component::SafePointer`
   and check it before use, especially in asynchronous callbacks.
 - Give a class with a reference data member deleted copy and move operations.
-- Keep raw pointers at JUCE, OpenGL, and platform API boundaries, such as channel pointer arrays,
+- Keep raw pointers at JUCE, graphics, and platform API boundaries, such as channel pointer arrays,
   and document on each retained pointer who owns the object, whether it can be null, and how long it stays valid.
 
 ## Code Organization

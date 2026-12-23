@@ -389,7 +389,7 @@ TEST(EditingWorkflow, MinimumHeightFitsAllOptionalRows)
     }
 }
 
-/// F1 enters the bounded Settings submenu without replacing the callout or adding another desktop window.
+/// F1 enters the bounded Settings submenu without replacing the callout or opening another one.
 TEST(EditingWorkflow, SettingsToggleAndF1ShareNestedShortcutsCallout)
 {
     ImageControlProcessor processor;

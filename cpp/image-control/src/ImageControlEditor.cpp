@@ -4,7 +4,7 @@
 /// the display refresh that wakes the worker, advances the overlays, and sets the renderer's fade,
 /// applying the display settings with bypassing the spectrogram, measuring the frame rate,
 /// the header's history and disclosure actions, the A/B/preset toolbar, and the editing and monitoring shortcuts.
-/// The context is attached to the whole editor, or on Windows to the spectrogram alone.
+/// The renderer is attached to the whole editor, and its picture lies below the components.
 /// The layout, saved size, and row visibility are in ImageControlEditorLayout.cpp.
 
 #include "ImageControlEditor.h"
