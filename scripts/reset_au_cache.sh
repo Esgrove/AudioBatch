@@ -2,9 +2,9 @@
 # Clears stale Audio Unit registration caches during AU development of the Rust plugins on macOS.
 set -eo pipefail
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=plugins/image-control-rs/common.sh
-source "$SCRIPT_DIR/common.sh"
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/../common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 

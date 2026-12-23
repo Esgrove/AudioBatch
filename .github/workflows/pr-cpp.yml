@@ -36,7 +36,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: cpp
 
 jobs:
   quick:

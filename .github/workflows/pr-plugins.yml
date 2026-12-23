@@ -15,11 +15,8 @@ on:
       - "cpp/ms-control/**"
       - "cpp/plugin-shared/**"
       - "cpp/JUCE"
-      - "plugins/**"
       - "crates/xtask/**"
       - "xtask.toml"
-      # pr-image-control-rs.yml checks the separate Rust implementations.
-      - "!plugins/image-control-rs/**"
       - "!**/*.md"
 
 # Superseded runs of the same pull request release their runners.
@@ -39,7 +36,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: plugins
 
 jobs:
   quick:
@@ -102,9 +98,9 @@ jobs:
         timeout-minutes: 10
         run: |
           tools=(ImageControlBenchmark ImageControlRenderBenchmark ImageControlPresetWriter)
-          cmake --build ../build/plugins-debug --config Debug --target "${tools[@]}"
+          cmake --build build/plugins-debug --config Debug --target "${tools[@]}"
           for tool in "${tools[@]}"; do
-            executable=$(find ../build/plugins-debug -type f -name "$tool" -print -quit)
+            executable=$(find build/plugins-debug -type f -name "$tool" -print -quit)
             if [ -z "$executable" ]; then
               echo "::error::$tool was not built"
               exit 1

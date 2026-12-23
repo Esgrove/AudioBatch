@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eo pipefail
 
-DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=rust/common.sh
-source "$DIR/common.sh"
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/../common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
@@ -82,7 +82,7 @@ run_vst3_benchmark() {
     BUILD_DIR="$ROOT/build/app-release/audiobatch"
     if [ "$BUILD" = true ]; then
         (cd "$ROOT/cpp" && cmake --preset "$PRESET" -DBUILD_TESTING=ON && cmake --build --preset "$PRESET" --target AudioBatchTests)
-        (cd "$DIR" && cargo build --release -p audiobatch-plugins --example vst3_benchmark)
+        (cd "$ROOT" && cargo build --release -p audiobatch-plugins --example vst3_benchmark)
     fi
     CPP=${CPP:-"$BUILD_DIR/AudioBatchTests_artefacts/Release/$(executable_name AudioBatchTests)"}
     BUNDLE=${BUNDLE:-"$BUILD_DIR/test-plugin/AudioBatchTestPlugin_artefacts/Release/VST3/AudioBatch Test MS.vst3"}

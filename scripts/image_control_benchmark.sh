@@ -2,9 +2,9 @@
 # Measures bounded packaged VST3 CPU work without installed plugins, editors, storage, or audio devices.
 set -eo pipefail
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=plugins/image-control-rs/common.sh
-source "$SCRIPT_DIR/common.sh"
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/../common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
@@ -121,6 +121,21 @@ validate_options() {
     esac
 }
 
+# Resolves Cargo's target directory before changing the caller's working directory.
+# Exporting an absolute path keeps nested Cargo commands on the same artifact root.
+resolve_target_directory() {
+    local directory="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
+    case "$directory" in
+        [a-zA-Z]:[\\/]* | /*) ;;
+        *) directory="$PWD/$directory" ;;
+    esac
+    if [ "$BASH_PLATFORM" = windows ]; then
+        require_command cygpath
+        directory=$(cygpath -m "$directory")
+    fi
+    export CARGO_TARGET_DIR="$directory"
+}
+
 # Checks the required tools and resolves the bundle, the benchmark host, and the hyperfine shell.
 prepare_tools() {
     case "$BASH_PLATFORM" in
@@ -195,8 +210,8 @@ run_measurements() {
 benchmark_plugin() {
     parse_arguments "$@"
     validate_options
-    image_control_resolve_target_directory
-    cd "$SCRIPT_DIR"
+    resolve_target_directory
+    cd "$REPO_ROOT"
     prepare_tools
     prepare_artifacts
     local OPTIONS=(--bundle "$BUNDLE" --case "$CASE" --signal "$SIGNAL" --sample-rate "$SAMPLE_RATE" --block "$BLOCK" --frames "$FRAMES")

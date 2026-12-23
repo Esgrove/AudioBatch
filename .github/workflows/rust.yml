@@ -26,7 +26,6 @@ on:
       - "fixtures/**"
       - "crates/**"
       - "fuzz/**"
-      - "rust/**"
       - "scripts/**"
       - "cpp/test-plugin/**"
       - "tests/**"

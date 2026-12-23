@@ -75,55 +75,63 @@ require_command() {
     fi
 }
 
-# On Windows, loads the Visual Studio x64 developer environment into this shell
-# when the MSVC compiler is not on PATH, so that Ninja builds work from a plain Git Bash.
-# Does nothing on other platforms or when cl is already available.
-load_msvc_environment() {
-    if [ "$BASH_PLATFORM" != "windows" ] || command -v cl > /dev/null 2>&1; then
-        return 0
+# Add the .exe suffix to an executable name on Windows
+executable_name() {
+    if [ "$BASH_PLATFORM" = "windows" ]; then
+        echo "$1.exe"
+    else
+        echo "$1"
     fi
+}
 
-    local program_files_x86 vswhere install_dir vcvars
-    program_files_x86=$(cmd.exe //c "echo %ProgramFiles(x86)%" 2> /dev/null | tr -d '\r')
-    vswhere="$(cygpath -u "$program_files_x86")/Microsoft Visual Studio/Installer/vswhere.exe"
-    if [ ! -x "$vswhere" ]; then
-        print_error_and_exit "cl not found on PATH and vswhere.exe is missing. Install Visual Studio with the C++ tools or use a developer command prompt."
-    fi
-    install_dir=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')
-    if [ -z "$install_dir" ]; then
-        print_error_and_exit "No Visual Studio installation with the C++ tools found."
-    fi
-    vcvars=$(cygpath -w "$install_dir/VC/Auxiliary/Build/vcvars64.bat")
-
-    print_magenta "Loading the Visual Studio developer environment..."
-    # A temporary batch file avoids the quoting problems of passing a path with spaces through cmd.exe /c.
-    local batch_file
-    batch_file=$(mktemp --suffix=.bat)
-    printf '@echo off\r\ncall "%s" > nul 2> nul\r\nset\r\n' "$vcvars" > "$batch_file"
-    local env_dump
-    env_dump=$(cmd.exe //c "$(cygpath -w "$batch_file")")
-    rm -f "$batch_file"
-
-    local name value line
-    while IFS= read -r line; do
-        line=${line%$'\r'}
-        name=${line%%=*}
-        value=${line#*=}
-        # Skip cmd's per-drive entries such as =C: and anything that is not a valid variable name.
-        if [[ ! "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-            continue
+# Identify a C++ build from its configuration directory or CMake cache.
+# Custom binaries need AUDIOBATCH_CPP_BUILD_TYPE=Release to explicitly attest an otherwise unknown release build.
+cpp_cli_build_type() {
+    local binary="$1"
+    case "$binary" in
+        */Debug/*)
+            echo debug
+            return
+            ;;
+        */Release/*)
+            echo release
+            return
+            ;;
+    esac
+    local directory
+    directory=$(cd "$(dirname "$binary")" && pwd -P)
+    while [ "$directory" != / ]; do
+        if [ -f "$directory/CMakeCache.txt" ]; then
+            local build_type
+            build_type=$(awk -F= '/^CMAKE_BUILD_TYPE:STRING=/ { print tolower($2); exit }' "$directory/CMakeCache.txt")
+            if [ "$build_type" = release ] || [ "$build_type" = debug ]; then
+                echo "$build_type"
+                return
+            fi
+            break
         fi
-        if [ "${name^^}" = "PATH" ]; then
-            PATH="$(cygpath -u -p "$value")"
-            export PATH
-        else
-            export "$name=$value"
+        local parent
+        parent=$(dirname "$directory")
+        if [ "$parent" = "$directory" ]; then
+            break
         fi
-    done <<< "$env_dump"
-
-    if ! command -v cl > /dev/null 2>&1; then
-        print_error_and_exit "cl is still not on PATH after loading $vcvars"
-    fi
+        directory="$parent"
+    done
+    case "$binary" in
+        */build/app-*debug/*)
+            echo debug
+            return
+            ;;
+        */build/app-*release/*)
+            echo release
+            return
+            ;;
+    esac
+    case "${AUDIOBATCH_CPP_BUILD_TYPE:-}" in
+        Release | release) echo release ;;
+        Debug | debug) echo debug ;;
+        *) echo unknown ;;
+    esac
 }
 
 # Runs the repository task runner in the repository root.
@@ -203,92 +211,6 @@ run_project_scripts() {
     for project in "${PROJECTS[@]}"; do
         print_magenta "Running $project/$script $*"
         "$REPO_ROOT/$project/$script" "$@"
-    done
-}
-
-# Install the shell completions of a CLI binary that has the completion subcommand,
-# for the shells of this platform: bash and PowerShell on Windows, zsh on macOS, and zsh and bash on Linux.
-# The first argument is the binary, a name in path or a path to it.
-# The second argument is "true" to only print the result summary, without the setup notes for each shell.
-install_shell_completions() {
-    local binary="$1"
-    local silent="${2:-false}"
-    local command_name
-    command_name=$(basename "$binary" .exe)
-
-    local shells
-    case "$BASH_PLATFORM" in
-        "windows")
-            shells=(bash powershell)
-            ;;
-        "mac")
-            shells=(zsh)
-            ;;
-        *)
-            shells=(zsh bash)
-            ;;
-    esac
-
-    print_magenta "Installing $command_name shell completions for: ${shells[*]}"
-
-    local completion_args=(--install)
-    if [ "$silent" = false ]; then
-        completion_args+=(--verbose)
-    fi
-
-    local failed_shells=()
-    local installed_count=0
-    local shell
-    for shell in "${shells[@]}"; do
-        if "$binary" completion "$shell" "${completion_args[@]}"; then
-            installed_count=$((installed_count + 1))
-        else
-            print_red "Failed to install $shell completion for $command_name"
-            failed_shells+=("$shell")
-        fi
-    done
-
-    if [ ${#failed_shells[@]} -gt 0 ]; then
-        print_error_and_exit "Failed completions: ${failed_shells[*]}"
-    fi
-
-    print_green "Successfully installed $installed_count completion(s)"
-
-    if [ "$silent" = true ]; then
-        return
-    fi
-
-    # The single quoted lines are printed literally for the user to copy.
-    # shellcheck disable=SC2016
-    for shell in "${shells[@]}"; do
-        case "$shell" in
-            bash)
-                echo ""
-                print_yellow "Note: For bash completions, ensure your .bashrc sources files from ~/.bash_completion.d/"
-                echo "Add to your .bashrc if not already present:"
-                echo '  for file in ~/.bash_completion.d/*; do'
-                echo '      [ -f "$file" ] && source "$file"'
-                echo '  done'
-                ;;
-            zsh)
-                echo ""
-                if [ -d "$HOME/.oh-my-zsh/custom/plugins" ]; then
-                    print_yellow "Note: oh-my-zsh detected. Add the plugin to your .zshrc plugins list:"
-                    echo "  plugins=(... $command_name)"
-                else
-                    print_yellow "Note: For zsh completions, ensure your .zshrc includes the completions directory in fpath:"
-                    echo '  fpath=(~/.zsh/completions $fpath)'
-                    echo '  autoload -Uz compinit && compinit'
-                fi
-                ;;
-            powershell)
-                echo ""
-                print_yellow "Note: PowerShell completions are installed to ~/Documents/PowerShell/completions/"
-                echo "Ensure your PowerShell profile loads completions from that directory."
-                echo 'Add to your $PROFILE if not already present:'
-                echo '  Get-ChildItem "$HOME\Documents\PowerShell\completions\*.ps1" | ForEach-Object { . $_ }'
-                ;;
-        esac
     done
 }
 
@@ -732,183 +654,6 @@ finalize_mac_distribution_pkg() {
     fi
 }
 
-# Parse the options shared by the package-windows.sh scripts, printing the calling script's USAGE for help.
-# Sets OUTPUT_DIR, CLEAN_BUILD_DIR, REUSE_BUILD_DIR, NO_BUILD, and SIGN_INSTALLER for the caller.
-# shellcheck disable=SC2034
-parse_windows_package_arguments() {
-    OUTPUT_DIR="$REPO_ROOT/dist/windows"
-    CLEAN_BUILD_DIR=false
-    REUSE_BUILD_DIR=false
-    NO_BUILD=false
-    SIGN_INSTALLER=false
-
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            -h | --help)
-                print_usage_and_exit 0
-                ;;
-            -o | --output-dir)
-                if [ $# -lt 2 ] || [ -z "$2" ]; then
-                    print_error_and_exit "Missing value for $1."
-                fi
-                OUTPUT_DIR="$2"
-                shift
-                ;;
-            -c | --clean)
-                CLEAN_BUILD_DIR=true
-                ;;
-            -r | --reuse)
-                REUSE_BUILD_DIR=true
-                ;;
-            -N | --no-build)
-                NO_BUILD=true
-                ;;
-            -s | --sign)
-                SIGN_INSTALLER=true
-                ;;
-            -v | --verbose)
-                set -x
-                ;;
-            *)
-                print_error "Unknown option: $1"
-                print_usage_and_exit
-                ;;
-        esac
-        shift
-    done
-
-    if [ "$CLEAN_BUILD_DIR" = true ] && { [ "$REUSE_BUILD_DIR" = true ] || [ "$NO_BUILD" = true ]; }; then
-        print_error_and_exit "--clean cannot be combined with --reuse or --no-build."
-    fi
-    if [ "$BASH_PLATFORM" != windows ]; then
-        print_error_and_exit "Windows installer packaging is only supported on Windows."
-    fi
-    mkdir -p "$OUTPUT_DIR"
-    OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd)
-}
-
-# Find ISCC, the command-line compiler of Inno Setup 7 or newer, and store its path in INNO_COMPILER.
-# INNO_SETUP_COMPILER overrides the search, which then checks the winget per-user location,
-# the machine-wide locations, and PATH.
-# Each candidate must report version 7 or newer, because an Inno Setup 6 ISCC can come first on PATH.
-require_inno_compiler() {
-    local candidates=() candidate banner major
-    if [ -n "${INNO_SETUP_COMPILER:-}" ]; then
-        candidates+=("$(cygpath -u "$INNO_SETUP_COMPILER")")
-    fi
-    if [ -n "${LOCALAPPDATA:-}" ]; then
-        candidates+=("$(cygpath -u "$LOCALAPPDATA")/Programs/Inno Setup 7/ISCC.exe")
-    fi
-    if [ -n "${PROGRAMFILES:-}" ]; then
-        candidates+=("$(cygpath -u "$PROGRAMFILES")/Inno Setup 7/ISCC.exe")
-        candidates+=("$(cygpath -u "$PROGRAMFILES") (x86)/Inno Setup 7/ISCC.exe")
-    fi
-    candidate=$(command -v ISCC 2> /dev/null || true)
-    if [ -n "$candidate" ]; then
-        candidates+=("$candidate")
-    fi
-
-    local version_pattern='Inno Setup ([0-9]+) Command-Line Compiler'
-    for candidate in "${candidates[@]}"; do
-        [ -f "$candidate" ] || continue
-        banner=$("$candidate" -? 2>&1 || true)
-        if [[ "$banner" =~ $version_pattern ]]; then
-            major="${BASH_REMATCH[1]}"
-            if [ "$major" -ge 7 ]; then
-                INNO_COMPILER="$candidate"
-                return
-            fi
-            print_yellow "Skipping Inno Setup $major compiler: $candidate"
-        fi
-    done
-    print_error_and_exit "Inno Setup 7 not found. Install it with: winget install JRSoftware.InnoSetup.7, or set INNO_SETUP_COMPILER."
-}
-
-# Prepare the Authenticode sign tool that ISCC runs for the installed binaries, the setup, and the uninstaller.
-# The certificate is either WINDOWS_SIGN_CERT_SHA1, the thumbprint of a certificate in the certificate store,
-# or WINDOWS_SIGN_PFX with an optional WINDOWS_SIGN_PFX_PASSWORD.
-# WINDOWS_TIMESTAMP_URL selects the RFC 3161 timestamp server.
-# Stores the ISCC sign tool definition in WINDOWS_SIGN_TOOL.
-require_windows_signing() {
-    load_msvc_environment
-    local signtool
-    signtool=$(command -v signtool 2> /dev/null || true)
-    if [ -z "$signtool" ]; then
-        # The newest Windows SDK, for shells where the developer environment came without the SDK tools.
-        signtool=$(find "$(cygpath -u "$PROGRAMFILES") (x86)/Windows Kits/10/bin" -path '*/x64/signtool.exe' 2> /dev/null |
-            sort -V | tail -n 1)
-    fi
-    [ -n "$signtool" ] || print_error_and_exit "signtool.exe not found. Install the Windows SDK with Visual Studio."
-
-    local certificate_args timestamp_url="${WINDOWS_TIMESTAMP_URL:-http://timestamp.digicert.com}"
-    if [ -n "${WINDOWS_SIGN_CERT_SHA1:-}" ]; then
-        certificate_args="/sha1 $WINDOWS_SIGN_CERT_SHA1"
-    elif [ -n "${WINDOWS_SIGN_PFX:-}" ]; then
-        [ -f "$WINDOWS_SIGN_PFX" ] || print_error_and_exit "WINDOWS_SIGN_PFX not found: $WINDOWS_SIGN_PFX"
-        # ISCC replaces $q with a quote and $$ with a dollar sign in the sign tool command.
-        certificate_args="/f \$q$(cygpath -w "$WINDOWS_SIGN_PFX")\$q"
-        if [ -n "${WINDOWS_SIGN_PFX_PASSWORD:-}" ]; then
-            certificate_args+=" /p \$q${WINDOWS_SIGN_PFX_PASSWORD//\$/\$\$}\$q"
-        fi
-    else
-        print_error_and_exit "Signing needs WINDOWS_SIGN_CERT_SHA1 or WINDOWS_SIGN_PFX."
-    fi
-    WINDOWS_SIGN_TOOL="audiobatch=\$q$(cygpath -w "$signtool")\$q sign /fd SHA256 /td SHA256 /tr $timestamp_url $certificate_args \$f"
-}
-
-# Refuse cached CMake configurations that would package native-CPU or dynamic-runtime binaries.
-require_windows_dist_cmake_cache() {
-    local cache="$1/CMakeCache.txt" entry key value
-    [ -f "$cache" ] || print_error_and_exit "Missing distribution configuration. Rebuild without --reuse or --no-build."
-    for entry in \
-        'CMAKE_BUILD_TYPE=Release' \
-        'CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' \
-        'AUDIOBATCH_NATIVE_CPU=OFF'; do
-        key="${entry%%=*}"
-        value=$(awk -F= -v key="$key" '$1 ~ "^" key ":[A-Z_]+$" { print substr($0, index($0, "=") + 1) }' "$cache")
-        if [ "$value" != "${entry#*=}" ]; then
-            print_error_and_exit "Incompatible distribution configuration: $entry. Rebuild without --reuse or --no-build."
-        fi
-    done
-}
-
-# Fail when a Windows binary imports the Visual C++ runtime DLLs,
-# so the installers never need the Visual C++ Redistributable.
-# The arguments are the executables and plugin DLLs to check.
-verify_static_crt() {
-    load_msvc_environment
-    require_command dumpbin "dumpbin not found. Install Visual Studio with the C++ tools."
-    local binary imports
-    for binary in "$@"; do
-        imports=$(MSYS2_ARG_CONV_EXCL='*' dumpbin /nologo /dependents "$(cygpath -w "$binary")" | tr -d '\r')
-        if grep -qiE '^\s*(vcruntime|msvcp|concrt|api-ms-win-crt-)[^ ]*\.dll' <<< "$imports"; then
-            print_error "$binary links the Visual C++ runtime dynamically:"
-            grep -iE '^\s*(vcruntime|msvcp|concrt|api-ms-win-crt-)' <<< "$imports" >&2
-            exit 1
-        fi
-    done
-    print_green "Verified the static Visual C++ runtime of $# binaries"
-}
-
-# Compile a Windows installer with Inno Setup 7.
-# The arguments are the product .iss script, the staging directory, the product version,
-# the output directory, and "true" to sign with the sign tool from require_windows_signing.
-compile_windows_installer() {
-    local script="$1" stage="$2" version="$3" output_dir="$4" sign="$5"
-    local args=(
-        -q
-        "-dAppVersion=$version"
-        "-dStageDir=$(cygpath -w "$stage")"
-        "-dOutputDir=$(cygpath -w "$output_dir")"
-        "-dRepoRoot=$(cygpath -w "$REPO_ROOT")"
-    )
-    if [ "$sign" = true ]; then
-        args+=(-dSign "-s$WINDOWS_SIGN_TOOL")
-    fi
-    # Git Bash would otherwise rewrite the option values that look like paths.
-    MSYS2_ARG_CONV_EXCL='*' "$INNO_COMPILER" "${args[@]}" "$(cygpath -w "$script")"
-}
-
 # The file name of the generated third-party notices in every distribution's license directory.
 THIRD_PARTY_NOTICES_FILE="THIRD-PARTY-NOTICES.txt"
 # Marks the section boundaries of the generated notices.
@@ -1044,93 +789,11 @@ append_rust_crate_notices() {
     rm -rf "$reports"
 }
 
-# Returns success when the tools that generate the Rust crate notices are installed.
-has_rust_notice_tools() {
-    command -v cargo-about > /dev/null && command -v jq > /dev/null
-}
-
 # Exits with installation instructions when the Rust crate notice tools are missing.
 require_rust_notice_tools() {
     require_command cargo-about \
         "cargo-about is required for the third-party notices. Install it with: cargo install --locked cargo-about --features cli"
     require_command jq "jq is required for the third-party notices."
-}
-
-# Returns success when clang's --version output ($2) has the same LLVM major.minor as Rust's LLVM version ($1).
-# The RealtimeSanitizer runtime interface is stable within a minor release,
-# so independently updated nightly Rust and Homebrew LLVM patch releases stay compatible.
-llvm_major_minor_matches() {
-    local rust_llvm="$1"
-    local clang_version="$2"
-    local version_pattern='^([0-9]+)\.([0-9]+)'
-    [[ "$rust_llvm" =~ $version_pattern ]] || return 1
-    local rust_major="${BASH_REMATCH[1]}" rust_minor="${BASH_REMATCH[2]}"
-    local clang_pattern='clang version ([0-9]+)\.([0-9]+)'
-    [[ "$clang_version" =~ $clang_pattern ]] || return 1
-    [ "${BASH_REMATCH[1]}" = "$rust_major" ] && [ "${BASH_REMATCH[2]}" = "$rust_minor" ]
-}
-
-# Exits with an error unless the value ($2) of the option ($1) is a positive integer.
-require_positive_integer() {
-    case "$2" in
-        "" | *[!0-9]*)
-            print_error_and_exit "$1 must be a positive integer."
-            ;;
-    esac
-    if ! [ "$2" -gt 0 ] 2> /dev/null; then
-        print_error_and_exit "$1 must be a positive integer."
-    fi
-}
-
-# Sets FUZZ_JOB_OPTIONS to the libFuzzer options for fuzzing with the given number of jobs ($1).
-# More than one job uses fork mode, told to stop at the first crash, timeout, or out-of-memory input,
-# because fork mode otherwise ignores them and keeps fuzzing, which would hide the finding.
-# The fuzz scripts that source this library read the variable.
-# shellcheck disable=SC2034
-set_fuzz_job_options() {
-    FUZZ_JOB_OPTIONS=()
-    if [ "$1" -gt 1 ]; then
-        FUZZ_JOB_OPTIONS=("-fork=$1" -ignore_crashes=0 -ignore_timeouts=0 -ignore_ooms=0)
-    fi
-}
-
-# Runs one libFuzzer command named $1, with its output also kept in the log file $2.
-# $3 is the fuzzer executable, followed by its arguments.
-# FUZZ_REPLAY_OPTIONS holds the options a replay of a finding needs, such as resource limits.
-# A failure prints the ERROR, SUMMARY, and "Test unit written to" lines with the command that replays the input,
-# and is added to FAILED_FUZZ_RUNS instead of exiting, so the remaining targets still run.
-run_fuzz_command() {
-    local run_name="$1"
-    local log_file="$2"
-    local fuzzer="$3"
-    shift 3
-    mkdir -p "$(dirname "$log_file")"
-    local status=0
-    "$fuzzer" "$@" 2>&1 | tee "$log_file" || status=$?
-    # Fork mode exits with the raw wait status of the failed job, which the shell truncates to eight bits,
-    # so a crash can end with status zero. A written test unit or a nonzero exit report is a failure too.
-    if [ "$status" -eq 0 ] && grep -qE "Test unit written to|^INFO: exiting: [1-9]" "$log_file"; then
-        status=1
-    fi
-    if [ "$status" -eq 0 ]; then
-        return 0
-    fi
-    FAILED_FUZZ_RUNS+=("$run_name")
-    print_error "$run_name failed with exit code $status, the full output is in $log_file:"
-    grep -E "ERROR|SUMMARY|Test unit written to" "$log_file" >&2 || true
-    local test_unit
-    test_unit=$(sed -n 's/.*Test unit written to \(.*\)$/\1/p' "$log_file" | tail -n 1)
-    if [ -n "$test_unit" ]; then
-        print_yellow "Replay it from $PWD with: $fuzzer ${FUZZ_REPLAY_OPTIONS[*]} $test_unit"
-    fi
-}
-
-# Exits nonzero with the list of failed fuzz runs when there were any.
-finish_fuzz_runs() {
-    if [ ${#FAILED_FUZZ_RUNS[@]} -gt 0 ]; then
-        print_error_and_exit "Failed fuzz runs: ${FAILED_FUZZ_RUNS[*]}"
-    fi
-    print_green "Every fuzz run passed."
 }
 
 # Enable calling functions directly as arguments:

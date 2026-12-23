@@ -19,7 +19,6 @@ on:
       - "!cpp/plugin-shared/**"
       - "fixtures/**"
       - "crates/**"
-      - "rust/**"
       - "scripts/**"
       - "!**/*.md"
 

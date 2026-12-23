@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eo pipefail
 
-RUST_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=rust/common.sh
-source "$RUST_DIR/common.sh"
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/../common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
@@ -85,6 +85,53 @@ parse_arguments() {
     fi
 }
 
+# Find the C++ CLI, preferring the newest verified release build over every debug or unclassified build.
+# Passing "release" forbids a debug or unclassified baseline, including an explicit override.
+find_cpp_cli() {
+    local profile="${1:-any}"
+    local binary_name
+    binary_name=$(executable_name audiobatch)
+    if [ -n "${AUDIOBATCH_CPP_CLI:-}" ]; then
+        if [ ! -x "$AUDIOBATCH_CPP_CLI" ]; then
+            print_error "C++ CLI is not executable: $AUDIOBATCH_CPP_CLI"
+            return 1
+        fi
+        local override
+        override="$(cd "$(dirname "$AUDIOBATCH_CPP_CLI")" && pwd -P)/$(basename "$AUDIOBATCH_CPP_CLI")"
+        if [ "$profile" = release ] && [ "$(cpp_cli_build_type "$override")" != release ]; then
+            print_error "A release C++ CLI is required. Use a Release artefact, or attest a custom build with AUDIOBATCH_CPP_BUILD_TYPE=Release."
+            return 1
+        fi
+        echo "$override"
+        return
+    fi
+    local candidate newest="" fallback=""
+    for candidate in \
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/Release/"$binary_name" \
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/"$binary_name" \
+        "$REPO_ROOT/build/bin/$binary_name" \
+        "$REPO_ROOT"/build/app-*/audiobatch/AudioBatchCli_artefacts/Debug/"$binary_name"; do
+        if [ ! -x "$candidate" ]; then
+            continue
+        fi
+        if [ "$(cpp_cli_build_type "$candidate")" = release ]; then
+            if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
+                newest="$candidate"
+            fi
+        elif [ -z "$fallback" ] || [ "$candidate" -nt "$fallback" ]; then
+            fallback="$candidate"
+        fi
+    done
+    if [ -n "$newest" ]; then
+        echo "$newest"
+    elif [ "$profile" != release ] && [ -n "$fallback" ]; then
+        echo "$fallback"
+    else
+        print_error "C++ CLI not found. Build a CMake release preset, or set AUDIOBATCH_CPP_CLI to a release binary."
+        return 1
+    fi
+}
+
 # Checks the tools, prepares the inputs and both CLIs, runs the benchmarks, and writes the report.
 run_cli_benchmark() {
     parse_arguments "$@"
@@ -100,7 +147,7 @@ run_cli_benchmark() {
     CPP_CLI=$(find_cpp_cli release)
     if [ "$BUILD" = true ]; then
         require_command cargo "Cargo is required to build the release Rust CLI."
-        (cd "$RUST_DIR" && cargo build --quiet --release --bin audiobatch-rs)
+        (cd "$REPO_ROOT" && cargo build --quiet --release --bin audiobatch-rs)
     fi
     RUST_CLI="$REPO_ROOT/target/release/$(executable_name audiobatch-rs)"
     if [ ! -x "$RUST_CLI" ]; then

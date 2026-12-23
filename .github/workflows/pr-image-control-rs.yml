@@ -13,7 +13,6 @@ on:
       - "clippy.toml"
       - "rustfmt.toml"
       - "common.sh"
-      - "plugins/common.sh"
       - "crates/image-control/**"
       - "crates/image-control-dsp/**"
       - "crates/ms-control/**"
@@ -21,7 +20,6 @@ on:
       - "crates/plugin-dsp/**"
       - "crates/plugin-framework/**"
       - "crates/plugin-ui/**"
-      - "plugins/image-control-rs/**"
       - "crates/plugin-host-core/**"
       - "crates/vst3-host/**"
       - "crates/xtask/**"
@@ -45,7 +43,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: plugins/image-control-rs
 
 jobs:
   quick:

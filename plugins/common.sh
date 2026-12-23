@@ -66,17 +66,6 @@ plugin_package_product() {
     esac
 }
 
-# The plugins that install.sh handles, as CMake target, product name, and Audio Unit subtype,
-# separated by vertical bars, with ImageControl first.
-PLUGIN_PRODUCTS=("ImageControl|ImageControl|Egic" "MSControl|MS Control|Egms")
-export PLUGIN_PRODUCTS
-
-# Splits one PLUGIN_PRODUCTS entry into PRODUCT_TARGET, PRODUCT_NAME, and PRODUCT_AU_SUBTYPE for the caller.
-# shellcheck disable=SC2034
-plugin_read_product() {
-    IFS='|' read -r PRODUCT_TARGET PRODUCT_NAME PRODUCT_AU_SUBTYPE <<< "$1"
-}
-
 # Prints the built VST3 bundle of a plugin.
 # The arguments are the build directory, the build type, the CMake target, and the product name.
 plugin_vst3_bundle() {
@@ -86,19 +75,6 @@ plugin_vst3_bundle() {
 # Prints the built Audio Unit bundle of a plugin, with the same arguments as plugin_vst3_bundle.
 plugin_au_bundle() {
     echo "$1/image-control/$3_artefacts/$2/AU/$4.component"
-}
-
-# Prints the CMake build directory for a build type.
-# The first argument is the build type, and the second is "false" for the Windows Visual Studio workspace,
-# which cannot share a directory with the default Ninja one.
-plugin_build_dir() {
-    local build_type_lower
-    build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-    if [ "$2" = false ] && [ "$BASH_PLATFORM" = windows ]; then
-        echo "$REPO_ROOT/build/plugins-vs-$build_type_lower"
-    else
-        echo "$REPO_ROOT/build/plugins-$build_type_lower"
-    fi
 }
 
 # Configures a build directory with CMake.
@@ -132,51 +108,6 @@ plugin_configure() {
     cmake -S "$REPO_ROOT/cpp" -B "$build_dir" "${generator_args[@]}" \
         -DCPP_PROJECT=plugins -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DIMAGE_CONTROL_BUILD_TESTS="$build_tests" "$@"
-}
-
-# Prints the Xcode build directory of the AUv3 and its Standalone container app for a build type.
-# JUCE builds AUv3 only with the Xcode generator, so it cannot share the Ninja workspace.
-plugin_auv3_build_dir() {
-    local build_type_lower
-    build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-    echo "$REPO_ROOT/build/plugins-xcode-$build_type_lower"
-}
-
-# Prints the built Standalone container app that embeds the AUv3 extension, for a build type.
-plugin_auv3_app() {
-    echo "$(plugin_auv3_build_dir "$1")/image-control/ImageControlAUv3_artefacts/$1/Standalone/ImageControl AUv3.app"
-}
-
-# Rejects malformed pluginval strictness levels before any build or install side effects.
-plugin_check_validation_level() {
-    case "$1" in
-        5 | 6 | 7 | 8 | 9 | 10) ;;
-        *) print_error_and_exit "--validation-level must be an integer from 5 to 10." ;;
-    esac
-}
-
-# Validates a built or installed VST3 with pluginval, building the pinned version if it is absent from PATH.
-# The arguments are the artifact path and strictness level. AU validation requires an installed, registered component.
-plugin_validate_vst3() {
-    local vst3="$1"
-    local level="$2"
-    plugin_check_validation_level "$level"
-    if [ "$BASH_PLATFORM" = "windows" ]; then
-        vst3=$(cygpath -w "$vst3")
-    fi
-    if ! command -v pluginval > /dev/null 2>&1; then
-        require_command cmake
-        print_magenta "pluginval not found in PATH, building the pinned version for VST3 validation"
-        cmake "-DSTRICTNESS=$level" "-DPLUGIN=$vst3" -P "$REPO_ROOT/cpp/cmake/RunPluginval.cmake"
-        return
-    fi
-    print_magenta "Validating the VST3 with pluginval at level $level"
-    pluginval --strictness-level "$level" --validate "$vst3"
-}
-
-# Runs the plugin's unit suites with bounded discovery and execution, failing when no test is registered.
-plugin_run_tests() {
-    ctest --test-dir "$1" --build-config "$2" --output-on-failure --no-tests=error --timeout 180
 }
 
 # Print the plugin version from cpp/image-control/CMakeLists.txt.

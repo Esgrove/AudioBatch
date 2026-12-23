@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eo pipefail
 
-RUST_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=rust/common.sh
-source "$RUST_DIR/common.sh"
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$DIR/../common.sh"
 
 USAGE="Usage: $0 save|compare <dir> [--] [paths...]
 
@@ -81,8 +81,8 @@ run_snapshot() {
         PATHS+=("$FIXTURES_DIR/normalization")
     fi
 
-    (cd "$RUST_DIR" && cargo build --quiet --release --bin audiobatch-rs)
-    RUST_CLI="$REPO_ROOT/target/release/audiobatch-rs"
+    (cd "$REPO_ROOT" && cargo build --quiet --release --bin audiobatch-rs)
+    RUST_CLI="$REPO_ROOT/target/release/$(executable_name audiobatch-rs)"
 
     # Keep trap state global so it survives the workflow returning.
     WORK_DIR=$(mktemp -d)

@@ -34,7 +34,6 @@ on:
       - "!crates/plugin-framework/**"
       - "!crates/plugin-ui/**"
       - "fuzz/**"
-      - "rust/**"
       - "scripts/**"
       - "cpp/test-plugin/**"
       - "tests/**"
@@ -57,7 +56,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: rust
 
 jobs:
   quick:
