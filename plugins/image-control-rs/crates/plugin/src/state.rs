@@ -113,6 +113,7 @@ fn default_size() -> LogicalSize {
 #[cfg(test)]
 mod tests {
     use super::{MAXIMUM_STATE_BYTES, restore_bytes, save_bytes};
+    use image_control_dsp::{CrossoverSlope, PhaseMode, PhaseSelection};
     use proptest::strategy::Strategy as _;
 
     use crate::params::FullBandSnapshot;
@@ -404,7 +405,6 @@ mod tests {
     /// Both choices reach the processor with the next publication, each with its own entry.
     #[test]
     fn restored_choices_reach_the_processor() {
-        use image_control_dsp::{CrossoverSlope, PhaseMode, PhaseSelection};
         for (phase, slope, expected) in [
             (0.0, 0.0, PhaseSelection::default()),
             (

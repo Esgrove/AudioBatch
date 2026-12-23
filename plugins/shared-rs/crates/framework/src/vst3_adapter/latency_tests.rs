@@ -6,7 +6,11 @@ use std::cell::RefCell;
 use std::io::{Cursor, Read as _, Write as _};
 use std::rc::Rc;
 use std::thread;
+#[cfg(all(windows, feature = "editor"))]
+use std::time::{Duration, Instant};
 
+#[cfg(all(windows, feature = "editor"))]
+use vst3::Steinberg::IPluginBaseTrait as _;
 use vst3::Steinberg::Vst::{
     IAudioProcessorTrait as _, IComponentTrait, IEditControllerTrait as _, IParamValueQueue, IParamValueQueueTrait,
     IParameterChanges, IParameterChangesTrait, ParamID, ParamValue,
@@ -17,6 +21,8 @@ use vst3::{Class, ComPtr, ComWrapper};
 use super::component_tests::{
     Component, RestartEvidence, assert_restart_safety, offline_setup, process_data, recording_handler,
 };
+#[cfg(all(windows, feature = "editor"))]
+use crate::test_pump::pump_until;
 use crate::test_schema::{MODE, SCHEMA, SECOND_VERSION_STATE};
 
 /// Component with a recording host, prepared at 48 kHz with a latency of 480 samples.
@@ -339,12 +345,6 @@ fn editor_edits_are_reported_at_once() {
 #[cfg(all(windows, feature = "editor"))]
 #[test]
 fn termination_stops_the_timer() {
-    use std::time::{Duration, Instant};
-
-    use vst3::Steinberg::IPluginBaseTrait as _;
-
-    use crate::test_pump::pump_until;
-
     let host = Host::new();
     let component = &*host.component;
     // SAFETY: the call takes no pointers.

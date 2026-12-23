@@ -534,6 +534,7 @@ fn fill<Renderer: iced::advanced::Renderer>(renderer: &mut Renderer, bounds: Rec
 
 #[cfg(test)]
 mod tests {
+    use iced::keyboard::key::Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Escape, Home};
     use iced::keyboard::{Key, Location, Modifiers, key};
     use iced::widget::Space;
 
@@ -625,7 +626,6 @@ mod tests {
     /// The arrow keys skip rows that cannot be chosen, open and close submenus, and start again at the ends.
     #[test]
     fn keys_choose_like_a_native_menu() {
-        use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Escape, Home};
         assert_eq!(press(&mut driver(), &[ArrowDown, Enter]), chosen(Message::Reset));
         assert_eq!(press(&mut driver(), &[ArrowUp, Enter]), chosen(Message::Edit));
         assert_eq!(
