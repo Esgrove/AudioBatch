@@ -342,6 +342,8 @@ Validated midpoint/edge level-difference preferences configure the stereo-positi
 
 Accumulation uses half-float textures and ping-pong targets.
 Zero-sized or invalid layouts allocate no history, and target dimensions are bounded by device limits and 4096 pixels.
+A device that refuses a history, such as when it is out of memory, leaves the plot empty and the editor running.
+The widget releases its old history and allocates again once its physical size changes.
 Each widget has its own stable history identity.
 Generation is checked again at rendering so a tap or reset change after upload cannot inject old observations.
 Normal rendering neither reads pixels back nor waits synchronously for GPU completion.

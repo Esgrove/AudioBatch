@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
 use arc_swap::ArcSwap;
+use iced_baseview::futures::executor::block_on;
 #[cfg(feature = "render-benchmark")]
 use iced_baseview::widget::shader::Pipeline as _;
 use iced_baseview::widget::{Shader, shader};
@@ -98,6 +99,16 @@ struct SpectrogramPipeline {
     composite: wgpu::RenderPipeline,
     encode_output: bool,
     widgets: HashMap<u64, GpuHistory>,
+    /// Widgets without a history because the device refused its size.
+    failed_targets: HashMap<u64, FailedTargets>,
+}
+
+/// Remembers a refused size, so a widget retries only after its physical size changes.
+struct FailedTargets {
+    /// Widget state whose release also ends this record.
+    owner: Weak<Mutex<PendingParticles>>,
+    /// Physical pixels of the refused accumulation targets.
+    size: [u32; 2],
 }
 
 /// Persistent ping-pong targets and upload storage for one widget. Reallocated only on physical size changes.
@@ -432,38 +443,11 @@ impl shader::Primitive for SpectrogramPrimitive {
         let physical_bounds = physical_plot_bounds(*bounds, scale);
         let Some(size) = target_size(physical_bounds, device.limits().max_texture_dimension_2d) else {
             pipeline.widgets.remove(&self.program.id);
+            pipeline.failed_targets.remove(&self.program.id);
             return;
         };
-        let replace = pipeline
-            .widgets
-            .get(&self.program.id)
-            .is_none_or(|history| history.size != size);
-        if replace {
-            let mut history = GpuHistory::new(device, pipeline, &self.program, size);
-            if let Some(previous) = pipeline.widgets.remove(&self.program.id)
-                && previous.configuration_matches(
-                    self.program.shared.analysis_generation(),
-                    &self.program.shared.display_preferences_snapshot(),
-                )
-            {
-                let current = previous.current.load(Ordering::Acquire);
-                if let Some(source) = previous.accumulation.get(current) {
-                    history.resize_source = if previous.resize_pending.load(Ordering::Acquire) {
-                        previous.resize_source.clone()
-                    } else {
-                        Some(texture_group(device, pipeline, source, source, source))
-                    };
-                    history.resize_pending.store(true, Ordering::Release);
-                    history
-                        .generation
-                        .store(previous.generation.load(Ordering::Acquire), Ordering::Release);
-                    history.preferences.store(previous.preferences.load_full());
-                    history.last_frame = previous.last_frame;
-                }
-            }
-            pipeline.widgets.insert(self.program.id, history);
-        }
-        let Some(history) = pipeline.widgets.get_mut(&self.program.id) else {
+        let encode_output = pipeline.encode_output;
+        let Some(history) = self.sized_history(pipeline, device, size) else {
             return;
         };
         history.bounds = physical_bounds;
@@ -511,7 +495,7 @@ impl shader::Primitive for SpectrogramPrimitive {
             width as f32,
             height as f32,
             fade,
-            f32::from(pipeline.encode_output),
+            f32::from(encode_output),
             scale,
             f32::from(preferences.solid_rendering),
             0.0,
@@ -547,6 +531,65 @@ impl shader::Primitive for SpectrogramPrimitive {
 }
 
 impl SpectrogramPrimitive {
+    /// Returns this widget's history at the given physical size, carrying its energy over from another size.
+    /// Returns nothing while the device refuses that size, and does not ask it again until the size changes.
+    fn sized_history<'a>(
+        &self,
+        pipeline: &'a mut SpectrogramPipeline,
+        device: &wgpu::Device,
+        size: [u32; 2],
+    ) -> Option<&'a mut GpuHistory> {
+        if pipeline
+            .failed_targets
+            .get(&self.program.id)
+            .is_some_and(|failed| failed.size == size)
+        {
+            return None;
+        }
+        let replace = pipeline
+            .widgets
+            .get(&self.program.id)
+            .is_none_or(|history| history.size != size);
+        if replace {
+            pipeline.failed_targets.remove(&self.program.id);
+            let Some(mut history) = GpuHistory::new(device, pipeline, &self.program, size) else {
+                // The old targets have the wrong size, and releasing them leaves more memory for the next attempt.
+                pipeline.widgets.remove(&self.program.id);
+                pipeline.failed_targets.insert(
+                    self.program.id,
+                    FailedTargets {
+                        owner: Arc::downgrade(&self.program.pending),
+                        size,
+                    },
+                );
+                return None;
+            };
+            if let Some(previous) = pipeline.widgets.remove(&self.program.id)
+                && previous.configuration_matches(
+                    self.program.shared.analysis_generation(),
+                    &self.program.shared.display_preferences_snapshot(),
+                )
+            {
+                let current = previous.current.load(Ordering::Acquire);
+                if let Some(source) = previous.accumulation.get(current) {
+                    history.resize_source = if previous.resize_pending.load(Ordering::Acquire) {
+                        previous.resize_source.clone()
+                    } else {
+                        Some(texture_group(device, pipeline, source, source, source))
+                    };
+                    history.resize_pending.store(true, Ordering::Release);
+                    history
+                        .generation
+                        .store(previous.generation.load(Ordering::Acquire), Ordering::Release);
+                    history.preferences.store(previous.preferences.load_full());
+                    history.last_frame = previous.last_frame;
+                }
+            }
+            pipeline.widgets.insert(self.program.id, history);
+        }
+        pipeline.widgets.get_mut(&self.program.id)
+    }
+
     /// Encodes only work matching the render-time source and immutable projection identity.
     /// Keeping the sampled pair explicit permits deterministic tests of publication before source invalidation.
     fn render_configuration(
@@ -660,12 +703,14 @@ impl shader::Pipeline for SpectrogramPipeline {
             composite,
             encode_output: !format.is_srgb(),
             widgets: HashMap::new(),
+            failed_targets: HashMap::new(),
         }
     }
 
     /// Releases closed widgets' histories even when the host keeps its Iced renderer alive.
     fn trim(&mut self) {
         self.widgets.retain(|_, history| history.owner.strong_count() > 0);
+        self.failed_targets.retain(|_, failed| failed.owner.strong_count() > 0);
     }
 }
 
@@ -775,20 +820,23 @@ impl GpuHistory {
 
 impl GpuHistory {
     /// Allocates bounded persistent float targets and reusable upload buffers off the audio thread.
+    /// Returns nothing when the device refuses any of them, such as when it is out of memory.
     fn new(
         device: &wgpu::Device,
         pipeline: &SpectrogramPipeline,
         program: &SpectrogramProgram,
         size: [u32; 2],
-    ) -> Self {
-        Self::new_configuration(
-            device,
-            pipeline,
-            Arc::downgrade(&program.pending),
-            program.shared.analysis_generation(),
-            program.shared.display_preferences_snapshot(),
-            size,
-        )
+    ) -> Option<Self> {
+        without_device_errors(device, || {
+            Self::new_configuration(
+                device,
+                pipeline,
+                Arc::downgrade(&program.pending),
+                program.shared.analysis_generation(),
+                program.shared.display_preferences_snapshot(),
+                size,
+            )
+        })
     }
 
     /// Allocates the same history for an explicit owner and configuration without constructing audio DSP.
@@ -993,6 +1041,24 @@ fn solid_field_size(size: [u32; 2]) -> [u32; 2] {
 /// Uses the reference's capped wall-clock step and exponential persistence, independent of ordinary refresh frequency.
 fn persistence_fade(elapsed: f32, persistence_seconds: f32) -> f32 {
     (-elapsed.clamp(0.0, MAX_REFRESH_STEP_SECONDS) / persistence_seconds.clamp(0.05, 3.0)).exp()
+}
+
+/// Creates resources and returns them only when the device accepted all of them.
+/// An error outside an error scope panics in wgpu, and a full device must not panic inside the host.
+/// Native scopes hold their error when they close, so collecting it does not wait for the GPU.
+fn without_device_errors<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Option<T> {
+    let filters = [
+        wgpu::ErrorFilter::Validation,
+        wgpu::ErrorFilter::OutOfMemory,
+        wgpu::ErrorFilter::Internal,
+    ];
+    for filter in filters {
+        device.push_error_scope(filter);
+    }
+    let resources = create();
+    // Every scope must close, so collect all errors before judging them.
+    let failures = filters.map(|_| block_on(device.pop_error_scope()));
+    failures.iter().all(Option::is_none).then_some(resources)
 }
 
 /// Makes one float texture view. wgpu retains its texture through the view and clears first use safely.
@@ -1215,6 +1281,13 @@ mod tests {
 
     /// Requests the real platform backend used by the embedded renderer, without a presentation surface.
     pub(super) fn native_device() -> (iced_baseview::wgpu::Device, iced_baseview::wgpu::Queue) {
+        native_device_with_limits(wgpu::Limits::default())
+    }
+
+    /// Requests the real platform backend with the given limits, which wgpu enforces for every resource.
+    fn native_device_with_limits(
+        required_limits: wgpu::Limits,
+    ) -> (iced_baseview::wgpu::Device, iced_baseview::wgpu::Queue) {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: if cfg!(target_os = "macos") {
                 wgpu::Backends::METAL
@@ -1225,7 +1298,11 @@ mod tests {
         });
         let adapter =
             block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("native GPU adapter");
-        block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("native GPU device")
+        block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits,
+            ..wgpu::DeviceDescriptor::default()
+        }))
+        .expect("native GPU device")
     }
 
     /// Exercises invalidation after upload and empty-batch clears using the production render path.
@@ -1357,6 +1434,62 @@ mod tests {
             pipeline.widgets.len(),
             1,
             "closed widgets release only their own cached targets"
+        );
+    }
+
+    #[test]
+    fn failed_target_allocation_leaves_the_editor_running_and_retries_at_another_size() {
+        // The particle buffer of a history exceeds this limit, so its allocation fails inside wgpu.
+        let (device, queue) = native_device_with_limits(wgpu::Limits {
+            max_buffer_size: 1 << 20,
+            ..wgpu::Limits::default()
+        });
+        let mut pipeline = SpectrogramPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba16Float);
+        let spectrogram = Spectrogram::new(Imager::new().shared()).expect("analysis worker");
+        let primitive = SpectrogramPrimitive {
+            program: spectrogram.program.clone(),
+        };
+        let viewport = Viewport::with_physical_size(Size::new(512, 256), 1.0);
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        primitive.prepare(&mut pipeline, &device, &queue, &bounds, &viewport);
+        assert!(pipeline.widgets.is_empty(), "a refused history is not kept");
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let target = energy_target(&device, [512, 256]);
+        let clip = Rectangle {
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 200,
+        };
+        primitive.render(&pipeline, &mut encoder, &target, &clip);
+        queue.submit([encoder.finish()]);
+
+        // A device with room for the history stands in for memory that became available.
+        let (device, queue) = native_device();
+        let failed_targets = pipeline.failed_targets;
+        let mut pipeline = SpectrogramPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba16Float);
+        pipeline.failed_targets = failed_targets;
+        primitive.prepare(&mut pipeline, &device, &queue, &bounds, &viewport);
+        assert!(
+            pipeline.widgets.is_empty(),
+            "the refused size is not retried every frame"
+        );
+        let resized = Rectangle { width: 380.0, ..bounds };
+        primitive.prepare(&mut pipeline, &device, &queue, &resized, &viewport);
+        assert_eq!(pipeline.widgets.len(), 1, "another size allocates again");
+        primitive.prepare(&mut pipeline, &device, &queue, &bounds, &viewport);
+        assert_eq!(
+            pipeline
+                .widgets
+                .get(&spectrogram.program.id)
+                .map(|history| history.size),
+            Some([400, 200]),
+            "a successful allocation forgets the refused size"
         );
     }
 
