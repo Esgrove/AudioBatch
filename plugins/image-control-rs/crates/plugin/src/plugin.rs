@@ -34,7 +34,7 @@ impl PluginDescription for ImageControl {
     type Shared = SharedState;
     type Processor = Imager;
     #[cfg(feature = "editor")]
-    type Editor = crate::iced_bridge::Editor;
+    type Editor = plugin_shared_ui::Editor<Self>;
 
     const IDENTITY: PluginIdentity = PluginIdentity {
         name: crate::PLUGIN_NAME,

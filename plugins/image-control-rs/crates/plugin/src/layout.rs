@@ -333,6 +333,11 @@ pub const fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
 
 #[cfg(test)]
 mod tests {
+    use plugin_shared_ui::theme::{
+        BAND_LINK_SIZE, BAND_TITLE_SIZE, BOLD, CHECKBOX_SIZE, LABEL_SIZE, MONO, ROBOTO, ROBOTO_BOLD, ROBOTO_MONO,
+        ROBOTO_SEMIBOLD, SEMIBOLD, TEXT, TITLE_SIZE, VALUE_SIZE, text_width,
+    };
+
     use super::*;
 
     #[test]
@@ -503,5 +508,92 @@ mod tests {
         for resolved in [stacked, inline] {
             assert!(resolved.band_row >= SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT);
         }
+    }
+
+    #[test]
+    fn worst_case_values_and_headings_fit_the_minimum_editor_without_font_compression() {
+        {
+            let mut system = iced_baseview::advanced::graphics::text::font_system()
+                .write()
+                .expect("font system");
+            for bytes in [ROBOTO, ROBOTO_SEMIBOLD, ROBOTO_BOLD, ROBOTO_MONO] {
+                system.load_font(bytes.into());
+            }
+        }
+        let width = text_width;
+        assert!(width("ImageControl", BOLD, TITLE_SIZE) <= 112.0);
+        for value in ["-60.0 dB", "12.0 dB", "-inf dB", "100%", "100L", "2.00"] {
+            assert!(width(value, MONO, VALUE_SIZE) <= VALUE_WIDTH - 8.0, "{value}");
+        }
+        let link_width = CHECKBOX_SIZE + 6.0 + width("Link", TEXT, BAND_LINK_SIZE);
+        for name in BAND_NAMES {
+            assert!(
+                width(name, SEMIBOLD, BAND_TITLE_SIZE) + BAND_SOLO_SIZE + 6.0 + link_width <= 160.0,
+                "{name}"
+            );
+        }
+        assert!(width("Link", TEXT, BAND_LINK_SIZE) > width("Link", TEXT, LABEL_SIZE));
+        const {
+            assert!(BAND_SOLO_SIZE > 20.0);
+        }
+        assert!(width("100 Hz to 20.0 kHz", TEXT, LABEL_SIZE) <= 160.0);
+    }
+
+    #[test]
+    fn band_heading_breakpoint_uses_all_four_real_labels_and_the_rendered_em_sizes() {
+        {
+            let mut system = iced_baseview::advanced::graphics::text::font_system()
+                .write()
+                .expect("font system");
+            for bytes in [ROBOTO, ROBOTO_SEMIBOLD] {
+                system.load_font(bytes.into());
+            }
+        }
+        let ranges = [
+            "Below 100 Hz",
+            "100 Hz to 500 Hz",
+            "500 Hz to 5.00 kHz",
+            "Above 5.00 kHz",
+        ]
+        .map(str::to_owned);
+        let link_width = CHECKBOX_SIZE + BAND_HEADING_GAP + text_width("Link", TEXT, BAND_LINK_SIZE);
+        let required = BAND_NAMES
+            .iter()
+            .zip(&ranges)
+            .map(|(name, range)| {
+                BAND_INSET.mul_add(
+                    2.0,
+                    BAND_HEADING_GAP.mul_add(
+                        3.0,
+                        text_width(name, SEMIBOLD, BAND_TITLE_SIZE)
+                            + text_width(range, TEXT, LABEL_SIZE)
+                            + BAND_SOLO_SIZE
+                            + link_width,
+                    ),
+                )
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(!BandHeadings::new(required - 1.0, &ranges).inline);
+        assert!(BandHeadings::new(required, &ranges).inline);
+        assert_eq!(BandHeadings::new(required, &ranges).link_width, link_width);
+        assert!(!BandHeadings::new(180.0, &ranges).inline);
+        assert!(BandHeadings::new(400.0, &ranges).inline);
+
+        let short = ["Below 20 Hz", "20 Hz to 30 Hz", "30 Hz to 40 Hz", "Above 40 Hz"].map(str::to_owned);
+        let changed = [
+            "Below 100 Hz",
+            "100 Hz to 1.00 kHz",
+            "1.00 kHz to 10.0 kHz",
+            "Above 10.0 kHz",
+        ]
+        .map(str::to_owned);
+        assert!(BandHeadings::new(required, &short).inline);
+        assert!(!BandHeadings::new(required, &changed).inline);
+    }
+
+    #[test]
+    fn plot_shader_masks_its_corners_in_logical_units() {
+        assert!(include_str!("spectrogram.wgsl").contains("const CORNER_RADIUS_PIXELS: f32 = 6.0;"));
+        assert!(include_str!("spectrogram.wgsl").contains("CORNER_RADIUS_PIXELS * parameters.display_scale"));
     }
 }

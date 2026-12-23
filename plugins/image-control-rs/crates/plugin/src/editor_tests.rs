@@ -1266,10 +1266,6 @@ fn shortcut_state_tracks_dialogs_drafts_and_hover() {
     assert!(!state.shortcut_state().modal_shown);
     let _ = state.update(Message::NumericDraft(GAIN_PARAMETER, "6".into()));
     assert!(!state.shortcut_state().sound_shortcuts_enabled);
-    let shared = SharedShortcutState::default();
-    assert_eq!(shared.load(), ShortcutState::default());
-    shared.store(state.shortcut_state());
-    assert_eq!(shared.load(), state.shortcut_state());
 }
 
 /// The settings footer names the package version, the UTC build date, and the commit on one line.

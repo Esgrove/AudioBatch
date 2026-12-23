@@ -1,0 +1,32 @@
+[package]
+name = "plugin-shared-ui"
+description = "Iced window bridge, theme, and widgets shared by the editors of the Rust audio plugins"
+workspace = "../../../.."
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+baseview.workspace = true
+fragile = "3.0.0"
+iced_baseview.workspace = true
+iced_program.workspace = true
+plugin-shared-framework = { workspace = true, features = ["editor"] }
+raw-window-handle.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+objc2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+plugin-host-core = { workspace = true, features = ["editor"] }
+
+[lints]
+workspace = true

@@ -1,10 +1,9 @@
 //! Direct Iced/baseview child-window ownership, UI-only host callbacks, and bounded editor polling.
 //!
-//! The UI module supplies
-//! `create_program_with_notifier(parameters, shared, binding, window_size, notifier, analysis, shortcuts)`,
-//! returning an `iced_program::Program<Renderer = iced_baseview::Renderer>`.
-//! Its state owns its analysis worker. Its polling subscription uses `iced_baseview::poll_events()`
-//! and rearms the notifier after each refresh. No parameter or audio callback sends messages into this bridge.
+//! A plugin supplies its Iced program through [`EditorProgram`], which receives a [`ProgramContext`].
+//! The program's state owns its workers and registers their retirement with the context.
+//! Its polling subscription uses `iced_baseview::poll_events()` and rearms the notifier after each refresh.
+//! No parameter or audio callback sends messages into this bridge.
 
 mod child;
 mod native;
@@ -15,7 +14,6 @@ use baseview::{HandlerError, Window, WindowSize};
 use fragile::Fragile;
 use iced_baseview::shell::window::IcedMessageSender;
 use iced_baseview::{IcedWindowSettings, PollSubNotifier};
-use image_control_dsp::SharedState;
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::ffi::c_void;
@@ -24,29 +22,76 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use plugin_shared_framework::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, ParameterStore};
+use plugin_shared_framework::{
+    EditorAttachment, EditorBinding, EditorShutdown, EditorSizes, InitialSize, NativeDimensions, NativeEditor,
+    ParameterStore, PluginDescription,
+};
 
-use crate::params::{EditorBinding, Parameters};
-use crate::plugin::{EDITOR_SIZES, ImageControl};
+use crate::keys::{SharedShortcutState, ShortcutState};
 
 /// Main-thread polling cadence for host atomics and completed analysis, not a second timer thread.
 const DISPLAY_INTERVAL: Duration = Duration::from_millis(16);
 
+/// The Iced program that a plugin shows in its editor window.
+pub trait EditorProgram: PluginDescription {
+    /// Messages of the program.
+    type Message: Send + 'static;
+    /// The program, which creates its interactive state when Iced boots it.
+    type Program: iced_program::Program<Message = Self::Message, Renderer = iced_baseview::Renderer> + 'static;
+
+    /// Creates the program on the UI thread while its window is being built.
+    fn create_program(context: ProgramContext<Self>) -> Self::Program;
+
+    /// Returns whether the editor handles this key press, so the window keeps it from the host.
+    /// It must agree with the shortcuts that the program handles.
+    fn claims_key(
+        key: &iced_baseview::keyboard::Key,
+        modifiers: iced_baseview::keyboard::Modifiers,
+        state: ShortcutState,
+    ) -> bool;
+
+    /// Stops the audio thread from copying samples and readings for an editor that is closing.
+    fn stop_observation(shared: &Self::Shared);
+}
+
+/// Everything a program needs from its window and its plugin instance.
+pub struct ProgramContext<P: PluginDescription> {
+    /// Parameters, layout preferences, and editing history of the instance.
+    pub parameters: Arc<P::Parameters>,
+    /// Controls and editor transport shared with the audio thread.
+    pub shared: Arc<P::Shared>,
+    /// Host gestures and resize requests in logical units.
+    pub binding: Rc<dyn EditorBinding>,
+    /// Host-accepted logical window size and native scale.
+    pub window_size: iced_baseview::shell::SharedWindowSize,
+    /// Wakes the poll subscription of the window.
+    pub notifier: PollSubNotifier,
+    /// Receives the state that [`EditorProgram::claims_key`] reads, after each update.
+    pub shortcuts: Arc<SharedShortcutState>,
+    /// Work to run when the window closes.
+    pub closing: CloseActions,
+}
+
+/// Collects the work that must finish before a closed editor returns to its host.
+/// The window runs it even while an active Iced update still borrows the program state.
+#[derive(Clone, Default)]
+pub struct CloseActions(Rc<RefCell<Vec<CloseAction>>>);
+
 /// Owns an embedded Iced window and its message endpoint on the parent's native UI thread.
 /// Drop it before releasing the host parent. This type is deliberately neither Send nor Sync.
-pub struct Editor {
+pub struct Editor<P: EditorProgram> {
     /// Each native operation retains storage independently, so removal never invalidates its active borrow.
     window: RefCell<Option<Rc<Window>>>,
     /// Detaches the actual child without consuming native storage used by a reentrant resize.
     child: child::ChildLease,
     /// Closes open host gestures without waiting for a borrowed Iced state to drop.
     binding: Rc<dyn EditorBinding>,
-    /// Joins analysis independently of a still-active Iced program update.
-    analysis: Rc<RefCell<Option<image_control_dsp::AnalysisShutdown>>>,
+    /// Joins program workers independently of a still-active Iced program update.
+    closing_actions: CloseActions,
     /// Disables observation independently of any active Iced callback retaining its editor state.
-    shared: Arc<SharedState>,
+    shared: Arc<P::Shared>,
     /// Retains the typed message endpoint without exposing UI messages or channels to audio callbacks.
-    message_sender: RefCell<Option<IcedMessageSender<crate::editor::Message>>>,
+    message_sender: RefCell<Option<IcedMessageSender<P::Message>>>,
     /// Authoritative lifecycle, independent of platform-specific `Window::is_open` behavior.
     open: Rc<Cell<bool>>,
     /// Closing resources is independent of unsolicited native destroyed notifications.
@@ -54,10 +99,13 @@ pub struct Editor {
     /// Captures the creator's identity for every host-facing operation.
     owner_thread: std::thread::ThreadId,
     /// Cancels and joins every subscription task after native runtime destruction.
-    executor: RefCell<crate::iced_executor::Shutdown>,
+    executor: RefCell<crate::executor::Shutdown>,
     /// Joins detached file operations even during reentrant removal while Iced state remains borrowed.
-    shutdowns: Rc<RefCell<Vec<crate::params::EditorShutdown>>>,
+    shutdowns: Rc<RefCell<Vec<EditorShutdown>>>,
 }
+
+/// Work that a program registers to run once when its window closes, on the UI thread.
+type CloseAction = Box<dyn FnOnce()>;
 
 /// Gives Iced controls logical resize coordinates while preserving native coordinates at the VST3 boundary.
 /// The shared size is read without borrowing either the active Iced state or the baseview window.
@@ -66,8 +114,10 @@ struct LogicalBinding {
     native: Rc<dyn EditorBinding>,
     /// Native DPI follows the live child, rather than an unrelated host fallback or backing-pixel guess.
     window_size: iced_baseview::shell::SharedWindowSize,
+    /// Limits of a resize that the program asks for.
+    sizes: &'static EditorSizes,
     /// Independent file-worker joins are retired without waiting for program-state destruction.
-    shutdowns: Rc<RefCell<Vec<crate::params::EditorShutdown>>>,
+    shutdowns: Rc<RefCell<Vec<EditorShutdown>>>,
     /// Native close rejects registration even before or during reentrant host gesture cleanup.
     open: Rc<Cell<bool>>,
 }
@@ -101,7 +151,22 @@ pub enum EditorError {
     Native(baseview::Error),
 }
 
-impl Editor {
+impl CloseActions {
+    /// Registers work to run on the UI thread after the window left the host and its gestures ended.
+    pub fn register(&self, action: impl FnOnce() + 'static) {
+        self.0.borrow_mut().push(Box::new(action));
+    }
+
+    /// Runs the registered work once, without borrowing the list while an action may register more.
+    fn run(&self) {
+        let actions = std::mem::take(&mut *self.0.borrow_mut());
+        for action in actions {
+            action();
+        }
+    }
+}
+
+impl<P: EditorProgram> Editor<P> {
     /// Attaches a GPU-only Iced child to an existing host parent, without owning its application or run loop.
     /// The builder is synchronous on the native UI thread on both supported platforms.
     /// `Fragile` checks that ownership while satisfying baseview's platform-independent Send builder bound.
@@ -122,8 +187,8 @@ impl Editor {
         parent: *mut c_void,
         size: baseview::dpi::Size,
         fallback_scale: f64,
-        parameters: Arc<Parameters>,
-        shared: Arc<SharedState>,
+        parameters: Arc<P::Parameters>,
+        shared: Arc<P::Shared>,
         binding: Rc<dyn EditorBinding>,
     ) -> Result<Self, EditorError> {
         let logical = size.to_logical::<f64>(fallback_scale);
@@ -136,30 +201,30 @@ impl Editor {
         let size = native_parent.initial_size(size, fallback_scale);
         // SAFETY: NativeParent validated the same host pointer and UI thread above.
         let children = unsafe { child::ChildrenBefore::capture(parent)? };
-        let analysis = Rc::new(RefCell::new(None));
+        let closing_actions = CloseActions::default();
         let shutdowns = Rc::new(RefCell::new(Vec::new()));
         let editor_shutdowns = Rc::clone(&shutdowns);
         let open = Rc::new(Cell::new(true));
         let notifier = PollSubNotifier::new();
         // Keys the editor handles stay in the editor, and baseview passes every other key to the host.
-        let shortcuts = Arc::new(crate::editor::SharedShortcutState::default());
+        let shortcuts = Arc::new(SharedShortcutState::default());
         let claim_shortcuts = Arc::clone(&shortcuts);
         let settings = IcedWindowSettings::new()
-            .with_title("ImageControl RS")
+            .with_title(P::IDENTITY.name)
             .with_size(size)
             .with_parent(&native_parent)
             .with_resizable(true)
             .with_fallback_scale_factor(fallback_scale)
             .with_min_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(EDITOR_SIZES.minimum.width),
-                f64::from(EDITOR_SIZES.minimum.height),
+                f64::from(P::EDITOR_SIZES.minimum.width),
+                f64::from(P::EDITOR_SIZES.minimum.height),
             )))
             .with_max_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(EDITOR_SIZES.maximum.width),
-                f64::from(EDITOR_SIZES.maximum.height),
+                f64::from(P::EDITOR_SIZES.maximum.width),
+                f64::from(P::EDITOR_SIZES.maximum.height),
             )))
             .with_poll_interval(DISPLAY_INTERVAL)
-            .with_key_claim(move |key, modifiers| crate::editor::claims_key(key, modifiers, claim_shortcuts.load()))
+            .with_key_claim(move |key, modifiers| P::claims_key(key, modifiers, claim_shortcuts.load()))
             // Baseview paces native draws with the NSView display link on macOS
             // and with one WM_PAINT per desktop composition on Windows.
             .with_native_frame_scheduling(true);
@@ -171,31 +236,37 @@ impl Editor {
         // Baseview constructs the handler on this same thread on macOS and Windows.
         // Fragile supplies a checked boundary instead of an unsafe Send implementation for Rc.
         // Both successful extraction and early-error destruction occur on the owner thread.
-        let ui_binding = Fragile::new((Rc::clone(&binding), Rc::clone(&analysis), shutdowns, Rc::clone(&open)));
+        let ui_binding = Fragile::new((
+            Rc::clone(&binding),
+            closing_actions.clone(),
+            shutdowns,
+            Rc::clone(&open),
+        ));
         let build_notifier = notifier.clone();
         let editor_shared = Arc::clone(&shared);
-        let executor = crate::iced_executor::Shutdown::new().map_err(EditorError::Executor)?;
-        let (window, message_sender) = crate::iced_executor::with_executor(&executor, || {
+        let executor = crate::executor::Shutdown::new().map_err(EditorError::Executor)?;
+        let (window, message_sender) = crate::executor::with_executor(&executor, || {
             iced_baseview::create_window(
                 settings,
                 notifier,
                 move |shared_window_size| {
-                    let (binding, analysis, shutdowns, open) = ui_binding.into_inner();
+                    let (binding, closing, shutdowns, open) = ui_binding.into_inner();
                     let binding = Rc::new(LogicalBinding {
                         native: binding,
                         window_size: shared_window_size.clone(),
+                        sizes: P::EDITOR_SIZES,
                         shutdowns,
                         open,
                     });
-                    Ok(crate::editor::create_program_with_notifier(
+                    Ok(P::create_program(ProgramContext {
                         parameters,
                         shared,
                         binding,
-                        shared_window_size,
-                        build_notifier,
-                        analysis,
+                        window_size: shared_window_size,
+                        notifier: build_notifier,
                         shortcuts,
-                    ))
+                        closing,
+                    }))
                 },
                 Some(host),
             )
@@ -204,7 +275,7 @@ impl Editor {
             window: RefCell::new(Some(Rc::new(window))),
             child: children.finish()?,
             binding,
-            analysis,
+            closing_actions,
             shared: editor_shared,
             message_sender: RefCell::new(Some(message_sender)),
             open,
@@ -229,12 +300,18 @@ impl Editor {
     }
 
     /// Reads committed platform geometry without borrowing Iced or emitting another host request.
-    pub(crate) fn native_size(&self) -> Result<NativeSize<u32>, EditorError> {
+    ///
+    /// # Errors
+    /// Rejects the wrong thread or a closed editor.
+    pub fn native_size(&self) -> Result<NativeSize<u32>, EditorError> {
         Ok(self.window()?.size().into())
     }
 
     /// Reads native DPI without entering Iced or dispatching a native geometry callback.
-    pub(crate) fn scale_factor(&self) -> Result<f64, EditorError> {
+    ///
+    /// # Errors
+    /// Rejects the wrong thread or a closed editor.
+    pub fn scale_factor(&self) -> Result<f64, EditorError> {
         Ok(self.window()?.size().scale_factor)
     }
 
@@ -274,8 +351,8 @@ impl Editor {
     }
 }
 
-impl Editor {
-    /// Detaches the host's child and joins both worker owners even during a native geometry callback.
+impl<P: EditorProgram> Editor<P> {
+    /// Detaches the host's child and joins every worker owner even during a native geometry callback.
     /// An active native call may retain its window storage until it returns, without retaining the host parent.
     /// Eventual Iced state destruction is separate from synchronous worker retirement.
     ///
@@ -288,9 +365,7 @@ impl Editor {
             return Ok(());
         }
         self.open.set(false);
-        self.shared.set_correlation_enabled(false);
-        self.shared.set_peak_metering_enabled(false);
-        self.shared.set_analysis_enabled(false);
+        P::stop_observation(&self.shared);
         // Retire admission before native removal or host gesture cleanup can reenter the retained program.
         let shutdowns = std::mem::take(&mut *self.shutdowns.borrow_mut());
         for shutdown in shutdowns {
@@ -298,10 +373,7 @@ impl Editor {
         }
         let detached = self.child.detach();
         self.binding.close();
-        let analysis = self.analysis.borrow_mut().take();
-        if let Some(analysis) = analysis {
-            analysis.shutdown();
-        }
+        self.closing_actions.run();
         let sender = self.message_sender.borrow_mut().take();
         drop(sender);
         if let Err(payload) = self.executor.borrow_mut().shutdown() {
@@ -314,11 +386,11 @@ impl Editor {
 }
 
 /// Every operation forwards to the inherent one, whose documentation describes it.
-impl NativeEditor<ImageControl> for Editor {
+impl<P: EditorProgram> NativeEditor<P> for Editor<P> {
     type Error = EditorError;
 
     #[expect(unsafe_code, reason = "forwards the host's native parent under the same contract")]
-    unsafe fn attach(attachment: EditorAttachment<ImageControl>) -> Result<Self, EditorError> {
+    unsafe fn attach(attachment: EditorAttachment<P>) -> Result<Self, EditorError> {
         let size = match attachment.size {
             InitialSize::Native(size) => NativeSize::new(size.width, size.height).into(),
             InitialSize::Logical(size) => baseview::dpi::LogicalSize::new(size.width, size.height).into(),
@@ -365,7 +437,7 @@ impl NativeEditor<ImageControl> for Editor {
     }
 }
 
-impl Drop for Editor {
+impl<P: EditorProgram> Drop for Editor<P> {
     /// No owned worker depends on a future UI turn or on destruction of an active Iced handler.
     /// The upstream widget-cache cleanup and arbitrary module unloading remain separate limitations.
     fn drop(&mut self) {
@@ -374,7 +446,7 @@ impl Drop for Editor {
 }
 
 impl EditorBinding for LogicalBinding {
-    fn register_shutdown(&self, shutdown: crate::params::EditorShutdown) {
+    fn register_shutdown(&self, shutdown: EditorShutdown) {
         if self.open.get() && self.native.is_open() {
             self.shutdowns.borrow_mut().push(shutdown);
         } else {
@@ -415,6 +487,7 @@ impl EditorBinding for LogicalBinding {
         let Some((width, height)) = logical_resize_size(
             width,
             height,
+            self.sizes,
             self.window_size.get().scale_factor,
             cfg!(target_os = "windows"),
         ) else {
@@ -480,7 +553,7 @@ impl From<baseview::Error> for EditorError {
 }
 
 /// Bounds logical user geometry before DPI conversion. macOS host coordinates remain points at every backing scale.
-fn logical_resize_size(width: u32, height: u32, scale: f64, physical: bool) -> Option<(u32, u32)> {
+fn logical_resize_size(width: u32, height: u32, sizes: &EditorSizes, scale: f64, physical: bool) -> Option<(u32, u32)> {
     if !scale.is_finite() || scale <= 0.0 || width == 0 || height == 0 {
         return None;
     }
@@ -490,8 +563,8 @@ fn logical_resize_size(width: u32, height: u32, scale: f64, physical: bool) -> O
         (native.round() <= f64::from(i32::MAX)).then_some(native.round() as u32)
     };
     Some((
-        convert(width, EDITOR_SIZES.minimum.width, EDITOR_SIZES.maximum.width)?,
-        convert(height, EDITOR_SIZES.minimum.height, EDITOR_SIZES.maximum.height)?,
+        convert(width, sizes.minimum.width, sizes.maximum.width)?,
+        convert(height, sizes.minimum.height, sizes.maximum.height)?,
     ))
 }
 
@@ -508,8 +581,26 @@ const fn validate_size(width: u32, height: u32) -> Result<(), EditorError> {
 mod tests {
     use std::cell::RefCell;
 
+    use plugin_shared_framework::{EditorDimensions, EditorSizes};
+
     use super::{EditorBinding, HostCallbacks, NativeSize, Rc, WindowSize};
     use super::{EditorError, EditorHost, validate_size};
+
+    /// Limits of a hypothetical editor.
+    static SIZES: EditorSizes = EditorSizes {
+        default: EditorDimensions {
+            width: 1000,
+            height: 764,
+        },
+        minimum: EditorDimensions {
+            width: 760,
+            height: 600,
+        },
+        maximum: EditorDimensions {
+            width: 4096,
+            height: 4096,
+        },
+    };
 
     /// Records only UI callbacks, allowing lifecycle checks without a native window or audio device.
     #[derive(Default)]
@@ -581,15 +672,18 @@ mod tests {
 
     #[test]
     fn logical_grip_dimensions_are_constrained_before_windows_dpi_conversion() {
-        let minimum = crate::plugin::EDITOR_SIZES.minimum;
+        let minimum = SIZES.minimum;
         for scale in [1.0, 1.25, 1.5, 2.0] {
-            assert_eq!(super::logical_resize_size(1000, 764, scale, false), Some((1000, 764)));
             assert_eq!(
-                super::logical_resize_size(1000, 764, scale, true),
+                super::logical_resize_size(1000, 764, &SIZES, scale, false),
+                Some((1000, 764))
+            );
+            assert_eq!(
+                super::logical_resize_size(1000, 764, &SIZES, scale, true),
                 Some(((1000.0 * scale).round() as u32, (764.0 * scale).round() as u32))
             );
             assert_eq!(
-                super::logical_resize_size(1, 1, scale, true),
+                super::logical_resize_size(1, 1, &SIZES, scale, true),
                 Some((
                     (f64::from(minimum.width) * scale).round() as u32,
                     (f64::from(minimum.height) * scale).round() as u32
@@ -597,13 +691,28 @@ mod tests {
             );
         }
         assert_eq!(
-            super::logical_resize_size(u32::MAX, u32::MAX, 2.0, true),
+            super::logical_resize_size(u32::MAX, u32::MAX, &SIZES, 2.0, true),
             Some((8192, 8192))
         );
         for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX] {
-            assert!(super::logical_resize_size(1000, 764, scale, true).is_none());
+            assert!(super::logical_resize_size(1000, 764, &SIZES, scale, true).is_none());
         }
-        assert!(super::logical_resize_size(0, 764, 1.0, false).is_none());
+        assert!(super::logical_resize_size(0, 764, &SIZES, 1.0, false).is_none());
+    }
+
+    #[test]
+    fn close_actions_run_once_and_may_register_more() {
+        let runs = Rc::new(std::cell::Cell::new(0));
+        let actions = super::CloseActions::default();
+        let nested = actions.clone();
+        let counted = Rc::clone(&runs);
+        actions.register(move || {
+            counted.set(counted.get() + 1);
+            nested.register(|| {});
+        });
+        actions.run();
+        actions.run();
+        assert_eq!(runs.get(), 1);
     }
 
     #[test]

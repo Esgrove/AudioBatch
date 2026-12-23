@@ -16,10 +16,6 @@ mod editor_preferences;
 mod exports;
 #[cfg(all(test, feature = "editor"))]
 mod host_tests;
-#[cfg(feature = "editor")]
-mod iced_bridge;
-#[cfg(feature = "editor")]
-mod iced_executor;
 #[cfg(test)]
 mod mono_tests;
 pub mod params;

@@ -84,7 +84,7 @@ Backpressure delays a replacement rather than dropping allocated kernels on the 
 Stopped destruction joins the worker.
 
 Each open editor owns one [analysis worker](crates/dsp/src/worker.rs).
-It also owns one cancellable [Iced executor](crates/plugin/src/iced_executor.rs).
+It also owns one cancellable [Iced executor](../shared-rs/crates/ui/src/executor.rs).
 Both have independent shutdown ownership so native removal can join them even while retained editor state is borrowed.
 Preset filesystem operations use a separate caller-owned worker with detached request/completion values.
 Native close joins that worker independently of Iced program-state destruction.
@@ -94,7 +94,8 @@ Capture enablement and the exclusive consumer claim are separate controls.
 
 ### Native editor lifetime
 
-[`iced_bridge.rs`](crates/plugin/src/iced_bridge.rs) attaches a baseview child to the host-owned `NSView` or `HWND`.
+[`bridge/mod.rs`](../shared-rs/crates/ui/src/bridge/mod.rs)
+of `plugin-shared-ui` attaches a baseview child to the host-owned `NSView` or `HWND`.
 It does not create an unrelated standalone application window or replace the host's event loop.
 Ordinary parameter gestures call the retained host handler only on the UI thread,
 with handler locks released before invoking host code, including COM reference-count methods.

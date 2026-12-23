@@ -1,0 +1,17 @@
+//! Iced editor parts that every Rust audio plugin shares.
+//!
+//! [`Editor`] embeds a plugin's Iced program in the host's window,
+//! and implements the editor half of the framework's [`PluginDescription`](plugin_shared_framework::PluginDescription)
+//! for every plugin that also implements [`EditorProgram`].
+//! Nothing here runs on the audio thread or knows a particular plugin.
+
+// The retained Iced renderer exceeds the default auto-trait recursion depth on nightly Rust.
+#![recursion_limit = "256"]
+
+mod bridge;
+pub mod executor;
+mod keys;
+pub mod theme;
+
+pub use bridge::{Editor, EditorError, EditorProgram, ProgramContext};
+pub use keys::{SharedShortcutState, ShortcutState};

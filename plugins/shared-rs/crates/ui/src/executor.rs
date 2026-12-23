@@ -291,6 +291,7 @@ impl Wake for BlockingWake {
 }
 
 /// Makes Iced's argument-free executor constructor use only this editor's retained shutdown owner.
+///
 /// The closure must construct the native child synchronously on this same UI thread.
 /// Nested scopes and construction errors restore the previous scope without retaining global tasks.
 ///

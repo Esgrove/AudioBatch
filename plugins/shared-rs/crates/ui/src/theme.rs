@@ -1,56 +1,87 @@
-//! Centralized `ImageControl` palette and the shared Roboto faces used by labels and numeric values.
+//! Centralized palette of the plugin editors and the shared Roboto faces used by labels and numeric values.
 
 use iced::advanced::text::Paragraph as _;
 use iced::widget::{button, checkbox, container, pick_list, radio, slider, text_input};
 use iced::{Border, Color, Font, Theme};
 use iced_baseview as iced;
 
+/// Accent of selected controls, sliders, and the Mid signal.
 pub const BLUE: Color = rgb(0x76_a8_da);
+/// Accent of the Side signal.
 pub const GREEN: Color = rgb(0x69_b7_86);
+/// Window background, and text on a bright accent.
 pub const GREY_DARK: Color = rgb(0x12_13_15);
+/// Ordinary text.
 pub const GREY_LIGHT: Color = rgb(0xdc_e0_e5);
+/// Control backgrounds and outlines.
 pub const GREY_MEDIUM: Color = rgb(0x30_34_3c);
+/// Backgrounds of fields, choices, and tooltips.
 pub const GREY_MEDIUM_DARK: Color = rgb(0x20_23_29);
+/// Disabled text and hovered outlines.
 pub const GREY_MIDDLE: Color = rgb(0x68_6f_79);
+/// Secondary text.
 pub const GREY_MIDDLE_LIGHT: Color = rgb(0xaa_b0_b9);
+/// Panel background.
 pub const GREY_SEMI_DARK: Color = rgb(0x1a_1c_20);
+/// Titles, readouts, and slider thumbs.
 pub const GREY_SUPER_LIGHT: Color = rgb(0xf3_f5_f7);
+/// Alerts, rejected drafts, and Bypass.
 pub const ORANGE: Color = rgb(0xdd_8b_65);
+/// Caution and Delta.
 pub const YELLOW: Color = rgb(0xce_af_6c);
+/// Regular face of labels.
 pub const TEXT: Font = Font::with_name("Roboto");
+/// Fixed-width face of numeric values.
 pub const MONO: Font = Font::with_name("Roboto Mono");
+/// Face of section titles.
 pub const SEMIBOLD: Font = Font {
     weight: iced::font::Weight::Semibold,
     ..TEXT
 };
+/// Face of the plugin title.
 pub const BOLD: Font = Font {
     weight: iced::font::Weight::Bold,
     ..TEXT
 };
+/// Font file of [`TEXT`].
 pub const ROBOTO: &[u8] = include_bytes!("../../../../../assets/Roboto-Regular.ttf");
+/// Font file of [`SEMIBOLD`].
 pub const ROBOTO_SEMIBOLD: &[u8] = include_bytes!("../../../../../assets/Roboto-SemiBold.ttf");
+/// Font file of [`BOLD`].
 pub const ROBOTO_BOLD: &[u8] = include_bytes!("../../../../../assets/Roboto-Bold.ttf");
+/// Font file of [`MONO`].
 pub const ROBOTO_MONO: &[u8] = include_bytes!("../../../../../assets/RobotoMono-Regular.ttf");
 
-/// Typography is measured in Iced em units, not JUCE ascent-plus-descent heights.
+/// Size of the plugin title. Every size here is in Iced em units, not JUCE ascent-plus-descent heights.
 pub const TITLE_SIZE: f32 = 16.0;
+/// Size of band titles.
 pub const BAND_TITLE_SIZE: f32 = 13.0;
+/// Size of a band's Link label.
 pub const BAND_LINK_SIZE: f32 = 13.0;
+/// Size of labels and the default text.
 pub const LABEL_SIZE: f32 = 12.0;
+/// Size of numeric values.
 pub const VALUE_SIZE: f32 = 12.0;
+/// Size of scale numbers and captions.
 pub const ANNOTATION_SIZE: f32 = 10.0;
+/// Size of panel titles.
 pub const SECTION_TITLE_SIZE: f32 = 14.0;
+/// Relative line height of single-line labels.
 pub const LINE_HEIGHT: f32 = 1.0;
-/// Logical radii are independent of host or backing-pixel scale.
+/// Corner radius of panels. Every radius here is in logical units, independent of the native scale.
 pub const PANEL_RADIUS: f32 = 8.0;
+/// Corner radius of buttons.
 pub const CONTROL_RADIUS: f32 = 6.0;
+/// Corner radius of fields, checkboxes, and tooltips.
 pub const FIELD_RADIUS: f32 = 4.0;
+/// Side length of a checkbox.
 pub const CHECKBOX_SIZE: f32 = 16.0;
 
 /// Widest tooltip bubble before its text wraps, as the C++ tooltip window.
 pub const TOOLTIP_MAX_WIDTH: f32 = 400.0;
 
 /// Measures the same embedded face, shaping, and Iced em size used by production labels.
+#[must_use]
 pub fn text_width(content: &str, font: Font, size: f32) -> f32 {
     let paragraph =
         <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::text::Text {
@@ -68,6 +99,7 @@ pub fn text_width(content: &str, font: Font, size: f32) -> f32 {
 }
 
 /// Native inputs retain the palette while exposing focus and rejected drafts clearly.
+#[must_use]
 pub fn numeric_input(status: text_input::Status, invalid: bool) -> text_input::Style {
     text_input::Style {
         background: GREY_MEDIUM_DARK.into(),
@@ -92,6 +124,7 @@ pub fn numeric_input(status: text_input::Status, invalid: bool) -> text_input::S
 }
 
 /// Settings use a bounded surface over the editor, rather than an extra layout row.
+#[must_use]
 pub fn callout(theme: &Theme) -> container::Style {
     panel(theme).border(Border {
         color: GREY_MEDIUM,
@@ -101,6 +134,7 @@ pub fn callout(theme: &Theme) -> container::Style {
 }
 
 /// Styles explicit choices with the same muted background as the C++ combo boxes.
+#[must_use]
 pub fn choice(_: &Theme, _: pick_list::Status) -> pick_list::Style {
     pick_list::Style {
         text_color: GREY_LIGHT,
@@ -116,6 +150,7 @@ pub fn choice(_: &Theme, _: pick_list::Status) -> pick_list::Style {
 }
 
 /// Link and settings toggles use the plugin palette, not the Iced default blue theme.
+#[must_use]
 pub fn check(_: &Theme, status: checkbox::Status) -> checkbox::Style {
     let checked = match status {
         checkbox::Status::Active { is_checked }
@@ -139,6 +174,7 @@ pub fn check(_: &Theme, status: checkbox::Status) -> checkbox::Style {
 }
 
 /// Draws a tooltip bubble like the C++ editor's: dark grey with an outline and bright text.
+#[must_use]
 pub fn tooltip(_: &Theme) -> container::Style {
     container::Style::default()
         .background(GREY_MEDIUM_DARK)
@@ -152,6 +188,7 @@ pub fn tooltip(_: &Theme) -> container::Style {
 
 /// Draws settings radio options like the toggles beside them:
 /// a ring in the toggle outline colour that brightens under the pointer, and a blue dot when selected.
+#[must_use]
 pub fn radio_option(_: &Theme, status: radio::Status) -> radio::Style {
     let hovered = matches!(status, radio::Status::Hovered { .. });
     radio::Style {
@@ -164,6 +201,7 @@ pub fn radio_option(_: &Theme, status: radio::Status) -> radio::Style {
 }
 
 /// Compact values retain the slider's genuine input behavior without drawing tracks behind numeric text.
+#[must_use]
 pub fn compact_slider(theme: &Theme, status: slider::Status) -> slider::Style {
     let mut style = parameter_slider(theme, status);
     style.rail.backgrounds = (Color::TRANSPARENT.into(), Color::TRANSPARENT.into());
@@ -173,11 +211,13 @@ pub fn compact_slider(theme: &Theme, status: slider::Status) -> slider::Style {
 }
 
 /// Styles the editor's background and default text, including unavailable analysis states.
+#[must_use]
 pub fn background(_: &Theme) -> container::Style {
     container::Style::default().background(GREY_DARK).color(GREY_LIGHT)
 }
 
 /// Gives analysis and band sections their quiet rounded surface.
+#[must_use]
 pub fn panel(_: &Theme) -> container::Style {
     container::Style::default()
         .background(GREY_SEMI_DARK)
@@ -189,6 +229,7 @@ pub fn panel(_: &Theme) -> container::Style {
 }
 
 /// Styles a boxed numeric readout beside its slider.
+#[must_use]
 pub fn value(_: &Theme) -> container::Style {
     container::Style::default()
         .background(GREY_MEDIUM_DARK)
@@ -201,6 +242,7 @@ pub fn value(_: &Theme) -> container::Style {
 }
 
 /// Distinguishes toggle selection without adding badges or additional status decoration.
+#[must_use]
 pub fn control(status: button::Status, active: bool, accent: Color) -> button::Style {
     let disabled = matches!(status, button::Status::Disabled);
     let background = if active {
@@ -229,6 +271,7 @@ pub fn control(status: button::Status, active: bool, accent: Color) -> button::S
 }
 
 /// Uses a quiet six-pixel track and twelve-pixel thumb with native hover and drag feedback.
+#[must_use]
 pub fn parameter_slider(_: &Theme, status: slider::Status) -> slider::Style {
     slider::Style {
         rail: slider::Rail {
@@ -263,7 +306,6 @@ const fn rgb(value: u32) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use super::super::layout::{self, BandHeadings};
     use super::*;
     use iced::advanced::graphics::text::{cosmic_text::fontdb, font_system};
 
@@ -290,86 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn worst_case_values_and_headings_fit_the_minimum_editor_without_font_compression() {
-        {
-            let mut system = iced::advanced::graphics::text::font_system()
-                .write()
-                .expect("font system");
-            for bytes in [ROBOTO, ROBOTO_SEMIBOLD, ROBOTO_BOLD, ROBOTO_MONO] {
-                system.load_font(bytes.into());
-            }
-        }
-        let width = text_width;
-        assert!(width("ImageControl", BOLD, TITLE_SIZE) <= 112.0);
-        for value in ["-60.0 dB", "12.0 dB", "-inf dB", "100%", "100L", "2.00"] {
-            assert!(width(value, MONO, VALUE_SIZE) <= layout::VALUE_WIDTH - 8.0, "{value}");
-        }
-        let link_width = CHECKBOX_SIZE + 6.0 + width("Link", TEXT, BAND_LINK_SIZE);
-        for name in layout::BAND_NAMES {
-            assert!(
-                width(name, SEMIBOLD, BAND_TITLE_SIZE) + layout::BAND_SOLO_SIZE + 6.0 + link_width <= 160.0,
-                "{name}"
-            );
-        }
-        assert!(width("Link", TEXT, BAND_LINK_SIZE) > width("Link", TEXT, LABEL_SIZE));
-        const {
-            assert!(layout::BAND_SOLO_SIZE > 20.0);
-        }
-        assert!(width("100 Hz to 20.0 kHz", TEXT, LABEL_SIZE) <= 160.0);
-    }
-
-    #[test]
-    fn band_heading_breakpoint_uses_all_four_real_labels_and_the_rendered_em_sizes() {
-        {
-            let mut system = font_system().write().expect("font system");
-            for bytes in [ROBOTO, ROBOTO_SEMIBOLD] {
-                system.load_font(bytes.into());
-            }
-        }
-        let ranges = [
-            "Below 100 Hz",
-            "100 Hz to 500 Hz",
-            "500 Hz to 5.00 kHz",
-            "Above 5.00 kHz",
-        ]
-        .map(str::to_owned);
-        let link_width = CHECKBOX_SIZE + layout::BAND_HEADING_GAP + text_width("Link", TEXT, BAND_LINK_SIZE);
-        let required = layout::BAND_NAMES
-            .iter()
-            .zip(&ranges)
-            .map(|(name, range)| {
-                layout::BAND_INSET.mul_add(
-                    2.0,
-                    layout::BAND_HEADING_GAP.mul_add(
-                        3.0,
-                        text_width(name, SEMIBOLD, BAND_TITLE_SIZE)
-                            + text_width(range, TEXT, LABEL_SIZE)
-                            + layout::BAND_SOLO_SIZE
-                            + link_width,
-                    ),
-                )
-            })
-            .fold(0.0_f32, f32::max);
-        assert!(!BandHeadings::new(required - 1.0, &ranges).inline);
-        assert!(BandHeadings::new(required, &ranges).inline);
-        assert_eq!(BandHeadings::new(required, &ranges).link_width, link_width);
-        assert!(!BandHeadings::new(180.0, &ranges).inline);
-        assert!(BandHeadings::new(400.0, &ranges).inline);
-
-        let short = ["Below 20 Hz", "20 Hz to 30 Hz", "30 Hz to 40 Hz", "Above 40 Hz"].map(str::to_owned);
-        let changed = [
-            "Below 100 Hz",
-            "100 Hz to 1.00 kHz",
-            "1.00 kHz to 10.0 kHz",
-            "Above 10.0 kHz",
-        ]
-        .map(str::to_owned);
-        assert!(BandHeadings::new(required, &short).inline);
-        assert!(!BandHeadings::new(required, &changed).inline);
-    }
-
-    #[test]
-    fn theme_radii_and_shader_mask_use_logical_units() {
+    fn theme_radii_use_logical_units() {
         assert_eq!(
             panel(&Theme::Dark).border.radius,
             iced::border::Radius::from(PANEL_RADIUS)
@@ -378,8 +341,6 @@ mod tests {
             value(&Theme::Dark).border.radius,
             iced::border::Radius::from(FIELD_RADIUS)
         );
-        assert!(include_str!("spectrogram.wgsl").contains("const CORNER_RADIUS_PIXELS: f32 = 6.0;"));
-        assert!(include_str!("spectrogram.wgsl").contains("CORNER_RADIUS_PIXELS * parameters.display_scale"));
         const {
             assert!(PANEL_RADIUS > CONTROL_RADIUS);
         }
