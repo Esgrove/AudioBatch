@@ -22,6 +22,7 @@ on:
       - "assets/**"
       - "common.sh"
       - "cpp/JUCE"
+      - "cpp/cmake/CompilerCache.cmake"
       - "cpp/cmake/Pluginval.cmake"
       - "cpp/tests/fuzz/corpus/**"
       - "fixtures/**"
