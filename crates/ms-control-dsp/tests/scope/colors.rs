@@ -7,20 +7,35 @@ use ms_control_dsp::scope::{
 
 use crate::support::{SAMPLE_RATE, assert_color, sine};
 
-/// Levels from -1 dBFS have the alert color, and lower ones brighten in every channel as they rise from -60 dBFS.
+/// Levels from -1 dBFS have the alert color, and lower ones run from blue through green and yellow to amber.
 #[test]
 fn level_colors_follow_the_level() {
     let alert = [0.9, 0.1, 0.2];
     let color = |decibels: f32| level_color(10.0_f32.powf(decibels / 20.0), alert);
     assert_color(color(-0.99), alert, 0.0);
-    assert_color(color(-1.01), [0.6, 1.0, 0.35], 0.001);
-    assert_color(level_color(0.0, alert), [0.01, 0.04, 0.2], 0.0);
-    assert_color(color(-60.0), [0.01, 0.04, 0.2], 1.0e-6);
-    assert_color(color(-30.5), [0.305, 0.52, 0.275], 1.0e-4);
-    for decibels in 0..58 {
-        let quieter = color(decibels as f32 - 60.0);
-        let louder = color(decibels as f32 - 59.0);
-        assert!(quieter.iter().zip(louder).all(|(quieter, louder)| *quieter < louder));
+    assert_color(color(-1.01), linear_from_srgb([1.0, 0.72, 0.08]), 1.0e-6);
+    assert_color(level_color(0.0, alert), linear_from_srgb([0.08, 0.1, 0.35]), 0.0);
+    assert_color(color(-60.0), linear_from_srgb([0.08, 0.1, 0.35]), 1.0e-5);
+    let [red, green, blue] = color(-42.0);
+    assert!(blue > green && green > red);
+    let [red, green, blue] = color(-16.0);
+    assert!(green > red && green > blue);
+    let [red, green, blue] = color(-6.0);
+    assert!(red > green && green > blue);
+}
+
+/// Levels 6 dB apart have clearly different colors over the range of music.
+#[test]
+fn typical_levels_have_distinct_colors() {
+    let color = |decibels: f32| level_color(10.0_f32.powf(decibels / 20.0), DEFAULT_ALERT_COLOR);
+    for decibels in [-42.0, -36.0, -30.0, -24.0, -18.0, -12.0] {
+        let louder = color(decibels + 6.0);
+        let difference: f32 = color(decibels)
+            .iter()
+            .zip(louder)
+            .map(|(quieter, louder)| (louder - quieter).abs())
+            .sum();
+        assert!(difference > 0.25, "{decibels} dB differs by {difference}");
     }
     assert_color(
         linear_from_srgb([221.0, 139.0, 101.0].map(|channel| channel / 255.0)),

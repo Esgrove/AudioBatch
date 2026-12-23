@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 use super::exponential_weight;
 use super::moments::ChannelMoments;
-use crate::parameters::gain_from_decibels;
 
 /// Number of bands of the frequency colors: low, mid, and high.
 pub const SCOPE_BAND_COUNT: usize = 3;
@@ -20,15 +19,8 @@ const BAND_CROSSOVERS: [f32; SCOPE_BAND_COUNT - 1] = [250.0, 4000.0];
 const BAND_COLOR_FREQUENCIES: [f32; SCOPE_BAND_COUNT] = [50.0, 1000.0, 8000.0];
 /// Time constant of the short-term correlation behind the phase colors in seconds.
 const CORRELATION_SECONDS: f64 = 0.01;
-/// Level at and below which a sample has the quiet color in dBFS.
-const QUIET_DECIBELS: f32 = -60.0;
 /// Level from which a sample has the alert color in dBFS.
 const ALERT_DECIBELS: f32 = -1.0;
-/// Level color of the quietest samples, a dark blue.
-const QUIET_COLOR: [f32; 3] = [0.01, 0.04, 0.2];
-/// Level color just below the alert level, a bright yellow green.
-/// Every channel is above that of the quiet color, so brightness rises with the level.
-const LOUD_COLOR: [f32; 3] = [0.6, 1.0, 0.35];
 /// Color of in-phase content, a light blue.
 const IN_PHASE_COLOR: [f32; 3] = [0.1, 0.45, 1.0];
 /// Color of anti-phase content, a warm red.
@@ -54,12 +46,34 @@ const FREQUENCY_STOPS: [PaletteStop; 11] = [
     PaletteStop::new(20_000.0, [0.95, 0.3, 1.0]),
 ];
 
+/// The level palette from quiet to loud in dBFS, with its colors encoded as sRGB.
+///
+/// It runs from dark blue through cyan, green, and yellow to amber, which leaves orange and red to the alert color.
+/// Most of its colors lie from -36 to -6 dBFS, where music has most of its samples.
+const LEVEL_STOPS: [PaletteStop; 7] = [
+    PaletteStop::new(-60.0, [0.08, 0.1, 0.35]),
+    PaletteStop::new(-45.0, [0.1, 0.25, 0.8]),
+    PaletteStop::new(-33.0, [0.05, 0.6, 1.0]),
+    PaletteStop::new(-24.0, [0.05, 0.9, 0.75]),
+    PaletteStop::new(-16.0, [0.35, 1.0, 0.25]),
+    PaletteStop::new(-9.0, [1.0, 0.9, 0.1]),
+    PaletteStop::new(-3.0, [1.0, 0.72, 0.08]),
+];
+
 /// The frequency palette with the logarithms of its frequencies and its colors in linear light,
 /// because every analyzed bin looks its color up.
-static LINEAR_STOPS: LazyLock<[PaletteStop; FREQUENCY_STOPS.len()]> = LazyLock::new(|| {
+static LINEAR_FREQUENCY_STOPS: LazyLock<[PaletteStop; FREQUENCY_STOPS.len()]> = LazyLock::new(|| {
     FREQUENCY_STOPS.map(|stop| PaletteStop {
         place: stop.place.ln(),
         color: linear_from_srgb(stop.color),
+    })
+});
+
+/// The level palette with its colors in linear light, because every sample looks its color up.
+static LINEAR_LEVEL_STOPS: LazyLock<[PaletteStop; LEVEL_STOPS.len()]> = LazyLock::new(|| {
+    LEVEL_STOPS.map(|stop| PaletteStop {
+        color: linear_from_srgb(stop.color),
+        ..stop
     })
 });
 
@@ -96,10 +110,10 @@ pub struct ScopeColoring {
     moment_weight: f64,
 }
 
-/// A color of the frequency palette at a place on the frequency axis.
+/// A color of a palette at a place on its axis.
 #[derive(Clone, Copy)]
 struct PaletteStop {
-    /// Place on the axis, either in hertz or as its natural logarithm.
+    /// Place on the axis, a level in dBFS, or a frequency in hertz or as its natural logarithm.
     place: f32,
     /// Color, either encoded or in linear light.
     color: [f32; 3],
@@ -108,7 +122,7 @@ struct PaletteStop {
 /// The signal property that colors the particles.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeColors {
-    /// From blue for quiet to green for loud content, with an alert color near full scale.
+    /// From blue for quiet through green to amber for loud content, with an alert color near full scale.
     #[default]
     Level,
     /// From red for the bass to violet for the highs.
@@ -189,7 +203,7 @@ impl ScopeColoring {
 }
 
 impl PaletteStop {
-    /// Places a color at a frequency in hertz.
+    /// Places a color on an axis.
     const fn new(place: f32, color: [f32; 3]) -> Self {
         Self { place, color }
     }
@@ -213,35 +227,19 @@ impl ScopeColors {
 /// A frequency outside the palette takes the color of the nearer end.
 #[must_use]
 pub fn frequency_color(frequency: f32) -> [f32; 3] {
-    let place = frequency.ln();
-    let stops = &*LINEAR_STOPS;
-    let [first, .., last] = stops;
-    if place.is_nan() || place <= first.place {
-        return first.color;
-    }
-    for (lower, upper) in stops.iter().zip(stops.iter().skip(1)) {
-        if place <= upper.place {
-            return mix(
-                lower.color,
-                upper.color,
-                (place - lower.place) / (upper.place - lower.place),
-            );
-        }
-    }
-    last.color
+    palette_color(&LINEAR_FREQUENCY_STOPS, frequency.ln())
 }
 
 /// Returns the level color of a linear amplitude:
-/// brighter and from blue towards green as the level rises in decibels, and the alert color near full scale.
+/// from blue through green to amber as the level rises in decibels, and the alert color near full scale.
 #[must_use]
 pub fn level_color(amplitude: f32, alert_color: [f32; 3]) -> [f32; 3] {
-    if amplitude >= gain_from_decibels(ALERT_DECIBELS) {
-        return alert_color;
+    let decibels = 20.0 * amplitude.log10();
+    if decibels >= ALERT_DECIBELS {
+        alert_color
+    } else {
+        palette_color(&LINEAR_LEVEL_STOPS, decibels)
     }
-    // The maximum also replaces the infinite level of silence.
-    let decibels = (20.0 * amplitude.log10()).max(QUIET_DECIBELS);
-    let share = (decibels - QUIET_DECIBELS) / (ALERT_DECIBELS - QUIET_DECIBELS);
-    mix(QUIET_COLOR, LOUD_COLOR, share)
 }
 
 /// Returns the phase color of a coherence between the channels.
@@ -285,6 +283,26 @@ fn band_colors() -> [[f32; 3]; SCOPE_BAND_COUNT] {
         }
     }
     colors
+}
+
+/// Returns the color of a palette in linear light at a place on its axis.
+/// A place outside the palette takes the color of the nearer end, and one that is not a number the first color.
+fn palette_color<const COUNT: usize>(stops: &[PaletteStop; COUNT], place: f32) -> [f32; 3] {
+    let mut lower = stops[0];
+    if place.is_nan() || place <= lower.place {
+        return lower.color;
+    }
+    for &upper in stops {
+        if place <= upper.place {
+            return mix(
+                lower.color,
+                upper.color,
+                (place - lower.place) / (upper.place - lower.place),
+            );
+        }
+        lower = upper;
+    }
+    lower.color
 }
 
 /// Interpolates between two colors by a share from 0 to 1.

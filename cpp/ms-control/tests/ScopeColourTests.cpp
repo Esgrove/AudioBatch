@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>
 
@@ -184,19 +185,38 @@ TEST(ScopeColourTests, SamplesFromMinusOneDecibelHaveTheAlertColourOfTheTheme)
     }
 }
 
-TEST(ScopeColourTests, LevelColoursBrightenAndChangeHueWithTheLevel)
+TEST(ScopeColourTests, LevelColoursRunFromBlueThroughGreenToAmber)
 {
     auto colouring = makeColouring(ScopeColours::level);
-    LinearColour previous = onlyColour(colouring, 0.0F, 0.0F);
-    EXPECT_GT(previous.blue, previous.green);
-    for (const float level : {0.002F, 0.01F, 0.05F, 0.2F, 0.5F, 0.88F}) {
-        const auto colour = onlyColour(colouring, 0.0F, -level);
-        EXPECT_GT(colour.red, previous.red);
-        EXPECT_GT(colour.green, previous.green);
-        EXPECT_GT(colour.blue, previous.blue);
+    const LinearColour quietest = plugin_shared::fromSrgb({.red = 0.08F, .green = 0.1F, .blue = 0.35F});
+    expectColour(onlyColour(colouring, 0.0F, 0.0F), quietest, 1.0e-6F);
+    expectColour(onlyColour(colouring, 0.001F, 0.0F), quietest);
+    expectColour(
+        onlyColour(colouring, 0.0F, -0.89F), plugin_shared::fromSrgb({.red = 1.0F, .green = 0.72F, .blue = 0.08F})
+    );
+    const auto quiet = onlyColour(colouring, juce::Decibels::decibelsToGain(-42.0F), 0.0F);
+    EXPECT_GT(quiet.blue, quiet.green);
+    EXPECT_GT(quiet.green, quiet.red);
+    const auto middle = onlyColour(colouring, juce::Decibels::decibelsToGain(-16.0F), 0.0F);
+    EXPECT_GT(middle.green, middle.red);
+    EXPECT_GT(middle.green, middle.blue);
+    const auto loud = onlyColour(colouring, juce::Decibels::decibelsToGain(-6.0F), 0.0F);
+    EXPECT_GT(loud.red, loud.green);
+    EXPECT_GT(loud.green, loud.blue);
+}
+
+/// Levels 6 dB apart have clearly different colours over the range of music.
+TEST(ScopeColourTests, TypicalLevelsHaveDistinctColours)
+{
+    auto colouring = makeColouring(ScopeColours::level);
+    LinearColour previous = onlyColour(colouring, juce::Decibels::decibelsToGain(-42.0F), 0.0F);
+    for (const float decibels : {-36.0F, -30.0F, -24.0F, -18.0F, -12.0F, -6.0F}) {
+        const auto colour = onlyColour(colouring, juce::Decibels::decibelsToGain(decibels), 0.0F);
+        const float difference = std::abs(colour.red - previous.red) + std::abs(colour.green - previous.green)
+            + std::abs(colour.blue - previous.blue);
+        EXPECT_GT(difference, 0.25F) << decibels << " dB";
         previous = colour;
     }
-    EXPECT_GT(previous.green, previous.blue);
 }
 
 TEST(ScopeColourTests, NonFiniteSamplesDrawNothingAndLeaveNoTrace)

@@ -31,15 +31,42 @@ constexpr std::array<float, SCOPE_BAND_COUNT - 1> BAND_CROSSOVERS {250.0F, 4000.
 constexpr std::array<double, SCOPE_BAND_COUNT> BAND_COLOUR_FREQUENCIES {50.0, 1000.0, 8000.0};
 /// Time constant of the short-term correlation behind the phase colours, in seconds.
 constexpr double CORRELATION_SECONDS {0.01};
-/// Level at and below which a sample has the quiet colour, in dBFS.
-constexpr float QUIET_DECIBELS {-60.0F};
 /// Level from which a sample has the alert colour, in dBFS.
 constexpr float ALERT_DECIBELS {-1.0F};
-/// Level colour of the quietest samples, in linear light: a dark blue.
-constexpr LinearColour QUIET_COLOUR {.red = 0.01F, .green = 0.04F, .blue = 0.2F};
-/// Level colour just below the alert level, in linear light: a bright yellow green.
-/// Every channel is above the quiet colour's, so brightness rises with the level.
-constexpr LinearColour LOUD_COLOUR {.red = 0.6F, .green = 1.0F, .blue = 0.35F};
+
+/// A colour of the level palette at a level, as sRGB channels from 0 to 1.
+struct LevelColourStop final {
+    /// Level in dBFS.
+    float decibels {0.0F};
+    /// Colour at the level.
+    LinearColour colour;
+};
+
+/// The level palette from quiet to loud: from dark blue through cyan, green, and yellow to amber,
+/// which leaves orange and red to the alert colour.
+/// Most of its colours lie from -36 to -6 dBFS, where music has most of its samples.
+constexpr std::array ENCODED_LEVEL_STOPS {
+    LevelColourStop {.decibels = -60.0F, .colour = {.red = 0.08F, .green = 0.1F, .blue = 0.35F}},
+    LevelColourStop {.decibels = -45.0F, .colour = {.red = 0.1F, .green = 0.25F, .blue = 0.8F}},
+    LevelColourStop {.decibels = -33.0F, .colour = {.red = 0.05F, .green = 0.6F, .blue = 1.0F}},
+    LevelColourStop {.decibels = -24.0F, .colour = {.red = 0.05F, .green = 0.9F, .blue = 0.75F}},
+    LevelColourStop {.decibels = -16.0F, .colour = {.red = 0.35F, .green = 1.0F, .blue = 0.25F}},
+    LevelColourStop {.decibels = -9.0F, .colour = {.red = 1.0F, .green = 0.9F, .blue = 0.1F}},
+    LevelColourStop {.decibels = -3.0F, .colour = {.red = 1.0F, .green = 0.72F, .blue = 0.08F}},
+};
+
+/// Returns the level palette in linear light, decoded once, because every sample looks its colour up.
+const auto& levelStops()
+{
+    static const auto stops = [] {
+        auto decoded = ENCODED_LEVEL_STOPS;
+        for (auto& stop : decoded) {
+            stop.colour = plugin_shared::fromSrgb(stop.colour);
+        }
+        return decoded;
+    }();
+    return stops;
+}
 
 /// Returns the colours of the bands: their palette colours with each channel divided by its sum over the bands,
 /// so equal amounts of the bands add to white.
@@ -71,23 +98,31 @@ LinearColour scopeFrequencyColour(const double frequency)
     return plugin_shared::frequencyColour(static_cast<float>(share));
 }
 
-/// Returns the level colour of a linear amplitude:
-/// brighter and from blue towards green as the level rises in dB, and the active theme's alert colour near full scale.
+/// Returns the level colour of a linear amplitude: from blue through green to amber as the level rises in dB,
+/// interpolated in linear light, and the active theme's alert colour near full scale.
 LinearColour scopeLevelColour(const float amplitude)
 {
-    if (amplitude >= juce::Decibels::decibelsToGain(ALERT_DECIBELS)) {
+    const auto& stops = levelStops();
+    const float decibels = juce::Decibels::gainToDecibels(amplitude, stops.front().decibels);
+    if (decibels >= ALERT_DECIBELS) {
         const juce::Colour alert(plugin_shared::activePalette().alert);
         return plugin_shared::fromSrgb(
             {.red = alert.getFloatRed(), .green = alert.getFloatGreen(), .blue = alert.getFloatBlue()}
         );
     }
-    const float decibels = juce::Decibels::gainToDecibels(amplitude, QUIET_DECIBELS);
-    const float share = (decibels - QUIET_DECIBELS) / (ALERT_DECIBELS - QUIET_DECIBELS);
-    return {
-        .red = QUIET_COLOUR.red + (LOUD_COLOUR.red - QUIET_COLOUR.red) * share,
-        .green = QUIET_COLOUR.green + (LOUD_COLOUR.green - QUIET_COLOUR.green) * share,
-        .blue = QUIET_COLOUR.blue + (LOUD_COLOUR.blue - QUIET_COLOUR.blue) * share,
-    };
+    for (std::size_t index = 1; index < stops.size(); ++index) {
+        const auto& lower = stops[index - 1];
+        const auto& upper = stops[index];
+        if (decibels <= upper.decibels) {
+            const float share = (decibels - lower.decibels) / (upper.decibels - lower.decibels);
+            return {
+                .red = lower.colour.red + (upper.colour.red - lower.colour.red) * share,
+                .green = lower.colour.green + (upper.colour.green - lower.colour.green) * share,
+                .blue = lower.colour.blue + (upper.colour.blue - lower.colour.blue) * share,
+            };
+        }
+    }
+    return stops.back().colour;
 }
 
 /// Starts with the level colours and no signal. The sample rate is that of the samples and must be positive.
