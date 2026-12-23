@@ -200,7 +200,7 @@ private:
     void configureScope();
     void layoutBands(juce::Rectangle<int> card);
     void layoutContent();
-    void layoutHeader(juce::Rectangle<int> area);
+    [[nodiscard]] bool layoutHeader(juce::Rectangle<int> area);
     void layoutMainCards(juce::Rectangle<int> area, std::span<juce::Rectangle<int>> mainCards);
     void layoutMeters(juce::Rectangle<int> card);
     void showControlCards(bool shown);

@@ -308,18 +308,20 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
     }
 }
 
-/// Lays the content out from the top: the header, the toolbar, the main cards side by side,
+/// Lays the content out from the top:
+/// the header, the toolbar where the header has no room for it, the main cards side by side,
 /// the Bands card, and the Meters card, with the open scope in its place among them.
 /// Open Settings follow their button.
 void MSControlEditor::layoutContent()
 {
     auto area = content.getLocalBounds().reduced(MARGIN);
-    layoutHeader(area.removeFromTop(HEADER_HEIGHT));
-    area.removeFromTop(HEADER_GAP);
-    auto toolbarRow = area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
-    toolbar.setBounds(
-        toolbarRow.removeFromLeft(std::min(toolbarRow.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH))
-    );
+    if (!layoutHeader(area.removeFromTop(HEADER_HEIGHT))) {
+        area.removeFromTop(HEADER_GAP);
+        auto toolbarRow = area.removeFromTop(plugin_shared::PROCESSING_TOOLBAR_HEIGHT);
+        toolbar.setBounds(
+            toolbarRow.removeFromLeft(std::min(toolbarRow.getWidth(), plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH))
+        );
+    }
     area.removeFromTop(CARD_GAP);
     scopeDisclosure.setBounds(
         juce::Rectangle<int>(content.getWidth() - MARGIN, area.getY(), MARGIN, area.getHeight())
@@ -352,15 +354,14 @@ void MSControlEditor::layoutContent()
 
 /// Lays out the header: the product name, the Settings gear, Undo, and Redo from the left,
 /// and Bypass with the Listen choice before it from the right.
-void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
+/// A wide header also holds the toolbar after Redo, with the space both leave split around them.
+/// Returns whether the toolbar is in the header.
+bool MSControlEditor::layoutHeader(juce::Rectangle<int> area)
 {
     titleLabel.setBounds(area.removeFromLeft(TITLE_WIDTH));
     area.removeFromLeft(TIGHT_GAP);
     settingsButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
     area.removeFromLeft(CONTROL_GAP);
-    undoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
-    area.removeFromLeft(TIGHT_GAP);
-    redoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
     bypass.button.setBounds(buttonSlot(area.removeFromRight(BYPASS_WIDTH)));
     area.removeFromRight(CONTROL_GAP);
     delta.button.setBounds(buttonSlot(area.removeFromRight(AUDITION_BUTTON_WIDTH)));
@@ -370,6 +371,20 @@ void MSControlEditor::layoutHeader(juce::Rectangle<int> area)
     listen.choice.setBounds(buttonSlot(area.removeFromRight(LISTEN_WIDTH)));
     area.removeFromRight(TIGHT_GAP * 2);
     listenCaption.setBounds(buttonSlot(area.removeFromRight(LISTEN_CAPTION_WIDTH)));
+
+    const int toolbarSpace = area.getWidth() - ICON_BUTTON_WIDTH * 2 - TIGHT_GAP - CONTROL_GAP * 2;
+    const bool toolbarInline = toolbarSpace >= plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH;
+    if (toolbarInline) {
+        area.removeFromLeft(std::max(0, toolbarSpace - plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH) / 2);
+    }
+    undoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
+    area.removeFromLeft(TIGHT_GAP);
+    redoButton.setBounds(buttonSlot(area.removeFromLeft(ICON_BUTTON_WIDTH)));
+    if (toolbarInline) {
+        area.removeFromLeft(CONTROL_GAP);
+        toolbar.setBounds(area.removeFromLeft(std::min(toolbarSpace, plugin_shared::PROCESSING_TOOLBAR_MAX_WIDTH)));
+    }
+    return toolbarInline;
 }
 
 /// Lays out the four main cards side by side and the controls in them, and returns their bounds through mainCards.

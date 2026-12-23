@@ -1,11 +1,12 @@
 /// Tests how MS Control's editor uses its window:
 /// the scope opens and closes inside the window at any size and scale,
-/// and goes beside, below, or in the place of the cards.
+/// and goes beside, below, or in the place of the cards, and the toolbar joins a wide header.
 
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/ProcessingToolbar.h"
 #include "scope/ScopeView.h"
 #include "tests/EditorTestSupport.h"
 
@@ -15,7 +16,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <cstddef>
 #include <utility>
+#include <vector>
 
 namespace esgrove::ms_control::test
 {
@@ -123,13 +126,66 @@ TEST(EditorWindow, ScopePlacementFollowsTheWindow)
         expectPlacement(EDITOR_DEFAULT_WIDTH, EDITOR_MAX_HEIGHT, ScopePlacement::below);
         expectPlacement(EDITOR_MAX_WIDTH, EDITOR_MAX_HEIGHT, ScopePlacement::beside);
     }
-    // At the default height the scope beside the cards is about as wide as high.
+    // Beside the cards the scope grows with the window up to a square.
     editor.setSize(EDITOR_DEFAULT_WIDTH, EDITOR_DEFAULT_HEIGHT);
-    EXPECT_NEAR(editor.getScopeView().getWidth(), editor.getScopeView().getHeight(), 60);
+    EXPECT_LT(editor.getScopeView().getWidth(), editor.getScopeView().getHeight());
+    editor.setSize(EDITOR_MAX_WIDTH, EDITOR_DEFAULT_HEIGHT);
+    EXPECT_EQ(editor.getScopeView().getWidth(), editor.getScopeView().getHeight());
     // Closing the scope in a small editor brings the controls back.
     editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
     setScopeShown(processor, false);
     EXPECT_TRUE(control<juce::Component>(editor, MID_ID)->isVisible());
     EXPECT_TRUE(control<juce::Component>(editor, "crossover3")->isVisible());
+}
+
+/// The A/B and preset toolbar stands in the header after Redo from 1030 pixels, where every control has room,
+/// and on its own row in a narrower window. The cards take the row it leaves.
+TEST(EditorWindow, ToolbarJoinsAWideHeader)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    const auto headerControls = [&editor] {
+        std::vector<juce::Rectangle<int>> controls;
+        const int cardsTop = editor.getCards().front().getY();
+        for (const auto* child : editor.getContent().getChildren()) {
+            if (child->isVisible() && !child->getBounds().isEmpty() && child->getBottom() <= cardsTop) {
+                controls.push_back(child->getBounds());
+            }
+        }
+        return controls;
+    };
+    const auto* toolbar = control<juce::Component>(editor, "processing-toolbar");
+    const auto* bypass = control<juce::Component>(editor, BYPASS_ID);
+    ASSERT_TRUE(toolbar != nullptr && bypass != nullptr);
+    int cardsTopBelow = 0;
+    for (const auto& [width, inHeader] :
+         {
+             std::pair {EDITOR_MIN_WIDTH, false},
+             std::pair {1029, false},
+             std::pair {1030, true},
+             std::pair {EDITOR_DEFAULT_WIDTH, true},
+             std::pair {EDITOR_MAX_WIDTH, true},
+         })
+    {
+        SCOPED_TRACE(width);
+        editor.setSize(width, EDITOR_MIN_HEIGHT);
+        EXPECT_EQ(toolbar->getBounds().getCentreY() == bypass->getBounds().getCentreY(), inHeader);
+        EXPECT_GE(toolbar->getWidth(), plugin_shared::PROCESSING_TOOLBAR_INLINE_MIN_WIDTH);
+        const auto controls = headerControls();
+        EXPECT_GE(controls.size(), 10U);
+        for (std::size_t first = 0; first < controls.size(); ++first) {
+            EXPECT_TRUE(editor.getContent().getLocalBounds().contains(controls.at(first)));
+            for (std::size_t second = first + 1; second < controls.size(); ++second) {
+                EXPECT_FALSE(controls.at(first).intersects(controls.at(second))) << first << " and " << second;
+            }
+        }
+        const int cardsTop = editor.getCards().front().getY();
+        if (inHeader) {
+            EXPECT_LT(cardsTop, cardsTopBelow);
+        } else {
+            cardsTopBelow = cardsTop;
+        }
+        EXPECT_EQ(editor.getCards().back().getBottom(), EDITOR_MIN_HEIGHT - editor.getCards().front().getX());
+    }
 }
 }  // namespace esgrove::ms_control::test
