@@ -384,12 +384,6 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             JUCE_WIN_PER_MONITOR_DPI_AWARE=1
     )
 
-    # On macOS the editor presents through JUCE's Metal layer renderer, which can show the particles behind it,
-    # with Core Graphics painting each changed region into a Metal texture instead of one merged region.
-    if(APPLE)
-        target_compile_definitions(${plugin_target} PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
-    endif()
-
     # Standard library hardening, as in the AudioBatch build:
     # an out-of-range container access or an empty optional stops the host at the bug
     # instead of silently corrupting its memory.

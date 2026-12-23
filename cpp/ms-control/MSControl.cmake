@@ -89,10 +89,6 @@ target_compile_definitions(
         JUCE_WEB_BROWSER=0
         JUCE_WIN_PER_MONITOR_DPI_AWARE=1
 )
-# The editor presents through the same renderer as ImageControl's, which can show the particles behind it.
-if(APPLE)
-    target_compile_definitions(MSControl PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
-endif()
 if(IMAGE_CONTROL_HARDENING)
     if(APPLE)
         target_compile_definitions(

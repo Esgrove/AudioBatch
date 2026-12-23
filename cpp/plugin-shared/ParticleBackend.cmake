@@ -111,6 +111,12 @@ else()
     message(FATAL_ERROR "Unknown PLUGIN_PARTICLE_BACKEND '${PLUGIN_PARTICLE_BACKEND}'")
 endif()
 
+# JUCE draws the editors on the GPU with its own Metal renderer, whose window can show the particles behind it.
+# The setting is here because the picture needs it in every target that shows an editor.
+if(APPLE)
+    list(APPEND PLUGIN_PARTICLE_DEFINITIONS JUCE_METAL_RENDERER=1)
+endif()
+
 # Turns on automatic reference counting for the backend's own Objective-C++ sources in a target.
 # JUCE compiles its modules into the same target, and those manage their references by hand.
 # Call it after setting the warnings of the sources, which replaces their options.

@@ -889,6 +889,8 @@ A mutex protects pending work, never the audio callback.
 Particles accumulate in a bounded queue, and elapsed fade is bounded until the render thread consumes it.
 The renderer swaps vector storage for reuse instead of copying the whole queue each frame.
 
+On macOS, JUCE's own Metal renderer draws the editor's components on the GPU,
+set by `JUCE_METAL_RENDERER` in [`ParticleBackend.cmake`](../plugin-shared/ParticleBackend.cmake).
 With Metal, `MetalParticlePresenter` puts a `CAMetalLayer` behind the layer that JUCE draws into,
 with `ComponentPeer::setNativeUnderlay` of the JUCE fork.
 Both layers are tagged as sRGB, so the panel around the rounded plot corners has one colour in both.
