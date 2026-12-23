@@ -332,7 +332,7 @@ fn handler_addref_and_release_reentry_never_execute_under_the_handler_mutex() {
         blocked: Cell::new(false),
     };
     // SAFETY: storage remains live until every plugin-held reference below is explicitly released.
-    let result = unsafe { component.setComponentHandler(&raw mut host.interface) };
+    let result = unsafe { component.setComponentHandler((&raw mut host).cast()) };
     assert_eq!(result, kResultOk);
     let updates = ViewUpdates::<TestPlugin>::new();
     updates.active.set(true);

@@ -15,6 +15,8 @@ use clack_extensions::state::PluginState;
 use clack_host::plugin::PluginInstanceError;
 use clack_host::utils::ClapId;
 
+use image_control_plugin_rs::{PHASE_PARAMETER, SLOPE_PARAMETER};
+
 use crate::host;
 
 /// Each state-stream progress fence must finish well inside the host's 20-second process deadline.
@@ -348,6 +350,9 @@ fn native(case: Case, bundle: &std::path::Path) -> Result<()> {
                     host::event(7, 200.0),
                     host::event(8, 25.0),
                     host::event(28, 0.0),
+                    // Each phase mode runs with both slopes, and the switches between them glide.
+                    host::event(PHASE_PARAMETER, f64::from(block % 48 >= 24)),
+                    host::event(SLOPE_PARAMETER, f64::from(block % 24 >= 12)),
                 ];
                 if case == Case::Reset && block % 8 == 0 {
                     host::reset_region(&mut processor);

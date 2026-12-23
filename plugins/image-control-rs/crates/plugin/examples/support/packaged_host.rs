@@ -414,6 +414,16 @@ fn native_case(bundle: &Path, case: Case) -> Result<()> {
     let worker = CallbackWorker::start(processors, case == Case::NativeReset)?;
     match case {
         Case::NativeEditorLifecycle => editor_lifecycle(&ui, &application, &instances, &worker)?,
+        Case::NativeColdAutomation => {
+            run_stage(&ui, &worker, instances_count)?;
+            // The later stages cover both phase modes and slopes, and the switches between them.
+            for stage in 1..=4 {
+                for instance in &instances {
+                    queue_automation(&ui, instance, stage)?;
+                }
+                run_stage(&ui, &worker, instances_count)?;
+            }
+        }
         _ => run_stage(&ui, &worker, instances_count)?,
     }
     worker.finish(instances_count, case == Case::NativeReset)?;

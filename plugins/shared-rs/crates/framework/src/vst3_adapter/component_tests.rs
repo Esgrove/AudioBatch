@@ -739,7 +739,7 @@ fn handler_reference_callbacks_replace_safely_and_pending_notifications_follow_t
     };
     // SAFETY: host storage outlives every plugin reference, which these serialized UI calls clear explicitly.
     unsafe {
-        assert_eq!(component.setComponentHandler(&raw mut host.interface), kResultOk);
+        assert_eq!(component.setComponentHandler((&raw mut host).cast()), kResultOk);
         assert_eq!(host.references.get(), 2);
         component.latency_notifications.request();
         assert_eq!(component.setComponentHandler(replacement.as_ptr()), kResultOk);
@@ -757,7 +757,7 @@ fn handler_reference_callbacks_replace_safely_and_pending_notifications_follow_t
         assert_eq!(component.setComponentHandler(std::ptr::null_mut()), kResultOk);
         host.remove_on_restart.set(true);
         component.latency_notifications.request();
-        assert_eq!(component.setComponentHandler(&raw mut host.interface), kResultOk);
+        assert_eq!(component.setComponentHandler((&raw mut host).cast()), kResultOk);
         assert_eq!(host.restarts.get(), 1);
         assert_eq!(
             host.references.get(),
