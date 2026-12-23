@@ -8,7 +8,8 @@ source "$SCRIPT_DIR/common.sh"
 
 USAGE="Usage: $0 [OPTIONS]
 
-Run process-isolated native RealtimeSanitizer checks against ImageControl RS build-tree packages.
+Run process-isolated native RealtimeSanitizer checks against ImageControl RS build-tree packages,
+or against the callback tests of MS Control RS with --plugin ms-control.
 VST3 is the default. CLAP and AU have independent hosts and callback evidence.
 No dependency reports are suppressed. These checks do not establish audio deadlines.
 Requires macOS, nightly Rust, uv, jq,
@@ -17,6 +18,11 @@ and a Homebrew LLVM runtime with the same LLVM major.minor version as the nightl
 OPTIONS:
     -h | --help
         Display these instructions without building or checking dependencies.
+
+    -P | --plugin <image-control|ms-control>
+        Select the plugin (default: image-control).
+        MS Control RS has no packaged hosts. Its callback tests call the block core that every format shares
+        and the VST3 processing call in process, so --format, --bundle, and --no-build do not apply.
 
     -f | --format <vst3|clap|au|all>
         Select independently audited formats (default: vst3).
@@ -37,6 +43,8 @@ CASES:
     CLAP also checks concurrent detached state save/restore.
     AU also checks state interaction and a dense scheduled-parameter burst through its native component.
     AU never inherits VST3/CLAP results.
+    MS Control RS checks an allocation control, neutral and active blocks, every transition,
+    the scope tap with a drained and a full queue, and VST3 automation, in each channel layout and both phase modes.
 
 ENVIRONMENT:
     AUDIOBATCH_RTSAN_TOOLCHAIN  Installed nightly toolchain, default nightly.
@@ -48,28 +56,50 @@ parse_arguments() {
     USE_DEFAULT_BUNDLE=true
     FORMAT=vst3
     SKIP_BUILD=false
+    PLUGIN=image-control
+    local package_options=false
     while [ $# -gt 0 ]; do
         case "$1" in
             -h | --help)
                 printf '%s\n' "$USAGE"
                 exit 0
                 ;;
+            -P | --plugin)
+                [ $# -ge 2 ] || print_error_and_exit "--plugin requires image-control or ms-control"
+                PLUGIN="$2"
+                shift
+                ;;
             -b | --bundle)
+                package_options=true
                 [ $# -ge 2 ] || print_error_and_exit "--bundle requires a path"
                 BUNDLE="$2"
                 USE_DEFAULT_BUNDLE=false
                 shift
                 ;;
             -f | --format)
+                package_options=true
                 [ $# -ge 2 ] && [ -n "$2" ] && [[ "$2" != -* ]] || print_error_and_exit "--format requires vst3, clap, au, or all"
                 FORMAT="$2"
                 shift
                 ;;
-            -N | --no-build | --skip-build) SKIP_BUILD=true ;;
+            -N | --no-build | --skip-build)
+                package_options=true
+                SKIP_BUILD=true
+                ;;
             *) print_error_and_exit "Unknown option: $1. See --help." ;;
         esac
         shift
     done
+    case "$PLUGIN" in
+        image-control | imagecontrol) PLUGIN=image-control ;;
+        ms-control | mscontrol)
+            PLUGIN=ms-control
+            [ "$package_options" = false ] || print_error_and_exit "--plugin ms-control has no packaged formats to select. See --help."
+            FORMAT="callback tests"
+            return
+            ;;
+        *) print_error_and_exit "Unsupported --plugin: $PLUGIN. Expected image-control or ms-control." ;;
+    esac
     case "$FORMAT" in
         vst3 | clap | au) FORMATS=("$FORMAT") ;;
         all)
@@ -117,6 +147,7 @@ configure_toolchain() {
     RUNTIME=$("$CLANG" --print-file-name=libclang_rt.rtsan_osx_dynamic.dylib)
     [ -f "$RUNTIME" ] || print_error_and_exit "Missing native RTSan runtime"
     export CARGO_TARGET_DIR="$SCRIPT_DIR/target/rtsan-own"
+    [ "$PLUGIN" = image-control ] || CARGO_TARGET_DIR="$SCRIPT_DIR/target/rtsan-$PLUGIN"
     export CARGO_INCREMENTAL=0
     # Explicit target selection keeps instrumentation out of build scripts and proc macros.
     # Encoded flags preserve clang/runtime paths containing spaces as individual rustc arguments.
@@ -227,10 +258,34 @@ run_cases() {
     esac
 }
 
+# Builds the callback tests of MS Control RS with instrumentation, and runs each one in its own process.
+# The allocation control is an ignored test, because the sanitizer ends its process.
+audit_ms_control() {
+    configure_toolchain
+    cargo +"$TOOLCHAIN" test --no-run --locked --manifest-path "$REPO_ROOT/Cargo.toml" --target "$HOST" --release \
+        -p ms-control-plugin-rs --test realtime --message-format=json-render-diagnostics > "$ARTIFACTS/realtime-build.jsonl"
+    EXECUTABLE=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "realtime") | .executable // empty' \
+        "$ARTIFACTS/realtime-build.jsonl")
+    [ -x "$EXECUTABLE" ] || print_error_and_exit "The callback tests of MS Control RS were not built"
+    local runner=(uv run --script "$REPO_ROOT/tests/realtime_sanitizer.py" --executable "$EXECUTABLE"
+        --artifacts "$ARTIFACTS" --timeout 120 --argument=--exact --argument=--nocapture) name
+    "${runner[@]}" --case ms-control-allocation-control --argument=--ignored --argument=allocation_control \
+        --control --expect malloc --stack allocation_region
+    for name in neutral_and_active_blocks_leave_the_heap_alone every_transition_leaves_the_heap_alone \
+        a_drained_and_a_full_scope_queue_leave_the_heap_alone \
+        vst3_automation_leaves_the_heap_alone_and_reports_latency_elsewhere; do
+        "${runner[@]}" --case "ms-control-${name//_/-}" --argument="$name" --require-output 'test result: ok\. 1 passed'
+    done
+}
+
 # Builds or reuses the bundles and runs the realtime cases of each selected format.
 audit_plugin() {
     parse_arguments "$@"
     [ "$BASH_PLATFORM" = mac ] || print_error_and_exit "Native realtime checks require macOS."
+    if [ "$PLUGIN" = ms-control ]; then
+        audit_ms_control
+        return
+    fi
     image_control_resolve_target_directory
     BUNDLE_TARGET_DIRECTORY="$CARGO_TARGET_DIR"
     local requested_bundle="$BUNDLE" extension

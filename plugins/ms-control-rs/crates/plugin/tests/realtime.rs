@@ -139,6 +139,14 @@ fn without_heap_calls<R>(callback: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Allocates inside a marked callback, which an active sanitizer reports.
+#[cfg(audiobatch_rtsan)]
+#[sanitize(realtime = "nonblocking")]
+#[inline(never)]
+fn allocation_region() -> Box<[u8; 4096]> {
+    std::hint::black_box(Box::new([std::hint::black_box(7); 4096]))
+}
+
 /// Marks the block core that every plugin format calls.
 #[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
 #[inline(never)]
@@ -232,6 +240,15 @@ fn the_counter_notices_the_heap() {
     drop(std::hint::black_box(Box::new([0_u8; 64])));
     IN_CALLBACK.set(false);
     assert_eq!(HEAP_CALLS.get(), 2);
+}
+
+/// The sanitizer itself notices an allocation, so a build without an active one cannot pass the other tests as clean.
+#[cfg(audiobatch_rtsan)]
+#[test]
+#[ignore = "the sanitizer reports the allocation and ends the process"]
+fn allocation_control() {
+    drop(allocation_region());
+    panic!("the sanitizer reported no allocation");
 }
 
 #[test]
