@@ -59,6 +59,9 @@ Report closed issues and pull requests as out of scope without widening the revi
      that the plan stays within macOS and Windows, and that it widens no tolerance.
      Check that a factory run can do the work under the Factory Work section of `AGENTS.md`,
      without the driven GUI tier, an installation, audio hardware, or a push to a pinned fork.
+     Unless a platform label limits the issue to one host,
+     check that no acceptance item requires a check that only one platform can run.
+     Leaving such a check to CI is not a plan gap.
    - **Verification and acceptance**:
      verify that each required outcome maps to a repeatable check with concrete inputs and expected results,
      that bug fixes include a regression test failing before the fix,

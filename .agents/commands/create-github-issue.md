@@ -63,7 +63,9 @@ Queueing is a separate opt-in.
 - ImageControl and MS Control in `plugins/` are separate from the applications and get their own issues.
 - Support only macOS and Windows.
   Add `factory-platform:macos` or `factory-platform:windows` only
-  when the change cannot be built or checked on the other one, since CI covers both.
+  when the changed code or its acceptance cannot be built or tested on the other one.
+  Do not add a label only for an additional audit that runs on one platform, such as Miri or RealtimeSanitizer,
+  since CI covers both.
 - When the applications differ and the better behavior is a matter of preference, ask the user before filing.
 - Do not queue work that needs a push to the JUCE fork or another pinned fork first,
   a physical audio device, an installed plugin, or visual judgment of the GUI.
@@ -127,6 +129,7 @@ For a defect, include the smallest reproduction, observed and expected results, 
 - Run the scoped checks of each touched project, such as `cpp/test.sh --unit` and `rust/test.sh --unit`.
 - Name the CI workflows that prove the rest, such as the driven GUI tier or Windows on the pull request,
   or parity and the audits, which run only after the merge to `main`.
+- Mark checks that run on only one platform as required only on that host, and otherwise left to CI.
 - Note any logical commit boundaries or PR conventions required by the repository.
 ```
 
@@ -143,6 +146,7 @@ For a defect, include the smallest reproduction, observed and expected results, 
   using isolated local fixtures rather than live external services.
 - Prefer acceptance that can be proved before merge.
   No verifier role is configured and nothing is served, so never plan acceptance for after the merge.
+  Checks left to CI are additional verification, not acceptance items.
 
 Before filing, read the title and body as a standalone handoff.
 Confirm that every question and design alternative has been resolved with the user

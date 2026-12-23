@@ -108,6 +108,9 @@ rather than deferring cleanup to the end:
 - Always include a final task after all implementation items are complete to run the full applicable checks,
   tests, builds, and lints, following `.agents/commands/all-checks.md`.
 - Require fixing any findings, warnings, formatting issues, or test failures surfaced by the full run before finishing.
+- Require only checks that the development host can run.
+  Name the relevant checks of the other platform as left to CI, not as tasks or completion criteria,
+  following the Host Platform Checks section of `AGENTS.md`.
 
 ## Plan checklist
 
@@ -121,3 +124,4 @@ Before presenting or updating a plan, verify that it covers:
 - [ ] Implementation tasks explicitly adhere to repository coding and documentation guidelines
 - [ ] An `/audit-docs` pass over the affected documents precedes the final verification
 - [ ] A final task runs the full applicable checks, tests, builds, and lints and fixes any findings or errors
+- [ ] No step requires a check that the development host cannot run

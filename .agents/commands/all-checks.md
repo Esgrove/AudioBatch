@@ -55,6 +55,8 @@ For the plugins, read `plugins/AGENTS.md`, the `README.md` and `ARCHITECTURE.md`
 and `plugins/ms-control/`, and the applicable `.agents/rules/` files.
 The current scripts and workflows are authoritative if this checklist becomes stale.
 Support only macOS and Windows. Run each project's commands from its own directory.
+Only the checks that the current host can run are applicable.
+Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` describes.
 
 1. Record `git status --short`, the host, compiler and toolchain versions, and the selected scope.
    Preserve existing work. Do not stage, commit, clean build directories, or run destructive Git commands.
@@ -238,7 +240,9 @@ The installed-format comparison benchmark also requires installation and is not 
 
 Wait for every started check and record its exit status.
 Keep passing, failing, blocked, skipped, and diagnostic outcomes distinct, including exact commands and directories.
-Report a check that could not run because of a missing tool, service, or platform as blocked, not passed.
+Report a check that could not run because of a missing tool or service as blocked, not passed.
+List the checks that need the other platform separately as left to CI.
+They are neither passed nor blocked, and do not keep the run from being complete on this host.
 A successful RTSan wrapper can include verified `BLOCKED` dependency findings. Report those separately,
 not as proof that every production callback is clean or that audio deadlines were met.
 

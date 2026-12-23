@@ -74,7 +74,9 @@ Add `<labels.host_prefix><instance>` (default `factory-host:<instance>`, for exa
 to route an issue to one or more specific factory instances.
 Issues without a host label may run on any instance.
 Add `<labels.platform_prefix><os>` (default `factory-platform:<os>`, for example `factory-platform:windows`)
-only when the implementation or its verification requires that operating system.
+only when the implementation or its acceptance requires that operating system.
+Additional checks that run on only one platform are left to CI and do not need a label,
+as the Host Platform Checks section of `AGENTS.md` describes.
 The values are `windows`, `macos`, `linux`, and `unix`, where `unix` means every platform except Windows.
 Issues without a platform label may run on any operating system.
 Open issues carrying a `labels.exclude` label (default `epic`, matched case-insensitively)

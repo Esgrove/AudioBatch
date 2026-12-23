@@ -71,8 +71,13 @@ These rules apply to its builder, reviewer, and estimator runs.
   A builder pushes its own branch and opens its pull request ready for review,
   even where the commands in `.agents/commands/` say not to push.
 - Do not run the `/code-review`, `/all-checks`, `/guidelines-review`, or `/audit-docs` commands in a role run.
-  Run the scoped checks of the touched projects, and leave the other platform to the pull request checks.
-  The full matrix runs only after the merge to `main`, so run the audits that the change needs locally.
+  Run the scoped checks of the touched projects, and the audits that the change needs, when the host can run them.
+  The full matrix runs only after the merge to `main`.
+- Leave checks that the host cannot run to CI, as [Host Platform Checks](#host-platform-checks) describes.
+  A builder names them in the pull request and marks it ready for review without waiting for their results.
+  A reviewer does not request changes or withhold approval because they were not run.
+  Neither one parks the lane or adds a `Verify #N after merge` line for them.
+  Failing pull request checks still go back to the builder, on either platform.
 - A worktree starts with an empty `cpp/JUCE`.
   Before building C++ code, the plugins, or the test plugin,
   initialize it from the worktree root with
@@ -100,6 +105,25 @@ Do not add Linux builds, CI jobs, code paths, dependencies, tests, or documentat
 and do not discuss Linux support or Linux tooling in plans, reviews, or answers.
 The only exception is `format.yml`, which runs the text-only formatting checks on an Ubuntu runner.
 Never build or test the applications or plugins there.
+
+## Host Platform Checks
+
+Develop on either macOS or Windows, and require only the checks that the current host can run.
+
+- Running a check that needs the other platform is never required to finish, commit, or review a change.
+  This includes the macOS-only audits, such as Miri, RealtimeSanitizer, ThreadSanitizer, fuzzing, and coverage,
+  when working on Windows, and the MSVC builds and Windows tests when working on macOS.
+  The `platforms` of the tasks in `xtask.toml` and the scripts' `--help` tell where a check runs.
+- CI covers the other platform.
+  Pull requests build and run the unit tests on both, and the full suites run after the merge to `main`.
+  Do not emulate the other platform, look for another machine, or hold the work until those results exist.
+  The pull request checks must still pass on both platforms before a merge.
+- This applies to every instruction in this repository that asks for a check, including the project `AGENTS.md` files.
+- List the relevant checks that were left to CI in the final report or pull request, and never report them as passed.
+  They are not failures or blockers.
+- Run the relevant checks that the host supports.
+  A tool that is missing on a supported host is a setup gap to report, not a platform limit.
+- Still write portable code for both platforms, and fix a failure that CI finds on the other one.
 
 ## Shared Files
 

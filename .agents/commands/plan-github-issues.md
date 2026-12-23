@@ -80,6 +80,7 @@ Each issue must stand alone without the chat, a parent plan, or a future PR to f
   Name the owning paths and symbols, companion changes, logical commits, and targeted checks per task.
 - Include the scoped checks of each touched project in each issue, and name the CI workflows that prove the rest.
   Every acceptance item must be provable before merge.
+  Do not make a check that the builder's host cannot run an acceptance item. Leave it to CI.
 - Check the whole set for missing outcomes, duplicate scope, circular dependencies, and incompatible assumptions.
   Revisit the split if any PR cannot pass its checks after only its stated prerequisites.
 
