@@ -817,6 +817,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE
             ImageControl
             ${PLUGIN_PARTICLE_LIBRARIES}
+            ${PLUGIN_PARTICLE_TEST_LIBRARIES}
             GTest::gtest
             rapidcheck
             fmt::fmt
@@ -834,6 +835,14 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ${IMAGE_CONTROL_TEST_SOURCES} TARGET_DIRECTORY ImageControlTests
         PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
     )
+    if(PLUGIN_PARTICLE_ARC_SOURCES)
+        # JUCE's modules manage their Objective-C references by hand, so only these sources use automatic counting.
+        set_property(
+            SOURCE ${PLUGIN_PARTICLE_ARC_SOURCES} TARGET_DIRECTORY ImageControlTests
+            APPEND
+            PROPERTY COMPILE_OPTIONS -fobjc-arc
+        )
+    endif()
     include(GoogleTest)
     gtest_discover_tests(
         ImageControlTests

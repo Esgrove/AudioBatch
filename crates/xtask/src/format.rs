@@ -18,7 +18,10 @@ use crate::tools;
 ///
 /// Returns an error when a file is not formatted or clang-format fails.
 pub fn cpp(session: &Session<'_>, write: bool) -> Result<()> {
-    let files = files::matching(session.project, &["*.cpp", "*.h", "*.mm", "*.vert", "*.frag", "*.glsl"])?;
+    let files = files::matching(
+        session.project,
+        &["*.cpp", "*.h", "*.mm", "*.metal", "*.vert", "*.frag", "*.glsl"],
+    )?;
     // The projects link to the style file, but Git for Windows can check links out as text files.
     let style = format!("--style=file:{CLANG_FORMAT}");
     let mode: &[&str] = if write { &["-i"] } else { &["--dry-run", "--Werror"] };

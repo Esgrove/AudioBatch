@@ -43,7 +43,7 @@ repos:
         name: C++ Clang-format
         description: Run clang-format on files included in the commit.
         entry: clang-format -i --style=file
-        types_or: [c, c++]
+        types_or: [c, c++, objective-c++, metal]
         language: system
         files: ^cpp/(audiobatch/(src|tests)|test-plugin/src|image-control/(src|tests|benchmarks)|ms-control/(src|tests)|plugin-shared)/
         priority: 1

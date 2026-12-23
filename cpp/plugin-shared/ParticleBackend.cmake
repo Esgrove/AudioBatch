@@ -49,3 +49,46 @@ if(PLUGIN_PARTICLE_BACKEND STREQUAL "opengl")
 else()
     message(FATAL_ERROR "Unknown PLUGIN_PARTICLE_BACKEND '${PLUGIN_PARTICLE_BACKEND}'")
 endif()
+
+# The Metal passes, which draw into any texture. The tests compare their picture with independent expectations.
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD ${CMAKE_CXX_STANDARD})
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+
+    set(PLUGIN_METAL_DIR "${PLUGIN_SHARED_DIR}/ui/particles/metal")
+    set(PLUGIN_METAL_LIBRARY "${CMAKE_CURRENT_BINARY_DIR}/metal/particles.metallib")
+    # Xcode installs the Metal compiler as a separate component: xcodebuild -downloadComponent MetalToolchain
+    add_custom_command(
+        OUTPUT "${PLUGIN_METAL_LIBRARY}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/metal"
+        COMMAND
+            xcrun -sdk macosx metal -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET} -Wall -Wextra -Werror
+            # The inputs share the nested namespaces of the C++ code, which Metal 3 accepts as an extension.
+            -Wno-c++17-extensions -o "${PLUGIN_METAL_LIBRARY}" "${PLUGIN_METAL_DIR}/particles.metal"
+        DEPENDS "${PLUGIN_METAL_DIR}/particles.metal" "${PLUGIN_METAL_DIR}/ParticleShaderInputs.h"
+        COMMENT "Compiling the Metal particle shaders"
+        VERBATIM
+    )
+    juce_add_binary_data(
+        PluginMetalShaders
+        HEADER_NAME PluginMetalShadersData.h
+        NAMESPACE PluginMetalShadersData
+        SOURCES "${PLUGIN_METAL_LIBRARY}"
+    )
+    list(
+        APPEND
+        PLUGIN_PARTICLE_TEST_SOURCES
+        "${PLUGIN_METAL_DIR}/MetalParticlePasses.h"
+        "${PLUGIN_METAL_DIR}/MetalParticlePasses.mm"
+        "${PLUGIN_METAL_DIR}/ParticleShaderInputs.h"
+        "${PLUGIN_SHARED_DIR}/tests/MetalParticlePicture.mm"
+        "${PLUGIN_SHARED_DIR}/tests/ParticlePictureSupport.h"
+        "${IMAGE_CONTROL_DIR}/tests/ParticlePictureTests.cpp"
+    )
+    set(PLUGIN_PARTICLE_ARC_SOURCES "${PLUGIN_METAL_DIR}/MetalParticlePasses.mm"
+        "${PLUGIN_SHARED_DIR}/tests/MetalParticlePicture.mm"
+    )
+    set(PLUGIN_PARTICLE_TEST_LIBRARIES PluginMetalShaders "-framework Metal")
+endif()
