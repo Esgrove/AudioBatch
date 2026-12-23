@@ -310,6 +310,8 @@ It also checks the GitHub workflows with actionlint when it is installed.
   The driven GUI tier and the C++ CLI contracts run only on macOS, and the Rust CLI contracts on both platforms.
   Pull request workflows restore the caches that the full suites save on `main`, so keep their cache keys identical.
   The full suites `cpp.yml`, `rust.yml`, `plugins.yml`, and `parity.yml` run only after a push to `main`.
+  `cache-cleanup.yml` deletes the caches of closed pull requests and the ones that a newer run on `main` superseded.
+  The C++ workflows cache only the ccache directory, never build directories, under `CCACHE_DIR`.
   Every job and every step in the workflows has a `timeout-minutes` limit, with room for a build without a warm cache.
   Each full suite uses one macOS and one Windows runner, with Debug, Release, and audits as sequential steps.
   Its platform matrix admits one runner at a time to limit public-runner concurrency.

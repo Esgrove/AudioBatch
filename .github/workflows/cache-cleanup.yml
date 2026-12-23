@@ -1,0 +1,99 @@
+name: Cache cleanup
+
+# Deletes the Actions caches that no later run can use, so the useful ones stay within the free 10 GB.
+# It only calls the GitHub API and never checks out or runs repository code.
+on:
+  # A closed pull request, merged or not, leaves its caches behind, and no other branch can read them.
+  pull_request:
+    types: [closed]
+  # The full suites on main save a new cache on every run.
+  workflow_run:
+    workflows: ["C++", Rust, Plugins, Parity]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List the caches without deleting them
+        type: boolean
+        default: true
+
+# Queued runs would only repeat the work of the last one, except that each pull request has its own caches.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'main' }}
+
+permissions:
+  actions: write
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The token of a pull request from a fork is read-only, so the daily run deletes those caches.
+      - name: Select the caches of the closed pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        timeout-minutes: 3
+        env:
+          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/caches?per_page=100&ref=$REF" \
+            --jq '.actions_caches[] | [.id, .ref, .key] | @tsv' > obsolete.tsv
+
+      - name: Select superseded caches and those of closed pull requests
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 5
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s . > caches.json
+
+          # Only the newest cache on main of each compiler, test plugin, and Rust key family is restored again.
+          # Other keys, such as those of LFS and uv, can belong to different systems and are left to expire.
+          jq -r '
+            map(select(.ref == "refs/heads/main"))
+            | map(. + {family: (
+                .key | (capture("^(?<family>[A-Za-z]+-ccache-[a-z]+)-")
+                  // capture("^(?<family>[A-Za-z]+-test-plugin-ninja)-")
+                  // capture("^(?<family>v[0-9]+-rust-.+)-[0-9a-f]{8}-[0-9a-f]{8}$")
+                  // {family: null}).family)})
+            | map(select(.family != null))
+            | group_by(.family)[]
+            | sort_by(.created_at)[:-1][]
+            | [.id, .ref, .key] | @tsv
+          ' caches.json > obsolete.tsv
+
+          jq -r '.[].ref | capture("^refs/pull/(?<number>[0-9]+)/") | .number' caches.json | sort -u |
+            while read -r number; do
+              if [ "$(gh api "repos/$GH_REPO/pulls/$number" --jq .state)" = closed ]; then
+                jq -r --arg ref "refs/pull/$number/" \
+                  '.[] | select(.ref | startswith($ref)) | [.id, .ref, .key] | @tsv' caches.json >> obsolete.tsv
+              fi
+            done
+
+      - name: Delete the selected caches
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          [ -s obsolete.tsv ] || { echo "Nothing to delete."; exit 0; }
+          status=0
+          while IFS=$'\t' read -r id ref key; do
+            echo "$ref $key"
+            if [ "$DRY_RUN" != true ]; then
+              # A cache can also be evicted between listing and deleting it.
+              gh api --silent --method DELETE "repos/$GH_REPO/actions/caches/$id" ||
+                { echo "::warning::Could not delete $key"; status=1; }
+            fi
+          done < obsolete.tsv
+          exit "$status"
