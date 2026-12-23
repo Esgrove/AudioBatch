@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::description::{BusLayout, PluginDescription, PluginIdentity, PluginParts, Preparation, PreparedProcessing};
 #[cfg(feature = "editor")]
 use crate::description::{EditorAttachment, NativeDimensions, NativeEditor};
-use crate::geometry::{EditorDimensions, EditorGeometry, EditorLimits, EditorSizes, LogicalSize};
+use crate::geometry::{EditorDimensions, EditorSizes, LogicalSize};
 use crate::runtime::{BlockAudio, Instance};
 use crate::store::ParameterStore;
 use crate::test_schema::{BYPASS, GAIN, MODE, SCHEMA};
@@ -32,18 +32,6 @@ pub static EDITOR_SIZES: EditorSizes = EditorSizes {
     maximum: EditorDimensions {
         width: 4096,
         height: 4096,
-    },
-};
-
-/// Editor limits of the direct mode, whose layout has a fixed height.
-pub const DIRECT_LIMITS: EditorLimits = EditorLimits {
-    minimum: EditorDimensions {
-        width: 800,
-        height: 640,
-    },
-    maximum: EditorDimensions {
-        width: 1400,
-        height: 640,
     },
 };
 
@@ -158,17 +146,6 @@ impl PluginDescription for TestPlugin {
                 gain_offset: 0,
             },
         }
-    }
-
-    /// The direct mode has a layout of its own.
-    fn prepare_editor(parameters: &TestParameters, geometry: &EditorGeometry) {
-        let limits = if is_direct(parameters) {
-            DIRECT_LIMITS
-        } else {
-            EDITOR_SIZES.limits()
-        };
-        geometry.set_limits(limits);
-        geometry.publish(geometry.snapshot().clamped(&limits));
     }
 
     fn publish(parameters: &TestParameters, shared: &TestShared) {

@@ -121,7 +121,6 @@ impl<P: PluginDescription> PlugView<P> {
         latency_notifications: Arc<LatencyNotifications<P>>,
         geometry: Arc<EditorGeometry>,
     ) -> *mut IPlugView {
-        P::prepare_editor(&parameters, &geometry);
         let logical = geometry.snapshot();
         let wrapper = ComWrapper::new(Self {
             updates: UiOwner::new(ViewUpdates::new()),
@@ -639,10 +638,8 @@ mod tests {
     use vst3::Steinberg::Vst::{IComponentTrait, IEditControllerTrait as _};
 
     use super::*;
-    use crate::geometry::{EditorDimensions, EditorLimits};
     use crate::runtime::Instance;
-    use crate::test_plugin::{DIRECT_LIMITS, EDITOR_SIZES, TestPlugin};
-    use crate::test_schema::MODE;
+    use crate::test_plugin::{EDITOR_SIZES, TestPlugin};
 
     const EDITOR_SIZE: (i32, i32) = (1000, 764);
 
@@ -787,59 +784,6 @@ mod tests {
             assert_eq!(view.checkSizeConstraint(&raw mut size), kInvalidArgument);
             assert_eq!(view.checkSizeConstraint(std::ptr::null_mut()), kInvalidArgument);
         }
-    }
-
-    /// A view opens with the size of the layout that its parameters select, and the host follows a later layout.
-    #[test]
-    fn the_layout_decides_the_size_and_the_constraints_of_a_view() {
-        let component = Component::<TestPlugin>::new();
-        assert!(component.parameters.set(MODE, 1.0));
-        let view = component_view(&component);
-        assert_eq!(dimensions(&view), (1000, 640));
-        let constrained = |width, height| {
-            let mut size = ViewRect {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
-            };
-            // SAFETY: the owner-thread view is live, and the rectangle is writable.
-            assert_eq!(unsafe { view.checkSizeConstraint(&raw mut size) }, kResultOk);
-            (size.right, size.bottom)
-        };
-        let resized = |width, height| {
-            let mut size = ViewRect {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
-            };
-            // SAFETY: the owner-thread view is live, and the rectangle is readable.
-            unsafe { view.onSize(&raw mut size) }
-        };
-        assert_eq!(constrained(1, 1), (800, 640));
-        assert_eq!(constrained(9000, 9000), (1400, 640));
-        assert_eq!(resized(1200, 700), kResultFalse);
-        assert_eq!(resized(1200, 640), kResultOk);
-        let taller = EditorLimits {
-            maximum: EDITOR_SIZES.maximum,
-            minimum: EditorDimensions {
-                height: 700,
-                ..DIRECT_LIMITS.minimum
-            },
-        };
-        component.geometry.set_limits(taller);
-        assert_eq!(resized(1200, 640), kResultFalse);
-        assert_eq!(constrained(1200, 640), (1200, 700));
-        assert_eq!(resized(1200, 700), kResultOk);
-        let accepted = LogicalSize {
-            width: 1200.0,
-            height: 700.0,
-        };
-        assert_eq!(component.geometry.snapshot(), accepted);
-        drop(view);
-        assert!(component.parameters.set(MODE, 0.0));
-        assert_eq!(dimensions(&component_view(&component)), (1200, 700));
     }
 
     #[test]

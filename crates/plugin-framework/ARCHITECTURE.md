@@ -139,9 +139,7 @@ in logical units at a scale of 100 percent, and the editor scale of the instance
 The scale is 100, 125, 150, or 200 percent and multiplies the native window on top of the display scale,
 so changing it asks the host for another window and keeps the saved content size.
 When the host declines, the earlier scale returns.
-`EditorSizes` bounds every layout of a plugin, and `EditorLimits` narrows it for the present layout,
-such as one with a fixed height.
-`prepare_editor` applies the size of the current layout before a host opens a closed editor.
+`EditorSizes` holds the default size of a plugin and the limits of every size that a host or the grip may choose.
 The records use atomics and immutable snapshots, so state callbacks never wait for a window.
 
 ### Native frames and refresh

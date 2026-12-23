@@ -825,7 +825,6 @@ unsafe extern "C" fn editor_size<P: PluginDescription>(token: u64, width: *mut u
         let Some(instance) = lookup::<P>(token) else {
             return STATUS_INVALID_STATE;
         };
-        P::prepare_editor(&instance.instance.parameters, &instance.instance.geometry);
         let (native_width, native_height) = instance.instance.geometry.native_size(1.0);
         // SAFETY: both outputs were checked non-null and are owned by the component.
         unsafe {

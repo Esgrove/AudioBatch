@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::super::ClapPlugin;
 use super::super::edits::EDIT_CAPACITY;
 use crate::description::BusLayout;
-use crate::test_plugin::{DIRECT_LIMITS, EDITOR_SIZES, TestPlugin};
+use crate::test_plugin::TestPlugin;
 use crate::test_schema::{GAIN, MODE, SCHEMA};
 
 /// Number of parameters of the test plugin.
@@ -389,38 +389,24 @@ fn retained_binding_resize_never_queries_host_after_close_or_recreate() {
     });
 }
 
-/// A GUI opens with the size of the layout that its parameters select, and its hints and limits follow the layout.
+/// Both dimensions resize inside the limits of the plugin, and the host sees a request only for such a size.
 #[test]
-fn the_layout_decides_the_size_and_the_resize_hints() {
+fn the_plugin_limits_bound_every_resize() {
     with_binding(|binding, main, shared, calls| {
         let size = |width, height| GuiSize { width, height };
-        let hints = || main.get_resize_hints().expect("resize hints");
+        let hints = main.get_resize_hints().expect("resize hints");
+        assert!(hints.can_resize_horizontally && hints.can_resize_vertically);
         assert_eq!(main.get_size(), Some(size(1000, 764)));
-        assert!(hints().can_resize_horizontally && hints().can_resize_vertically);
-        main.destroy();
-        assert!(shared.instance.parameters.set(MODE, 1.0));
-        main.create(GuiConfiguration {
-            api_type: native_api(),
-            is_floating: false,
-        })
-        .expect("recreated unattached GUI");
-        assert_eq!(main.get_size(), Some(size(1000, 640)));
-        assert!(hints().can_resize_horizontally && !hints().can_resize_vertically);
-        assert_eq!(main.adjust_size(size(4000, 700)), Some(size(1400, 640)));
-        assert_eq!(main.adjust_size(size(1200, 600)), None);
-        assert!(main.set_size(size(1200, 700)).is_err());
+        assert_eq!(main.adjust_size(size(9000, 700)), Some(size(4096, 700)));
+        assert_eq!(main.adjust_size(size(1200, 500)), None);
+        assert!(main.set_size(size(1200, 500)).is_err());
         assert!(main.set_size(size(1200, 640)).is_ok());
         assert_eq!(shared.instance.geometry.snapshot().native(1.0), (1200, 640));
 
-        // The host sees a request only for a size inside the present limits.
-        assert!(!binding.is_open());
-        let binding = main.gui.ui.binding.borrow().clone().expect("live binding");
-        assert!(!binding.request_resize(1200, 700));
+        assert!(!binding.request_resize(1200, 500));
         assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 0);
-        shared.instance.geometry.set_limits(EDITOR_SIZES.limits());
         assert!(!binding.request_resize(1200, 700));
         assert_eq!(calls.resize_requests.load(Ordering::Relaxed), 1);
-        shared.instance.geometry.set_limits(DIRECT_LIMITS);
         assert_eq!(main.get_size(), Some(size(1200, 640)));
     });
 }
