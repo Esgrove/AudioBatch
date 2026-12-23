@@ -61,6 +61,7 @@ anyhow.workspace = true
 criterion.workspace = true
 clack-host = { workspace = true, features = ["clack-plugin"] }
 clack-extensions = { workspace = true, features = ["clack-host"] }
+image.workspace = true
 libloading.workspace = true
 plugin-host-core = { workspace = true, features = ["editor"] }
 plugin-shared-framework = { workspace = true, features = ["test-support"] }

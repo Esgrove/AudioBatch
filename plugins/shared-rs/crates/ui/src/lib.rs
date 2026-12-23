@@ -19,6 +19,8 @@ pub mod menu;
 pub mod meters;
 pub mod particles;
 pub mod setting;
+#[doc(hidden)]
+pub mod snapshot;
 pub mod sound_editor;
 #[cfg(test)]
 mod test_schema;

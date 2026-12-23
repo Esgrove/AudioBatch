@@ -37,6 +37,9 @@ mod refresh;
 #[path = "editor_rules.rs"]
 mod rules;
 #[cfg(test)]
+#[path = "editor_snapshots.rs"]
+mod snapshots;
+#[cfg(test)]
 #[path = "editor_tests.rs"]
 mod tests;
 #[path = "editor_view.rs"]

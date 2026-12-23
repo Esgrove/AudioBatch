@@ -4786,6 +4786,7 @@ dependencies = [
  "iced_baseview",
  "iced_program",
  "iced_widget",
+ "image",
  "image-control-dsp",
  "libloading 0.9.1",
  "objc2 0.6.5",
