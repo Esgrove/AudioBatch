@@ -1038,7 +1038,8 @@ if(BUILD_TESTING)
     )
     if(WIN32)
         # windows.h defines min and max macros that break std::min and std::max in the tests.
-        target_compile_definitions(AudioBatchTests PRIVATE NOMINMAX)
+        # JUCE defines it without a value, and clang-cl rejects a definition with another one.
+        target_compile_definitions(AudioBatchTests PRIVATE "NOMINMAX=")
     endif()
     add_dependencies(AudioBatchTests AudioBatchTestPlugin_VST3)
     set_target_properties(AudioBatchTests PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
