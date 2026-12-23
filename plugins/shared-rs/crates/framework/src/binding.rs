@@ -49,7 +49,7 @@ pub trait EditorBinding {
     }
 }
 
-/// Admission and join ownership outlive a borrowed Iced program and cannot reopen after native removal.
+/// Admission and join ownership outlive a borrowed editor program and cannot reopen after native removal.
 #[derive(Default)]
 struct EditorWorker {
     /// Permanent retirement is independent of the lifetime of any particular worker operation.
@@ -59,7 +59,7 @@ struct EditorWorker {
 }
 
 impl EditorShutdown {
-    /// Rejects work after native removal, including callbacks that still retain the Iced program.
+    /// Rejects work after native removal, including callbacks that still retain the editor program.
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)

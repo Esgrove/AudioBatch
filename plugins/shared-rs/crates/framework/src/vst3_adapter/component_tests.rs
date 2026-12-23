@@ -1,6 +1,6 @@
 //! Headless VST3 latency notifications, raw callback aliasing, lifecycle admission, and detached state contracts.
 //!
-//! Bounded ABI and notification cases are Miri-compatible. Full FIR preparation is exercised natively.
+//! They run against the small test plugin, so every case is cheap enough for Miri.
 
 #![expect(
     unsafe_code,
@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::{self, ThreadId};
 
-use image_control_dsp::Imager;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, IAudioProcessorTrait as _, IComponentHandler, IComponentHandlerTrait,
     IComponentHandlerVtbl, IComponentTrait as _, IEditControllerTrait as _, ProcessData, ProcessModes_, ProcessSetup,
@@ -24,10 +23,10 @@ use vst3::Steinberg::{
 };
 use vst3::{Class, ComPtr, ComWrapper};
 
-use super::super::audio::AudioState;
 use super::super::enums::to_i32;
-use super::Component;
-use crate::params::GAIN_PARAMETER;
+use crate::description::{BusLayout, ChannelLayout, PluginDescription as _};
+use crate::test_plugin::TestPlugin;
+use crate::test_schema::{GAIN, SCHEMA};
 
 /// Raw host vtable permits reference-count behavior that the automatic Rust COM wrapper cannot script.
 const REENTRANT_REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl {
@@ -41,6 +40,9 @@ const REENTRANT_REFERENCE_VTABLE: IComponentHandlerVtbl = IComponentHandlerVtbl 
     endEdit: reference_edit,
     restartComponent: reference_restart,
 };
+
+/// Component of the test plugin.
+type Component = super::Component<TestPlugin>;
 
 /// A host reentry hook is cloned outside its short evidence borrow before production code runs.
 type RestartAction = Rc<dyn Fn(&Component)>;
@@ -200,60 +202,79 @@ fn process_data(bus: *mut AudioBusBuffers, frames: i32) -> ProcessData {
     data
 }
 
+/// Every listed arrangement can follow the preparation, and its buses report their own channel counts.
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "full FIR preparation and native worker creation are verified natively"
-)]
-fn mono_arrangement_after_setup_updates_the_prepared_audio_layout() {
+fn listed_arrangements_apply_after_setup_and_others_are_refused() {
     let component = Component::new();
-    let mut setup = ProcessSetup {
-        processMode: to_i32(ProcessModes_::kOffline),
-        symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
-        maxSamplesPerBlock: 256,
-        sampleRate: 48_000.0,
-    };
-    // JUCE hosts may prepare before publishing their final speaker arrangements.
-    // SAFETY: setup and both arrangement slots remain live for the complete lifecycle calls.
+    let mut setup = offline_setup(48_000.0);
+    // SAFETY: the setup and every arrangement slot remain live for the complete lifecycle calls.
     unsafe {
         assert_eq!(component.setupProcessing(&raw mut setup), kResultOk);
-        let mut input = SpeakerArr::kMono;
-        let mut output = SpeakerArr::kMono;
-        assert_eq!(
-            component.setBusArrangements(&raw mut input, 1, &raw mut output, 1),
-            kResultOk
-        );
-        let pan = crate::params::band_parameter_id(0, 4).expect("Pan");
-        for band in 0..4 {
-            component.parameters.set(pan + band * 6, 1.0);
-        }
-        assert_eq!(component.setActive(1), kResultOk);
-        assert_eq!(component.setProcessing(1), kResultOk);
-        let mut samples = [0.0_f32; 256];
-        let mut channels = [samples.as_mut_ptr()];
-        let mut bus = AudioBusBuffers {
-            numChannels: 1,
-            silenceFlags: 0,
-            __field0: AudioBusBuffers__type0 {
-                channelBuffers32: channels.as_mut_ptr(),
-            },
-        };
-        for block in 0..20 {
-            samples.fill(0.0);
-            if block == 0 {
-                *samples.first_mut().expect("first sample") = 0.75;
-            }
-            let mut data = process_data(&raw mut bus, 256);
-            data.processMode = to_i32(ProcessModes_::kOffline);
-            assert_eq!(component.process(&raw mut data), kResultOk);
-            for (offset, sample) in samples.iter().enumerate() {
-                let expected: f32 = if block * 256 + offset == 4352 { 0.75 } else { 0.0 };
-                assert_eq!(sample.to_bits(), expected.to_bits());
+        for (mut input, mut output, expected) in [
+            (SpeakerArr::kMono, SpeakerArr::kMono, Some(BusLayout::MONO)),
+            (SpeakerArr::kStereo, SpeakerArr::kMono, None),
+            (SpeakerArr::kMono, SpeakerArr::kStereo, Some(BusLayout::MONO_TO_STEREO)),
+            (SpeakerArr::k51, SpeakerArr::k51, None),
+            (SpeakerArr::kStereo, SpeakerArr::kStereo, Some(BusLayout::STEREO)),
+        ] {
+            let previous = component.audio.try_with(|processor| processor.layout).expect("layout");
+            let result = component.setBusArrangements(&raw mut input, 1, &raw mut output, 1);
+            assert_eq!(result == kResultOk, expected.is_some());
+            let layout = expected.unwrap_or(previous);
+            assert_eq!(component.audio.try_with(|processor| processor.layout), Some(layout));
+            for (direction, channels) in [(0, layout.input), (1, layout.output)] {
+                let mut arrangement = SpeakerArr::kEmpty;
+                assert_eq!(
+                    component.getBusArrangement(direction, 0, &raw mut arrangement),
+                    kResultOk
+                );
+                assert_eq!(arrangement.count_ones(), channels.channels());
             }
         }
-        assert_eq!(component.setProcessing(0), kResultOk);
-        assert_eq!(component.setActive(0), kResultOk);
     }
+}
+
+/// A mono input reaches both channels of a stereo output.
+#[test]
+fn a_mono_input_fills_a_stereo_output() {
+    let component = Component::new();
+    component.maximum_frames.store(2, Ordering::Relaxed);
+    component.active.store(true, Ordering::Relaxed);
+    let position = TestPlugin::BUS_LAYOUTS
+        .iter()
+        .position(|layout| layout.input == ChannelLayout::Mono && layout.output == ChannelLayout::Stereo)
+        .expect("mono to stereo");
+    component.layout.store(position, Ordering::Relaxed);
+    let mut samples = [0.25_f32, -0.5];
+    let mut left = [0.0_f32; 2];
+    let mut right = [0.0_f32; 2];
+    let mut inputs = [samples.as_mut_ptr()];
+    let mut outputs = [left.as_mut_ptr(), right.as_mut_ptr()];
+    let mut input = AudioBusBuffers {
+        numChannels: 1,
+        silenceFlags: 0,
+        __field0: AudioBusBuffers__type0 {
+            channelBuffers32: inputs.as_mut_ptr(),
+        },
+    };
+    let mut output = AudioBusBuffers {
+        numChannels: 2,
+        silenceFlags: 0,
+        __field0: AudioBusBuffers__type0 {
+            channelBuffers32: outputs.as_mut_ptr(),
+        },
+    };
+    let mut data = process_data(&raw mut input, 2);
+    data.outputs = &raw mut output;
+    // SAFETY: every bus, channel array, and sample buffer stays live and covers the block.
+    assert_eq!(unsafe { component.process(&raw mut data) }, kResultOk);
+    assert_eq!(left.map(f32::to_bits), [0.25_f32, -0.5].map(f32::to_bits));
+    assert_eq!(right.map(f32::to_bits), left.map(f32::to_bits));
+    let mut mono_output = output;
+    mono_output.numChannels = 1;
+    data.outputs = &raw mut mono_output;
+    // SAFETY: the same storage stays live, and the wrong channel count is rejected before any sample access.
+    assert_eq!(unsafe { component.process(&raw mut data) }, kInvalidArgument);
 }
 
 #[test]
@@ -384,7 +405,7 @@ fn panicking_process_outputs_flagged_silence_without_unwinding() {
         },
     };
     let mut data = process_data(&raw mut bus, 2);
-    component.inject_block_panic.store(true, Ordering::Relaxed);
+    component.shared.request_panic();
     // SAFETY: both aliased channels cover the block, and all metadata stays live for the callback.
     assert_eq!(unsafe { component.process(&raw mut data) }, kResultOk);
     assert!(samples.iter().all(|sample| sample.to_bits() == 0));
@@ -392,47 +413,34 @@ fn panicking_process_outputs_flagged_silence_without_unwinding() {
     assert!(component.audio.try_with(|_| ()).is_some());
 }
 
+/// Restores on another thread never enter the processing history that the audio thread owns.
 #[test]
-fn detached_restore_and_snapshot_overlap_audio_ownership_without_dsp_aliases() {
+fn detached_restore_and_snapshot_overlap_audio_ownership_without_aliases() {
     let component = Arc::new(Component::new());
     let audio = Arc::clone(&component);
     let worker = std::thread::spawn(move || {
         for _ in 0..8 {
             audio
                 .audio
-                .try_with(|imager| {
-                    audio.parameters.publish(&audio.shared);
-                    imager.begin_block();
+                .try_with(|processor| {
+                    TestPlugin::publish(&audio.parameters, &audio.shared);
+                    TestPlugin::begin_block(processor, &crate::ParameterOffsets::default());
                     for _ in 0..16 {
-                        assert!(imager.process_frame([0.25, -0.25]).into_iter().all(f32::is_finite));
+                        let frame = TestPlugin::process_frame(processor, [0.25, -0.25]);
+                        assert!(frame.into_iter().all(f32::is_finite));
                     }
                 })
                 .expect("audio owner");
         }
     });
+    let mut values = SCHEMA.defaults();
+    values[GAIN as usize] = 0.25;
     for _ in 0..8 {
-        let mut snapshot = component.parameters.snapshot();
-        snapshot.gain = 0.25;
-        assert!(component.parameters.restore(snapshot));
-        assert!(component.parameters.snapshot().is_valid());
-        assert_eq!(
-            component.parameters.get(GAIN_PARAMETER).expect("gain").to_bits(),
-            0.25_f64.to_bits()
-        );
+        assert!(component.parameters.restore(&values));
+        assert_eq!(component.parameters.values(), values);
     }
     worker.join().expect("audio thread");
-    assert!(component.audio.try_with(Imager::reset).is_some());
-}
-
-#[test]
-fn admission_releases_after_nested_rejection_and_unwind() {
-    let audio = AudioState::new(Imager::new());
-    assert_eq!(audio.try_with(|_| audio.try_with(|_| ())), Some(None));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        audio.try_with(|_| panic!("exercise admission guard unwinding"));
-    }));
-    assert!(result.is_err());
-    assert!(audio.try_with(Imager::reset).is_some());
+    assert!(component.reset());
 }
 
 /// Creates a retained headless host handler without opening a view or requiring editor features.
@@ -472,7 +480,6 @@ fn assert_restart_safety(evidence: &RestartEvidence) {
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "native FIR preparation is covered by stopped lifecycle tests")]
 fn latency_notifications_cover_changed_unchanged_and_failed_preparation_without_an_editor() {
     let construction = thread::spawn(|| (Component::new(), thread::current().id()));
     let (component, construction_thread) = construction.join().expect("component construction worker");
@@ -503,8 +510,8 @@ fn latency_notifications_cover_changed_unchanged_and_failed_preparation_without_
             .audio
             .try_with(|_| assert_eq!(component.setupProcessing(&raw mut setup), kResultFalse))
             .expect("exclusive outer DSP admission");
-        assert_eq!(component.getLatencySamples(), 8448);
-        assert_eq!(component.getTailSamples(), 8192);
+        assert_eq!(component.getLatencySamples(), 960);
+        assert_eq!(component.getTailSamples(), 1920);
         assert_eq!(component.setActive(1), kResultOk);
         assert_eq!(component.setupProcessing(&raw mut setup), kInvalidArgument);
         assert_eq!(component.setActive(0), kResultOk);
@@ -516,19 +523,18 @@ fn latency_notifications_cover_changed_unchanged_and_failed_preparation_without_
             events.first().expect("first report").latency,
             events.first().expect("first report").tail
         ),
-        (4352, 4096)
+        (480, 960)
     );
     let changed = events.last().expect("changed report");
     assert_eq!(
         (changed.latency, changed.tail, changed.maximum_frames),
-        (8448, 8192, 512)
+        (960, 1920, 512)
     );
     drop(events);
     assert_restart_safety(&evidence);
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "native FIR preparation is covered by stopped lifecycle tests")]
 fn absent_handler_coalesces_latency_changes_and_installation_flushes_once_without_an_editor() {
     let component = Rc::new(Component::new());
     let evidence = Rc::new(RestartEvidence::default());
@@ -546,13 +552,12 @@ fn absent_handler_coalesces_latency_changes_and_installation_flushes_once_withou
     }
     let events = evidence.events.borrow();
     assert_eq!(events.len(), 1);
-    assert_eq!(events.first().expect("coalesced report").latency, 16_640);
+    assert_eq!(events.first().expect("coalesced report").latency, 1920);
     drop(events);
     assert_restart_safety(&evidence);
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "native FIR preparation is covered by stopped lifecycle tests")]
 fn reentrant_preparation_coalesces_changed_reports_without_recursive_restart() {
     let component = Rc::new(Component::new());
     let evidence = Rc::new(RestartEvidence::default());
@@ -579,8 +584,8 @@ fn reentrant_preparation_coalesces_changed_reports_without_recursive_restart() {
     }
     let events = evidence.events.borrow();
     assert_eq!(events.len(), 2, "nested changes need only one follow-up restart");
-    assert_eq!(events.first().expect("initial report").latency, 4352);
-    assert_eq!(events.last().expect("coalesced report").latency, 16_640);
+    assert_eq!(events.first().expect("initial report").latency, 480);
+    assert_eq!(events.last().expect("coalesced report").latency, 1920);
     drop(events);
     assert_restart_safety(&evidence);
 }

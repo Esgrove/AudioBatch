@@ -931,10 +931,9 @@ fn settings_radio_options_select_their_values_and_keep_the_selection() {
 }
 
 #[test]
-fn maximized_plot_persists_without_changing_sound_geometry_or_analysis() {
+fn maximized_plot_persists_without_changing_sound_or_analysis() {
     let (mut state, binding) = editor();
     let before = state.parameters.snapshot();
-    let geometry = state.parameters.layout.snapshot();
     let source = state.shared.analysis_generation();
     let _ = state.update(Message::MaximizeSpectrogram);
     assert!(state.maximize_spectrogram);
@@ -943,7 +942,6 @@ fn maximized_plot_persists_without_changing_sound_geometry_or_analysis() {
         serde_json::to_vec(&state.parameters.snapshot()).expect("sound"),
         serde_json::to_vec(&before).expect("sound")
     );
-    assert_eq!(state.parameters.layout.snapshot(), geometry);
     assert_eq!(state.shared.analysis_generation(), source);
     assert!(binding.events.borrow().is_empty());
     assert_eq!(binding.dirty_notifications.get(), 1);
@@ -1023,14 +1021,19 @@ fn maximize_does_not_overwrite_reentrant_restore_or_continue_after_close() {
 /// Missing current-schema layout properties reset a live maximized editor to fixed defaults.
 #[test]
 fn maximize_follows_project_recall_and_missing_property_defaults() {
-    let (mut state, _) = editor();
+    let instance = plugin_shared_framework::Instance::<crate::plugin::ImageControl>::new();
+    let mut state = EditorState::for_host_test(
+        Arc::clone(&instance.parameters),
+        Arc::clone(&instance.shared),
+        Rc::new(RecordingBinding::default()),
+    );
     let document = serde_json::json!({
         "version": crate::params::SOUND_SCHEMA.version(),
         "parameters": {},
         "layout": { "maximize_spectrogram": true }
     });
     let bytes = serde_json::to_vec(&document).expect("project");
-    crate::state::restore_bytes(&bytes, &state.parameters, &state.shared, &state.parameters.layout).expect("recall");
+    crate::state::restore_bytes(&instance, &bytes).expect("recall");
     let _ = state.update(Message::Refresh);
     assert!(state.maximize_spectrogram);
     let bytes = serde_json::to_vec(&serde_json::json!({
@@ -1039,7 +1042,7 @@ fn maximize_follows_project_recall_and_missing_property_defaults() {
         "layout": { "compact_bands": true }
     }))
     .expect("sparse project");
-    crate::state::restore_bytes(&bytes, &state.parameters, &state.shared, &state.parameters.layout).expect("recall");
+    crate::state::restore_bytes(&instance, &bytes).expect("recall");
     let _ = state.update(Message::Refresh);
     assert!(!state.maximize_spectrogram);
     assert!(state.compact_bands);

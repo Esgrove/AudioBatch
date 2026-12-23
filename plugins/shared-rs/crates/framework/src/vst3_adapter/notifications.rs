@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::{IComponentHandler, IComponentHandlerTrait as _, RestartFlags_};
 
-use crate::host::enums::to_i32;
+use super::enums::to_i32;
 
 /// One notification and one coalesced follow-up bound host-induced reconfiguration during delivery.
 /// Further changes remain pending for the next successful setup or handler installation.

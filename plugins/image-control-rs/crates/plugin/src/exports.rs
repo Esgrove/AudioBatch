@@ -1,8 +1,16 @@
-//! Native VST3 module exports without global logging, framework registration, or process-wide initialization.
+//! Native module exports of every format, without global logging, framework registration,
+//! or process-wide initialization.
 
-#![expect(unsafe_code, reason = "exports the native VST3 ABI symbols")]
+#![expect(unsafe_code, reason = "exports the native ABI symbols of the plugin formats")]
 
 use vst3::Steinberg::IPluginFactory;
+
+// The CLAP entry is present in both cdylib and staticlib builds.
+#[cfg(feature = "clap")]
+plugin_shared_framework::export_clap!(crate::plugin::ImageControl);
+
+#[cfg(all(feature = "au", target_os = "macos"))]
+plugin_shared_framework::export_audio_unit!(crate::plugin::ImageControl, image_control_au_table);
 
 /// Transfers an owned factory reference to the native host.
 #[unsafe(no_mangle)]

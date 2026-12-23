@@ -153,7 +153,7 @@ pub struct Parameters {
     /// Authoritative values, local history, and comparison.
     store: ParameterStore,
     /// Remembered non-sound choices shared by editor views and state callbacks, never sampled by audio.
-    pub(crate) layout: crate::editor_geometry::EditorGeometry,
+    pub(crate) layout: crate::editor_preferences::EditorLayout,
 }
 
 impl BandSnapshot {
@@ -270,7 +270,7 @@ impl Parameters {
     pub fn new() -> Self {
         Self {
             store: ParameterStore::new(&SOUND_SCHEMA),
-            layout: crate::editor_geometry::EditorGeometry::default(),
+            layout: crate::editor_preferences::EditorLayout::default(),
         }
     }
 

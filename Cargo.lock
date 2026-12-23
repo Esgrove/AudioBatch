@@ -4779,15 +4779,11 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "arc-swap",
- "atomic_refcell",
  "baseview",
- "block2 0.6.2",
  "build-info",
  "clack-extensions",
  "clack-host",
- "clack-plugin",
  "criterion",
- "crossbeam-queue",
  "fragile",
  "iced_baseview",
  "iced_program",
@@ -4805,7 +4801,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "sync_wrapper",
  "tempfile",
  "thiserror 2.0.21",
  "vst3",
@@ -6922,6 +6917,7 @@ dependencies = [
 name = "plugin-shared-dsp"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "realfft",
  "rtrb",
  "rustfft",
@@ -6932,12 +6928,25 @@ dependencies = [
 name = "plugin-shared-framework"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
+ "atomic_refcell",
+ "block2 0.6.2",
+ "clack-extensions",
+ "clack-host",
+ "clack-plugin",
+ "crossbeam-queue",
  "dirs 7.0.0",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "plugin-shared-dsp",
  "proptest",
  "serde",
  "serde_json",
+ "sync_wrapper",
  "tempfile",
  "thiserror 2.0.21",
+ "vst3",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

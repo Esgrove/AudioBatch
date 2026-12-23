@@ -24,8 +24,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use plugin_shared_framework::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, ParameterStore};
+
 use crate::params::{EditorBinding, Parameters};
-use plugin_shared_framework::ParameterStore;
+use crate::plugin::{EDITOR_SIZES, ImageControl};
 
 /// Main-thread polling cadence for host atomics and completed analysis, not a second timer thread.
 const DISPLAY_INTERVAL: Duration = Duration::from_millis(16);
@@ -149,12 +151,12 @@ impl Editor {
             .with_resizable(true)
             .with_fallback_scale_factor(fallback_scale)
             .with_min_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(crate::editor::MIN_EDITOR_SIZE.0),
-                f64::from(crate::editor::MIN_EDITOR_SIZE.1),
+                f64::from(EDITOR_SIZES.minimum.width),
+                f64::from(EDITOR_SIZES.minimum.height),
             )))
             .with_max_size(Some(baseview::dpi::LogicalSize::new(
-                f64::from(crate::editor_geometry::MAX_EDITOR_SIZE.0),
-                f64::from(crate::editor_geometry::MAX_EDITOR_SIZE.1),
+                f64::from(EDITOR_SIZES.maximum.width),
+                f64::from(EDITOR_SIZES.maximum.height),
             )))
             .with_poll_interval(DISPLAY_INTERVAL)
             .with_key_claim(move |key, modifiers| crate::editor::claims_key(key, modifiers, claim_shortcuts.load()))
@@ -220,9 +222,9 @@ impl Editor {
     ///
     /// # Errors
     /// Rejects invalid dimensions, the wrong thread, a closed editor, or a native resize failure.
-    pub fn resize(&self, width: u32, height: u32) -> Result<(), EditorError> {
-        validate_size(width, height)?;
-        self.window()?.resize(NativeSize::new(width, height))?;
+    pub fn resize(&self, size: NativeDimensions) -> Result<(), EditorError> {
+        validate_size(size.width, size.height)?;
+        self.window()?.resize(NativeSize::new(size.width, size.height))?;
         Ok(())
     }
 
@@ -308,6 +310,58 @@ impl Editor {
         let window = self.window.borrow_mut().take();
         drop(window);
         detached
+    }
+}
+
+/// Every operation forwards to the inherent one, whose documentation describes it.
+impl NativeEditor<ImageControl> for Editor {
+    type Error = EditorError;
+
+    #[expect(unsafe_code, reason = "forwards the host's native parent under the same contract")]
+    unsafe fn attach(attachment: EditorAttachment<ImageControl>) -> Result<Self, EditorError> {
+        let size = match attachment.size {
+            InitialSize::Native(size) => NativeSize::new(size.width, size.height).into(),
+            InitialSize::Logical(size) => baseview::dpi::LogicalSize::new(size.width, size.height).into(),
+        };
+        // SAFETY: the trait gives the caller the same obligations for the parent.
+        unsafe {
+            Self::attach(
+                attachment.parent,
+                size,
+                attachment.fallback_scale,
+                attachment.parameters,
+                attachment.shared,
+                attachment.binding,
+            )
+        }
+    }
+
+    fn resize(&self, size: NativeDimensions) -> Result<(), EditorError> {
+        Self::resize(self, size)
+    }
+
+    fn native_size(&self) -> Result<NativeDimensions, EditorError> {
+        let size = Self::native_size(self)?;
+        Ok(NativeDimensions {
+            width: size.width,
+            height: size.height,
+        })
+    }
+
+    fn scale_factor(&self) -> Result<f64, EditorError> {
+        Self::scale_factor(self)
+    }
+
+    fn set_scale_factor(&self, scale: f64) -> Result<(), EditorError> {
+        Self::set_scale_factor(self, scale)
+    }
+
+    fn set_visible(&self, visible: bool) -> Result<(), EditorError> {
+        Self::set_visible(self, visible)
+    }
+
+    fn close(&self) -> Result<(), EditorError> {
+        Self::close(self)
     }
 }
 
@@ -431,21 +485,13 @@ fn logical_resize_size(width: u32, height: u32, scale: f64, physical: bool) -> O
         return None;
     }
     let factor = if physical { scale } else { 1.0 };
-    let convert = |dimension: u32, minimum: f32, maximum: u32| {
-        let native = f64::from(dimension.clamp(minimum as u32, maximum)) * factor;
+    let convert = |dimension: u32, minimum: u32, maximum: u32| {
+        let native = f64::from(dimension.clamp(minimum, maximum)) * factor;
         (native.round() <= f64::from(i32::MAX)).then_some(native.round() as u32)
     };
     Some((
-        convert(
-            width,
-            crate::editor::MIN_EDITOR_SIZE.0,
-            crate::editor_geometry::MAX_EDITOR_SIZE.0,
-        )?,
-        convert(
-            height,
-            crate::editor::MIN_EDITOR_SIZE.1,
-            crate::editor_geometry::MAX_EDITOR_SIZE.1,
-        )?,
+        convert(width, EDITOR_SIZES.minimum.width, EDITOR_SIZES.maximum.width)?,
+        convert(height, EDITOR_SIZES.minimum.height, EDITOR_SIZES.maximum.height)?,
     ))
 }
 
@@ -535,7 +581,7 @@ mod tests {
 
     #[test]
     fn logical_grip_dimensions_are_constrained_before_windows_dpi_conversion() {
-        let minimum = crate::editor::MIN_EDITOR_SIZE;
+        let minimum = crate::plugin::EDITOR_SIZES.minimum;
         for scale in [1.0, 1.25, 1.5, 2.0] {
             assert_eq!(super::logical_resize_size(1000, 764, scale, false), Some((1000, 764)));
             assert_eq!(
@@ -545,8 +591,8 @@ mod tests {
             assert_eq!(
                 super::logical_resize_size(1, 1, scale, true),
                 Some((
-                    (f64::from(minimum.0) * scale).round() as u32,
-                    (f64::from(minimum.1) * scale).round() as u32
+                    (f64::from(minimum.width) * scale).round() as u32,
+                    (f64::from(minimum.height) * scale).round() as u32
                 ))
             );
         }

@@ -1,6 +1,6 @@
 //! Single-component VST3 lifecycle, block-rate automation, and alias-safe raw host sample access.
 //!
-//! Mutable DSP has exclusive atomic admission. Sound state uses independent atomics,
+//! Mutable processing has exclusive atomic admission. Sound state uses independent atomics,
 //! and detached window geometry uses a separate short lock that audio processing never enters.
 
 #![expect(
@@ -8,7 +8,7 @@
     reason = "implements VST3 lifecycle and the raw audio-buffer ABI boundary"
 )]
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use vst3::Steinberg::Vst::{
@@ -24,14 +24,12 @@ use vst3::Steinberg::{
 use vst3::{Class, ComPtr, ComRef};
 
 use super::enums::{to_i32, to_u32};
+use super::notifications::LatencyNotifications;
 use super::state;
-use crate::params::ParameterOffsets;
+use super::text::write_utf16;
+use crate::description::{BusLayout, ChannelLayout, PluginDescription};
 use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
-use crate::strings_utf16;
-use notifications::LatencyNotifications;
-
-#[path = "notifications.rs"]
-mod notifications;
+use crate::values::ParameterOffsets;
 
 #[cfg(test)]
 #[path = "component_tests.rs"]
@@ -41,16 +39,16 @@ mod component_tests;
 const MAXIMUM_PARAMETER_QUEUES: i32 = 1024;
 
 /// One COM object implements both processor and controller with a shared parameter allocation.
-pub(super) struct Component {
+pub struct Component<P: PluginDescription> {
     /// Format-independent sound, monitoring, geometry, and exclusive processing ownership.
-    instance: Instance,
+    instance: Instance<P>,
     /// UI-only shared COM owner. Arc copies execute no host reference-count callbacks under the lock.
     /// Installation, replacement, termination, and UI calls release COM owners outside this mutex.
     pub(super) handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
     /// Coalesced host restart requests, delivered only by SDK-defined UI lifecycle calls.
     latency_notifications: LatencyNotifications,
-    /// Matching main input/output arrangement.
-    arrangement: AtomicU64,
+    /// Position of the current arrangement in the plugin's list.
+    layout: AtomicUsize,
     /// Largest accepted host block, zero before setup.
     maximum_frames: AtomicI32,
     /// Prepared latency readable without entering DSP.
@@ -70,30 +68,32 @@ pub(super) struct Component {
 struct RawBlock {
     /// First input channel, unread when `left_silent` is set.
     left_input: *mut f32,
-    /// Second input channel, unread for mono or when `right_silent` is set.
+    /// Second input channel, unread for a mono input or when `right_silent` is set.
     right_input: *mut f32,
     /// First output channel.
     left_output: *mut f32,
-    /// Second output channel, unused for mono.
+    /// Second output channel, unused for a mono output.
     right_output: *mut f32,
     /// The host marked the first input channel silent.
     left_silent: bool,
     /// The host marked the second input channel silent.
     right_silent: bool,
-    /// Whether the activated arrangement has two channels.
-    stereo: bool,
+    /// Whether the activated arrangement has two input channels.
+    stereo_input: bool,
+    /// Whether the activated arrangement has two output channels.
+    stereo_output: bool,
 }
 
-impl std::ops::Deref for Component {
-    type Target = Instance;
+impl<P: PluginDescription> std::ops::Deref for Component<P> {
+    type Target = Instance<P>;
 
     /// Shares format-independent fields without duplicating parameter or DSP ownership.
-    fn deref(&self) -> &Instance {
+    fn deref(&self) -> &Instance<P> {
         &self.instance
     }
 }
 
-impl Class for Component {
+impl<P: PluginDescription> Class for Component<P> {
     type Interfaces = (
         IComponent,
         IAudioProcessor,
@@ -102,14 +102,16 @@ impl Class for Component {
     );
 }
 
-impl Component {
+impl<P: PluginDescription> Component<P> {
     /// Allocates transport and controls before exposing any COM interface to the host.
-    pub(super) fn new() -> Self {
+    /// The arrangement starts at stereo when the plugin supports it.
+    #[must_use]
+    pub fn new() -> Self {
         Self {
             instance: Instance::new(),
             handler: Arc::new(Mutex::new(None)),
             latency_notifications: LatencyNotifications::new(),
-            arrangement: AtomicU64::new(SpeakerArr::kStereo),
+            layout: AtomicUsize::new(layout_position::<P>(BusLayout::default_of::<P>()).unwrap_or_default()),
             maximum_frames: AtomicI32::new(0),
             latency_samples: AtomicU32::new(0),
             tail_samples: AtomicU32::new(0),
@@ -124,6 +126,14 @@ impl Component {
     pub(super) unsafe fn flush_latency_notifications(&self) {
         // SAFETY: the caller provides the SDK UI-thread context. No mutable DSP admission is held here.
         unsafe { self.latency_notifications.flush(&self.handler) };
+    }
+
+    /// Returns the current arrangement.
+    fn layout(&self) -> BusLayout {
+        P::BUS_LAYOUTS
+            .get(self.layout.load(Ordering::Relaxed))
+            .copied()
+            .unwrap_or(BusLayout::STEREO)
     }
 
     /// Applies each queue's final finite point at block rate, including zero-sample flushes,
@@ -159,22 +169,28 @@ impl Component {
     }
 }
 
-impl IProcessContextRequirementsTrait for Component {
+impl<P: PluginDescription> IProcessContextRequirementsTrait for Component<P> {
     unsafe fn getProcessContextRequirements(&self) -> u32 {
         // Audio processing needs no transport, musical-position, or clock context.
         0
     }
 }
 
-impl IPluginBaseTrait for Component {
+impl<P: PluginDescription> Default for Component<P> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<P: PluginDescription> IPluginBaseTrait for Component<P> {
     unsafe fn initialize(&self, _context: *mut FUnknown) -> tresult {
         kResultOk
     }
 
     unsafe fn terminate(&self) -> tresult {
         self.active.store(false, Ordering::Release);
-        self.shared.set_processing_active(false);
-        self.shared.invalidate_monitoring();
+        P::set_processing_active(&self.shared, false);
+        P::invalidate_monitoring(&self.shared);
         self.latency_notifications.clear();
         let old = self
             .handler
@@ -186,7 +202,7 @@ impl IPluginBaseTrait for Component {
     }
 }
 
-impl IComponentTrait for Component {
+impl<P: PluginDescription> IComponentTrait for Component<P> {
     unsafe fn getControllerClassId(&self, _class_id: *mut TUID) -> tresult {
         // The controller is obtained through queryInterface on this same object.
         kNotImplemented
@@ -208,8 +224,9 @@ impl IComponentTrait for Component {
         let bus = unsafe { &mut *bus };
         bus.mediaType = media;
         bus.direction = direction;
-        bus.channelCount = self.arrangement.load(Ordering::Relaxed).count_ones().cast_signed();
-        strings_utf16(if direction == 0 { "Input" } else { "Output" }, &mut bus.name);
+        let input = direction == to_i32(BusDirections_::kInput);
+        bus.channelCount = bus_channels(self.layout(), input).channels().cast_signed();
+        write_utf16(if input { "Input" } else { "Output" }, &mut bus.name);
         bus.busType = to_i32(BusTypes_::kMain);
         bus.flags = to_u32(BusFlags_::kDefaultActive);
         kResultOk
@@ -231,29 +248,21 @@ impl IComponentTrait for Component {
         if state != 0 && self.maximum_frames.load(Ordering::Relaxed) <= 0 {
             return kResultFalse;
         }
-        if state != 0
-            && self
-                .audio
-                .try_with(|imager| {
-                    self.parameters.publish(&self.shared);
-                    imager.reset();
-                })
-                .is_none()
-        {
+        if state != 0 && !self.instance.reset() {
             return kResultFalse;
         }
         self.active.store(state != 0, Ordering::Release);
         if state == 0 {
-            self.shared.set_processing_active(false);
+            P::set_processing_active(&self.shared, false);
         }
-        self.shared.invalidate_monitoring();
+        P::invalidate_monitoring(&self.shared);
         kResultOk
     }
 
     unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
         contain_panic(kInternalError, || {
             // SAFETY: the host supplies a live stream for this non-audio callback, or null.
-            if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+            if unsafe { state::restore(stream, &self.instance) }.is_ok() {
                 kResultOk
             } else {
                 kResultFalse
@@ -264,7 +273,7 @@ impl IComponentTrait for Component {
     unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
         contain_panic(kInternalError, || {
             // SAFETY: the host supplies a writable stream for this non-audio callback, or null.
-            if unsafe { state::save(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+            if unsafe { state::save(stream, &self.instance) }.is_ok() {
                 kResultOk
             } else {
                 kResultFalse
@@ -273,7 +282,7 @@ impl IComponentTrait for Component {
     }
 }
 
-impl IAudioProcessorTrait for Component {
+impl<P: PluginDescription> IAudioProcessorTrait for Component<P> {
     unsafe fn setBusArrangements(
         &self,
         inputs: *mut SpeakerArrangement,
@@ -291,14 +300,21 @@ impl IAudioProcessorTrait for Component {
         }
         // SAFETY: the host provides one readable arrangement in each non-null array.
         let (input, output) = unsafe { (inputs.read(), outputs.read()) };
-        if input != output || ![SpeakerArr::kMono, SpeakerArr::kStereo].contains(&input) {
+        let (Some(input), Some(output)) = (channel_layout(input), channel_layout(output)) else {
+            return kResultFalse;
+        };
+        let layout = BusLayout { input, output };
+        let Some(position) = layout_position::<P>(layout) else {
+            return kResultFalse;
+        };
+        if self
+            .audio
+            .try_with(|processor| P::set_layout(processor, layout))
+            .is_none()
+        {
             return kResultFalse;
         }
-        let channels = input.count_ones() as usize;
-        if self.audio.try_with(|imager| imager.set_channels(channels)).is_none() {
-            return kResultFalse;
-        }
-        self.arrangement.store(input, Ordering::Relaxed);
+        self.layout.store(position, Ordering::Relaxed);
         kResultTrue
     }
 
@@ -306,8 +322,9 @@ impl IAudioProcessorTrait for Component {
         if !valid_bus(to_i32(MediaTypes_::kAudio), direction, index) || arrangement.is_null() {
             return kInvalidArgument;
         }
+        let channels = bus_channels(self.layout(), direction == to_i32(BusDirections_::kInput));
         // SAFETY: the host provides one writable arrangement output.
-        unsafe { arrangement.write(self.arrangement.load(Ordering::Relaxed)) };
+        unsafe { arrangement.write(speaker_arrangement(channels)) };
         kResultOk
     }
 
@@ -345,7 +362,7 @@ impl IAudioProcessorTrait for Component {
         // Preparation may allocate and design kernels, but occurs before real-time callbacks begin.
         let Some(prepared) = self.instance.prepare(
             setup.sampleRate,
-            self.arrangement.load(Ordering::Relaxed).count_ones() as usize,
+            self.layout(),
             setup.processMode == to_i32(ProcessModes_::kOffline),
             setup.maxSamplesPerBlock as u32,
         ) else {
@@ -354,9 +371,6 @@ impl IAudioProcessorTrait for Component {
         let previous_latency = self.latency_samples.swap(prepared.latency_samples, Ordering::Relaxed);
         self.tail_samples.store(prepared.tail_samples, Ordering::Relaxed);
         self.maximum_frames.store(setup.maxSamplesPerBlock, Ordering::Relaxed);
-        self.shared.set_maximum_block_frames(setup.maxSamplesPerBlock as u32);
-        self.shared.set_processing_active(false);
-        self.shared.invalidate_monitoring();
         if previous_latency != prepared.latency_samples {
             self.latency_notifications.request();
         }
@@ -368,18 +382,14 @@ impl IAudioProcessorTrait for Component {
 
     unsafe fn setProcessing(&self, state: TBool) -> tresult {
         // Both transitions participate in admission so reset never aliases an overlapping callback.
-        if self
-            .audio
-            .try_with(|imager| {
-                if state != 0 {
-                    self.parameters.publish(&self.shared);
-                    imager.reset();
-                }
-            })
-            .is_some()
-        {
-            self.shared.set_processing_active(state != 0);
-            self.shared.invalidate_monitoring();
+        let admitted = if state != 0 {
+            self.instance.reset()
+        } else {
+            self.audio.try_with(|_| ()).is_some()
+        };
+        if admitted {
+            P::set_processing_active(&self.shared, state != 0);
+            P::invalidate_monitoring(&self.shared);
             kResultOk
         } else {
             kResultFalse
@@ -413,9 +423,9 @@ impl IAudioProcessorTrait for Component {
         // Copy bus metadata by value, creating no Rust references that could alias in-place bus writes.
         // SAFETY: the host supplies one initialized input and output bus. They may be the same allocation.
         let (input, output) = unsafe { (data.inputs.read(), data.outputs.read()) };
-        let channels = self.arrangement.load(Ordering::Relaxed).count_ones() as usize;
-        if input.numChannels != i32::try_from(channels).unwrap_or_default()
-            || output.numChannels != i32::try_from(channels).unwrap_or_default()
+        let layout = self.layout();
+        if input.numChannels != layout.input.channels().cast_signed()
+            || output.numChannels != layout.output.channels().cast_signed()
         {
             return kInvalidArgument;
         }
@@ -426,17 +436,26 @@ impl IAudioProcessorTrait for Component {
         }
         // SAFETY: each channel array contains at least the declared first channel.
         let (left_input, left_output) = unsafe { (inputs.read(), outputs.read()) };
-        let (right_input, right_output) = if channels == 2 {
-            // SAFETY: stereo arrays contain exactly two or more channel entries.
-            unsafe { (inputs.add(1).read(), outputs.add(1).read()) }
+        let stereo_input = layout.input == ChannelLayout::Stereo;
+        let stereo_output = layout.output == ChannelLayout::Stereo;
+        let right_input = if stereo_input {
+            // SAFETY: a stereo input array contains two channel entries.
+            unsafe { inputs.add(1).read() }
         } else {
-            (std::ptr::null_mut(), std::ptr::null_mut())
+            std::ptr::null_mut()
+        };
+        let right_output = if stereo_output {
+            // SAFETY: a stereo output array contains two channel entries.
+            unsafe { outputs.add(1).read() }
+        } else {
+            std::ptr::null_mut()
         };
         let left_silent = input.silenceFlags & 1 != 0;
         let right_silent = input.silenceFlags & 2 != 0;
         if left_output.is_null()
             || (!left_silent && left_input.is_null())
-            || (channels == 2 && (right_output.is_null() || (!right_silent && right_input.is_null())))
+            || (stereo_output && right_output.is_null())
+            || (stereo_input && !right_silent && right_input.is_null())
         {
             return kInvalidArgument;
         }
@@ -448,14 +467,15 @@ impl IAudioProcessorTrait for Component {
             right_output,
             left_silent,
             right_silent,
-            stereo: channels == 2,
+            stereo_input,
+            stereo_output,
         };
         let silence_flags = match self
             .instance
             .process_block(&mut block, data.numSamples as usize, &offsets)
         {
             BlockOutcome::Processed => 0,
-            BlockOutcome::Rejected => (1_u64 << channels) - 1,
+            BlockOutcome::Rejected => (1_u64 << layout.output.channels()) - 1,
         };
         // SAFETY: the host grants writable output bus metadata, and bus copies hold no references into it.
         unsafe { (*data.outputs).silenceFlags = silence_flags };
@@ -476,7 +496,7 @@ impl BlockAudio for RawBlock {
             // SAFETY: non-silent channel buffers cover the block's readable samples.
             unsafe { self.left_input.add(index).read() }
         };
-        if !self.stereo {
+        if !self.stereo_input {
             return [left, left];
         }
         let right = if self.right_silent {
@@ -493,11 +513,38 @@ impl BlockAudio for RawBlock {
         // SAFETY: output channels cover the block's writable samples, with no live Rust sample references.
         unsafe {
             self.left_output.add(index).write(frame[0]);
-            if self.stereo {
+            if self.stereo_output {
                 self.right_output.add(index).write(frame[1]);
             }
         }
     }
+}
+
+/// Returns the channels of one direction of an arrangement.
+const fn bus_channels(layout: BusLayout, input: bool) -> ChannelLayout {
+    if input { layout.input } else { layout.output }
+}
+
+/// Returns the supported channels of an SDK arrangement.
+const fn channel_layout(arrangement: SpeakerArrangement) -> Option<ChannelLayout> {
+    match arrangement {
+        SpeakerArr::kMono => Some(ChannelLayout::Mono),
+        SpeakerArr::kStereo => Some(ChannelLayout::Stereo),
+        _ => None,
+    }
+}
+
+/// Returns the SDK arrangement of a bus.
+const fn speaker_arrangement(channels: ChannelLayout) -> SpeakerArrangement {
+    match channels {
+        ChannelLayout::Mono => SpeakerArr::kMono,
+        ChannelLayout::Stereo => SpeakerArr::kStereo,
+    }
+}
+
+/// Finds an arrangement in the plugin's list.
+fn layout_position<P: PluginDescription>(layout: BusLayout) -> Option<usize> {
+    P::BUS_LAYOUTS.iter().position(|supported| *supported == layout)
 }
 
 /// Validates supported main audio buses and rejects MIDI, auxiliary, and invalid direction queries.

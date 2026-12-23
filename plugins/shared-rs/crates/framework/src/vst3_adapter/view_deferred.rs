@@ -1,21 +1,21 @@
-//! Coalesced native editor changes applied outside synchronous Iced-to-host callbacks.
+//! Coalesced native editor changes applied outside synchronous editor-to-host callbacks.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::deferred_ui::Deferred;
-use crate::iced_bridge::Editor;
+use crate::deferred::Deferred;
+use crate::description::{NativeDimensions, NativeEditor as _, PluginDescription};
 
 /// UI-owned native resources, with one cancellable next-turn operation rather than reentrant native calls.
-pub(super) struct ViewUpdates {
+pub(super) struct ViewUpdates<P: PluginDescription> {
     /// Native editor ownership is shared with the COM view, not with DSP or worker threads.
-    pub(super) editor: RefCell<Option<Rc<Editor>>>,
+    pub(super) editor: RefCell<Option<Rc<P::Editor>>>,
     /// Host callbacks may run nested event loops, so a timer alone does not establish a safe turn.
     callback_depth: Cell<usize>,
     /// Native geometry notifications can reenter host methods while the native window is borrowed.
     flushing: Cell<bool>,
     /// Latest accepted native size replaces earlier pending requests.
-    size: Cell<Option<(u32, u32)>>,
+    size: Cell<Option<NativeDimensions>>,
     /// Latest accepted native fallback scale.
     scale: Cell<Option<f64>>,
     /// True only for a successfully attached, not-yet-removed child.
@@ -25,9 +25,9 @@ pub(super) struct ViewUpdates {
 }
 
 /// Keeps callback depth balanced across every return path, without retaining any native window borrow.
-pub(super) struct HostCall(Rc<ViewUpdates>);
+pub(super) struct HostCall<P: PluginDescription>(Rc<ViewUpdates<P>>);
 
-impl ViewUpdates {
+impl<P: PluginDescription> ViewUpdates<P> {
     /// Installs a weak timer callback, avoiding an editor-to-program-to-view ownership cycle.
     pub(super) fn new() -> Rc<Self> {
         Rc::new_cyclic(|weak: &std::rc::Weak<Self>| {
@@ -48,13 +48,13 @@ impl ViewUpdates {
         })
     }
 
-    /// Defers host geometry even when a nested host event loop runs before Iced finishes its update.
-    pub(super) fn resize(&self, width: u32, height: u32) -> std::io::Result<()> {
+    /// Defers host geometry even when a nested host event loop runs before the editor finishes its update.
+    pub(super) fn resize(&self, size: NativeDimensions) -> std::io::Result<()> {
         if !self.active.get() {
             return Ok(());
         }
         self.deferred.schedule()?;
-        self.size.set(Some((width, height)));
+        self.size.set(Some(size));
         Ok(())
     }
 
@@ -82,7 +82,7 @@ impl ViewUpdates {
     }
 
     /// Marks removal before ending gestures, preventing any later user edit or resize from reviving the view.
-    pub(super) fn remove(self: &Rc<Self>) -> Result<(), crate::iced_bridge::EditorError> {
+    pub(super) fn remove(self: &Rc<Self>) -> Result<(), <P::Editor as crate::description::NativeEditor<P>>::Error> {
         if !self.active.get() && self.editor.borrow().is_none() {
             return Ok(());
         }
@@ -95,12 +95,12 @@ impl ViewUpdates {
     }
 
     /// Captures host-call ownership while no `RefCell` borrow or native resize is active.
-    pub(super) fn host_call(self: &Rc<Self>) -> HostCall {
+    pub(super) fn host_call(self: &Rc<Self>) -> HostCall<P> {
         self.callback_depth.set(self.callback_depth.get() + 1);
         HostCall(Rc::clone(self))
     }
 
-    /// Runs on the owner thread after the host callback and its surrounding Iced update have unwound.
+    /// Runs on the owner thread after the host callback and its surrounding editor update have unwound.
     fn flush(&self) {
         if self.callback_depth.get() != 0 || self.flushing.get() {
             let _ = self.deferred.schedule();
@@ -112,7 +112,7 @@ impl ViewUpdates {
         self.flushing.set(true);
         let scale = self.scale.take();
         let size = self.size.take();
-        // Native resize can synchronously notify Iced.
+        // Native resize can synchronously notify the editor.
         // Host calls made by that update only write pending fields and schedule another turn,
         // never enter this editor again.
         let editor = self.editor.borrow().clone();
@@ -121,16 +121,16 @@ impl ViewUpdates {
                 let _ = editor.set_scale_factor(scale);
             }
             if self.active.get()
-                && let Some((width, height)) = size
+                && let Some(size) = size
             {
-                let _ = editor.resize(width, height);
+                let _ = editor.resize(size);
             }
         }
         self.flushing.set(false);
     }
 }
 
-impl Drop for ViewUpdates {
+impl<P: PluginDescription> Drop for ViewUpdates<P> {
     /// Final COM release cancels all native timers before dropping editor resources.
     fn drop(&mut self) {
         self.active.set(false);
@@ -138,8 +138,8 @@ impl Drop for ViewUpdates {
     }
 }
 
-impl Drop for HostCall {
-    /// Scheduling remains deferred after the final host return, rather than flushing inside the Iced update.
+impl<P: PluginDescription> Drop for HostCall<P> {
+    /// Scheduling remains deferred after the final host return, rather than flushing inside the editor update.
     fn drop(&mut self) {
         self.0.callback_depth.set(self.0.callback_depth.get() - 1);
     }
@@ -148,18 +148,26 @@ impl Drop for HostCall {
 #[cfg(test)]
 mod tests {
     use super::ViewUpdates;
+    use crate::description::NativeDimensions;
+    use crate::test_plugin::TestPlugin;
     use std::rc::Rc;
+
+    /// Size that a host requested.
+    const REQUESTED_SIZE: NativeDimensions = NativeDimensions {
+        width: 900,
+        height: 700,
+    };
 
     #[test]
     fn nested_host_calls_keep_geometry_pending_until_the_outer_callback_returns() {
-        let updates = ViewUpdates::new();
+        let updates = ViewUpdates::<TestPlugin>::new();
         updates.active.set(true);
-        updates.size.set(Some((900, 700)));
+        updates.size.set(Some(REQUESTED_SIZE));
         updates.scale.set(Some(2.0));
         let outer = updates.host_call();
         let inner = updates.host_call();
         updates.flush();
-        assert_eq!(updates.size.get(), Some((900, 700)));
+        assert_eq!(updates.size.get(), Some(REQUESTED_SIZE));
         drop(inner);
         updates.flush();
         assert_eq!(updates.scale.get(), Some(2.0));
@@ -171,11 +179,11 @@ mod tests {
 
     #[test]
     fn reentrant_host_removal_cancels_geometry_synchronously() {
-        let updates = ViewUpdates::new();
+        let updates = ViewUpdates::<TestPlugin>::new();
         updates.active.set(true);
         let weak = Rc::downgrade(&updates);
         let call = updates.host_call();
-        updates.size.set(Some((900, 700)));
+        updates.size.set(Some(REQUESTED_SIZE));
         updates.remove().expect("synchronous removal");
         assert!(!updates.active.get());
         assert_eq!(updates.size.get(), None);
@@ -186,10 +194,10 @@ mod tests {
 
     #[test]
     fn native_flush_does_not_postpone_removal_to_another_ui_turn() {
-        let updates = ViewUpdates::new();
+        let updates = ViewUpdates::<TestPlugin>::new();
         updates.active.set(true);
         updates.flushing.set(true);
-        updates.size.set(Some((900, 700)));
+        updates.size.set(Some(REQUESTED_SIZE));
         updates.remove().expect("synchronous removal");
         assert!(!updates.active.get());
         assert_eq!(updates.size.get(), None);

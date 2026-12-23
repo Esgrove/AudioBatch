@@ -1,13 +1,17 @@
 //! Format-independent bounded JSON sound, display, and logical editor-geometry persistence.
 
-use image_control_dsp::{AnalysisTap, DisplayPreferences, SharedState};
-use plugin_shared_framework::ComparisonState;
+use image_control_dsp::{AnalysisTap, DisplayPreferences};
+use plugin_shared_framework::{ComparisonState, Instance, LogicalSize, PluginDescription as _};
 use serde::{Deserialize, Serialize};
 
 pub use plugin_shared_framework::{MAXIMUM_STATE_BYTES, StateError};
 
-use crate::editor_geometry::{EditorGeometry, LogicalSize};
-use crate::params::{Parameters, SOUND_SCHEMA, Snapshot};
+use crate::params::{SOUND_SCHEMA, Snapshot};
+use crate::plugin::ImageControl;
+
+#[cfg(test)]
+#[path = "state_editor_tests.rs"]
+mod state_editor_tests;
 
 /// Detached envelope that never retains a live editor or DSP reference.
 #[derive(Deserialize, Serialize)]
@@ -24,7 +28,7 @@ struct State {
     #[serde(default)]
     display: DisplayPreferences,
     /// Logical units do not depend on the state thread's DPI or an attached editor.
-    #[serde(default)]
+    #[serde(default = "default_size")]
     geometry: LogicalSize,
     /// Absent comparisons initialize both slots from the restored sound without library reads or provenance.
     #[serde(default)]
@@ -41,18 +45,19 @@ struct State {
 /// Returns a JSON error for a malformed document.
 /// Rejects an empty or oversized payload, an unsupported version,
 /// and invalid parameters, display preferences, geometry, layout, or comparison state as invalid.
-pub fn restore_bytes(
-    bytes: &[u8],
-    parameters: &Parameters,
-    shared: &SharedState,
-    geometry: &EditorGeometry,
-) -> Result<(), StateError> {
+pub fn restore_bytes(instance: &Instance<ImageControl>, bytes: &[u8]) -> Result<(), StateError> {
+    let Instance {
+        parameters,
+        shared,
+        geometry,
+        ..
+    } = instance;
     if bytes.is_empty() || bytes.len() > MAXIMUM_STATE_BYTES {
         return Err(StateError::Invalid);
     }
     let state: State = serde_json::from_slice(bytes)?;
     let recalled = SOUND_SCHEMA.recalled_sound(state.version, state.parameters.values(), state.comparison)?;
-    if !state.display.is_valid() || !state.geometry.is_valid() || !state.layout.is_valid() {
+    if !state.display.is_valid() || !state.geometry.is_within(ImageControl::EDITOR_SIZES) || !state.layout.is_valid() {
         return Err(StateError::Invalid);
     }
     if !shared.set_display_preferences(state.display) {
@@ -71,11 +76,13 @@ pub fn restore_bytes(
 /// # Errors
 ///
 /// Returns a JSON error when serialization fails, and rejects a document larger than the state limit as invalid.
-pub fn save_bytes(
-    parameters: &Parameters,
-    shared: &SharedState,
-    geometry: &EditorGeometry,
-) -> Result<Vec<u8>, StateError> {
+pub fn save_bytes(instance: &Instance<ImageControl>) -> Result<Vec<u8>, StateError> {
+    let Instance {
+        parameters,
+        shared,
+        geometry,
+        ..
+    } = instance;
     let (snapshot, comparison) =
         parameters.with_editing(|editing, values| (Snapshot::from(*values), editing.comparison(values)));
     let bytes = serde_json::to_vec(&State {
@@ -93,6 +100,11 @@ pub fn save_bytes(
     Ok(bytes)
 }
 
+/// Returns the editor size of a document that does not carry one.
+fn default_size() -> LogicalSize {
+    ImageControl::EDITOR_SIZES.default.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MAXIMUM_STATE_BYTES, restore_bytes, save_bytes};
@@ -100,7 +112,10 @@ mod tests {
 
     use crate::params::FullBandSnapshot;
     use crate::params::SOUND_SCHEMA;
-    use crate::runtime::Instance;
+    use crate::plugin::ImageControl;
+
+    /// Instance of this plugin.
+    type Instance = plugin_shared_framework::Instance<ImageControl>;
 
     /// Version that the documents of these tests are written with.
     const STATE_VERSION: u32 = 2;
@@ -128,11 +143,11 @@ mod tests {
             "geometry": {"width": 1200.5, "height": 900.25}
         });
         let bytes = serde_json::to_vec(&document).expect("current document");
-        restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry).expect("recall");
+        restore_bytes(&instance, &bytes).expect("recall");
         let original_sound = serde_json::to_vec(&instance.parameters.snapshot()).expect("sound");
         instance.parameters.publish(&instance.shared);
         let crossovers = instance.shared.crossovers().map(f32::to_bits);
-        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        let saved = save_bytes(&instance).expect("save");
         let value: serde_json::Value = serde_json::from_slice(&saved).expect("current JSON");
         assert_eq!(value["version"], STATE_VERSION);
         assert_eq!(value["parameters"]["gain"], document["parameters"]["gain"]);
@@ -140,7 +155,7 @@ mod tests {
         assert_eq!(value["parameters"]["crossovers"], document["parameters"]["crossovers"]);
         for _ in 0..8 {
             let generation = instance.parameters.restore_generation();
-            restore_bytes(&saved, &instance.parameters, &instance.shared, &instance.geometry).expect("recall");
+            restore_bytes(&instance, &saved).expect("recall");
             assert_eq!(instance.parameters.restore_generation(), generation + 1);
             instance.parameters.publish(&instance.shared);
             assert_eq!(instance.shared.crossovers().map(f32::to_bits), crossovers);
@@ -148,10 +163,7 @@ mod tests {
                 serde_json::to_vec(&instance.parameters.snapshot()).expect("sound"),
                 original_sound
             );
-            assert_eq!(
-                save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("stable"),
-                saved
-            );
+            assert_eq!(save_bytes(&instance).expect("stable"), saved);
         }
     }
 
@@ -164,13 +176,7 @@ mod tests {
             let bytes = format!(
                 r#"{{"version":{STATE_VERSION},"parameters":{{"crossovers":[{normalized},{normalized},{normalized}]}}}}"#
             );
-            restore_bytes(
-                bytes.as_bytes(),
-                &instance.parameters,
-                &instance.shared,
-                &instance.geometry,
-            )
-            .expect("current crossover recall");
+            restore_bytes(&instance, bytes.as_bytes()).expect("current crossover recall");
             assert_eq!(
                 instance.parameters.snapshot().crossovers.map(f64::to_bits),
                 [normalized.to_bits(); 3]
@@ -183,18 +189,12 @@ mod tests {
     fn current_crossovers_validate_transactionally() {
         let instance = Instance::new();
         let defaults = format!(r#"{{"version":{STATE_VERSION},"parameters":{{}}}}"#);
-        restore_bytes(
-            defaults.as_bytes(),
-            &instance.parameters,
-            &instance.shared,
-            &instance.geometry,
-        )
-        .expect("defaults");
+        restore_bytes(&instance, defaults.as_bytes()).expect("defaults");
         assert_eq!(
             instance.parameters.snapshot().crossovers,
             crate::params::Snapshot::default().crossovers
         );
-        let before = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("before");
+        let before = save_bytes(&instance).expect("before");
         let generation = instance.parameters.restore_generation();
         for invalid in [
             "null",
@@ -208,20 +208,9 @@ mod tests {
             let bytes = format!(
                 r#"{{"version":{STATE_VERSION},"parameters":{{"gain":0.25,"crossovers":{invalid}}},"tap":"Pre"}}"#
             );
-            assert!(
-                restore_bytes(
-                    bytes.as_bytes(),
-                    &instance.parameters,
-                    &instance.shared,
-                    &instance.geometry
-                )
-                .is_err()
-            );
+            assert!(restore_bytes(&instance, bytes.as_bytes()).is_err());
             assert_eq!(instance.parameters.restore_generation(), generation);
-            assert_eq!(
-                save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("unchanged"),
-                before
-            );
+            assert_eq!(save_bytes(&instance).expect("unchanged"), before);
         }
     }
 
@@ -248,15 +237,9 @@ mod tests {
             maximize_spectrogram: true,
         };
         assert!(source.parameters.layout.publish_preferences(preferences));
-        let bytes = save_bytes(&source.parameters, &source.shared, &source.geometry).expect("project capture");
+        let bytes = save_bytes(&source).expect("project capture");
         let destination = Instance::new();
-        restore_bytes(
-            &bytes,
-            &destination.parameters,
-            &destination.shared,
-            &destination.geometry,
-        )
-        .expect("restore project");
+        restore_bytes(&destination, &bytes).expect("restore project");
         assert_eq!(destination.parameters.layout.preferences(), preferences);
         let comparison = destination.parameters.with_editing(|editing, snapshot| {
             assert!(!editing.can_undo());
@@ -264,18 +247,9 @@ mod tests {
             editing.comparison(snapshot)
         });
         assert_eq!(comparison.slots[0], comparison.slots[1]);
-        assert_eq!(
-            save_bytes(&destination.parameters, &destination.shared, &destination.geometry).expect("stable"),
-            bytes
-        );
+        assert_eq!(save_bytes(&destination).expect("stable"), bytes);
         let sparse = format!(r#"{{"version":{STATE_VERSION},"parameters":{{"gain":0.125}}}}"#);
-        restore_bytes(
-            sparse.as_bytes(),
-            &destination.parameters,
-            &destination.shared,
-            &destination.geometry,
-        )
-        .expect("fixed defaults");
+        restore_bytes(&destination, sparse.as_bytes()).expect("fixed defaults");
         assert_eq!(
             destination.parameters.layout.preferences(),
             crate::editor_preferences::LayoutPreferences::default()
@@ -293,7 +267,7 @@ mod tests {
     #[test]
     fn unsupported_versions_and_invalid_metadata_are_transactional() {
         let instance = Instance::new();
-        let before = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("before");
+        let before = save_bytes(&instance).expect("before");
         let generation = instance.parameters.restore_generation();
         let base: serde_json::Value = serde_json::from_slice(&before).expect("document");
         let invalid_fields = [
@@ -311,46 +285,24 @@ mod tests {
             let mut invalid = base.clone();
             *invalid.pointer_mut(pointer).expect("field") = value;
             invalid["parameters"]["gain"] = serde_json::json!(0.25);
-            assert!(
-                restore_bytes(
-                    &serde_json::to_vec(&invalid).expect("JSON"),
-                    &instance.parameters,
-                    &instance.shared,
-                    &instance.geometry
-                )
-                .is_err()
-            );
+            assert!(restore_bytes(&instance, &serde_json::to_vec(&invalid).expect("JSON")).is_err());
         }
         for version in [0, STATE_VERSION + 1, u32::MAX] {
             let bytes = format!(r#"{{"version":{version},"parameters":{{"gain":0.25}}}}"#);
-            assert!(
-                restore_bytes(
-                    bytes.as_bytes(),
-                    &instance.parameters,
-                    &instance.shared,
-                    &instance.geometry
-                )
-                .is_err()
-            );
+            assert!(restore_bytes(&instance, bytes.as_bytes()).is_err());
         }
         assert_eq!(instance.parameters.restore_generation(), generation);
-        assert_eq!(
-            save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("unchanged"),
-            before
-        );
+        assert_eq!(save_bytes(&instance).expect("unchanged"), before);
     }
 
     /// Every host transport rejects oversized documents before parsing or publishing values.
     #[test]
     fn oversized_and_empty_payloads_leave_the_instance_unchanged() {
         let instance = Instance::new();
-        let before = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("initial state");
+        let before = save_bytes(&instance).expect("initial state");
         for bytes in [Vec::new(), vec![b' '; MAXIMUM_STATE_BYTES + 1]] {
-            assert!(restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry).is_err());
-            assert_eq!(
-                save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("unchanged state"),
-                before
-            );
+            assert!(restore_bytes(&instance, &bytes).is_err());
+            assert_eq!(save_bytes(&instance).expect("unchanged state"), before);
         }
     }
 
@@ -358,9 +310,7 @@ mod tests {
     fn restored(document: &serde_json::Value) -> Option<Instance> {
         let instance = Instance::new();
         let bytes = serde_json::to_vec(document).expect("document");
-        restore_bytes(&bytes, &instance.parameters, &instance.shared, &instance.geometry)
-            .ok()
-            .map(|()| instance)
+        restore_bytes(&instance, &bytes).ok().map(|()| instance)
     }
 
     /// Version-1 documents predate the full-band controls, so they load with them neutral,
@@ -415,7 +365,7 @@ mod tests {
             "parameters": {"full_band": {"mid": 0.25, "side": 0.75, "width": 0.875}}
         });
         let instance = restored(&document).expect("version-2 state");
-        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        let saved = save_bytes(&instance).expect("save");
         let value: serde_json::Value = serde_json::from_slice(&saved).expect("JSON");
         assert_eq!(value["version"], 2);
         assert_eq!(value["parameters"]["full_band"], document["parameters"]["full_band"]);
@@ -439,14 +389,14 @@ mod tests {
     fn the_literal_version_two_document_saves_byte_for_byte() {
         let document = include_bytes!("../tests/documents/state-v2.json");
         let instance = Instance::new();
-        restore_bytes(document, &instance.parameters, &instance.shared, &instance.geometry).expect("version-2 state");
+        restore_bytes(&instance, document).expect("version-2 state");
         // The committed file is indented, and none of its strings contain whitespace.
         let compact: Vec<u8> = document
             .iter()
             .copied()
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect();
-        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        let saved = save_bytes(&instance).expect("save");
         assert_eq!(String::from_utf8(saved), String::from_utf8(compact));
     }
 
@@ -454,14 +404,8 @@ mod tests {
     #[test]
     fn the_literal_version_one_document_gains_only_later_defaults() {
         let instance = Instance::new();
-        restore_bytes(
-            include_bytes!("../tests/documents/state-v1.json"),
-            &instance.parameters,
-            &instance.shared,
-            &instance.geometry,
-        )
-        .expect("version-1 state");
-        let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+        restore_bytes(&instance, include_bytes!("../tests/documents/state-v1.json")).expect("version-1 state");
+        let saved = save_bytes(&instance).expect("save");
         let saved: serde_json::Value = serde_json::from_slice(&saved).expect("saved JSON");
         let mut expected: serde_json::Value =
             serde_json::from_slice(include_bytes!("../tests/documents/state-v1.json")).expect("document JSON");
@@ -515,7 +459,7 @@ mod tests {
                 }
             });
             let instance = restored(&document).expect("valid state");
-            let saved = save_bytes(&instance.parameters, &instance.shared, &instance.geometry).expect("save");
+            let saved = save_bytes(&instance).expect("save");
             let reloaded = restored(&serde_json::from_slice(&saved).expect("JSON")).expect("saved state");
             let snapshot = reloaded.parameters.snapshot();
             proptest::prop_assert_eq!(
@@ -524,7 +468,7 @@ mod tests {
             );
             proptest::prop_assert_eq!(snapshot.gain.to_bits(), gain.to_bits());
             proptest::prop_assert_eq!(
-                save_bytes(&reloaded.parameters, &reloaded.shared, &reloaded.geometry).expect("stable"),
+                save_bytes(&reloaded).expect("stable"),
                 saved
             );
         }

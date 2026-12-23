@@ -1,8 +1,10 @@
 //! Clack-owned CLAP ABI lifecycle and format-independent prepared processing.
 //!
 //! Clack contains unwinding at every exported callback and enforces the CLAP thread classes.
-//! The audio path uses bounded event traversal and the shared runtime's single-attempt DSP admission.
+//! The audio path uses bounded event traversal and the shared runtime's single-attempt processing admission.
 
+#[cfg(feature = "editor")]
+mod edits;
 #[cfg(feature = "editor")]
 mod gui;
 mod parameters;
@@ -10,6 +12,7 @@ mod parameters;
 mod tests;
 
 use std::cell::Cell;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use clack_extensions::audio_ports::{
@@ -23,50 +26,52 @@ use clack_extensions::params::PluginParams;
 use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::PluginState;
 use clack_extensions::tail::{PluginTail, PluginTailImpl, TailLength};
-use clack_plugin::plugin::features::{AUDIO_EFFECT, MONO, STEREO, UTILITY};
 use clack_plugin::prelude::*;
 use clack_plugin::process::audio::ChannelPair;
-use image_control_dsp::Imager;
 
+#[doc(hidden)]
+pub use clack_plugin;
+
+use crate::description::{BusLayout, ChannelLayout, PluginDescription};
 use crate::runtime::{BlockAudio, BlockOutcome, Instance};
 
-/// One format identity, shared by standalone CLAP and the statically linked AU wrapper.
-struct ImageControl;
+/// CLAP form of a plugin, which `export_clap` exports.
+pub struct ClapPlugin<P>(PhantomData<fn() -> P>);
 
 /// Stable instance storage and cross-thread lifecycle reports, never replaced while active.
-struct Shared {
+pub struct Shared<P: PluginDescription> {
     /// Processing and state ownership common to every native format.
-    instance: Instance,
-    /// Prepared latency queried without entering mutable DSP.
+    instance: Instance<P>,
+    /// Prepared latency queried without entering mutable processing history.
     latency: AtomicU32,
     /// Offline policy is sampled only by the exclusive audio owner.
     offline: AtomicBool,
     /// Prepared activation prevents configuration changes while processing is available.
     active: AtomicBool,
-    /// Bounded UI-to-host automation transport, independent of mutable DSP.
+    /// Bounded UI-to-host automation transport, independent of mutable processing history.
     #[cfg(feature = "editor")]
-    edits: std::sync::Arc<gui::EditQueue>,
+    edits: std::sync::Arc<edits::EditQueue>,
 }
 
 /// CLAP main-thread state contains no mutable audio history.
-struct MainThread<'a> {
+pub struct MainThread<'a, P: PluginDescription> {
     /// CLAP guarantees all main-thread operations stay on this host handle's thread.
     host: HostMainThreadHandle<'a>,
     /// Shared state remains live until both main and audio components have been retired.
-    shared: &'a Shared,
-    /// Matching input/output channels, configurable only while inactive.
-    channels: Cell<u32>,
-    /// Reusable Iced native attachment and UI-only parameter binding.
+    shared: &'a Shared<P>,
+    /// Bus arrangement, configurable only while inactive.
+    layout: Cell<BusLayout>,
+    /// Native editor attachment and UI-only parameter binding.
     #[cfg(feature = "editor")]
-    gui: gui::Gui<'a>,
+    gui: gui::Gui<'a, P>,
 }
 
 /// Activated processor borrows stable storage and holds its fixed layout and block-size contract.
-struct AudioProcessor<'a> {
+pub struct AudioProcessor<'a, P: PluginDescription> {
     /// No Arc reference-count operations are needed inside processing callbacks.
-    shared: &'a Shared,
-    /// Matching mono or stereo channels fixed for this activation.
-    channels: u32,
+    shared: &'a Shared<P>,
+    /// Bus arrangement fixed for this activation.
+    layout: BusLayout,
     /// Maximum block size accepted at activation.
     maximum_frames: u32,
     /// Finite ringing beyond compensated latency.
@@ -78,17 +83,19 @@ struct AudioProcessor<'a> {
 struct ClapBlock<'pair, 'buffer> {
     /// First channel pair.
     left: &'pair mut ChannelPair<'buffer, f32>,
-    /// Second channel pair, absent for mono.
+    /// Second channel pair, absent for a mono output.
     right: Option<&'pair mut ChannelPair<'buffer, f32>>,
+    /// Whether the second pair carries an input. Both lanes read the first input otherwise.
+    stereo_input: bool,
 }
 
-impl Plugin for ImageControl {
-    type AudioProcessor<'a> = AudioProcessor<'a>;
-    type Shared<'a> = Shared;
-    type MainThread<'a> = MainThread<'a>;
+impl<P: PluginDescription> Plugin for ClapPlugin<P> {
+    type AudioProcessor<'a> = AudioProcessor<'a, P>;
+    type Shared<'a> = Shared<P>;
+    type MainThread<'a> = MainThread<'a, P>;
 
     /// Declares only the contracts implemented by this adapter, without installing host-global hooks.
-    fn declare_extensions(builder: &mut PluginExtensions<Self>, _shared: Option<&Shared>) {
+    fn declare_extensions(builder: &mut PluginExtensions<Self>, _shared: Option<&Shared<P>>) {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginConfigurableAudioPorts>()
@@ -103,57 +110,60 @@ impl Plugin for ImageControl {
     }
 }
 
-impl DefaultPluginFactory for ImageControl {
+impl<P: PluginDescription> DefaultPluginFactory for ClapPlugin<P> {
     /// Allocates immutable discovery metadata outside processing.
     fn get_descriptor() -> PluginDescriptor {
-        PluginDescriptor::new(crate::BUNDLE_ID, crate::PLUGIN_NAME)
-            .with_vendor(crate::PLUGIN_VENDOR)
-            .with_version(crate::PLUGIN_VERSION)
-            .with_description("Multiband mid/side stereo imaging")
-            .with_features([AUDIO_EFFECT, UTILITY, MONO, STEREO])
+        PluginDescriptor::new(P::IDENTITY.bundle_id, P::IDENTITY.name)
+            .with_vendor(P::IDENTITY.vendor)
+            .with_version(P::IDENTITY.version)
+            .with_description(P::IDENTITY.description)
+            .with_features(P::IDENTITY.clap_features.iter().copied())
     }
 
     /// Constructs one independent runtime before any host interface is published.
-    fn new_shared(_host: HostSharedHandle<'_>) -> Result<Shared, PluginError> {
+    fn new_shared(_host: HostSharedHandle<'_>) -> Result<Shared<P>, PluginError> {
         Ok(Shared {
             instance: Instance::new(),
             latency: AtomicU32::new(0),
             offline: AtomicBool::new(false),
             active: AtomicBool::new(false),
             #[cfg(feature = "editor")]
-            edits: std::sync::Arc::new(gui::EditQueue::new()),
+            edits: std::sync::Arc::new(edits::EditQueue::new(P::SCHEMA.parameters.len())),
         })
     }
 
     /// Retains only lifetime-checked host handles and thread-affine GUI storage.
-    fn new_main_thread<'a>(host: HostMainThreadHandle<'a>, shared: &'a Shared) -> Result<MainThread<'a>, PluginError> {
+    fn new_main_thread<'a>(
+        host: HostMainThreadHandle<'a>,
+        shared: &'a Shared<P>,
+    ) -> Result<MainThread<'a, P>, PluginError> {
         Ok(MainThread {
             host,
             shared,
-            channels: Cell::new(2),
+            layout: Cell::new(BusLayout::default_of::<P>()),
             #[cfg(feature = "editor")]
             gui: gui::Gui::new(host, shared),
         })
     }
 }
 
-impl PluginShared<'_> for Shared {}
-impl<'a> PluginMainThread<'a, Shared> for MainThread<'a> {}
+impl<P: PluginDescription> PluginShared<'_> for Shared<P> {}
+impl<'a, P: PluginDescription> PluginMainThread<'a, Shared<P>> for MainThread<'a, P> {}
 
-impl PluginLatencyImpl for MainThread<'_> {
+impl<P: PluginDescription> PluginLatencyImpl for MainThread<'_, P> {
     /// Queries a prepared atomic report without borrowing audio-owned history.
     fn get(&self) -> u32 {
         self.shared.latency.load(Ordering::Relaxed)
     }
 }
 
-impl PluginRenderImpl for MainThread<'_> {
-    /// The DSP can run both asynchronously in realtime and synchronously for deterministic offline renders.
+impl<P: PluginDescription> PluginRenderImpl for MainThread<'_, P> {
+    /// Processing can run both asynchronously in realtime and synchronously for deterministic offline renders.
     fn has_hard_realtime_requirement(&self) -> bool {
         false
     }
 
-    /// Applies potentially allocating render-mode transitions on the main thread under bounded DSP admission.
+    /// Applies potentially allocating render-mode transitions on the main thread under bounded processing admission.
     /// A concurrent callback rejects the change rather than deferring offline resource destruction to realtime audio.
     fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
         let offline = mode == RenderMode::Offline;
@@ -166,8 +176,8 @@ impl PluginRenderImpl for MainThread<'_> {
         self.shared
             .instance
             .audio
-            .try_with(|imager| {
-                imager.set_offline(offline);
+            .try_with(|processor| {
+                P::set_offline(processor, offline);
                 self.shared.offline.store(offline, Ordering::Release);
             })
             .ok_or(PluginError::Message(
@@ -177,72 +187,70 @@ impl PluginRenderImpl for MainThread<'_> {
     }
 }
 
-impl PluginAudioPortsImpl for MainThread<'_> {
+impl<P: PluginDescription> PluginAudioPortsImpl for MainThread<'_, P> {
     /// Exposes exactly one main port in either direction.
     fn count(&self, _is_input: bool) -> u32 {
         1
     }
 
-    /// Uses stable per-direction ids and explicitly allows matching in-place pairs.
+    /// Uses stable per-direction ids and allows in-place processing where both directions have the same channels.
     fn get(&self, index: u32, is_input: bool, writer: &mut AudioPortInfoWriter) {
         if index != 0 {
             return;
         }
+        let layout = self.layout.get();
+        let channels = if is_input { layout.input } else { layout.output };
         writer.set(&AudioPortInfo {
             id: ClapId::new(0),
             name: if is_input { b"Input" } else { b"Output" },
-            channel_count: self.channels.get(),
+            channel_count: channels.channels(),
             flags: AudioPortFlags::IS_MAIN,
-            port_type: Some(if self.channels.get() == 1 {
-                AudioPortType::MONO
-            } else {
-                AudioPortType::STEREO
-            }),
-            in_place_pair: Some(ClapId::new(0)),
+            port_type: Some(port_type(channels)),
+            in_place_pair: (layout.input == layout.output).then(|| ClapId::new(0)),
         });
     }
 }
 
-impl PluginConfigurableAudioPortsImpl for MainThread<'_> {
-    /// Accepts only an atomic matching mono/mono or stereo/stereo arrangement while inactive.
+impl<P: PluginDescription> PluginConfigurableAudioPortsImpl for MainThread<'_, P> {
+    /// Accepts only a complete arrangement that the plugin supports, while inactive.
     fn can_apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
-        !self.shared.active.load(Ordering::Acquire) && requested_channels(self.channels.get(), list).is_some()
+        !self.shared.active.load(Ordering::Acquire) && requested_layout::<P>(self.layout.get(), list).is_some()
     }
 
-    /// Publishes the validated pair together, with actual DSP configuration deferred to activation.
+    /// Publishes the validated pair together, with the processor's configuration deferred to activation.
     fn apply_configuration(&self, list: &[AudioPortRequest<'_>]) -> bool {
         if self.shared.active.load(Ordering::Acquire) {
             return false;
         }
-        let Some(channels) = requested_channels(self.channels.get(), list) else {
+        let Some(layout) = requested_layout::<P>(self.layout.get(), list) else {
             return false;
         };
-        self.channels.set(channels);
+        self.layout.set(layout);
         true
     }
 }
 
-impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a> {
-    /// Prepares every DSP allocation on the main thread before admitting realtime callbacks.
+impl<'a, P: PluginDescription> PluginAudioProcessor<'a, Shared<P>, MainThread<'a, P>> for AudioProcessor<'a, P> {
+    /// Makes every processing allocation on the main thread before admitting realtime callbacks.
     fn activate(
         _host: HostAudioProcessorHandle<'a>,
-        main_thread: &MainThread<'a>,
-        shared: &'a Shared,
+        main_thread: &MainThread<'a, P>,
+        shared: &'a Shared<P>,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         if config.min_frames_count == 0 || config.min_frames_count > config.max_frames_count {
             return Err(PluginError::Message("Invalid CLAP block-size range"));
         }
-        let channels = main_thread.channels.get();
+        let layout = main_thread.layout.get();
         let prepared = shared
             .instance
             .prepare(
                 config.sample_rate,
-                channels as usize,
+                layout,
                 shared.offline.load(Ordering::Relaxed),
                 config.max_frames_count,
             )
-            .ok_or(PluginError::Message("Could not prepare ImageControl audio"))?;
+            .ok_or(PluginError::Message("Could not prepare audio processing"))?;
         shared.latency.store(prepared.latency_samples, Ordering::Relaxed);
         shared.active.store(true, Ordering::Release);
         if let Some(extension) = main_thread.host.get_extension::<HostLatency>() {
@@ -250,7 +258,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         }
         Ok(Self {
             shared,
-            channels,
+            layout,
             maximum_frames: config.max_frames_count,
             tail: prepared.tail_samples,
         })
@@ -274,7 +282,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         }
         if audio.input_port_count() != 1 || audio.output_port_count() != 1 {
             return Err(PluginError::Message(
-                "ImageControl requires one matching input/output port",
+                "The plugin requires one input and one output port",
             ));
         }
         let mut port = audio
@@ -283,9 +291,9 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         let mut channels = port
             .channels()?
             .into_f32()
-            .ok_or(PluginError::Message("ImageControl requires 32-bit audio"))?;
-        if channels.input_channel_count() != self.channels as usize
-            || channels.output_channel_count() != self.channels as usize
+            .ok_or(PluginError::Message("The plugin requires 32-bit audio"))?;
+        if channels.input_channel_count() != self.layout.input.channels() as usize
+            || channels.output_channel_count() != self.layout.output.channels() as usize
         {
             return Err(PluginError::Message(
                 "CLAP audio layout differs from the activated layout",
@@ -294,7 +302,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         let mut left = channels
             .channel_pair(0)
             .ok_or(PluginError::Message("Missing left channel"))?;
-        let mut right = if self.channels == 2 {
+        let mut right = if self.layout.output == ChannelLayout::Stereo {
             channels.channel_pair(1)
         } else {
             None
@@ -302,6 +310,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
         let mut block = ClapBlock {
             left: &mut left,
             right: right.as_mut(),
+            stereo_input: self.layout.input == ChannelLayout::Stereo,
         };
         // A rejected block is silence, which CLAP reports as constant output channels.
         let constant_channels = match self
@@ -310,7 +319,7 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
             .process_block(&mut block, frames as usize, &offsets)
         {
             BlockOutcome::Processed => 0,
-            BlockOutcome::Rejected => (1_u64 << self.channels) - 1,
+            BlockOutcome::Rejected => (1_u64 << self.layout.output.channels()) - 1,
         };
         if let Some(mut output) = port.output() {
             output.set_constant_mask(clack_plugin::process::ConstantMask::from_bits(constant_channels));
@@ -320,48 +329,46 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for AudioProcessor<'a>
 
     /// Settles current saved targets and clears delay history without allocating or entering GUI state.
     fn reset(&mut self) {
-        let _ = self.shared.instance.audio.try_with(|imager| {
-            self.shared.instance.parameters.publish(&self.shared.instance.shared);
-            imager.reset();
-        });
+        let _ = self.shared.instance.reset();
     }
 
     /// Publishes monitoring activity separately from preparation and GUI visibility.
     fn start_processing(&mut self) -> Result<(), PluginError> {
-        self.shared.instance.shared.set_processing_active(true);
+        P::set_processing_active(&self.shared.instance.shared, true);
         Ok(())
     }
 
-    /// Stops optional monitoring without altering saved parameters or DSP ownership.
+    /// Stops optional monitoring without altering saved parameters or processing ownership.
     fn stop_processing(&mut self) {
-        self.shared.instance.shared.set_processing_active(false);
-        self.shared.instance.shared.invalidate_monitoring();
+        P::set_processing_active(&self.shared.instance.shared, false);
+        P::invalidate_monitoring(&self.shared.instance.shared);
     }
 
     /// Retires the prepared worker and histories on the main thread, never in the last audio callback.
-    fn deactivate(self, _main_thread: &MainThread<'a>) {
+    fn deactivate(self, _main_thread: &MainThread<'a, P>) {
         self.shared.active.store(false, Ordering::Release);
-        self.shared.instance.shared.set_processing_active(false);
-        self.shared.instance.shared.invalidate_monitoring();
+        P::set_processing_active(&self.shared.instance.shared, false);
+        P::invalidate_monitoring(&self.shared.instance.shared);
         // Release only prepared history, preserving the stable monitoring allocation used by an open editor.
-        let _ = self.shared.instance.audio.try_with(Imager::release);
+        let _ = self.shared.instance.audio.try_with(P::release);
     }
 }
 
-impl PluginTailImpl for AudioProcessor<'_> {
-    /// Reports the FIR ringing beyond latency compensation, independent of bypass.
+impl<P: PluginDescription> PluginTailImpl for AudioProcessor<'_, P> {
+    /// Reports the ringing beyond latency compensation, independent of bypass.
     fn get(&self) -> TailLength {
         TailLength::Finite(self.tail)
     }
 }
 
 impl BlockAudio for ClapBlock<'_, '_> {
-    /// Duplicates the first input into both lanes for mono.
+    /// Duplicates a mono input into both lanes.
     fn read_frame(&self, index: usize) -> [f32; 2] {
         let left = read_sample(self.left, index);
         let right = self
             .right
             .as_deref()
+            .filter(|_| self.stereo_input)
             .map_or(left, |channel| read_sample(channel, index));
         [left, right]
     }
@@ -403,34 +410,49 @@ const fn write_sample(channel: &mut ChannelPair<'_, f32>, index: usize, value: f
 }
 
 /// Validates a whole bounded configuration transaction before publishing either direction.
-fn requested_channels(current: u32, requests: &[AudioPortRequest<'_>]) -> Option<u32> {
+fn requested_layout<P: PluginDescription>(current: BusLayout, requests: &[AudioPortRequest<'_>]) -> Option<BusLayout> {
     if requests.len() > 2 {
         return None;
     }
-    let mut channels = [current; 2];
+    let mut layout = current;
     let mut seen = [false; 2];
     for request in requests {
         let direction = usize::from(!request.is_input());
         let details = request.details();
-        let count = details.channel_count();
-        let expected = match count {
-            1 => AudioPortType::MONO,
-            2 => AudioPortType::STEREO,
-            _ => return None,
-        };
+        let channels = ChannelLayout::from_channels(details.channel_count())?;
         if request.port_index() != 0
             || seen.get(direction).copied().unwrap_or(true)
-            || details.port_type().is_some_and(|kind| kind != expected)
+            || details.port_type().is_some_and(|kind| kind != port_type(channels))
             || !details.raw_details().is_null()
         {
             return None;
         }
         *seen.get_mut(direction)? = true;
-        *channels.get_mut(direction)? = count;
+        if request.is_input() {
+            layout.input = channels;
+        } else {
+            layout.output = channels;
+        }
     }
-    (channels[0] == channels[1]).then_some(channels[0])
+    P::BUS_LAYOUTS.contains(&layout).then_some(layout)
 }
 
-// The exported descriptor is present in both cdylib and staticlib builds.
-// AU's native wrapper references clap_entry directly, retaining its object during static linking.
-clack_plugin::clack_export_entry!(SinglePluginEntry<ImageControl>);
+/// Returns the CLAP port type of a bus.
+const fn port_type(channels: ChannelLayout) -> AudioPortType<'static> {
+    match channels {
+        ChannelLayout::Mono => AudioPortType::MONO,
+        ChannelLayout::Stereo => AudioPortType::STEREO,
+    }
+}
+
+/// Exports the CLAP entry symbol of a plugin from the crate that builds the module.
+#[macro_export]
+macro_rules! export_clap {
+    ($description:ty) => {
+        $crate::clap_adapter::clack_plugin::clack_export_entry!(
+            $crate::clap_adapter::clack_plugin::entry::SinglePluginEntry<
+                $crate::clap_adapter::ClapPlugin<$description>,
+            >
+        );
+    };
+}

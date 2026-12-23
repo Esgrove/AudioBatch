@@ -1,4 +1,4 @@
-//! CLAP GUI extension reusing the native Iced child and bounded UI-to-host gesture transport.
+//! CLAP GUI extension reusing the native editor and a bounded UI-to-host gesture transport.
 //!
 //! Only the main thread owns native windows and calls host GUI/state callbacks.
 //! Audio callbacks drain copyable, preallocated events without accessing a native window or binding.
@@ -11,81 +11,54 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use clack_extensions::gui::{
     AspectRatioStrategy, GuiApiType, GuiConfiguration, GuiResizeHints, GuiSize, HostGui, PluginGuiImpl, Window,
 };
 use clack_extensions::params::HostParams;
 use clack_extensions::state::HostState;
-use clack_plugin::events::event_types::{ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent};
 use clack_plugin::prelude::*;
-use crossbeam_queue::ArrayQueue;
 
+use super::edits::{Edit, EditQueue};
 use super::{MainThread, Shared};
-use crate::deferred_ui::Deferred;
-use crate::editor_geometry::{EditorGeometry, LogicalSize, MAX_EDITOR_SIZE, MIN_EDITOR_SIZE};
-use crate::iced_bridge::Editor;
-use crate::params::{EditorBinding, PARAMETER_COUNT, Parameters, parameter_spec};
-use plugin_shared_framework::ParameterStore;
-
-/// Fixed event storage leaves one end event for every simultaneously open parameter gesture.
-const EDIT_CAPACITY: usize = 1024;
-/// Queue slots kept so every open gesture can report its folded value and its end.
-const RESERVED_EDITS: usize = 2 * PARAMETER_COUNT;
-/// Queue length at which new values fold into per-parameter slots instead of the queue.
-const ADMISSION_LIMIT: usize = EDIT_CAPACITY - RESERVED_EDITS;
-/// Maximum event drain per callback, including one retry from the previous host rejection.
-const MAXIMUM_OUTPUT_EVENTS: usize = EDIT_CAPACITY + 1;
-
-/// Independent bounded queues keep a rejected front event ahead of later gesture events.
-/// When the queue is full, each parameter's newest value waits in a fixed slot instead,
-/// so a burst of edits never drops the value the parameter ends at.
-pub(super) struct EditQueue {
-    /// UI produces, CLAP's mutually exclusive process/flush consumer removes.
-    queue: ArrayQueue<Edit>,
-    /// A host-rejected event is retried before consuming any later event.
-    retry: ArrayQueue<Edit>,
-    /// Newest folded plain value per parameter, as `f64` bits.
-    folded_values: [AtomicU64; PARAMETER_COUNT],
-    /// Restore generation at which each folded value was set.
-    folded_generations: [AtomicU64; PARAMETER_COUNT],
-    /// One bit per parameter whose folded value has not been reported.
-    folded: AtomicU64,
-}
+use crate::binding::EditorBinding;
+use crate::deferred::Deferred;
+use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor as _, PluginDescription};
+use crate::geometry::{EditorGeometry, LogicalSize};
+use crate::store::ParameterStore;
 
 /// Borrowed instance/host references remain lifetime-checked except inside the explicitly closed UI binding.
-pub(super) struct Gui<'a> {
+pub(super) struct Gui<'a, P: PluginDescription> {
     /// Clack's host-main-thread ownership lasts until this adapter is destroyed.
     host: HostMainThreadHandle<'a>,
     /// Native state is UI-only and has no strong cycle with the embedded program.
-    ui: Rc<UiState>,
+    ui: Rc<UiState<P>>,
 }
 
 /// Main-thread host binding is invalidated before native editor teardown releases the host lifetime.
-struct Binding {
+struct Binding<P: PluginDescription> {
     /// Authoritative atomics are independent of pending host event delivery.
-    parameters: Arc<Parameters>,
-    /// Queue storage outlives any retained Iced state without retaining a host object.
+    parameters: Arc<P::Parameters>,
+    /// Queue storage outlives any retained editor state without retaining a host object.
     edits: Arc<EditQueue>,
     /// Closed before the original CLAP main-thread host lifetime expires.
     host: HostMainThreadHandle<'static>,
-    /// Native view lifetime and deferred geometry are retained only weakly by Iced.
-    ui: Weak<UiState>,
+    /// Native view lifetime and deferred geometry are retained only weakly by the editor.
+    ui: Weak<UiState<P>>,
     /// One bit owns each open host gesture, including interrupted teardown.
     gestures: Cell<u64>,
-    /// An old retained Iced program cannot become live when another editor is created.
+    /// An old retained editor program cannot become live when another editor is created.
     open: Cell<bool>,
     /// Creation identity rejects callbacks that span a reentrant destroy/recreate.
     generation: u64,
 }
 
-/// Main-thread resources and deferred operations never borrow an active Iced program.
-struct UiState {
+/// Main-thread resources and deferred operations never borrow an active editor program.
+struct UiState<P: PluginDescription> {
     /// Native storage is cloned before calls which may reenter the host.
-    editor: RefCell<Option<Rc<Editor>>>,
+    editor: RefCell<Option<Rc<P::Editor>>>,
     /// Gesture binding is retained independently of the native window.
-    binding: RefCell<Option<Rc<Binding>>>,
+    binding: RefCell<Option<Rc<Binding<P>>>>,
     /// Explicit create/destroy lifetime, checked after every host callback.
     created: Cell<bool>,
     /// Lifecycle generations cancel work during reentrant close/reopen.
@@ -96,114 +69,28 @@ struct UiState {
     scale: Cell<f64>,
     /// Coherent geometry shared with detached state callbacks.
     geometry: Arc<EditorGeometry>,
-    /// Latest requested native size, coalesced outside Iced's active update.
+    /// Latest requested native size, coalesced outside the editor's active update.
     pending_size: Cell<Option<GuiSize>>,
     /// Latest requested visibility without destroying native resources.
     pending_visible: Cell<Option<bool>>,
-    /// Latest fallback DPI change deferred outside active Iced updates.
+    /// Latest fallback DPI change deferred outside active editor updates.
     pending_scale: Cell<Option<f64>>,
-    /// A nested host run loop must not flush native changes before its Iced callback returns.
+    /// A nested host run loop must not flush native changes before its editor callback returns.
     callback_depth: Cell<usize>,
     /// Native callbacks cannot recursively enter an active geometry flush.
     flushing: Cell<bool>,
-    /// Schedules native operations outside the host callback and active Iced update.
+    /// Schedules native operations outside the host callback and active editor update.
     deferred: Deferred,
 }
 
-/// Keeps nested native host event loops from flushing inside a surrounding Iced update.
-struct UiCall(Rc<UiState>);
+/// Keeps nested native host event loops from flushing inside a surrounding editor update.
+struct UiCall<P: PluginDescription>(Rc<UiState<P>>);
 
-/// Copyable host notification, whose lifetime never owns editor or DSP resources.
-#[derive(Clone, Copy)]
-enum Edit {
-    Begin(u32),
-    Value(u32, f64, u64),
-    End(u32),
-}
-
-impl EditQueue {
-    /// Allocates all transport capacity before audio activation.
-    pub(super) fn new() -> Self {
-        Self {
-            queue: ArrayQueue::new(EDIT_CAPACITY),
-            retry: ArrayQueue::new(1),
-            folded_values: std::array::from_fn(|_| AtomicU64::new(0)),
-            folded_generations: std::array::from_fn(|_| AtomicU64::new(0)),
-            folded: AtomicU64::new(0),
-        }
-    }
-
-    /// Drains only a bounded prefix and retains the first rejected event without reordering.
-    pub(super) fn flush(&self, output: &mut OutputEvents, parameters: &Parameters) {
-        for _ in 0..MAXIMUM_OUTPUT_EVENTS {
-            let Some(edit) = self.retry.pop().or_else(|| self.queue.pop()) else {
-                break;
-            };
-            let result = match edit {
-                Edit::Begin(id) => output.try_push(ParamGestureBeginEvent::new(0, ClapId::new(id))),
-                Edit::Value(id, value, generation) => {
-                    if generation != parameters.restore_generation() {
-                        continue;
-                    }
-                    output.try_push(ParamValueEvent::new(0, ClapId::new(id), Pckn::match_all(), value))
-                }
-                Edit::End(id) => output.try_push(ParamGestureEndEvent::new(0, ClapId::new(id))),
-            };
-            if result.is_err() {
-                // CLAP serializes all process/flush consumers, so this slot is empty after its pop.
-                let _ = self.retry.push(edit);
-                return;
-            }
-        }
-        // Folded values are newer than every queued event, so they follow only a fully drained queue.
-        if !self.queue.is_empty() || !self.retry.is_empty() {
-            return;
-        }
-        for id in 0..PARAMETER_COUNT as u32 {
-            let Some(Edit::Value(id, value, generation)) = self.take_folded(id) else {
-                continue;
-            };
-            if generation != parameters.restore_generation() {
-                continue;
-            }
-            let event = ParamValueEvent::new(0, ClapId::new(id), Pckn::match_all(), value);
-            if output.try_push(event).is_err() {
-                self.fold(id, value, generation);
-                return;
-            }
-        }
-    }
-
-    /// Keeps the newest value of one parameter while the queue is full. Runs on the UI thread.
-    fn fold(&self, id: u32, value: f64, generation: u64) {
-        let (Some(slot), Some(slot_generation)) = (
-            self.folded_values.get(id as usize),
-            self.folded_generations.get(id as usize),
-        ) else {
-            return;
-        };
-        slot.store(value.to_bits(), Ordering::Relaxed);
-        slot_generation.store(generation, Ordering::Relaxed);
-        self.folded.fetch_or(1_u64 << id, Ordering::Release);
-    }
-
-    /// Removes one parameter's unreported folded value and its restore generation.
-    fn take_folded(&self, id: u32) -> Option<Edit> {
-        let bit = 1_u64.checked_shl(id)?;
-        if self.folded.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
-            return None;
-        }
-        let value = f64::from_bits(self.folded_values.get(id as usize)?.load(Ordering::Relaxed));
-        let generation = self.folded_generations.get(id as usize)?.load(Ordering::Relaxed);
-        Some(Edit::Value(id, value, generation))
-    }
-}
-
-impl<'a> Gui<'a> {
+impl<'a, P: PluginDescription> Gui<'a, P> {
     /// Allocates idle UI state without opening a native window or registering a timer.
-    pub(super) fn new(host: HostMainThreadHandle<'a>, shared: &'a Shared) -> Self {
+    pub(super) fn new(host: HostMainThreadHandle<'a>, shared: &'a Shared<P>) -> Self {
         let logical = shared.instance.geometry.snapshot();
-        let ui = Rc::new_cyclic(|weak: &Weak<UiState>| {
+        let ui = Rc::new_cyclic(|weak: &Weak<UiState<P>>| {
             let weak = weak.clone();
             UiState {
                 editor: RefCell::new(None),
@@ -232,14 +119,14 @@ impl<'a> Gui<'a> {
     }
 }
 
-impl Drop for Gui<'_> {
+impl<P: PluginDescription> Drop for Gui<'_, P> {
     /// Closes the binding before the original host lifetime can expire.
     fn drop(&mut self) {
         self.ui.destroy();
     }
 }
 
-impl Binding {
+impl<P: PluginDescription> Binding<P> {
     /// Requests event delivery only while the owning GUI lifetime is open.
     fn request_flush(&self) {
         let _callback = self.ui.upgrade().map(UiCall::new);
@@ -251,7 +138,7 @@ impl Binding {
     }
 }
 
-impl EditorBinding for Binding {
+impl<P: PluginDescription> EditorBinding for Binding<P> {
     /// Closed native lifetimes cannot invoke the lifetime-erased host handle.
     fn is_open(&self) -> bool {
         self.open.get()
@@ -263,10 +150,10 @@ impl EditorBinding for Binding {
 
     /// Reserves enough queue space to balance every accepted begin even under host backpressure.
     fn begin_edit(&self, id: u32) {
-        if !self.is_open() || parameter_spec(id).is_none() || self.gestures.get() & (1_u64 << id) != 0 {
+        if !self.is_open() || P::SCHEMA.parameter(id).is_none() || self.gestures.get() & (1_u64 << id) != 0 {
             return;
         }
-        if self.edits.queue.len() >= ADMISSION_LIMIT {
+        if self.edits.queue.len() >= self.edits.admission_limit {
             return;
         }
         if self.edits.queue.push(Edit::Begin(id)).is_ok() {
@@ -280,18 +167,18 @@ impl EditorBinding for Binding {
     fn set_value(&self, id: u32, normalized: f64) {
         if !self.is_open()
             || !normalized.is_finite()
-            || id as usize >= PARAMETER_COUNT
+            || id as usize >= P::SCHEMA.parameters.len()
             || self.gestures.get() & (1_u64 << id) == 0
         {
             return;
         }
-        let Some(spec) = parameter_spec(id) else {
+        let Some(spec) = P::SCHEMA.parameter(id) else {
             return;
         };
         let normalized = spec.snap_normalized(normalized);
         let plain = spec.normalized_to_plain(normalized);
         let generation = self.parameters.restore_generation();
-        if self.edits.queue.len() >= ADMISSION_LIMIT {
+        if self.edits.queue.len() >= self.edits.admission_limit {
             self.edits.fold(id, plain, generation);
         } else {
             // The queued value is newer than a value folded during an earlier overload, which would otherwise follow it.
@@ -308,7 +195,7 @@ impl EditorBinding for Binding {
     fn publish_value(&self, _parameters: &ParameterStore, id: u32, normalized: f64) -> bool {
         if !self.is_open()
             || !normalized.is_finite()
-            || id as usize >= PARAMETER_COUNT
+            || id as usize >= P::SCHEMA.parameters.len()
             || self.gestures.get() & (1_u64 << id) == 0
         {
             return false;
@@ -319,7 +206,7 @@ impl EditorBinding for Binding {
 
     /// Consumes the reserved slots for exactly one matching end, reporting a folded value first.
     fn end_edit(&self, id: u32) {
-        if id as usize >= PARAMETER_COUNT || self.gestures.get() & (1_u64 << id) == 0 {
+        if id as usize >= P::SCHEMA.parameters.len() || self.gestures.get() & (1_u64 << id) == 0 {
             return;
         }
         self.gestures.set(self.gestures.get() & !(1_u64 << id));
@@ -349,7 +236,7 @@ impl EditorBinding for Binding {
             return;
         }
         let had_gestures = self.gestures.get() != 0;
-        for id in 0..PARAMETER_COUNT as u32 {
+        for id in 0..P::SCHEMA.parameters.len() as u32 {
             self.end_edit(id);
         }
         if had_gestures {
@@ -387,7 +274,7 @@ impl EditorBinding for Binding {
     }
 }
 
-impl UiState {
+impl<P: PluginDescription> UiState<P> {
     /// Uses logical points on macOS and actual native DPI on Windows exactly once.
     fn native_scale(&self) -> f64 {
         if cfg!(windows) {
@@ -404,16 +291,8 @@ impl UiState {
     fn valid_size(&self, size: GuiSize) -> bool {
         let scale = self.native_scale();
         let dimensions = (size.width, size.height);
-        let minimum = (LogicalSize {
-            width: f64::from(MIN_EDITOR_SIZE.0),
-            height: f64::from(MIN_EDITOR_SIZE.1),
-        })
-        .native(scale);
-        let maximum = (LogicalSize {
-            width: f64::from(MAX_EDITOR_SIZE.0),
-            height: f64::from(MAX_EDITOR_SIZE.1),
-        })
-        .native(scale);
+        let minimum = LogicalSize::from(P::EDITOR_SIZES.minimum).native(scale);
+        let maximum = LogicalSize::from(P::EDITOR_SIZES.maximum).native(scale);
         (minimum.0 as u32..=maximum.0 as u32).contains(&dimensions.0)
             && (minimum.1 as u32..=maximum.1 as u32).contains(&dimensions.1)
     }
@@ -425,10 +304,11 @@ impl UiState {
             size.width.cast_signed(),
             size.height.cast_signed(),
             self.native_scale(),
+            P::EDITOR_SIZES,
         ));
     }
 
-    /// Applies coalesced native operations only after the binding callback and Iced update return.
+    /// Applies coalesced native operations only after the binding callback and editor update return.
     fn flush(&self) {
         if !self.created.get() {
             return;
@@ -446,7 +326,10 @@ impl UiState {
             if self.created.get()
                 && let Some(size) = self.pending_size.take()
             {
-                let _ = editor.resize(size.width, size.height);
+                let _ = editor.resize(NativeDimensions {
+                    width: size.width,
+                    height: size.height,
+                });
             }
             if self.created.get()
                 && let Some(visible) = self.pending_visible.take()
@@ -477,22 +360,22 @@ impl UiState {
     }
 }
 
-impl UiCall {
+impl<P: PluginDescription> UiCall<P> {
     /// Enters callback depth without retaining a `RefCell` or native window borrow.
-    fn new(ui: Rc<UiState>) -> Self {
+    fn new(ui: Rc<UiState<P>>) -> Self {
         ui.callback_depth.set(ui.callback_depth.get() + 1);
         Self(ui)
     }
 }
 
-impl Drop for UiCall {
+impl<P: PluginDescription> Drop for UiCall<P> {
     /// A pending timer runs only after the outermost synchronous callback returns.
     fn drop(&mut self) {
         self.0.callback_depth.set(self.0.callback_depth.get() - 1);
     }
 }
 
-impl PluginGuiImpl for MainThread<'_> {
+impl<P: PluginDescription> PluginGuiImpl for MainThread<'_, P> {
     /// Supports native embedded Cocoa/Win32 children only.
     fn is_api_supported(&self, configuration: GuiConfiguration) -> bool {
         !configuration.is_floating && configuration.api_type == native_api()
@@ -518,7 +401,7 @@ impl PluginGuiImpl for MainThread<'_> {
             height: height as u32,
         });
         // SAFETY: Gui::drop invalidates and closes every binding before the original host expires.
-        // Surviving Iced state only retains a closed binding, whose host callbacks all check is_open.
+        // Surviving editor state only retains a closed binding, whose host callbacks all check is_open.
         let host = unsafe { self.gui.host.with_arbitrary_lifetime() };
         let binding = Rc::new(Binding {
             parameters: Arc::clone(&self.shared.instance.parameters),
@@ -578,11 +461,7 @@ impl PluginGuiImpl for MainThread<'_> {
     /// Clamps oversized requests and rejects requests smaller than the usable minimum.
     fn adjust_size(&self, size: GuiSize) -> Option<GuiSize> {
         let scale = self.gui.ui.native_scale();
-        let maximum = (LogicalSize {
-            width: f64::from(MAX_EDITOR_SIZE.0),
-            height: f64::from(MAX_EDITOR_SIZE.1),
-        })
-        .native(scale);
+        let maximum = LogicalSize::from(P::EDITOR_SIZES.maximum).native(scale);
         let size = GuiSize {
             width: size.width.min(maximum.0 as u32),
             height: size.height.min(maximum.1 as u32),
@@ -590,7 +469,7 @@ impl PluginGuiImpl for MainThread<'_> {
         self.gui.ui.valid_size(size).then_some(size)
     }
 
-    /// Accepts complete bounded geometry and applies native changes outside active Iced callbacks.
+    /// Accepts complete bounded geometry and applies native changes outside active editor callbacks.
     fn set_size(&self, size: GuiSize) -> Result<(), PluginError> {
         if !self.gui.ui.created.get() || !self.gui.ui.valid_size(size) {
             return Err(PluginError::Message("Invalid CLAP GUI dimensions"));
@@ -602,7 +481,7 @@ impl PluginGuiImpl for MainThread<'_> {
         Ok(())
     }
 
-    /// Attaches the same Iced/wgpu editor to the host-owned native view on the main thread.
+    /// Attaches the shared editor to the host-owned native view on the main thread.
     fn set_parent(&self, window: Window) -> Result<(), PluginError> {
         let ui = &self.gui.ui;
         if !ui.created.get() || window.api_type() != native_api() || ui.editor.borrow().is_some() {
@@ -619,14 +498,17 @@ impl PluginGuiImpl for MainThread<'_> {
         let _callback = UiCall::new(Rc::clone(ui));
         // SAFETY: CLAP guarantees this native parent stays alive until gui.destroy returns.
         let editor = unsafe {
-            Editor::attach(
+            P::Editor::attach(EditorAttachment {
                 parent,
-                baseview::dpi::NativeSize::new(size.width, size.height).into(),
-                ui.scale.get(),
-                Arc::clone(&self.shared.instance.parameters),
-                Arc::clone(&self.shared.instance.shared),
+                size: InitialSize::Native(NativeDimensions {
+                    width: size.width,
+                    height: size.height,
+                }),
+                fallback_scale: ui.scale.get(),
+                parameters: Arc::clone(&self.shared.instance.parameters),
+                shared: Arc::clone(&self.shared.instance.shared),
                 binding,
-            )
+            })
         }?;
         if !ui.created.get() || ui.generation.get() != generation {
             editor.close()?;
@@ -677,8 +559,17 @@ const fn native_api() -> GuiApiType<'static> {
 mod tests {
     use super::*;
     use clack_extensions::gui::HostGuiImpl;
+    use clack_plugin::events::event_types::{ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent};
     use clack_plugin::events::io::EventBuffer;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::super::ClapPlugin;
+    use super::super::edits::EDIT_CAPACITY;
+    use crate::test_plugin::TestPlugin;
+    use crate::test_schema::SCHEMA;
+
+    /// Number of parameters of the test plugin.
+    const PARAMETER_COUNT: usize = SCHEMA.parameters.len();
 
     /// In-process Clack host keeps transport tests independent of native windows and installed plugins.
     struct QueueHost;
@@ -729,26 +620,28 @@ mod tests {
     }
 
     /// Executes the production binding with Clack-owned host lifetime and an unattached GUI.
-    fn with_binding(test: impl FnOnce(&Rc<Binding>, &MainThread<'_>, &Shared, &HostCalls)) {
-        let entry = clack_host::entry::PluginEntry::load_from_clack::<SinglePluginEntry<super::super::ImageControl>>(
-            c"image-control-queue-test",
+    fn with_binding(
+        test: impl FnOnce(&Rc<Binding<TestPlugin>>, &MainThread<'_, TestPlugin>, &Shared<TestPlugin>, &HostCalls),
+    ) {
+        let entry = clack_host::entry::PluginEntry::load_from_clack::<SinglePluginEntry<ClapPlugin<TestPlugin>>>(
+            c"plugin-queue-test",
         )
         .expect("in-process entry");
-        let host = clack_host::host::HostInfo::new("Queue test", "ImageControl", "https://example.invalid", "1")
+        let host = clack_host::host::HostInfo::new("Queue test", "Example", "https://example.invalid", "1")
             .expect("host metadata");
         let calls = HostCalls::default();
         let mut instance = clack_host::plugin::PluginInstance::<QueueHost>::new(
             |()| calls.clone(),
             |_| (),
             &entry,
-            c"com.esgrove.imagecontrol-rs-own",
+            c"com.example.test-plugin",
             &host,
         )
         .expect("in-process plugin");
         let handle = instance.plugin_handle();
-        // SAFETY: This pointer belongs to the live in-process ImageControl instance on its sole host thread.
+        // SAFETY: This pointer belongs to the live in-process instance on its sole host thread.
         unsafe {
-            clack_plugin::extensions::wrapper::PluginWrapper::<super::super::ImageControl>::handle(
+            clack_plugin::extensions::wrapper::PluginWrapper::<ClapPlugin<TestPlugin>>::handle(
                 handle.as_raw_ptr(),
                 |plugin| {
                     let main = plugin.main_thread();
@@ -818,7 +711,7 @@ mod tests {
     fn saturation_folds_the_newest_value_before_every_reserved_gesture_end() {
         with_binding(|binding, _, shared, _| {
             let parameters = &shared.instance.parameters;
-            let admission_limit = EDIT_CAPACITY - RESERVED_EDITS;
+            let admission_limit = binding.edits.admission_limit;
             for id in 0..PARAMETER_COUNT as u32 {
                 binding.begin_edit(id);
             }
@@ -834,7 +727,7 @@ mod tests {
             }
             assert_eq!(binding.edits.queue.len(), admission_limit);
             for id in 0..PARAMETER_COUNT as u32 {
-                let spec = parameter_spec(id).expect("stable id");
+                let spec = SCHEMA.parameter(id).expect("stable id");
                 assert_eq!(parameters.get(id), Some(spec.snap_normalized(0.75)));
             }
             binding.close();
@@ -854,7 +747,7 @@ mod tests {
                     .as_event::<ParamGestureBeginEvent>()
                     .expect("begin precedes values");
                 assert_eq!(begin.param_id(), Some(ClapId::new(id)));
-                let spec = parameter_spec(id).expect("stable id");
+                let spec = SCHEMA.parameter(id).expect("stable id");
                 let folded = input
                     .get(admission_limit as u32 + 2 * id)
                     .expect("folded value")
@@ -892,128 +785,37 @@ mod tests {
                 .expect("queued value")
                 .as_event::<ParamValueEvent>()
                 .expect("the newest value is last");
-            let spec = parameter_spec(0).expect("gain");
+            let spec = SCHEMA.parameter(0).expect("gain");
             assert_eq!(last.value(), spec.normalized_to_plain(spec.snap_normalized(0.25)));
         });
     }
 
-    /// The editor's newest value under saturation changes the sound and reaches the host once the queue drains.
+    /// An edit under saturation changes the sound and reaches the host once the queue drains.
     #[test]
-    fn editor_updates_fold_into_the_host_report_when_clap_queue_is_saturated() {
+    fn a_saturated_edit_changes_the_sound_and_follows_the_drained_queue() {
         with_binding(|binding, _, shared, _| {
-            let parameters = Arc::clone(&shared.instance.parameters);
-            let mut editor = crate::editor::EditorState::for_host_test(
-                Arc::clone(&parameters),
-                Arc::clone(&shared.instance.shared),
-                binding.clone(),
-            );
-            let admission_limit = EDIT_CAPACITY - RESERVED_EDITS;
-            for _ in 0..admission_limit - 1 {
-                let _ = editor.update(crate::editor::Message::Change(0, 0.25));
+            let parameters = &shared.instance.parameters;
+            binding.begin_edit(0);
+            while binding.edits.queue.len() < binding.edits.admission_limit {
+                assert!(binding.publish_value(parameters, 0, 0.25));
             }
-            assert_eq!(binding.edits.queue.len(), admission_limit);
-            let _ = editor.update(crate::editor::Message::Change(0, 0.75));
+            assert!(binding.publish_value(parameters, 0, 0.75));
             assert_eq!(parameters.get(0), Some(0.75));
-            assert_eq!(binding.edits.queue.len(), admission_limit);
+            assert_eq!(binding.edits.queue.len(), binding.edits.admission_limit);
             let mut output = EventBuffer::new();
             binding
                 .edits
-                .flush(&mut OutputEvents::from_buffer(&mut output), &parameters);
+                .flush(&mut OutputEvents::from_buffer(&mut output), parameters);
             let input = InputEvents::from_buffer(&output);
             let last = input
                 .get(input.len() - 1)
                 .expect("folded value")
                 .as_event::<ParamValueEvent>()
                 .expect("the folded value follows the drained queue");
-            let spec = parameter_spec(0).expect("gain");
+            let spec = SCHEMA.parameter(0).expect("gain");
             assert_eq!(last.value(), spec.normalized_to_plain(0.75));
-            let _ = editor.update(crate::editor::Message::EndGesture);
+            binding.end_edit(0);
             assert_eq!(binding.gestures.get(), 0);
         });
-    }
-
-    /// A detached recall cancels queued value writes while retaining balanced host gesture edges.
-    #[test]
-    fn state_restore_discards_queued_values_without_losing_gesture_ends() {
-        let parameters = Parameters::new();
-        let edits = EditQueue::new();
-        assert!(edits.queue.push(Edit::Begin(0)).is_ok());
-        assert!(
-            edits
-                .queue
-                .push(Edit::Value(0, 6.0, parameters.restore_generation()))
-                .is_ok()
-        );
-        assert!(edits.queue.push(Edit::End(0)).is_ok());
-        assert!(parameters.restore(crate::params::Snapshot::default()));
-        let mut output = EventBuffer::new();
-        edits.flush(&mut OutputEvents::from_buffer(&mut output), &parameters);
-        let input = InputEvents::from_buffer(&output);
-        assert_eq!(input.len(), 2);
-        assert!(
-            input
-                .get(0)
-                .expect("queued event")
-                .as_event::<ParamGestureBeginEvent>()
-                .is_some()
-        );
-        assert!(
-            input
-                .get(1)
-                .expect("queued event")
-                .as_event::<ParamGestureEndEvent>()
-                .is_some()
-        );
-    }
-
-    /// Host backpressure cannot reorder values ahead of gesture begin or lose a matching end.
-    #[test]
-    fn host_backpressure_preserves_order_and_balanced_gestures() {
-        struct Reject;
-        impl clack_plugin::events::io::OutputEventBuffer for Reject {
-            fn try_push(&mut self, _event: &UnknownEvent) -> Result<(), clack_plugin::events::io::TryPushError> {
-                Err(clack_plugin::events::io::TryPushError::new())
-            }
-        }
-        let parameters = Parameters::new();
-        let edits = EditQueue::new();
-        assert!(edits.queue.push(Edit::Begin(0)).is_ok());
-        assert!(
-            edits
-                .queue
-                .push(Edit::Value(0, 6.0, parameters.restore_generation()))
-                .is_ok()
-        );
-        assert!(edits.queue.push(Edit::End(0)).is_ok());
-        edits.flush(&mut OutputEvents::from_buffer(&mut Reject), &parameters);
-        assert_eq!(edits.retry.len(), 1);
-        assert_eq!(edits.queue.len(), 2);
-        let mut output = EventBuffer::new();
-        edits.flush(&mut OutputEvents::from_buffer(&mut output), &parameters);
-        let input = InputEvents::from_buffer(&output);
-        assert_eq!(input.len(), 3);
-        assert!(
-            input
-                .get(0)
-                .expect("queued event")
-                .as_event::<ParamGestureBeginEvent>()
-                .is_some()
-        );
-        assert_eq!(
-            input
-                .get(1)
-                .expect("queued event")
-                .as_event::<ParamValueEvent>()
-                .expect("queued event")
-                .value(),
-            6.0
-        );
-        assert!(
-            input
-                .get(2)
-                .expect("queued event")
-                .as_event::<ParamGestureEndEvent>()
-                .is_some()
-        );
     }
 }

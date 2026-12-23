@@ -1,5 +1,8 @@
 //! Detached, validated section layout and interaction preferences, independent of sound and native editor lifetime.
 
+use std::sync::Arc;
+
+use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 
 /// Expanded band-controls height for new instances and states without an explicit preference.
@@ -35,8 +38,17 @@ pub struct LayoutPreferences {
     pub maximize_spectrogram: bool,
 }
 
+/// Remembered layout choices of an instance, shared only by the editor and non-audio state callbacks.
+/// Snapshots are coherent and never require a live editor.
+#[derive(Default)]
+pub struct EditorLayout {
+    /// Last validated choices.
+    preferences: ArcSwap<LayoutPreferences>,
+}
+
 impl LayoutPreferences {
     /// Reports whether a shown display reads the band meters, so the editor requests metering.
+    #[cfg(feature = "editor")]
     #[must_use]
     pub const fn metering_shown(self) -> bool {
         self.correlation_shown || self.history_shown || self.full_band_panel_shown
@@ -63,6 +75,24 @@ impl Default for LayoutPreferences {
             analysis_stopped: false,
             maximize_spectrogram: false,
         }
+    }
+}
+
+impl EditorLayout {
+    /// Copies the current choices.
+    #[must_use]
+    pub fn preferences(&self) -> LayoutPreferences {
+        **self.preferences.load()
+    }
+
+    /// Publishes validated layout choices without resizing or dispatching to a native editor.
+    /// Returns true for accepted values, including unchanged ones. Invalid input leaves every stored value untouched.
+    pub fn publish_preferences(&self, preferences: LayoutPreferences) -> bool {
+        if !preferences.is_valid() {
+            return false;
+        }
+        self.preferences.store(Arc::new(preferences));
+        true
     }
 }
 
@@ -203,5 +233,76 @@ mod tests {
                 "{band_height}"
             );
         }
+    }
+
+    /// Choices that differ from the defaults in every field.
+    fn changed() -> LayoutPreferences {
+        LayoutPreferences {
+            linked: [false, true, false, true],
+            toolbar_shown: false,
+            correlation_shown: false,
+            history_shown: true,
+            full_band_panel_shown: true,
+            compact_bands: true,
+            band_height: 900.125,
+            spectrogram_hidden: true,
+            analysis_stopped: true,
+            maximize_spectrogram: true,
+        }
+    }
+
+    /// Published choices reach only their own instance, and detached copies change nothing by themselves.
+    #[test]
+    fn publication_is_explicit_and_per_instance() {
+        let layout = EditorLayout::default();
+        let other = EditorLayout::default();
+        let mut detached = layout.preferences();
+        detached.linked = [false; 4];
+        assert_eq!(layout.preferences(), LayoutPreferences::default());
+        for preferences in [detached, detached, changed()] {
+            assert!(layout.publish_preferences(preferences));
+            assert_eq!(layout.preferences(), preferences);
+        }
+        assert_eq!(other.preferences(), LayoutPreferences::default());
+    }
+
+    /// An invalid height rejects the whole record.
+    #[test]
+    fn invalid_layouts_leave_the_published_choices_unchanged() {
+        let layout = EditorLayout::default();
+        assert!(layout.publish_preferences(changed()));
+        for band_height in [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            0.0,
+            MIN_BAND_HEIGHT.next_down(),
+            MAX_BAND_HEIGHT.next_up(),
+        ] {
+            assert!(!layout.publish_preferences(LayoutPreferences {
+                band_height,
+                ..LayoutPreferences::default()
+            }));
+            assert_eq!(layout.preferences(), changed());
+        }
+    }
+
+    /// Readers see either complete record while two writers replace it.
+    #[test]
+    fn concurrent_snapshots_never_mix_two_records() {
+        let layout = EditorLayout::default();
+        std::thread::scope(|scope| {
+            for preferences in [LayoutPreferences::default(), changed()] {
+                let layout = &layout;
+                scope.spawn(move || {
+                    for _ in 0..1024 {
+                        assert!(layout.publish_preferences(preferences));
+                    }
+                });
+            }
+            for _ in 0..2048 {
+                assert!([LayoutPreferences::default(), changed()].contains(&layout.preferences()));
+            }
+        });
     }
 }

@@ -1,22 +1,25 @@
-//! Versioned C callback table that the native `AUv2` component in `au/` calls into.
+//! Versioned C callback table that the native `AUv2` component of a plugin calls into.
 //!
 //! The Objective-C++ `AUEffectBase` subclass owns Audio Unit dispatch, stream formats, and the class-info container.
 //! This table owns the plugin itself: parameters, state, processing, and the editor.
 //! Every entry point contains Rust panics, so no unwind crosses the C boundary.
-//! The layout is mirrored by `au/include/ImageControlAUTable.h`, and both sides check it.
+//! The layout is mirrored by the C++ header of the component, and both sides check it.
+//! A plugin exports the table with `export_audio_unit`, which only macOS builds need.
 
 #![expect(
     unsafe_code,
     reason = "implements the C ABI table and raw channel-pointer access for the native AU component"
 )]
 
+use std::any::Any;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use crate::params::{PARAMETER_COUNT, ParameterKind, ParameterOffsets, parameter_spec};
+use crate::description::{BusLayout, ChannelLayout, PluginDescription};
+use crate::parameter::ParameterKind;
 use crate::runtime::{BlockAudio, BlockOutcome, Instance, contain_panic};
-use crate::state;
+use crate::values::ParameterOffsets;
 
 #[cfg(feature = "editor")]
 mod editor;
@@ -24,8 +27,6 @@ mod editor;
 #[cfg(test)]
 mod tests;
 
-/// Identifies the table, so the component rejects an unrelated or corrupted export. Spells `Egir`.
-pub const TABLE_MAGIC: u32 = 0x4567_6972;
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
 pub const TABLE_VERSION: u32 = 1;
 /// Fixed byte length of a parameter name, including the terminating zero.
@@ -56,33 +57,14 @@ pub const PARAMETER_KIND_SWITCH: u32 = 4;
 /// Next editor token. Tokens start at one, so zero never names an instance.
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 /// Live instances by token. Locked only outside rendering, by creation, destruction, and editor lookups.
-static REGISTRY: Mutex<Vec<(u64, Weak<AuInstance>)>> = Mutex::new(Vec::new());
+static REGISTRY: Mutex<Vec<RegisteredInstance>> = Mutex::new(Vec::new());
 
-/// The table that `image_control_au_table` exports.
-static TABLE: AuTable = AuTable {
-    magic: TABLE_MAGIC,
-    version: TABLE_VERSION,
-    size: size_of::<AuTable>() as u32,
-    parameter_count: PARAMETER_COUNT as u32,
-    create,
-    destroy,
-    token,
-    prepare,
-    release,
-    reset,
-    set_offline,
-    render,
-    parameter_info,
-    get_parameter,
-    set_parameter,
-    save_state,
-    free_bytes,
-    restore_state,
-    editor_size,
-    editor_open,
-    editor_resize,
-    editor_close,
-};
+/// Opaque handle of an instance, which the component only passes back.
+#[repr(C)]
+pub struct AuHandle {
+    /// Keeps the type opaque without a size.
+    _private: [u8; 0],
+}
 
 /// Latency and tail reported after a successful preparation.
 #[repr(C)]
@@ -153,7 +135,7 @@ pub struct AuHost {
 /// Function table exported to the component. Field order and types are part of the versioned ABI.
 #[repr(C)]
 pub struct AuTable {
-    /// Always `TABLE_MAGIC`.
+    /// Code of the plugin, so the component rejects an unrelated or corrupted export.
     pub magic: u32,
     /// Always `TABLE_VERSION`.
     pub version: u32,
@@ -162,28 +144,28 @@ pub struct AuTable {
     /// Number of stable parameter ids, which run from zero.
     pub parameter_count: u32,
     /// Creates an instance. Returns null only when a panic was contained.
-    pub create: unsafe extern "C" fn() -> *const AuInstance,
+    pub create: unsafe extern "C" fn() -> *const AuHandle,
     /// Destroys an instance after the component stops every other call on it.
-    pub destroy: unsafe extern "C" fn(instance: *const AuInstance),
+    pub destroy: unsafe extern "C" fn(instance: *const AuHandle),
     /// Returns the instance's unique editor token, which stays invalid after `destroy`.
-    pub token: unsafe extern "C" fn(instance: *const AuInstance) -> u64,
+    pub token: unsafe extern "C" fn(instance: *const AuHandle) -> u64,
     /// Prepares processing outside the render thread.
     pub prepare: unsafe extern "C" fn(
-        instance: *const AuInstance,
+        instance: *const AuHandle,
         sample_rate: f64,
         channels: u32,
         maximum_frames: u32,
         prepared: *mut AuPrepared,
     ) -> i32,
     /// Releases prepared processing outside the render thread.
-    pub release: unsafe extern "C" fn(instance: *const AuInstance) -> i32,
+    pub release: unsafe extern "C" fn(instance: *const AuHandle) -> i32,
     /// Clears processing history without waiting.
-    pub reset: unsafe extern "C" fn(instance: *const AuInstance) -> i32,
+    pub reset: unsafe extern "C" fn(instance: *const AuHandle) -> i32,
     /// Selects synchronous offline kernel design outside the render thread.
-    pub set_offline: unsafe extern "C" fn(instance: *const AuInstance, offline: bool) -> i32,
+    pub set_offline: unsafe extern "C" fn(instance: *const AuHandle, offline: bool) -> i32,
     /// Processes one slice on the render thread. Inputs and outputs may alias.
     pub render: unsafe extern "C" fn(
-        instance: *const AuInstance,
+        instance: *const AuHandle,
         inputs: *const *const f32,
         outputs: *const *mut f32,
         channels: u32,
@@ -194,15 +176,15 @@ pub struct AuTable {
     /// Fills static metadata of one parameter.
     pub parameter_info: unsafe extern "C" fn(parameter: u32, info: *mut AuParameterInfo) -> i32,
     /// Reads one parameter in plain units without allocating or locking.
-    pub get_parameter: unsafe extern "C" fn(instance: *const AuInstance, parameter: u32, value: *mut f64) -> i32,
+    pub get_parameter: unsafe extern "C" fn(instance: *const AuHandle, parameter: u32, value: *mut f64) -> i32,
     /// Writes one finite plain-unit parameter value without allocating or locking.
-    pub set_parameter: unsafe extern "C" fn(instance: *const AuInstance, parameter: u32, value: f64) -> i32,
+    pub set_parameter: unsafe extern "C" fn(instance: *const AuHandle, parameter: u32, value: f64) -> i32,
     /// Saves the versioned state, which is valid before preparation.
-    pub save_state: unsafe extern "C" fn(instance: *const AuInstance, bytes: *mut AuBytes) -> i32,
+    pub save_state: unsafe extern "C" fn(instance: *const AuHandle, bytes: *mut AuBytes) -> i32,
     /// Releases bytes returned by `save_state`.
     pub free_bytes: unsafe extern "C" fn(bytes: AuBytes),
     /// Restores a versioned state transactionally, which is valid before preparation.
-    pub restore_state: unsafe extern "C" fn(instance: *const AuInstance, data: *const u8, length: usize) -> i32,
+    pub restore_state: unsafe extern "C" fn(instance: *const AuHandle, data: *const u8, length: usize) -> i32,
     /// Reads the editor's last accepted logical size in points.
     pub editor_size: unsafe extern "C" fn(token: u64, width: *mut u32, height: *mut u32) -> i32,
     /// Attaches the editor to a live `NSView` on the main thread.
@@ -214,17 +196,25 @@ pub struct AuTable {
     pub editor_close: unsafe extern "C" fn(token: u64),
 }
 
+/// One live instance of any plugin type, found by its token.
+struct RegisteredInstance {
+    /// Editor token of the instance.
+    token: u64,
+    /// The `AuInstance` of its plugin.
+    instance: Weak<dyn Any + Send + Sync>,
+}
+
 /// Shared instance behind the opaque component handle.
-pub struct AuInstance {
+struct AuInstance<P: PluginDescription> {
     /// Format-independent parameters, state, and processing.
-    instance: Instance,
+    instance: Instance<P>,
     /// Unique, never reused identity for editor liveness checks.
     token: u64,
     /// Whether the host selected offline rendering, applied at preparation and on change.
     offline: AtomicBool,
     /// Whether processing is prepared and renders may run.
     prepared: AtomicBool,
-    /// Prepared channel count, mono or stereo.
+    /// Prepared output channel count, mono or stereo.
     channels: AtomicU32,
     /// Prepared largest slice length.
     maximum_frames: AtomicU32,
@@ -266,34 +256,73 @@ impl BlockAudio for AuBlock {
     }
 }
 
-/// Returns the static table. The component checks its magic, version, and size before creating an instance.
-#[unsafe(no_mangle)]
-pub extern "C" fn image_control_au_table() -> *const AuTable {
-    &raw const TABLE
+/// Builds the callback table of a plugin.
+#[must_use]
+pub const fn table<P: PluginDescription>() -> AuTable {
+    AuTable {
+        magic: P::IDENTITY.audio_unit_table_magic,
+        version: TABLE_VERSION,
+        size: size_of::<AuTable>() as u32,
+        parameter_count: P::SCHEMA.parameters.len() as u32,
+        create: create::<P>,
+        destroy: destroy::<P>,
+        token: token::<P>,
+        prepare: prepare::<P>,
+        release: release::<P>,
+        reset: reset::<P>,
+        set_offline: set_offline::<P>,
+        render: render::<P>,
+        parameter_info: parameter_info::<P>,
+        get_parameter: get_parameter::<P>,
+        set_parameter: set_parameter::<P>,
+        save_state: save_state::<P>,
+        free_bytes,
+        restore_state: restore_state::<P>,
+        editor_size: editor_size::<P>,
+        editor_open: editor_open::<P>,
+        editor_resize,
+        editor_close,
+    }
+}
+
+/// Exports the callback table of a plugin under the symbol that its component loads.
+/// The component checks the table's magic, version, and size before it creates an instance.
+#[macro_export]
+macro_rules! export_audio_unit {
+    ($description:ty, $symbol:ident) => {
+        /// The table that the component loads.
+        static AUDIO_UNIT_TABLE: $crate::au_adapter::AuTable = $crate::au_adapter::table::<$description>();
+
+        /// Returns the static callback table of the Audio Unit.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $symbol() -> *const $crate::au_adapter::AuTable {
+            &raw const AUDIO_UNIT_TABLE
+        }
+    };
 }
 
 /// Finds a live instance by token. Runs outside rendering.
-fn lookup(token: u64) -> Option<Arc<AuInstance>> {
-    let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
-    registry
-        .iter()
-        .find(|(candidate, _)| *candidate == token)
-        .and_then(|(_, instance)| instance.upgrade())
+fn lookup<P: PluginDescription>(token: u64) -> Option<Arc<AuInstance<P>>> {
+    let instance = {
+        let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+        registry.iter().find(|entry| entry.token == token)?.instance.upgrade()?
+    };
+    instance.downcast().ok()
 }
 
 /// Borrows the instance behind a component handle.
 ///
 /// # Safety
-/// `instance` must be null or a handle from `create` that `destroy` has not consumed.
-const unsafe fn borrow<'a>(instance: *const AuInstance) -> Option<&'a AuInstance> {
+/// `instance` must be null or a handle from `create` of the same plugin that `destroy` has not consumed.
+const unsafe fn borrow<'a, P: PluginDescription>(instance: *const AuHandle) -> Option<&'a AuInstance<P>> {
     // SAFETY: the caller guarantees a live `Arc` allocation or null.
-    unsafe { instance.as_ref() }
+    unsafe { instance.cast::<AuInstance<P>>().as_ref() }
 }
 
 /// Allocates an instance and registers its token. Runs outside rendering.
-unsafe extern "C" fn create() -> *const AuInstance {
+unsafe extern "C" fn create<P: PluginDescription>() -> *const AuHandle {
     contain_panic(std::ptr::null(), || {
-        let instance = Arc::new(AuInstance {
+        let instance = Arc::new(AuInstance::<P> {
             instance: Instance::new(),
             token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
             offline: AtomicBool::new(false),
@@ -301,11 +330,15 @@ unsafe extern "C" fn create() -> *const AuInstance {
             channels: AtomicU32::new(0),
             maximum_frames: AtomicU32::new(0),
         });
+        let registered: Arc<dyn Any + Send + Sync> = Arc::clone(&instance) as _;
         REGISTRY
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((instance.token, Arc::downgrade(&instance)));
-        Arc::into_raw(instance)
+            .push(RegisteredInstance {
+                token: instance.token,
+                instance: Arc::downgrade(&registered),
+            });
+        Arc::into_raw(instance).cast()
     })
 }
 
@@ -313,17 +346,17 @@ unsafe extern "C" fn create() -> *const AuInstance {
 ///
 /// # Safety
 /// `instance` must come from `create`, and no other table call may use it during or after this call.
-unsafe extern "C" fn destroy(instance: *const AuInstance) {
+unsafe extern "C" fn destroy<P: PluginDescription>(instance: *const AuHandle) {
     if instance.is_null() {
         return;
     }
     contain_panic((), || {
         // SAFETY: the caller transfers the reference that `create` returned.
-        let instance = unsafe { Arc::from_raw(instance) };
+        let instance = unsafe { Arc::from_raw(instance.cast::<AuInstance<P>>()) };
         REGISTRY
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(token, _)| *token != instance.token);
+            .retain(|entry| entry.token != instance.token);
         #[cfg(feature = "editor")]
         editor::close(instance.token);
         drop(instance);
@@ -331,30 +364,37 @@ unsafe extern "C" fn destroy(instance: *const AuInstance) {
 }
 
 /// Returns the instance's editor token, or zero for null.
-unsafe extern "C" fn token(instance: *const AuInstance) -> u64 {
+unsafe extern "C" fn token<P: PluginDescription>(instance: *const AuHandle) -> u64 {
     // SAFETY: the component passes a live handle or null.
-    unsafe { borrow(instance) }.map_or(0, |instance| instance.token)
+    unsafe { borrow::<P>(instance) }.map_or(0, |instance| instance.token)
 }
 
 /// Prepares processing for a matching mono or stereo layout and reports latency and tail.
-unsafe extern "C" fn prepare(
-    instance: *const AuInstance,
+unsafe extern "C" fn prepare<P: PluginDescription>(
+    instance: *const AuHandle,
     sample_rate: f64,
     channels: u32,
     maximum_frames: u32,
     prepared: *mut AuPrepared,
 ) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if prepared.is_null() {
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
+        // The component processes in place, so its buses always have the same channels.
+        let Some(layout) = ChannelLayout::from_channels(channels).map(|channels| BusLayout {
+            input: channels,
+            output: channels,
+        }) else {
+            return STATUS_INVALID_STATE;
+        };
         let Some(report) = instance.instance.prepare(
             sample_rate,
-            channels as usize,
+            layout,
             instance.offline.load(Ordering::Relaxed),
             maximum_frames,
         ) else {
@@ -363,7 +403,7 @@ unsafe extern "C" fn prepare(
         instance.channels.store(channels, Ordering::Relaxed);
         instance.maximum_frames.store(maximum_frames, Ordering::Relaxed);
         instance.prepared.store(true, Ordering::Release);
-        instance.instance.shared.set_processing_active(true);
+        P::set_processing_active(&instance.instance.shared, true);
         // SAFETY: checked non-null above, and the component owns the writable result.
         unsafe {
             prepared.write(AuPrepared {
@@ -376,21 +416,16 @@ unsafe extern "C" fn prepare(
 }
 
 /// Releases prepared histories while keeping parameters, state, and an open editor.
-unsafe extern "C" fn release(instance: *const AuInstance) -> i32 {
+unsafe extern "C" fn release<P: PluginDescription>(instance: *const AuHandle) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     contain_panic(STATUS_PANICKED, || {
         instance.prepared.store(false, Ordering::Release);
-        instance.instance.shared.set_processing_active(false);
-        instance.instance.shared.invalidate_monitoring();
-        if instance
-            .instance
-            .audio
-            .try_with(image_control_dsp::Imager::release)
-            .is_some()
-        {
+        P::set_processing_active(&instance.instance.shared, false);
+        P::invalidate_monitoring(&instance.instance.shared);
+        if instance.instance.audio.try_with(P::release).is_some() {
             STATUS_OK
         } else {
             STATUS_BUSY
@@ -399,25 +434,24 @@ unsafe extern "C" fn release(instance: *const AuInstance) -> i32 {
 }
 
 /// Settles current targets and clears histories through single-attempt admission.
-unsafe extern "C" fn reset(instance: *const AuInstance) -> i32 {
+unsafe extern "C" fn reset<P: PluginDescription>(instance: *const AuHandle) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     contain_panic(STATUS_PANICKED, || {
-        let core = &instance.instance;
-        let reset = core.audio.try_with(|imager| {
-            core.parameters.publish(&core.shared);
-            imager.reset();
-        });
-        if reset.is_some() { STATUS_OK } else { STATUS_BUSY }
+        if instance.instance.reset() {
+            STATUS_OK
+        } else {
+            STATUS_BUSY
+        }
     })
 }
 
 /// Stores the offline selection and applies it to prepared processing.
-unsafe extern "C" fn set_offline(instance: *const AuInstance, offline: bool) -> i32 {
+unsafe extern "C" fn set_offline<P: PluginDescription>(instance: *const AuHandle, offline: bool) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     contain_panic(STATUS_PANICKED, || {
@@ -428,7 +462,7 @@ unsafe extern "C" fn set_offline(instance: *const AuInstance, offline: bool) -> 
         if instance
             .instance
             .audio
-            .try_with(|imager| imager.set_offline(offline))
+            .try_with(|processor| P::set_offline(processor, offline))
             .is_some()
         {
             STATUS_OK
@@ -443,8 +477,8 @@ unsafe extern "C" fn set_offline(instance: *const AuInstance, offline: bool) -> 
 /// starting each changed control's ramp at its event's offset within the slice.
 /// Runs on the render thread without allocating, locking, or waiting.
 /// Invalid layouts, unprepared instances, and rejected or panicking blocks output silence.
-unsafe extern "C" fn render(
-    instance: *const AuInstance,
+unsafe extern "C" fn render<P: PluginDescription>(
+    instance: *const AuHandle,
     inputs: *const *const f32,
     outputs: *const *mut f32,
     channels: u32,
@@ -453,7 +487,7 @@ unsafe extern "C" fn render(
     event_count: u32,
 ) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if outputs.is_null() || !(1..=2).contains(&channels) {
@@ -526,16 +560,16 @@ unsafe extern "C" fn render(
 }
 
 /// Whether a parameter currently holds the value that a plain-unit event stored.
-fn stores(instance: &Instance, parameter: u32, value: f64) -> bool {
-    let (Some(spec), Some(current)) = (parameter_spec(parameter), instance.parameters.get(parameter)) else {
+fn stores<P: PluginDescription>(instance: &Instance<P>, parameter: u32, value: f64) -> bool {
+    let (Some(spec), Some(current)) = (P::SCHEMA.parameter(parameter), instance.parameters.get(parameter)) else {
         return false;
     };
     value.is_finite() && spec.snap_normalized(spec.plain_to_normalized(value)).to_bits() == current.to_bits()
 }
 
 /// Stores one finite plain-unit value after converting it to the shared normalized domain.
-fn apply_plain(instance: &Instance, parameter: u32, value: f64) -> bool {
-    let Some(spec) = parameter_spec(parameter).filter(|_| value.is_finite()) else {
+fn apply_plain<P: PluginDescription>(instance: &Instance<P>, parameter: u32, value: f64) -> bool {
+    let Some(spec) = P::SCHEMA.parameter(parameter).filter(|_| value.is_finite()) else {
         return false;
     };
     instance.parameters.set(parameter, spec.plain_to_normalized(value))
@@ -553,8 +587,8 @@ const fn kind_code(kind: ParameterKind) -> u32 {
 }
 
 /// Fills plain-unit metadata from the shared parameter registry.
-unsafe extern "C" fn parameter_info(parameter: u32, info: *mut AuParameterInfo) -> i32 {
-    let Some(spec) = parameter_spec(parameter) else {
+unsafe extern "C" fn parameter_info<P: PluginDescription>(parameter: u32, info: *mut AuParameterInfo) -> i32 {
+    let Some(spec) = P::SCHEMA.parameter(parameter) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if info.is_null() {
@@ -582,13 +616,19 @@ unsafe extern "C" fn parameter_info(parameter: u32, info: *mut AuParameterInfo) 
 }
 
 /// Reads one parameter in plain units.
-unsafe extern "C" fn get_parameter(instance: *const AuInstance, parameter: u32, value: *mut f64) -> i32 {
+unsafe extern "C" fn get_parameter<P: PluginDescription>(
+    instance: *const AuHandle,
+    parameter: u32,
+    value: *mut f64,
+) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
-    let (Some(spec), Some(normalized)) = (parameter_spec(parameter), instance.instance.parameters.get(parameter))
-    else {
+    let (Some(spec), Some(normalized)) = (
+        P::SCHEMA.parameter(parameter),
+        instance.instance.parameters.get(parameter),
+    ) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if value.is_null() {
@@ -600,9 +640,9 @@ unsafe extern "C" fn get_parameter(instance: *const AuInstance, parameter: u32, 
 }
 
 /// Writes one finite plain-unit parameter value.
-unsafe extern "C" fn set_parameter(instance: *const AuInstance, parameter: u32, value: f64) -> i32 {
+unsafe extern "C" fn set_parameter<P: PluginDescription>(instance: *const AuHandle, parameter: u32, value: f64) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if apply_plain(&instance.instance, parameter, value) {
@@ -613,17 +653,16 @@ unsafe extern "C" fn set_parameter(instance: *const AuInstance, parameter: u32, 
 }
 
 /// Serializes the versioned state into Rust-owned bytes.
-unsafe extern "C" fn save_state(instance: *const AuInstance, bytes: *mut AuBytes) -> i32 {
+unsafe extern "C" fn save_state<P: PluginDescription>(instance: *const AuHandle, bytes: *mut AuBytes) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if bytes.is_null() {
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
-        let core = &instance.instance;
-        let Ok(saved) = state::save_bytes(&core.parameters, &core.shared, &core.geometry) else {
+        let Ok(saved) = P::save_state(&instance.instance) else {
             return STATUS_INVALID_STATE;
         };
         let saved = Box::into_raw(saved.into_boxed_slice());
@@ -648,9 +687,13 @@ unsafe extern "C" fn free_bytes(bytes: AuBytes) {
 }
 
 /// Restores the versioned state transactionally. A rejected state leaves the instance unchanged.
-unsafe extern "C" fn restore_state(instance: *const AuInstance, data: *const u8, length: usize) -> i32 {
+unsafe extern "C" fn restore_state<P: PluginDescription>(
+    instance: *const AuHandle,
+    data: *const u8,
+    length: usize,
+) -> i32 {
     // SAFETY: the component passes a live handle or null.
-    let Some(instance) = (unsafe { borrow(instance) }) else {
+    let Some(instance) = (unsafe { borrow::<P>(instance) }) else {
         return STATUS_INVALID_ARGUMENT;
     };
     if data.is_null() {
@@ -659,8 +702,7 @@ unsafe extern "C" fn restore_state(instance: *const AuInstance, data: *const u8,
     contain_panic(STATUS_PANICKED, || {
         // SAFETY: the component passes `length` readable bytes that stay alive for this call.
         let bytes = unsafe { std::slice::from_raw_parts(data, length) };
-        let core = &instance.instance;
-        if state::restore_bytes(bytes, &core.parameters, &core.shared, &core.geometry).is_ok() {
+        if P::restore_state(&instance.instance, bytes).is_ok() {
             STATUS_OK
         } else {
             STATUS_INVALID_STATE
@@ -669,12 +711,12 @@ unsafe extern "C" fn restore_state(instance: *const AuInstance, data: *const u8,
 }
 
 /// Reads the last accepted logical editor size of a live instance.
-unsafe extern "C" fn editor_size(token: u64, width: *mut u32, height: *mut u32) -> i32 {
+unsafe extern "C" fn editor_size<P: PluginDescription>(token: u64, width: *mut u32, height: *mut u32) -> i32 {
     if width.is_null() || height.is_null() {
         return STATUS_INVALID_ARGUMENT;
     }
     contain_panic(STATUS_PANICKED, || {
-        let Some(instance) = lookup(token) else {
+        let Some(instance) = lookup::<P>(token) else {
             return STATUS_INVALID_STATE;
         };
         let size = instance.instance.geometry.snapshot();
@@ -688,7 +730,13 @@ unsafe extern "C" fn editor_size(token: u64, width: *mut u32, height: *mut u32) 
 }
 
 /// Attaches the editor to the component's container view.
-unsafe extern "C" fn editor_open(token: u64, parent: *mut c_void, width: u32, height: u32, host: *const AuHost) -> i32 {
+unsafe extern "C" fn editor_open<P: PluginDescription>(
+    token: u64,
+    parent: *mut c_void,
+    width: u32,
+    height: u32,
+    host: *const AuHost,
+) -> i32 {
     // SAFETY: the component passes a live host callback table or null.
     let Some(host) = (unsafe { host.as_ref() }).copied() else {
         return STATUS_INVALID_ARGUMENT;
@@ -699,7 +747,7 @@ unsafe extern "C" fn editor_open(token: u64, parent: *mut c_void, width: u32, he
     contain_panic(STATUS_PANICKED, || {
         #[cfg(feature = "editor")]
         {
-            let Some(instance) = lookup(token) else {
+            let Some(instance) = lookup::<P>(token) else {
                 return STATUS_INVALID_STATE;
             };
             // SAFETY: the component passes a live NSView that outlives `editor_close` for this token.

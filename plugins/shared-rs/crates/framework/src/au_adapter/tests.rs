@@ -1,12 +1,19 @@
 //! Contracts of the AU callback table, exercised through its function pointers as the component calls them.
 
 use std::mem::{offset_of, size_of};
-use std::sync::atomic::Ordering;
 
 use super::*;
+use crate::test_plugin::TestPlugin;
+use crate::test_schema::{BYPASS, SCHEMA};
+
+/// Table of the test plugin.
+static TABLE: AuTable = super::table::<TestPlugin>();
+
+/// Number of parameters of the test plugin.
+const PARAMETER_COUNT: u32 = SCHEMA.parameters.len() as u32;
 
 /// Owns one table instance for a test and destroys it on drop.
-struct TestInstance(*const AuInstance);
+struct TestInstance(*const AuHandle);
 
 impl TestInstance {
     /// Creates one instance through the table and requires a live handle.
@@ -76,9 +83,9 @@ impl TestInstance {
     }
 
     /// Borrows the live instance behind the handle for direct state checks.
-    fn instance(&self) -> &AuInstance {
+    fn instance(&self) -> &AuInstance<TestPlugin> {
         // SAFETY: the handle stays live until drop.
-        unsafe { &*self.0 }
+        unsafe { &*self.0.cast() }
     }
 }
 
@@ -89,20 +96,19 @@ impl Drop for TestInstance {
     }
 }
 
-/// Calls the exported table, as the component does after loading the bundle.
+/// Returns the table as the component reaches it after loading the bundle.
 fn table() -> &'static AuTable {
-    // SAFETY: the export returns a pointer to a static table.
-    unsafe { &*image_control_au_table() }
+    &TABLE
 }
 
-/// The component checks these exact sizes and offsets with `static_assert` in `ImageControlAUTable.h`.
+/// The component checks these exact sizes and offsets with `static_assert` in its table header.
 #[test]
 fn abi_layout_matches_the_c_header() {
     let table = table();
-    assert_eq!(table.magic, TABLE_MAGIC);
+    assert_eq!(table.magic, TestPlugin::IDENTITY.audio_unit_table_magic);
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
-    assert_eq!(table.parameter_count, 34);
+    assert_eq!(table.parameter_count, PARAMETER_COUNT);
     assert_eq!(size_of::<AuTable>(), 160);
     assert_eq!(offset_of!(AuTable, create), 16);
     assert_eq!(offset_of!(AuTable, render), 72);
@@ -128,10 +134,10 @@ fn parameter_metadata_uses_plain_units() {
         step: 0.0,
         kind: u32::MAX,
     };
-    for parameter in 0..34 {
+    for parameter in 0..PARAMETER_COUNT {
         // SAFETY: the output is writable.
         assert_eq!(unsafe { (table().parameter_info)(parameter, &raw mut info) }, STATUS_OK);
-        let spec = parameter_spec(parameter).expect("stable id");
+        let spec = SCHEMA.parameter(parameter).expect("stable id");
         // SAFETY: `parameter_info` writes a zero-terminated name.
         let name = unsafe { std::ffi::CStr::from_ptr(info.name.as_ptr()) };
         assert_eq!(name.to_str(), Ok(spec.title));
@@ -143,10 +149,10 @@ fn parameter_metadata_uses_plain_units() {
     assert_eq!((info.minimum, info.maximum, info.default_value), (-24.0, 12.0, 0.0));
     assert_eq!(info.kind, PARAMETER_KIND_DECIBELS);
     // SAFETY: the output is writable.
-    assert_eq!(unsafe { (table().parameter_info)(1, &raw mut info) }, STATUS_OK);
-    assert_eq!(info.kind, PARAMETER_KIND_HERTZ);
+    assert_eq!(unsafe { (table().parameter_info)(BYPASS, &raw mut info) }, STATUS_OK);
+    assert_eq!(info.kind, PARAMETER_KIND_SWITCH);
     // SAFETY: an unknown id is rejected before the output is written.
-    let status = unsafe { (table().parameter_info)(34, &raw mut info) };
+    let status = unsafe { (table().parameter_info)(PARAMETER_COUNT, &raw mut info) };
     assert_eq!(status, STATUS_INVALID_ARGUMENT);
 }
 
@@ -161,7 +167,10 @@ fn plain_parameters_round_trip_and_reject_invalid_values() {
             (table().set_parameter)(instance.0, 0, f64::NAN),
             STATUS_INVALID_ARGUMENT
         );
-        assert_eq!((table().set_parameter)(instance.0, 34, 0.0), STATUS_INVALID_ARGUMENT);
+        assert_eq!(
+            (table().set_parameter)(instance.0, PARAMETER_COUNT, 0.0),
+            STATUS_INVALID_ARGUMENT
+        );
     }
     assert!((instance.get(0) + 6.0).abs() < 1.0e-9);
 }
@@ -196,7 +205,6 @@ fn unprepared_renders_output_silence() {
 
 /// A slice longer than the prepared maximum outputs silence without allocating.
 #[test]
-#[cfg_attr(miri, ignore = "full FIR preparation is verified natively")]
 fn oversized_renders_output_silence() {
     let instance = TestInstance::new();
     instance.prepare(1, 4);
@@ -211,47 +219,45 @@ fn oversized_renders_output_silence() {
 
 /// Prepared neutral stereo is the input delayed by the reported latency, bit for bit, in place.
 #[test]
-#[cfg_attr(miri, ignore = "full FIR preparation is verified natively")]
 fn prepared_neutral_render_is_bit_exact_in_place() {
     let instance = TestInstance::new();
     // SAFETY: the handle is live, and the offline selection precedes preparation.
     assert_eq!(unsafe { (table().set_offline)(instance.0, true) }, STATUS_OK);
-    let prepared = instance.prepare(2, 4608);
+    let prepared = instance.prepare(2, 1000);
     assert_eq!(
         prepared,
         AuPrepared {
-            latency_samples: 4352,
-            tail_samples: 4096,
+            latency_samples: 480,
+            tail_samples: 960,
         }
     );
-    let source_left: Vec<f32> = (0..4608).map(|index| ((index as f32) * 0.013).sin() * 0.25).collect();
+    let source_left: Vec<f32> = (0..1000).map(|index| ((index as f32) * 0.013).sin() * 0.25).collect();
     let source_right: Vec<f32> = source_left.iter().map(|sample| -sample * 0.5).collect();
     let mut left = source_left.clone();
     let mut right = source_right.clone();
     let input_pointers = [left.as_ptr(), right.as_ptr()];
     let output_pointers = [left.as_mut_ptr(), right.as_mut_ptr()];
-    // SAFETY: both aliased channels cover 4608 samples, as legal in-place AU buffers do.
+    // SAFETY: both aliased channels cover 1000 samples, as legal in-place AU buffers do.
     let status = unsafe {
         (table().render)(
             instance.0,
             input_pointers.as_ptr(),
             output_pointers.as_ptr(),
             2,
-            4608,
+            1000,
             std::ptr::null(),
             0,
         )
     };
     assert_eq!(status, STATUS_OK);
-    for index in 4352..4608 {
-        assert_eq!(left[index].to_bits(), source_left[index - 4352].to_bits());
-        assert_eq!(right[index].to_bits(), source_right[index - 4352].to_bits());
+    for index in 480..1000 {
+        assert_eq!(left[index].to_bits(), source_left[index - 480].to_bits());
+        assert_eq!(right[index].to_bits(), source_right[index - 480].to_bits());
     }
 }
 
 /// Render reads the stored values. An event never overrides a value stored after it, such as a state restore.
 #[test]
-#[cfg_attr(miri, ignore = "full FIR preparation is verified natively")]
 fn render_keeps_stored_values_over_stale_events() {
     let instance = TestInstance::new();
     instance.prepare(1, 64);
@@ -270,7 +276,6 @@ fn render_keeps_stored_values_over_stale_events() {
 
 /// A render that overlaps a lifecycle call outputs silence and reports contention without waiting.
 #[test]
-#[cfg_attr(miri, ignore = "full FIR preparation is verified natively")]
 fn contended_render_outputs_silence_without_waiting() {
     let instance = TestInstance::new();
     instance.prepare(1, 8);
@@ -301,15 +306,10 @@ fn contended_render_outputs_silence_without_waiting() {
 
 /// A panic inside processing outputs silence through the table instead of unwinding into the component.
 #[test]
-#[cfg_attr(miri, ignore = "full FIR preparation is verified natively")]
 fn panicking_render_outputs_silence() {
     let instance = TestInstance::new();
     instance.prepare(1, 8);
-    instance
-        .instance()
-        .instance
-        .inject_block_panic
-        .store(true, Ordering::Relaxed);
+    instance.instance().instance.shared.request_panic();
     let input = [0.5_f32; 8];
     let mut output = [1.0_f32; 8];
     assert_eq!(instance.render(&[&input], &mut [&mut output], &[]), STATUS_BUSY);

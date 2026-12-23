@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 
-use image_control_dsp::SharedState;
 use vst3::Steinberg::Vst::{
     IComponentHandler, IComponentHandler2, IComponentHandler2Trait as _, IComponentHandlerTrait as _,
 };
@@ -24,9 +23,11 @@ use vst3::Steinberg::{
 };
 use vst3::{Class, ComPtr, ComRef, ComWrapper};
 
-use crate::editor_geometry::{EditorGeometry, LogicalSize, MAX_EDITOR_SIZE, MIN_EDITOR_SIZE};
-use crate::iced_bridge::Editor;
-use crate::params::{EditorBinding, Parameters, parameter_spec};
+#[cfg(any(test, feature = "test-support"))]
+use super::component::Component;
+use crate::binding::EditorBinding;
+use crate::description::{EditorAttachment, InitialSize, NativeDimensions, NativeEditor, PluginDescription};
+use crate::geometry::{EditorGeometry, EditorSizes, LogicalSize};
 
 #[path = "view_deferred.rs"]
 mod deferred;
@@ -34,12 +35,12 @@ use deferred::ViewUpdates;
 
 #[cfg(test)]
 #[path = "view_tests.rs"]
-mod host_tests;
+mod view_tests;
 
 /// COM view whose native resources belong to the constructing UI thread.
-pub(super) struct PlugView {
+pub struct PlugView<P: PluginDescription> {
     /// Editor destruction is restricted to the creating UI thread.
-    updates: UiOwner<Rc<ViewUpdates>>,
+    updates: UiOwner<Rc<ViewUpdates<P>>>,
     /// Host frame lifetime is retained until replacement or view teardown.
     frame: UiOwner<FrameSlot>,
     /// Borrowed self interface, valid while the view exists. Rc destruction stays on the UI owner.
@@ -57,12 +58,24 @@ pub(super) struct PlugView {
     /// Explicit host geometry takes precedence over deriving native dimensions from remembered logical size.
     host_sized: Cell<bool>,
     /// Authoritative parameters, shared with the same controller and processor.
-    parameters: Arc<Parameters>,
+    parameters: Arc<P::Parameters>,
     /// Audio analysis transport, independent of mutable DSP history.
-    shared: Arc<SharedState>,
+    shared: Arc<P::Shared>,
     /// UI-only host callback ownership.
-    handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
+    handler: HandlerSlot,
 }
+
+/// The host binding of a view without its native window, for tests that drive a plugin's editor through a real handler.
+#[cfg(feature = "test-support")]
+pub struct DetachedBinding<P: PluginDescription> {
+    /// Routes edits to the component's current handler.
+    pub binding: Rc<dyn EditorBinding>,
+    /// Keeps the binding open.
+    _updates: Rc<ViewUpdates<P>>,
+}
+
+/// Host handler shared with the controller, whose lock never spans a host call.
+type HandlerSlot = Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>;
 
 /// UI-thread frame slot shares its retained COM owner without invoking host reference-count code while borrowed.
 type FrameSlot = Rc<RefCell<Option<Rc<ComPtr<IPlugFrame>>>>>;
@@ -72,27 +85,27 @@ type FrameSlot = Rc<RefCell<Option<Rc<ComPtr<IPlugFrame>>>>>;
 struct UiOwner<T>(Option<T>);
 
 /// UI gesture routing without retaining the editor or holding locks across host calls.
-struct Binding {
+struct Binding<P: PluginDescription> {
     /// Parameters are read by the editor directly from this same authoritative allocation.
-    parameters: Arc<Parameters>,
+    parameters: Arc<P::Parameters>,
     /// Shared COM owner. Cloning the Arc under lock never executes host `AddRef` or Release.
-    handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
+    handler: HandlerSlot,
     /// Host frame shared only on the UI thread and cloned before any callback.
     frame: FrameSlot,
     /// Borrowed live view interface for resizeView, without a self-reference cycle.
     interface: Rc<Cell<*mut IPlugView>>,
     /// Weak owner prevents a program/window cycle while tracking host callback depth.
-    updates: std::rc::Weak<ViewUpdates>,
-    /// Fixed parameter set bounds close-time gesture balancing without borrowing Iced state.
+    updates: std::rc::Weak<ViewUpdates<P>>,
+    /// Fixed parameter set bounds close-time gesture balancing without borrowing editor state.
     gestures: Cell<u64>,
 }
 
-impl PlugView {
+impl<P: PluginDescription> PlugView<P> {
     /// Creates an owned COM view and records a non-owning self pointer for host resize requests.
     pub(super) fn create(
-        parameters: Arc<Parameters>,
-        shared: Arc<SharedState>,
-        handler: Arc<Mutex<Option<Arc<ComPtr<IComponentHandler>>>>>,
+        parameters: Arc<P::Parameters>,
+        shared: Arc<P::Shared>,
+        handler: HandlerSlot,
         geometry: Arc<EditorGeometry>,
     ) -> *mut IPlugView {
         let logical = geometry.snapshot();
@@ -140,11 +153,11 @@ impl PlugView {
     }
 }
 
-impl Class for PlugView {
+impl<P: PluginDescription> Class for PlugView<P> {
     type Interfaces = (IPlugView, IPlugViewContentScaleSupport);
 }
 
-impl Drop for PlugView {
+impl<P: PluginDescription> Drop for PlugView<P> {
     /// Removes the native child before automatic field destruction, leaking UI ownership after invalid host teardown.
     fn drop(&mut self) {
         if self.is_owner() {
@@ -162,7 +175,7 @@ impl Drop for PlugView {
     }
 }
 
-impl IPlugViewContentScaleSupportTrait for PlugView {
+impl<P: PluginDescription> IPlugViewContentScaleSupportTrait for PlugView<P> {
     unsafe fn setContentScaleFactor(&self, factor: f32) -> tresult {
         if !self.is_owner() || !factor.is_finite() || !(0.5..=8.0).contains(&factor) {
             return kInvalidArgument;
@@ -178,7 +191,7 @@ impl IPlugViewContentScaleSupportTrait for PlugView {
     }
 }
 
-impl IPlugViewTrait for PlugView {
+impl<P: PluginDescription> IPlugViewTrait for PlugView<P> {
     unsafe fn isPlatformTypeSupported(&self, platform: FIDString) -> tresult {
         if platform.is_null() {
             return kInvalidArgument;
@@ -207,7 +220,7 @@ impl IPlugViewTrait for PlugView {
             return kResultFalse;
         }
         let (width, height) = self.dimensions.get();
-        let binding: Rc<dyn EditorBinding> = Rc::new(Binding {
+        let binding: Rc<dyn EditorBinding> = Rc::new(Binding::<P> {
             parameters: Arc::clone(&self.parameters),
             handler: Arc::clone(&self.handler),
             frame: Rc::clone(&self.frame),
@@ -216,23 +229,24 @@ impl IPlugViewTrait for PlugView {
             gestures: Cell::new(0),
         });
         let size = if self.host_sized.get() {
-            baseview::dpi::NativeSize::new(width as u32, height as u32).into()
+            InitialSize::Native(NativeDimensions {
+                width: width as u32,
+                height: height as u32,
+            })
         } else {
             // Remembered logical geometry remains DPI-independent when no explicit host size was supplied.
-            let logical = self.logical.get();
-            baseview::dpi::LogicalSize::new(logical.width, logical.height).into()
+            InitialSize::Logical(self.logical.get())
+        };
+        let attachment = EditorAttachment {
+            parent,
+            size,
+            fallback_scale: self.scale.get(),
+            parameters: Arc::clone(&self.parameters),
+            shared: Arc::clone(&self.shared),
+            binding,
         };
         // SAFETY: VST3 guarantees a live parent until removed, and this editor's methods and drop stay on its UI owner.
-        let Ok(editor) = (unsafe {
-            Editor::attach(
-                parent,
-                size,
-                self.scale.get(),
-                Arc::clone(&self.parameters),
-                Arc::clone(&self.shared),
-                binding,
-            )
-        }) else {
+        let Ok(editor) = (unsafe { P::Editor::attach(attachment) }) else {
             return kResultFalse;
         };
         if editor.set_scale_factor(self.scale.get()).is_err() {
@@ -299,13 +313,23 @@ impl IPlugViewTrait for PlugView {
             return kInvalidArgument;
         };
         let native_scale = self.updates.native_scale(self.scale.get());
-        if !valid_dimensions(width, height, native_scale) {
+        if !valid_dimensions(P::EDITOR_SIZES, width, height, native_scale) {
             return kResultFalse;
         }
-        if self.updates.resize(width as u32, height as u32).is_err() {
+        if self
+            .updates
+            .resize(NativeDimensions {
+                width: width as u32,
+                height: height as u32,
+            })
+            .is_err()
+        {
             return kResultFalse;
         }
-        let logical = self.logical.get().acknowledged(width, height, native_scale);
+        let logical = self
+            .logical
+            .get()
+            .acknowledged(width, height, native_scale, P::EDITOR_SIZES);
         self.dimensions.set((width, height));
         self.logical.set(logical);
         let changed = self.geometry.snapshot() != logical;
@@ -354,7 +378,7 @@ impl IPlugViewTrait for PlugView {
         }
         // SAFETY: the host provides one writable ViewRect.
         let rect = unsafe { &mut *rect };
-        let (minimum, maximum) = native_bounds(self.updates.native_scale(self.scale.get()));
+        let (minimum, maximum) = native_bounds(P::EDITOR_SIZES, self.updates.native_scale(self.scale.get()));
         let width = rect.right.saturating_sub(rect.left).clamp(minimum.0, maximum.0);
         let height = rect.bottom.saturating_sub(rect.top).clamp(minimum.1, maximum.1);
         let (Some(right), Some(bottom)) = (rect.left.checked_add(width), rect.top.checked_add(height)) else {
@@ -363,6 +387,27 @@ impl IPlugViewTrait for PlugView {
         rect.right = right;
         rect.bottom = bottom;
         kResultOk
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl<P: PluginDescription> DetachedBinding<P> {
+    /// Binds a component as an attached view would, without a host frame.
+    #[must_use]
+    pub fn new(component: &Component<P>) -> Self {
+        let updates = ViewUpdates::<P>::new();
+        updates.active.set(true);
+        Self {
+            binding: Rc::new(Binding::<P> {
+                parameters: Arc::clone(&component.parameters),
+                handler: Arc::clone(&component.handler),
+                frame: Rc::new(RefCell::new(None)),
+                interface: Rc::new(Cell::new(std::ptr::null_mut())),
+                updates: Rc::downgrade(&updates),
+                gestures: Cell::new(0),
+            }),
+            _updates: updates,
+        }
     }
 }
 
@@ -391,7 +436,7 @@ impl<T> Deref for UiOwner<T> {
     }
 }
 
-impl Binding {
+impl<P: PluginDescription> Binding<P> {
     /// Shares an existing COM owner without calling host `AddRef` while the handler mutex is locked.
     /// The final UI callback releases its temporary owner after all plugin locks and borrows have ended.
     fn handler(&self) -> Option<Arc<ComPtr<IComponentHandler>>> {
@@ -402,7 +447,7 @@ impl Binding {
     }
 }
 
-impl EditorBinding for Binding {
+impl<P: PluginDescription> EditorBinding for Binding<P> {
     fn is_open(&self) -> bool {
         self.updates.upgrade().is_some_and(|updates| updates.active.get())
     }
@@ -412,7 +457,7 @@ impl EditorBinding for Binding {
             return;
         };
         let _host_call = updates.host_call();
-        if parameter_spec(id).is_some()
+        if P::SCHEMA.parameter(id).is_some()
             && let Some(handler) = self.handler()
         {
             let bit = 1_u64 << id;
@@ -444,7 +489,7 @@ impl EditorBinding for Binding {
             return;
         };
         let _host_call = updates.host_call();
-        if parameter_spec(id).is_some()
+        if P::SCHEMA.parameter(id).is_some()
             && let Some(handler) = self.handler()
         {
             let bit = 1_u64 << id;
@@ -471,7 +516,7 @@ impl EditorBinding for Binding {
         // Clear ownership before arbitrary endEdit reentry, including recursive removed calls.
         let gestures = self.gestures.replace(0);
         if let Some(handler) = self.handler() {
-            for id in 0..crate::PARAMETER_COUNT as u32 {
+            for id in 0..P::SCHEMA.parameters.len() as u32 {
                 if gestures & (1_u64 << id) != 0 {
                     // SAFETY: this is the UI owner's retained handler and each bit owns exactly one open gesture.
                     unsafe { handler.endEdit(id) };
@@ -488,7 +533,7 @@ impl EditorBinding for Binding {
         let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
             return false;
         };
-        if !valid_dimensions(width, height, updates.native_scale(1.0)) {
+        if !valid_dimensions(P::EDITOR_SIZES, width, height, updates.native_scale(1.0)) {
             return false;
         }
         let frame = self.frame.borrow().clone();
@@ -514,17 +559,17 @@ impl EditorBinding for Binding {
 
 /// Native VST3 rectangles are macOS points or Windows physical pixels, not renderer backing pixels.
 /// Round both bounds identically to the editor's logical-to-native resize requests.
-fn native_bounds(scale: f64) -> ((i32, i32), (i32, i32)) {
+fn native_bounds(sizes: &EditorSizes, scale: f64) -> ((i32, i32), (i32, i32)) {
     let dimension = |value: u32| (f64::from(value) * scale).round() as i32;
     (
-        (dimension(MIN_EDITOR_SIZE.0), dimension(MIN_EDITOR_SIZE.1)),
-        (dimension(MAX_EDITOR_SIZE.0), dimension(MAX_EDITOR_SIZE.1)),
+        (dimension(sizes.minimum.width), dimension(sizes.minimum.height)),
+        (dimension(sizes.maximum.width), dimension(sizes.maximum.height)),
     )
 }
 
 /// Validates sizes from hosts and native child requests with the same current-DPI contract.
-fn valid_dimensions(width: i32, height: i32, scale: f64) -> bool {
-    let (minimum, maximum) = native_bounds(scale);
+fn valid_dimensions(sizes: &EditorSizes, width: i32, height: i32, scale: f64) -> bool {
+    let (minimum, maximum) = native_bounds(sizes, scale);
     (minimum.0..=maximum.0).contains(&width) && (minimum.1..=maximum.1).contains(&height)
 }
 
@@ -542,24 +587,26 @@ mod tests {
     use vst3::Steinberg::Vst::{IComponentTrait, IEditControllerTrait as _};
 
     use super::*;
+    use crate::runtime::Instance;
+    use crate::test_plugin::{EDITOR_SIZES, TestPlugin};
 
     const EDITOR_SIZE: (i32, i32) = (1000, 764);
 
     /// Builds a real COM view without attaching a native child or requiring an application event loop.
     fn view() -> ComPtr<IPlugView> {
-        let imager = image_control_dsp::Imager::new();
-        let pointer = PlugView::create(
-            Arc::new(Parameters::new()),
-            imager.shared(),
+        let instance = Instance::<TestPlugin>::new();
+        let pointer = PlugView::<TestPlugin>::create(
+            instance.parameters,
+            instance.shared,
             Arc::new(Mutex::new(None)),
-            Arc::new(EditorGeometry::default()),
+            instance.geometry,
         );
         // SAFETY: create transfers one owning reference for its declared IPlugView interface.
         unsafe { ComPtr::from_raw(pointer) }.expect("view interface")
     }
 
     /// Creates a view through the actual same-object controller, preserving component geometry across COM lifetimes.
-    fn component_view(component: &super::super::component::Component) -> ComPtr<IPlugView> {
+    fn component_view(component: &Component<TestPlugin>) -> ComPtr<IPlugView> {
         // SAFETY: the terminated view name is valid and creation transfers one owned UI-thread view reference.
         unsafe { ComPtr::from_raw(component.createView(c"editor".as_ptr())) }.expect("component view")
     }
@@ -579,7 +626,7 @@ mod tests {
 
     #[test]
     fn component_geometry_survives_view_recreation_without_leaking_to_other_instances() {
-        let component = super::super::component::Component::new();
+        let component = Component::<TestPlugin>::new();
         let view = component_view(&component);
         assert_eq!(dimensions(&view), EDITOR_SIZE);
         let mut accepted = ViewRect {
@@ -612,7 +659,7 @@ mod tests {
             assert_eq!(scale.setContentScaleFactor(1.5), kResultOk);
             assert_eq!(dimensions(&reopened), expected);
         }
-        let independent = super::super::component::Component::new();
+        let independent = Component::<TestPlugin>::new();
         assert_eq!(dimensions(&component_view(&independent)), EDITOR_SIZE);
         let mut invalid = ViewRect {
             left: 0,
@@ -633,7 +680,7 @@ mod tests {
 
     #[test]
     fn detached_restore_updates_next_view_without_changing_a_live_views_accepted_size() {
-        let component = super::super::component::Component::new();
+        let component = Component::<TestPlugin>::new();
         let existing = component_view(&component);
         let restored = LogicalSize {
             width: 1280.0,
@@ -662,7 +709,7 @@ mod tests {
             right: 16,
             bottom: 28,
         };
-        let (minimum, maximum) = native_bounds(1.0);
+        let (minimum, maximum) = native_bounds(&EDITOR_SIZES, 1.0);
         // SAFETY: Every COM call uses a live owned view and one writable rectangle on its creator thread.
         unsafe {
             assert_eq!(view.canResize(), kResultTrue);
@@ -725,13 +772,16 @@ mod tests {
     #[test]
     fn logical_constraints_scale_for_native_windows_pixels_without_changing_point_contract() {
         for scale in [1.0, 1.25, 1.5, 2.0, 8.0] {
-            let (minimum, maximum) = native_bounds(scale);
-            assert_eq!(minimum.0, (f64::from(MIN_EDITOR_SIZE.0) * scale).round() as i32);
+            let (minimum, maximum) = native_bounds(&EDITOR_SIZES, scale);
+            assert_eq!(
+                minimum.0,
+                (f64::from(EDITOR_SIZES.minimum.width) * scale).round() as i32
+            );
             assert_eq!(maximum.0, (4096.0 * scale).round() as i32);
             assert_eq!(maximum.1, (4096.0 * scale).round() as i32);
-            assert!(valid_dimensions(minimum.0, minimum.1, scale));
-            assert!(!valid_dimensions(minimum.0 - 1, minimum.1, scale));
-            assert!(!valid_dimensions(maximum.0 + 1, maximum.1, scale));
+            assert!(valid_dimensions(&EDITOR_SIZES, minimum.0, minimum.1, scale));
+            assert!(!valid_dimensions(&EDITOR_SIZES, minimum.0 - 1, minimum.1, scale));
+            assert!(!valid_dimensions(&EDITOR_SIZES, maximum.0 + 1, maximum.1, scale));
         }
     }
 
@@ -762,12 +812,12 @@ mod tests {
 
     #[test]
     fn host_rejection_and_missing_frame_never_queue_optimistic_native_geometry() {
-        let component = super::super::component::Component::new();
+        let component = Component::<TestPlugin>::new();
         let view = component_view(&component);
         let updates = ViewUpdates::new();
         updates.active.set(true);
-        let binding = Binding {
-            parameters: Arc::new(Parameters::new()),
+        let binding = Binding::<TestPlugin> {
+            parameters: Instance::<TestPlugin>::new().parameters,
             handler: Arc::new(Mutex::new(None)),
             frame: Rc::new(RefCell::new(None)),
             interface: Rc::new(Cell::new(view.as_ptr())),
@@ -781,7 +831,7 @@ mod tests {
         assert!(!binding.request_resize(1200, 900));
         scripted.1.set(kResultOk);
         assert!(binding.request_resize(1200, 900));
-        assert_eq!(component.geometry.snapshot(), LogicalSize::default());
+        assert_eq!(component.geometry.snapshot(), EDITOR_SIZES.default.into());
         assert!(!binding.request_resize(u32::MAX, 900));
         updates.active.set(false);
         assert!(!binding.request_resize(1200, 900));
@@ -794,7 +844,7 @@ mod tests {
         // SAFETY: This unattached owner-thread view and writable rectangle remain owned through the query.
         assert_eq!(unsafe { view.getSize(&raw mut size) }, kResultOk);
         assert_eq!((size.right, size.bottom), EDITOR_SIZE);
-        assert_eq!(component.geometry.snapshot(), LogicalSize::default());
+        assert_eq!(component.geometry.snapshot(), EDITOR_SIZES.default.into());
         drop(view);
         assert_eq!(dimensions(&component_view(&component)), EDITOR_SIZE);
     }

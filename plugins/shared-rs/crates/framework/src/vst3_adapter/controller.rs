@@ -19,15 +19,16 @@ use vst3::Steinberg::{IBStream, IPlugView, kInternalError, kInvalidArgument, kRe
 
 use super::component::Component;
 use super::state;
-use crate::params::{BYPASS_PARAMETER, PARAMETER_COUNT, ParameterKind, parameter_spec};
+use super::text::write_utf16;
+use crate::description::PluginDescription;
+use crate::parameter::ParameterKind;
 use crate::runtime::contain_panic;
-use crate::strings_utf16;
 
-impl IEditControllerTrait for Component {
+impl<P: PluginDescription> IEditControllerTrait for Component<P> {
     unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
         contain_panic(kInternalError, || {
             // SAFETY: the host supplies a stream live throughout this non-audio callback, or null.
-            if unsafe { state::restore(stream, &self.parameters, &self.shared, &self.geometry) }.is_ok() {
+            if unsafe { state::restore(stream, self) }.is_ok() {
                 kResultOk
             } else {
                 kResultFalse
@@ -45,11 +46,11 @@ impl IEditControllerTrait for Component {
     }
 
     unsafe fn getParameterCount(&self) -> i32 {
-        i32::try_from(PARAMETER_COUNT).unwrap_or_default()
+        i32::try_from(P::SCHEMA.parameters.len()).unwrap_or_default()
     }
 
     unsafe fn getParameterInfo(&self, index: i32, info: *mut ParameterInfo) -> tresult {
-        let Some(spec) = u32::try_from(index).ok().and_then(parameter_spec) else {
+        let Some(spec) = u32::try_from(index).ok().and_then(|id| P::SCHEMA.parameter(id)) else {
             return kInvalidArgument;
         };
         if info.is_null() {
@@ -58,14 +59,14 @@ impl IEditControllerTrait for Component {
         // SAFETY: the host provides a writable ParameterInfo.
         let info = unsafe { &mut *info };
         info.id = spec.id;
-        strings_utf16(spec.title, &mut info.title);
-        strings_utf16(spec.title, &mut info.shortTitle);
-        strings_utf16(spec.units, &mut info.units);
+        write_utf16(spec.title, &mut info.title);
+        write_utf16(spec.title, &mut info.shortTitle);
+        write_utf16(spec.units, &mut info.units);
         info.stepCount = i32::from(spec.kind == ParameterKind::Switch);
         info.defaultNormalizedValue = spec.default_normalized;
         info.unitId = 0;
         info.flags = ParameterFlags_::kCanAutomate
-            | if spec.id == BYPASS_PARAMETER {
+            | if spec.id == P::BYPASS_PARAMETER {
                 ParameterFlags_::kIsBypass
             } else {
                 0
@@ -74,16 +75,22 @@ impl IEditControllerTrait for Component {
     }
 
     unsafe fn getParamStringByValue(&self, id: ParamID, value: ParamValue, string: *mut String128) -> tresult {
-        let Some(spec) = parameter_spec(id).filter(|_| value.is_finite() && !string.is_null()) else {
+        let Some(spec) = P::SCHEMA
+            .parameter(id)
+            .filter(|_| value.is_finite() && !string.is_null())
+        else {
             return kInvalidArgument;
         };
         // SAFETY: the host provides one writable fixed UTF-16 String128.
-        strings_utf16(&spec.format(value), unsafe { &mut *string });
+        write_utf16(&spec.format(value), unsafe { &mut *string });
         kResultOk
     }
 
     unsafe fn getParamValueByString(&self, id: ParamID, string: *mut TChar, value: *mut ParamValue) -> tresult {
-        let Some(spec) = parameter_spec(id).filter(|_| !string.is_null() && !value.is_null()) else {
+        let Some(spec) = P::SCHEMA
+            .parameter(id)
+            .filter(|_| !string.is_null() && !value.is_null())
+        else {
             return kInvalidArgument;
         };
         let mut units = Vec::new();
@@ -107,13 +114,15 @@ impl IEditControllerTrait for Component {
     }
 
     unsafe fn normalizedParamToPlain(&self, id: ParamID, value: ParamValue) -> ParamValue {
-        parameter_spec(id)
+        P::SCHEMA
+            .parameter(id)
             .filter(|_| value.is_finite())
             .map_or(0.0, |spec| spec.normalized_to_plain(value))
     }
 
     unsafe fn plainParamToNormalized(&self, id: ParamID, value: ParamValue) -> ParamValue {
-        parameter_spec(id)
+        P::SCHEMA
+            .parameter(id)
             .filter(|_| value.is_finite())
             .map_or(0.0, |spec| spec.plain_to_normalized(value))
     }
@@ -150,7 +159,7 @@ impl IEditControllerTrait for Component {
         {
             // SAFETY: a non-null view name is a terminated host string valid throughout this call.
             if !name.is_null() && unsafe { CStr::from_ptr(name) } == c"editor" {
-                return super::view::PlugView::create(
+                return super::view::PlugView::<P>::create(
                     Arc::clone(&self.parameters),
                     Arc::clone(&self.shared),
                     Arc::clone(&self.handler),

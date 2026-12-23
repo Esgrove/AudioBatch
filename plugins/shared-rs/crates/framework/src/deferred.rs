@@ -141,7 +141,7 @@ mod native {
                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
                 .map_err(|_| io::Error::other("deferred UI window class identifiers exhausted"))?;
             let procedure = window_proc as *const ();
-            let name: Vec<u16> = format!("ImageControlDeferred_{procedure:p}_{serial}")
+            let name: Vec<u16> = format!("PluginDeferred_{procedure:p}_{serial}")
                 .encode_utf16()
                 .chain(Some(0))
                 .collect();
@@ -301,6 +301,7 @@ mod native {
 }
 
 /// One reusable UI callback with at most one outstanding native timer.
+///
 /// `Rc` deliberately makes this neither `Send` nor `Sync`, including when its callback captures only thread-safe data.
 /// The callback may reschedule this object, but should capture it weakly to avoid an ownership cycle.
 pub struct Deferred {

@@ -18,19 +18,20 @@ There is one Rust plugin implementation, divided into three packages of its own 
 - [`plugin-shared-framework`](../shared-rs/crates/framework/src/lib.rs) owns parameter conversions and storage,
   saved sounds, A/B and local history, the preset library, and the editor's automation seam.
   It reads the plugin from a static [`SoundSchema`](../shared-rs/crates/framework/src/schema.rs)
-  and depends on no plugin format or GUI framework.
+  and a [`PluginDescription`](../shared-rs/crates/framework/src/description.rs), and depends on no GUI framework.
+  The instance runtime and the VST3, Clack CLAP, and Audio Unit adapters are generic over that description.
 - [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager, its controls and monitoring,
   particle projection, and the analysis worker.
   It depends on neither VST3 nor a graphics or GUI framework.
-- [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the narrow VST3 and Clack CLAP adapters,
-  shared instance ownership, the parameter table with its sound schema, the state document,
+- [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the plugin's [description](crates/plugin/src/plugin.rs),
+  the parameter table with its sound schema, the state document, the exported format symbols,
   native editor attachment, Iced controls, and wgpu passes.
 - [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP and orchestrates the macOS AU CMake build.
   Packaging does not load the plugin or install it.
 - [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
   and the isolated native contract hosts.
   The component statically links the Rust library and reaches it only through the
-  [versioned callback table](crates/plugin/src/au.rs), with no separately installed-plugin dependency.
+  [versioned callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs), with no separately installed-plugin dependency.
 
 The production plugin does not import AudioBatch's application core, playback engine, GUI, or storage.
 The `vst3-host` package is development-only infrastructure for native host tests and examples.
@@ -40,10 +41,10 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 
 ### Host processor and controller
 
-[`runtime.rs`](crates/plugin/src/runtime.rs) owns the shared parameter atomics, stable `SharedState`,
+[`runtime.rs`](../shared-rs/crates/framework/src/runtime.rs) owns the shared parameter atomics, stable `SharedState`,
 logical geometry, and exclusively admitted DSP used by each host adapter.
 Stopped preparation installs saved targets and allocates processing state before callbacks begin.
-[`host/component.rs`](crates/plugin/src/host/component.rs) implements the VST3 interfaces on one COM object.
+[`vst3_adapter/component.rs`](../shared-rs/crates/framework/src/vst3_adapter/component.rs) implements the VST3 interfaces on one COM object.
 The 34 sound-parameter IDs, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
 and the conversions of their kinds in [`parameter.rs`](../shared-rs/crates/framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
@@ -53,7 +54,7 @@ Current-schema recalls preserve accepted off-grid normalized bits until explicit
 Parameter IDs remain stable, but older RS normalized-automation compatibility is not promised.
 Controller callbacks and host restores never borrow mutable DSP history.
 
-[`AudioState`](crates/plugin/src/host/audio.rs) owns `AtomicRefCell<SyncWrapper<Imager>>`.
+[`AudioState`](../shared-rs/crates/framework/src/audio.rs) owns `AtomicRefCell<SyncWrapper<Processor>>`.
 The external crates' safe APIs admit exclusive access through one CAS in `try_borrow_mut`,
 without a custom `UnsafeCell` or `unsafe Sync` implementation.
 An overlapping lifecycle or processing call is rejected rather than waiting.
@@ -100,13 +101,15 @@ with handler locks released before invoking host code, including COM reference-c
 Handler slots retain an `Arc` around the COM reference, so cloning under the lock cannot reenter a host `AddRef`.
 UI-only `IComponentHandler2::setDirty` notifications cover persistent non-sound choices and accepted size changes
 without inventing sound-parameter gestures.
-[`host/notifications.rs`](crates/plugin/src/host/notifications.rs) coalesces VST3 latency changes.
+[`vst3_adapter/notifications.rs`](../shared-rs/crates/framework/src/vst3_adapter/notifications.rs)
+coalesces VST3 latency changes.
 It reports them through `restartComponent(kLatencyChanged)` calls from the SDK-defined UI-thread `setupProcessing`
 and `setComponentHandler` entries.
 Delivery retains pending work without a handler, releases all plugin locks and DSP admission before calling the host,
 and bounds reentrant follow-up delivery. It does not rely on an editor or the component construction thread.
 
-[`host/view_deferred.rs`](crates/plugin/src/host/view_deferred.rs) coalesces host geometry changes.
+[`vst3_adapter/view_deferred.rs`](../shared-rs/crates/framework/src/vst3_adapter/view_deferred.rs)
+coalesces host geometry changes.
 Cancellable native UI work applies them outside active Iced update borrows.
 Native child ownership remains valid through reentrant operations.
 Closing balances host gestures, detaches the child, cancels pending geometry, and joins owned workers.
@@ -369,7 +372,7 @@ The existing surface branches remain unqualified by injected Windows faults.
 ## State and editor preferences
 
 [`state.rs`](crates/plugin/src/state.rs) validates and serializes detached JSON independently of host transport.
-[`host/state.rs`](crates/plugin/src/host/state.rs) provides VST3 stream transport,
+[`vst3_adapter/state.rs`](../shared-rs/crates/framework/src/vst3_adapter/state.rs) provides VST3 stream transport,
 with a four-byte little-endian payload length preceding at most 16 KiB.
 CLAP streams use the same bounded codec.
 The AU stores the same bytes under one key of the SDK's class-info dictionary.

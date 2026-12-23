@@ -2,18 +2,11 @@
 
 use iced_baseview::{Point, Rectangle, Size};
 
-pub const DEFAULT_SIZE: (f32, f32) = (
-    crate::editor_geometry::DEFAULT_EDITOR_SIZE.0 as f32,
-    crate::editor_geometry::DEFAULT_EDITOR_SIZE.1 as f32,
-);
-pub const MIN_SIZE: (f32, f32) = (
-    crate::editor_geometry::MIN_EDITOR_SIZE.0 as f32,
-    crate::editor_geometry::MIN_EDITOR_SIZE.1 as f32,
-);
-pub const MAX_SIZE: (f32, f32) = (
-    crate::editor_geometry::MAX_EDITOR_SIZE.0 as f32,
-    crate::editor_geometry::MAX_EDITOR_SIZE.1 as f32,
-);
+use crate::plugin::EDITOR_SIZES;
+
+pub const DEFAULT_SIZE: (f32, f32) = (EDITOR_SIZES.default.width as f32, EDITOR_SIZES.default.height as f32);
+pub const MIN_SIZE: (f32, f32) = (EDITOR_SIZES.minimum.width as f32, EDITOR_SIZES.minimum.height as f32);
+pub const MAX_SIZE: (f32, f32) = (EDITOR_SIZES.maximum.width as f32, EDITOR_SIZES.maximum.height as f32);
 pub const GAP: f32 = 8.0;
 pub const HEADER_HEIGHT: f32 = 28.0;
 pub const TOOLBAR_HEIGHT: f32 = 32.0;

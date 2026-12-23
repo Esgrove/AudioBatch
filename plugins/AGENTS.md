@@ -41,7 +41,7 @@ It exports VST3 and CLAP on macOS and Windows, plus a native AudioUnitSDK AUv2 o
 `image-control-rs/crates/plugin` the VST3/Clack/Iced/wgpu adapters,
 and `image-control-rs/crates/xtask` the bundler.
 `image-control-rs/au/` owns the native AU build and isolated qualification host.
-The AU component calls Rust through the versioned table in `image-control-rs/crates/plugin/src/au.rs`,
+The AU component calls Rust through the versioned table in `shared-rs/crates/framework/src/au_adapter/mod.rs`,
 with distinct `aufx / Egir / Esgr` identity, never C++ `Egic`.
 Keep that table and `image-control-rs/au/include/ImageControlAUTable.h` in lockstep,
 and bump its version on any layout change.

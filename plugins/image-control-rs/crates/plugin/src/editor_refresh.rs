@@ -33,7 +33,6 @@ struct Observation {
     restore_generation: u64,
     display: image_control_dsp::DisplayPreferences,
     layout: crate::editor_preferences::LayoutPreferences,
-    size: crate::editor_geometry::LogicalSize,
     analysis_status: image_control_dsp::AnalysisStatus,
 }
 
@@ -90,7 +89,6 @@ impl Observation {
             restore_generation: parameters.restore_generation(),
             display: shared.display_preferences(),
             layout: parameters.layout.preferences(),
-            size: parameters.layout.snapshot(),
             analysis_status: shared.analysis_status(),
         }
     }

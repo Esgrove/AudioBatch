@@ -41,7 +41,7 @@ Do not copy its source files, whose license would need its own notices in the bu
 Points worth reading before a Rust AUv3:
 
 - The Rust plugin builds as a universal `.framework` that Swift reaches through a bridging header.
-  It can reuse the versioned AU callback table in [`au.rs`](../crates/plugin/src/au.rs),
+  It can reuse the versioned AU callback table in [`au.rs`](../../shared-rs/crates/framework/src/au_adapter/mod.rs),
   which the AUv2 component already calls.
 - The factory class needs `@objc(AudioUnitFactory)`,
   or optimized Swift builds strip it and the extension fails with XPC error 4097.
