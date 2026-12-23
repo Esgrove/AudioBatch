@@ -18,7 +18,7 @@ default = ["editor", "vst3", "clap", "au"]
 # Exports the native AUv2 component's callback table on macOS.
 au = ["plugin-shared-framework/au"]
 clap = ["plugin-shared-framework/clap"]
-editor = ["plugin-shared-framework/editor", "dep:iced_baseview", "dep:iced_program", "dep:iced_widget", "dep:plugin-shared-ui"]
+editor = ["plugin-shared-framework/editor", "dep:iced_baseview", "dep:iced_program", "dep:iced_widget", "dep:plugin-shared-dsp", "dep:plugin-shared-ui"]
 vst3 = []
 
 [dependencies]
@@ -27,15 +27,20 @@ iced_baseview = { workspace = true, optional = true }
 iced_program = { workspace = true, optional = true }
 iced_widget = { workspace = true, optional = true }
 ms-control-dsp = { path = "../dsp" }
+plugin-shared-dsp = { workspace = true, optional = true }
 plugin-shared-framework.workspace = true
 plugin-shared-ui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 vst3.workspace = true
 
+[build-dependencies]
+build-info.workspace = true
+
 [dev-dependencies]
 clack-extensions = { workspace = true, features = ["clack-host"] }
 clack-host = { workspace = true, features = ["clack-plugin"] }
+image.workspace = true
 plugin-shared-dsp.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

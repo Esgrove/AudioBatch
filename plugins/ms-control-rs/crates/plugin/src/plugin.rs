@@ -58,6 +58,12 @@ impl PluginDescription for MsControl {
     const BUS_LAYOUTS: &'static [BusLayout] = &[BusLayout::MONO, BusLayout::STEREO, BusLayout::MONO_TO_STEREO];
     const EDITOR_SIZES: &'static EditorSizes = &EDITOR_SIZES;
 
+    /// Gives the window the size of the restored layout before a host asks for it.
+    #[cfg(feature = "editor")]
+    fn prepare_editor(parameters: &Parameters, geometry: &plugin_shared_framework::EditorGeometry) {
+        crate::editor::prepare(parameters, geometry);
+    }
+
     fn create() -> PluginParts<Self> {
         let processor = StripProcessor::new();
         PluginParts {

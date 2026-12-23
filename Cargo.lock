@@ -5708,11 +5708,13 @@ name = "ms-control-plugin-rs"
 version = "1.0.0"
 dependencies = [
  "arc-swap",
+ "build-info",
  "clack-extensions",
  "clack-host",
  "iced_baseview",
  "iced_program",
  "iced_widget",
+ "image",
  "ms-control-dsp",
  "plugin-shared-dsp",
  "plugin-shared-framework",

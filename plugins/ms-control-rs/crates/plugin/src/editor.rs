@@ -1,38 +1,123 @@
-//! The Iced program of the editor window, which shows the name of the plugin on the shared theme.
+//! The Iced editor of the window: its state, its messages, and its connection to the host's window.
+//!
+//! The parameters and the saved editor choices stay the only owners of their values.
+//! The editor reads them when it builds its view and keeps only what belongs to an open window.
 
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
 use iced::keyboard::{Key, Modifiers};
-use iced::{Element, Length, Size, Subscription, Task, Theme};
+use iced::{Element, Size, Subscription, Task, Theme};
 use iced_baseview as iced;
-use iced_widget::{container, text};
-use ms_control_dsp::SharedState;
-use plugin_shared_framework::EditorGeometry;
-use plugin_shared_ui::theme::{self, ColorRole};
-use plugin_shared_ui::theme_preference::{THEME_POLL_INTERVAL, ThemePreference};
+use ms_control_dsp::{SharedState, StripParameters};
+use plugin_shared_framework::{EditorBinding, EditorGeometry, EditorScale, MeterRange};
+use plugin_shared_ui::interface::InterfaceChange;
+use plugin_shared_ui::refresh::{self, RefreshSource};
+use plugin_shared_ui::sound_editor::{ControlMessage, EditRules, SoundEditor};
+use plugin_shared_ui::theme;
+use plugin_shared_ui::theme_preference::ThemePreference;
 use plugin_shared_ui::{ProgramContext, ShortcutState};
 
+mod cards;
+mod choices;
+mod effects;
+mod hints;
+mod layout;
+mod meters;
+mod observation;
+mod settings;
+mod shortcuts;
+#[cfg(test)]
+mod snapshots;
+#[cfg(test)]
+mod tests;
+mod view;
+#[cfg(test)]
+mod view_tests;
+mod window;
+
+use crate::editor_preferences::EditorPreferences;
+use crate::params::{DELTA_PARAMETER, LISTEN_CHOICES, LISTEN_PARAMETER, Parameters, strip_parameters};
 use crate::plugin::{EDITOR_SIZES, MsControl};
+use effects::ControlEffects;
+use layout::ContentLayout;
+use meters::OutputMeterFeed;
+use observation::Observation;
+use window::{WindowFollower, WindowLayout};
+
+pub use window::prepare;
+
+/// Choice of Listen that plays the plain output.
+const LISTEN_STEREO: usize = 0;
+/// Choice of Listen that plays what the Delta switch plays.
+/// Hosts and saved projects can hold it, and the editor shows it as Stereo with Delta lit.
+const LISTEN_DELTA: usize = LISTEN_CHOICES.len() - 1;
 
 /// The program that Iced boots in the window of an instance.
 pub struct EditorProgram(ProgramContext<MsControl>);
 
 /// State of an open editor.
 pub struct EditorState {
+    /// Gestures, value entry, comparison, and presets of the sound.
+    sound: SoundEditor<Parameters, FreeRules>,
+    /// Sound parameters, editing history, and saved editor choices.
+    parameters: Arc<Parameters>,
+    /// Channel layout and measurements of the processor.
+    shared: Arc<SharedState>,
+    /// Host adapter for window requests and changes outside the sound.
+    binding: Rc<dyn EditorBinding>,
     /// Theme that every editor of the plugins shares.
     theme: Arc<ThemePreference>,
-    /// Editor scale of the instance.
+    /// Accepted size, limits, and scale of the window.
     geometry: Arc<EditorGeometry>,
-    /// When the theme was last read from its file.
-    theme_read: Instant,
+    /// Content size of the native window, absent in tests without one.
+    window_size: Option<iced::shell::SharedWindowSize>,
+    /// Wakes the polls of the window, absent in tests without one.
+    notifier: Option<iced::PollSubNotifier>,
+    /// Keeps the window at the size of its layout.
+    window: WindowFollower,
+    /// Output readings that the meters draw.
+    meters: OutputMeterFeed,
 }
 
-/// Events of the editor.
-#[derive(Clone, Copy, Debug)]
+/// Parts of an editor that belong to its window.
+struct EditorResources {
+    /// Theme that every editor of the plugins shares.
+    theme: Arc<ThemePreference>,
+    /// Accepted size, limits, and scale of the window.
+    geometry: Arc<EditorGeometry>,
+    /// Content size of the native window.
+    window_size: Option<iced::shell::SharedWindowSize>,
+    /// Wakes the polls of the window.
+    notifier: Option<iced::PollSubNotifier>,
+}
+
+/// Rules of an editor whose controls take every value as it is.
+struct FreeRules;
+
+/// Events of the editor. They name parameters by id and never carry objects of the host.
+#[derive(Clone, Debug)]
 pub enum Message {
-    /// The window polls for changes from outside the editor.
+    /// Edits the sound through a shared control.
+    Control(ControlMessage),
+    /// Runs a command of the keyboard, which dialogs and value entry can suppress.
+    Shortcut(Box<Self>),
+    /// Moves the focus to the next control, or to the previous one.
+    FocusNext(bool),
+    /// Turns Delta on or off.
+    Delta,
+    /// Opens or closes Settings.
+    Settings,
+    /// Closes Settings or the presets.
+    CloseDialog,
+    /// Changes a setting of the editor itself.
+    Interface(InterfaceChange),
+    /// Something changed outside the editor, or its own work needs a look.
     Refresh,
+    /// The window has another size.
+    Resize,
+    /// Keeps a press inside a callout from closing it.
+    Ignore,
 }
 
 impl iced_program::Program for EditorProgram {
@@ -73,41 +158,45 @@ impl iced_program::Program for EditorProgram {
     }
 
     fn boot(&self) -> (EditorState, Task<Message>) {
-        self.0.notifier.notify();
+        let ProgramContext {
+            parameters,
+            shared,
+            geometry,
+            binding,
+            window_size,
+            notifier,
+            ..
+        } = &self.0;
+        notifier.notify();
         let theme = ThemePreference::shared();
         theme.refresh();
-        let state = EditorState {
-            theme,
-            geometry: Arc::clone(&self.0.geometry),
-            theme_read: Instant::now(),
-        };
+        shared.set_metering_enabled(true);
+        let state = EditorState::new(
+            Arc::clone(parameters),
+            Arc::clone(shared),
+            Rc::clone(binding),
+            EditorResources {
+                theme,
+                geometry: Arc::clone(geometry),
+                window_size: Some(window_size.clone()),
+                notifier: Some(notifier.clone()),
+            },
+        );
         (state, Task::none())
     }
 
     fn update(&self, state: &mut EditorState, message: Message) -> Task<Message> {
-        match message {
-            Message::Refresh => {
-                if state.theme_read.elapsed() >= THEME_POLL_INTERVAL {
-                    state.theme_read = Instant::now();
-                    state.theme.refresh();
-                }
-                self.0.notifier.notify();
-            }
-        }
-        Task::none()
+        let task = state.update(message);
+        self.0.shortcuts.store(state.shortcut_state());
+        task
     }
 
-    fn view<'a>(&self, _state: &'a EditorState, _window: iced::window::Id) -> Element<'a, Message> {
-        let title = text("MS Control")
-            .font(theme::BOLD)
-            .size(theme::TITLE_SIZE)
-            .line_height(theme::LINE_HEIGHT)
-            .style(theme::colored(ColorRole::TextStrong));
-        container(title).center(Length::Fill).style(theme::background).into()
+    fn view<'a>(&self, state: &'a EditorState, _window: iced::window::Id) -> Element<'a, Message> {
+        state.view()
     }
 
-    fn subscription(&self, _state: &EditorState) -> Subscription<Message> {
-        iced::poll_events().map(|()| Message::Refresh)
+    fn subscription(&self, state: &EditorState) -> Subscription<Message> {
+        state.subscription()
     }
 
     fn theme(&self, state: &EditorState, _window: iced::window::Id) -> Option<Theme> {
@@ -123,6 +212,306 @@ impl iced_program::Program for EditorProgram {
     }
 }
 
+impl EditorState {
+    /// Builds an editor without a native window.
+    #[cfg(test)]
+    fn without_window(
+        parameters: Arc<Parameters>,
+        shared: Arc<SharedState>,
+        geometry: Arc<EditorGeometry>,
+        binding: Rc<dyn EditorBinding>,
+    ) -> Self {
+        let resources = EditorResources {
+            theme: Arc::new(ThemePreference::in_memory()),
+            geometry,
+            window_size: None,
+            notifier: None,
+        };
+        Self::new(parameters, shared, binding, resources)
+    }
+
+    /// Starts from the saved choices, with no pending edit.
+    fn new(
+        parameters: Arc<Parameters>,
+        shared: Arc<SharedState>,
+        binding: Rc<dyn EditorBinding>,
+        resources: EditorResources,
+    ) -> Self {
+        let EditorResources {
+            theme,
+            geometry,
+            window_size,
+            notifier,
+        } = resources;
+        Self {
+            sound: SoundEditor::new(Arc::clone(&parameters), Rc::clone(&binding), FreeRules),
+            window: WindowFollower::new(WindowLayout::of(&parameters), &geometry),
+            meters: OutputMeterFeed::new(parameters.editor.snapshot().meter_range, Arc::clone(&shared)),
+            parameters,
+            shared,
+            binding,
+            theme,
+            geometry,
+            window_size,
+            notifier,
+        }
+    }
+
+    /// Applies one event, and then gives the window the size that the result asks for.
+    fn update(&mut self, message: Message) -> Task<Message> {
+        if self.synchronize_restore() && message.continues_edit() {
+            return Task::none();
+        }
+        let task = self.apply(message);
+        self.synchronize_restore();
+        self.follow_window();
+        task
+    }
+
+    /// Applies one event.
+    fn apply(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Control(control) => self.sound.update(control),
+            Message::Shortcut(command) => {
+                if !command.is_sound_shortcut() || self.sound.sound_shortcuts_enabled() {
+                    return self.apply(*command);
+                }
+            }
+            Message::FocusNext(backwards) => return self.focus_next(backwards),
+            Message::Delta => self.toggle_delta(),
+            Message::Settings => self.toggle_settings(),
+            Message::CloseDialog => self.close_dialog(),
+            Message::Interface(change) => self.change_interface(change),
+            Message::Refresh => {
+                self.sound.refresh();
+                self.remember_resize();
+                if let Some(notifier) = &self.notifier {
+                    notifier.notify();
+                }
+            }
+            Message::Resize => {
+                self.sound.interrupt();
+                self.remember_resize();
+            }
+            Message::Ignore => {}
+        }
+        Task::none()
+    }
+
+    /// Drops work from before a restored project, and takes over its editor choices.
+    fn synchronize_restore(&mut self) -> bool {
+        if !self.sound.synchronize_restore() {
+            return false;
+        }
+        self.window.restore(&self.geometry);
+        self.meters.set_range(self.preferences().meter_range);
+        true
+    }
+
+    /// Turns Delta on, or off together with the choice of Listen that plays the same, as one undo step.
+    fn toggle_delta(&mut self) {
+        let (is_on, listens) = (self.is_on(DELTA_PARAMETER), self.listen() == LISTEN_DELTA);
+        if !is_on && !listens {
+            self.sound.toggle_parameter(DELTA_PARAMETER);
+            return;
+        }
+        let changed = [(DELTA_PARAMETER, is_on), (LISTEN_PARAMETER, listens)];
+        self.sound
+            .begin_group(changed.into_iter().filter_map(|(id, changes)| changes.then_some(id)));
+        self.sound.change_group(|_| 0.0);
+        self.sound.end_gesture();
+    }
+
+    /// Opens or closes Settings after finishing any other edit.
+    fn toggle_settings(&mut self) {
+        if self.sound.settings_shown {
+            self.sound.settings_shown = false;
+        } else if !self.sound.presets.shown && self.sound.prepare_command().is_some() {
+            self.sound.settings_shown = true;
+        }
+    }
+
+    /// Closes the callout over the controls.
+    const fn close_dialog(&mut self) {
+        if self.sound.presets.shown {
+            self.sound.presets.shown = false;
+            self.sound.presets.confirmation = None;
+        } else {
+            self.sound.settings_shown = false;
+        }
+    }
+
+    /// Finishes a value entry, and then moves the focus. The controls behind Settings take none.
+    fn focus_next(&mut self, backwards: bool) -> Task<Message> {
+        if self.sound.settings_shown && !self.sound.presets.shown {
+            return Task::none();
+        }
+        self.sound.commit_before_traversal();
+        if backwards {
+            iced::widget::operation::focus_previous()
+        } else {
+            iced::widget::operation::focus_next()
+        }
+    }
+
+    /// Applies one setting of the editor itself, which is no step of the undo history.
+    fn change_interface(&self, change: InterfaceChange) {
+        match change {
+            // A failed write still applies the theme to this process, so there is nothing to report.
+            InterfaceChange::Theme(theme) => drop(self.theme.select(theme)),
+            InterfaceChange::Scale(scale) => self.set_scale(scale),
+            InterfaceChange::MeterBottom(level) => {
+                self.set_meter_range(self.preferences().meter_range.with_bottom(level));
+            }
+            InterfaceChange::MeterTop(level) => self.set_meter_range(self.preferences().meter_range.with_top(level)),
+        }
+    }
+
+    /// Stores and shows the levels at the two ends of the peak meters.
+    fn set_meter_range(&self, range: MeterRange) {
+        self.edit_preferences(|preferences| preferences.meter_range = range);
+        self.meters.set_range(range);
+    }
+
+    /// Stores the editor scale, which the window follows with a resize that keeps the content size.
+    fn set_scale(&self, scale: EditorScale) {
+        if self.geometry.scale() != scale {
+            self.geometry.set_scale(scale);
+            self.binding.mark_dirty();
+        }
+    }
+
+    /// Returns the saved editor choices.
+    fn preferences(&self) -> EditorPreferences {
+        self.parameters.editor.snapshot()
+    }
+
+    /// Changes the saved editor choices, and tells the host when that changed its project.
+    fn edit_preferences(&self, edit: impl FnOnce(&mut EditorPreferences)) {
+        let before = self.preferences();
+        let mut preferences = before;
+        edit(&mut preferences);
+        if preferences != before && self.parameters.editor.publish(preferences) {
+            self.binding.mark_dirty();
+        }
+    }
+
+    /// Remembers the width of the controls after the user resized the window.
+    fn remember_resize(&mut self) {
+        let saved = self.preferences().controls_width;
+        if let Some(width) = self.window.resized_controls(&self.geometry, saved) {
+            self.edit_preferences(|preferences| preferences.controls_width = width);
+        }
+    }
+
+    /// Gives the window the size of the present layout. The scope stays as it is when the host declines its width.
+    fn follow_window(&mut self) {
+        let layout = WindowLayout::of(&self.parameters);
+        let accepted = self.window.follow(
+            layout,
+            self.preferences().controls_width,
+            self.size(),
+            &self.geometry,
+            &*self.binding,
+        );
+        if !accepted {
+            self.edit_preferences(|preferences| preferences.scope.shown = !layout.scope_open);
+        }
+    }
+
+    /// Returns the content size of the window that the host accepted.
+    fn size(&self) -> Size {
+        self.window_size.as_ref().map_or_else(
+            || {
+                let size = self.geometry.snapshot();
+                Size::new(size.width as f32, size.height as f32)
+            },
+            |window| {
+                let size = window.get().logical;
+                Size::new(size.width as f32, size.height as f32)
+            },
+        )
+    }
+
+    /// Places the content in the window. A window below the smallest size shows a part of the content.
+    fn content_layout(&self) -> ContentLayout {
+        let layout = WindowLayout::of(&self.parameters);
+        let smallest = layout.size(crate::editor_preferences::MINIMUM_CONTROLS_WIDTH);
+        ContentLayout::new(
+            self.size().width.max(smallest.width as f32),
+            layout.band_count,
+            layout.scope_open,
+        )
+    }
+
+    /// Returns the plain values of the controls.
+    fn strip(&self) -> StripParameters {
+        strip_parameters(&self.parameters.values())
+    }
+
+    /// Returns which controls have an effect now.
+    fn effects(&self) -> ControlEffects {
+        ControlEffects::new(self.shared.layout(), &self.strip())
+    }
+
+    /// Returns the index of the choice of Listen.
+    fn listen(&self) -> usize {
+        self.sound.plain(LISTEN_PARAMETER).round() as usize
+    }
+
+    /// Returns whether a switch is on.
+    fn is_on(&self, id: u32) -> bool {
+        self.sound.normalized(id) >= 0.5
+    }
+
+    /// Returns the state that decides which keys the editor claims from the host.
+    const fn shortcut_state(&self) -> ShortcutState {
+        ShortcutState {
+            sound_shortcuts_enabled: self.sound.sound_shortcuts_enabled(),
+            modal_shown: self.sound.modal_shown(),
+            band_hovered: false,
+            menu_shown: false,
+        }
+    }
+
+    /// Subscribes to changes from outside, the keyboard, and the size of the window.
+    fn subscription(&self) -> Subscription<Message> {
+        let parameters = Arc::clone(&self.parameters);
+        let shared = Arc::clone(&self.shared);
+        let theme = Arc::clone(&self.theme);
+        let geometry = Arc::clone(&self.geometry);
+        let changes = refresh::subscription(
+            RefreshSource {
+                instance: Arc::as_ptr(&self.parameters) as usize,
+                theme: Arc::clone(&self.theme),
+                pending_work: self.sound.has_pending_work(),
+                notifier: self.notifier.clone(),
+            },
+            move || Observation::read(&parameters, &shared, &theme, &geometry),
+            Message::Refresh,
+        );
+        Subscription::batch([changes, shortcuts::subscription()])
+    }
+}
+
+impl EditRules for FreeRules {}
+
+impl Message {
+    /// Returns whether the message continues an edit that began before a restore.
+    const fn continues_edit(&self) -> bool {
+        matches!(self, Self::Control(control) if control.continues_edit())
+    }
+
+    /// Returns whether a shortcut changes the sound, which dialogs and value entry suppress.
+    const fn is_sound_shortcut(&self) -> bool {
+        match self {
+            Self::Control(control) => control.is_sound_shortcut(),
+            Self::Delta => true,
+            _ => false,
+        }
+    }
+}
+
 impl plugin_shared_ui::EditorProgram for MsControl {
     type Message = Message;
     type Program = EditorProgram;
@@ -131,9 +520,8 @@ impl plugin_shared_ui::EditorProgram for MsControl {
         EditorProgram(context)
     }
 
-    /// The editor has no shortcuts, so every key reaches the host.
-    fn claims_key(_key: &Key, _modifiers: Modifiers, _state: ShortcutState) -> bool {
-        false
+    fn claims_key(key: &Key, modifiers: Modifiers, state: ShortcutState) -> bool {
+        shortcuts::claims_key(key, modifiers, state)
     }
 
     fn stop_observation(shared: &SharedState) {
