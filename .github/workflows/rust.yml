@@ -180,16 +180,19 @@ jobs:
             uv --version
           } 2>&1 | tee target/rtsan/artifacts/toolchain.log
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       # Tests, coverage, and RTSan share this build-tree bundle, never an installed plugin or physical audio device.
       # Preserve its build log alongside RTSan's dependency and toolchain evidence.
       - name: Build test plugin
         id: test-plugin-build
         if: ${{ !cancelled() }}
         timeout-minutes: 15
-        working-directory: test-plugin
         run: |
           mkdir -p "$GITHUB_WORKSPACE/rust/target/rtsan/artifacts"
-          ./build.sh 2>&1 | tee "$GITHUB_WORKSPACE/rust/target/rtsan/artifacts/native-plugin-build.log"
+          audiobatch-xtask --verbose build-test-plugin 2>&1 | tee "$GITHUB_WORKSPACE/rust/target/rtsan/artifacts/native-plugin-build.log"
 
       - name: Save test plugin build before independent audits
         if: ${{ !cancelled() && steps.test-plugin-build.outcome == 'success' && steps.test-plugin-cache.outputs.cache-hit != 'true' }}
@@ -203,42 +206,42 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() }}
         timeout-minutes: 25
-        run: cargo xtask lint-rust --scope rust
+        run: audiobatch-xtask lint-rust --scope rust
 
       - name: Audit application dependencies
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 10
-        run: ./test.sh --audit
+        run: audiobatch-xtask deny-rust
 
       # Includes shared fixture checksums, generated input identities, and exact platform goldens.
       # Nextest builds the test targets, avoiding a separate all-targets build.
       - name: Run unit and service tests
         if: ${{ !cancelled() }}
         timeout-minutes: 30
-        run: ./test.sh --unit
+        run: audiobatch-xtask test --scope rust
 
       # The unit tier runs the xtask crate tests, which parse the task file and resolve every group.
       # Listing the groups also validates every task against the builtins of the runner.
       - name: Validate the xtask task file
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 10
-        run: cargo xtask list
+        run: audiobatch-xtask list
 
       - name: Driven GUI integration workflows
         if: ${{ !cancelled() }}
         timeout-minutes: 15
-        run: ./test.sh --gui-integration
+        run: audiobatch-xtask test --scope rust --tier gui
 
       # Each backend must preserve its platform baseline in optimized builds too.
       - name: Run optimized core and Windows CLI tests
         if: ${{ !cancelled() }}
         timeout-minutes: 25
-        run: ./test.sh --optimized
+        run: audiobatch-xtask test --scope rust --release
 
       - name: CLI integration contracts
         if: ${{ !cancelled() }}
         timeout-minutes: 10
-        run: ./test.sh --cli-integration
+        run: audiobatch-xtask test --scope rust --tier cli
 
       - name: Upload test diagnostics and JUnit reports
         if: failure()

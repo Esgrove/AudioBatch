@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".github/workflows/plugins.yml"
+      - ".github/actions/setup-xtask/**"
       - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -27,6 +28,8 @@ on:
       - "pyproject.toml"
       - "rust/crates/plugin-host-core/**"
       - "rust/crates/vst3-host/**"
+      - "rust/crates/xtask/**"
+      - "xtask.toml"
       - "tests/realtime_sanitizer.py"
       - "uv.lock"
       - "!**/*.md"
@@ -153,12 +156,22 @@ jobs:
           printf 'IMAGE_CONTROL_PLUGINVAL=%s\n' "$validator" >> "$GITHUB_ENV"
           printf '%s\n' "$validator_directory" >> "$GITHUB_PATH"
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
+        timeout-minutes: 5
+        with:
+          tool: nextest
+
       - name: Build and test C++ Debug
         id: cpp_debug
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 35
         working-directory: plugins
-        run: ./build.sh --test --build-type Debug
+        run: audiobatch-xtask test-plugins-debug
 
       # The console tools never run measurements in CI.
       # Compiling them and printing their help keeps them building on both platforms.
@@ -240,7 +253,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 45
         working-directory: plugins
-        run: ./build.sh --test --build-type Release
+        run: audiobatch-xtask test-plugins-release
 
       - name: Validate C++ Release VST3s and build shared parity host
         id: cpp_release_validation
@@ -313,7 +326,7 @@ jobs:
       - name: Check Rust lints
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         timeout-minutes: 20
-        run: cargo xtask lint-rust --scope plugins
+        run: audiobatch-xtask lint-rust --scope plugins
 
       - name: Check Rust without default features
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
@@ -331,14 +344,7 @@ jobs:
         id: rust_debug
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./build.sh --debug --test --validate
-
-      - name: Check Debug Rust packaged-format contracts
-        if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
-        timeout-minutes: 15
-        working-directory: plugins/image-control-rs
-        run: ./test.sh
+        run: audiobatch-xtask test --scope plugins-rust --validate
 
       - name: Test Debug Rust CLAP host
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
@@ -352,9 +358,8 @@ jobs:
         working-directory: plugins/image-control-rs
         run: |
           cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
-            "$(git rev-parse --show-toplevel)/rust/target/bundled/ImageControl RS.clap"
+            "$(git rev-parse --show-toplevel)/rust/target/bundled-debug/ImageControl RS.clap"
 
-      # The bundler publishes both profiles to the same directory. Capture Debug before building Release.
       - name: Upload Debug Rust format bundles
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -362,22 +367,15 @@ jobs:
         with:
           name: ImageControl-RS-${{ runner.os }}-Debug
           path: |
-            rust/target/bundled/ImageControl RS.*
-            rust/target/bundled/MS Control RS.*
+            rust/target/bundled-debug/ImageControl RS.*
+            rust/target/bundled-debug/MS Control RS.*
           if-no-files-found: error
 
       - name: Build and test Release Rust VST3, CLAP, and macOS AU
         id: rust_release
         if: ${{ !cancelled() && steps.stable.outcome == 'success' && steps.validator.outcome == 'success' }}
         timeout-minutes: 45
-        working-directory: plugins/image-control-rs
-        run: ./build.sh --test --validate
-
-      - name: Check Release Rust packaged-format contracts
-        if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
-        timeout-minutes: 15
-        working-directory: plugins/image-control-rs
-        run: ./test.sh
+        run: audiobatch-xtask test --scope plugins-rust --release --validate
 
       - name: Test Release Rust CLAP host
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
@@ -481,7 +479,7 @@ jobs:
       - name: Run C++ clang-tidy
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 30
-        run: cargo xtask lint-cpp --scope plugins
+        run: audiobatch-xtask lint-cpp --scope plugins
 
       - name: Release ordinary C++ build storage after parity and lint
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -628,7 +626,7 @@ jobs:
         working-directory: plugins/image-control-rs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/image-control-miri-target
-        run: ./test.sh --miri
+        run: audiobatch-xtask miri-plugins-rust
 
       - name: Release Rust Miri build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -684,4 +682,4 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.cargo_deny.outcome == 'success' }}
         timeout-minutes: 15
         working-directory: plugins/image-control-rs
-        run: ./test.sh --licenses
+        run: audiobatch-xtask deny-plugins-rust

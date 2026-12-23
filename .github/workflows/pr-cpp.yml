@@ -6,9 +6,12 @@ on:
   pull_request:
     paths:
       - ".github/workflows/pr-cpp.yml"
+      - ".github/actions/setup-xtask/**"
       - "assets/**"
       - "common.sh"
       - "cpp/**"
+      - "rust/crates/xtask/**"
+      - "xtask.toml"
       - "fixtures/**"
       - "!fixtures/normalization/**"
       - "test-plugin/**"
@@ -82,15 +85,19 @@ jobs:
             ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-
             ${{ runner.os }}-ccache-cpp-
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       - name: Build Debug and run unit suites
         timeout-minutes: 40
-        run: ./test.sh --build-type Debug --unit
+        run: audiobatch-xtask test-cpp-debug
 
       # The Windows build of these targets is too slow for a quick check.
       - name: Build Debug and run CLI contracts and driven GUI integration
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        run: ./test.sh --build-type Debug --integration
+        run: audiobatch-xtask test-cpp-cli-debug test-cpp-gui-debug
 
       - name: Upload test diagnostics
         if: failure()

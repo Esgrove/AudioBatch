@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/pr-plugins.yml"
+      - ".github/actions/setup-xtask/**"
       - "assets/**"
       - "common.sh"
       - "cpp/cmake/CompilerCache.cmake"
@@ -13,6 +14,8 @@ on:
       - "cpp/cmake/Optimizations.cmake"
       - "cpp/JUCE"
       - "plugins/**"
+      - "rust/crates/xtask/**"
+      - "xtask.toml"
       # pr-image-control-rs.yml checks the separate Rust implementations.
       - "!plugins/image-control-rs/**"
       - "!plugins/ms-control-rs/**"
@@ -83,11 +86,15 @@ jobs:
             ${{ runner.os }}-ccache-plugins-${{ steps.juce.outputs.commit }}-
             ${{ runner.os }}-ccache-plugins-
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       # The hosted Windows runner needs about 21 minutes to build and run the tests without a compiler cache.
       - name: Build and test Debug
         id: debug
         timeout-minutes: 35
-        run: ./build.sh --test --build-type Debug
+        run: audiobatch-xtask test-plugins-debug
 
       # Compiling the console tools and printing their help keeps them building, without any measurements.
       - name: Build console tools and check their help

@@ -7,6 +7,7 @@ on:
     paths:
       - ".gitattributes"
       - ".github/workflows/pr-rust.yml"
+      - ".github/actions/setup-xtask/**"
       - ".cargo/**"
       - ".config/**"
       - "Cargo.toml"
@@ -118,30 +119,33 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install ninja
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       - name: Build test plugin
         timeout-minutes: 15
-        working-directory: test-plugin
-        run: ./build.sh
+        run: audiobatch-xtask build-test-plugin
 
       - name: Lint
         if: ${{ !cancelled() }}
         timeout-minutes: 20
-        run: cargo xtask lint-rust --scope rust
+        run: audiobatch-xtask lint-rust --scope rust
 
       - name: Run unit and service tests
         if: ${{ !cancelled() }}
         timeout-minutes: 30
-        run: ./test.sh --unit
+        run: audiobatch-xtask test --scope rust
 
       - name: Driven GUI integration workflows
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        run: ./test.sh --gui-integration
+        run: audiobatch-xtask test --scope rust --tier gui
 
       - name: CLI integration contracts
         if: ${{ !cancelled() }}
         timeout-minutes: 10
-        run: ./test.sh --cli-integration
+        run: audiobatch-xtask test --scope rust --tier cli
 
       - name: Upload test diagnostics and JUnit reports
         if: failure()

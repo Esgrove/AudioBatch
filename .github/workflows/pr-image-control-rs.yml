@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/pr-image-control-rs.yml"
+      - ".github/actions/setup-xtask/**"
       - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -18,6 +19,8 @@ on:
       - "plugins/shared-rs/**"
       - "rust/crates/plugin-host-core/**"
       - "rust/crates/vst3-host/**"
+      - "rust/crates/xtask/**"
+      - "xtask.toml"
       - "!**/*.md"
 
 # Superseded runs of the same pull request release their runners.
@@ -75,13 +78,23 @@ jobs:
           shared-key: plugins-suite
           save-if: false
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
+        timeout-minutes: 5
+        with:
+          tool: nextest
+
       - name: Lint
         if: ${{ !cancelled() }}
         timeout-minutes: 20
-        run: cargo xtask lint-rust --scope plugins
+        run: audiobatch-xtask lint-rust --scope plugins
 
       # Includes the direct Audio Unit host contracts on macOS, without installing anything.
       - name: Build and test Debug
         if: ${{ !cancelled() }}
         timeout-minutes: 50
-        run: ./build.sh --debug --test
+        run: audiobatch-xtask test --scope plugins-rust

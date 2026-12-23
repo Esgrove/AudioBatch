@@ -52,7 +52,10 @@ jobs:
         with:
           components: rustfmt
 
-      # Building the task runner without a cache takes most of the time.
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       - name: Check formatting
         timeout-minutes: 12
         run: |
@@ -60,5 +63,5 @@ jobs:
           shfmt --version
           shellcheck --version
           actionlint --version
-          cargo xtask format --check
-          cargo xtask lint-workflows
+          audiobatch-xtask format --check
+          audiobatch-xtask lint-workflows

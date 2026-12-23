@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".github/workflows/cpp.yml"
+      - ".github/actions/setup-xtask/**"
       - "assets/**"
       - "common.sh"
       - "cpp/**"
@@ -75,12 +76,6 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         timeout-minutes: 5
 
-      # Runs the xtask lints of the macOS suite.
-      - name: Set up stable Rust toolchain
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        uses: dtolnay/rust-toolchain@stable
-        timeout-minutes: 10
-
       - name: Get JUCE commit
         id: juce
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -100,29 +95,28 @@ jobs:
             ${{ runner.os }}-ccache-cpp-${{ steps.juce.outputs.commit }}-
             ${{ runner.os }}-ccache-cpp-
 
+      - name: Set up xtask
+        uses: ./.github/actions/setup-xtask
+        timeout-minutes: 15
+
       # Independent checks run after earlier failures without making any required check non-blocking.
       - name: Build Debug GUI and CLI
         id: debug-build
         if: ${{ !cancelled() }}
         timeout-minutes: 30
-        run: ./build.sh --build-type Debug
+        run: audiobatch-xtask build-cpp-debug
 
-      - name: Build Debug tests
+      - name: Build and run Debug unit suites
         if: ${{ !cancelled() }}
         timeout-minutes: 35
-        run: ./test.sh --build-type Debug --build-only
-
-      - name: Run Debug unit suites
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: ./test.sh --build-type Debug --unit --no-build
+        run: audiobatch-xtask test-cpp-debug
 
       # The GUI workflows drive a transparent desktop window through its peer,
       # using the macOS and Windows runners' logged-in desktop sessions.
       - name: Debug CLI contracts and driven GUI integration
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: ./test.sh --build-type Debug --integration --no-build
+        timeout-minutes: 25
+        run: audiobatch-xtask test-cpp-cli-debug test-cpp-gui-debug
 
       # CTest's integration label includes the shared executable CLI contracts and driven GUI workflows.
       - name: Upload Debug integration diagnostics
@@ -141,22 +135,17 @@ jobs:
         id: release-build
         if: ${{ !cancelled() }}
         timeout-minutes: 40
-        run: ./build.sh --build-type Release
+        run: audiobatch-xtask build-cpp-release
 
-      - name: Build Release tests
+      - name: Build and run Release unit suites
         if: ${{ !cancelled() }}
         timeout-minutes: 45
-        run: ./test.sh --build-type Release --build-only
-
-      - name: Run Release unit suites
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: ./test.sh --build-type Release --unit --no-build
+        run: audiobatch-xtask test-cpp-release
 
       - name: Release CLI contracts and driven GUI integration
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: ./test.sh --build-type Release --integration --no-build
+        timeout-minutes: 30
+        run: audiobatch-xtask test-cpp-cli-release test-cpp-gui-release
 
       - name: Upload Release integration diagnostics
         if: ${{ !cancelled() }}
@@ -200,7 +189,7 @@ jobs:
       - name: Run clang-tidy
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 45
-        run: cargo xtask lint-cpp --scope cpp
+        run: audiobatch-xtask lint-cpp --scope cpp
 
       - name: Release ordinary and coverage build storage
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -304,7 +293,7 @@ jobs:
       - name: Run clang-tidy on the fuzz harnesses
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         timeout-minutes: 15
-        run: cargo xtask lint-cpp-fuzz
+        run: audiobatch-xtask lint-cpp-fuzz
 
       - name: Replay committed fuzz corpus
         if: ${{ !cancelled() && runner.os == 'macOS' }}

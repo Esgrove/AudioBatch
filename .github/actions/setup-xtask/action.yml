@@ -1,0 +1,52 @@
+name: Set up xtask
+description: >-
+  Put the audiobatch-xtask task runner on PATH, from the cache or built from the sources of the checkout.
+  Only main saves the binary. Pull requests that change the runner build it themselves.
+
+runs:
+  using: composite
+  steps:
+    # The key covers the sources that the runner compares itself with, and its manifest pins the library it uses.
+    - name: Restore xtask
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .deps/xtask
+        key: ${{ runner.os }}-${{ runner.arch }}-xtask-${{ hashFiles('rust/crates/xtask/Cargo.toml', 'rust/crates/xtask/build.rs', 'rust/crates/xtask/src/**') }}
+
+    # The repository configuration targets the CPU of the machine, but runners with other CPUs share this binary.
+    # RUSTFLAGS replaces the configured flags, and the separate target directory leaves the cached one alone.
+    - name: Build xtask
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        RUSTFLAGS: ${{ runner.arch == 'ARM64' && '-C target-cpu=apple-m1' || '-C target-cpu=x86-64-v2' }}
+        CARGO_TARGET_DIR: ${{ runner.temp }}/xtask-target
+      run: |
+        rustup toolchain install stable --profile minimal
+        cargo +stable build --locked --profile xtask --package audiobatch-xtask
+        mkdir -p .deps/xtask
+        suffix=""
+        if [ "$RUNNER_OS" = Windows ]; then
+          suffix=.exe
+        fi
+        cp "$CARGO_TARGET_DIR/xtask/audiobatch-xtask$suffix" .deps/xtask/
+        rm -rf "$CARGO_TARGET_DIR"
+
+    - name: Save xtask
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@v6
+      with:
+        path: .deps/xtask
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    - name: Add xtask to the path
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        directory="$PWD/.deps/xtask"
+        if [ "$RUNNER_OS" = Windows ]; then
+          directory=$(cygpath -w "$directory")
+        fi
+        printf '%s\n' "$directory" >> "$GITHUB_PATH"
