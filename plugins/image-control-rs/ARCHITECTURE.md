@@ -10,22 +10,20 @@ Older RS project-state and normalized-automation compatibility are not requireme
 ## Workspace and boundaries
 
 The [repository-root Cargo workspace](../../Cargo.toml) and lockfile own the toolchain metadata and shared dependencies.
-There is one Rust plugin implementation, divided into three packages of its own and two that the Rust plugins share:
+There is one Rust plugin implementation, divided into three packages of its own.
+It builds on three crates that it shares with MS Control RS:
+`plugin-shared-dsp`, `plugin-shared-framework`, and `plugin-shared-ui`.
+The [shared architecture](../shared-rs/ARCHITECTURE.md) describes them,
+including the instance runtime, the host adapters, the native editor bridge,
+the crossover filters, the analyzer, and the particle renderer.
+This document covers what ImageControl RS adds.
 
-- [`plugin-shared-dsp`](../shared-rs/crates/dsp/src/lib.rs) owns the linear-phase crossover bank and its design worker,
-  control ramps, stereo moments, spatial analysis, the sample queue, and the denormal guard.
-  It knows no plugin parameters, state, or framework.
-- [`plugin-shared-framework`](../shared-rs/crates/framework/src/lib.rs) owns parameter conversions and storage,
-  saved sounds, A/B and local history, the preset library, and the editor's automation seam.
-  It reads the plugin from a static [`SoundSchema`](../shared-rs/crates/framework/src/schema.rs)
-  and a [`PluginDescription`](../shared-rs/crates/framework/src/description.rs), and depends on no GUI framework.
-  The instance runtime and the VST3, Clack CLAP, and Audio Unit adapters are generic over that description.
-- [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager, its controls and monitoring,
-  particle projection, and the analysis worker.
+- [`image-control-dsp`](crates/dsp/src/lib.rs) owns the imager,
+  its controls and monitoring, the realized band responses,
+  particle projection, the position profile, and the analysis worker.
   It depends on neither VST3 nor a graphics or GUI framework.
 - [`image-control-plugin-rs`](crates/plugin/src/lib.rs) owns the plugin's [description](crates/plugin/src/plugin.rs),
-  the parameter table with its sound schema, the state document, the exported format symbols,
-  native editor attachment, Iced controls, and wgpu passes.
+  the parameter table with its sound schema, the state document, the exported format symbols, and the Iced editor.
 - [`image-control-xtask`](crates/xtask/src/main.rs) packages VST3 and CLAP and orchestrates the macOS AU CMake build.
   Packaging does not load the plugin or install it.
 - [`au/CMakeLists.txt`](au/CMakeLists.txt) owns the pinned AudioUnitSDK build, the AU component in [`au/src`](au/src),
@@ -39,13 +37,11 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 
 ## Ownership and execution
 
-### Host processor and controller
+### Parameters and instance
 
-[`runtime.rs`](../shared-rs/crates/framework/src/runtime.rs) owns the shared parameter atomics, stable `SharedState`,
-logical geometry, and exclusively admitted DSP used by each host adapter.
-Stopped preparation installs saved targets and allocates processing state before callbacks begin.
-[`vst3_adapter/component.rs`](../shared-rs/crates/framework/src/vst3_adapter/component.rs) implements the VST3 interfaces on one COM object.
-The 36 parameter IDs, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
+The [instance runtime](../shared-rs/ARCHITECTURE.md#instance-and-admission) owns the parameters, the `SharedState`, the logical geometry,
+and the exclusively admitted `Imager` that every host adapter uses.
+The 36 parameter ids, defaults, and titles live in [`params.rs`](crates/plugin/src/params.rs),
 and the conversions of their kinds in [`parameter.rs`](../shared-rs/crates/framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
@@ -53,108 +49,47 @@ Gain steps are 0.01 dB, Width steps are 0.01, and Recover/Pan steps are one perc
 Current-schema recalls preserve accepted off-grid normalized bits until explicitly edited.
 Phase and Slope are choices with the names of the C++ plugin.
 Hosts can edit and save them, but not automate them, because a Phase change also changes the latency.
-Parameter IDs remain stable, but older RS normalized-automation compatibility is not promised.
+Parameter ids remain stable, but older RS normalized-automation compatibility is not promised.
 Controller callbacks and host restores never borrow mutable DSP history.
-
-[`AudioState`](../shared-rs/crates/framework/src/audio.rs) owns `AtomicRefCell<SyncWrapper<Processor>>`.
-The external crates' safe APIs admit exclusive access through one CAS in `try_borrow_mut`,
-without a custom `UnsafeCell` or `unsafe Sync` implementation.
-An overlapping lifecycle or processing call is rejected rather than waiting.
-A rejected processing block writes silence and reports it through VST3 silence flags or the CLAP constant mask,
-so hosts never play stale or unwritten buffers.
-The block core and the VST3 state callbacks contain Rust panics instead of unwinding into the host.
-A panicking block outputs silence and poisons the instance, which outputs silence until the next successful preparation.
-The borrow guard releases admission on normal returns and Rust unwinding, with no heap work or final-owner destruction.
-The block core and kernel design hold a [`DenormalGuard`](../shared-rs/crates/dsp/src/denormal.rs),
-which flushes subnormal values to zero through FPCR on Apple Silicon and MXCSR on x86-64.
-Offline and background kernel designs therefore use the same floating-point mode.
-Raw sample-buffer access stays at the ABI boundary and supports legal in-place bus and channel-array aliasing.
-
-The host serializes preparation and destruction against processing.
-Preparation allocates FIR kernels, FFT plans, histories, scratch, and queues before realtime callbacks begin.
-The audio thread owns ramps, partition adaptation, convolution history, and correlation moments.
-It never acquires editor or host-handler locks, performs GPU work, signals the GUI, logs, or destroys retired kernels.
 
 ### Background work
 
-Each prepared imager owns a [kernel design worker](../shared-rs/crates/dsp/src/kernel_worker.rs).
-It parks until the processing thread unparks it with a crossover request, a retirement, or a freed ready slot,
-and returns complete ordinary/quadrature kernel sets. `Thread::unpark` neither allocates nor locks.
-A 250 ms park timeout only bounds a missed wake-up.
-Bounded ready and retirement queues transfer ownership without callback-side destruction.
-Backpressure delays a replacement rather than dropping allocated kernels on the processing thread.
-Stopped destruction joins the worker.
-
-Each open editor owns one [analysis worker](crates/dsp/src/worker.rs).
-It also owns one cancellable [Iced executor](../shared-rs/crates/ui/src/executor.rs).
-Both have independent shutdown ownership so native removal can join them even while retained editor state is borrowed.
-Preset filesystem operations use a separate caller-owned worker with detached request/completion values.
-Native close joins that worker independently of Iced program-state destruction.
-No process-global detached executor is created for an editor.
+Each prepared imager owns the [kernel design worker](../shared-rs/ARCHITECTURE.md#linear-phase-crossover-bank)
+of its linear-phase bank.
+Each open editor owns one [analysis worker](crates/dsp/src/worker.rs), which the native close joins.
 The analysis worker is the sole consumer of the instance's audio queue.
 Capture enablement and the exclusive consumer claim are separate controls.
 
-### Native editor lifetime
+### Editor window
 
-[`bridge/mod.rs`](../shared-rs/crates/ui/src/bridge/mod.rs)
-of `plugin-shared-ui` attaches a baseview child to the host-owned `NSView` or `HWND`.
-It does not create an unrelated standalone application window or replace the host's event loop.
-Ordinary parameter gestures call the retained host handler only on the UI thread,
-with handler locks released before invoking host code, including COM reference-count methods.
-Handler slots retain an `Arc` around the COM reference, so cloning under the lock cannot reenter a host `AddRef`.
-UI-only `IComponentHandler2::setDirty` notifications cover persistent non-sound choices and accepted size changes
-without inventing sound-parameter gestures.
-[`vst3_adapter/notifications.rs`](../shared-rs/crates/framework/src/vst3_adapter/notifications.rs)
-coalesces VST3 latency changes and reports them through `restartComponent(kLatencyChanged)`,
-as [Latency reports](#latency-reports) describes.
-Delivery retains pending work without a handler, releases all plugin locks and DSP admission before calling the host,
-and bounds reentrant follow-up delivery. It does not rely on an editor or the component construction thread.
-
-[`vst3_adapter/view_deferred.rs`](../shared-rs/crates/framework/src/vst3_adapter/view_deferred.rs)
-coalesces host geometry changes.
-Cancellable native UI work applies them outside active Iced update borrows.
-Native child ownership remains valid through reentrant operations.
-Closing balances host gestures, detaches the child, cancels pending geometry, and joins owned workers.
-The embedded bottom-right grip sends constrained logical dimensions through the editor binding to `IPlugFrame::resizeView`.
-The host's `onSize` acknowledgement is authoritative, so rejected requests do not optimistically resize the child.
-macOS host dimensions remain points, while Windows dimensions convert once between logical units and physical pixels.
-The default editor is 1000 by 764 logical units, bounded by 760 by 600 and 4096 by 4096.
-Windows attachment resolves remembered logical size against the live parent's DPI before creating the child.
-Explicit physical host sizes are preserved without another DPI multiplication.
+The [native editor lifetime](../shared-rs/ARCHITECTURE.md#native-editor-lifetime) is shared with MS Control RS.
+The default editor is 1000 by 764 logical units, bounded by 760 by 600 and 4096 by 4096,
+and the [editor scale](../shared-rs/ARCHITECTURE.md#editor-size-and-scale) multiplies them.
 
 Native reentrant removal is exercised on macOS and by the Windows VST3 qualification driver.
-The pinned Iced bridge defers nested runtime polling while retaining queued events and active native dispatch storage.
-Windows VST3 removal now synchronously retires its child and workers during host callbacks.
 Windows CLAP advertises its custom GUI when the editor feature is enabled.
 Its native driver exercises ordinary lifecycle and destruction inside an active host parameter callback,
 checking synchronous child retirement and independently flushed balanced gestures.
-The CLAP editor reports edits through a bounded queue that keeps one value slot and one end slot per open gesture.
-When the queue is full, each parameter's newest value waits in a fixed slot.
-It reaches the host after the queue drains, or just before its gesture end, so a burst never drops the final value.
 The VST3 `callback-removal` case verifies immediate retirement without nested event dispatch,
 while `synchronous-removal` also pumps nested events.
-`removal-retry` is a compatibility spelling for `callback-removal`, not an assertion that valid removal is rejected.
 Later repeatability checks can be blocked before input delivery by an obstructing desktop window.
 The driver treats that as a failure, not a successful lifecycle result.
-DSP/state remain independent of a native editor.
-The view's safe `UiOwner<T>(Option<T>)` uses ordinary automatic drops rather than unsafe `ManuallyDrop` cleanup.
-Invalid off-thread final release, or final release whose native retirement fails, deliberately forgets retained UI resources.
-Valid owner-thread final release after callback removal drops the UI owners when the callback unwinds.
-This is leak containment, not module-unload qualification.
-Complete upstream widget-cache reclamation and arbitrary module unloading remain separate production gates.
+DSP and state remain independent of a native editor.
 
 ## Audio signal flow
 
 [`Imager`](crates/dsp/src/lib.rs) samples atomic targets at host-block boundaries and processes arbitrary block lengths.
-[`MultibandImager`](crates/dsp/src/multiband.rs) adapts these frames to 256-sample convolution partitions.
 For stereo input, Mid is the channel sum multiplied by one half and Side is the difference multiplied by one half.
+[`MultibandImager`](crates/dsp/src/multiband.rs) splits them into four bands in one of two phase modes:
 
-Three frequency-sampled, Blackman-Harris-windowed lowpasses form four amplitude-complementary bands.
-[`crossover.rs`](../shared-rs/crates/dsp/src/crossover.rs) orders crossover targets with at least one-third-octave spacing
-and designs ordinary and antisymmetric quadrature kernels.
-[`linear_bank.rs`](../shared-rs/crates/dsp/src/linear_bank.rs) owns the shared input history
-and computes only the outputs that a partition needs.
-[`convolver.rs`](../shared-rs/crates/dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
+- **Linear phase**, the default, adapts the frames to the 256-sample partitions of the shared
+  [linear-phase bank](../shared-rs/ARCHITECTURE.md#linear-phase-crossover-bank).
+- **Minimum phase** runs [`minimum_phase.rs`](crates/dsp/src/minimum_phase.rs) on every sample, which splits Mid, Side,
+  and the quadrature Side with the shared [Linkwitz-Riley crossovers](../shared-rs/ARCHITECTURE.md#minimum-phase-crossovers)
+  at the slope of the Slope parameter.
+
+Both modes give the bands in the same form, so [`mixer.rs`](crates/dsp/src/mixer.rs) mixes them with the same arithmetic.
+[`controls.rs`](crates/dsp/src/controls.rs) holds the validated controls and their ramps.
 
 Each band's processing order is source Mid/Side trims, Width and Recover, Solo contribution, then signal-transfer Pan.
 Recover contributes the quadrature-rotated Side multiplied by the source Side trim,
@@ -171,79 +106,91 @@ The full-band stage scales the Mid of the band sum by its gain and the Side by i
 as in the C++ imager. Side and Width glide as one product, and neutral settings keep the exact delayed-input shortcut.
 Delta uses an ordinary dry reference with the same Solo selection and partition history as the heard signal.
 Settled Mono assigns the same computed midpoint to both channels.
-Bypass supplies neutral effective imaging controls and disables Delta through the normal ramps,
-without changing saved controls, FIR latency, or the independent final Mono choice.
+Bypass changes neither saved controls, the latency, nor the independent final Mono choice, and it disables Delta.
+In linear-phase mode it supplies neutral effective imaging controls through the normal ramps.
+In minimum-phase mode it crossfades over 20 ms to the unchanged input, because neutral bands still sum to an allpass.
 
 Gain, Width, Recover, Pan, Solo, full-band, output, Delta, and Mono transitions use 20 ms linear ramps.
 Their length is the floor of the double-precision sample-rate/time product, matching the native reference.
-Output trim and Delta advance while computing the next partition, alongside the band controls.
+In linear-phase mode, output trim and Delta advance while computing the next partition, alongside the band controls.
 Each ramp starts at the sample of the host event that changed it, or at its block's first sample without one,
 even when that sample lies partway through a partition, so automation timing does not depend on host block sizes.
 VST3 and CLAP pass each parameter's last event offset in the block, and the AU passes its scheduled offsets.
-Crossover changes still take effect at partition boundaries, and the C++ plugin starts its glides at the same samples.
+The C++ plugin starts its glides at the same samples.
+Crossover changes take effect at partition boundaries in linear-phase mode,
+and glide over 20 ms with coefficients designed per sample in minimum-phase mode.
 Mono remains a final fold on returned samples. Unity compatibility Width never adds a redundant Mid/Side round trip.
 Preparation and reset settle current saved targets before the first audible FIR pre-ring.
-Host automation is block-sampled, with band processing advancing at partition boundaries.
+The audio thread reads the parameters once per host block.
 Bus arrangements may arrive before or after setup while inactive, and immediately update the prepared DSP channel mode.
 Exact zero-dB Output accepts both the native double-normalized value and its exact float-normalized host representation,
 without epsilon snapping nearby nonneutral automation.
 The editor projects crossover boundaries through the same ordering helper as audio processing.
 
-### Transparency, latency, and replacement
+### Transparency and latency
 
-At settled neutral settings, output copies delayed original channel bits instead of cancelling filtered bands.
+In linear-phase mode, settled neutral settings copy the delayed original channel bits instead of cancelling filtered bands.
 The raw convolution histories remain warm so processing activation and kernel replacement do not start from silence.
 Unused output convolutions can be skipped when neither processing nor correlation needs them.
-Optional monitoring must leave PCM bit-identical, including during ramps and replacements.
+At 48 kHz the latency is 4352 samples, with a conservative 4096-sample tail beyond compensation.
 
-The FIR half-length is 4096 samples through 48 kHz and doubles above that rate with sample-rate doublings.
-Reported latency is the half-length plus one 256-sample partition.
-At 48 kHz this is 4352 samples, with a conservative 4096-sample tail beyond compensation.
+Minimum-phase mode has neither latency nor a tail.
+It always passes the crossovers, so neutral settings give the allpassed sum of the unprocessed bands, bit for bit.
+That sum is also the dry reference of Delta, which is exactly silent at neutral settings.
+Every filter runs on every sample, so no control needs a warm-up.
 
-Realtime replacements crossfade ordinary and quadrature outputs coherently over one partition,
-using the same warm input spectra, before retiring the old kernel allocation to its worker.
-Explicit offline mode designs synchronously for scheduling-independent output.
-That non-realtime exception may allocate and lock, and must not be selected for realtime callbacks.
+Optional monitoring must leave PCM bit-identical in both modes, including during ramps and replacements.
+
+### Phase mode changes
+
+A change of Phase, or of Slope in minimum-phase mode,
+goes through the shared [phase switch](../shared-rs/ARCHITECTURE.md#minimum-phase-crossovers),
+which fades around the change and clears both paths' histories at it.
+The imager reports the latency of the requested mode, and [Latency reports](#latency-reports) describes how hosts learn it.
+While minimum phase plays, the idle linear-phase bank adopts finished kernels every 256 frames,
+so a later switch starts with the newest crossovers.
+
+### Realized band responses
+
+[`band_response.rs`](crates/dsp/src/band_response.rs) computes the magnitude of each band that the plot draws.
+Linear-phase responses are the designed targets smoothed by the main lobe of the kernel window,
+and minimum-phase responses follow from the crossover filters.
+Only the editor and the tests use it.
 
 ## Correlation monitoring
 
-[`moments.rs`](../shared-rs/crates/dsp/src/moments.rs) maintains double-precision exponentially weighted means,
-second moments, and cross moments with a sample-rate-derived 150 ms time constant.
-Centered covariance divided by the geometric mean of centered variances gives a bounded correlation value.
-Insufficient power in either channel produces unavailable NaN, not a zero reading.
-The same centered moments give each band's measured width, the Side to Mid RMS ratio,
-NaN without Mid or Side power and infinity for Side alone, with no extra filtering.
+The shared [stereo moments](../shared-rs/ARCHITECTURE.md#ramps-moments-and-denormals)
+give the correlation and the measured width of each band.
 A fifth meter sums the panned bands in the same pass and applies the full-band stage,
 before output gain, Delta, and Mono.
 
 Measurement observes processed bands after trims, Width/Recover, Solo, and Pan,
 before global output, Delta, and Mono controls.
 It is independent of the spectrogram's Pre/Post tap.
-The observation pass copies control ramps and reuses the existing convolved partition,
+In linear-phase mode the observation pass copies the control ramps and reuses the existing convolved partition,
 so live audio ramps advance exactly once.
+In minimum-phase mode it observes the same samples as the mix.
 Neutral measurement can require convolution without disabling the exact delayed-input output shortcut.
 
-The audio thread publishes independent atomic readings at partition rate.
+The audio thread publishes independent atomic readings every 256 frames.
 Lifecycle generations reject publications from old callbacks.
 Measurement is optional and disabled offline, when its row is hidden, and on editor close.
 The editor expires stale readings using observed publication progress and a UI-side clock,
 with an allowance of at least 250 ms or two prepared maximum host blocks.
 There is no audio-thread clock call.
-[`correlation_display.rs`](crates/plugin/src/correlation_display.rs) owns transient display-only trend smoothing,
-recent extrema, and a fading range field. Numeric smoothing is optional and does not change measurement or audio.
-Correlation presentation history is not serialized.
+The shared [correlation meter](../shared-rs/ARCHITECTURE.md#meters-and-histories)
+owns the transient trend, extrema, and range field.
+Numeric smoothing is optional and does not change measurement or audio.
 
 Mid and Side peaks of the final output, after Mono, are measured only while an editor requests them.
 The callback raises them into single-writer atomics, and the editor reads and clears them once per frame.
-[`peak_meter.rs`](crates/plugin/src/peak_meter.rs) models the C++ ballistics on a -48 to +6 dBFS scale:
-the bar rises instantly and falls at 24 dB per second, the marker holds for one second
-and then falls at 12 dB per second, and the held-peak readout lasts until it is clicked.
+The shared peak meters follow the C++ ballistics on the meter range of the project, by default from -48 to +6 dBFS.
 
 [`stereo_history.rs`](crates/plugin/src/stereo_history.rs) records the correlation and width of every band
-and the full band on the UI thread in 50 ms buckets of minimum, maximum, and last values,
-bounded to the longest selectable 60 s span, so a shorter span reselects retained data.
+and the full band on the UI thread in the shared [history buckets](../shared-rs/ARCHITECTURE.md#meters-and-histories),
+so a shorter span reselects retained data.
 Unavailable readings leave gaps, hiding every lane clears the history, and nothing is serialized.
-The history lanes plot the readings that Settings chooses over the chosen span, advancing once per native frame.
+The lanes in [`history_lane.rs`](crates/plugin/src/history_lane.rs) plot the readings that Settings chooses over the chosen span, advancing once per native frame.
 [`full_band_panel.rs`](crates/plugin/src/full_band_panel.rs) lays out the open 260-pixel panel,
 with the full-band sliders, peak meters, correlation meter, and history lane where the height fits them,
 and the 36-pixel rail that keeps the chevron and live vertical peak meters while it is closed.
@@ -280,47 +227,7 @@ Analysis deliberately accepts only 8 through 768 kHz.
 An unsupported rate reports analysis unavailable rather than silently exiting its worker or restricting audio.
 The same worker recovers when the rate returns to its supported range.
 
-## Six-tier spatial analysis
-
-[`analyzer.rs`](../shared-rs/crates/dsp/src/analyzer.rs) owns independent tier plans and scratch,
-a common stereo history ring, and an audio-frame clock.
-Named `TierLayout` records define base-rate window lengths, hop lengths, and reported frequency ranges.
-Through 48 kHz the tiers are:
-
-- 32768 samples with a 2048-sample hop below 80 Hz.
-- 16384 samples with a 1024-sample hop from 80 to 160 Hz.
-- 8192 samples with a 512-sample hop from 160 to 320 Hz.
-- 4096 samples with a 512-sample hop from 320 to 640 Hz.
-- 2048 samples with a 512-sample hop from 640 Hz to 4 kHz.
-- 1024 samples with a 512-sample hop above 4 kHz.
-
-Windows and hops scale by powers of two above 48 kHz.
-Reported points stay within 20 Hz through 20 kHz and available bins below Nyquist.
-Analysis starts at each tier's first hop using zero-filled preceding history.
-Input spans stop at exact shared deadlines, making observations independent of host block and worker chunk sizes.
-Non-finite channel samples become silence independently without restarting the clock.
-
-The shared [analysis response timing](../image-control/ARCHITECTURE.md#analysis-response-timing)
-and [per-tier timing table](../image-control/ARCHITECTURE.md#multi-resolution-spatial-analysis) also apply to this analyzer.
-At 48 kHz the lowest tier updates every 42.7 ms but spans 682.7 ms of Hann-weighted history,
-with approximately 341.3 ms of window-center lag.
-Bass therefore builds more slowly despite frames starting after the first hop, not after a full window.
-Worker delivery, redraw scheduling, and display persistence affect visible timing separately from analysis.
-
-One complex FFT packs Left and Right into real and imaginary components.
-Its transform length is twice the window length, adding interpolation rather than true frequency resolution.
-Conjugate symmetry separates channels.
-Three-tap spectral Hann and derivative filters provide local power and bounded instantaneous-frequency reassignment.
-A full-scale interior sine in one channel has calibrated power one.
-
-Neighboring powers and cross powers over one-thirty-second octave determine stereo position and coherence.
-The default position curve places a 12 dB level difference halfway from center to edge
-and a 32 dB difference at 99% of that distance.
-Spectral coherence distinguishes equal-level in-phase and opposite-phase content, which both remain centered by level.
-It is not the centered time-domain estimator used by the correlation meters.
-
-Each callback delivers reusable points plus tier identity, hop duration, absolute audio endpoint,
-and a flag identifying the last tier due at that endpoint.
+The worker runs the shared [analyzer](../shared-rs/ARCHITECTURE.md#spatial-analysis) with its six-tier layout.
 The analysis windows affect visualization response only, not audio latency.
 
 ## Particle projection and GPU rendering
@@ -343,41 +250,133 @@ so the red bass and blue highs keep their hues without looking much fainter.
 Validated midpoint/edge level-difference preferences configure the stereo-position curve.
 
 [`spectrogram.rs`](crates/plugin/src/spectrogram.rs) owns the analysis worker and its waiting particles,
-and implements the `ParticleSource` trait of the renderer in `plugin-shared-ui`.
-That [renderer](../shared-rs/crates/ui/src/particles/mod.rs) owns the Iced shader widget and one GPU history per source,
-and knows neither the analyzer nor a plugin.
-A source supplies its identity, stream generation, immutable configuration, look, and particles,
-and receives a hook on every native redraw and after every encoded frame.
-A plugin's `ParticleStyle` sets the solid layer levels, corner radius, and plot background as pipeline constants.
-[`particles.wgsl`](../shared-rs/crates/ui/src/particles/particles.wgsl) implements the rendering passes:
-
-1. Clear accumulation and bloom when the stream generation changes or the configuration is incompatible,
-   including empty batches.
-2. On ordinary resize, resample the previous current accumulation into the replacement GPU target.
-3. Fade retained linear energy exponentially using elapsed display time and the selected persistence.
-4. Add instanced Gaussian cores and halos with spacing-aware horizontal spread and weighted energy.
-5. Downsample through five reduced-resolution glow levels with a normalized 13-tap filter.
-   Copy the actual quarter-size field before additive glow upsampling for solid density contours.
-6. Tent-upsample glow additively and composite tone-mapped energy with the rounded plot background.
-   Solid mode uses bicubic reconstruction of that preserved field for layered contours,
-   with separate glow and sharp highlights rather than thresholding the accumulated bloom.
-
-Accumulation uses half-float textures and ping-pong targets.
-Zero-sized or invalid layouts allocate no history, and target dimensions are bounded by device limits and 4096 pixels.
-A device that refuses a history, such as when it is out of memory, leaves the plot empty and the editor running.
-The widget releases its old history and allocates again once its physical size changes.
-Each source has its own stable identity, and its history is released with the last clone of the source.
-A paused source keeps its picture without fading and requests no further redraws. The spectrogram always runs.
-Generation is checked again at rendering so a tap or reset change after upload cannot inject old observations.
-Normal rendering neither reads pixels back nor waits synchronously for GPU completion.
+and implements the `ParticleSource` trait of the shared [particle renderer](../shared-rs/ARCHITECTURE.md#particle-renderer).
 The surrounding Iced controls and plot overlays use the same GPU renderer.
-Complete renderer/device-loss fallback is not implemented.
-The pinned `iced_baseview` shell owns the compositor, surface, and presentation-error handling.
-`iced_wgpu::window::Compositor` owns the device through its engine and translates surface acquisition errors.
-The shell reconfigures an outdated surface and recreates a lost surface, but this is not device recreation.
-Its out-of-memory branch panics.
-The shared `ParticlePipeline` cannot intercept that branch or qualify recovery at the upstream owner.
-The existing surface branches remain unqualified by injected Windows faults.
+
+### Position profile
+
+[`position_profile.rs`](crates/dsp/src/position_profile.rs)
+averages the analyzed energy over stereo position in 128 bins, with the Persistence setting as its time constant.
+Every tier averages its own frames, and the sum of the tiers is published after each worker pass.
+Points below -90 dBFS do not count, as in the particle projection.
+The profile covers a 36 dB range below its own peak and follows the generation of the stream.
+It is off by default, and nothing is averaged while it is off.
+[`position_profile.rs`](crates/plugin/src/position_profile.rs) of the plugin draws it in a strip beside the plot,
+which fades out when audio stops arriving, and rebuilds its curve only when the shape changes.
+
+## State and editor preferences
+
+[`state.rs`](crates/plugin/src/state.rs) validates and serializes one detached JSON document,
+which the [host adapters transport](../shared-rs/ARCHITECTURE.md#sounds-state-and-presets).
+It holds these fields, and unknown fields are rejected:
+
+- The version and the normalized sound parameters.
+- The analysis tap, Pre or Post.
+- [`DisplayPreferences`](crates/dsp/src/monitoring.rs) of the spectrogram, correlation smoothing, history, and frame rate.
+- [`LayoutPreferences`](crates/plugin/src/editor_preferences.rs),
+  which hold the band links, the shown panels and strips,
+  compact bands, the band height, the hidden, stopped, or maximized spectrogram, and the meter range.
+- The logical window size and the editor scale.
+- The A/B comparison with the origins of its presets.
+
+State and presets share the versions of the sound schema, currently 3.
+Version 1 has 25 sound values, version 2 adds the three full-band controls, and version 3 Phase and Slope.
+An older document loads with a neutral full band, linear phase, and 24 dB per octave,
+also for the sounds of its comparison slots and preset origins.
+The 30 sound values include Mono, Phase, and Slope but exclude the Solo, Delta, and Bypass audition settings.
+Absent fields use fixed defaults rather than the current instance's choices.
+Unsupported versions, malformed fields, invalid values, and impossible stream progress are rejected
+before any live value changes.
+Save and restore work before initialization, and a rejected restore returns an error.
+State saved by clap-wrapper builds of the AU does not load.
+
+State save/restore belongs off the audio thread and does not dispatch to or wait for the GUI.
+Publication does not mutate convolution history.
+Display preferences, layout preferences, and logical geometry use full immutable `ArcSwap` snapshots,
+and their loads, replacement allocation, and retired-owner drops all stay off audio.
+The records are individually coherent, not one aggregate transaction across every setting.
+Restoring state affects subsequent views without synchronously resizing an open editor.
+Unrelated new instances retain the fixed default size.
+Live analyzer history, particles, GPU energy, correlation history, and Undo/Redo history are not serialized.
+The independent state format does not imply C++ project migration.
+
+Presets use the shared library in `esgrove/ImageControl RS/Presets`, not the C++ XML library.
+Prototype presets and host state are not migrated,
+including prototype files that happen to carry the same version number.
+The theme is not part of a project. Every editor shares it through the shared preference file.
+
+## Editor
+
+[`editor.rs`](crates/plugin/src/editor.rs) holds the Iced program and implements `EditorProgram`.
+Its parts are split by topic:
+
+- [`editor_commands.rs`](crates/plugin/src/editor_commands.rs) carries out the messages of the editor,
+  and [`editor_rules.rs`](crates/plugin/src/editor_rules.rs) holds the linked trims and the crossover order,
+  which uses the same ordering helper as audio processing.
+- [`editor_view.rs`](crates/plugin/src/editor_view.rs), [`editor_controls.rs`](crates/plugin/src/editor_controls.rs),
+  and [`full_band_panel.rs`](crates/plugin/src/full_band_panel.rs) compose the controls,
+  at the positions of [`layout.rs`](crates/plugin/src/layout.rs).
+- [`editor_choices.rs`](crates/plugin/src/editor_choices.rs) describes every setting once, for Settings and the menus.
+- [`editor_menus.rs`](crates/plugin/src/editor_menus.rs) builds the context menus.
+- [`editor_refresh.rs`](crates/plugin/src/editor_refresh.rs) observes external changes at most 60 times per second
+  and emits only changed values, active preset or gesture work, and diagnostics.
+- The `plot_*.rs` files own the plot's geometry, input, guides, and band responses.
+
+Local history, exact value entry, A/B, presets, themes,
+and the keys follow the shared [editor parts](../shared-rs/ARCHITECTURE.md#editor-parts).
+
+### Layout
+
+Whole-pixel header allocation matches the C++ compression order and anchors monitoring and Output to the right.
+The comparison/preset toolbar moves into available header space without changing its saved narrow-layout visibility choice.
+All frequency ranges share the band-title row only when every measured heading fits, otherwise all use a second row.
+Disclosure handles show and hide the toolbar, the correlation meters, the history lanes, the full-band panel,
+and the full height of the bands, and the edge of the bands also drags to another height.
+Settings and shortcut help appear as modal callouts without reallocating the plot or moving the parameter controls.
+The complete background widget tree is excluded from focus operations and pointer, wheel, keyboard, and touch input
+while one is open.
+
+### Plot
+
+[`plot_layout.rs`](crates/plugin/src/plot_layout.rs) places the spectrogram, its guides, the pointer mapping,
+and the position profile, which takes 48 units at the right.
+Maximizing the plot uses a two-unit panel inset with inside-axis labels,
+without changing control visibility or window dimensions.
+[`plot_overlay.rs`](crates/plugin/src/plot_overlay.rs) draws antialiased vector guides and the under-curve fills.
+The curves are the [realized band responses](#realized-band-responses) of the current phase mode, slope, and crossovers.
+[`plot_responses.rs`](crates/plugin/src/plot_responses.rs) caches them by those settings,
+with tessellation retained for hover choices.
+Plot interaction supports individual crossovers, proportional whole-band movement, modifier gain drags and wheel edits,
+with linked source trims and fine adjustment.
+
+### Editing
+
+Slider and crossover double-clicks reset their controls.
+Compact values open exact value entry through "Edit value" of the context menu, Enter on a focused control,
+or a double-click on the value.
+Expanded values and Output use text inputs beside the sliders.
+Incoming automation never replaces a draft,
+and unchanged drafts and typing reverted to its starting text never overwrite newer automation.
+All parameters retain balanced host gestures, including linked source-trim gestures and interrupted teardown.
+Custom chrome exposes retained Tab focus and keyboard activation, including divider arrow adjustment.
+`claims_key` keeps the shortcuts of the editor, the keys of an open menu, and Escape of a callout.
+Solo is claimed only while the pointer is over a band.
+These input contracts do not establish native accessibility qualification.
+
+### Context menus
+
+The shared [context menus](../shared-rs/ARCHITECTURE.md#context-menus) open on sliders,
+buttons, the spectrogram, the correlation meters,
+the history lanes, the full-band panel, the peak meters, the toolbar, and the editor's background.
+Every row sends the message of the control that it stands for.
+The spectrogram's menu starts with the pressed crossover, with its reset and the host's items,
+or with the pressed band, with Solo, Link, and its reset.
+A state restore closes an open menu.
+
+### Frame-rate diagnostics
+
+The top-right FPS number counts successful spectrum command encoding over a half-second window.
+It is neither GPU-completion timing nor physical presentation evidence.
 
 ## State and editor preferences
 
@@ -517,7 +516,12 @@ queue overflow, stale generations, unsupported-rate recovery, and bounded shutdo
 Plugin tests exercise actual in-process and packaged VST3 interfaces,
 transactional state validation, stable metadata, automation, native UI events, and editor close/reopen.
 The separate C++ `ImageControlParity` host loads both packaged plugins with explicit plain-unit mappings,
-seeded signals, analytical expectations, full latency/tail drains, and a fixed 264-case offline matrix.
+seeded signals, analytical expectations, and full latency/tail drains.
+Its complete matrix renders four sample rates from 44.1 to 192 kHz,
+every bus layout, and fixed and irregular host blocks,
+and `--quick` a smaller part of it.
+It selects its scenarios by the loaded plugins, so it also compares MS Control and MS Control RS.
+`--baseline` compares a build with an earlier one, and `--self` with itself. Both must be bit-identical.
 Absolute limits are `1e-5` FS peak residual and `1e-6` FS RMS, while exact neutral and null contracts stay exact.
 Recover compares the shared 0–200% domain, including the 200% endpoint and automation ramps.
 An opt-in Rust integration tier and `parity.sh` require complete counterpart selection
@@ -529,8 +533,10 @@ Neither submission timing nor completed offscreen work establishes physical pres
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
 
-`./test.sh --miri` covers bounded parameter/controller, admission, and AU table contracts,
+`./test.sh --miri` covers the parameter and controller contracts and one bounded DSP case,
 not full native FIR or GPU execution.
+The admission and adapter contracts are tests of the shared framework crate,
+which [its own commands](../shared-rs/README.md) run.
 `./rtsan.sh` separates positive detector controls from required-clean packaged callbacks,
 including cold automation, reset, concurrent state restore, and two-editor lifecycle with live monitoring.
 On macOS, the lifecycle case also clicks the Pre and Post header buttons through AppKit,
@@ -552,48 +558,39 @@ Other gates include complete AU host qualification, native accessibility, upstre
 device-loss handling, and arbitrary module-unload safety.
 The [evaluation](docs/rust-evaluation.md) summarizes the current stack, platform status, and verification scope.
 
+### Saved format contracts
+
+The `fuzzing` feature exports the shared [fuzz contracts](../shared-rs/ARCHITECTURE.md#fuzz-contracts) for this plugin's state and presets.
+[`fuzz_contracts.rs`](crates/plugin/tests/fuzz_contracts.rs) runs them on every platform
+over the committed documents of each version in [`tests/documents`](crates/plugin/tests/documents),
+the malformed seeds of the fuzz corpus, and mutations of both.
+The `image_control_documents` target of [`rust/fuzz.sh`](../../rust/fuzz.sh) fuzzes the same contracts with libFuzzer.
+
+### Editor pictures
+
+An ignored test writes PNGs of the editor's main layouts, Settings, shortcut help, and menus in both themes.
+It needs a GPU, and `EDITOR_SNAPSHOTS` names a directory outside the repository, with an absolute path:
+
+```shell
+EDITOR_SNAPSHOTS=<directory> cargo test -p image-control-plugin-rs --lib editor::snapshots -- --ignored
+```
+
+Add a scene to [`editor_snapshots.rs`](crates/plugin/src/editor_snapshots.rs) when a new layout needs a picture.
+
 ### Latency reports
 
-The latency depends on the last preparation and on the current parameters.
-[`timing.rs`](../shared-rs/crates/framework/src/timing.rs)
-derives it on every query through `PluginDescription::current_processing`,
-so no stored report can become stale.
+The shared [latency reports](../shared-rs/ARCHITECTURE.md#latency-reports) and
+[host parameter menus](../shared-rs/ARCHITECTURE.md#host-parameter-menus) apply unchanged.
 A preparation returns the linear-phase lengths, which apply while the Phase parameter is Linear.
-Minimum phase has neither a latency nor a tail.
-A change on the interface thread reaches the host at once.
-A change on any other thread, such as automation on the audio thread or a preparation on a worker,
-only sets an atomic flag there and is delivered on the main thread. None of this needs an open editor.
-
-- **VST3:** the flag is delivered by the next interface call or by a 50 ms timer
-  that runs on the interface thread while the host's component handler is installed.
-- **CLAP:** the latency may change only during activation,
-  so the plugin keeps the announced value and requests a restart.
-  Other threads request the host's main-thread callback, which requests the restart.
-- **AU:** the component compares the current latency with its last report
-  and notifies the Latency and TailTime properties when they differ.
-  A 50 ms timer on the main run loop finds the changes of other threads.
-
-### Host parameter menus
-
-[`EditorBinding`](../shared-rs/crates/framework/src/binding.rs) offers an editor the host's own menu items for a parameter,
-such as its automation and controller commands.
-`host_menu` lists them as plain [`HostMenuItem`](../shared-rs/crates/framework/src/host_menu.rs) rows with labels,
-check marks, disabled rows, headings, separators, and submenus,
-so the editor draws them in its own menu and needs no popup of the host.
-`invoke_host_menu` performs one of them, and `dismiss_host_menu` releases the menu without a choice.
-An action belongs to the menu that listed it and does nothing after that menu ended.
-
-- **VST3:** the items come from `IComponentHandler3::createContextMenu`,
-  and a command goes to the `IContextMenuTarget` of its item.
-- **CLAP:** the items come from the host's context menu extension, which also performs the actions.
-- **AU:** Audio Unit version 2 has no such interface, so no items are available.
+Minimum phase has neither a latency nor a tail, so a change of Phase makes every format report its latency again.
 
 ### Native AU component
 
 The macOS AU is an `ausdk::AUEffectBase` subclass in [`au/src/ImageControlAU.mm`](au/src/ImageControlAU.mm),
 built on Apple's [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) 1.4.0.
 The SDK owns Audio Unit dispatch, stream formats, and the class-info container.
-Parameters, state, processing, and the editor stay in Rust behind the callback table.
+Parameters, state, processing, and the editor stay in Rust
+behind the [callback table](../shared-rs/crates/framework/src/au_adapter/mod.rs).
 The table's first words carry a magic number, a version, and its size, and the component checks them before creating an instance.
 The AU identity `aufx / Egir / Esgr` is distinct from C++ `aufx / Egic / Esgr`,
 and the bundle exports only its factory.
